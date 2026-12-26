@@ -6,6 +6,13 @@ example, **Shift+Tab, Tab, Right Arrow** restored editing at the end of the
 retained value. Tab can select the entire value. Check the caret before
 typing over an existing draft.
 
+A later check on Linux with the desktop46 wheel and Playwright 1.66.1
+reproduced this on WPE WebKit 27.2 at 320 by 600 pixels. On a real
+400 response with scripts disabled, typing `10` immediately after
+Tab and Enter left Weight empty. Tab twice and the return-to-field
+sequence each allowed typing `10`. All three paths worked on Chromium
+161 and Firefox 162. These results do not cover desktop or mobile Safari.
+
 ## Reproduction
 
 The independent `WebKitFragmentTests` probe in

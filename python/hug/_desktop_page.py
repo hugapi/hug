@@ -189,7 +189,7 @@ class _Table(QGroupBox):
 
     def poll(self):
         if self.exposed and not self.loading and not self.denied and not self.stale:
-            self.load(self.cursor)
+            self.load(self.cursor, polling=True)
 
     def invalidate(self):
         # Keep the visible page, not a page still being fetched. No queued
@@ -206,22 +206,25 @@ class _Table(QGroupBox):
 
     def refresh(self):
         self.stale = False
-        if self.loading:
-            # A write or filter change overtook this read. Discard the old
-            # rows and read once with the latest applied choices and cursor.
-            self.pending = True
-        else:
-            self.load(self.cursor)
+        self.load(self.cursor)
 
-    def load(self, cursor):
+    def load(self, cursor, *, polling=False):
         if not self.exposed:
             return
         self.timer.stop()
         self.cursor = cursor
+        # Disabling a focused button moves keyboard focus to Refresh. Keep
+        # the visible page's actions available throughout a background poll.
+        if not polling:
+            self.older.setEnabled(False)
+            self.newest.setEnabled(False)
+        if self.loading:
+            # A page change, save or Apply overtook this read. Read once
+            # with the latest requested cursor and applied choices.
+            self.pending = True
+            return
         self.loading = True
         self.status.setText("Loading…")
-        self.older.setEnabled(False)
-        self.newest.setEnabled(False)
 
         read, limit, columns = self.read, self.limit, self.columns
         # A later Apply replaces this snapshot. Edits alone never affect a poll.
@@ -254,31 +257,49 @@ class _Table(QGroupBox):
                     self.refresh()
                 return
 
-        self.rows.setRowCount(0)
-        self.next_cursor = None
+        if result is None or self.denied:
+            self.rows.setRowCount(0)
+            self.next_cursor = None
         if self.denied:
             self.timer.stop()
             self.cursor = self.shown_cursor = None
+            self.newest.setEnabled(False)
+            self.older.setEnabled(False)
             self.status.setText("Access denied. Refresh to check access again.")
             return
 
+        same_page = self.shown_cursor == self.cursor
         self.shown_cursor = self.cursor
         self.newest.setEnabled(self.cursor is not None)
         self.failures = min(5, self.failures + 1) if result is None else 0
         if self.interval and self.exposed:
             self._wait(self.interval * 1000 * 2**self.failures)
         if result is None:
+            self.older.setEnabled(False)
             self.status.setText("Could not load rows. Choose Refresh to try again.")
             return
 
         rows, self.next_cursor = result
+        self.older.setEnabled(self.next_cursor is not None)
+        self.status.setText("" if rows else "No entries yet.")
+        # Keep the current cell and scroll position only if the displayed
+        # page is unchanged. A row number alone cannot identify a record.
+        if (
+            same_page
+            and len(rows) == self.rows.rowCount()
+            and all(
+                self.rows.item(i, j).text() == value
+                for i, cells in enumerate(rows)
+                for j, value in enumerate(cells)
+            )
+        ):
+            return
+        self.rows.setRowCount(0)
         self.rows.setRowCount(len(rows))
         for i, cells in enumerate(rows):
             for j, value in enumerate(cells):
                 self.rows.setItem(i, j, QTableWidgetItem(value))
         self.rows.resizeRowsToContents()
-        self.older.setEnabled(self.next_cursor is not None)
-        self.status.setText("" if rows else "No entries yet.")
 
 
 def build_page(factory, await_result, *, session=None, images=None):

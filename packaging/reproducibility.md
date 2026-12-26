@@ -283,3 +283,72 @@ Only the CLI, extension and their two rows in `RECORD` changed. Member
 order and the ZIP metadata fields checked by the comparison tool matched.
 Capture `rustc -vV` and `cargo -V` at build time with the artifact
 receipt. Pin the compiler through the patch release for byte comparisons.
+
+## Protocol 26 with shared, empty and warm Cargo targets
+
+At [36f9d8ac](https://github.com/hugapi/hug/commit/36f9d8ac9a40fe4b1ab1aeb5cff9b4ca7bdaf313),
+all three Linux x86-64 wheels matched byte for byte across 47 entries.
+Both the shared-target build and the fresh build passed the offline
+installation, removal and manual checks. Their receipts matched.
+
+Use `SOURCE_DATE_EPOCH=1798248723` with Fedora rustc 1.100.1
+(`20ddd0171`), Cargo 1.100.0, LLVM 23.1.6 and CPython 3.12.16. The
+build environment used build 1.6.1, setuptools 84.2.1, setuptools-rust
+1.14.0, wheel 0.48.0, pip 26.1.2 and zlib 1.3.1.zlib-ng.
+
+1. The first build used a Git export, `python -IB -m build --no-isolation`
+   and the existing verification Cargo target.
+2. The second followed the [local procedure](#local-linux-procedure)
+   with the first build's verified source archive, a new extraction
+   path containing a space and empty temporary and target directories.
+   A separate `git archive` export under `umask 077` also reproduced
+   the compressed source archive exactly.
+3. To exercise actual cache reuse, repeat the second wheel command
+   with the same paths and `--outdir ../warm`. Compare both pairs
+   with `tools/check_reproducibility.py`. Across the extension and CLI
+   builds, both initial logs had 191 `Compiling` and 50 `Fresh` lines.
+   The repeat had zero `Compiling` and 241 `Fresh` lines.
+
+| Artifact | Size | SHA-256 |
+| --- | ---: | --- |
+| Source archive | 1,181,633 bytes | `908a307bb39739abc0bb9b8265f43fa871fe86cf9cf98fd0c017715ec4677b0b` |
+| Linux x86-64 cp311-abi3 wheel | 5,808,216 bytes | `98c4716d069e692ed7a2d3db641a014134c0e8d5d37a75c2c1c19616fc49dd7f` |
+| CLI | 9,887,352 bytes | `3d6bdc77bd79c5f52723b9c336d5baf2f5486cfc2fe77fb55ff179b99472e862` |
+| Native extension | 4,827,208 bytes | `8c04c507e8ff3e2de18aa6dbfdaa7c504c627681b7ce5441318b1320eebcfa99` |
+| Installed manual | 76 files | `089de7f74f121d393664f859da1cdcd41b75d9461c4001031646e297a72f9e61` |
+
+The builds shared one machine, toolchain and offline Cargo registry.
+This comparison covers the Linux wheels before any manylinux repair
+or signing step.
+
+### Hosted manylinux verification
+
+[Run 51878060602](https://github.com/hugapi/hug/actions/runs/51878060602/job/160390636314)
+passed at [79c44494](https://github.com/hugapi/hug/commit/79c44494470b3606510bd810c60fc5074f58824f).
+The workflow built once on CPython 3.12.16 with rustc and Cargo 1.100.0,
+then used auditwheel 6.8.2 to repair the wheel. The job logged the
+following receipt and retained no downloadable artifacts.
+
+| Output | SHA-256 |
+| --- | --- |
+| `hug-3.0.0a2.tar.gz` | `2ede0fe8eb23de5665005fe616b2bb9adf6954374f4f13ad4aaa84cbc13d417f` |
+| `hug-3.0.0a2-cp311-abi3-manylinux_2_28_x86_64.whl` (5,553,677 bytes) | `c892b2c2e47f52ebf9a76a570901f1405c00ff23bffb7978b40434ec54eba4b6` |
+| Installed manual (76-file manifest) | `089de7f74f121d393664f859da1cdcd41b75d9461c4001031646e297a72f9e61` |
+
+The [portable script](portable.sh) checked the same repaired wheel in
+a network-disabled container on CPython **3.11.18, 3.12.16, 3.13.18,
+3.14.11 and 3.15.3**. All five receipts matched, including
+`3.0.0-alpha.2+protocol.26`. Each interpreter passed six packaging
+checks, three base-install checks, six `--forms` checks and the six
+packaging checks again after reinstall. No tests skipped. The forms
+checks covered missing Qt and Playwright before project import, two
+file-input cases and two reader-filter cases over loopback. They did
+not launch a desktop or browser.
+
+The installed manual matches the local `98c4716d` wheel above. The
+[revision changes](https://github.com/hugapi/hug/compare/36f9d8ac...79c44494)
+affected the workflow, status and a research note included in the
+source archive. The hosted epoch was `1798248770`. The different
+compiler, build environment and repair step also limit the comparison.
+Testing one repaired wheel five times leaves independent reproduction
+of that wheel unverified.

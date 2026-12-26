@@ -167,21 +167,29 @@ async def load(
     *,
     request=post,
     timed_request=None,
+    start_ns=None,
+    lane=0,
+    lanes=1,
 ):
     """Issue fixed deadlines or keep every connection busy during a burst.
 
     A timed callback also receives the ticket index and scheduled perf_counter_ns
     timestamp (dispatch time for a burst) to align intermediate measurements.
+    For independent clients, rate and count are per process. Lane i takes
+    every lanes-th ticket starting at i on the same monotonic clock.
     """
     if timed_request is not None and request is not post:
         raise ValueError("Choose one request callback.")
+    if not 0 <= lane < lanes or (lanes > 1 and (start_ns is None or not rate)):
+        raise ValueError("Use a shared start and fixed rate for interleaved clients.")
+    offset = lane * 10**9 // lanes
     tickets = iter(range(count))
     samples = [None] * count
 
     async def worker():
         for index in tickets:
             if rate:
-                due = start + index * 10**9 // rate
+                due = start + (index * 10**9 + offset) // rate
                 while (remaining := due - now()) > 0:
                     # Avoid the selector's millisecond rounding at 1,000 requests/s.
                     await asyncio.sleep(max(0, remaining / 1e9 - 0.001))
@@ -205,21 +213,27 @@ async def load(
             )
 
     cpu, rss = resources(parent)
-    start = now()
+    start = now() if start_ns is None else start_ns
+    if start_ns is not None and now() >= start:
+        raise RuntimeError("Client missed the shared start.")
     end = start + count * 10**9 // rate if rate else None
     await asyncio.gather(*(worker() for _ in range(connections)))
     if end and now() < end:
         await asyncio.sleep((end - now()) / 1e9)
     duration = now() - start
     cpu_after, rss_after = resources(parent)
+    return summarize(samples, duration, cpu_after - cpu, [rss, rss_after])
+
+
+def summarize(samples, duration, cpu, rss):
     counts = Counter(item[2] if item else "dropped" for item in samples)
     good = [item for item in samples if item and item[2] == "ok"]
     return {
         "outcomes": counts,
         "duration_ns": duration,
         "successes_per_second": counts["ok"] * 1e9 / duration,
-        "cpu_ms_per_success": (cpu_after - cpu) * 1000 / len(good) if good else None,
-        "rss_before_after": [rss, rss_after],
+        "cpu_ms_per_success": cpu * 1000 / len(good) if good else None,
+        "rss_before_after": rss,
         "dispatch_delay": percentiles(item[0] for item in good),
         "request": percentiles(item[1] for item in good),
         "total": percentiles(delay + elapsed for delay, elapsed, _ in good),

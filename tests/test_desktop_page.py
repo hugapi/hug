@@ -134,6 +134,120 @@ class DesktopPage(unittest.TestCase):
     def test_existing_board(self):
         self.exercise_board(generated=False)
 
+    def test_board_poll_preserves_reading_position_only_for_unchanged_rows(self):
+        from PySide6.QtCore import Qt
+        from PySide6.QtTest import QTest
+
+        shutil.copy(BOARD, self.root)
+        board = self.load("board")
+        for i in range(20):
+            board.create_post("reader@example.org", f"Post {i}")
+        window = self.show(board.home)
+        window.activateWindow()
+        rows = window.findChild(self.qt.QTableWidget, "recent_posts")
+        rows.setFixedHeight(140)
+        table = rows.parentWidget()
+        self.until(lambda: rows.rowCount() == 20 and window.isActiveWindow())
+        rows.setFocus()
+        QTest.keyClick(rows, Qt.Key.Key_Right)
+        for _ in range(12):
+            QTest.keyClick(rows, Qt.Key.Key_Down)
+        self.app.processEvents()
+        index = rows.currentRow()
+        self.assertEqual(rows.currentColumn(), 1)
+        self.assertTrue(rows.currentItem().isSelected())
+        text = rows.currentItem().text()
+        offset = rows.verticalScrollBar().value()
+        self.assertGreater(offset, 0)
+
+        table.timer.timeout.emit()
+        self.until(lambda: not table.loading)
+        self.assertTrue(rows.hasFocus())
+        self.assertEqual((rows.currentRow(), rows.currentColumn()), (index, 1))
+        self.assertTrue(rows.currentItem().isSelected())
+        self.assertEqual(rows.currentItem().text(), text)
+        self.assertEqual(rows.verticalScrollBar().value(), offset)
+
+        board.create_post("other@example.org", "New post")
+        table.timer.timeout.emit()
+        self.until(lambda: not table.loading)
+        self.assertEqual(rows.item(0, 1).text(), "New post")
+        self.assertNotEqual(rows.item(index, 1).text(), text)
+        self.assertFalse(rows.selectedItems())
+        self.assertIsNone(rows.currentItem())
+
+    def test_board_poll_keeps_keyboard_paging_reachable(self):
+        from PySide6.QtCore import Qt
+        from PySide6.QtTest import QTest
+
+        shutil.copy(BOARD, self.root)
+        board = self.load("board")
+        for i in range(41):
+            board.create_post("reader@example.org", f"Post {i}")
+        window = self.show(board.home)
+        window.activateWindow()
+        table = window.findChild(self.qt.QTableWidget, "recent_posts").parentWidget()
+        self.until(lambda: table.older.isEnabled() and window.isActiveWindow())
+        table.rows.setFocus()
+        QTest.keyClick(table.rows, Qt.Key.Key_Tab)
+        self.assertTrue(table.older.hasFocus())
+        table.timer.timeout.emit()
+        self.until(lambda: not table.loading)
+        self.assertTrue(table.older.hasFocus())
+        QTest.keyClick(self.app.focusWidget(), Qt.Key.Key_Space)
+        self.until(lambda: not table.loading)
+        self.assertEqual(table.rows.item(0, 1).text(), "Post 20")
+
+        # While a poll is pending, choose Newest. Fast repeat presses must
+        # neither start parallel reads nor apply the old page after the new one.
+        jobs = []
+
+        def delay(parent, work, done):
+            jobs.append(lambda: done(work()))
+
+        with patch.object(self.desktop._desktop, "run_task", delay):
+            table.newest.setFocus()
+            table.timer.timeout.emit()
+            self.assertTrue(table.newest.hasFocus())
+            for _ in range(3):
+                QTest.keyClick(self.app.focusWidget(), Qt.Key.Key_Space)
+            self.assertEqual(len(jobs), 1)
+            self.assertFalse(table.newest.isEnabled())
+            jobs.pop()()
+            self.assertEqual(len(jobs), 1)
+            jobs.pop()()
+            self.assertFalse(jobs)
+            self.assertEqual(table.rows.item(0, 1).text(), "Post 40")
+            self.assertFalse(table.newest.isEnabled())
+            self.assertTrue(table.older.isEnabled())
+
+    def test_poll_retires_unavailable_paging_actions(self):
+        data = [{"label": str(i)} for i in range(3)]
+
+        def records():
+            if not data:
+                raise PermissionError
+            return data
+
+        table = self.show(lambda: hug.table(records, columns=["label"], page_size=1))
+        self.until(table.older.isEnabled)
+        table.older.click()
+        self.until(table.newest.isEnabled)
+        self.assertTrue(table.older.isEnabled())
+        with patch.object(
+            self.desktop._desktop, "run_task", lambda _, work, done: done(None)
+        ):
+            table.poll()
+        self.assertFalse(table.older.isEnabled())
+        table.reload.click()
+        self.until(table.older.isEnabled)
+        data.clear()
+        table.poll()
+        self.until(lambda: not table.loading)
+        self.assertFalse(table.newest.isEnabled())
+        self.assertFalse(table.older.isEnabled())
+        self.assertEqual(table.rows.rowCount(), 0)
+
     def test_keyboard_live_corrections_on_board(self):
         self.check_live_corrections(multiline=False)
 

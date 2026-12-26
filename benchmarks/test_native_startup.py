@@ -3,6 +3,7 @@
 import gzip
 import hashlib
 import json
+import runpy
 import unittest
 from itertools import pairwise
 from pathlib import Path
@@ -72,3 +73,40 @@ class NativeStartup(unittest.TestCase):
                         stats = measurements(row)
                         self.assertGreaterEqual(stats["delay"], 250_000_000)
                         self.assertGreater(stats["heartbeat_count"], 0)
+
+
+class NativeDefault(unittest.TestCase):
+    def setUp(self):
+        driver = runpy.run_path(str(ROOT / "native_default.py"))
+        self.summary = driver["summary"]
+        self.data = json.loads(driver["ARCHIVE"].read_bytes())
+
+    def test_recompute_matched_pairs_and_idle_checkpoints(self):
+        self.assertEqual(
+            self.data["wheel"],
+            {
+                "a9ac8a21": "d6255f74b53e1d2331bfe5ff63a629a94848001b584e0264b9784ba0e0d4e91b",
+                "36f9d8ac": "98c4716d069e692ed7a2d3db641a014134c0e8d5d37a75c2c1c19616fc49dd7f",
+            },
+        )
+        tables = self.summary(self.data)
+        self.assertEqual(
+            tables["paired_ready_delta_ms"], {"default": -1.375, "native": 0.3445}
+        )
+        latest = tables["36f9d8ac"]
+        self.assertEqual(
+            latest["ready_result_cpu_ms_p50_p95"]["default"],
+            [[112.6445, 118.206], [114.6755, 120.245], [129.06, 134.286]],
+        )
+        self.assertEqual(latest["median_rss_pss_KiB"][-1], [77756, 62251])
+        self.assertEqual(latest["rss_growth_100_to_2000_KiB"], [20, 24, 8])
+
+    def test_missing_checkpoint_does_not_shift_medians(self):
+        self.data["memory"]["36f9d8ac"][1].pop(2)
+        with self.assertRaisesRegex(ValueError, "checkpoint"):
+            self.summary(self.data)
+
+    def test_zero_cpu_is_not_a_successful_measurement(self):
+        self.data["samples"]["a9ac8a21"]["native"][0][-1] = 0
+        with self.assertRaisesRegex(ValueError, "complete launches"):
+            self.summary(self.data)

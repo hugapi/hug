@@ -5,9 +5,26 @@ for trial runs. It contains development wheels and three examples.
 No distribution was published. The matching CPython 3.12 installation
 uses separately provided Qt Essentials and shiboken6 6.12.1.
 
-Use a fresh extraction of `target/paired26c/hug-owner-linux-x86_64.zip`.
-Older builds share package versions and a protocol number. Compare the
-digest below before using a kit.
+Use a fresh extraction of `target/paired26d/hug-owner-linux-x86_64.zip`.
+This kit includes the shipping test file and the [reproduced core](../packaging/reproducibility.md#protocol-26-with-shared-empty-and-warm-cargo-targets)
+from `36f9d8ac`. Check the digest because earlier builds use the same
+version and protocol.
+
+| Artifact | SHA-256 |
+| --- | --- |
+| Core | `98c4716d069e692ed7a2d3db641a014134c0e8d5d37a75c2c1c19616fc49dd7f` |
+| hug studio | `3eb31770497e20c0c107f8127ef744d82a31a88c5a7c1350e7ac2bb7417eed40` |
+| Archive | `c2274f6fe5f3fbbba8e88394d4303278ef8b2e546af5ea48616e083e5023aeed` |
+
+Both editor previews passed. From a fresh extraction the offline
+installation and dependency check succeeded. The shipping commands
+returned 12.5 and 45.0. The four supplied cases passed, then the
+international quote passed on offscreen Qt with a customized Weight
+label in a separate copy. All seven original checksums matched after testing.
+
+## Earlier kit
+
+The following results apply to `target/paired26c/hug-owner-linux-x86_64.zip`.
 
 | Artifact | SHA-256 |
 | --- | --- |
@@ -59,6 +76,51 @@ establish browser interaction. An additional experiment with all Qt
 modules sharing one process at this revision stalled on a dialog after
 earlier failures. The editor team reproduced a modal window left open
 by test teardown. Keep that experiment separate from the isolated results.
+
+### Combined run after dialog cleanup
+
+All 185 tests across the 21 `qt_*.py` modules passed in one process
+in 22.252 seconds on Linux x86-64. The test sources came from
+`git archive d3b5c77b`. That revision hides the typed-function review
+dialog and schedules its deletion during teardown. The run used the
+same hug studio wheel from `f650391b` above and a separate trial wheel
+from `36f9d8ac` with SHA-256
+`98c4716d069e692ed7a2d3db641a014134c0e8d5d37a75c2c1c19616fc49dd7f`.
+The two additional session and runtime test files in the isolated run
+were outside this discovery pattern.
+
+Install the pair with PySide6 Essentials and shiboken6 6.12.1 in a
+fresh CPython 3.12.16 environment. From the extracted source root, run
+
+```sh
+unset HUG_PYTHON
+QT_QPA_PLATFORM=offscreen timeout -k 10s 180s python -IB -m unittest discover -s designer/tests -p 'qt_*.py' -v
+```
+
+### Installed editor at d42f97e0
+
+This separate Linux x86-64 check used the same `98c4716d` core and
+fresh CPython 3.12.16 environments with Qt 6.12.1. The owner kit above
+still contains the earlier editor.
+
+| hug studio artifact | SHA-256 |
+| --- | --- |
+| Source archive | `b141dbe9d682ddea03a3388ac27caf9990360c32a8e637c8e0ec2e594cbc8af2` |
+| Wheel | `faff39ea85bf899435ff33c5bdc079f4bfa0aecef42168db43798fa7ea4ed6ee` |
+
+The editor's source checker verified 157 archive members against
+`d42f97e0149c05b9cdb8beaa67d8bead5af9e647`. Both wheel payload checks
+and `pip check` passed. All 39 core and 26 editor Python package files
+including typing files matched the Git export. Running
+[`verify_pair.py`](../tools/verify_pair.py) with `--qt` and no kit
+output confirmed both the inert web preview and the native editor window.
+
+The combined discovery command above passed all 205 tests across 24
+modules in 25.693 seconds from `git archive d42f97e0`. The five
+`qt_lifecycle_retention.py` cases covered repeated save and recovery,
+queued dialogs, window closure and retiring page state. Separate runs
+of `test_studio_session.py` and `test_native_run_runtime.py` passed 13
+and 12 tests respectively. No tests skipped.
 
 ## Assemble a new kit
 
@@ -193,6 +255,24 @@ to **Weight (kg)**. Review the proposed change to `file.hug.toml` and
 save. Close Studio and reopen the calculator to check the label. Close
 it and confirm `hug run calculate_shipping 10 --international` prints
 45.0. The shipping function in `file.py` should be unchanged.
+
+## Check the change without opening a window
+
+Read `file.calculate_shipping.hug.json`, then run
+`hug test calculate_shipping --interfaces`. The four cases exercise
+local Python, CLI and HTTP behavior, including a bad weight. The test
+runs trusted code in disposable directories.
+
+With desktop support installed, add this line immediately above
+`"expect": 45` in the second case and rerun the command.
+
+```text
+"native": {"weight": "10", "international": true},
+```
+
+Look for a passing native check. It submits the offscreen form with
+your saved label. The expected price stays the same. The Python
+function works without the test file.
 
 ## Post a message
 

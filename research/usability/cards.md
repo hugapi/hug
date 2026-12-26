@@ -44,14 +44,17 @@ can post an email address and a message. Keep the email private. Show the
 20 newest messages with timestamps and let readers reach older ones.
 Messages must survive a restart. Use no handwritten JavaScript.
 
-Start with a clean form. Show corrections as people edit and also on
-submission without scripts. Reject invalid email and whitespace-only
-messages. After saving, show the new post, keep the email and leave
-a clean, focused message field. A refresh must never submit twice.
+Start with a clean form. Show corrections while editing and on submission.
+In the browser, also try submitting with scripts off. Reject invalid
+email and whitespace-only messages. After saving, show the new post,
+keep the email and leave a clean, focused message field. A refresh
+must never submit twice.
 
-With scripts enabled, let a second browser see new posts without losing
-its draft or its place on an older page. Allow manual refresh without
-scripts. Show what you would do if the list failed after a successful save.
+Open a second desktop window or browser session. Show new posts arriving
+automatically without losing a draft or leaving an older page. Enable
+scripts for automatic browser updates. Try manual refresh too, including
+with scripts off in the browser. If the list fails after a save, show
+how to retry the read without posting twice.
 
 ---
 

@@ -19,7 +19,7 @@ FIXTURE = Path(__file__).resolve().parents[1] / "examples/shipping/file.py"
 CLI = Path(sysconfig.get_path("scripts")) / "hug"
 
 
-def schedule():
+def schedule(repeat=None):
     """Instrument the temporary package initializer, without importing the handler."""
     import json
     from time import perf_counter_ns as now
@@ -47,6 +47,10 @@ def schedule():
         result = window.findChild(QPlainTextEdit, "result")
         if not all(w.isVisible() and w.isEnabled() for w in (weight, abroad, button)):
             app.exit(1)
+            return
+        if repeat:
+            abroad.click()
+            repeat(window, weight, button, result)
             return
         ready = now()
 
@@ -103,10 +107,11 @@ def project(root, slow):
     return script
 
 
-def sample(root, env, slow):
+def sample(root, env, slow, *, cli=CLI, explicit=True):
+    command = [cli, "ui", *(["--native"] if explicit else []), "calculate_shipping"]
     started = perf_counter_ns()
     child = subprocess.run(
-        [CLI, "ui", "--native", "calculate_shipping"],
+        command,
         cwd=root,
         env=env,
         check=True,
@@ -133,10 +138,7 @@ def digest(path):
     return hashlib.sha256(path.read_bytes()).hexdigest()
 
 
-def main(count):
-    from PySide6 import __version__
-    from PySide6.QtCore import qVersion
-
+def environment():
     env = {
         k: v
         for k, v in os.environ.items()
@@ -144,6 +146,14 @@ def main(count):
         and k not in ("DISPLAY", "WAYLAND_DISPLAY")
     }
     env.update(HUG_PYTHON=sys.executable, PATH="", QT_QPA_PLATFORM="offscreen")
+    return env
+
+
+def main(count):
+    from PySide6 import __version__
+    from PySide6.QtCore import qVersion
+
+    env = environment()
     wheel = json.loads(distribution("hug").read_text("direct_url.json"))
     report = {
         "system": platform.platform(),

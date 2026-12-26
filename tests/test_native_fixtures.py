@@ -174,7 +174,7 @@ def calculate_shipping(weight: float):
             source,
             {"native": {}, "expect": None},
             {"native": {"result": ""}, "expect": ""},
-            {"native": {"result": "café"}, "expect": "café"},
+            {"native": {"result": "café 📦"}, "expect": "café 📦"},
         )
         for index in range(1, 4):
             self.assertIn(f"case {index} native: PASS", result.stdout)
@@ -245,6 +245,20 @@ def calculate_shipping(speed: Literal["standard", "express"]):
             self.assertIn(f"case {index} native: FAIL", result.stderr)
 
     @unittest.skipUnless(HAS_QT, "requires hug[native]")
+    def test_async_submission_yields_to_the_worker(self):
+        source = """import asyncio
+import sys
+
+# The GUI must let the worker progress even with infrequent GIL switches.
+sys.setswitchinterval(0.05)
+
+async def calculate_shipping(weight: float):
+    await asyncio.sleep(0.025)
+    return weight * 1.25
+"""
+        self.exercise(source, {"native": {"weight": "10"}, "expect": 12.5})
+
+    @unittest.skipUnless(HAS_QT, "requires hug[native]")
     def test_fresh_workspaces_and_private_mismatch(self):
         source = """import os
 from pathlib import Path
@@ -269,7 +283,7 @@ async def calculate_shipping(note: str):
             status=1,
         )
         self.assertIn("case 1 python: PASS", result.stdout)
-        self.assertIn("case 1 native: PASS", result.stdout)
+        self.assertIn("case 1 native: PASS", result.stdout, result.stderr)
         self.assertIn("case 2 native: FAIL", result.stderr)
         self.assertIn("case 3 native: PASS", result.stdout)
         self.assertIn("hug test file.py:calculate_shipping --interfaces", result.stderr)

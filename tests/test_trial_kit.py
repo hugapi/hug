@@ -100,11 +100,25 @@ class TrialKit(unittest.TestCase):
                 archive.read("README.md").decode(),
             )
             self.assertIn(b"calculate_shipping", archive.read("A.md"))
-            self.assertIn(b"browser form", archive.read("A.md"))
+            self.assertIn(b"desktop or browser form", archive.read("A.md"))
+            start = archive.read("README.md")
+            self.assertIn(b"unset HUG_PYTHON", start)
+            self.assertIn(b"hug ui board.py", start)
+            self.assertIn(b"hug ui --web board.py", start)
+            guide = archive.read("quickstart.md")
+            for step in (
+                b"hug[native]",
+                b"hug ui minutes",
+                b"hug ui --web minutes",
+                b"hug ui app.py",
+                b"hug ui --web app.py",
+            ):
+                self.assertIn(step, guide)
             change = archive.read("B.md").decode()
             self.assertIn("leave the weight blank", change)
             self.assertIn("Check what the form kept", change)
             self.assertNotIn("unsupported", change)
+            self.assertNotIn("browser", change)
             command = " ".join(archive.read("C.md").decode().split())
             self.assertIn("command line", command)
             self.assertIn("unsupported speed", command)

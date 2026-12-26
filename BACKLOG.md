@@ -10,10 +10,10 @@ Keep isolated build directories and environments for parallel verification.
 
 | Owner | Area | Acceptance check |
 | --- | --- | --- |
-| Lead | HOPE 320 and 326 | Check installed fixtures on hosted platforms and repeat the paired editor workflow. |
-| Access | Native board | Clear stale errors during edits without invoking a provider or action |
-| Parity | CLI argument handling | Show help for -h and prevent unintended calls for mixed arguments |
-| Numbers | HTTP load generator | Compare one and two clients and account for every scheduled request |
+| Lead | Release evidence | Track the [frozen Linux trial](research/release-evidence.md), platform jobs and next build separately |
+| Access | Native board | Keep keyboard paging, selection and scroll stable when a poll returns unchanged content |
+| Parity | Portable job summary | Surface matched receipts and the first failed interpreter without uploading distributions |
+| Numbers | Desktop performance | Reproduce first interaction, CPU and memory across repeated submissions |
 | hug studio team | Native workspace and browser editor | Share inert widgets, review, save, rollback, run and verify both interfaces |
 
 Next native gates include desktop accessibility on each platform,

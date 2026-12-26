@@ -131,6 +131,45 @@ class BoardTests(DevServerTests):
         expect(page.get_by_label("Text")).to_have_value("Another draft")
         self.assertEqual(writes, [self.url])
 
+    def test_paging_focus_survives_delayed_successful_polls(self):
+        self.start_board()
+        page = self.open_board(True, 320)
+        table = page.get_by_role("table")
+        page.get_by_label("Email").fill("reader@example.org")
+        draft = page.get_by_label("Text")
+        for message in ("First post", "Second post"):
+            draft.fill(message)
+            page.get_by_role("button", name="Create Post").click()
+            expect(table).to_contain_text(message)
+        draft.fill("Still editing")
+
+        for label, destination in (("Older", "First post"), ("Newest", "Second post")):
+            link = page.get_by_role("link", name=label)
+            link.focus()
+            # Delay one real table response. Release it only after verifying
+            # the polling request has left keyboard focus on the link.
+            page.evaluate("""() => {
+                const send = window.fetch;
+                window.release = null;
+                window.fetch = async (...args) => {
+                    window.fetch = send;
+                    const response = await send(...args);
+                    if (response.ok && args[1].headers["X-Hug-Table"]) {
+                        await new Promise(resolve => { window.release = resolve; });
+                    }
+                    return response;
+                };
+            }""")
+            page.wait_for_function("() => !!window.release", timeout=5000)
+            expect(link).to_be_focused()
+            previous = link.element_handle()
+            page.evaluate("window.release()")
+            page.wait_for_function("node => !node.isConnected", arg=previous)
+            expect(link).to_be_focused()
+            page.keyboard.press("Enter")
+            expect(table).to_contain_text(destination)
+            expect(draft).to_have_value("Still editing")
+
     def test_two_sessions(self):
         self.start_board()
         author = self.open_board(True, 960)

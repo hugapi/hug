@@ -241,7 +241,12 @@ def owner_kit(output, core, studio, report):
     guide = (ROOT / "research/studio-pair26.md").read_bytes()
     _, instructions, _ = guide.split(b"<!-- owner-guide -->")
     files = {"README.md": instructions.strip() + b"\n", "blank/": b""}
-    for name in ("shipping/file.py", "board/board.py", "library/books.py"):
+    for name in (
+        "shipping/file.py",
+        "shipping/file.calculate_shipping.hug.json",
+        "board/board.py",
+        "library/books.py",
+    ):
         files[name] = (ROOT / "examples" / name).read_bytes()
     for wheel in (core, studio):
         data = wheel.read_bytes()

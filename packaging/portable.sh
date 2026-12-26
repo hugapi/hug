@@ -24,23 +24,44 @@ cp -R --parents Cargo.toml Cargo.lock MANIFEST.in LICENSE THIRD_PARTY_NOTICES.tx
     tools/check_notices.py tools/check_reproducibility.py packaging/notices/ruff-LICENSE packaging/build-manylinux.sh "$work/source"
 "$engine" run --rm -e SOURCE_DATE_EPOCH -v "$work/source:/source:ro,Z" -v "$work/output:/output:Z" \
     "$image" bash /source/packaging/build-manylinux.sh
+# Keep test output and diffs in the log. Only the short report goes to
+# stdout here. The container never receives the runner's summary path.
+status=0
 "$engine" run --rm --network none -v "$work/source:/source:ro,Z" -v "$work/upgrade:/upgrade:ro,Z" \
     -v "$work/output:/output:ro,Z" "$image" bash -ec '
         receipts=$(mktemp -d)
+        echo "### Linux portable wheel verification"
+        failed() { echo "- **Failed** on ${label:-cp$version} during $stage. See the job log."; }
+        trap failed ERR
         for version in 311 312 313 314 315; do
             python=/opt/python/cp$version-cp$version/bin/python
-            "$python" --version
-            "$python" -I -B /source/tools/check_wheel.py --forms /output --receipt "$receipts/$version.json"
+            stage="interpreter startup"
+            label=$("$python" --version)
+            echo "$label" >&2
+            stage="offline wheel and form checks"
+            "$python" -I -B /source/tools/check_wheel.py --forms /output --receipt "$receipts/$version.json" >&2
             if [[ $version != 311 ]]; then
-                diff -u "$receipts/311.json" "$receipts/$version.json"
+                stage="receipt comparison with Python 3.11"
+                diff -u "$receipts/311.json" "$receipts/$version.json" >&2
             fi
             if [[ -f /upgrade/check_upgrade.py ]]; then
-                "$python" -I -m pip --version
-                "$python" -B /upgrade/check_upgrade.py "$@" /upgrade/*.whl /output/*.whl
+                stage="upgrade checks"
+                "$python" -I -m pip --version >&2
+                "$python" -B /upgrade/check_upgrade.py "$@" /upgrade/*.whl /output/*.whl >&2
             fi
+            echo "- $label passed"
         done
+        echo
         echo "Verified matching artifacts and embedded manual across CPython 3.11–3.15"
-        cat "$receipts/311.json"' verify "${@:3}"
+        echo
+        stage="receipt display"
+        printf "    "
+        cat "$receipts/311.json"' verify "${@:3}" > "$work/report" || status=$?
+cat "$work/report"
+if [[ -n ${GITHUB_STEP_SUMMARY:-} ]]; then
+    cat "$work/report" >> "$GITHUB_STEP_SUMMARY"
+fi
+if (( status )); then exit "$status"; fi
 if (( $# >= 1 )); then
     mkdir -- "$1"
     cp "$work"/output/* "$1/"
