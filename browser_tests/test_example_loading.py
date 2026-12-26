@@ -65,6 +65,8 @@ class BrowserExamples(unittest.TestCase):
                     page = context.new_page()
                     page.goto(url)
                     weight = page.get_by_role("textbox", name="Weight")
+                    page.keyboard.press("Tab")
+                    expect(weight).to_be_focused()
                     weight.fill("17")
                     toggle = page.locator("summary", has_text="Examples")
                     toggle.focus()
