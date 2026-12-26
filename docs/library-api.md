@@ -89,7 +89,11 @@ permission checks on the page.
 Bind once at module scope so the form has the same identity when a user
 submits. Hug checks the live signature and leaves the original function
 unchanged. The form calls it only on submission. Use `str`, `int`, `float`
-or `bool` to fill in missing types. Declared types and defaults must agree.
+or `bool` for every parameter, including annotated and optional ones.
+Adding a parameter to the dependency stops the application until you review
+it. For example, if a new version adds `*, rate=2`, decide whether users
+should edit the rate. Add `rate=int` to expose it or write an ordinary
+function that fixes the rate. Declared types and defaults must agree.
 For example, an imported `sqrt` uses `hug.library.bind(sqrt, x=float)` even
 though Python accepts `x` only by position.
 

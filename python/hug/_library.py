@@ -186,9 +186,11 @@ def _shape(function):
     return signature
 
 
-def _typed(function, name, types):
+def _typed(function, name, types, *, exact=False):
     signature = _shape(function)
-    if types.keys() - signature.parameters.keys():
+    if types.keys() - signature.parameters.keys() or (
+        exact and types.keys() != signature.parameters.keys()
+    ):
         raise _BindingMismatch(
             "The parameter names changed. Review the live signature."
         )
@@ -241,7 +243,7 @@ def bind(function, /, **types):
         raise ValueError("Choose a public module-level function.")
     if bindings(source) or _registered(function):
         raise ValueError("Use the application's own registered Hug interfaces.")
-    return _typed(function, name, types)
+    return _typed(function, name, types, exact=True)
 
 
 def resolve(
