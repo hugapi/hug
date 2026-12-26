@@ -1,0 +1,155 @@
+"""Verify one local Hug distribution through upgrade, rollback and Studio previews."""
+
+import argparse
+import json
+import os
+import platform
+import re
+import runpy
+import subprocess
+import sys
+import sysconfig
+import tempfile
+from pathlib import Path
+from zipfile import BadZipFile, ZipFile
+
+TOOLS = Path(__file__).resolve().parent
+wheel = runpy.run_path(str(TOOLS / "check_wheel.py"))
+verify_pair = runpy.run_path(str(TOOLS / "verify_pair.py"))["verify"]
+
+
+def commit(value):
+    if not re.fullmatch(r"[0-9a-f]{40}", value):
+        raise argparse.ArgumentTypeError(
+            "Supply the full lowercase Git commit ID or omit it."
+        )
+    return value
+
+
+def verify_manual(core, expected):
+    """Re-export the embedded manual without comparing an older build to HEAD."""
+    with tempfile.TemporaryDirectory(prefix="candidate manual ") as work:
+        root = Path(work)
+        cli = root / ("hug.exe" if os.name == "nt" else "hug")
+        with ZipFile(core) as archive:
+            (script,) = [
+                p for p in archive.namelist() if p.endswith(f".data/scripts/{cli.name}")
+            ]
+            cli.write_bytes(archive.read(script))
+        cli.chmod(0o700)
+        manual = root / "manual"
+        subprocess.run(
+            [cli, "docs", "--manual", "--build", manual],
+            cwd=root,
+            env=wheel["clean_environment"](root, root),
+            check=True,
+            timeout=60,
+        )
+        if wheel["manual_identity"](manual) != expected:
+            raise ValueError("The exported manual differs from the wheel receipt.")
+
+
+def check(options):
+    if options.output.exists():
+        raise FileExistsError("Choose a new result file.")
+    dist = options.dist.resolve()
+    if not dist.is_dir():
+        raise ValueError("Use the directory with the checked wheel and source archive.")
+    receipt = json.loads(options.receipt.read_bytes())
+    if not isinstance(receipt, dict) or receipt.keys() != {
+        "wheel",
+        "sdist",
+        "manual",
+        "protocol",
+    }:
+        raise ValueError("Expected the original wheel receipt.")
+    wheel["verify_unchanged"](dist, receipt)
+    core = dist / receipt["wheel"]["name"]
+    previous = options.previous.resolve()
+    baseline = wheel["artifact"](previous)
+    extras = [options.studio, *options.qt]
+    hashes = {path.name: wheel["artifact"](path)["sha256"] for path in [core, *extras]}
+
+    subprocess.run(
+        [
+            sys.executable,
+            "-IB",
+            TOOLS / "check_upgrade.py",
+            "--protocol-upgrade",
+            previous,
+            core,
+        ],
+        check=True,
+    )
+    verify_manual(core, receipt["manual"])
+    pair = verify_pair(core, options.studio, options.qt)
+    if (
+        pair["protocol"] != receipt["protocol"]
+        or pair["wheels"] != hashes
+        or pair["native"] != "ready"
+        or pair["web"] != "ready"
+    ):
+        raise ValueError(
+            "Expected previews from the same verified candidate and editor wheels."
+        )
+    wheel["verify_unchanged"](dist, receipt)
+    if wheel["artifact"](previous) != baseline or any(
+        wheel["artifact"](path)["sha256"] != hashes[path.name] for path in extras
+    ):
+        raise ValueError("A companion wheel changed during verification.")
+
+    report = {
+        "platform": sysconfig.get_platform(),
+        "python": platform.python_version(),
+        "implementation": platform.python_implementation(),
+        "declared_commits": {
+            key: value
+            for key in ("core", "previous", "studio")
+            if (value := getattr(options, f"{key}_commit"))
+        },
+        "candidate": receipt,
+        "previous": baseline,
+        "protocol_upgrade_and_rollback": "passed",
+        "previews": pair,
+    }
+    # Native process cleanup may write unrelated text to stdout on Windows.
+    with options.output.open("x", encoding="utf-8", newline="\n") as output:
+        print(json.dumps(report, sort_keys=True), file=output)
+
+
+def main(argv=None):
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument(
+        "dist", type=Path, help="Directory checked with check_wheel.py --receipt"
+    )
+    parser.add_argument("--receipt", type=Path, required=True)
+    parser.add_argument(
+        "--previous",
+        type=Path,
+        required=True,
+        help="Older protocol wheel of the same release",
+    )
+    parser.add_argument("--studio", type=Path, required=True)
+    parser.add_argument(
+        "--qt", type=Path, nargs=2, required=True, metavar=("ESSENTIALS", "SHIBOKEN")
+    )
+    parser.add_argument(
+        "--output", type=Path, required=True, help="New candidate report JSON"
+    )
+    for name in ("core", "previous", "studio"):
+        parser.add_argument(f"--{name}-commit", type=commit)
+    options = parser.parse_args(argv)
+    try:
+        check(options)
+    except (
+        OSError,
+        ValueError,
+        BadZipFile,
+        RuntimeError,
+        subprocess.SubprocessError,
+    ) as exc:
+        parser.exit(1, f"Candidate verification failed: {exc}\n")
+
+
+if __name__ == "__main__":
+    main()

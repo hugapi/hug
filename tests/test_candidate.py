@@ -1,0 +1,177 @@
+"""Check candidate receipt composition without installing wheels or opening sockets."""
+
+import contextlib
+import io
+import json
+import os
+import runpy
+import subprocess
+import sys
+import tempfile
+import unittest
+from pathlib import Path
+from unittest.mock import Mock, patch
+from zipfile import ZipFile
+
+DRIVER = Path(__file__).resolve().parents[1] / "tools/check_candidate.py"
+
+
+@unittest.skipUnless(DRIVER.is_file(), "Checkout-only candidate verifier")
+class Candidate(unittest.TestCase):
+    def setUp(self):
+        self.root = Path(
+            self.enterContext(tempfile.TemporaryDirectory(prefix="pair check "))
+        ).resolve()
+        self.main = runpy.run_path(str(DRIVER))["main"]
+        wheel = self.main.__globals__["wheel"]
+        dist = self.root / "dist"
+        dist.mkdir()
+        self.core = dist / "hug-3.0.0a2-cp311-abi3-example.whl"
+        self.previous = self.root / self.core.name
+        self.source = dist / "hug-3.0.0a2.tar.gz"
+        self.source.write_bytes(b"source")
+        self.previous.write_bytes(b"previous")
+        with ZipFile(self.core, "w") as archive:
+            name = "hug.exe" if os.name == "nt" else "hug"
+            archive.writestr(f"hug-3.0.0a2.data/scripts/{name}", b"cli")
+        self.extras = [
+            self.root / f"{key}-example.whl"
+            for key in ("hug_studio", "pyside6_essentials", "shiboken6")
+        ]
+        for path in self.extras:
+            path.write_bytes(path.name.encode())
+        manual = self.root / "manual"
+        manual.mkdir()
+        (manual / "index.html").write_text("shipping")
+        self.receipt = wheel["distribution"](dist) | {
+            "protocol": "3.0.0-alpha.2+protocol.26",
+            "manual": wheel["manual_identity"](manual),
+        }
+        receipt = self.root / "receipt.json"
+        receipt.write_text(json.dumps(self.receipt))
+        self.output = self.root / "result.json"
+        self.args = list(
+            map(
+                str,
+                [
+                    dist,
+                    "--receipt",
+                    receipt,
+                    "--previous",
+                    self.previous,
+                    "--studio",
+                    self.extras[0],
+                    "--qt",
+                    *self.extras[1:],
+                    "--output",
+                    self.output,
+                ],
+            )
+        )
+        self.pair = Mock(
+            return_value={
+                "protocol": self.receipt["protocol"],
+                "web": "ready",
+                "native": "ready",
+                "wheels": {
+                    p.name: wheel["artifact"](p)["sha256"]
+                    for p in [self.core, *self.extras]
+                },
+            }
+        )
+        self.enterContext(patch.dict(self.main.__globals__, verify_pair=self.pair))
+        self.run_check = self.enterContext(
+            patch.object(subprocess, "run", side_effect=self.command)
+        )
+
+    def command(self, args, **kwargs):
+        self.assertTrue(kwargs["check"])
+        if "--manual" in args:
+            self.assertEqual(args[0].read_bytes(), b"cli")
+            args[-1].mkdir()
+            (args[-1] / "index.html").write_text("shipping")
+        else:
+            self.assertEqual(
+                args,
+                [
+                    sys.executable,
+                    "-IB",
+                    DRIVER.with_name("check_upgrade.py"),
+                    "--protocol-upgrade",
+                    self.previous,
+                    self.core,
+                ],
+            )
+
+    def refuse(self, message):
+        with (
+            contextlib.redirect_stderr(io.StringIO()) as error,
+            self.assertRaises(SystemExit) as exit_code,
+        ):
+            self.main(self.args)
+        self.assertNotEqual(exit_code.exception.code, 0)
+        self.assertIn(message, error.getvalue())
+        self.assertFalse(self.output.exists())
+
+    def test_exact_candidate_used_everywhere_and_only_explicit_provenance(self):
+        self.main([*self.args, "--studio-commit", "a" * 40])
+        self.assertEqual(self.run_check.call_count, 2)
+        self.pair.assert_called_once_with(self.core, self.extras[0], self.extras[1:])
+        text = self.output.read_text()
+        self.assertNotIn(self.root.name, text)
+        result = json.loads(text)
+        self.assertEqual(result["declared_commits"], {"studio": "a" * 40})
+        self.assertEqual(result["candidate"], self.receipt)
+        self.assertEqual(result["previews"], self.pair.return_value)
+        self.assertNotEqual(
+            result["previous"]["sha256"], self.receipt["wheel"]["sha256"]
+        )
+        with contextlib.redirect_stderr(io.StringIO()), self.assertRaises(SystemExit):
+            self.main(self.args)
+        self.assertEqual(self.output.read_text(), text)
+        self.assertEqual(self.run_check.call_count, 2)
+
+    def test_changed_distribution_fails_before_execution(self):
+        for path in (self.core, self.source):
+            data = path.read_bytes()
+            path.write_bytes(data + b"!")
+            self.refuse("Distribution changed")
+            path.write_bytes(data)
+        self.run_check.assert_not_called()
+
+    def test_wrong_manual_blocks_pair_verification(self):
+        self.receipt["manual"]["files"] += 1
+        (self.root / "receipt.json").write_text(json.dumps(self.receipt))
+        self.refuse("manual differs")
+        self.pair.assert_not_called()
+
+    def test_upgrade_failure_stops_before_editor(self):
+        self.run_check.side_effect = subprocess.CalledProcessError(1, "upgrade")
+        self.refuse("upgrade")
+        self.pair.assert_not_called()
+
+    def test_unverified_pair_cannot_produce_receipt(self):
+        for mismatch in (
+            {"native": "not requested"},
+            {"web": "failed"},
+            {"protocol": "other"},
+            {"wheels": {}},
+        ):
+            with (
+                self.subTest(mismatch=mismatch),
+                patch.dict(self.pair.return_value, mismatch),
+            ):
+                self.refuse("Expected previews")
+
+    def test_changed_inputs_after_preview_prevent_success(self):
+        for path in [self.core, self.source, self.previous, *self.extras]:
+            with self.subTest(name=path.name):
+                data = path.read_bytes()
+
+                def change(*_, path=path, data=data):
+                    path.write_bytes(data + b"!")
+                    return self.pair.return_value
+
+                self.pair.side_effect = change
+                self.refuse("changed")
+                path.write_bytes(data)
