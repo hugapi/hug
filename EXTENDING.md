@@ -1,16 +1,16 @@
 Building hug extensions
 =========
 Want to extend hug to tackle new problems? Integrate a new form of authentication? Add new useful types?
-Awesome! Here are some guidlines to help you get going and make a world class hug extension
+Awesome! Here are some guidelines to help you get going and make a world class hug extension
 that you will be proud to have showcased to all hug users.
 
 How are extensions built?
 =========
-hug extensions should be built like any other python project and uploaded to PYPI. What makes a hug extension a *hug* extension is simply it's name and the fact it contains within its Python code utilities and classes that extend hugs capabilties.
+hug extensions should be built like any other python project and uploaded to PYPI. What makes a hug extension a *hug* extension is simply it's name and the fact it contains within its Python code utilities and classes that extend hugs capabilities.
 
 Naming your extension
 =========
-All hug extensions should be prefixed with `hug_` for easy disscovery on PYPI. Additionally, there are a few more exact prefixes that can be optionally be added to help steer users to what your extensions accomplishes:
+All hug extensions should be prefixed with `hug_` for easy discovery on PYPI. Additionally, there are a few more exact prefixes that can be optionally be added to help steer users to what your extensions accomplishes:
 
 - `hug_types_` should be used if your extensions is used primarily to add new types to hug (for example: hug_types_numpy).
 - `hug_authentication_` if your extension is used primarily to add a new authentication type to hug (for example: hug_authentication_oath2)
