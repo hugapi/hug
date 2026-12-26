@@ -136,6 +136,16 @@ fn check_siblings(
         }
         let folded = file.to_ascii_lowercase();
         let (stem, ext) = folded.split_once('.').unwrap_or((&folded, ""));
+        // A companion can change which examples belong to a new function.
+        // Never adopt one on creation or orphan one on undo, even when
+        // its contents are invalid or the entry is a symlink.
+        if stems.contains(stem)
+            && ext
+                .strip_suffix(".examples.json")
+                .is_some_and(hug_render::public_identifier)
+        {
+            return Err(OCCUPIED.into());
+        }
         if folded == "__init__.py"
             || ((stem == "hug" || stems.contains(stem))
                 && (matches!(ext, "" | "py" | "hug.toml")
@@ -593,6 +603,10 @@ mod tests {
                 "[calculate_shipping]\nbutton='Get quote'\n",
             ),
             ("new.py", "def another(): pass\n"),
+            (
+                "actions.calculate_shipping.examples.json",
+                "malformed private fixture",
+            ),
         ] {
             let (_dir, project) = empty();
             let saved = save(&project);
@@ -617,6 +631,8 @@ mod tests {
             "ACTIONS.PY",
             "actions.hug.toml",
             "Actions",
+            "actions.calculate_shipping.examples.json",
+            "ACTIONS.Calculate_Shipping.Examples.JSON",
             "actions.pyi",
             "actions.abi3.so",
             "hug",
@@ -659,6 +675,19 @@ mod tests {
             .stub(signature("actions.py"), None, Mode::Review, None, false)
             .is_err());
         assert!(!project.root.join("actions.py").exists());
+    }
+
+    #[test]
+    fn example_companion_only_blocks_its_own_module() {
+        let (_dir, project) = empty();
+        fs::write(project.root.join("unrelated.home.examples.json"), "private").unwrap();
+        fs::write(project.root.join("app.home.examples.json.bak"), "private").unwrap();
+        check_page_module(&project.root, "app.py", false).unwrap();
+        fs::write(project.root.join("app.home.examples.json"), "private").unwrap();
+        for removing in [true, false] {
+            let error = check_page_module(&project.root, "app.py", removing).unwrap_err();
+            assert_eq!(error, OCCUPIED);
+        }
     }
 
     #[test]

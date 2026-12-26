@@ -450,6 +450,7 @@ dependencies = [
  "ruff_python_parser",
  "ruff_text_size",
  "serde",
+ "serde_json",
  "strsim",
  "toml",
 ]

@@ -210,6 +210,41 @@ impl Snapshot {
         self.settings.as_ref().map(|s| s.as_bytes().to_vec())
     }
 
+    pub fn examples(&self, function: &str) -> Result<Option<String>, String> {
+        const UNSAFE: &str = "Use one regular, unlinked UTF-8 examples file up to 64 KiB.";
+        if !hug_render::public_identifier(function) {
+            return Err(UNSAFE.into());
+        }
+        let path = self
+            .source
+            .with_extension(format!("{function}.examples.json"));
+        #[cfg(unix)]
+        let dir = &self.directory;
+        #[cfg(not(unix))]
+        let dir = &platform::directory(&self.source).map_err(|_| UNSAFE)?;
+        let file = match platform::open(dir, &path) {
+            Err(e) if e.kind() == io::ErrorKind::NotFound => return Ok(None),
+            Err(_) => return Err(UNSAFE.into()),
+            Ok(file) => file,
+        };
+        let meta = file.metadata().map_err(|_| UNSAFE)?;
+        if !meta.is_file() || meta.len() > hug_source::EXAMPLE_LIMIT as u64 {
+            return Err(UNSAFE.into());
+        }
+        #[cfg(unix)]
+        if std::os::unix::fs::MetadataExt::nlink(&meta) != 1 {
+            return Err(UNSAFE.into());
+        }
+        let mut text = String::new();
+        file.take(hug_source::EXAMPLE_LIMIT as u64 + 1)
+            .read_to_string(&mut text)
+            .map_err(|_| UNSAFE)?;
+        if text.len() as u64 != meta.len() {
+            return Err(CHANGED.into());
+        }
+        Ok(Some(text))
+    }
+
     pub fn source_bytes(&self) -> Result<Vec<u8>, String> {
         let mut original = Vec::new();
         self.verify(Self::read_into(&self.source, Some(&mut original))?)?;

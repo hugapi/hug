@@ -9,6 +9,7 @@ use similar::TextDiff;
 use std::path::{Path, PathBuf};
 use std::sync::{Arc, Mutex};
 mod creation;
+mod examples;
 mod filters;
 mod management;
 pub(crate) use management::check_imports;
@@ -88,6 +89,27 @@ pub enum Action {
         target: usize,
         digest: Option<String>,
     },
+    ExampleChange {
+        target: usize,
+        revision: String,
+        example_revision: Option<String>,
+        edit: examples::Edit,
+        digest: Option<String>,
+        #[serde(default)]
+        acknowledged: bool,
+    },
+    ExampleUndo {
+        target: usize,
+        token: String,
+        digest: Option<String>,
+        #[serde(default)]
+        acknowledged: bool,
+    },
+    ExamplePreview {
+        target: usize,
+        revision: String,
+        id: String,
+    },
     RunReview {
         surface: Option<crate::run::Surface>,
         target: usize,
@@ -148,6 +170,7 @@ pub struct Project {
     targets: Mutex<Vec<Arc<Target>>>,
     history: Mutex<Option<creation::History>>,
     reversal: Mutex<Option<reversal::Reversal>>,
+    example_undo: Mutex<Option<examples::Undo>>,
     stub_reversal: Mutex<Option<stub_save::Reversal>>,
     page_baseline: Mutex<Option<management::Baseline>>,
     watch: Mutex<pages::Watch>,
@@ -230,6 +253,7 @@ impl Project {
             targets: Mutex::new(targets),
             history: Mutex::default(),
             reversal: Mutex::default(),
+            example_undo: Mutex::default(),
             stub_reversal: Mutex::default(),
             page_baseline: Mutex::default(),
             watch: Mutex::default(),
@@ -256,6 +280,7 @@ impl Project {
             targets: Mutex::new(targets),
             history: Mutex::default(),
             reversal: Mutex::default(),
+            example_undo: Mutex::default(),
             stub_reversal: Mutex::default(),
             page_baseline: Mutex::default(),
             watch: Mutex::default(),
@@ -275,6 +300,7 @@ impl Project {
             targets: Mutex::new(vec![Arc::new(symbol.into())]),
             history: Mutex::default(),
             reversal: Mutex::default(),
+            example_undo: Mutex::default(),
             stub_reversal: Mutex::default(),
             page_baseline: Mutex::default(),
             watch: Mutex::default(),
@@ -518,6 +544,41 @@ impl Project {
                 }
                 return self.target(target)?.repair(&revision, &plan, mode, digest);
             }
+            Action::ExampleChange {
+                target,
+                revision,
+                example_revision,
+                edit,
+                digest,
+                acknowledged,
+            } => {
+                let _guard = grouped()?;
+                return self.edit_examples(
+                    target,
+                    &revision,
+                    example_revision,
+                    edit,
+                    digest,
+                    acknowledged,
+                );
+            }
+            Action::ExampleUndo {
+                target,
+                token,
+                digest,
+                acknowledged,
+            } => {
+                let _guard = grouped()?;
+                return self.undo_examples(target, &token, digest, acknowledged);
+            }
+            Action::ExamplePreview {
+                target,
+                revision,
+                id,
+            } => {
+                let selected = self.target(target)?;
+                return examples::load(&selected, &revision, &id);
+            }
             Action::Status { target } => {
                 let t = self.target(target)?;
                 let snapshot = Snapshot::read(&t.source)?;
@@ -534,7 +595,9 @@ impl Project {
                     .as_ref()
                     .and_then(|b| b.issued_revision(&snapshot))
                     .unwrap_or(snapshot.revision());
-                return Ok(json!({"revision":revision}));
+                let mut status = json!({"revision":revision});
+                examples::observe(&mut status, &snapshot.examples(&t.name));
+                return Ok(status);
             }
             Action::Open { target } => return self.open_target(target),
             Action::Preview {
@@ -694,10 +757,12 @@ impl Target {
         }
         if let Some(reason) = form_boundary(&symbol, &before)? {
             *baseline = None;
-            return Ok(json!({
+            let mut response = json!({
                 "revision":before.revision(), "name":self.name, "line":symbol.line,
                 "surfaces":symbol.authored_surfaces, "source_only":reason, "overrides":{}
-            }));
+            });
+            examples::observe(&mut response, &before.examples(&self.name));
+            return Ok(response);
         }
         let settings = self.source.with_extension("hug.toml");
         let settings = settings.file_name().unwrap_or_default().to_string_lossy();
@@ -712,10 +777,12 @@ impl Target {
                 return Err(format!("{settings} — {INVALID}"));
             };
             let revision = baseline.as_mut().ok_or(INVALID)?.issue(&before)?;
-            return Ok(json!({
+            let mut response = json!({
                 "revision":revision, "name":self.name, "line":symbol.line,
                 "settings":settings, "repair":notice,
-            }));
+            });
+            examples::observe(&mut response, &before.examples(&self.name));
+            return Ok(response);
         };
         let fields = &symbol.fields;
         let names: Vec<_> = fields.iter().map(|f| f.name.clone()).collect();
@@ -731,6 +798,7 @@ impl Target {
         result["surfaces"] = json!(symbol.authored_surfaces);
         result["line"] = json!(symbol.line);
         result["warnings"] = json!(symbol.warnings);
+        examples::describe(&mut result, &symbol, &before);
         result["html"] = Value::String(html);
         Ok(result)
     }

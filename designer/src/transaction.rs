@@ -125,7 +125,6 @@ impl Transaction {
         if changes.is_empty() {
             return Err(INVALID.into());
         }
-        let dir = Directory::open(root).map_err(|_| UNSAFE)?;
         let mut names = BTreeSet::new();
         for change in &changes {
             if change.before == change.after || !names.insert(name(&change.path, true)?) {
@@ -146,6 +145,42 @@ impl Transaction {
                 return Err(INVALID.into());
             }
         }
+        Self::review(root, changes, dependencies)
+    }
+
+    /// A reviewed companion write can target only the given function. The
+    /// caller checks its declaration and cases. The source remains a guard
+    /// on save, undo and redo, never a participant in the write.
+    pub fn examples(
+        root: &Path,
+        module: &Path,
+        function: &str,
+        source: Vec<u8>,
+        before: Option<Vec<u8>>,
+        after: Option<Vec<u8>>,
+    ) -> Result<Self, String> {
+        name(module, true)?;
+        if !hug_render::public_identifier(function) {
+            return Err("Choose a public function in the selected module.".into());
+        }
+        if before == after {
+            return Err("There are no example changes to save.".into());
+        }
+        let change = Change {
+            path: module.with_extension(format!("{function}.examples.json")),
+            before,
+            after,
+        };
+        Self::review(root, vec![change], vec![(module.to_owned(), Some(source))])
+    }
+
+    // Only the two constructors above validate or derive project filenames.
+    fn review(
+        root: &Path,
+        changes: Vec<Change>,
+        dependencies: Vec<Dependency>,
+    ) -> Result<Self, String> {
+        let dir = Directory::open(root).map_err(|_| UNSAFE)?;
         let mut original = Vec::new();
         let mut executable = Vec::new();
         for change in &changes {
@@ -360,7 +395,7 @@ impl Transaction {
                 if check(dir, &change.path, change.before.as_deref(), true)? != self.original[i] {
                     return Err(STALE.into());
                 }
-                dir.transfer(&change.path, folder, &slot.prior)
+                dir.transfer(&change.path, folder, &slot.prior, Destination::Recovery)
                     .map_err(|_| STALE)?;
                 slot.moved = true;
                 if check(folder, &slot.prior, change.before.as_deref(), true)? != self.original[i] {
@@ -372,7 +407,7 @@ impl Transaction {
                     return Err(STALE.into());
                 }
                 folder
-                    .transfer(&slot.staged, dir, &change.path)
+                    .transfer(&slot.staged, dir, &change.path, Destination::Project)
                     .map_err(|_| STALE)?;
                 slot.installed = true;
             }
@@ -407,7 +442,9 @@ impl Transaction {
             let slot = &slots[i];
             if slot.installed
                 && (!dir.matches(&change.path, &change.after, &slot.identity)
-                    || dir.transfer(&change.path, folder, &slot.retracted).is_err()
+                    || dir
+                        .transfer(&change.path, folder, &slot.retracted, Destination::Recovery)
+                        .is_err()
                     || !folder.matches(&slot.retracted, &change.after, &slot.identity))
             {
                 restored = false;
@@ -415,13 +452,22 @@ impl Transaction {
             }
             if slot.moved
                 && (!folder.matches(&slot.prior, &change.before, &self.original[i])
-                    || folder.transfer(&slot.prior, dir, &change.path).is_err())
+                    || folder
+                        .transfer(&slot.prior, dir, &change.path, Destination::Project)
+                        .is_err())
             {
                 restored = false;
             }
         }
         dir.sync().is_ok() && folder.sync().is_ok() && restored
     }
+}
+
+// Where no-replace rename is unavailable, only private recovery slots
+// may use rename. Publication and restoration must never clobber a file.
+enum Destination {
+    Project,
+    Recovery,
 }
 
 struct Slot {
@@ -734,7 +780,13 @@ mod platform {
             Ok(unlinkat(&self.0, name, AtFlags::REMOVEDIR)?)
         }
 
-        pub(super) fn transfer(&self, from: &Path, to: &Directory, path: &Path) -> io::Result<()> {
+        pub(super) fn transfer(
+            &self,
+            from: &Path,
+            to: &Directory,
+            path: &Path,
+            _destination: Destination,
+        ) -> io::Result<()> {
             #[cfg(any(target_os = "linux", target_os = "macos"))]
             rustix::fs::renameat_with(
                 &self.0,
@@ -745,7 +797,7 @@ mod platform {
             )?;
             #[cfg(not(any(target_os = "linux", target_os = "macos")))]
             {
-                if path.extension().is_some_and(|ext| ext == "py") {
+                if matches!(_destination, Destination::Project) {
                     rustix::fs::linkat(&self.0, from, &to.0, path, AtFlags::empty())?;
                     self.unlink(from)?;
                 } else {
@@ -910,10 +962,16 @@ mod platform {
             fs::remove_dir(self.0.join(name))
         }
 
-        pub(super) fn transfer(&self, from: &Path, to: &Directory, path: &Path) -> io::Result<()> {
+        pub(super) fn transfer(
+            &self,
+            from: &Path,
+            to: &Directory,
+            path: &Path,
+            destination: Destination,
+        ) -> io::Result<()> {
             // Never replace a project file with rename. Only move an
             // original into a fresh slot inside our private directory.
-            if path.extension().is_some_and(|ext| ext == "py") {
+            if matches!(destination, Destination::Project) {
                 fs::hard_link(self.0.join(from), to.0.join(path))?;
                 self.unlink(from)
             } else if matches!(fs::symlink_metadata(to.0.join(path)),Err(e) if e.kind()==io::ErrorKind::NotFound)
@@ -959,6 +1017,217 @@ mod tests {
         let root = dir.path().canonicalize().unwrap();
         fs::write(root.join("quote.py"), OLD).unwrap();
         (dir, root)
+    }
+
+    const EXAMPLES: &str = "quote.quote.examples.json";
+    const CASES: &[u8] = br#"{"version":1,"cases":[{"id":"canary","inputs":{}}]}"#;
+    const EMPTY: &[u8] = br#"{"version":1,"cases":[]}"#;
+
+    fn examples(root: &Path, before: Option<&[u8]>, after: Option<&[u8]>) -> Transaction {
+        Transaction::examples(
+            root,
+            Path::new("quote.py"),
+            "quote",
+            OLD.to_vec(),
+            before.map(<[u8]>::to_vec),
+            after.map(<[u8]>::to_vec),
+        )
+        .unwrap()
+    }
+
+    #[test]
+    fn example_changes_only_touch_the_derived_companion() {
+        let (_dir, root) = project();
+        let path = root.join(EXAMPLES);
+        fs::write(root.join("quote.hug.toml"), b"# presentation").unwrap();
+        let initial = examples(&root, None, Some(CASES));
+        assert_eq!(initial.changes().len(), 1);
+        assert_eq!(initial.changes()[0].path, Path::new(EXAMPLES));
+        assert_ne!(
+            initial.digest(),
+            examples(&root, None, Some(EMPTY)).digest()
+        );
+        assert!(!path.exists());
+        let undo = initial.commit().unwrap();
+        assert_eq!(fs::read(&path).unwrap(), CASES);
+        let redo = undo.commit().unwrap();
+        assert!(!path.exists());
+        redo.commit().unwrap();
+        let undo = examples(&root, Some(CASES), Some(EMPTY)).commit().unwrap();
+        assert_eq!(fs::read(&path).unwrap(), EMPTY);
+        undo.commit().unwrap();
+        let undo = examples(&root, Some(CASES), None).commit().unwrap();
+        assert!(!path.exists());
+        undo.commit().unwrap();
+        assert_eq!(fs::read(path).unwrap(), CASES);
+        assert_eq!(fs::read(root.join("quote.py")).unwrap(), OLD);
+        assert_eq!(
+            fs::read(root.join("quote.hug.toml")).unwrap(),
+            b"# presentation"
+        );
+        assert!(pending(&root, false).unwrap().is_empty());
+    }
+
+    #[test]
+    fn example_path_and_review_are_bound_to_the_chosen_function() {
+        let (_dir, root) = project();
+        let source = b"def calculate_shipping(): pass\ndef pickup(): pass\n";
+        fs::write(root.join("file.py"), source).unwrap();
+        let review = |function: &str| {
+            Transaction::examples(
+                &root,
+                Path::new("file.py"),
+                function,
+                source.to_vec(),
+                None,
+                Some(CASES.to_vec()),
+            )
+            .unwrap()
+        };
+        let proposal = review("calculate_shipping");
+        assert_eq!(
+            proposal.changes()[0].path,
+            Path::new("file.calculate_shipping.examples.json")
+        );
+        assert_ne!(proposal.digest(), review("pickup").digest());
+        assert_eq!(proposal.digest(), review("calculate_shipping").digest());
+    }
+
+    #[test]
+    fn no_untrusted_example_names_or_generic_json_writes() {
+        let (_dir, root) = project();
+        let review = |module: &str, function: &str| {
+            Transaction::examples(
+                &root,
+                Path::new(module),
+                function,
+                OLD.to_vec(),
+                None,
+                Some(CASES.to_vec()),
+            )
+        };
+        for module in [
+            "./quote.py",
+            "a/../quote.py",
+            "a\\b.py",
+            "con.py",
+            "quote.hug.toml",
+            EXAMPLES,
+        ] {
+            assert!(review(module, "quote").is_err(), "{module}");
+        }
+        for function in [
+            "", "_hidden", "3bad", "a/b", "../quote", "a\\b", "q:stream", "q.other", "q\0", "a-b",
+        ] {
+            assert!(review("quote.py", function).is_err(), "{function}");
+        }
+        assert!(Transaction::examples(
+            &root,
+            Path::new("quote.py"),
+            "quote",
+            OLD.to_vec(),
+            None,
+            None
+        )
+        .is_err());
+        assert!(
+            Transaction::prepare(&root, vec![edit(EXAMPLES, None, Some(CASES))], vec![]).is_err()
+        );
+        assert!(Transaction::prepare(
+            &root,
+            vec![edit("home.py", None, Some(NEW))],
+            vec![(EXAMPLES.into(), None)]
+        )
+        .is_err());
+        assert_eq!(fs::read_dir(&root).unwrap().count(), 1);
+    }
+
+    #[test]
+    fn example_source_and_companion_are_preconditions_even_during_undo() {
+        for file in ["quote.py", EXAMPLES] {
+            for undo in [false, true] {
+                let (_dir, root) = project();
+                let op = examples(&root, None, Some(CASES));
+                let op = if undo { op.commit().unwrap() } else { op };
+                fs::write(root.join(file), b"external").unwrap();
+                assert!(op.commit().is_err());
+                assert_eq!(fs::read(root.join(file)).unwrap(), b"external");
+                if file != EXAMPLES {
+                    assert_eq!(root.join(EXAMPLES).exists(), undo);
+                }
+                assert!(pending(&root, false).unwrap().is_empty());
+            }
+        }
+
+        let (_dir, root) = project();
+        fs::write(root.join(EXAMPLES), CASES).unwrap();
+        let result = examples(&root, Some(CASES), Some(EMPTY)).commit_with(|index| {
+            if index == 1 {
+                fs::write(root.join("quote.py"), NEW).unwrap();
+            }
+            Ok(())
+        });
+        assert!(result.is_err());
+        assert_eq!(fs::read(root.join(EXAMPLES)).unwrap(), CASES);
+        assert_eq!(fs::read(root.join("quote.py")).unwrap(), NEW);
+        assert!(pending(&root, false).unwrap().is_empty());
+    }
+
+    #[test]
+    fn example_recovery_retains_displaced_bytes_without_disclosing_or_overwriting() {
+        let (_dir, root) = project();
+        let path = root.join(EXAMPLES);
+        fs::write(&path, CASES).unwrap();
+        let result = examples(&root, Some(CASES), None).commit_with(|index| {
+            if index == 1 {
+                // A concurrent creator wins even over restoration on rollback.
+                fs::write(&path, b"external").unwrap();
+                return Err("stop".into());
+            }
+            Ok(())
+        });
+        let names = pending(&root, false).unwrap();
+        assert_eq!(names.len(), 1);
+        assert!(matches!(result, Err(msg) if msg.contains(&names[0]) && !msg.contains("canary")));
+        let folder = root.join(&names[0]);
+        assert_eq!(fs::read(folder.join("0.old")).unwrap(), CASES);
+        let text = fs::read_to_string(folder.join(MANIFEST)).unwrap();
+        assert!(!text.contains("canary") && !text.contains("def quote"));
+        let manifest: serde_json::Value = serde_json::from_str(&text).unwrap();
+        assert_eq!(manifest["changes"][0]["file"], EXAMPLES);
+        assert_eq!(
+            manifest["changes"][0]["before"],
+            format!("{:x}", Sha256::digest(CASES))
+        );
+        assert!(manifest["changes"][0]["after"].is_null());
+        fs::write(folder.join(MANIFEST), b"../malicious").unwrap();
+        let retry = examples(&root, Some(b"external"), None);
+        assert!(matches!(retry.commit(), Err(msg) if msg == RECOVERY));
+        assert_eq!(fs::read(path).unwrap(), b"external");
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn linked_example_destinations_are_never_replaced() {
+        let (_dir, root) = project();
+        let path = root.join(EXAMPLES);
+        let external = root.join("original.json");
+        fs::write(&external, CASES).unwrap();
+        let op = examples(&root, None, Some(EMPTY));
+        std::os::unix::fs::symlink(&external, &path).unwrap();
+        assert!(op.commit().is_err());
+        fs::remove_file(&path).unwrap();
+        fs::hard_link(&external, &path).unwrap();
+        assert!(Transaction::examples(
+            &root,
+            Path::new("quote.py"),
+            "quote",
+            OLD.to_vec(),
+            Some(CASES.to_vec()),
+            None
+        )
+        .is_err());
+        assert_eq!(fs::read(external).unwrap(), CASES);
     }
 
     #[test]

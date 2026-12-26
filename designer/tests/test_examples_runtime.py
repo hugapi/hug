@@ -1,0 +1,233 @@
+"""First-class examples at the installed studio boundary, with import tripwires."""
+
+import json
+import os
+import sys
+import unittest
+from pathlib import Path
+
+sys.path.insert(0, str(Path(__file__).resolve().parent))
+from test_runtime import HUG, NAME, Project, api, server
+
+SHIPPING = b'''import hug
+from pathlib import Path
+
+Path("imported").touch()
+
+@hug.example(weight=10, international=True).named("International").returns(45)
+@hug.example(weight=-1).named("Negative weight").raises(ValueError)
+@hug.example(weight=2).named("Try a small parcel")
+def calculate_shipping(weight: float, international: bool = False):
+    """Calculate shipping.
+
+    >>> calculate_shipping(10)
+    12.5
+    """
+    Path("called").touch()
+    if weight < 0:
+        raise ValueError("Weight cannot be negative.")
+    return weight * (4.50 if international else 1.25)
+'''
+
+ZERO = {
+    "id": "zero",
+    "name": "Empty parcel",
+    "inputs": {"weight": 0, "international": False},
+    "expectation": {"kind": "returns", "value": 0},
+}
+
+
+class Examples(Project):
+    def setUp(self):
+        super().setUp()
+        self.source.write_bytes(SHIPPING)
+        self.companion = self.source.with_suffix(".calculate_shipping.examples.json")
+        self.url = self.enterContext(
+            server(
+                self.project,
+                HUG,
+                "design",
+                "--web",
+                "--no-open",
+                NAME,
+                python=sys.executable,
+            )
+        )
+
+    def catalog(self):
+        return api(self.url, "open", target=0)
+
+    def load(self, opened, index, status=200):
+        return api(
+            self.url,
+            "examplepreview",
+            target=0,
+            revision=opened["revision"],
+            id=opened["examples"][index]["id"],
+            status=status,
+        )
+
+    def write(self, *cases):
+        self.companion.write_text(json.dumps({"version": 1, "cases": cases}))
+
+    def test_one_definition_three_origins_no_execution(self):
+        self.write(ZERO)
+        files = {p.name: p.read_bytes() for p in self.project.iterdir()}
+        opened = self.catalog()
+        cases = opened["examples"]
+        self.assertEqual(
+            [c["source"] for c in cases], ["decorator"] * 3 + ["doctest", "companion"]
+        )
+        self.assertEqual(len({c["id"] for c in cases}), 5)
+        self.assertNotIn("inputs", json.dumps(cases))
+        self.assertNotIn("12.5", json.dumps(opened))
+        self.assertNotIn("ValueError", json.dumps(opened))
+        for i, (inputs, expected) in enumerate(
+            [
+                (
+                    {"weight": 10, "international": True},
+                    {"kind": "returns", "value": 45},
+                ),
+                ({"weight": -1}, {"kind": "raises", "value": "ValueError"}),
+                ({"weight": 2}, {"kind": "input"}),
+                ({"weight": 10}, {"kind": "returns", "value": 12.5}),
+                (ZERO["inputs"], ZERO["expectation"]),
+            ]
+        ):
+            loaded = self.load(opened, i)
+            self.assertEqual(loaded, {"inputs": inputs, "expectation": expected})
+        self.assertIs(loaded["inputs"]["international"], False)
+        self.assertEqual(
+            {p.name: p.read_bytes() for p in self.project.iterdir()}, files
+        )
+
+    def test_same_id_changed_input_or_source_invalidates_selection(self):
+        self.write(ZERO)
+        opened = self.catalog()
+        self.write(ZERO | {"inputs": {"weight": 1}})
+        status = api(self.url, "status", target=0)
+        self.assertNotEqual(opened["example_revision"], status["example_revision"])
+        self.load(opened, -1, 409)
+        fresh = self.catalog()
+        self.assertEqual(self.load(fresh, -1)["inputs"], {"weight": 1})
+        self.source.write_bytes(SHIPPING.replace(b"weight:", b"mass:"))
+        self.load(fresh, -1, 409)
+        stale = self.catalog()
+        self.assertTrue(stale["example_issues"])
+        self.assertFalse(stale.get("examples"))
+        self.assertFalse((self.project / "imported").exists())
+
+    def test_unsafe_duplicate_or_unsupported_values_are_withheld(self):
+        for case in [
+            ZERO | {"inputs": {"secret": "SENSITIVE"}},
+            ZERO | {"expectation": {"kind": "returns", "value": "Bearer SENSITIVE"}},
+            ZERO | {"inputs": {"weight": 2**53 + 1}},
+            ZERO | {"inputs": {"weight": 10}},
+        ]:
+            self.write(case)
+            opened = self.catalog()
+            self.assertTrue(opened["example_issues"])
+            self.assertFalse(opened.get("examples"))
+            self.assertNotIn("SENSITIVE", json.dumps(opened))
+        self.assertFalse((self.project / "imported").exists())
+
+    def edit(self, edit, status=200):
+        opened = self.catalog()
+        args = {
+            "target": 0,
+            "revision": opened["revision"],
+            "example_revision": opened.get("example_revision"),
+            "edit": edit,
+        }
+        review = api(self.url, "examplechange", **args, status=status)
+        if status == 200:
+            self.assertEqual(review["file"], self.companion.name)
+            self.assertIn(self.companion.name, review["diff"])
+            return args | {"digest": review["digest"], "acknowledged": True}
+        return review
+
+    def test_companion_review_replace_delete_undo_and_redo(self):
+        entry = ZERO.copy()
+        create = {"kind": "create", "id": entry.pop("id"), "case": entry}
+        request = self.edit(create)
+        self.assertFalse(self.companion.exists())
+        api(
+            self.url, "examplechange", status=409, **(request | {"acknowledged": False})
+        )
+        api(self.url, "examplechange", **request)
+        first = self.companion.read_bytes()
+        self.assertEqual(json.loads(first)["cases"], [ZERO])
+        opened = self.catalog()
+        self.edit({"kind": "remove", "selection": opened["examples"][0]["id"]}, 409)
+        case = entry | {"name": "Zero weight"}
+        change = self.edit(
+            {"kind": "replace", "selection": opened["examples"][-1]["id"], "case": case}
+        )
+        api(self.url, "examplechange", **change)
+        second = self.companion.read_bytes()
+        self.assertEqual(json.loads(second)["cases"], [ZERO | {"name": "Zero weight"}])
+        delete = self.edit(
+            {"kind": "remove", "selection": self.catalog()["examples"][-1]["id"]}
+        )
+        result = api(self.url, "examplechange", **delete)
+        self.assertFalse(self.companion.exists())
+        for expected in (second, None):
+            selected = {"target": 0, "token": result["reverse"]}
+            review = api(self.url, "exampleundo", **selected)
+            result = api(
+                self.url,
+                "exampleundo",
+                **selected,
+                digest=review["digest"],
+                acknowledged=True,
+            )
+            self.assertEqual(
+                self.companion.read_bytes() if self.companion.exists() else None,
+                expected,
+            )
+        self.assertEqual(self.source.read_bytes(), SHIPPING)
+        self.assertEqual(list(self.project.iterdir()), [self.source])
+
+    def test_disclosure_denied_and_stale_save_preserves_external_bytes(self):
+        case = ZERO.copy()
+        edit = {"kind": "create", "id": case.pop("id"), "case": case}
+        rejected = self.edit(edit | {"case": case | {"name": "Bearer SENSITIVE"}}, 409)
+        self.assertNotIn("SENSITIVE", rejected)
+        request = self.edit(edit)
+        self.write(ZERO | {"name": "External"})
+        expected = self.companion.read_bytes()
+        api(self.url, "examplechange", **request, status=409)
+        self.assertEqual(self.companion.read_bytes(), expected)
+        delete = self.edit(
+            {"kind": "remove", "selection": self.catalog()["examples"][-1]["id"]}
+        )
+        self.source.write_bytes(SHIPPING + b"\n# changed\n")
+        api(self.url, "examplechange", **delete, status=409)
+        self.assertEqual(self.companion.read_bytes(), expected)
+        self.assertFalse((self.project / "imported").exists())
+
+    def test_refuse_ambiguous_case_folded_example_ownership(self):
+        self.write(ZERO)
+        self.source.write_bytes(
+            SHIPPING + b"\ndef Calculate_Shipping(weight:float): return weight\n"
+        )
+        opened = self.catalog()
+        self.assertNotIn("examples", opened)
+        self.assertIn("case-insensitive", opened["example_issues"][0])
+        case = ZERO.copy()
+        self.edit({"kind": "create", "id": case.pop("id"), "case": case}, 409)
+
+    @unittest.skipUnless(os.name == "posix", "Checks POSIX no-follow and link counts")
+    def test_linked_examples_rejected(self):
+        self.write(ZERO)
+        copy = self.companion.with_suffix(".copy")
+        self.companion.rename(copy)
+        for link in (self.companion.symlink_to, self.companion.hardlink_to):
+            link(copy)
+            self.assertTrue(self.catalog()["example_issues"])
+            self.companion.unlink()
+        self.assertFalse((self.project / "imported").exists())
+
+
+if __name__ == "__main__":
+    unittest.main()
