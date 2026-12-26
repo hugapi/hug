@@ -99,6 +99,7 @@ class PairedInstall(unittest.TestCase):
                     "blank/",
                     "SHA256SUMS",
                     "shipping/file.py",
+                    "shipping/file.calculate_shipping.hug.json",
                     "board/board.py",
                     "library/books.py",
                     "wheelhouse/" + core.name,
@@ -107,6 +108,11 @@ class PairedInstall(unittest.TestCase):
             )
             guide = archive.read("README.md")
             self.assertIn(b"hug design calculate_shipping", guide)
+            self.assertIn(b"hug test calculate_shipping --interfaces", guide)
+            fixture = "shipping/file.calculate_shipping.hug.json"
+            self.assertEqual(
+                archive.read(fixture), (ROOT / "examples" / fixture).read_bytes()
+            )
             self.assertIn(b"python3.12 -m venv .venv", guide)
             self.assertLess(
                 guide.index(b"unset HUG_PYTHON"), guide.index(b"hug --protocol")
