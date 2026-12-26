@@ -278,6 +278,77 @@ class Examples(Project):
         self.assertFalse(stale.get("example_editable"))
         self.assertFalse((self.project / "imported").exists())
 
+    def test_clean_ineligible_inputs_explain_available_label_edits(self):
+        nested = b"""from dataclasses import dataclass
+
+@dataclass
+class Address:
+    city: str
+
+@dataclass
+class Parcel:
+    destination: Address
+
+def calculate_shipping(parcel: Parcel): pass
+"""
+        upload = b"""from typing import Annotated
+
+def calculate_shipping(photo: Annotated[bytes, hug.File(max_bytes=24_000)]): pass
+"""
+        for code, key, reason in (
+            (nested, "parcel.destination.city", "nested"),
+            (upload, "photo", "upload"),
+        ):
+            with self.subTest(key=key):
+                source = b'import hug\nraise RuntimeError("do not import")\n' + code
+                self.source.write_bytes(source)
+                opened = self.catalog()
+                self.assertEqual([f["name"] for f in opened["fields"]], [key])
+                self.assertNotIn("example_editable", opened)
+                self.assertNotIn("examples", opened)
+                self.assertNotIn("example_repair", opened)
+                (hint,) = opened["example_issues"]
+                self.assertIn(reason, hint)
+                self.assertIn("label", hint)
+                self.assertIn("hint", hint)
+                api(
+                    self.url,
+                    "examplepreview",
+                    status=409,
+                    target=0,
+                    revision=opened["revision"],
+                    id="unknown",
+                )
+                self.assertEqual(self.source.read_bytes(), source)
+                self.assertEqual(list(self.project.iterdir()), [self.source])
+
+    def test_eligibility_hint_never_replaces_source_or_companion_diagnostics(self):
+        code = b"""import hug
+from typing import Annotated
+
+def calculate_shipping(photo: Annotated[bytes, hug.File(max_bytes=24_000)]): pass
+"""
+        self.source.write_bytes(
+            code.replace(
+                b"def calculate_shipping",
+                b'@hug.example(photo="REJECTED_INPUT").named("REJECTED_NAME")\ndef calculate_shipping',
+            )
+        )
+        opened = self.catalog()
+        (diagnostic,) = opened["example_issues"]
+        self.assertIn("Example at line", diagnostic)
+        self.assertNotIn("REJECTED", json.dumps(opened))
+        self.source.write_bytes(code)
+        self.write(ZERO | {"inputs": {"photo": "REJECTED_INPUT"}})
+        original = self.companion.read_bytes()
+        opened = self.catalog()
+        (diagnostic,) = opened["example_issues"]
+        self.assertIn("scalar inputs", diagnostic)
+        self.assertNotIn("REJECTED", json.dumps(opened))
+        self.assertNotIn("examples", opened)
+        self.assertEqual(self.companion.read_bytes(), original)
+        self.assertEqual(self.source.read_bytes(), code)
+
     def test_unsafe_duplicate_or_unsupported_values_are_withheld(self):
         for case in [
             ZERO | {"inputs": {"secret": "SENSITIVE"}},

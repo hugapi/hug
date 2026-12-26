@@ -73,6 +73,20 @@ pub(super) fn describe(result: &mut Value, symbol: &Symbol, snapshot: &Snapshot)
         }
     }
     let mut catalog = example_catalog(symbol, text.as_deref());
+    // Explain missing actions on an otherwise clean form. Keep the shared
+    // catalog's diagnostics intact, including any rejected example.
+    if !symbol.example_eligible && catalog.issues.is_empty() {
+        if symbol.fields.iter().any(|field| field.has_file_hint()) {
+            result["example_issues"] = json!([
+                "Source examples cannot include uploads. You can still edit the file label and hint."
+            ]);
+        } else if symbol.fields.iter().any(|field| field.name.contains('.')) {
+            result["example_issues"] = json!([
+                "Source examples require scalar inputs. You can still edit labels and hints for nested fields."
+            ]);
+        }
+        return;
+    }
     let mut choices = vec![];
     for item in catalog.cases {
         let case = item.example;
