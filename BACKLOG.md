@@ -11,9 +11,9 @@ Keep isolated build directories and environments for parallel verification.
 | Owner | Area | Acceptance check |
 | --- | --- | --- |
 | Lead | Release evidence | Track the [frozen Linux trial](research/release-evidence.md), platform jobs and next build separately |
-| Access | Existing libraries | Keep arbitrary library output separate from browser readiness and verify cleanup |
-| Parity | Example publication | Explain the example set before docs export without printing example inputs |
-| Numbers | Library changes | Bound trusted inspection time and output and reject malformed receipts |
+| Access | Existing libraries | Exercise keyboard-only trust, cancellation and focus recovery in Qt |
+| Parity | Example publication | Verify the same named prices in docs, OpenAPI and the running application |
+| Numbers | Library changes | Compare one review per callable with shared preparation for a single listing |
 | hug studio team | Native workspace and browser editor | Share inert widgets, review, save, rollback, run and verify both interfaces |
 
 Next native gates include desktop accessibility on each platform,
@@ -37,7 +37,7 @@ See [core](research/core-readiness.md) and [application](research/application-re
 reviews for reproductions. Never infer access from a provider count.
 
 1. Extend the [release evidence](research/release-evidence.md) from the local
-   protocol 26 kit to repaired wheel and cross-platform artifact identities.
+   protocol 28 kit to repaired wheel and cross-platform artifact identities.
 2. Verify exact wheel and upgrade evidence for Windows, Linux and macOS.
    Preserve platform limits in the release checklist.
 3. Recheck the WebKit keyboard issue and screen reader behavior.

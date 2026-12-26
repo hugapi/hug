@@ -3,6 +3,7 @@
 import json
 import os
 import shlex
+import shutil
 import subprocess
 import sysconfig
 import tempfile
@@ -47,10 +48,9 @@ class DocumentedExamples(unittest.TestCase):
     def cases(self, *cases):
         self.companion.write_text(json.dumps({"version": 1, "cases": cases}))
 
-    def build(self, folder, *, examples=True, rejected=False):
-        args = ["--examples"] if examples else []
+    def invoke(self, *args, rejected=False):
         result = subprocess.run(
-            [self.cli, "docs", ".", *args, "--build", folder],
+            [self.cli, "docs", ".", *args],
             cwd=self.root,
             env=dict(os.environ, HUG_PYTHON=str(self.root / "missing"), PATH=""),
             timeout=10,
@@ -60,6 +60,11 @@ class DocumentedExamples(unittest.TestCase):
         )
         self.assertFalse((self.root / "imported").exists())
         self.assertEqual(result.returncode, 2 if rejected else 0, result)
+        return result
+
+    def build(self, folder, *, examples=True, rejected=False):
+        args = ["--examples"] if examples else []
+        result = self.invoke(*args, "--build", folder, rejected=rejected)
         dest = self.root / folder
         if rejected:
             self.assertFalse(dest.exists())
@@ -72,22 +77,54 @@ class DocumentedExamples(unittest.TestCase):
         }
 
     def review(self, *args, rejected=False):
-        result = subprocess.run(
-            [self.cli, "docs", ".", *args, "--explain"],
-            cwd=self.root,
-            env=dict(os.environ, HUG_PYTHON=str(self.root / "missing"), PATH=""),
-            timeout=10,
-            check=False,
-            capture_output=True,
-            encoding="utf-8",
-        )
-        self.assertEqual(result.returncode, 2 if rejected else 0, result)
-        self.assertFalse((self.root / "imported").exists())
+        result = self.invoke(*args, "--explain", rejected=rejected)
         self.assertNotIn("CANARY", result.stdout + result.stderr)
         if rejected:
             self.assertEqual(result.stdout, "")
             return result.stderr
         return result.stdout
+
+    def test_quotes_export_and_review_with_examples_before_or_after_mode(self):
+        self.root = shutil.copytree(
+            Path(__file__).resolve().parents[1] / "examples/quotes",
+            self.root / "quotes",
+        )
+        reference = "reference/file/quote_shipping/index.html"
+        ordinary = self.build("ordinary", examples=False)[reference]
+        published = self.build("reviewed")[reference]
+        self.invoke("--build", "another site", "--examples")
+        self.assertEqual(
+            (self.root / "another site" / reference).read_bytes(), published
+        )
+        for text in (
+            b"Domestic",
+            b"International",
+            b"Empty",
+            b"Negative",
+            b"12.5",
+            b"ValueError",
+        ):
+            self.assertNotIn(text, ordinary)
+            self.assertIn(text, published)
+        review = self.invoke("--explain", "--examples").stdout
+        self.assertEqual(review, self.review("--examples"))
+        self.assertIn("Examples selected for export: 4", review)
+
+    def test_conflicting_modes_and_duplicate_opt_in_do_not_export(self):
+        before = set(self.root.iterdir())
+        for args in (
+            ("--build", "site", "--explain"),
+            ("--no-open", "--build", "site", "--examples"),
+            ("--build", "--examples"),
+            ("--build", "--no-open"),
+            ("--examples", "--build", "site", "--examples"),
+            ("--build", "--examples", "site"),
+        ):
+            with self.subTest(args=args):
+                error = self.invoke(*args, rejected=True).stderr
+                self.assertIn("Usage: hug docs .", error)
+                self.assertIn("--build site --examples", error)
+                self.assertEqual(set(self.root.iterdir()), before)
 
     def test_review_shows_publication_scope_without_values_or_execution(self):
         (self.root / "pyproject.toml").write_text(
@@ -273,3 +310,5 @@ class DocumentedExamples(unittest.TestCase):
             self.assertIn("Updated", fresh)
             self.assertNotIn('id="hug-stale"', fresh)
             self.assertFalse((self.root / "imported").exists())
+        with preview(self.root, "docs", ".", "--no-open", "--examples") as get:
+            self.assertEqual(get("/" + REFERENCE)[1], fresh)

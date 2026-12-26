@@ -1342,6 +1342,14 @@ ran separately. No human or production deployment results are implied.
   retested on a later development wheel after four completed POSTs were
   incorrectly reported as abandoned.
 
+### Protocol 28 rehearsal
+
+The [archive and installer checks](research/release-evidence.md#protocol-28-compiled-function-rehearsal)
+at `2ab62503` include 1,141 installed passes, desktop previews and three
+browser runs. [Keyboard evidence](research/webkit-keyboard.md) still
+shows lost keystrokes after a no-script error link in Linux WebKit.
+Later fixes below need a fresh paired build.
+
 ### 327 · First-class examples
 
 The source [collector](crates/hug-source/src/examples.rs) and
@@ -1356,7 +1364,11 @@ and [web drafts](browser_tests/test_example_loading.py) check reuse.
 [OpenAPI](tests/test_openapi_example.py) and [project references](tests/test_docs_examples.py)
 require opt-in for generated examples. See [the guide](docs/fixtures.md).
 The companion [edit planner](crates/hug-source/src/example_edits.rs) returns
-a proposal. [Rename tests](tests/test_example_recovery.py) exercise stale input repair. Verify both studio hosts through editing, stale repair, preview,
+a proposal. [Rename tests](tests/test_example_recovery.py) exercise stale
+input repair. [The shipping walkthrough](examples/quotes/README.md) has
+one [price regression test](tests/test_quotes.py) and a [browser replay](browser_tests/test_quotes.py).
+[Positional examples](tests/test_selected_example.py) restore supplied
+arguments before the slash. Verify both studio hosts through editing, stale repair, preview,
 a deliberate mismatch and recovery. Composed state fixtures remain open.
 
 ### 328 · Using existing Python libraries
@@ -1374,6 +1386,11 @@ can request a live signature separately. The [planner](crates/hug-author/src/pag
 checks the [import path](crates/hug-author/tests/library_origin.rs) and writes
 an ordinary Python import and reviewed scalar binding into the proposal.
 [Generated application tests](tests/test_generated_app.py) run that source
-on both surfaces. Verify the reviewed selection and generated app in
-both studio hosts, keep suggested types optional and test moving the authored
-app to a different environment. Broader stub coverage remains open.
+on both surfaces. [Moving the generated application](research/library-relocation.md)
+exposed a new optional field after a dependency update. The saved binding
+now requires explicit types for every input. A reopened editor can call
+`check_library_binding` with a fresh catalog and a reviewed signature for
+a file-backed extension. [Cancellation](tests/test_desktop_library_browser.py)
+covers stalled native imports before a window becomes interactive.
+Verify the reviewed selection and generated app in both studio hosts.
+Broader stub coverage and authoring from built-in modules remain open.

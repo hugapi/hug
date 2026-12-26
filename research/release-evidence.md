@@ -310,3 +310,35 @@ bindings and trusted signature inspection. No owner outcome is recorded.
 | Core wheel | `7cb2a9f159f1f6235d4d926b38aa5027f77e3da76d859961bebbaf63d570f28f` |
 | Studio wheel | `88d4fdc79f44feb28daea8ae0d1d6ca0c7c0413605188bc42de3542602111230` |
 | Private archive | `e2a0894fa9deb017c10822c401996289aefdfea5d0dd5fafc597dbd961b1f1c8` |
+
+## Protocol 28 compiled-function rehearsal
+
+Core `2ab62503` and hug studio `3333a104` on Linux x86-64 used CPython
+3.12.16 and Qt 6.12.1 offscreen. The archive passed the offline install
+check and both editor previews. The verifier checked protocol 27
+(`d59518ad`) → 28 → 27, including startup refusal before project import
+on crossed versions. The exported manual contained 78 files.
+
+| Check | Passed | Skipped | Expected failures |
+| --- | ---: | ---: | ---: |
+| Rust workspace | 515 | 0 | 0 |
+| Python extension unit tests | 23 | 0 | 0 |
+| Installed tests including Qt | 1141 | 69 | 0 |
+| Chromium | 109 | 9 | 0 |
+| Firefox | 106 | 12 | 0 |
+| WebKit | 105 | 12 | 1 |
+
+The [WebKit keyboard comparison](webkit-keyboard.md) accounts for the
+expected failure. Tests ran against an unpacked Git archive with the
+authoring example executable available. Skips include optional dependencies,
+other platforms and separate generated fixture binaries. Rust formatting
+and Clippy passed. See the [hosted matrix](https://github.com/hugapi/hug/actions/runs/51895495792)
+for distinct platform builds. This pair predates the [stricter library
+binding check](library-relocation.md) and native import cancellation.
+
+| Artifact | SHA-256 |
+| --- | --- |
+| Core source | `ea04a3b3c833d08103a24752bc555c5651437f52434cb4ee75365d5b825efa75` |
+| Core wheel | `adee6505762c8434b0ae332412e833a7dfa78d901f763b553cde2f9354f98bad` |
+| Studio wheel | `eb4494c6a6282cdbb2e53a9d2588e72ecca6174973cac3fba2aec90e49624da6` |
+| Candidate report | `93a313050787c104cec6ada21255f8fa63e1134596b22fefa2c78bf9d6f231ec` |

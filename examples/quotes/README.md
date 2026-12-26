@@ -29,7 +29,8 @@ hug test quote_shipping --interfaces
 The interface fixture refers to examples by name. Three prices are
 checked through Python, the CLI and HTTP. A separate malformed request
 checks the HTTP field error. Negative weight is a Python exception case.
-The browser and native adapters are optional in this fixture.
+This fixture selects Python, CLI and HTTP. To include either interface, add
+`"browser"` or `"native"` to a named case on a prepared machine.
 
 In a disposable copy, change the international rate from 4.50 to 5.00.
 Run the tests again. The unrelated scenarios still pass and International

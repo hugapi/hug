@@ -16,9 +16,13 @@ use std::{
 use tokio::sync::Mutex;
 
 pub fn run(root: Option<&Path>, args: impl Iterator<Item = String>) -> Result<u8, String> {
-    let mut args = args.peekable();
-    let examples = root.is_some() && args.next_if(|a| a == "--examples").is_some();
     let args: Vec<_> = args.collect();
+    // Keep --build and its destination together. Strip at most one opt-in.
+    let (examples, args) = match args.as_slice() {
+        [first, rest @ ..] if root.is_some() && first == "--examples" => (true, rest),
+        [rest @ .., last] if root.is_some() && last == "--examples" => (true, rest),
+        all => (false, all),
+    };
     let root = root
         .map(Path::canonicalize)
         .transpose()
@@ -27,8 +31,14 @@ pub fn run(root: Option<&Path>, args: impl Iterator<Item = String>) -> Result<u8
         Some(path) => docs::build(path, examples),
         None => docs::manual::build(),
     };
-    match args.as_slice() {
-        [flag, output] if flag == "--build" => {
+    match args {
+        [flag, output]
+            if flag == "--build"
+                && !matches!(
+                    output.as_str(),
+                    "" | "--no-open" | "--explain" | "--examples" | "--build"
+                ) =>
+        {
             let files = build()?;
             docs::export(&files, Path::new(output))?;
             println!("Wrote {} files to {output}", files.len());
@@ -41,7 +51,10 @@ pub fn run(root: Option<&Path>, args: impl Iterator<Item = String>) -> Result<u8
             }
             Some(_) => {
                 return Err(
-                    "Usage: hug docs . [--examples] [--no-open | --explain | --build DIR]".into(),
+                    "Usage: hug docs . [--examples] [--no-open | --explain | --build DIR]\n\
+                     Choose one mode. Use --examples once, before or after the mode.\n\
+                     Try hug docs . --build site --examples to export reviewed examples."
+                        .into(),
                 )
             }
             None => return Err("Usage: hug docs --manual [--no-open | --build DIR]".into()),

@@ -1,5 +1,7 @@
 use crate::{source, StaticField, Symbol};
-use ruff_python_ast::{Arguments, Expr, ModModule, Number, Operator, Stmt, StmtFunctionDef};
+use ruff_python_ast::{
+    Arguments, Expr, ModModule, Number, Operator, Stmt, StmtFunctionDef, UnaryOp,
+};
 use ruff_python_parser::Parsed;
 use ruff_text_size::Ranged;
 use std::path::Path;
@@ -487,14 +489,14 @@ fn parameter(
         }
     }
     let inferred = ty.is_none();
+    let literal_default = visible.and_then(|expr| match expr {
+        Expr::NoneLiteral(_) => Some("None"),
+        _ => literal(expr),
+    });
     let kind = if inferred {
-        match default {
-            Some(Expr::BooleanLiteral(_)) => Some("bool".into()),
-            Some(Expr::StringLiteral(_)) => Some("str".into()),
-            Some(Expr::NumberLiteral(number)) if number.value.is_int() => Some("int".into()),
-            Some(Expr::NumberLiteral(number)) if number.value.is_float() => Some("float".into()),
-            _ => None,
-        }
+        literal_default
+            .filter(|ty| *ty != "None")
+            .map(str::to_owned)
     } else {
         resolved.or(hint)
     };
@@ -557,6 +559,7 @@ fn parameter(
     };
     fields.push(StaticField {
         name: name.into(),
+        literal_default,
         inferred_from_default: inferred && kind.is_some(),
         annotation: kind,
         binding,
@@ -575,6 +578,20 @@ fn parameter(
         control,
         validation,
     });
+}
+
+pub(crate) fn literal(expr: &Expr) -> Option<&'static str> {
+    let number = match expr {
+        Expr::BooleanLiteral(_) => return Some("bool"),
+        Expr::StringLiteral(_) => return Some("str"),
+        Expr::UnaryOp(unary) if matches!(unary.op, UnaryOp::USub | UnaryOp::UAdd) => &unary.operand,
+        _ => expr,
+    };
+    match number {
+        Expr::NumberLiteral(n) if n.value.is_int() => Some("int"),
+        Expr::NumberLiteral(n) if n.value.is_float() => Some("float"),
+        _ => None,
+    }
 }
 
 fn simple_type(name: &str) -> Option<&str> {

@@ -10,8 +10,8 @@ use std::{
 
 mod library;
 pub use library::{
-    check_library_binding, insert_inspected_library, insert_library, plan_inspected_library,
-    plan_library, LibraryForm,
+    check_library_binding, check_library_inputs, insert_inspected_library, insert_library,
+    plan_inspected_library, plan_library, LibraryForm,
 };
 pub type Workspace = BTreeMap<String, String>;
 

@@ -61,16 +61,14 @@ impl LibraryForm<'_> {
             return Err("Confirm a type for each of 1–32 public inputs.".into());
         }
         let mut arguments = vec![member.to_owned()];
-        let mut add = |name: &str, expected: Option<&str>, inferred: bool| -> Result<(), String> {
+        let mut add = |name: &str, expected: Option<&str>| -> Result<(), String> {
             let ty = self
                 .types
                 .get(name)
                 .ok_or("Confirm the type of every public input.")?;
             if !identifier(name)
                 || !matches!(ty.as_str(), "int" | "float" | "str" | "bool")
-                || expected.is_some_and(|expected| {
-                    expected != ty && !(inferred && expected == "int" && ty == "float")
-                })
+                || expected.is_some_and(|expected| expected != ty)
             {
                 return Err(format!(
                     "Choose a compatible public scalar type for {name}."
@@ -104,7 +102,7 @@ impl LibraryForm<'_> {
             }
             let mut observed = vec![];
             for field in live.fields {
-                add(&field.name, field.annotation.as_str(), false)?;
+                add(&field.name, field.annotation.as_str())?;
                 let binding = field.binding.replace('_', " ");
                 let required = if field.required {
                     "required"
@@ -119,19 +117,14 @@ impl LibraryForm<'_> {
                 .symbol
                 .as_ref()
                 .ok_or("Select a Python source function with explicit, reviewable inputs.")?;
-            if !symbol.library_bindable || !symbol.public || symbol.fields.len() != self.types.len()
-            {
-                return Err("Choose an undecorated function with 1–32 public scalar parameters. Confirm a type for each input.".into());
+            check_library_inputs(symbol, self.types)?;
+            if symbol.fields.len() != self.types.len() {
+                return Err(
+                    "Confirm every input including optional parameters before saving.".into(),
+                );
             }
             for field in &symbol.fields {
-                if field.has_file_hint() {
-                    return Err("Choose public scalar inputs without file hints.".into());
-                }
-                add(
-                    &field.name,
-                    field.annotation.as_deref(),
-                    field.inferred_from_default,
-                )?;
+                arguments.push(format!("{}={}", field.name, self.types[&field.name]));
             }
             None
         };
@@ -299,4 +292,48 @@ pub fn check_library_binding(
     .checked(files, path, receipt)
     .map(|_| ())
     .map_err(|reason| format!("Review {module}.{function}. {reason}"))
+}
+
+/// Check explicit choices against known public scalar inputs without imports.
+/// The live worker must still check computed defaults and the real signature.
+pub fn check_library_inputs(
+    symbol: &hug_source::Symbol,
+    types: &BTreeMap<String, String>,
+) -> Result<(), String> {
+    if !symbol.library_bindable || !symbol.public || symbol.fields.len() > 32 {
+        return Err("Choose an undecorated public function with at most 32 scalar inputs.".into());
+    }
+    if types
+        .keys()
+        .any(|name| !symbol.fields.iter().any(|field| field.name == *name))
+    {
+        return Err("The parameter names changed. Review the current signature.".into());
+    }
+    for field in &symbol.fields {
+        let name = &field.name;
+        let declared = field.annotation.as_deref();
+        let ty = types
+            .get(name)
+            .map(String::as_str)
+            .or(declared)
+            .ok_or_else(|| format!("Confirm a scalar type for {name}."))?;
+        if !identifier(name)
+            || field.has_file_hint()
+            || !matches!(ty, "int" | "float" | "str" | "bool")
+            || (!field.inferred_from_default && declared.is_some_and(|t| t != ty))
+        {
+            return Err(format!(
+                "Choose a compatible public scalar type for {name}."
+            ));
+        }
+        if field
+            .literal_default
+            .is_some_and(|t| t != ty && !(t == "int" && ty == "float"))
+        {
+            return Err(format!(
+                "The default for {name} is incompatible with {ty}. Review the current signature."
+            ));
+        }
+    }
+    Ok(())
 }

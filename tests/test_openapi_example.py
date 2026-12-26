@@ -1,6 +1,7 @@
 """Request examples require deliberate selection on a standalone server."""
 
 import json
+import shutil
 import tempfile
 import unittest
 from pathlib import Path
@@ -37,6 +38,28 @@ class RequestExample(unittest.TestCase):
 
     def serve(self, *args):
         return server(self.root, "quote", api=True, api_options=args)
+
+    def test_quotes_submit_selected_request_without_publishing_the_price(self):
+        root = shutil.copytree(
+            Path(__file__).resolve().parents[1] / "examples/quotes",
+            self.root / "quotes",
+        )
+        with server(
+            root, "quote_shipping", api=True, api_options=("--example", "International")
+        ) as host:
+            status, raw = api_request(host, "/openapi.json")
+            self.assertEqual(status, 200)
+            operation = json.loads(raw)["paths"]["/quote-shipping"]["post"]
+            request = operation["requestBody"]["content"]["application/json"]
+            self.assertEqual(request["example"], {"weight": 10, "international": True})
+            response = operation["responses"]["200"]["content"]["application/json"]
+            self.assertNotIn("example", response)
+            self.assertNotIn(b"ValueError", raw)
+            status, raw = api_request(
+                host, "/quote-shipping", json.dumps(request["example"])
+            )
+            self.assertEqual(status, 200)
+            self.assertEqual(json.loads(raw), 45.0)
 
     def test_only_selected_request_is_in_schema_and_get_never_runs_handler(self):
         for selector, expected in [
