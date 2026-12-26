@@ -34,7 +34,12 @@ Usage: hug <command> [options] <name | file.py:name | module.name>
   inspect --runtime FILE.py [FUNCTION] [--json | --openapi]   Import and list live bindings
   start      Trial a registered Unix app behind an HTTPS proxy
   profile    Measure a trusted registered app locally (FILE.py)
-  serve      Serve a local JSON POST endpoint and /openapi.json
+  serve      Serve a local JSON POST endpoint or a private --socket PATH
+  deploy     Prepare or deploy one private Lambda operation (--aws --help)
+  status     Inspect a private Lambda deployment
+  rollback   Restore the previous Lambda version
+  undeploy   Review removal of a managed Lambda function
+  execution  Show how to select --on PATH or --aws for run, ui, web, inspect and test
   list       Find public functions and classes without importing the project
   library    Browse a Python module or package without importing it
   check      Check a Python file for interface mistakes (--strict, --examples, --json)
@@ -178,6 +183,37 @@ fn interpreter() -> Result<PathBuf, String> {
 fn dispatch() -> Result<u8, String> {
     let mut args = env::args().skip(1).peekable();
     let action = args.next().unwrap_or_default();
+    if action == "execution"
+        || (matches!(
+            action.as_str(),
+            "deploy" | "status" | "rollback" | "undeploy"
+        ) && matches!(args.peek().map(String::as_str), Some("--help" | "-h")))
+    {
+        println!("{}", help::command(&action));
+        return Ok(0);
+    }
+    // Select a destination before resolving any local project. A remote-only
+    // client may have no application installed. Never fall back after failure.
+    let destination = env::args().skip(2).take_while(|s| s != "--").any(|arg| {
+        matches!(
+            arg.as_str(),
+            "--on" | "--aws" | "--remote-only" | "--socket"
+        ) || arg.starts_with("--on=")
+            || arg.starts_with("--socket=")
+    });
+    if matches!(
+        action.as_str(),
+        "deploy" | "status" | "rollback" | "undeploy"
+    ) || (destination
+        && matches!(
+            action.as_str(),
+            "run" | "ui" | "web" | "serve" | "inspect" | "test"
+        ))
+    {
+        let mut cmd = Command::new(interpreter()?);
+        cmd.args(["-I", "-B", "-m", "hug._execution", PROTOCOL_TAG, &action]);
+        return launch(cmd, args);
+    }
     match action.as_str() {
         "" | "--help" | "-h" | "help" => {
             println!("{HELP}");

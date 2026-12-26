@@ -1,6 +1,31 @@
 //! Local command help stays available outside a project and without Python.
 pub fn command(name: &str) -> &'static str {
     match name {
+        "execution" => "Usage: hug execution (experimental)
+Choose interaction and execution independently (experimental).
+  hug serve greeting --socket ./worker.sock    # in a private directory
+  hug run greeting Timothy --on ./worker.sock
+  hug ui greeting --on ./worker.sock
+  hug web greeting --on ./worker.sock
+  hug inspect greeting --on ./worker.sock --remote-only
+  hug test greeting --example Welcome --on ./worker.sock
+  hug deploy greeting --aws --build greeting.zip
+For private Lambda replace --on PATH with:
+  --aws --profile PROFILE --account ID --region REGION [--function NAME]
+The socket accepts this OS user. Only connect to trusted destinations.
+--remote-only uses a destination without checking local source.
+Testing sends one selected example and may have real effects.
+Omit destination flags to run locally. No automatic retry or fallback.",
+        "deploy" => "Usage: hug deploy NAME --aws [--build FILE.zip] [--module FILE.py] [--wheel DEP.whl]
+An offline plan is the default. To read a live plan add --account ID --profile PROFILE
+--region REGION --role ROLE_ARN [--function NAME]. Add --approve DIGEST only after review.
+This uploads the full selected module. See hug execution for private invocation.",
+        "status" => "Usage: hug status NAME --aws --account ID --profile PROFILE --region REGION [--function NAME]
+Read the state of a managed Lambda function.",
+        "rollback" => "Usage: hug rollback NAME --aws --account ID --profile PROFILE --region REGION [--function NAME] [--approve DIGEST]
+Review or move the live alias to its previous version. Data remains unchanged.",
+        "undeploy" => "Usage: hug undeploy NAME --aws --account ID --profile PROFILE --region REGION [--function NAME] [--approve DIGEST]
+Review permanent removal of the function and every version. Logs and roles remain.",
         "library" => "Usage: hug library MODULE[.FUNCTION] [--only] [--json] [--root DIRECTORY]
        hug library MODULE --project --root DIRECTORY [--json]
        hug library --search TEXT [--root DIRECTORY] [--json]

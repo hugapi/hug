@@ -16,6 +16,33 @@ for automatic opening and manual fallback.
 | Try a desktop form, browser form or JSON endpoint | `hug ui`, `hug web`, `hug serve` | Yes |
 | Serve a registered application | `hug dev`, `hug profile`, `hug start` | Yes |
 
+## Choose where a function runs
+
+For experimental private execution, type `hug execution`. The client
+can render a trusted function without importing the project. Try this
+in a private directory you own (mode 700) with the shipping example below.
+In one terminal run `hug serve calculate_shipping --socket quote.sock`.
+In a second terminal in that directory, run one command at a time.
+
+```sh
+hug run calculate_shipping 10 --on quote.sock
+hug ui calculate_shipping --on quote.sock
+hug web calculate_shipping --on quote.sock
+hug inspect calculate_shipping --on quote.sock
+hug deploy calculate_shipping --aws --build shipping.zip
+```
+
+Only the last command packages code. It builds a new ZIP offline and
+lists its contents. Review the whole source file and every dependency.
+No website is published. The socket trusts your OS user. The destination
+can receive your inputs. A lost reply can follow a successful write.
+Check the outcome before trying again. Stop the worker with Ctrl+C.
+
+Use `hug deploy --help` for AWS options. With explicit account settings
+a plan reads provider state. Applying changes requires its review digest.
+Remote inspection sends a real request and can incur costs. Ordinary
+`hug inspect NAME` stays offline.
+
 ## Help and version
 
 ```sh

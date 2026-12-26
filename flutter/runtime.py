@@ -556,6 +556,15 @@ def main():
         default=".",
         help="Function name, file.py, file.py:function or a single-file directory (.)",
     )
+    remote = any(
+        word in ("--on", "--aws", "--remote-only") or word.startswith("--on=")
+        for word in sys.argv[1:]
+    )
+    if remote:
+        from hug import _destination
+
+        parser.allow_abbrev = False
+        _destination.options(parser)
     args = parser.parse_args()
     if args.no_open and not args.web:
         parser.error("Use hug web --flutter --no-open.")
@@ -573,6 +582,20 @@ def main():
         raise Unsupported(
             "Missing browser client. Check the paired preview installation."
         )
+    if remote:
+        try:
+            plan, settings, reply = _destination.connect(args, args.target)
+        except (OSError, ValueError) as exc:
+            raise Unsupported(str(exc)) from None
+        _, name, doc, fields = plan
+        session = Session()
+        session.root = session.form(
+            name,
+            (_native.desktop_form(plan), name, doc, fields),
+            json.loads(settings),
+            selected_text=reply["contract"]["text"],
+        )
+        return web(session, args.no_open) if args.web else desktop(session)
     path, names, text_review = select(args.target)
     # Match the on-disk pending-save barrier in hug dev before trusted import.
     for entry in path.parent.iterdir():

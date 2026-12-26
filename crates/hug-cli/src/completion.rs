@@ -11,11 +11,33 @@ const BASH: &str = r#"_hug_complete() {
     local word current="${COMP_WORDS[COMP_CWORD]-}" context=()
     COMPREPLY=()
     if (( COMP_CWORD > 1 )); then context+=("${COMP_WORDS[1]}"); fi
-    if (( COMP_CWORD > 2 )); then
+    # Never forward destination values, even with custom word breaks or
+    # options preceding the operation. Only the selector changes suggestions.
+    local destination= i
+    case ${COMP_WORDS[1]-} in
+        run|ui|web|test|inspect|serve|deploy|status|rollback|undeploy)
+            for (( i=2; i<=COMP_CWORD; i++ )); do
+                case ${COMP_WORDS[i]%%=*} in
+                    --on|--aws)
+                        if (( i < COMP_CWORD )); then
+                            destination=${COMP_WORDS[i]%%=*}
+                            if [[ ${COMP_WORDS[i]} == --on ]] && (( i+1 == COMP_CWORD )); then return 0; fi
+                        elif [[ $current == *=* ]]; then return 0; fi ;;
+                    --account|--profile|--region|--function|--role|--module|--wheel|--build|--approve|--socket)
+                        if (( i < COMP_CWORD )); then
+                            [[ $destination ]] || return 0
+                            [[ ${COMP_WORDS[i]} == *=* ]] || (( i+1 < COMP_CWORD )) || return 0
+                        elif [[ $current == *=* ]]; then return 0; fi ;;
+                esac
+            done ;;
+    esac
+    if [[ $destination ]]; then
+        [[ $current == --* && $current != *=* && ${COMP_WORDS[COMP_CWORD-1]} != = ]] || return 0
+        context+=("$destination")
+    elif (( COMP_CWORD > 2 )); then
         case ${COMP_WORDS[1]} in
             ui|web|design)
                 # Only flags and the target kind are needed. Keep page paths local.
-                local i
                 for (( i=2; i<COMP_CWORD; i++ )); do
                     case ${COMP_WORDS[i]} in
                         --page)
@@ -28,11 +50,12 @@ const BASH: &str = r#"_hug_complete() {
                         *.py)
                             # Bash splits file.py:function at the colon by default.
                             if (( i+2 < COMP_CWORD )) && [[ ${COMP_WORDS[i+1]} == : ]]; then
-                                context+=(target)
+                                context+=(file.py:target)
                                 i=$((i+2))
                             else
                                 context+=(file.py)
                             fi ;;
+                        *:*|*.*|*/*|_*) context+=(file.py:target) ;;
                         *) context+=(target) ;;
                     esac
                 done ;;
@@ -59,7 +82,7 @@ const BASH: &str = r#"_hug_complete() {
         esac
     fi
     local request="$current" previous strip=
-    if (( COMP_CWORD > 2 )) && [[ ${COMP_WORDS[1]} == run ]]; then
+    if (( COMP_CWORD > 2 )) && [[ ${COMP_WORDS[1]} == run && ! $destination ]]; then
         # Bash normally splits --speed=e at '='. A custom COMP_WORDBREAKS
         # can leave it intact. Only send the option name, never its value.
         previous=${COMP_WORDS[COMP_CWORD-1]}
@@ -129,6 +152,12 @@ pub(crate) fn named_flags(field: &hug_source::StaticField) -> Vec<String> {
     flags
 }
 
+fn operation(name: &str) -> bool {
+    name.chars().count() <= 128
+        && name.starts_with(char::is_alphabetic)
+        && name.chars().all(|c| c.is_alphanumeric() || c == '_')
+}
+
 fn suggestions(root: &Path, context: &[String], prefix: &str) -> BTreeSet<String> {
     let mut out = BTreeSet::new();
     let mut add = |words: &str| out.extend(words.split_whitespace().map(String::from));
@@ -141,10 +170,37 @@ fn suggestions(root: &Path, context: &[String], prefix: &str) -> BTreeSet<String
             .collect();
     };
     let target = context.get(1).map(String::as_str);
-    match (command.as_str(), target) {
+    let action = command.as_str();
+    let client = matches!(action, "run" | "ui" | "web" | "test" | "inspect");
+    let lifecycle = matches!(action, "deploy" | "status" | "rollback" | "undeploy");
+    let aws = context.iter().any(|word| word == "--aws");
+    if (client && (aws || context.iter().any(|word| word == "--on"))) || (lifecycle && aws) {
+        if aws {
+            add("--account --profile --region --function");
+        }
+        if client && action != "test" {
+            add("--remote-only");
+        }
+        match action {
+            "deploy" => add("--build --module --plan --role --wheel"),
+            "rollback" | "undeploy" => add("--plan"),
+            "inspect" => add("--json"),
+            "web" => add("--no-open"),
+            "test" => add("--example"),
+            _ => {}
+        }
+        out.retain(|word| !context.contains(word));
+        return out;
+    }
+    match (action, target) {
+        (_, Some(name)) if lifecycle && operation(name) => add("--aws"),
+        ("serve", Some(name)) if operation(name) => add("--socket"),
         ("completion", None) => add("bash"),
         ("run", Some(name)) if !name.ends_with(".py") && prefix.starts_with('-') => {
             add("--help");
+            if operation(name) {
+                add("--on --aws");
+            }
             if let Ok(symbol) = hug_source::resolve(root, name) {
                 if !temporary(&symbol, false) {
                     return BTreeSet::new();
@@ -179,7 +235,12 @@ fn suggestions(root: &Path, context: &[String], prefix: &str) -> BTreeSet<String
             [flag] if flag == "--layout" => add("--json"),
             _ => {}
         },
-        ("inspect", Some(_)) => add("--json --presentation --against --examples"),
+        ("inspect", Some(name)) => {
+            add("--json --presentation --against --examples");
+            if operation(name) {
+                add("--on --aws");
+            }
+        }
         ("library", None) => add("--builtins --search"),
         ("library", Some("--search")) => {
             if context.len() > 2 {
@@ -225,9 +286,12 @@ fn suggestions(root: &Path, context: &[String], prefix: &str) -> BTreeSet<String
         }
         ("profile", Some(_)) => add("--export"),
         ("start", Some(_)) => add("--origin --socket"),
-        ("test", Some(_)) if context.get(2).is_some_and(|arg| arg == "--example") => {
+        ("test", Some(name)) if context.get(2).is_some_and(|arg| arg == "--example") => {
             if context.len() >= 4 && !context[4..].iter().any(|arg| arg == "--json") {
                 add("--json");
+                if operation(name) {
+                    add("--on --aws");
+                }
             }
         }
         ("test", Some(_)) if context.get(2).is_some_and(|arg| arg == "--interfaces") => {
@@ -238,7 +302,12 @@ fn suggestions(root: &Path, context: &[String], prefix: &str) -> BTreeSet<String
                 _ => {}
             }
         }
-        ("test", Some(_)) => add("--interfaces --example"),
+        ("test", Some(name)) => {
+            add("--interfaces --example");
+            if operation(name) {
+                add("--on --aws");
+            }
+        }
         ("docs", Some("--manual")) => add("--build --no-open"),
         ("docs", Some(".")) => add("--build --examples --explain --no-open"),
         ("ui" | "web" | "design", _) => {
@@ -281,6 +350,12 @@ fn suggestions(root: &Path, context: &[String], prefix: &str) -> BTreeSet<String
             if (native && web) || (page && (is_file == Some(false) || has("--preview"))) {
                 return out;
             }
+            if ui
+                && args.iter().any(|arg| operation(arg))
+                && (flags.is_empty() || (browser && !page && !native && !has("--preview")))
+            {
+                add("--on --aws");
+            }
             let native_page = ui && !web && is_file != Some(false);
             let browser_page = browser && !has("--preview") && is_file != Some(false);
             for (flag, allowed) in [
@@ -311,7 +386,7 @@ fn suggestions(root: &Path, context: &[String], prefix: &str) -> BTreeSet<String
                 targets(root, &mut out, mode);
             }
         }
-        ("inspect" | "run" | "docs" | "serve" | "test" | "dev", None) => {
+        ("inspect" | "run" | "docs" | "serve" | "deploy" | "test" | "dev", None) => {
             if command == "inspect" {
                 add("--runtime");
             }
@@ -321,7 +396,7 @@ fn suggestions(root: &Path, context: &[String], prefix: &str) -> BTreeSet<String
             if !prefix.starts_with('-') {
                 let mode = match command.as_str() {
                     "run" => Targets::Commands,
-                    "serve" => Targets::Endpoints,
+                    "serve" | "deploy" => Targets::Endpoints,
                     "dev" => Targets::WebApps,
                     _ => Targets::Functions,
                 };

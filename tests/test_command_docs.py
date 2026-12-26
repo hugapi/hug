@@ -87,10 +87,13 @@ class CommandDocsTests(unittest.TestCase):
                 .split("</tbody>")[0],
                 entry["text"],
                 self.cli("run", "delivery", "--help"),
-                self.cli("completion", "--", "run", "delivery", "--"),
             ):
                 options = set(re.findall(r"--[a-z-]+", source)) - {"--help"}
                 self.assertEqual(options, expected)
+            completion = self.cli("completion", "--", "run", "delivery", "--")
+            self.assertEqual(
+                set(completion.splitlines()), expected | {"--help", "--aws", "--on"}
+            )
             args = ("--null-limit", "--signature", "true")
             for prefix, value in (("no", False), ("null", None)):
                 result = self.cli("run", "delivery", f"--{prefix}-{flag}", *args)
