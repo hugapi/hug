@@ -1,5 +1,8 @@
 # hug studio evidence
 
+[Private beta 1 trials](research/acceptance/private-beta.md) take priority before broader
+production checks. The framework tracks shared acceptance in `PRIVATE_BETA.md`.
+
 25 December 2026 · Development builds on Linux x86-64, CPython 3.12.
 All [release gates](ROADMAP.md) remain open. No deferrals recorded.
 See [hug revision ledger](INTEGRATION.md) for pairing. A successful

@@ -1,5 +1,8 @@
 # Work queue
 
+[Private beta 1 trials](research/acceptance/private-beta.md) take priority before broader
+production checks. The framework tracks shared acceptance in `PRIVATE_BETA.md`.
+
 See [status](IMPLEMENTATION_STATUS.md) for tested scope. The editor team
 owns the local tool. Changes to runtime behavior or static semantics go
 through the [hug integration agreement](INTEGRATION.md).

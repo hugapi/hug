@@ -1,5 +1,8 @@
 # Eight applications in hug studio
 
+[Private beta 1 trials](private-beta.md) take priority before broader
+production checks. The framework tracks shared acceptance in `PRIVATE_BETA.md`.
+
 Use one row to follow a particular task or run the installed checks
 below. The [Maple Street exercise](#maple-street-tool-library) starts
 with a working application. The [maintenance exercise](board-maintenance.md)
