@@ -72,3 +72,38 @@ baseline.
 These checks cover a single Linux host and an unchanged application
 schema. They exclude other platforms, a running-process
 handoff, matched Studio builds and live native or browser rendering.
+
+## Registered form and manual at 36f9d8ac
+
+On Linux x86-64 with CPython 3.12.16, repeat the round trip above
+with `target/trial-36f9d8ac/dist/hug-*.whl` as the second wheel. The
+[reproduced build](../packaging/reproducibility.md#protocol-26-with-shared-empty-and-warm-cargo-targets)
+has SHA-256 `98c4716d069e692ed7a2d3db641a014134c0e8d5d37a75c2c1c19616fc49dd7f`.
+The SQLite quote remained 45.0, both mismatched pairs refused before
+import and uninstall restored the original file inventory.
+
+For the additional check, use another fresh environment and stop each
+loopback server before replacing the wheel.
+
+```sh
+set -eu
+trial=$(mktemp -d)
+python -IB -m venv --without-pip "$trial/env"
+for stage in before after rollback; do
+    wheel=target/trial-f36dd98f/dist
+    if [ "$stage" = after ]; then wheel=target/trial-36f9d8ac/dist; fi
+    python -IB -m pip --isolated --disable-pip-version-check --no-cache-dir \
+        --python "$trial/env/bin/python" install --force-reinstall --no-index --no-deps "$wheel"/*.whl
+    "$trial/env/bin/hug" --protocol
+    "$trial/env/bin/hug" docs --manual --build "$trial/$stage"
+    "$trial/env/bin/python" -IB -m unittest discover -s tests -p test_runtime.py -k test_registered_timer -v
+done
+diff -qr "$trial/before" "$trial/rollback"
+```
+
+The [timer test](../tests/test_runtime.py) passed at 25, 26 and 25.
+Two minutes returned 125 via the CLI override and 120 via JSON and the
+registered `/timer` form. Adding five seconds returned 125 via both HTTP
+interfaces. Each export contained 76 files. The upgraded manual matched
+the protocol 26 receipt and rollback restored every original file byte
+for byte. The form check used HTTP requests without a browser or Qt.

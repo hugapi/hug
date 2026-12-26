@@ -1,6 +1,37 @@
 # M6 and M7 release evidence
 
-**Hold the release candidate.** This 25 December 2026 review covers
+**Hold the release candidate.** The latest Linux rehearsal used the
+development build at `36f9d8ac`. A local install with Qt and browser
+support passed 939 of 1,014 checks with 75 skips. The [rebuild record](../packaging/reproducibility.md#protocol-26-with-shared-empty-and-warm-cargo-targets)
+identifies the source, binary and manual by digest. The repaired
+manylinux build at `79c44494` passed 21 checks on each of CPython
+3.11 through 3.15, with the same manual and its own wheel digest.
+
+## Protocol 26 verification on Linux
+
+The installed CPython 3.12.16 run used the archived checkout with
+`HUG_COEXISTENCE=1`, `HUG_TEST_INTERRUPTION=1` and Caddy on PATH.
+The two proxy interruptions returned 502. The earlier write survived,
+the incomplete insert rolled back, the completed insert persisted and
+no request was replayed. The [SQLite overlap check](../benchmarks/board_overlap.md#what-can-another-reader-see-between-commits)
+also passed with this wheel.
+
+| Local check | Outcome |
+| --- | --- |
+| Browser suite, 107 cases per engine | Chromium skipped 9, Firefox 12 and WebKit 11. WebKit reproduced one [expected keyboard failure](webkit-fragments.md). All other cases passed. |
+| Opt-in browser checks | Five generated table cases passed on each engine. Three tab zoom checks passed on full Chromium 141 with a disposable profile. |
+| Additional installed checks | Generated applications, page management, desktop board, archive headers, retention, CPU, SQLite lock and the HTML and JSON comparison suites passed separately. These suites overlap the main run. |
+| Experimental editor | The separate Rust build with the LSP feature passed 19 language server cases, seven editor benchmark checks and eight route checks. The wheel lacks this feature. |
+| Optional environments | The type checks and four SDK examples passed on 3.12. Deferred annotation checks passed on 3.14 and 3.15. [Upgrade and rollback](protocol26.md#registered-form-and-manual-at-36f9d8ac) restored the earlier manual. |
+| Editor | Both previews passed with the [matched studio wheel](studio-pair26.md). The combined Qt run passed 185 tests with the editor test cleanup at `d3b5c77b`. |
+
+These results precede the desktop keyboard paging change. Physical
+display and speech checks, owner feedback and candidate artifact
+verification remain open.
+
+## Earlier review
+
+The previous 25 December 2026 review covers
 `c36c5871` against the [roadmap](../ROADMAP.md) and
 [accepted HOPEs through 326 at f488691](https://github.com/hugapi/HOPE/tree/f488691924e21f4afa7265550ded2b1d96ee46e2/all).
 The corrected protocol 25 wheel passed
