@@ -2,6 +2,7 @@
 
 import os
 import subprocess
+import sys
 import sysconfig
 import tempfile
 import unittest
@@ -13,6 +14,9 @@ from PySide6.QtWidgets import QApplication, QDialog
 
 from hug_studio.options import options_for
 from hug_studio.session import Session, StudioError
+
+sys.path.insert(0, str(Path(__file__).resolve().parent))
+from test_runtime import CHOICE_SOURCE
 
 KEY = Qt.Key
 BIN = Path(sysconfig.get_path("scripts"))
@@ -128,6 +132,22 @@ class Options(unittest.TestCase):
         if "auth.py" in self.files:
             self.assertIn("identify", str(result["review"]))
         return result["diff"]
+
+    def test_boolean_samples_and_literal_values_on_a_standalone_form(self):
+        from PySide6.QtWidgets import QComboBox
+
+        from hug_studio.canvas import Canvas
+
+        self.project(CHOICE_SOURCE)
+        canvas = Canvas()
+        self.addCleanup(canvas.close)
+        self.assertNotIn("PRIVATE_SENTINEL", str(self.doc))
+        canvas.show_model(self.doc, {}, self.doc, "agree")
+        for name in ("agree", "other", "flag"):
+            choice = canvas.findChild(QComboBox, name)
+            self.assertFalse(choice.isEnabled())
+            self.assertEqual(choice.currentData(), "false", name)
+            self.assertEqual(choice.currentText(), "false" if name == "flag" else "No")
 
     def test_typed_inputs_and_selected_filters_are_inert(self):
         from PySide6.QtWidgets import QCheckBox, QComboBox, QPushButton, QTableWidget

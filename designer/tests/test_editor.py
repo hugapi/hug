@@ -65,6 +65,33 @@ class Editor(Project):
         expect(self.page.get_by_role("dialog")).not_to_be_visible()
         expect(self.page.locator("#status")).to_have_text("Saved")
 
+    def test_boolean_samples_do_not_preselect_required_live_choices(self):
+        from test_runtime import CHOICE_SOURCE
+
+        self.source.write_bytes(CHOICE_SOURCE)
+        self.start("home")
+        for name in ("agree", "other", "flag"):
+            choice = self.preview.locator(f'select[name="{name}"]')
+            expect(choice).to_have_value("false")
+            expect(choice.locator("option:checked")).to_have_text(
+                "false" if name == "flag" else "No"
+            )
+        expect(self.preview.locator("body")).not_to_contain_text("PRIVATE_SENTINEL")
+        self.assertCountEqual(self.project.iterdir(), [self.source])
+        with (
+            server(
+                self.project, HUG, "ui", "home", "--no-open", python=sys.executable
+            ) as url,
+            self.browser.new_page() as live,
+        ):
+            live.goto(url.geturl())
+            for name in ("agree", "other"):
+                expect(live.locator(f'select[name="{name}"]')).to_have_value("")
+            expect(live.locator('select[name="flag"]')).to_have_value("false")
+            expect(live.locator("body")).not_to_contain_text("PRIVATE_SENTINEL")
+            self.assertTrue((self.project / "imported").exists())
+            self.assertFalse((self.project / "called").exists())
+
     def test_nested_address_is_one_leaf_in_toml_and_live_form(self):
         source = b"""from dataclasses import dataclass
 from pathlib import Path

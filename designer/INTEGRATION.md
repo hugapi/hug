@@ -4,6 +4,35 @@
 
 ## Native and web interfaces
 
+### Control values and displayed labels
+
+The shared web renderer at `f7e9e1ad` uses text boxes with decimal or
+numeric input hints. Invalid keystrokes must reach validation intact.
+The [editor checks](tests/test_editor.py) type `1,25` and `1k2`, check
+what survives a rejected submission, then submit a valid weight. The
+[accessibility check](tests/test_accessibility_tree.py) follows the
+renamed field into the interactive preview.
+
+For a synthetic Boolean choice, the Qt adapter expects the data value
+`"false"` and displays **No**. A string literal with the same spelling
+must still display **false**. The [native checks](tests/qt_options.py)
+cover both a standalone form and a form in a composed page. The live
+required Boolean stays unselected until the user chooses an answer.
+The [framework checks](../tests/test_desktop_defaults.py) also verify
+that an unanswered submission never calls the handler.
+
+The following local Linux pair passed those preview and live choice
+checks with Qt offscreen and the web case in Chromium, Firefox and WebKit.
+The same pair passed 10 Chromium accessibility tree cases and seven
+editor and signature checks in each of the three browser engines.
+
+| Wheel | SHA-256 |
+| --- | --- |
+| hug `70157f9e` | `910554c0791b786bc174dcb5aaf59ddfccee082511a89a6a8dceccc4ea10291d` |
+| hug studio `28305aec` | `b446bfbff3b067615339d7bb9571757e9bd779168ae9091881cbd77a736d559b` |
+
+### Launch handoff
+
 Protocol 26 at `a9ac8a21` passes an explicit `--native` or `--web` after
 the protocol tag. The browser may also receive a final `--no-open`.
 Native is the default for both apps and studio. A missing display or Qt
@@ -316,8 +345,8 @@ a reviewed edit to clear and focus names.
 
 At `4aed4f11`, protocol 23 remains unchanged. Required controls in
 novalidate forms use `aria-required="true"`. The [shipping test](tests/test_editor.py)
-checks both synthetic and live controls before submission. A rejected
-numeric input becomes a text box so it can retain an invalid draft.
+checks both synthetic and live controls before submission. In that build a rejected
+numeric input became a text box so it could retain an invalid draft.
 After correction the result is 12.5 and the error clears.
 
 The Linux wheel pair at `293eac36` passed this test and the

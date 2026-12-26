@@ -692,3 +692,14 @@ checks passed. After waiting for each modal to own focus, the keyboard
 tutorial completed 100 consecutive times in the regular Linux offscreen
 layout and 100 with the Qt macOS button order. This does not establish
 behavior on a macOS host.
+
+### Linux verification of studio 28305aec with hug 70157f9e
+
+The [wheel pair](INTEGRATION.md#control-values-and-displayed-labels) passed
+217 Qt tests, 12 managed native run tests, 15 paired acceptance cases
+and 33 browser app checks. The [board exercise](research/acceptance/board-maintenance.md)
+passed all ten changes and both repairs. The local suite also passed 131
+Rust tests and ran 342 Python cases with seven skips. Separate follow-up
+checks covered required Boolean choices in Qt and all three web engines.
+The keyboard fix for reaching Save passed simulated Mac button ordering
+on Linux. A real macOS result is still needed.

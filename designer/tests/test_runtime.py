@@ -29,6 +29,15 @@ EDIT = {
     "order": ["international", "weight"],
     "fields": {"weight": {"label": "Weight (kg)", "hint": "Include packaging."}},
 }
+CHOICE_SOURCE = b"""from typing import Literal
+from pathlib import Path
+
+Path(__file__).with_name("imported").touch()
+
+def home(agree: bool, other: bool | None, flag: Literal["true", "false"] = "false", _owner: str = "PRIVATE_SENTINEL"):
+    Path(__file__).with_name("called").touch()
+    return flag
+"""
 # Detect accidental execution even when a launcher ignores HUG_PYTHON.
 TRIPWIRE = b"""from pathlib import Path
 Path("imported").touch()
