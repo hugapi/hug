@@ -101,7 +101,20 @@ def stage_workspace(paths):
 def inputs(commit):
     """Select Git objects directly. Ignore untracked, ignored and local changes."""
     paths = {}
-    blob = git("archive", "--format=tar", commit, "--", *sorted(FILES), *TREES)
+    # Git archive honors the machine's checkout EOL settings, including
+    # autocrlf on Windows. Stage the committed text consistently on all hosts.
+    blob = git(
+        "-c",
+        "core.autocrlf=false",
+        "-c",
+        "core.eol=lf",
+        "archive",
+        "--format=tar",
+        commit,
+        "--",
+        *sorted(FILES),
+        *TREES,
+    )
     with tarfile.open(fileobj=io.BytesIO(blob)) as tree:
         for item in tree:
             if item.isdir():

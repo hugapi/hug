@@ -1,5 +1,6 @@
 """Exercise the actual setuptools manifest, without building or importing an app."""
 
+import os
 import subprocess
 import sys
 import tarfile
@@ -7,6 +8,7 @@ import tempfile
 import tomllib
 import unittest
 from pathlib import Path
+from unittest.mock import patch
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "tools"))
 import source
@@ -95,6 +97,24 @@ class SourcePackage(unittest.TestCase):
             },
         )
         self.assertFalse(any(name.startswith("python/") for name in members))
+
+    def test_staged_sources_ignore_checkout_line_endings(self):
+        commit = source.git("rev-parse", "HEAD").decode().strip()
+        for autocrlf in ("true", "false"):
+            with (
+                self.subTest(autocrlf=autocrlf),
+                patch.dict(
+                    os.environ,
+                    {
+                        "GIT_CONFIG_COUNT": "2",
+                        "GIT_CONFIG_KEY_0": "core.autocrlf",
+                        "GIT_CONFIG_VALUE_0": autocrlf,
+                        "GIT_CONFIG_KEY_1": "core.eol",
+                        "GIT_CONFIG_VALUE_1": "crlf",
+                    },
+                ),
+            ):
+                self.assertEqual(source.inputs(commit), self.files)
 
     def test_workspace_uses_editor_lock_and_keeps_production_dependencies(self):
         def manifest(name):
