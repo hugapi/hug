@@ -110,7 +110,9 @@ left the field empty, failed to focus the connection failure message and
 had no live status for the sibling case. All four recovery checks pass on
 the updated wheel.
 
-The additional probe runs only on WebKit. On a minimal HTML page with
+The additional probe originally ran only on WebKit. It now [compares the
+installed form with minimal HTML](../research/webkit-keyboard.md) in all
+three engines. On a minimal HTML page with
 `<a href="#a">Weight</a><input id="a">`, activating the link moved focus
 to the input but immediate keyboard typing left the value empty. Both
 shipping recovery flows initially failed. In WebKit the script-free tests

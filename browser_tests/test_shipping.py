@@ -353,25 +353,64 @@ def home():
             check_layout("large-text")
 
 
-@unittest.skipUnless(browser_name() == "webkit", "WebKit fragment behavior")
+def _webkit_expected_failure(test):
+    return unittest.expectedFailure(test) if browser_name() == "webkit" else test
+
+
 class WebKitFragmentTests(unittest.TestCase):
-    @unittest.expectedFailure
-    def test_typing_immediately_after_a_native_link_to_an_input(self):
-        # Independent of Hug markup. Unexpected success means we should
-        # remove the WebKit selection workaround from both shipping flows.
-        with sync_playwright() as playwright:
-            browser = launch_browser(playwright)
-            try:
-                page = browser.new_page(java_script_enabled=False)
-                page.set_content('<a href="#a">Weight</a><input id="a">')
+    def setUp(self):
+        # Keep launch, focus, control typing and the actual HTTP error page
+        # outside expectedFailure. Only one precise assertion may fail.
+        with (
+            sync_playwright() as playwright,
+            launch_browser(playwright) as browser,
+            shipping_server() as url,
+        ):
+            markup = '<a href="#a">Weight</a><input id="a">'
+            control = browser.new_page(java_script_enabled=False)
+            control.set_content(markup)
+            control.keyboard.press("Tab")
+            control.keyboard.press("Tab")
+            control.keyboard.type("12")
+            self.assertEqual(control.locator("#a").input_value(), "12")
+
+            def after_link(page, link, field):
                 page.keyboard.press("Tab")
+                expect(link).to_be_focused()
                 page.keyboard.press("Enter")
-                field = page.locator("#a")
                 expect(field).to_be_focused()
                 page.keyboard.type("12")
-                self.assertEqual(field.input_value(), "12")
-            finally:
-                browser.close()
+                return field.input_value()
+
+            minimal = browser.new_page(java_script_enabled=False)
+            minimal.set_content(markup)
+            self.value = after_link(
+                minimal, minimal.get_by_role("link"), minimal.locator("#a")
+            )
+            self.assertIn(self.value, ("", "12"), "Unexpected partial keyboard input")
+
+            shipping = browser.new_page(java_script_enabled=False)
+            shipping.goto(url)
+            shipping.keyboard.press("Tab")
+            weight = shipping.get_by_label("Weight")
+            expect(weight).to_be_focused()
+            with shipping.expect_response(lambda r: r.request.method == "POST") as post:
+                shipping.keyboard.press("Enter")
+            self.assertEqual(post.value.status, 400)
+            summary = shipping.get_by_role("region", name="Check your submission")
+            expect(summary).to_be_focused()
+            link = summary.get_by_role("link")
+            expect(link).to_have_attribute("href", "#" + weight.get_attribute("id"))
+            self.assertEqual(
+                after_link(shipping, link, weight),
+                self.value,
+                "Installed no-script behavior differs from the minimal HTML probe",
+            )
+
+    @_webkit_expected_failure
+    def test_typing_immediately_after_a_native_link_to_an_input(self):
+        # Unexpected success means the WebKit selection workaround needs review.
+        self.assertEqual(self.value, "12")
 
 
 class SyntheticPreviewTests(unittest.TestCase):
