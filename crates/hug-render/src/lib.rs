@@ -568,7 +568,11 @@ fn control(
     let hint = presentation
         .fields
         .get(&field.name)
-        .and_then(|c| c.hint.as_deref());
+        .and_then(|c| c.hint.as_deref())
+        .or_else(|| {
+            (state.codes.get(&field.name) == Some(&"invalid_float"))
+                .then_some("Use a decimal point, for example 1.25.")
+        });
     let file = matches!(field.kind, Kind::File { .. });
     let value = if file {
         Cow::Borrowed("")
@@ -761,17 +765,16 @@ fn control(
                 html.push_str("</select>");
             }
             kind => {
-                // A number input silently erases malformed values. Use text
-                // during correction to preserve exactly what was entered.
+                // A number input can silently turn "1,25" into "125" before
+                // the first submit. Hint the keyboard and bind the actual text.
                 let input = match (kind, error) {
                     (Kind::Date, None) => r#"type="date""#,
                     (Kind::Time, None) => r#"type="time" step="0.001""#,
                     (Kind::DateTime, None) => r#"type="datetime-local" step="0.001""#,
                     (Kind::Email, _) => r#"type="email" autocomplete="email" data-check="email""#,
                     (Kind::NonEmpty, _) => r#"type="text" data-check="nonempty""#,
-                    (Kind::Integer, None) => r#"type="number" step="1""#,
-                    (Kind::Float, None) => r#"type="number" step="any""#,
-                    (Kind::Integer | Kind::Float, Some(_)) => r#"type="text" inputmode="decimal""#,
+                    (Kind::Integer, _) => r#"type="text" inputmode="numeric""#,
+                    (Kind::Float, _) => r#"type="text" inputmode="decimal""#,
                     _ => r#"type="text""#,
                 };
                 write!(

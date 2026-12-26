@@ -79,7 +79,7 @@ def main(case):
             one(spi.ROLE_PUSH_BUTTON, "Create Post"),
         )
     if case == "start":
-        focused = one(spi.ROLE_SPIN_BUTTON, "Weight")
+        focused = one(spi.ROLE_ENTRY, "Weight")
         state = focused.getState()
         check(
             state.contains(spi.STATE_REQUIRED)

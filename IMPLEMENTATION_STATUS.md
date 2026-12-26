@@ -1,6 +1,6 @@
 # Implementation status
 
-Source of truth for the specifications is [HOPE at 9a5ca12](https://github.com/hugapi/HOPE/tree/9a5ca121071827754cb523ebb5a4a743b76d0d01/all).
+Source of truth for the specifications is [HOPE at c4b5bc2](https://github.com/hugapi/HOPE/tree/c4b5bc2a2e0e7a2d41ced507c069d7b61adf46c5/all).
 Read each numbered document for its complete contract. This table maps intended
 owners to remaining gates. A path is a plan until evidence is recorded below.
 The [owner walkthrough](research/usability/owner.md) supersedes earlier

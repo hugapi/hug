@@ -74,17 +74,9 @@ def _enter(page, case, expect, settings, booleans):
             if index < 0 or field.select_option(index=index) != [value]:
                 return False
         elif isinstance(value, str) and kind != "checkbox":
-            if kind == "number" and case.get("error", {}).get("field") == name:
-                # Native number inputs can discard non-numeric keystrokes.
-                # Never submit a different valid number on the user's behalf.
-                field.fill("")
-                field.press_sequentially(value)
-                if field.input_value() not in ("", value):
-                    return False
-            else:
-                field.fill(value)
-                if field.input_value() != value:
-                    return False
+            field.fill(value)
+            if field.input_value() != value:
+                return False
         else:
             return False
     return values.keys() <= seen
@@ -108,9 +100,12 @@ def _verify(page, status, case, expect, settings):
         expect(field).to_have_attribute("data-code", error["code"])
         description = f"hug-field-{name}-error"
         hint = settings.get("fields", {}).get(name, {}).get("hint")
-        if hint:
+        if hint or error["code"] == "invalid_float":
             description += f" hug-field-{name}-hint"
-            expect(page.locator(f'[id="hug-field-{name}-hint"]')).to_have_text(hint)
+            help_text = page.locator(f'[id="hug-field-{name}-hint"]')
+            expect(help_text).to_be_visible()
+            if hint:
+                expect(help_text).to_have_text(hint)
         expect(field).to_have_attribute("aria-describedby", description)
         issue = page.locator(f'[id="hug-field-{name}-error"]')
         expect(issue).to_be_visible()

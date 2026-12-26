@@ -189,6 +189,12 @@ A defaulted boolean uses `--international` or `--no-international`.
 For an unsupported parameter, add a typed wrapper around the existing
 function. Use `hug check --runtime timer.py` to validate a trusted app.
 
+For a decimal weight, enter `1.25` without units. The browser form asks for
+a decimal keyboard and sends the typed text to Hug. If you enter `1,25`,
+the form keeps the comma so you can correct it. Hug rejects the value
+before calling the calculator. For an integer field use whole digits,
+such as `12`.
+
 For JSON, start `hug serve calculate_shipping` and read `/openapi.json`.
 Send one JSON object to the POST path with `Content-Type: application/json`.
 

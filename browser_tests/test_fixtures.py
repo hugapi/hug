@@ -113,10 +113,14 @@ def calculate_shipping(parcel: Parcel):
                     "browser": {"weight": ""},
                     "error": {"field": "weight", "code": "required"},
                 },
+                {
+                    "browser": {"weight": "1,25"},
+                    "error": {"field": "weight", "code": "invalid_float"},
+                },
             ],
         )
         self.assertEqual(result.returncode, 0, result.stderr)
-        for index in range(1, 4):
+        for index in range(1, 5):
             self.assertIn(f"case {index} browser: PASS", result.stdout)
 
     @unittest.skipUnless(importlib.util.find_spec("PySide6"), "requires hug[native]")

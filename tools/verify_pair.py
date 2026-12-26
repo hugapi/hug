@@ -71,7 +71,9 @@ class ShippingPreview(HTMLParser):
         if tag == "form":
             raise RuntimeError("Expected an inert preview without a form.")
         if tag == "input":
-            self.fields.append((attrs.get("name"), attrs.get("type")))
+            self.fields.append(
+                (attrs.get("name"), attrs.get("type"), attrs.get("inputmode"))
+            )
         if tag == "button":
             self.buttons.append(attrs.get("type") == "button" and "disabled" in attrs)
 
@@ -109,7 +111,12 @@ def web_preview(line):
     preview.close()
     if (
         opened["name"] != NAME
-        or preview.fields != [("weight", "number"), ("international", "checkbox")]
+        or preview.fields
+        not in (
+            [("weight", "text", "decimal"), ("international", "checkbox", None)],
+            # Older protocol 26 studios used the browser's number control.
+            [("weight", "number", None), ("international", "checkbox", None)],
+        )
         or preview.buttons != [True]
     ):
         raise RuntimeError("Expected the inert shipping preview in Studio.")
