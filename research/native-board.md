@@ -31,6 +31,22 @@ A denial clears the table, drops pending reads and stops polling. An
 explicit Refresh can check access again. A reader failure never replays
 a write.
 
+## Read through a refresh
+
+With 41 posts on the default board, tab to Older and let the next
+automatic refresh finish. Space should still open the second page.
+Navigate to a cell below the fold. An unchanged poll should retain
+the current cell, selection and scroll position. Add a post elsewhere.
+When the visible rows change, the selection clears. The position of
+a row cannot establish that it still represents the same record.
+
+The offscreen keyboard tests reproduced both focus loss and lost
+selection on earlier builds. The updated Linux wheel
+`a83e73d82c987ecfe06a087c08b412d3a629146c225135809a40216d708dd506`
+passed the focused checks with Qt 6.11.2 and 6.12.1. The full desktop
+run on 6.12.1 passed 132 tests and skipped one base-only check. This
+change follows the reproducible `36f9d8ac` build in the private kit.
+
 ## Reproduce the checks
 
 Run from the checkout with the wheel installed and PySide6 available.
