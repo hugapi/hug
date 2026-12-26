@@ -10,7 +10,16 @@ const content = $("content"),
 const note = (text) => el("p", "note", text);
 const warning = (text) => el("p", "caution", text);
 
+// Long signatures have their own scroll area on small screens.
+function signatureBlock(text) {
+  const block = el("pre", "", text);
+  block.tabIndex = 0;
+  block.onfocus = () => block.scrollIntoView({ block: "center" });
+  return block;
+}
+
 function describe(call) {
+  $("details").scrollTop = 0;
   if (chosen !== call) observed = undefined;
   chosen = call;
   updateRun();
@@ -49,11 +58,11 @@ function describe(call) {
     ),
   );
   if (call.signature != null)
-    content.append(el("pre", "", call.name + call.signature));
+    content.append(signatureBlock(call.name + call.signature));
   if (call.stub_signature)
-    content.append(el("pre", "", "Stub · " + call.name + call.stub_signature));
+    content.append(signatureBlock("Stub · " + call.name + call.stub_signature));
   for (const overload of call.overloads)
-    content.append(el("pre", "", "Overload · " + overload));
+    content.append(signatureBlock("Overload · " + overload));
   if (call.doc) content.append(el("p", "", call.doc));
   for (const message of call.warnings) content.append(warning(message));
   if (call.evidence === "unverified") return describeCompiled(call);
@@ -120,7 +129,16 @@ function filter() {
       ].some((s) => s?.toLowerCase().includes(term))
     )
       continue;
-    const item = button(call.name, () => describe(call), "", "code");
+    const item = button(
+      call.name,
+      (event) => {
+        describe(call);
+        // Keyboard activation should not require tabbing through every sibling.
+        if (event.detail === 0) $("details").focus();
+      },
+      "",
+      "code",
+    );
     item.dataset.target = call.target;
     dragSource(item, call);
     item.setAttribute("aria-current", String(chosen === call));
@@ -184,6 +202,9 @@ search.onkeydown = (e) => {
     if (e.key === "Enter") first?.click();
   }
 };
+$("details").onkeydown = (event) => {
+  if (event.key === "Escape") search.focus();
+};
 $("refresh").onclick = () => browse(catalog?.module, true);
 
 // A library session can open one trusted form. Browsing and changing type
@@ -229,12 +250,31 @@ function lock(value) {
   busy = $("close").disabled = value;
   updateRun();
 }
-function error(message) {
+function clearError() {
+  const invalid = body.querySelector('[aria-describedby="library-error"]');
+  invalid?.removeAttribute("aria-invalid");
+  invalid?.removeAttribute("aria-describedby");
+  $("library-error")?.remove();
+}
+body.oninput = (event) => {
+  if (event.target.hasAttribute("aria-invalid")) clearError();
+};
+function error(message, field) {
+  clearError();
   const issue = warning(message);
+  issue.id = "library-error";
   issue.setAttribute("role", "alert");
-  body.querySelector('[role="alert"]')?.remove();
-  body.prepend(issue);
-  issue.scrollIntoView({ block: "center" });
+  if (field) {
+    field.setAttribute("aria-invalid", "true");
+    field.setAttribute("aria-describedby", issue.id);
+    field.closest("label").after(issue);
+  } else {
+    issue.tabIndex = -1;
+    body.prepend(issue);
+  }
+  const target = field ?? issue;
+  target.focus({ preventScroll: true });
+  target.scrollIntoView({ block: "center" });
 }
 function current(node) {
   return modal.open && node.isConnected;
@@ -438,6 +478,7 @@ function chooseTypes(panel, call, forPage = false) {
     const row = ++index;
     let input;
     if (manual) {
+      clearError();
       none.checked = false;
       none.disabled = true;
       const label = el("label", "library-option", "Input name " + row);
@@ -507,8 +548,10 @@ function chooseTypes(panel, call, forPage = false) {
   }
   return () => {
     if (manual && !rows.size && !none.checked) {
-      more.focus();
-      throw Error("Add the function inputs or confirm that it takes none.");
+      return error(
+        "Add the function inputs or confirm that it takes none.",
+        none,
+      );
     }
     const selected = Object.create(null);
     for (const { name, input, choice } of rows.values()) {
@@ -517,12 +560,13 @@ function chooseTypes(panel, call, forPage = false) {
         !/^[A-Za-z][A-Za-z0-9_]{0,127}$/.test(key) ||
         Object.hasOwn(selected, key)
       ) {
-        input?.focus();
-        throw Error("Enter a distinct public Python name for each input.");
+        return error(
+          "Enter a distinct public Python name for each input.",
+          input,
+        );
       }
       if (!choice.value) {
-        choice.focus();
-        throw Error("Choose a type for " + key + ".");
+        return error("Choose a type for " + key + ".", choice);
       }
       selected[key] = choice.value;
     }
@@ -578,17 +622,9 @@ function configure(call, selectedSurface = "") {
     const review = button(
       "Review run",
       async () => {
-        let selected;
-        try {
-          selected = resolve();
-        } catch (e) {
-          error(e.message);
-          return;
-        }
-        if (!surface.value) {
-          surface.focus();
-          return error("Choose Web or Desktop.");
-        }
+        const selected = resolve();
+        if (!selected) return;
+        if (!surface.value) return error("Choose Web or Desktop.", surface);
         const request = {
           module: catalog.module,
           name: call.name,
@@ -700,10 +736,10 @@ async function reviewRun(call, request, edit) {
 
 function message(title, issue) {
   dialog(title);
-  if (issue) error(issue);
   const back = button("Back to library", close, "primary");
   actions.append(back);
-  back.focus();
+  if (issue) error(issue);
+  else back.focus();
 }
 
 function active(state) {
@@ -942,8 +978,10 @@ function pageDraft(call, pages) {
 
   function plan() {
     if (!destination.value) {
-      destination.focus();
-      return error("Choose a new page or an existing destination.");
+      return error(
+        "Choose a new page or an existing destination.",
+        destination,
+      );
     }
     let target;
     if (destination.value === "new") {
@@ -958,8 +996,7 @@ function pageDraft(call, pages) {
       const page = pages[destination.value];
       const gap = page.placements[placement.value];
       if (!gap) {
-        placement.focus();
-        return error("Choose a placement on this page.");
+        return error("Choose a placement on this page.", placement);
       }
       target = {
         kind: "insert",
@@ -969,36 +1006,34 @@ function pageDraft(call, pages) {
         index: gap.index,
       };
     }
-    try {
-      const request = {
-        module: catalog.module,
-        name: call.name,
-        revision: catalog.revision,
-        types: resolve(),
-        inspection: signature(call)?.token,
-        action: action.value,
-        binding: binding.value,
-        button: submit.value || undefined,
-        destination: target,
-      };
-      const selected =
-        target.kind === "new"
-          ? { route: target.route, guarded: false }
-          : pages[destination.value];
-      reviewPage(
-        "libraryform",
-        request,
-        {
-          file: target.path,
-          page: target.page,
-          route: selected.route,
-          guarded: selected.guarded,
-        },
-        edit,
-      );
-    } catch (e) {
-      error(e.message);
-    }
+    const selectedTypes = resolve();
+    if (!selectedTypes) return;
+    const request = {
+      module: catalog.module,
+      name: call.name,
+      revision: catalog.revision,
+      types: selectedTypes,
+      inspection: signature(call)?.token,
+      action: action.value,
+      binding: binding.value,
+      button: submit.value || undefined,
+      destination: target,
+    };
+    const selected =
+      target.kind === "new"
+        ? { route: target.route, guarded: false }
+        : pages[destination.value];
+    reviewPage(
+      "libraryform",
+      request,
+      {
+        file: target.path,
+        page: target.page,
+        route: selected.route,
+        guarded: selected.guarded,
+      },
+      edit,
+    );
   }
 
   function edit() {
@@ -1133,7 +1168,6 @@ async function reviewPage(op, request, expected, edit) {
         } catch (e) {
           error(e.message + " Check the file before reviewing again.");
           back.disabled = false;
-          back.focus({ preventScroll: true });
         } finally {
           lock(false);
           if (!modal.open) historyButton.focus();
@@ -1146,6 +1180,8 @@ async function reviewPage(op, request, expected, edit) {
       save.disabled = !ack.checked;
     };
     actions.append(save);
+    // On narrow screens the new review pushes the previous button below the viewport.
+    body.querySelector(".page-diff").focus();
   } catch (e) {
     if (current(checking)) {
       checking.remove();

@@ -67,6 +67,75 @@ class BrowserLibrary(Project):
         self.assertNotIn(url.fragment, page.url)
         return page
 
+    def check_accessibility(self, page):
+        self.assertTrue(
+            page.evaluate(
+                """() => [document.documentElement,...document.querySelectorAll("dialog[open]")].every(e=>e.scrollWidth<=e.clientWidth)"""
+            )
+        )
+        axe = os.environ.get("HUG_AXE_JS")
+        if axe:
+            if not page.evaluate("typeof window.axe !== 'undefined'"):
+                page.evaluate(Path(axe).read_text(encoding="utf-8"))
+            self.assertEqual(
+                page.evaluate(
+                    "async()=> (await axe.run()).violations.map(v=>[v.id,v.nodes.map(n=>n.target)])"
+                ),
+                [],
+            )
+
+    def visible_focus(self, control):
+        # Focus alone does not catch a field hidden by a sticky footer or
+        # a new review that pushes an already focused button off-screen.
+        expect(control).to_be_focused()
+        self.assertTrue(
+            control.evaluate("""e => {
+            const r=e.getBoundingClientRect();
+            return e.contains(document.elementFromPoint(r.left+r.width/2,r.top+r.height/2));
+        }""")
+        )
+
+    def test_keyboard_skips_sibling_list_and_can_scroll_long_signature(self):
+        fields = ", ".join(f"name{i}=False" for i in range(32))
+        path = self.project / "scales.py"
+        path.write_text(
+            f"def scale_00({fields}): pass\n"
+            + "".join(f"def scale_{i:02}(x): return x\n" for i in range(1, 64))
+        )
+        page = self.open_library(self.project, "scales", "--library")
+        page.set_viewport_size({"width": 320, "height": 640})
+        search = page.get_by_role("searchbox")
+        search.fill("scale")
+        search.press("Enter")
+        details = page.get_by_role("region", name="Function details")
+        self.visible_focus(details)
+        self.check_accessibility(page)
+        page.keyboard.press("Tab")
+        add = page.get_by_role("button", name="Add to page", exact=True)
+        self.visible_focus(add)
+        page.keyboard.press("Tab")
+        block = details.locator("pre").first
+        self.visible_focus(block)
+        self.assertTrue(block.evaluate("e=>e.scrollHeight>e.clientHeight"))
+        page.keyboard.press("Escape")
+        self.visible_focus(search)
+        expect(search).to_have_value("scale")
+        search.press("Enter")
+        dialog = self.page_draft(page)
+        dialog.get_by_role("combobox", name="Destination").select_option("new")
+        dialog.get_by_role("button", name="Review page").press("Enter")
+        first = dialog.get_by_role("combobox", name="Type for name0", exact=True)
+        self.visible_focus(first)
+        expect(first).to_have_attribute("aria-invalid", "true")
+        expect(first).to_have_accessible_description("Choose a type for name0.")
+        self.check_accessibility(page)
+        first.select_option("bool")
+        expect(first).not_to_have_attribute("aria-invalid", "true")
+        expect(dialog.get_by_role("alert")).to_have_count(0)
+        page.keyboard.press("Escape")
+        self.visible_focus(add)
+        self.assertNotIn("libraryform", self.operations)
+
     def test_nested_search(self):
         f = build(self.project)
         before = snapshot(f.source)
@@ -266,7 +335,9 @@ class BrowserLibrary(Project):
         add.click()
         manual = dialog.get_by_role("textbox", name="Input name 1")
         manual.fill("manual")
+        self.check_accessibility(page)
         self.inspection_review(dialog, page)
+        self.check_accessibility(page)
         dialog.get_by_role("button", name="Back to inputs").click()
         expect(manual).to_have_value("manual")
         self.assertNotIn("libraryinspect", self.operations)
@@ -282,6 +353,7 @@ class BrowserLibrary(Project):
         field.select_option("float")
         review.click()
         expect(dialog).to_contain_text("float · your choice")
+        self.check_accessibility(page)
         self.assertNotIn("libraryrun", self.operations)
         self.approve(dialog)
         app = self.open_form(page, dialog)
@@ -297,8 +369,13 @@ class BrowserLibrary(Project):
         page = self.compiled()
         target = self.project / "app.py"
         details = page.get_by_role("region", name="Function details")
-        self.inspection_review(details, page).click()
+        page.set_viewport_size({"width": 320, "height": 640})
+        inspected = self.inspection_review(details, page)
+        self.check_accessibility(page)
+        inspected.press("Enter")
         expect(details.get_by_role("region", name="Observed signature")).to_be_visible()
+        self.visible_focus(details)
+        self.check_accessibility(page)
         dialog = self.page_draft(page)
         dialog.get_by_role("combobox", name="Destination").select_option("new")
         dialog.get_by_role("textbox", name="Heading").fill("Square root")
@@ -306,15 +383,22 @@ class BrowserLibrary(Project):
         review.click()
         expect(dialog.get_by_role("alert")).to_contain_text("Choose a type for x")
         self.assertNotIn("libraryform", self.operations)
+        self.visible_focus(dialog.get_by_role("combobox", name="Type for x"))
+        self.check_accessibility(page)
         dialog.get_by_role("combobox", name="Type for x").select_option("float")
         review.click()
         expect(dialog).to_contain_text("Trusted inspection observed")
         expect(dialog).to_contain_text("from math import sqrt")
         expect(dialog).to_contain_text("hug.library.bind(sqrt, x=float)")
         self.assertFalse(target.exists())
+        diff = dialog.get_by_role("region", name="Changes in app.py")
+        self.visible_focus(diff)
+        self.check_accessibility(page)
         self.save_change(dialog)
         self.assertIn(b"from math import sqrt", target.read_bytes())
-        page.get_by_role("button", name="Undo page change").click()
+        page.get_by_role("button", name="Undo page change").press("Enter")
+        self.visible_focus(diff)
+        self.check_accessibility(page)
         self.save_change(dialog, "undo")
         self.assertFalse(target.exists())
         self.assertEqual(self.operations.count("libraryinspect"), 1)
@@ -508,6 +592,7 @@ def estimate(weight: float = 2.5): pass
         review = dialog.get_by_role("button", name="Review page")
         review.click()
         expect(dialog.get_by_role("alert")).to_contain_text("international")
+        self.visible_focus(abroad)
         abroad.select_option("bool")
         dialog.get_by_role("textbox", name="Action name").fill("quote")
         dialog.get_by_role("textbox", name="Form name").fill("estimate")
@@ -640,6 +725,7 @@ def staff(*, _actor):
         f = build(self.project)
         target = f.source / "app.py"
         page = self.open_library(f.source, "parcel_ledger.calculate_shipping")
+        page.set_viewport_size({"width": 320, "height": 640})
         dialog = self.page_draft(page)
         dialog.get_by_role("combobox", name="Destination").select_option("new")
         dialog.get_by_role("textbox", name="Heading").fill("Quotes")
@@ -647,6 +733,8 @@ def staff(*, _actor):
         external = b"# A file created after review\n"
         target.write_bytes(external)
         self.save_change(dialog, stale=True)
+        self.visible_focus(dialog.get_by_role("alert"))
+        self.check_accessibility(page)
         dialog.get_by_role("button", name="Back to form").click()
         expect(dialog.get_by_role("textbox", name="Heading")).to_have_value("Quotes")
         expect(dialog.get_by_role("textbox", name="Action name")).to_have_value("quote")

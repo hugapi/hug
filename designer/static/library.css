@@ -1,7 +1,10 @@
 body {
+  display: grid;
+  height: 100dvh;
   grid-template-rows: auto minmax(0, 1fr);
 }
 main {
+  display: grid;
   grid-template-columns: clamp(290px, 30vw, 410px) minmax(0, 1fr);
 }
 .top {
@@ -49,6 +52,9 @@ nav {
   background: var(--light);
   overflow: auto;
   padding: clamp(18px, 4vw, 60px);
+}
+#details:focus-visible {
+  outline-offset: -3px;
 }
 #page-tools {
   display: flex;
@@ -166,6 +172,9 @@ dialog .type-list:empty {
   align-items: end;
   gap: 10px;
 }
+.type-row .caution {
+  flex-basis: 100%;
+}
 .type-row label {
   flex: 1 1 160px;
 }
@@ -175,12 +184,15 @@ dialog .type-list:empty {
 @media (max-width: 720px) {
   main {
     grid-template-columns: minmax(0, 1fr);
-    grid-template-rows: minmax(195px, 42%) minmax(0, 1fr);
+    grid-template-rows: minmax(245px, 42%) minmax(0, 1fr);
   }
   nav {
     padding: 8px 14px;
     gap: 4px;
     border-bottom: 1px solid var(--line);
+  }
+  #content pre {
+    max-height: 32dvh;
   }
   #trail {
     max-height: 64px;
