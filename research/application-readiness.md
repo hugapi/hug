@@ -47,10 +47,18 @@ recommending production use.
   Safari before generalizing. Follow the [manual checks](../docs/accessibility.md)
   with a screen reader. Verify the correction is spoken, success is heard
   once and typing survives a refresh.
-- **Offline development (314, 316, 325).** I renamed `international` to
-  `overseas` in a temporary shipping function. After rebuilding, search,
-  reference and actual CLI help agreed on the new flag and dropped the old
-  one. Extend the [rename test](../tests/test_docs.py) to compare live help.
+- **Offline development (314, 316, 325).** The [source-only rename
+  test](../tests/test_docs.py) rebuilds search and reference pages without
+  importing the application. The [installed command test](../tests/test_command_docs.py)
+  compares the exact flags after renaming `insured` to `fully_insured`
+  across search, reference, CLI help and completion, then exercises the
+  negative and null flags. Both passed on Linux x86-64, CPython 3.12.16,
+  with desktop46 wheel SHA-256
+  `42d3b4874177d4259b642ef18edb78d6d3a9d030030e1b0f9f3e96ca73fa2a6a`.
+  In a separate [shipping](../examples/shipping/file.py) copy, renaming
+  `international` to `overseas` removed the old flag from both search
+  indexes, the reference page and installed help. For weight 10,
+  `--overseas` returned 45.0 and `--no-overseas` returned 12.5.
   Run the [unaided study](usability/README.md) separately from a tutorial.
   Measure first success, later changes, recovery and whether reviewers spot
   permission changes. Separate installation and deployment clocks.
