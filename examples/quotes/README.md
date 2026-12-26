@@ -1,0 +1,39 @@
+# One shipping quote, four examples
+
+Start in this directory with Hug 3 installed. The four decorators on
+`quote_shipping` describe a domestic parcel, an international one, a parcel
+with no weight and an invalid negative weight. The expected amounts are
+independent of the calculation.
+
+Read the cases without running the file.
+
+```sh
+hug inspect quote_shipping --examples
+hug docs quote_shipping
+```
+
+After reviewing the Python, try either `hug ui quote_shipping` or
+`hug web quote_shipping`. Load **International**. Check that the weight
+is 10 and the box is checked. Submit to calculate 45. Try **Domestic**
+for 12.5. The expected price is a test assertion, never a saved live quote.
+
+Run the checks on your machine.
+
+```sh
+hug run quote_shipping --help
+hug test quote_shipping
+hug test quote_shipping --example Negative
+hug test quote_shipping --interfaces
+```
+
+The interface fixture refers to examples by name. Three prices are
+checked through Python, the CLI and HTTP. A separate malformed request
+checks the HTTP field error. Negative weight is a Python exception case.
+The browser and native adapters are optional in this fixture.
+
+In a disposable copy, change the international rate from 4.50 to 5.00.
+Run the tests again. The unrelated scenarios still pass and International
+fails on all three selected adapters. Restore the rate. Then try
+`hug design quote_shipping` or `hug design --web quote_shipping` with
+the matching hug studio installed. The four Python examples stay in the
+source file.
