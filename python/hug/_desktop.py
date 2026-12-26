@@ -721,8 +721,24 @@ def initialize(recovery):
 
     failure = f"Cannot open a desktop window. Check the display and Qt platform plugin. {recovery}\n".encode()
 
+    # Without an attached console, Windows Qt can display a modal dialog
+    # before qFatal. Leave explicit fallback plugin lists to Qt.
+    single_platform = os.name == "nt" and ";" not in os.environ.get(
+        "QT_QPA_PLATFORM", ""
+    )
+
     def startup_message(level, context, message):
-        if level == QtMsgType.QtFatalMsg:
+        missing_platform = (
+            single_platform
+            and context.category == "qt.qpa.plugin"
+            and message.startswith(
+                (
+                    "Could not find the Qt platform plugin",
+                    "Could not load the Qt platform plugin",
+                )
+            )
+        )
+        if level == QtMsgType.QtFatalMsg or missing_platform:
             # Returning from Qt's fatal handler aborts the process. No user
             # code, event loop or application lifespan has started yet.
             try:
