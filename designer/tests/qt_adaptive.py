@@ -616,6 +616,73 @@ class Adaptive(unittest.TestCase):
         self.assertEqual([card.target for card in w.overview.cards], [1, 0, 2])
         self.assertNotIn("app.py:days", (self.root / "hug.layout.toml").read_text())
 
+    def test_narrow_keyboard_run_review_and_return_focus(self):
+        from PySide6.QtGui import QAccessible
+        from PySide6.QtWidgets import QDialogButtonBox, QPlainTextEdit
+
+        w = self.launch()
+        w.resize(360, 640)
+        view = w.overview
+        self.wait(lambda: view.width() <= 360)
+        self.assertEqual(view.horizontalScrollBar().maximum(), 0)
+        self.assertTrue(view.cards[0].edit.hasFocus())
+        QTest.keyClick(self.app.focusWidget(), KEY.Key_Backtab, Qt.ShiftModifier)
+        self.assertTrue(view.web_run.hasFocus())
+        ax = QAccessible.queryAccessibleInterface
+        self.assertIn("app.py", ax(view.web_run).text(QAccessible.Text.Name))
+        QTest.keyClick(view.web_run, KEY.Key_Return)
+        self.wait(lambda: self.app.activeModalWidget() is not None)
+        d = self.app.activeModalWidget()
+        self.wait(d.approve.hasFocus)
+        self.assertLessEqual(d.width(), 360)
+        for item in d.findChildren(QLabel):
+            self.assertGreaterEqual(item.height(), item.heightForWidth(item.width()))
+        start = d.buttons.button(QDialogButtonBox.StandardButton.Save)
+        self.assertTrue(ax(start).state().disabled)
+        self.assertFalse(ax(d.approve).state().checked)
+        QTest.keyClick(d.approve, KEY.Key_Backtab, Qt.ShiftModifier)
+        tools = d.findChild(QPlainTextEdit)
+        self.assertTrue(ax(tools).state().focused)
+        self.assertTrue(ax(tools).state().readOnly)
+        self.assertIn("estimate_delivery", ax(tools).text(QAccessible.Text.Value))
+        QTest.keyClick(tools, KEY.Key_Tab)
+        self.assertTrue(d.approve.hasFocus())
+        QTest.keyClick(d.approve, KEY.Key_Space)
+        self.assertTrue(ax(d.approve).state().checked)
+        self.assertFalse(ax(start).state().disabled)
+        QTest.keyClick(d.approve, KEY.Key_Escape)
+        self.wait(lambda: not w.runner.busy)
+        w.activateWindow()
+        self.wait(view.web_run.hasFocus)
+        self.assertIsNone(w.runner.process)
+
+    def test_sidebar_end_shows_selected_row_with_module_identity(self):
+        from PySide6.QtCore import QRect
+        from PySide6.QtGui import QAccessible
+
+        for folder in ("a", "b", "c"):
+            path = self.root / folder / "tools"
+            path.mkdir(parents=True)
+            (path / "service.py").write_bytes(b"def sum(x: int, y: int): return x+y\n")
+        w = self.launch()
+        w.resize(800, 640)
+        view = w.overview
+        tree = view.nav.tree
+        self.wait(lambda: view.width() <= 800)
+        QTest.keyClick(view.nav.search, KEY.Key_Return)
+        self.assertTrue(tree.hasFocus())
+        QTest.keyClick(tree, KEY.Key_End)
+        self.wait(lambda: view.cards and not w.pending)
+        item = QAccessible.queryAccessibleInterface(tree).focusChild()
+        self.assertIn("c/tools/service.py", item.text(QAccessible.Text.Name))
+
+        def shown():
+            row = tree.visualItemRect(tree.currentItem())
+            pos = tree.viewport().mapTo(view.viewport(), row.topLeft())
+            return view.viewport().rect().contains(QRect(pos, row.size()))
+
+        self.wait(shown)
+
 
 if __name__ == "__main__":
     unittest.main()

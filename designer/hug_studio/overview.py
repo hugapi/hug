@@ -2,7 +2,7 @@
 
 from functools import partial
 
-from PySide6.QtCore import QEvent, QPoint, QRect, QSignalBlocker, Qt, Signal
+from PySide6.QtCore import QEvent, QPoint, QRect, QSignalBlocker, Qt, QTimer, Signal
 from PySide6.QtGui import QKeySequence, QShortcut
 from PySide6.QtWidgets import (
     QBoxLayout,
@@ -160,6 +160,7 @@ class _Navigation(QWidget):
                 parent = self.branches[branch]
             item = QTreeWidgetItem(parent, [entry["name"]])
             item.setData(0, Qt.UserRole, target)
+            item.setData(0, Qt.AccessibleTextRole, f"{entry['name']} · {path}")
             self.items[target] = item
             self.terms[target] = " ".join(
                 (path, entry["name"], entry["signature"], entry["doc"])
@@ -319,6 +320,10 @@ class Overview(QScrollArea):
         if plan["layout"] == "sidebar":
             self.nav = _Navigation(plan["entries"], self.preview)
             self.panes.addWidget(self.nav, 1)
+            self.reveal = QTimer(self, singleShot=True)
+            self.reveal.timeout.connect(self.reveal_row)
+            self.nav.tree.currentItemChanged.connect(lambda: self.reveal.start(0))
+            self.nav.tree.installEventFilter(self)
             QShortcut(
                 QKeySequence.StandardKey.Find,
                 self,
@@ -352,6 +357,23 @@ class Overview(QScrollArea):
                 )
             outer.addStretch()
         self.setWidget(body)
+
+    def eventFilter(self, watched, event):
+        if (
+            event.type() in (QEvent.FocusIn, QEvent.Resize)
+            and self.nav
+            and watched is self.nav.tree
+        ):
+            self.reveal.start(0)
+        return super().eventFilter(watched, event)
+
+    def reveal_row(self):
+        # The tree scrolls its own viewport. Reveal the row in the outer sheet too.
+        tree = self.nav.tree
+        if tree.hasFocus() and (item := tree.currentItem()):
+            row = tree.visualItemRect(item)
+            center = tree.viewport().mapTo(self.widget(), row.center())
+            self.ensureVisible(center.x(), center.y(), 0, row.height() // 2 + 6)
 
     def update_tools(self):
         runner = self.studio.runner
@@ -387,6 +409,9 @@ class Overview(QScrollArea):
         row = QHBoxLayout()
         self.groups = QComboBox()
         self.groups.setAccessibleName("Browse project, packages and modules")
+        self.groups.setAccessibleDescription(
+            "Choose a project, package or module, then press View."
+        )
         self.groups.setSizeAdjustPolicy(QComboBox.AdjustToMinimumContentsLengthWithIcon)
         self.groups.setMinimumContentsLength(12)
         for item in sorted(options, key=lambda o: o["kind"] != "project"):

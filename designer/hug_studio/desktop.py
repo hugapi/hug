@@ -339,6 +339,13 @@ class NativeRun(QObject):
         else:
             selection = {"target": w.target, "revision": w.draft.opened["revision"]}
 
+        def cancelled():
+            self.busy = False
+            w.controls()
+            if overview and w.stack.currentWidget() is overview:
+                button = overview.web_run if surface == "web" else overview.desktop_run
+                button.setFocus()
+
         def review(data, error):
             allowed = ("native",) if surface == "native" else ("web", "dev")
             if (
@@ -348,15 +355,14 @@ class NativeRun(QObject):
                 or data.get("kind") not in allowed
                 or (overview and not overview.matches(data, surface))
             ):
-                self.busy = False
-                w.controls()
+                cancelled()
                 w.message(error or "Select a current saved target and review it again.")
                 return
             web = surface == "web"
             route = data.get("route")
             dialog = SourceReview(w)
             dialog.setWindowTitle("Run local web app" if web else "Run saved Python")
-            dialog.setMinimumWidth(420)
+            dialog.setMinimumWidth(min(420, w.width()))
             box = QVBoxLayout(dialog)
             box.addWidget(label(f"{data['file']} · {data['name']}", True))
             if overview:
@@ -423,6 +429,8 @@ class NativeRun(QObject):
             box.addWidget(buttons)
             buttons.button(BUTTON.Cancel).setDefault(True)
             consent.setFocus()
+            if w.width() < 420:
+                dialog.resize(w.width(), box.totalHeightForWidth(w.width()))
 
             def decide(result):
                 dialog.deleteLater()
@@ -440,8 +448,7 @@ class NativeRun(QObject):
                         self.status,
                     )
                 else:
-                    self.busy = False
-                    w.controls()
+                    cancelled()
 
             dialog.finished.connect(decide)
             dialog.open()
