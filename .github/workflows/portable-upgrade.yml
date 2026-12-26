@@ -63,8 +63,11 @@ jobs:
       - name: Give the historical macOS build the current architecture check
         if: runner.os == 'macOS'
         run: |
-          cp candidate/setup.py previous/setup.py
-          cp candidate/tools/check_wheel.py previous/tools/check_wheel.py
+          # Retain the baseline verifier alongside the candidate's build helper.
+          cp candidate/tools/check_wheel.py previous/tools/build_wheel.py
+          sed 's|tools/check_wheel.py|tools/build_wheel.py|' candidate/setup.py > previous/setup.py
+          printf '\ninclude tools/build_wheel.py\n' >> previous/MANIFEST.in
+          git -C previous diff --exit-code -- tools/check_wheel.py crates python tests
       - name: Build both native wheels through their source archives
         if: runner.os != 'Linux'
         run: |
@@ -77,5 +80,9 @@ jobs:
         working-directory: candidate
         run: |
           (cd ../previous && python -IB tools/check_wheel.py dist)
+          if [[ "$RUNNER_OS" == macOS ]]; then
+            # Independently check the final Mach-O slices and tags.
+            (cd ../previous && python -IB tools/build_wheel.py dist)
+          fi
           python -IB tools/check_wheel.py dist
           python -IB tools/check_upgrade.py ../previous/dist/*.whl dist/*.whl
