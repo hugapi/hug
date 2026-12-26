@@ -36,7 +36,7 @@ Usage: hug <command> [options] <name | file.py:name | module.name>
   serve      Serve a local JSON POST endpoint and /openapi.json
   list       Find public functions and classes without importing the project
   library    Browse a Python module or package without importing it
-  check      Check a Python file for interface mistakes (--strict, --json)
+  check      Check a Python file for interface mistakes (--strict, --examples, --json)
   inspect    Read a signature without importing the project (--json)
   docs       Read --manual, print Markdown for a function or preview a project
   test       Run doctests or explicit disposable cases (TARGET --interfaces)

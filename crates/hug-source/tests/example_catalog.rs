@@ -34,6 +34,26 @@ fn companions_match_the_current_signature_without_shadowing_python() {
     assert_eq!(c.cases[0].example.source, "decorator");
 }
 #[test]
+fn explain_a_stale_input_only_after_the_companion_passes_review() {
+    let function = target("def quote(mass:float): pass");
+    let cases = example_catalog(&function, Some(SAMPLE));
+    assert!(cases.issues[0].contains("unknown inputs [weight]"));
+    assert!(cases.issues[0].contains("required inputs missing [mass]"));
+    for invalid in [
+        SAMPLE.replace("weight", "_weight"),
+        SAMPLE.replace("weight", "access_token"),
+        SAMPLE.replace("Parcel", "Bearer private"),
+        SAMPLE.replace("weight", "weight\\nprivate"),
+    ] {
+        let issues = example_catalog(&function, Some(&invalid)).issues;
+        assert_eq!(issues.len(), 1);
+        for hidden in ["weight", "private", "token", "Parcel", "10"] {
+            assert!(!issues[0].contains(hidden));
+        }
+    }
+}
+
+#[test]
 fn reject_hidden_fields_and_sensitive_literals() {
     for code in [
         "def quote(weight:float,_actor=None): pass",

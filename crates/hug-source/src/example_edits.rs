@@ -153,7 +153,7 @@ pub struct Repair {
     pub missing: Vec<String>,
 }
 
-fn stale(target: &Symbol, data: &Companion) -> Option<(usize, Repair)> {
+pub(super) fn stale(target: &Symbol, data: &Companion) -> Option<(usize, Repair)> {
     let index = data.cases.iter().position(|case| !case.valid(target))?;
     let case = &data.cases[index];
     review(target, data, Some(&case.id)).ok()?;

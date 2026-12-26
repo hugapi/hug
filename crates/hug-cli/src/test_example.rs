@@ -15,6 +15,7 @@ fn select(
     let root = std::env::current_dir()
         .and_then(|p| p.canonicalize())
         .map_err(|e| e.to_string())?;
+    let word = crate::static_tools::command_word(target).unwrap_or_else(|| "TARGET".into());
     let target = resolve(&root, target)?;
     if !target.example_eligible || !target.authored_surfaces.is_empty() {
         return Err(
@@ -23,9 +24,9 @@ fn select(
     }
     let catalog = read_examples(&target)?;
     if !catalog.issues.is_empty() {
-        return Err(
-            "Repair example declarations first. Check hug inspect TARGET --examples.".into(),
-        );
+        return Err(format!(
+            "Repair example declarations first. Check hug inspect {word} --examples."
+        ));
     }
     let mut matches = catalog
         .cases
@@ -34,7 +35,9 @@ fn select(
     let selected = matches
         .next()
         .filter(|_| matches.next().is_none())
-        .ok_or("Choose one exact example name or id. Check hug inspect TARGET --examples.")?;
+        .ok_or_else(|| {
+            format!("Choose one exact example name or id. Check hug inspect {word} --examples.")
+        })?;
     Ok((target, selected.example))
 }
 

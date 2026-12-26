@@ -377,6 +377,89 @@ def read() -> list[Post]: raise RuntimeError("never-render")
         self.write(code.replace("text: str", "text: Unknown"))
         self.assertNotIn("Public record fields", self.cli("inspect", "read").stdout)
 
+    def test_companion_rename_is_opt_in_and_never_runs_or_rewrites(self):
+        self.write("""from pathlib import Path
+Path("imported").touch()
+def quote(mass: float): pass
+def _private(): pass
+def excluded(): pass
+class Parcel: pass
+__all__ = ["quote", "Parcel"]
+""")
+        for name in ("_private", "excluded", "missing", "Parcel"):
+            (self.root / f"board.{name}.examples.json").write_text("never-render")
+        self.assertEqual(self.diagnostics("--strict", "--examples"), [])
+        sidecar = self.root / "board.quote.examples.json"
+        case = {
+            "id": "zero",
+            "inputs": {"weight": 1734},
+            "expectation": {"kind": "returns", "value": "never-render"},
+        }
+        reviewed = json.dumps({"version": 1, "cases": [case]})
+        sidecar.write_text(reviewed)
+        self.assertEqual(self.diagnostics("--strict"), [])
+        (issue,) = self.diagnostics("--examples", status=1)
+        self.assertEqual(issue["code"], "HUG-EXAMPLE-003")
+        self.assertEqual(issue["severity"], "error")
+        self.assertEqual((issue["line"], issue["column"]), (3, 5))
+        self.assertIn(sidecar.name, issue["reason"])
+        self.assertIn("weight", issue["correction"])
+        self.assertIn("mass", issue["correction"])
+        human = self.cli("check", "board.py", "--strict", "--examples", status=1)
+        self.assertIn(issue["correction"], human.stderr)
+        self.assertNotIn("1734", human.stderr)
+        self.assertEqual(sidecar.read_text(), reviewed)
+        sidecar.write_text(reviewed.replace("weight", "mass"))
+        self.assertEqual(self.diagnostics("--strict", "--examples"), [])
+        sidecar.write_text(reviewed.replace("weight", "api_token"))
+        self.assertNotIn("api_token", str(self.diagnostics("--examples", status=1)))
+
+    def test_companion_conflicts_and_source_errors_are_reported_once(self):
+        source = """import hug
+@hug.example(mass=1).returns(9)
+def quote(mass: float): pass
+"""
+        self.write(source)
+        sidecar = self.root / "board.quote.examples.json"
+        sidecar.write_text(
+            '{"version":1,"cases":[{"id":"one","inputs":{"mass":1},"expectation":{"kind":"input"}}]}'
+        )
+        (issue,) = self.diagnostics("--examples", status=1)
+        self.assertEqual(issue["code"], "HUG-EXAMPLE-003")
+        self.assertIn("case 1", issue["correction"])
+        sidecar.write_text("never-render")
+        self.diagnostics("--examples", status=1)
+        self.write(source.replace("@hug.example", "@hug.get('/quote')\n@hug.example"))
+        (issue,) = self.diagnostics("--examples", status=1)
+        self.assertIn("Cannot reuse examples for quote", issue["reason"])
+        self.write(source)
+        sidecar.unlink()
+        sidecar.mkdir()
+        (issue,) = self.diagnostics("--examples", status=1)
+        self.assertIn("regular UTF-8", issue["correction"])
+        sidecar.rmdir()
+        for change in (
+            source.replace("mass=1", "other=1"),
+            source + "def quote(): pass",
+            source + "def broken(",
+            "# /// script\n# dependencies = 1\n# ///\n" + source,
+        ):
+            self.write(change)
+            self.assertEqual(
+                self.diagnostics(status=1), self.diagnostics("--examples", status=1)
+            )
+
+    def test_companion_check_requires_a_saved_source(self):
+        for option in ("--runtime", "--stdin"):
+            message = self.cli("check", option, "board.py", "--examples", status=2)
+            self.assertIn("--examples", message.stderr)
+            self.assertIn(option, message.stderr)
+        self.cli("check", "--examples", "--examples", "board.py", status=2)
+        self.write("def quote(): pass\n__all__ = names()")
+        findings = self.diagnostics("--examples")
+        self.assertEqual(findings[0]["severity"], "unresolved")
+        self.assertEqual(findings, self.diagnostics("--strict", "--examples", status=1))
+
     def test_help_and_invalid_invocations(self):
         for command in ["check", "list"]:
             self.assertIn("Usage:", self.cli(command, "--help").stdout)

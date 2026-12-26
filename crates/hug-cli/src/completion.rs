@@ -268,7 +268,7 @@ fn suggestions(root: &Path, context: &[String], prefix: &str) -> BTreeSet<String
                 targets(root, &mut out, mode);
             }
         }
-        ("check", None) => add("--json --stdin --strict --runtime"),
+        ("check", None) => add("--examples --json --stdin --strict --runtime"),
         ("list", None) => add("--json"),
         ("diff", _) => add("--json --strict"),
         _ => {}
