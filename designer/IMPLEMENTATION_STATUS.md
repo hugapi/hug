@@ -712,7 +712,9 @@ one-use Python tests in both editors. A changed rate fails the original
 assertion. Review and undo check source and companion revisions. The
 [follow-up build](INTEGRATION.md#library-forms-and-example-repair-protocol-28)
 adds desktop capture of selected sample inputs and reviewed input renames.
-Richer adapter workflows and composed example states still need acceptance.
+[Selected adapter checks](INTEGRATION.md#one-reviewed-interface-check-protocol-28)
+exercise explicit Python, CLI, HTTP, native and browser choices.
+Composed example states still need acceptance.
 
 The [library view](docs/libraries.md) searches modules without executing
 Python. Both hosts show source and stub evidence, launch selected scalar

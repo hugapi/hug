@@ -518,3 +518,32 @@ command.
 The framework installation suite separately reported a missing inferred
 numeric control for a parameter named `key` with an integer default in
 this core revision. The paired checks above did not cover that case.
+
+### One reviewed interface check, protocol 28
+
+The Linux x86-64 source archive pair was hug `6258079f` with studio
+`7859bf1f`. The respective wheel SHA-256 digests were
+`cf8d5027c1e8a9ba8b2e066313a1d3fcd57cae39dfb3e11a77d7c5696bb89ac1`
+and `65df97219059e33537559c044bab9bbb26b9a23464c055ad3cbf25a855ca4004`.
+CPython 3.12 ran 230 installation checks with nine skips, plus both
+installed library trials. CPython 3.15 passed 263 offscreen Qt checks
+and 29 launch and rescan checks. Chromium, Firefox and WebKit each
+passed 17 example and fixture checks, 18 library checks and five
+application launch checks.
+
+[The interface trial](research/acceptance/interface_selection.py)
+adds native and browser adapters to a temporary copy of the International
+case in [quotes](../examples/quotes). The same saved assertion passed
+at 4.50 and failed at 4.75 using Qt, Chromium, Firefox and WebKit.
+The trial uses studio's native transport. The separate
+[desktop](tests/qt_examples.py) and [browser](tests/test_editor.py)
+checks exercise the controls and one-use review in each host.
+[Installed tests](tests/test_examples_runtime.py) count imports and
+calls, including an HTTP validation error with no handler invocation.
+Reviewing the plan does not import the application. Editing an expected
+value invalidates consent even when the visible case list stays identical.
+
+This requires a CLI with reviewed interface selection. Earlier protocol
+28 builds can lack it. The editor refuses an unverifiable plan and
+never retries with an unrestricted suite. For setup and reset instructions
+see [Check one interface](docs/examples.md#check-one-interface).
