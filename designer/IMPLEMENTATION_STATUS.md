@@ -703,3 +703,13 @@ Rust tests and ran 342 Python cases with seven skips. Separate follow-up
 checks covered required Boolean choices in Qt and all three web engines.
 The keyboard fix for reaching Save passed simulated Mac button ordering
 on Linux. A real macOS result is still needed.
+
+### First-class example checks
+
+[Trial evidence](INTEGRATION.md#named-examples-protocol-27-development-pair)
+covers explicit selection and inert previews in both editors. A shipping
+price change failed the selected Python, CLI and HTTP adapters against
+the original expectation. Companion create, replace, remove and reversal
+are backend operations. Interactive editing, repairs, capture and comparison
+in both editors still need acceptance. The library catalog is available in
+core. The studio explorer and trusted execution workflow remain open.

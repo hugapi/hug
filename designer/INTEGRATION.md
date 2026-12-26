@@ -386,3 +386,24 @@ in Chromium, Firefox and WebKit on CPython 3.12.16.
 | --- | --- |
 | hug | `dab3b2340252ab6314d5edea8bc4e7ed1491c2caeedee21087a6eef339c33544` |
 | hug-studio | `ec3a9c5d6666fb8550eb796d4e40208657a4ed333479bc89405b726faf3cec4b` |
+
+### Named examples, protocol 27 development pair
+
+Linux x86-64 SHA-256 digests for the private trial
+
+| Package | Wheel SHA-256 |
+| --- | --- |
+| hug interim desktop81 | `951d75916ad114bc47144fe0e6378bc430ec8e135359db98b207ec1ee23a7c30` |
+| hug studio `98dc40fd` | `d5f5de50affd7ffea4b62de3376dbf5c1b4f9a2fac71a05fd46d730a53dc7ca6` |
+
+The core development wheel included an extra library module beyond the
+paired source checkout. The payload checker rejected it. No exact source
+revision exists for that core wheel. Use a new source archive for release
+checks. Installed functional checks passed on this development pair,
+including 227 offscreen Qt cases, 29 run and rescan checks, eight example
+checks and eleven focused checks each in Chromium, Firefox and WebKit.
+
+After integrating `81529c7d`, a separate debug studio executable passed
+138 Rust tests and nine [example checks](tests/test_examples_runtime.py)
+with the interim core. This includes collisions with Python names and
+inputs, revision checks and undo. The trial installation remains unchanged.

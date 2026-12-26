@@ -132,8 +132,9 @@ pub(super) fn load(target: &Target, revision: &str, id: &str) -> Result<Value, S
 }
 
 use crate::transaction::Transaction;
+use hug_source::example_edits::{plan, Draft, Edit as PlannedEdit};
 use serde::Deserialize;
-use std::{collections::BTreeMap, path::Path};
+use std::path::Path;
 
 #[derive(Deserialize)]
 #[serde(tag = "kind", rename_all = "lowercase", deny_unknown_fields)]
@@ -141,24 +142,6 @@ pub enum Edit {
     Create { id: String, case: Draft },
     Replace { selection: String, case: Draft },
     Remove { selection: String },
-}
-
-#[derive(Deserialize)]
-#[serde(deny_unknown_fields)]
-pub struct Draft {
-    name: Option<String>,
-    inputs: BTreeMap<String, ExampleValue>,
-    expectation: ExampleExpectation,
-}
-
-impl Draft {
-    fn entry(self, id: &str) -> Value {
-        let mut entry = json!({"id":id,"inputs":self.inputs,"expectation":self.expectation});
-        if let Some(name) = self.name {
-            entry["name"] = json!(name);
-        }
-        entry
-    }
 }
 
 const REVIEW: &str =
@@ -187,48 +170,30 @@ fn candidate(
     }
     // Preserve the authored id of a replacement. A source case is never
     // a companion edit target, even when its display name matches.
-    let mut entries = vec![];
-    let mut edit = Some(edit);
-    for item in catalog
-        .cases
-        .into_iter()
-        .filter(|item| item.example.source == "companion")
-    {
-        let key = selection(snapshot, old, &symbol.name, &item.id);
-        match edit.as_ref() {
-            Some(Edit::Remove { selection }) if *selection == key => {
-                edit = None;
-                continue;
-            }
-            Some(Edit::Replace { selection, .. }) if *selection == key => {
-                if let Some(Edit::Replace { case, .. }) = edit.take() {
-                    entries.push(case.entry(&item.id));
-                }
-                continue;
-            }
-            _ => (),
-        }
-        let example = item.example;
-        entries.push(
-            Draft {
-                name: example.name,
-                inputs: example.inputs,
-                expectation: example.expectation,
-            }
-            .entry(&item.id),
-        );
-    }
-    match edit {
-        Some(Edit::Create { id, case }) => entries.push(case.entry(&id)),
-        Some(_) => return Err(CHANGED.into()),
-        None => (),
-    }
-    if entries.is_empty() {
+    let resolve = |key: &str| {
+        catalog
+            .cases
+            .iter()
+            .find(|item| {
+                item.example.source == "companion"
+                    && selection(snapshot, old, &symbol.name, &item.id) == key
+            })
+            .map(|item| item.id.clone())
+            .ok_or(CHANGED)
+    };
+    let request = match edit {
+        Edit::Create { id, case } => PlannedEdit::Create { id, draft: case },
+        Edit::Replace { selection, case } => PlannedEdit::Replace {
+            id: resolve(&selection)?,
+            draft: case,
+        },
+        Edit::Remove { selection } => PlannedEdit::Remove {
+            id: resolve(&selection)?,
+        },
+    };
+    let Some(text) = plan(symbol, old, request)? else {
         return Ok(None);
-    }
-    let text = serde_json::to_string_pretty(&json!({"version":1,"cases":entries}))
-        .map_err(|_| INVALID)?
-        + "\n";
+    };
     let checked = example_catalog(symbol, Some(&text));
     if !checked.issues.is_empty() || checked.cases.iter().any(|c| !exact(&c.example)) {
         return Err(INVALID.into());

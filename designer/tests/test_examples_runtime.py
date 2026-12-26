@@ -241,6 +241,17 @@ class Examples(Project):
         self.assertEqual(self.source.read_bytes(), SHIPPING)
         self.assertEqual(list(self.project.iterdir()), [self.source])
 
+    def test_companion_conflicts_with_python_inputs_or_display_name(self):
+        case = ZERO.copy()
+        case.pop("id")
+        for edit in (
+            {"id": "International", "case": case},
+            {"id": "zero", "case": case | {"inputs": {"weight": 2}}},
+        ):
+            self.edit({"kind": "create", **edit}, 409)
+            self.assertFalse(self.companion.exists())
+        self.assertFalse((self.project / "imported").exists())
+
     def test_disclosure_denied_and_stale_save_preserves_external_bytes(self):
         case = ZERO.copy()
         edit = {"kind": "create", "id": case.pop("id"), "case": case}
