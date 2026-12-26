@@ -1,0 +1,35 @@
+[workspace]
+
+[package]
+name = "hug-studio"
+version = "0.1.0-alpha.1"
+edition = "2021"
+license = "MIT"
+publish = false
+
+[dependencies]
+axum = "0.8"
+getrandom = "0.4"
+hug-core = { path = "../crates/hug-core" }
+hug-author = { path = "../crates/hug-author" }
+hug-render = { path = "../crates/hug-render", features = ["preview"] }
+hug-source = { path = "../crates/hug-source" }
+serde = { version = "1", features = ["derive"] }
+serde_json = "1"
+sha2 = "0.10"
+similar = { version = "2", default-features = false, features = ["text"] }
+tokio = { version = "1", features = ["rt", "macros", "net", "signal", "time"] }
+toml_parser = "1.1"
+toml_edit = "0.25"
+
+[target.'cfg(unix)'.dependencies]
+rustix = { version = "1", features = ["fs", "process"] }
+
+[profile.release]
+strip = true
+
+[dev-dependencies]
+tempfile = "3"
+
+[target.'cfg(not(unix))'.dependencies]
+tempfile = "3"

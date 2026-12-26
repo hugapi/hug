@@ -1,0 +1,61 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width,initial-scale=1" />
+    <title>Library · hug studio</title>
+    <link rel="icon" type="image/png" sizes="512x512" href="/icon.png" />
+    <link rel="apple-touch-icon" href="/icon.png" />
+    <link rel="stylesheet" href="/editor.css" />
+    <link rel="stylesheet" href="/library.css" />
+    <script type="module" src="/library.js"></script>
+  </head>
+  <body>
+    <header class="top">
+      <h1 class="brand" title="embrace simplicity.">
+        <img src="/logo.png" width="36" height="36" alt="" />
+        <span>hug <span class="studio">studio</span></span>
+      </h1>
+      <strong>Library</strong><span id="origin"></span>
+      <button id="refresh" class="secondary">Refresh</button>
+      <button id="library-run" class="primary" disabled>Run locally</button>
+    </header>
+    <main>
+      <nav aria-label="Library">
+        <div id="trail"></div>
+        <label for="search">Search this module</label>
+        <input
+          id="search"
+          type="search"
+          placeholder="Name, signature or documentation"
+          autocomplete="off"
+        />
+        <p id="notice" role="status">Reading source…</p>
+        <div id="results"></div>
+      </nav>
+      <section id="details" aria-label="Function details" tabindex="-1">
+        <div id="page-tools">
+          <button
+            id="page-add"
+            class="secondary"
+            aria-describedby="drop-hint"
+            disabled
+          >
+            <i data-icon="plus"></i>Add to page
+          </button>
+          <span id="drop-hint"></span>
+          <button id="page-history" class="secondary" hidden></button>
+        </div>
+        <div id="content"></div>
+      </section>
+    </main>
+    <dialog id="modal" aria-labelledby="title">
+      <div class="panel-title">
+        <h2 id="title"></h2>
+        <button id="close" aria-label="Close"><i data-icon="close"></i></button>
+      </div>
+      <div id="body"></div>
+      <div class="dialog-actions" id="buttons"></div>
+    </dialog>
+  </body>
+</html>

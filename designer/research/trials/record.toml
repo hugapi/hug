@@ -1,0 +1,57 @@
+# One private record per arm and attempt. Copy outside the repository.
+# Replace all four empty strings. Leave unobserved numbers commented out.
+id = ""       # random study ID, reused only for paired arms
+stack = ""    # hug, designer, django or visual
+# backend = "native"  # For designer only, uncomment and choose native or web.
+mode = ""     # unaided, assisted, human_ai, agent or scripted
+start = ""    # first, repeat or reference
+# python_s = 0
+# install_s = 0
+# ai_tokens = 0  # human_ai or agent only
+
+[build]
+status = "unverified"  # pass, fail, timeout, stopped or unverified
+checks = []  # list confirmed codes from the observer guide
+# interface_s = 0
+# post_s = 0
+# elapsed_s = 0
+# code_lines = 0
+# config_lines = 0
+# decisions = 0
+# failures = 0
+# concepts = 0
+# review_s = 0
+# correct = 0
+# missed_critical = false
+
+# Copy the relevant counters and review fields above into each edit.
+[edit2]
+status = "unverified"
+# elapsed_s = 0
+# cumulative_s = 0
+
+[edit5]
+status = "unverified"
+
+[edit10]
+status = "unverified"
+
+[repair1]
+status = "unverified"
+# diagnose_s = 0
+# change_s = 0
+# verify_s = 0
+
+[repair2]
+status = "unverified"
+
+# Omit this section for an offline build. Use a fresh record for a deployment trial.
+# [deployment]
+# kind = "proxy"  # proxy or provider
+# status = "unverified"
+# checks = []
+# account_s = 0
+# configure_s = 0
+# deploy_s = 0
+# verify_s = 0
+# total_s = 0
