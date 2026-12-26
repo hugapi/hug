@@ -44,7 +44,9 @@ def calculate_shipping(weight: float, international: bool = False):
 ```
 
 A bare name searches the current tree. Use `file.py:calculate_shipping`
-for one file or `file.calculate_shipping` for a local module. Discovery
+for one file. Commands such as `hug inspect file.calculate_shipping` accept
+a local module name. In `hug ui` and `hug web`, a dotted name opens the
+[library browser](#hug-library) unless you request a preview. Discovery
 skips private names and respects explicit exports. Only `run` and
 `inspect` allow a private helper through the explicit file-and-name form.
 
@@ -76,11 +78,18 @@ package. The default search includes the project and the selected Python
 environment. This skips import hooks. A missing declaration, an unsupported
 export or a compiled function without stubs can limit what you see.
 
-Use `hug ui calendar` or `hug web calendar` to browse. To build a picker in
-your own application, use [the Python catalog](library-api.md). A directly defined
-project function still uses ordinary local target selection. To browse a
-library in the current directory explicitly, use `hug ui --library-root . MODULE`.
-Keep an explicit root when launching from a different directory.
+Use `hug ui calendar` or `hug web calendar` to browse. Dotted names such as
+`hug web calendar.isleap` open the library browser before import, even when
+the project has its own `calendar.py`. If both copies define the function,
+choose a directory with `--library-root DIRECTORY`. For example,
+`hug web calendar.isleap --library-root .` reviews the project copy.
+Keep that root when launching a form from the command line. For a picker
+in your own application, use [the Python catalog](library-api.md).
+
+Bare function names still select local code. For a trusted project file,
+`hug web file.py:calculate_shipping` or `hug ui file.py:calculate_shipping`
+opens the function directly. Use `hug web --preview file.calculate_shipping`
+for a source-only preview of the local function.
 
 For a library you trust, `hug web calendar.isleap --trust-library --type year=int`
 imports the module, verifies the callable and opens just that form. Enter

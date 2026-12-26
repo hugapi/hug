@@ -157,8 +157,17 @@ QTimer.singleShot(6000, QApplication.quit)
         browser = self.browse()
         self.authorize(browser)
         self.addCleanup((self.root / "close").touch)
+        review = next(
+            item["review"]
+            for item in browser.catalog["callables"]
+            if item["name"] == "estimate"
+        )
         self.timer.keyClick(browser.open_form, self.key.Key_Space)
         self.wait((self.root / "ready").exists)
+        args = browser.child.arguments()
+        self.assertEqual(args[args.index("--library-review") + 1], review)
+        self.assertEqual(args[args.index("--library-root") + 1], str(self.root))
+        self.assertIn("--trust-library", args)
         self.assertTrue(browser.property("hugPending"))
         self.assertFalse(self.window.close())
         self.assertTrue(self.window.isVisible())
