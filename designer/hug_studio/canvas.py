@@ -4,6 +4,7 @@ from PySide6.QtCore import QEvent, QPoint, QRect, Qt, QTimer, Signal
 from PySide6.QtWidgets import (
     QApplication,
     QButtonGroup,
+    QCheckBox,
     QFrame,
     QHeaderView,
     QLabel,
@@ -81,7 +82,7 @@ def _input(field, label, hint, rows, index):
     return item
 
 
-def _form(opened, overrides):
+def _form(opened, overrides, example_inputs=None):
     """Build the same inert description for a draft or a reopened form."""
     defaults = opened["defaults"]
     title = defaults["button"]["value"]
@@ -100,6 +101,20 @@ def _form(opened, overrides):
             props.get("rows", opened.get("preview_rows", {}).get(name)),
             opened.get("preview_choices", {}).get(name),
         )
+        if example_inputs is not None:
+            value = example_inputs.get(name)
+            if item.get("boolean") and type(value) is bool:
+                value = "true" if value else "false"
+            item["default"] = value
+            if name not in example_inputs:
+                hint = "Omitted in this example."
+            elif value is None:
+                hint = "Explicit null."
+            elif value == "":
+                hint = "Empty string."
+            else:
+                hint = ""
+            item["hint"] = " ".join(filter(None, [hint, item["hint"]]))
         inputs.append(item)
     return {
         "title": overrides.get("title", title),
@@ -389,7 +404,13 @@ class Canvas(QScrollArea):
         return True
 
     def show_model(
-        self, opened: dict, overrides: dict, projected: dict, selection: str
+        self,
+        opened: dict,
+        overrides: dict,
+        projected: dict,
+        selection: str,
+        *,
+        example_inputs=None,
     ):
         from hug._desktop import form_widget, page_widget
 
@@ -434,8 +455,9 @@ class Canvas(QScrollArea):
             else:
                 view = page_widget(tree)
         else:
-            form = _form(opened, overrides)
+            form = _form(opened, overrides, example_inputs)
             if self._update_inputs(form, selection):
+                self._show_nulls(example_inputs)
                 return
             labels = {
                 "@form": form["title"] + " · Form",
@@ -457,6 +479,7 @@ class Canvas(QScrollArea):
             else "Sample data only"
         )
         note = QLabel("Design preview   ·   " + notice, objectName="previewNote")
+        note.setTextFormat(Qt.PlainText)
         note.setWordWrap(True)
         layout.addWidget(note)
         if navigation:
@@ -504,10 +527,24 @@ class Canvas(QScrollArea):
         self._group.buttonClicked.connect(self._choose)
         sheet.setMaximumWidth(max(900, layout.minimumSize().width()))
         self.setWidget(sheet)
+        self._show_nulls(example_inputs)
         self._position()
         self.select(selection)
         if had_focus and self._group.checkedButton():
             self._group.checkedButton().setFocus()
+
+    def _show_nulls(self, inputs):
+        # The renderer normally checks "Use null" for an optional default
+        # of None. A case can instead supply null to a required field.
+        if inputs is None or not self._form:
+            return
+        for field in self._form["fields"]:
+            if field["nullable"]:
+                name = field["name"]
+                group, _ = self._handles[name]
+                toggle = group.findChild(QCheckBox, "")
+                if toggle:
+                    toggle.setChecked(name in inputs and inputs[name] is None)
 
     def _position(self):
         if self._group is None:

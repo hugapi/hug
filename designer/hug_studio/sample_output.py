@@ -1,10 +1,152 @@
-"""Local preview text for a standalone form, independent of saved presentation."""
+"""Inert example inputs and sample output, independent of saved presentation."""
+
+import json
+from pathlib import Path
 
 from PySide6.QtCore import QObject, Qt, Slot
-from PySide6.QtWidgets import QLabel, QPlainTextEdit
+from PySide6.QtWidgets import (
+    QComboBox,
+    QHBoxLayout,
+    QLabel,
+    QPlainTextEdit,
+    QPushButton,
+    QVBoxLayout,
+    QWidget,
+)
 
 _EXAMPLE = "Example result"
 _NOTE = "Preview only. This text is never saved. No application code runs."
+_KIND = {
+    "input": "Inputs only",
+    "returns": "Expected return",
+    "raises": "Expected exception",
+}
+
+
+def _expectation(expected):
+    if expected["kind"] == "input":
+        return "Inputs only. No expected result."
+    if expected["kind"] == "raises":
+        return f"Expected exception · {expected['value']}"
+    return "Expected return · " + json.dumps(expected["value"], ensure_ascii=False)
+
+
+class Examples(QWidget):
+    """The catalog contains only metadata until a deliberate preview request."""
+
+    def __init__(self, window):
+        super().__init__()
+        self.studio = window
+        self.inputs = None
+        self.pending = None
+        self.cases = []
+        self.issues = []
+        box = QVBoxLayout(self)
+        box.setContentsMargins(0, 0, 0, 0)
+        caption = QLabel("Source examples", objectName="caption")
+        self.choice = QComboBox()
+        self.choice.setAccessibleName("Source examples")
+        self.choice.setSizeAdjustPolicy(
+            QComboBox.SizeAdjustPolicy.AdjustToMinimumContentsLengthWithIcon
+        )
+        caption.setBuddy(self.choice)
+        box.addWidget(caption)
+        box.addWidget(self.choice)
+        self.details = QPlainTextEdit()
+        self.details.setReadOnly(True)
+        self.details.setTabChangesFocus(True)
+        self.details.setAccessibleName("Example source and eligibility")
+        self.details.setFixedHeight(self.details.fontMetrics().lineSpacing() * 4 + 16)
+        box.addWidget(self.details)
+        buttons = QHBoxLayout()
+        self.load = QPushButton("Load example")
+        self.clear = QPushButton("Clear")
+        self.clear.setAccessibleName("Clear example")
+        buttons.addWidget(self.load)
+        buttons.addWidget(self.clear)
+        box.addLayout(buttons)
+        self.choice.currentIndexChanged.connect(self.reset)
+        self.load.clicked.connect(self.request)
+        self.clear.clicked.connect(self.reset)
+        self.install({})
+
+    def install(self, doc):
+        self.inputs = self.pending = None
+        self.studio.sample.expected = None
+        self.cases = doc.get("examples", [])
+        self.issues = doc.get("example_issues", [])
+        self.setVisible(bool(self.cases or self.issues) and not doc.get("page"))
+        self.choice.blockSignals(True)
+        self.choice.clear()
+        for index, case in enumerate(self.cases, 1):
+            self.choice.addItem(case.get("name") or f"Example {index}")
+        self.choice.blockSignals(False)
+        self.choice.setEnabled(bool(self.cases))
+        self.load.setEnabled(bool(self.cases))
+        self.describe()
+
+    def describe(self):
+        self.clear.setEnabled(self.inputs is not None)
+        lines = []
+        if self.cases:
+            case = self.cases[self.choice.currentIndex()]
+            target = self.studio.targets[self.studio.target]
+            location = Path(target["file"]).name
+            if case["line"]:
+                location += f" · line {case['line']}"
+            elif case["source"] == "companion":
+                location = f"{Path(location).stem}.{target['name']}.examples.json"
+            lines.append(f"{case['source']} · {location}")
+            lines.append(
+                self.studio.sample.expected
+                or f"{_KIND[case['expectation']]} · Ready to preview."
+            )
+        lines.extend(self.issues)
+        self.details.setPlainText("\n".join(lines))
+        self.load.setAccessibleDescription(self.details.toPlainText())
+
+    def reset(self):
+        self.pending = None
+        if self.clear.hasFocus():
+            self.load.setFocus()
+        if self.inputs is not None:
+            self.inputs = None
+            self.studio.sample.expected = None
+            self.studio.render_canvas()
+        self.describe()
+
+    def request(self):
+        if self.pending or not self.cases:
+            return
+        w = self.studio
+        case = self.cases[self.choice.currentIndex()]
+        token = self.pending = object()
+        generation = w.generation
+
+        def loaded(data, error):
+            if self.pending is not token:
+                return
+            self.pending = None
+            if generation != w.generation or not self.isEnabled():
+                return
+            if error:
+                self.reset()
+                w.message(error)
+                return
+            self.inputs = data["inputs"]
+            w.sample.expected = _expectation(data["expectation"])
+            self.describe()
+            w.render_canvas()
+
+        w.request(
+            "examplepreview",
+            {
+                "target": w.target,
+                "revision": w.draft.opened["revision"],
+                "id": case["id"],
+            },
+            loaded,
+        )
 
 
 class SampleOutput(QObject):
@@ -17,6 +159,7 @@ class SampleOutput(QObject):
 
     def clear(self):
         self._text = ""
+        self.expected = None
 
     def add_to(self, layout):
         editor = QPlainTextEdit()
@@ -51,7 +194,16 @@ class SampleOutput(QObject):
     def render(self):
         """Reapply plain text to the installed result widget after a preview."""
         # A multiline function parameter can itself be named "result".
-        value = self._text or _EXAMPLE
+        value = self._text or self.expected or _EXAMPLE
+        note = self.canvas.widget().findChild(QLabel, "previewNote")
+        if note:
+            if self.expected:
+                state = "Source example   ·   Not run"
+                if self._text:
+                    state += "   ·   Showing manual sample output"
+            else:
+                state = "Sample data only"
+            note.setText("Design preview   ·   " + state)
         for result in self.canvas.widget().findChildren(QPlainTextEdit, "result"):
             if (
                 result.isReadOnly()

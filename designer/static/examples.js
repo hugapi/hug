@@ -124,12 +124,217 @@ function drawExample(d, target, scenario, page, offset, selection) {
   };
 }
 
+const expectations = {
+  input: "Inputs only",
+  returns: "Expected return",
+  raises: "Expected exception",
+};
+
+function scalar(value) {
+  return (
+    value === null ||
+    typeof value === "string" ||
+    typeof value === "boolean" ||
+    Number.isFinite(value)
+  );
+}
+
+function expectedText({ kind, value }) {
+  if (kind === "input") return "No expectation supplied.";
+  if (kind === "raises") return value;
+  return JSON.stringify(value);
+}
+
+// Stage the entire replacement before touching the document. Use actual
+// control names and select values, never selectors built from source text.
+export function fillExample(doc, entry, { inputs, expectation }) {
+  const invalid = () => {
+    throw Error(
+      "This example no longer matches the preview. Check the source and reopen the function.",
+    );
+  };
+  if (
+    !inputs ||
+    Array.isArray(inputs) ||
+    typeof inputs !== "object" ||
+    expectation?.kind !== entry.expectation ||
+    !Object.hasOwn(expectations, expectation.kind) ||
+    (expectation.kind === "returns" && !scalar(expectation.value)) ||
+    (expectation.kind === "raises" && typeof expectation.value !== "string")
+  )
+    invalid();
+  const nodes = [...doc.querySelectorAll(".preview-fields [name]")];
+  const fields = new Map(nodes.map((node) => [node.name, node]));
+  if (
+    fields.size !== nodes.length ||
+    doc.querySelector('.preview-fields input[type="file"]')
+  )
+    invalid();
+  for (const [key, value] of Object.entries(inputs)) {
+    if (
+      key.split(".").some((part) => !part || part.startsWith("_")) ||
+      !fields.has(key) ||
+      !scalar(value) ||
+      (value === null && !fields.has("_hug_null." + key))
+    )
+      invalid();
+  }
+  const omitted = [];
+  const updates = [];
+  for (const [key, node] of fields) {
+    if (key.startsWith("_hug_null.")) {
+      const name = key.slice("_hug_null.".length);
+      updates.push([
+        node,
+        "checked",
+        Object.hasOwn(inputs, name) && inputs[name] === null,
+      ]);
+      continue;
+    }
+    const present = Object.hasOwn(inputs, key);
+    if (!present) omitted.push(key);
+    const value = present ? inputs[key] : undefined;
+    const blank = !present || value === null;
+    if (node.type === "checkbox") {
+      if (!blank && typeof value !== "boolean") invalid();
+      updates.push([node, "checked", value === true]);
+    } else if (node.tagName === "SELECT") {
+      const index = blank
+        ? -1
+        : [...node.options].findIndex(
+            (option) => !option.disabled && option.value === String(value),
+          );
+      if (!blank && index < 0) invalid();
+      updates.push([node, "selectedIndex", index]);
+    } else {
+      const text = blank ? "" : String(value);
+      const probe = node.cloneNode();
+      probe.value = text;
+      if (probe.value !== text) invalid();
+      updates.push([node, "value", text]);
+    }
+  }
+  for (const [node, property, value] of updates) node[property] = value;
+  return { entry, text: expectedText(expectation), omitted };
+}
+
+function showExpectation(doc, { entry, text, omitted }) {
+  const result = doc.querySelector(".result");
+  if (!result) return;
+  const block = doc.createElement("section");
+  block.className = "example-state result";
+  block.dataset.expectation = entry.expectation;
+  block.setAttribute("role", "status");
+  function add(tag, value) {
+    const node = doc.createElement(tag);
+    node.textContent = value;
+    block.append(node);
+  }
+  add("h2", expectations[entry.expectation] + " · " + entry.name);
+  add("pre", text);
+  if (omitted.length) add("p", "Omitted inputs · " + omitted.join(", "));
+  add("p", "Source example only. No Python ran.");
+  result.hidden = true;
+  result.after(block);
+  return {
+    block,
+    clean() {
+      block.remove();
+      result.hidden = false;
+    },
+  };
+}
+
+function sourcePicker(panel, source, applied) {
+  const { examples, issues } = source;
+  if (!examples.length && !issues.length) return;
+  const box = el("div", "block preview-options");
+  box.append(el("h3", "", "Source examples"));
+  panel.append(box);
+  if (issues.length) {
+    box.append(el("p", "note", "Unavailable examples"));
+    for (const issue of issues) box.append(el("p", "warning", issue));
+  }
+  if (!examples.length) return;
+  const picker = select(
+    box,
+    "Source example",
+    examples.map((entry) => [entry.id, entry.name]),
+  );
+  if (source.loaded()) picker.value = source.loaded().entry.id;
+  const origin = el("p", "note");
+  const status = el("p", "note");
+  status.setAttribute("role", "status");
+  const item = () => examples[picker.selectedIndex];
+  let attempt = 0;
+  const load = button(
+    "Load example",
+    async () => {
+      if (load.getAttribute("aria-disabled") === "true") return;
+      const current = ++attempt;
+      const active = () => box.isConnected && current === attempt;
+      load.setAttribute("aria-disabled", "true");
+      status.textContent = "Checking example…";
+      try {
+        const loaded = await source.load(item(), active);
+        if (!active()) return;
+        if (loaded) applied(true);
+        else update();
+      } catch (e) {
+        if (active()) status.textContent = e.message;
+      } finally {
+        if (active()) load.removeAttribute("aria-disabled");
+      }
+    },
+    "secondary",
+  );
+  const clear = button(
+    "Clear example",
+    () => {
+      ++attempt;
+      load.removeAttribute("aria-disabled");
+      source.clear();
+      applied(false);
+      load.focus();
+    },
+    "secondary",
+  );
+  function update() {
+    const loaded = source.loaded();
+    clear.hidden = !loaded;
+    status.textContent = loaded
+      ? "Loaded “" + loaded.entry.name + "”. No code ran."
+      : "Load inputs without running Python.";
+  }
+  function describe() {
+    const entry = item();
+    origin.textContent =
+      entry.source +
+      (entry.line ? " · line " + entry.line : "") +
+      " · " +
+      expectations[entry.expectation];
+    update();
+  }
+  picker.onchange = () => {
+    ++attempt;
+    load.removeAttribute("aria-disabled");
+    if (source.loaded()) {
+      source.clear();
+      applied(false);
+    }
+    describe();
+  };
+  box.append(origin, load, clear, status);
+  describe();
+  return update;
+}
+
 let shown;
 export function clearExample() {
   shown?.clean();
   shown = null;
 }
-export function illustrate(panel, frame, tree, selection) {
+export function illustrate(panel, frame, tree, selection, source) {
   clearExample();
   const controls = el("div", "block preview-options");
   controls.append(
@@ -140,6 +345,12 @@ export function illustrate(panel, frame, tree, selection) {
       "These examples illustrate layout only. Nothing runs or saves. Check real behavior with Run locally.",
     ),
   );
+  const updatePicker =
+    source &&
+    sourcePicker(panel, source, (reveal) => {
+      state.value = "";
+      paint(reveal);
+    });
   panel.append(controls);
   const choices = tree
     ? [...tree.values()].filter((v) =>
@@ -195,8 +406,14 @@ export function illustrate(panel, frame, tree, selection) {
     clearExample();
     pager.hidden = state.value !== "rows";
     progress.textContent = "";
-    if (!state.value || !controls.isConnected) return;
+    if (!controls.isConnected) return;
     const d = frame.contentDocument;
+    updatePicker?.();
+    if (!state.value) {
+      if (source?.loaded()) shown = showExpectation(d, source.loaded());
+      if (reveal) shown?.block.scrollIntoView({ block: "nearest" });
+      return;
+    }
     const target = tree
       ? [...d.querySelectorAll("[data-hug-node]")].find(
           (item) => item.dataset.hugNode === component.value,

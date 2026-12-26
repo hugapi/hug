@@ -8,7 +8,7 @@ import {
   publicColumns,
   repairField,
 } from "./insert.js";
-import { clearExample, illustrate } from "./examples.js";
+import { clearExample, fillExample, illustrate } from "./examples.js";
 import { suggestPage } from "./suggest.js";
 import { inspectPreview } from "./checks.js";
 import { tableFilters, planDraft } from "./filters.js";
@@ -773,7 +773,13 @@ function inspector() {
   clearExample();
   repaintExample = undefined;
   if (trying) {
-    repaintExample = illustrate(panel, frame, tree, selection);
+    repaintExample = illustrate(
+      panel,
+      frame,
+      tree,
+      selection,
+      tree ? null : sourceExamples(),
+    );
     block().append(
       button("Return to design", () => mode(false), "secondary", "pointer"),
     );
@@ -1034,6 +1040,7 @@ function inspector() {
     l.htmlFor = "sample";
     input.value = sample;
     input.oninput = () => {
+      loadedExample = undefined;
       sample = input.value;
       showSample();
     };
@@ -1081,6 +1088,119 @@ function inspector() {
 let sample = "",
   html = "",
   preserved = new Map();
+let loadedExample,
+  inputVersion = 0;
+
+function resetPreviewInputs() {
+  loadedExample = undefined;
+  sample = "";
+  preserved.clear();
+  html = "";
+}
+
+function previewProperty(node) {
+  if (node.type === "checkbox") return "checked";
+  return node.tagName === "SELECT" ? "selectedIndex" : "value";
+}
+
+function confirmExample() {
+  return new Promise((resolve) => {
+    let replace = false;
+    dialog(
+      "Replace preview inputs?",
+      el(
+        "p",
+        "",
+        "Loading this example replaces your trial inputs and clears sample output for this function. Design changes stay in your draft.",
+      ),
+    );
+    const keep = button("Keep inputs", close, "secondary");
+    buttons.append(
+      keep,
+      button(
+        "Replace inputs",
+        () => {
+          replace = true;
+          close();
+        },
+        "primary",
+      ),
+    );
+    modal.addEventListener("close", () => resolve(replace), { once: true });
+    keep.focus();
+  });
+}
+
+function sourceExamples() {
+  const current = model;
+  const id = target;
+  return {
+    examples: (current.examples ?? []).map((entry, index) => ({
+      ...entry,
+      name:
+        entry.name ||
+        (entry.line
+          ? entry.source + " · line " + entry.line
+          : "Example " + (index + 1)),
+    })),
+    issues: current.example_issues ?? [],
+    loaded: () => loadedExample,
+    clear() {
+      loadedExample = undefined;
+      preserved.clear();
+      for (const node of frame.contentDocument.querySelectorAll(
+        ".preview-fields [name]",
+      )) {
+        if (node.tagName === "SELECT")
+          node.selectedIndex = [...node.options].findIndex(
+            (option) => option.defaultSelected,
+          );
+        else if (node.type === "checkbox") node.checked = node.defaultChecked;
+        else node.value = node.defaultValue;
+      }
+    },
+    async load(entry, active) {
+      const doc = frame.contentDocument;
+      const version = inputVersion;
+      function ready() {
+        if (!active() || model !== current || target !== id) return false;
+        if (
+          conflict ||
+          modal.open ||
+          !previewLoaded ||
+          doc !== frame.contentDocument ||
+          version !== inputVersion ||
+          shownDraft !== draft
+        )
+          throw Error(
+            "The preview changed. Check your inputs before loading this example again.",
+          );
+        return true;
+      }
+      if (!ready()) return false;
+      if (
+        (sample || (preserved.size && !loadedExample)) &&
+        !(await confirmExample())
+      )
+        return false;
+      if (!ready()) return false;
+      const data = await api("examplepreview", {
+        target: id,
+        revision: current.revision,
+        id: entry.id,
+      });
+      if (!ready()) return false;
+      loadedExample = fillExample(doc, entry, data);
+      preserved.clear();
+      for (const input of doc.querySelectorAll(".preview-fields [name]"))
+        preserved.set(input.id, input[previewProperty(input)]);
+      sample = "";
+      showSample();
+      return true;
+    },
+  };
+}
+
 function showSample() {
   const result = frame.contentDocument?.getElementById("hug-result");
   if (result) result.textContent = sample || "Example result";
@@ -1355,9 +1475,16 @@ function display(nextHtml) {
         else if (node.tagName === "BUTTON") node.dataset.key = "@button";
       }
       for (const input of fields.querySelectorAll("[name]")) {
-        const attr = input.type === "checkbox" ? "checked" : "value";
+        const attr = previewProperty(input);
         if (preserved.has(input.id)) input[attr] = preserved.get(input.id);
-        input.oninput = () => preserved.set(input.id, input[attr]);
+        input.oninput = () => {
+          ++inputVersion;
+          preserved.set(input.id, input[attr]);
+          if (loadedExample) {
+            loadedExample = undefined;
+            repaintExample?.();
+          }
+        };
       }
     }
     d.addEventListener(
@@ -2123,6 +2250,11 @@ function draftPalette() {
 function apply(next, keepHistory = false) {
   clearTimeout(timer);
   epoch++;
+  if (
+    loadedExample &&
+    !next.examples?.some((entry) => entry.id === loadedExample.entry.id)
+  )
+    resetPreviewInputs();
   model = next.repair ? { ...next, overrides: {} } : next;
   formRows = null;
   fieldsByName = new Map(model.fields?.map((f) => [f.name, f]));
@@ -2234,9 +2366,7 @@ async function open(id) {
     const next = await api("open", { target: id });
     if (request !== epoch) return;
     target = id;
-    sample = "";
-    preserved.clear();
-    html = "";
+    resetPreviewInputs();
     selection = null;
     close();
     apply(next);
@@ -2505,6 +2635,7 @@ async function reviewOperation(
 function clearSelection(title, text) {
   clearExample();
   repaintExample = undefined;
+  resetPreviewInputs();
   model = null;
   formRows = null;
   fieldsByName.clear();
@@ -2584,9 +2715,7 @@ async function openDraft(intent, trigger, actor, attachment) {
     );
   if (!modal.open || !trigger.isConnected) return;
   target = null;
-  sample = "";
-  preserved.clear();
-  html = "";
+  resetPreviewInputs();
   close();
   apply({
     ...result,
@@ -3436,13 +3565,18 @@ async function watch() {
     !modal.open &&
     !saving &&
     !arranging;
-  let revision;
+  let revision, exampleRevision;
   delay = Math.min(idleDelay, delay * 2);
   try {
     if (!original || original.create || !current()) return;
-    ({ revision } = await api("status", { target: id }));
+    ({ revision, example_revision: exampleRevision } = await api("status", {
+      target: id,
+    }));
     if (!current()) return;
-    if (revision === original.revision) {
+    if (
+      revision === original.revision &&
+      exampleRevision === original.example_revision
+    ) {
       failed = null;
       if (conflict) {
         conflict = false;
@@ -3457,6 +3591,7 @@ async function watch() {
       if (
         failed?.target === id &&
         failed.revision === revision &&
+        failed.exampleRevision === exampleRevision &&
         performance.now() < failed.retryAt
       )
         return;
@@ -3465,8 +3600,10 @@ async function watch() {
       if (!dirty()) {
         failed = null;
         delay = activeDelay;
-        preserved.clear();
-        sample = "";
+        // A companion-only update invalidates a loaded example. The same
+        // form can keep hand-entered trial values and keyboard focus.
+        if (loadedExample || fresh.revision !== original.revision)
+          resetPreviewInputs();
         // Read focus after the request. Moving to search while it was
         // pending should not hand the keyboard back to Layers.
         const inLayers = $("tree").contains(document.activeElement);
@@ -3499,8 +3636,18 @@ async function watch() {
     }
   } catch (e) {
     if (current()) {
-      if (!conflict || failed?.revision !== revision) delay = activeDelay;
-      failed = { target: id, revision, retryAt: performance.now() + idleDelay };
+      if (
+        !conflict ||
+        failed?.revision !== revision ||
+        failed?.exampleRevision !== exampleRevision
+      )
+        delay = activeDelay;
+      failed = {
+        target: id,
+        revision,
+        exampleRevision,
+        retryAt: performance.now() + idleDelay,
+      };
       notice("Preview out of date. " + e.message, true);
     }
   } finally {

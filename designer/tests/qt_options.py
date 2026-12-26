@@ -1,4 +1,4 @@
-"""Exercise saved-page option dialogs against the installed editor, without saving."""
+"""Exercise native option dialogs and inert example previews without saving."""
 
 import os
 import subprocess
@@ -7,15 +7,26 @@ import sysconfig
 import tempfile
 import unittest
 from pathlib import Path
+from unittest.mock import patch
 
 from PySide6.QtCore import Qt
 from PySide6.QtTest import QTest
-from PySide6.QtWidgets import QApplication, QDialog
+from PySide6.QtWidgets import (
+    QApplication,
+    QCheckBox,
+    QDialog,
+    QLabel,
+    QLineEdit,
+    QPlainTextEdit,
+    QPushButton,
+)
 
+from hug_studio.desktop import Studio
 from hug_studio.options import options_for
 from hug_studio.session import Session, StudioError
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
+import qt_desktop
 from test_runtime import CHOICE_SOURCE
 
 KEY = Qt.Key
@@ -67,6 +78,8 @@ def home():
 
 
 class Options(unittest.TestCase):
+    wait = qt_desktop.Desktop.wait
+
     @classmethod
     def setUpClass(cls):
         if os.getenv("QT_QPA_PLATFORM") != "offscreen":
@@ -132,6 +145,204 @@ class Options(unittest.TestCase):
         if "auth.py" in self.files:
             self.assertIn("identify", str(result["review"]))
         return result["diff"]
+
+    def examples(self, source):
+        self.project(source)
+        w = self.window = Studio(self.session)
+        self.addCleanup(qt_desktop.Desktop.retire, w)
+        w.watch.stop()
+        w.show()
+        self.wait(lambda: w.draft and w.selection and not w.pending)
+        return w
+
+    def load_example(self, name):
+        w = self.window
+        choice = w.examples.choice
+        choice.setCurrentText(name)
+        self.assertEqual(choice.currentText(), name)
+        self.assertIsNone(w.examples.inputs)
+        self.assertFalse(w.pending)
+        w.examples.load.setFocus()
+        QTest.keyClick(w.examples.load, KEY.Key_Space)
+        self.wait(lambda: not w.pending)
+        self.assertIsNotNone(w.examples.inputs)
+        self.assertTrue(w.examples.load.hasFocus())
+        self.assertFalse(w.canvas.findChild(QPushButton, "submit").isEnabled())
+        return w.canvas.findChild(QPlainTextEdit, "result").toPlainText()
+
+    def test_explicit_source_examples_keep_manual_output_and_unsaved_edits(self):
+        w = self.examples(b"""import hug
+from pathlib import Path
+Path(__file__).with_name("imported").touch()
+
+@hug.example(weight=10, international=True).named("International").returns(45)
+@hug.example(weight=0, international=False).named("Zero").returns(0)
+@hug.example(weight=-1).named("Negative").raises(ValueError)
+@hug.example(weight=2)
+def home(weight: float, international: bool = False):
+    Path(__file__).with_name("called").touch()
+    if weight < 0:
+        raise ValueError("Weight cannot be negative.")
+    return weight * (4.50 if international else 1.25)
+""")
+        self.assertTrue(w.examples.isVisible())
+        self.assertIn("decorator", w.examples.details.toPlainText())
+        self.assertIn("app.py", w.examples.details.toPlainText())
+        self.assertTrue(w.examples.choice.itemText(3))
+        self.assertEqual(w.selection, "weight")
+        self.assertNotIn("inputs", self.doc["examples"][0])
+        self.assertIn("45", self.load_example("International"))
+        self.assertIn("Not run", w.canvas.findChild(QLabel, "previewNote").text())
+        self.assertTrue(w.canvas.findChild(QCheckBox, "international").isChecked())
+        self.assertFalse(w.draft.dirty or w.draft.can_undo)
+        self.assertEqual(self.load_example("Zero"), "Expected return · 0")
+        weight = w.canvas.findChild(QLineEdit, "weight")
+        self.assertFalse(weight.isEnabled())
+        self.assertEqual(weight.text(), "0")
+        self.assertFalse(w.canvas.findChild(QCheckBox, "international").isChecked())
+        self.assertEqual(
+            self.load_example("Negative"), "Expected exception · ValueError"
+        )
+        self.assertEqual(w.canvas.findChild(QLineEdit, "weight").text(), "-1")
+        omitted = w.canvas.findChild(QCheckBox, "international")
+        self.assertIn("Omitted", omitted.accessibleDescription())
+        self.assertNotIn("Weight cannot be negative", w.examples.details.toPlainText())
+        self.assertIn("Inputs only", self.load_example(w.examples.choice.itemText(3)))
+        w.select("@result")
+        sample = w.inspector.findChild(QPlainTextEdit, "sample-output")
+        sample.setPlainText("Handwritten")
+        w.inspector.findChild(QLineEdit, "prop-result_label").setText("Price")
+        self.wait(lambda: w.generation == w.preview_generation)
+        self.assertEqual(self.load_example("International"), "Handwritten")
+        self.assertIn("Expected return · 45", w.examples.details.toPlainText())
+        self.assertIn("manual sample", w.canvas.findChild(QLabel, "previewNote").text())
+        self.assertEqual(w.selection, "@result")
+        self.assertEqual(w.draft.overrides, {"result_label": "Price"})
+        w.examples.clear.setFocus()
+        QTest.keyClick(w.examples.clear, KEY.Key_Space)
+        self.assertTrue(w.examples.load.hasFocus())
+        self.assertIsNone(w.examples.inputs)
+        self.assertEqual(sample.toPlainText(), "Handwritten")
+        self.assertTrue(w.draft.dirty and w.draft.can_undo)
+
+    def test_late_selection_cannot_replace_the_current_doctest(self):
+        w = self.examples(b'''from pathlib import Path
+import hug
+Path(__file__).with_name("imported").touch()
+
+@hug.example(weight=10, international=True).named("International").returns(45)
+def home(weight: float, international: bool = False):
+    """Calculate the cost of shipping a package.
+
+    >>> home(10)
+    12.5
+    """
+    return weight * (4.50 if international else 1.25)
+''')
+        self.assertEqual(w.examples.choice.count(), 2)
+        with patch.object(w, "request") as request:
+            w.examples.choice.setCurrentText("International")
+            self.assertFalse(request.called)
+            w.examples.load.click()
+            self.assertEqual(request.call_count, 1)
+            op, payload, finish = request.call_args.args
+            self.assertEqual(op, "examplepreview")
+        other = 1 - w.examples.choice.currentIndex()
+        self.assertEqual(
+            self.load_example(w.examples.choice.itemText(other)),
+            "Expected return · 12.5",
+        )
+        self.assertIn("doctest", w.examples.details.toPlainText())
+        finish(self.session.request(op, **payload), None)
+        self.assertEqual(w.examples.inputs, {"weight": 10})
+        self.assertEqual(
+            w.canvas.findChild(QPlainTextEdit, "result").toPlainText(),
+            "Expected return · 12.5",
+        )
+        self.assertFalse(w.draft.dirty)
+
+    def test_unusable_catalog_reports_issues_without_disclosing_rejected_literals(self):
+        w = self.examples(b"""from pathlib import Path
+import hug
+Path(__file__).with_name("imported").touch()
+
+@hug.example(note="abc").named("Current")
+@hug.example(old_name="PRIVATE_STALE").named("Stale")
+def home(note: str):
+    raise AssertionError("No execution")
+""")
+        self.assertTrue(w.examples.isVisible())
+        self.assertIn(self.doc["example_issues"][0], w.examples.details.toPlainText())
+        self.assertNotIn("PRIVATE_STALE", str(self.doc))
+        self.assertFalse(w.examples.load.isEnabled())
+        self.assertEqual(w.examples.choice.count(), 0)
+
+    def test_literal_expectations_are_distinct(self):
+        w = self.examples(b"""from pathlib import Path
+import hug
+Path(__file__).with_name("imported").touch()
+
+@hug.example(note=None).named("Null").returns(None)
+@hug.example(note="").named("Blank").returns("")
+@hug.example(note="No").named("False").returns(False)
+@hug.example(note="Yes").named("Nothing")
+@hug.example(note="<i>hello</i>").named("Tags").returns("<b>42</b>")
+def home(note: str | None):
+    raise AssertionError("No execution")
+""")
+        self.assertEqual(w.examples.choice.count(), 5)
+        self.assertEqual(self.load_example("Null"), "Expected return · null")
+        self.assertTrue(w.canvas.findChild(QCheckBox, "").isChecked())
+        self.assertEqual(self.load_example("Blank"), 'Expected return · ""')
+        self.assertFalse(w.canvas.findChild(QCheckBox, "").isChecked())
+        self.assertEqual(self.load_example("False"), "Expected return · false")
+        self.assertIn("Inputs only", self.load_example("Nothing"))
+        self.assertEqual(self.load_example("Tags"), 'Expected return · "<b>42</b>"')
+        self.assertEqual(w.canvas.findChild(QLineEdit, "note").text(), "<i>hello</i>")
+
+    def test_companion_changes_invalidate_old_selection_and_reopen(self):
+        w = self.examples(b"""from pathlib import Path
+Path(__file__).with_name("imported").touch()
+
+def home(weight: float):
+    raise AssertionError("no execution")
+""")
+        self.assertFalse(w.examples.isVisible())
+        revision = w.draft.opened["revision"]
+        path = self.root / "app.home.examples.json"
+        data = (
+            b'{"version":1,"cases":[{"id":"a","name":"Trial","inputs":{"weight":5},'
+            b'"expectation":{"kind":"input"}}]}'
+        )
+        self.files[path.name] = data
+        path.write_bytes(data)
+        w.poll()
+        self.wait(lambda: not w.pending and w.examples.isVisible())
+        self.assertIn(path.name, w.examples.details.toPlainText())
+        self.assertIn("Inputs only", self.load_example("Trial"))
+        self.assertEqual(w.canvas.findChild(QLineEdit, "weight").text(), "5")
+        self.files[path.name] = data.replace(b":5", b":9")
+        path.write_bytes(self.files[path.name])
+        w.examples.load.click()
+        self.wait(lambda: not w.pending)
+        self.assertIsNone(w.examples.inputs)
+        self.assertIn("changed", w.statusBar().currentMessage().lower())
+        w.poll()
+        self.wait(lambda: not w.pending)
+        self.assertEqual(w.draft.opened["revision"], revision)
+        self.assertIn("Inputs only", self.load_example("Trial"))
+        self.assertEqual(w.examples.inputs, {"weight": 9})
+        w.select("@result")
+        w.inspector.findChild(QPlainTextEdit, "sample-output").setPlainText("Local")
+        path.unlink()
+        del self.files[path.name]
+        w.poll()
+        self.wait(lambda: not w.pending)
+        self.assertIsNone(w.examples.inputs)
+        self.assertFalse(w.examples.isVisible())
+        self.assertEqual(
+            w.canvas.findChild(QPlainTextEdit, "result").toPlainText(), "Local"
+        )
 
     def test_boolean_samples_and_literal_values_on_a_standalone_form(self):
         from PySide6.QtWidgets import QComboBox

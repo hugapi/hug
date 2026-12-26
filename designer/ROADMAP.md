@@ -32,3 +32,11 @@ Verify named inputs, synthetic states, independent expectations and actual
 results in both hosts. Exercise companion review, repair, recovery and
 the transition from a stub to tested Python. Check privacy, inert loading
 and deliberate adapter execution separately.
+
+[HOPE 328](https://github.com/hugapi/HOPE/blob/aca0939db4749d6d6b4dcbba3293431a2f2a147f/all/HOPE-328--Using-Existing-Python-Libraries.md)
+adds library browsing to discovery and composition. Check module and
+callable selection in both hosts, including aliases, competing origins,
+declared and inferred input evidence, explicit execution and app reuse.
+Use `calendar.isleap`, `colorsys.rgb_to_hsv`, `math.sqrt` and the
+[nested package](research/acceptance/library_explorer_fixture.py).
+Verify imports and calls separately and preserve dependency bytes.

@@ -549,6 +549,248 @@ def quote(parcel: Parcel, insured: bool=False):
         self.assertEqual(self.source.read_bytes(), TRIPWIRE)
         self.assertCountEqual(self.project.iterdir(), [self.source, self.settings])
 
+    def test_named_examples_are_inert_and_replace_only_confirmed_inputs(self):
+        import json
+
+        from test_examples_runtime import SHIPPING, ZERO
+
+        self.source.write_bytes(SHIPPING)
+        companion = self.source.with_suffix(".calculate_shipping.examples.json")
+        companion.write_text(json.dumps({"version": 1, "cases": [ZERO]}))
+        original = {path: path.read_bytes() for path in self.project.iterdir()}
+        self.start()
+        p, frame = self.page, self.preview
+        p.locator("#prop-label").fill("Parcel weight")
+        weight = frame.get_by_role("textbox", name="Parcel weight")
+        expect(weight).to_be_visible()
+        requests = []
+        p.on(
+            "request",
+            lambda req: (
+                requests.append(req.post_data_json)
+                if req.url.endswith("/api")
+                else None
+            ),
+        )
+        p.locator("#try").click()
+        picker = p.get_by_role("combobox", name="Source example")
+        load = p.get_by_role("button", name="Load example")
+        expected = frame.locator("[data-expectation]")
+        international = frame.get_by_role("checkbox", name="International")
+        expect(picker.locator("option")).to_have_count(5)
+        picker.select_option(label="Negative weight")
+        expect(p.locator("#properties")).to_contain_text("decorator · line")
+        expect(expected).to_have_count(0)
+        weight.fill("7,5")
+        load.press("Enter")
+        expect(p.get_by_role("button", name="Keep inputs")).to_be_focused()
+        p.keyboard.press("Escape")
+        expect(weight).to_have_value("7,5")
+        expect(load).to_be_enabled()
+        self.assertNotIn("examplepreview", [r["op"] for r in requests])
+        picker.select_option(label="International")
+        load.click()
+        p.get_by_role("button", name="Replace inputs").click()
+        expect(expected).to_contain_text("Expected return · International")
+        expect(expected.locator("pre")).to_have_text("45")
+        expect(load).to_be_enabled()
+        expect(weight).to_have_value("10")
+        expect(international).to_be_checked()
+        expect(frame.locator("#hug-result")).to_be_hidden()
+        state = p.get_by_role("combobox", name="Preview state")
+        state.select_option("busy")
+        expect(frame.locator("[data-example]")).to_contain_text(
+            "Temporarily unavailable"
+        )
+        expect(expected).to_have_count(0)
+        state.select_option("")
+        expect(expected.locator("pre")).to_have_text("45")
+        picker.select_option(label="Empty parcel")
+        expect(expected).to_have_count(0)
+        expect(p.locator("#properties")).to_contain_text("companion")
+        load.click()
+        expect(expected.locator("pre")).to_have_text("0")
+        expect(weight).to_have_value("0")
+        expect(international).not_to_be_checked()
+        expect(expected).not_to_contain_text("Omitted")
+        picker.select_option(label="Negative weight")
+        load.click()
+        expect(weight).to_have_value("-1")
+        expect(expected).to_contain_text("Expected exception")
+        expect(expected.locator("pre")).to_have_text("ValueError")
+        expect(expected).to_contain_text("Omitted inputs · international")
+        picker.select_option(label="Try a small parcel")
+        load.click()
+        expect(weight).to_have_value("2")
+        expect(expected).to_contain_text("No expectation supplied")
+        picker.select_option(index=3)
+        expect(p.locator("#properties")).to_contain_text("doctest · line")
+        load.click()
+        expect(expected.locator("pre")).to_have_text("12.5")
+        weight.fill("22")
+        weight.press("Enter")
+        expect(expected).to_have_count(0)
+        expect(frame.locator("form, script, [href]")).to_have_count(0)
+        p.locator("#design").click()
+        expect(p.locator("#prop-label")).to_have_value("Parcel weight")
+        self.review()
+        expect(p.locator("#body pre")).not_to_contain_text("12.5")
+        expect(p.locator("#body pre")).to_contain_text("Parcel weight")
+        for req in requests:
+            self.assertNotIn(req["op"], ("runreview", "run", "save"))
+            if req["op"] == "examplepreview":
+                self.assertEqual(set(req), {"op", "target", "revision", "id"})
+        self.assertEqual(original, {p: p.read_bytes() for p in self.project.iterdir()})
+
+    def test_source_examples_preserve_scalar_distinctions_and_plain_text(self):
+        source = b"""import hug
+from pathlib import Path
+Path("imported").touch()
+
+@hug.example(note="<img src=sample>", accepted=False, count=None).named("Markup").returns("<b>literal</b>")
+@hug.example(note="", accepted=True, count=0).named("Blank").returns(False)
+@hug.example(note="A", accepted=False).named("Missing").returns(None)
+@hug.example(note="B", accepted=True).named("Empty result").returns("")
+def annotate(note: str, accepted: bool, count: int | None = None):
+    Path("called").touch()
+"""
+        self.source.write_bytes(source)
+        self.start("annotate")
+        p, frame = self.page, self.preview
+        p.locator("#try").click()
+        picker = p.get_by_role("combobox", name="Source example")
+        expect(picker.locator("option")).to_have_count(4)
+        expected = frame.locator("[data-expectation]")
+        note = frame.locator('[name="note"]')
+        accepted = frame.locator('[name="accepted"]')
+        count = frame.locator('[name="count"]')
+        null = frame.locator('[name="_hug_null.count"]')
+        load = p.get_by_role("button", name="Load example")
+        load.press("Enter")
+        expect(expected.locator("pre")).to_have_text('"<b>literal</b>"')
+        expect(load).to_be_focused()
+        expect(note).to_have_value("<img src=sample>")
+        expect(accepted).to_have_value("false")
+        expect(null).to_be_checked()
+        expect(count).to_have_value("")
+        expect(frame.locator("img, script, [data-expectation] b")).to_have_count(0)
+        picker.select_option(label="Blank")
+        load.click()
+        expect(expected.locator("pre")).to_have_text("false")
+        expect(note).to_have_value("")
+        expect(accepted).to_have_value("true")
+        expect(count).to_have_value("0")
+        expect(null).not_to_be_checked()
+        picker.select_option(label="Missing")
+        load.click()
+        expect(expected.locator("pre")).to_have_text("null")
+        expect(expected).to_contain_text("Omitted inputs · count")
+        expect(null).not_to_be_checked()
+        expect(count).to_have_value("")
+        picker.select_option(label="Empty result")
+        load.click()
+        expect(expected.locator("pre")).to_have_text('""')
+        p.get_by_role("button", name="Clear example").click()
+        expect(note).to_have_value("Example")
+        expect(frame.locator("#hug-result")).to_be_visible()
+        expect(expected).to_have_count(0)
+        self.assertEqual(self.source.read_bytes(), source)
+        self.source.write_bytes(
+            source.replace(
+                b"def annotate(",
+                b'@hug.example(secret="REJECTED-CANARY").named("Rejected")\ndef annotate(',
+            )
+        )
+        expect(p.locator("#properties")).to_contain_text("Unavailable examples")
+        expect(p.locator("body")).not_to_contain_text("REJECTED-CANARY")
+        expect(picker).to_have_count(0)
+        self.assertEqual(list(self.project.iterdir()), [self.source])
+
+    def test_example_reply_cannot_overwrite_newer_edits_or_selection(self):
+        from test_examples_runtime import SHIPPING
+
+        self.source.write_bytes(SHIPPING)
+        self.start()
+        p = self.page
+        pending = []
+
+        def hold(route):
+            if route.request.post_data_json["op"] == "examplepreview":
+                pending.append(route)
+            else:
+                route.continue_()
+
+        p.route("**/api", hold)
+        p.locator("#try").click()
+        picker = p.get_by_role("combobox", name="Source example")
+        weight = self.preview.locator('[name="weight"]')
+        for switch in (True, False):
+            with p.expect_request(
+                lambda r: (
+                    r.url.endswith("/api")
+                    and r.post_data_json["op"] == "examplepreview"
+                )
+            ):
+                p.get_by_role("button", name="Load example").click()
+            if switch:
+                picker.select_option(label="Negative weight")
+            else:
+                weight.fill("8.25")
+            request = pending.pop()
+            with p.expect_response(
+                lambda response, held=request: response.request == held.request
+            ) as reply:
+                request.continue_()
+            reply.value.finished()
+            if not switch:
+                expect(p.locator("#properties")).to_contain_text("preview changed")
+                expect(weight).to_have_value("8.25")
+            expect(self.preview.locator("[data-expectation]")).to_have_count(0)
+        p.unroute("**/api", hold)
+        retry = p.get_by_role("button", name="Load example")
+        expect(retry).to_be_enabled()
+        retry.click()
+        p.get_by_role("button", name="Replace inputs").click()
+        expect(weight).to_have_value("-1")
+        expect(self.preview.locator("[data-expectation]")).to_contain_text("ValueError")
+        self.assertEqual(list(self.project.iterdir()), [self.source])
+
+    def test_companion_change_alone_reloads_or_conflicts_with_design_draft(self):
+        import json
+
+        from test_examples_runtime import SHIPPING, ZERO
+
+        self.source.write_bytes(SHIPPING)
+        companion = self.source.with_suffix(".calculate_shipping.examples.json")
+        self.start()
+        p = self.page
+        p.locator("#try").click()
+        picker = p.get_by_role("combobox", name="Source example")
+        expect(picker.locator("option")).to_have_count(4)
+        weight = self.preview.locator('[name="weight"]')
+        weight.fill("6.25")
+        companion.write_text(json.dumps({"version": 1, "cases": [ZERO]}))
+        expect(picker.locator("option")).to_have_count(5)
+        expect(weight).to_have_value("6.25")
+        expect(weight).to_be_focused()
+        picker.select_option(label="Empty parcel")
+        p.get_by_role("button", name="Load example").click()
+        p.get_by_role("button", name="Replace inputs").click()
+        expect(weight).to_have_value("0")
+        companion.write_text(json.dumps({"version": 1, "cases": []}))
+        expect(picker.locator("option")).to_have_count(4)
+        expect(weight).to_have_value("10")
+        expect(self.preview.locator("[data-expectation]")).to_have_count(0)
+        p.locator("#design").click()
+        p.locator("#prop-label").fill("Unsaved weight")
+        expect(self.preview.get_by_label("Unsaved weight")).to_be_visible()
+        companion.write_text(json.dumps({"version": 1, "cases": [ZERO]}))
+        expect(p.locator("#compare")).to_be_visible()
+        expect(p.locator("#prop-label")).to_have_value("Unsaved weight")
+        self.assertFalse(self.settings.exists())
+        self.assertEqual(self.source.read_bytes(), SHIPPING)
+        self.assertCountEqual(self.project.iterdir(), [self.source, companion])
+
     def test_synthetic_examples_do_not_validate_submit_or_persist(self):
         self.source.write_bytes(TRIPWIRE)
         self.start()
@@ -591,6 +833,7 @@ def quote(parcel: Parcel, insured: bool=False):
         p = self.open_board()
         self.preview.locator('[data-hug-node="0.2"]').click()
         p.locator("#try").click()
+        expect(p.get_by_role("combobox", name="Source example")).to_have_count(0)
         state = p.get_by_role("combobox", name="Preview state")
         state.select_option("rows")
         expect(self.preview.locator(".columns")).to_be_hidden()

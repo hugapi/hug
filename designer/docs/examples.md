@@ -41,3 +41,60 @@ real permissions, input errors and recovery there.
 The [browser exercises](../tests/test_editor.py) check sample navigation,
 keyboard operation, hidden columns, narrow layouts, unchanged files and
 a Python import that would leave a marker if the editor ran it.
+
+## Load a source example
+
+On a standalone function, choose **Source examples** below Layers in the
+desktop editor. In the browser editor, open **Preview** and use **Source
+example**. Choose a case and press **Load example**. Read the origin and
+the expected result before you try the code. Loading never runs Python.
+Use **Clear example** to leave the example.
+
+Try this function in a disposable file named `shipping.py`. The doctest
+shows the domestic rate. The two named examples show an international
+quote and a rule for rejecting negative weights.
+
+```python
+import hug
+
+
+@hug.example(weight=10, international=True).named("International").returns(45)
+@hug.example(weight=-1).named("Negative weight").raises(ValueError)
+def calculate_shipping(weight: float, international: bool = False):
+    """Calculate the cost of shipping a package.
+
+    >>> calculate_shipping(10)
+    12.5
+    """
+    if weight < 0:
+        raise ValueError("Weight cannot be negative.")
+    return weight * (4.50 if international else 1.25)
+```
+
+For another case, put this in `shipping.calculate_shipping.examples.json`
+beside the Python file. Keep the id stable when changing its name.
+
+```json
+{
+  "version": 1,
+  "cases": [
+    {
+      "id": "empty",
+      "name": "Empty parcel",
+      "inputs": {"weight": 0},
+      "expectation": {"kind": "returns", "value": 0}
+    }
+  ]
+}
+```
+
+Open `hug design shipping.py:calculate_shipping` or
+`hug design --web shipping.py:calculate_shipping`. The expected zero
+comes from the example. Changing the implementation alone cannot change
+that expectation. An input-only case has no expected answer. An exception
+case displays its type without a traceback.
+
+Keep examples suitable for sharing. Never include secrets, credentials,
+local paths or live records. Checks for common sensitive values cannot
+recognize every secret. Stale inputs, duplicate examples and unsafe files
+can disable loading. Check the source or companion and reopen the function.

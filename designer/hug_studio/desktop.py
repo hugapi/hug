@@ -45,7 +45,7 @@ from .home import Commands, Welcome
 from .keyboard_help import install_help
 from .layer_clipboard import LayerClipboard
 from .native_checks import show_checks
-from .sample_output import SampleOutput
+from .sample_output import Examples, SampleOutput
 from .session import Draft, Session, StudioError
 from .workspace import Workspace
 
@@ -666,6 +666,8 @@ class Studio(QMainWindow):
         layout.addWidget(self.fix_settings)
         self.canvas = Canvas(movable=True)
         self.sample = SampleOutput(self.canvas)
+        self.examples = Examples(self)
+        layout.addWidget(self.examples)
         self.canvas.place.connect(self.place)
         self.canvas.selected.connect(self.select)
         self.inspector = QScrollArea()
@@ -743,6 +745,11 @@ class Studio(QMainWindow):
         self.reload_action.setEnabled(self.target is not None and idle)
         self.choose_action.setEnabled(idle)
         self.inspector.setEnabled(editable)
+        self.examples.setEnabled(
+            editable and self.generation == self.preview_generation
+        )
+        if self.conflict:
+            self.examples.reset()
         self.fix_settings.setVisible(
             bool(self.draft and self.draft.opened.get("repair"))
         )
@@ -1288,6 +1295,7 @@ class Studio(QMainWindow):
                     self.inspector.setWidget(QWidget())
                     self.canvas.clear_view()
                     self.sample.clear()
+                    self.examples.install({})
                     self.stack.setCurrentWidget(self.welcome)
                     self.toolbar.hide()
                     self.welcome.ready(any(not t.get("removed") for t in self.targets))
@@ -1500,7 +1508,13 @@ class Studio(QMainWindow):
         self.request("open", {"target": target}, opened)
 
     def install(self, doc, *, target=None):
-        if target is not None:
+        # An automatic refresh of just the example catalog keeps manual output.
+        if target is not None and not (
+            target == self.target
+            and self.draft
+            and self.draft.opened["revision"] == doc["revision"]
+            and self.draft.opened.get("example_revision") != doc.get("example_revision")
+        ):
             self.sample.clear()
         if target is not None and target != self.target:
             self.previous = None
@@ -1514,6 +1528,7 @@ class Studio(QMainWindow):
         self.toolbar.show()
         self.draft = Draft(doc)
         self.projected = doc
+        self.examples.install(doc)
         self.preview_generation = self.generation
         self.setWindowTitle(doc["name"] + " — hug studio")
         self.selection = None
@@ -1621,15 +1636,24 @@ class Studio(QMainWindow):
                     else doc["fields"][0]["name"]
                 )
             self.canvas.show()
-            self.canvas.show_model(doc, data, self.projected, self.selection)
-            if not self.nodes:
-                self.sample.render()
+            self.render_canvas()
             self.tree.setCurrentItem(self.rows[self.selection])
         else:
             self.canvas.clear_view()
             self.canvas.hide()
             self.properties()
         self.controls()
+
+    def render_canvas(self):
+        self.canvas.show_model(
+            self.draft.opened,
+            self.draft.overrides,
+            self.projected,
+            self.selection,
+            example_inputs=self.examples.inputs,
+        )
+        if not self.nodes:
+            self.sample.render()
 
     def trace(self, destination):
         self.select(destination)
@@ -1875,11 +1899,7 @@ class Studio(QMainWindow):
             if self.rebuild:
                 self.refresh()
             else:
-                self.canvas.show_model(
-                    self.draft.opened, self.draft.overrides, data, self.selection
-                )
-                if not self.nodes:
-                    self.sample.render()
+                self.render_canvas()
                 for key, item in self.rows.items():
                     if self.nodes:
                         node = data["page"]["root"]
@@ -2014,7 +2034,12 @@ class Studio(QMainWindow):
                 or QApplication.activeModalWidget()
             ):
                 return
-            if error or data["revision"] != revision:
+            if (
+                error
+                or data["revision"] != revision
+                or data.get("example_revision")
+                != self.draft.opened.get("example_revision")
+            ):
                 if not error and not self.draft.dirty:
                     self.load(self.target)
                     return
