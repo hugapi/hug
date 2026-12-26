@@ -1,0 +1,80 @@
+"""Bind selected local tools to a single window or one loopback page."""
+
+import inspect
+
+from . import _native
+from ._registry import bindings
+from ._signatures import signature
+
+
+def _page(forms, layout, functions):
+    placements = []
+    for (plan, settings), function in zip(forms, functions, strict=True):
+        key = plan[1]
+        prepared = _native.prepare_form(plan, settings)
+        placements.append(
+            ("adaptive_form", key, prepared, None, (), None, function, False, {})
+        )
+
+    def build(_authorization=None):
+        return None, (layout, placements)
+
+    return build, "tools", "Tools", []
+
+
+def launch(path, module, args, layout, desktop):
+    from . import _worker
+
+    if (
+        bindings(module)
+        or "__hug_site__" in vars(module)
+        or "__hug_assets__" in vars(module)
+        or layout not in ("stack", "grid", "sidebar")
+    ):
+        raise ValueError("Choose an authored interface or a plain module.")
+    no_open = args[-1:] == ["--no-open"]
+    names = args[:-1] if no_open else args
+    if len(names) < 2 or len(set(names)) != len(names):
+        raise ValueError("Select distinct public tools.")
+    functions = []
+    for name in names:
+        function, _ = _worker._select(module, "ui", name)[0]
+        if (
+            not inspect.isfunction(function)
+            or function.__qualname__ != name
+            or function.__module__ != module.__name__
+            or name.startswith("_")
+            or any(k.startswith("_") for k in signature(function).parameters)
+        ):
+            raise ValueError("Check the public signatures before opening these tools.")
+        functions.append(function)
+
+    def execute(await_result):
+        forms = []
+        with _worker.planning():
+            for function in functions:
+                plan = _worker._handler(
+                    function,
+                    signature(function),
+                    "ui",
+                    None,
+                    await_result,
+                )
+                settings = _native.presentation(path, plan[1], [f[0] for f in plan[3]])
+                forms.append((plan, settings))
+        if desktop:
+            from . import _adaptive_desktop
+
+            return _adaptive_desktop.launch(forms, layout)
+        page = _page(forms, layout, functions)
+        _native.dev(
+            [("page", "/", page, None, None, None, None)],
+            [],
+            None,
+            None,
+            None,
+            (not no_open, "/"),
+        )
+        return 0
+
+    return _worker._async_worker(execute)

@@ -5,6 +5,7 @@ import subprocess
 import sys
 from pathlib import Path
 
+from ._fixture_files import FileFixtureError
 from ._fixtures import _ADAPTERS, _check, _ready, prepared
 from ._requirements import verify
 from ._worker import _handshake
@@ -22,6 +23,9 @@ def run(path, name, cli, number, adapter, revision, metadata):
         case = fixture["cases"][index - 1]
         if adapter not in _ADAPTERS or adapter not in case:
             raise ValueError
+    except FileFixtureError as error:
+        print(error, file=sys.stderr)
+        return 2
     except (OSError, ValueError, RecursionError):
         print(
             "Choose one case and adapter from a valid --interfaces --plan.",

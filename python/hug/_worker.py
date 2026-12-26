@@ -454,7 +454,8 @@ def _application(
         action = "dev"
     browsing = action == "library-browser"
     library = action in ("library-web", "library-desktop")
-    desktop = browsing or action in ("desktop", "library-desktop")
+    adaptive = action in ("adaptive-web", "adaptive-desktop")
+    desktop = browsing or action in ("desktop", "library-desktop", "adaptive-desktop")
     activate = None
     if library:
         import json
@@ -529,6 +530,10 @@ def _application(
             target = None
         else:
             target = _load(Path(filename))
+            if adaptive:
+                from . import _adaptive
+
+                return _adaptive.launch(Path(filename), target, args, name, desktop)
         if profile:
             elapsed = perf_counter_ns() - before_import
             print(f"hug profile startup import={elapsed // 1000}us", file=sys.stderr)

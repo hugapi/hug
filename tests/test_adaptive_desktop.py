@@ -1,0 +1,236 @@
+"""Exercise independent native forms in one offscreen window."""
+
+import importlib.util
+import json
+import os
+import subprocess
+import sys
+import tempfile
+import time
+import unittest
+from pathlib import Path
+from types import SimpleNamespace
+from unittest.mock import patch
+
+from hug import _worker
+from test_runtime import HUG
+
+APP = '''def calculate_shipping(weight: float, international: bool = False):
+    """Calculate the cost of shipping a package."""
+    return weight * (4.50 if international else 1.25)
+
+
+def sum(number1: int, number2: int) -> int:
+    """Adds 2 numbers together"""
+    return number1 + number2
+
+
+from PySide6.QtCore import QTimer
+from PySide6.QtWidgets import QApplication, QListWidget, QPushButton, QWidget
+
+
+def _inspect_window():
+    app = QApplication.instance()
+    try:
+        (window,) = [w for w in app.topLevelWidgets() if w.isVisible()]
+        for name in ("calculate_shipping", "sum"):
+            form = window.findChild(QWidget, name)
+            button = form.findChild(QPushButton, "submit")
+            print(name, form.windowTitle(), button.text(), form.isVisible())
+        print("sidebar", bool(window.findChild(QListWidget)))
+    finally:
+        app.quit()
+
+
+QTimer.singleShot(0, _inspect_window)
+'''
+
+
+@unittest.skipUnless(importlib.util.find_spec("PySide6"), "requires hug[native]")
+class AdaptiveDesktop(unittest.TestCase):
+    @classmethod
+    def setUpClass(cls):
+        from PySide6 import QtWidgets
+        from PySide6.QtCore import Qt
+        from PySide6.QtTest import QTest
+
+        from hug import _adaptive_desktop, _desktop
+
+        with patch.dict(os.environ, QT_QPA_PLATFORM="offscreen"):
+            cls.app = QtWidgets.QApplication.instance() or QtWidgets.QApplication([])
+        cls.qt, cls.key, cls.test = QtWidgets, Qt.Key, QTest
+        cls.adaptive, cls.desktop = _adaptive_desktop, _desktop
+
+    def show(self, layout):
+        from hug._desktop_window import Window
+
+        self.calls = []
+
+        def calculate_shipping(weight: float, international: bool = False):
+            """Calculate the cost of shipping a package."""
+            self.calls.append("shipping")
+            return weight * (4.50 if international else 1.25)
+
+        def sum(number1: int, number2: int) -> int:
+            """Adds 2 numbers together"""
+            self.calls.append("sum")
+            return number1 + number2
+
+        forms = []
+        for function, settings in (
+            (calculate_shipping, {"button": "Get quote"}),
+            (sum, {"title": "Sum", "button": "Add"}),
+        ):
+            plan = _worker._handler(
+                function,
+                _worker.resolved_signature(function),
+                "ui",
+                None,
+                lambda value: value,
+            )
+            forms.append((plan, json.dumps(settings)))
+
+        self.window = Window()
+        self.addCleanup(self.window.deleteLater)
+        self.addCleanup(self.window.close)
+
+        def show(build):
+            # Use real sizing and scrolling. Drive Qt one event at a time.
+            app = SimpleNamespace(exec=lambda: 0)
+            return self.desktop._run_window(app, self.window, build)
+
+        with patch.object(self.desktop, "_show", show):
+            self.assertEqual(self.adaptive.launch(forms, layout), 0)
+        self.test.qWait(20)
+        body = self.window.widget()
+        self.shipping = body.findChild(self.qt.QWidget, "calculate_shipping")
+        self.sum = body.findChild(self.qt.QWidget, "sum")
+        self.weight = self.shipping.findChild(self.qt.QLineEdit, "weight")
+        self.first = self.sum.findChild(self.qt.QLineEdit, "number1")
+        self.second = self.sum.findChild(self.qt.QLineEdit, "number2")
+        self.assertEqual(self.calls, [])
+        self.assertEqual(self.sum.windowTitle(), "Sum")
+
+    def resize(self, width):
+        self.window.resize(width, 680)
+        self.test.qWait(20)
+
+    def submit(self, form):
+        button = form.findChild(self.qt.QPushButton, "submit")
+        button.setFocus()
+        self.test.keyClick(button, self.key.Key_Space)
+        end = time.monotonic() + 5
+        while not button.isEnabled() and time.monotonic() < end:
+            self.test.qWait(5)
+        self.assertTrue(button.isEnabled())
+        return form.findChild(self.qt.QPlainTextEdit, "result")
+
+    def test_grid_keyboard_submission_and_reflow(self):
+        self.show("grid")
+        for form in (self.shipping, self.sum):
+            button = form.findChild(self.qt.QPushButton, "submit")
+            self.assertFalse(button.visibleRegion().isEmpty())
+        self.resize(1000)
+        self.assertLess(self.shipping.x(), self.sum.x())
+        self.weight.setText("10")
+        self.first.setText("12")
+        self.second.setText("8")
+        quote = self.submit(self.shipping)
+        self.assertEqual(quote.toPlainText(), "12.5")
+        self.assertEqual(self.calls, ["shipping"])
+        self.first.setFocus()
+        self.first.selectAll()
+        self.resize(360)
+        self.assertLess(self.shipping.y(), self.sum.y())
+        self.assertEqual(self.window.horizontalScrollBar().maximum(), 0)
+        self.assertTrue(self.first.hasFocus())
+        self.assertFalse(self.first.visibleRegion().isEmpty())
+        self.assertEqual(self.first.selectedText(), "12")
+        self.test.keyClick(self.first, self.key.Key_Tab)
+        self.assertTrue(self.second.hasFocus())
+        total = self.submit(self.sum)
+        self.resize(1000)
+        self.assertLess(self.shipping.x(), self.sum.x())
+        self.assertEqual((quote.toPlainText(), total.toPlainText()), ("12.5", "20"))
+        self.assertEqual(self.calls, ["shipping", "sum"])
+        self.window.resize(360, 340)
+        self.test.qWait(20)
+        self.assertTrue(total.hasFocus())
+        self.assertFalse(total.visibleRegion().isEmpty())
+        self.resize(1000)
+        self.shipping.findChild(self.qt.QCheckBox, "international").click()
+        self.submit(self.shipping)
+        self.assertEqual((quote.toPlainText(), total.toPlainText()), ("45.0", "20"))
+        self.assertEqual(
+            (self.weight.text(), self.first.text(), self.second.text()),
+            ("10", "12", "8"),
+        )
+        self.assertEqual(self.calls, ["shipping", "sum", "shipping"])
+
+    def test_installed_cli_uses_layout_and_form_settings_together(self):
+        root = Path(self.enterContext(tempfile.TemporaryDirectory()))
+        source = root / "file.py"
+        source.write_bytes(APP.encode())
+        (root / "file.hug.toml").write_text(
+            '[calculate_shipping]\ntitle = "Parcel costs"\nbutton = "Get quote"\n'
+            '[sum]\ntitle = "Total"\nbutton = "Add"\n',
+            encoding="utf-8",
+        )
+        for sidebar in (False, True):
+            if sidebar:
+                (root / "hug.layout.toml").write_text(
+                    '[project]\nlayout = "sidebar"\n',
+                    encoding="utf-8",
+                )
+            result = subprocess.run(
+                [HUG, "ui", "."],
+                cwd=root,
+                env=dict(
+                    os.environ, HUG_PYTHON=sys.executable, QT_QPA_PLATFORM="offscreen"
+                ),
+                timeout=20,
+                text=True,
+                capture_output=True,
+                check=False,
+            )
+            self.assertEqual(result.returncode, 0, result)
+            self.assertIn(
+                "calculate_shipping Parcel costs Get quote True", result.stdout
+            )
+            self.assertIn(f"sum Total Add {not sidebar}", result.stdout)
+            self.assertIn(f"sidebar {sidebar}", result.stdout)
+            self.assertEqual(source.read_bytes(), APP.encode())
+
+    def test_stack_keeps_one_column_and_validates_one_form(self):
+        self.show("stack")
+        self.resize(1100)
+        self.assertLess(self.shipping.y(), self.sum.y())
+        self.first.setText("17")
+        self.weight.setText("bad")
+        self.assertFalse(self.submit(self.shipping).isVisible())
+        self.assertTrue(self.weight.hasFocus())
+        self.assertEqual(self.first.text(), "17")
+        self.assertEqual(self.calls, [])
+
+    def test_sidebar_search_by_title_or_name_does_not_submit_or_reset(self):
+        self.show("sidebar")
+        search = self.window.findChild(self.qt.QLineEdit)
+        self.assertEqual(search.accessibleName(), "Find a function")
+        self.weight.setText("20")
+        result = self.submit(self.shipping)
+        search.setFocus()
+        search.setText("no match")
+        self.test.keyClick(search, self.key.Key_Return)
+        self.assertTrue(self.shipping.isVisible())
+        self.assertTrue(search.hasFocus())
+        for query in ("Sum", "calculate_shipping", "sum"):
+            search.setFocus()
+            search.setText(query)
+            self.test.keyClick(search, self.key.Key_Return)
+            self.assertEqual(self.shipping.isVisible(), query == "calculate_shipping")
+            self.assertNotEqual(self.shipping.isVisible(), self.sum.isVisible())
+            self.resize(360 if self.sum.isVisible() else 1000)
+            self.assertEqual(self.window.horizontalScrollBar().maximum(), 0)
+        self.assertEqual(result.toPlainText(), "25.0")
+        self.assertEqual(self.weight.text(), "20")
+        self.assertEqual(self.calls, ["shipping"])

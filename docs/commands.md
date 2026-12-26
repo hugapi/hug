@@ -300,10 +300,31 @@ their existing access rules. It does not enable API routes or development
 reload. A browser start page cannot be combined with `--sign-in` or
 `--preview`.
 
-A bare `hug ui file.py` opens a native application when source inspection
-finds page declarations. Otherwise it selects a function or offers a
-chooser. Both `hug ui --native file.py` and `hug web file.py` request a registered
-application. Use `hug web --no-open file.py` to print the application URL.
+Try `hug ui .` or `hug web .` in a trusted directory containing one plain
+Python module. Add this function to the shipping example.
+
+```python
+def sum(number1: int, number2: int) -> int:
+    """Adds 2 numbers together"""
+    return number1 + number2
+```
+
+Calculate shipping for 10, then add 12 and 8. Both answers stay visible
+when the forms fit. Narrow windows stack the forms. The enhanced browser
+keeps independent drafts during submission. With scripting disabled a
+full navigation replaces the previous screen.
+
+To put Sum first, save this optional `hug.layout.toml` beside `file.py`.
+
+```toml
+[project]
+layout = "grid"
+order = ["file.py:sum"]
+```
+
+Other tools follow in source order. Remove these preferences to restore
+automatic layout. An authored page takes precedence over generated forms.
+Use `hug web --no-open file.py` to print the application URL.
 Even a file with `__all__ = []` can register pages. If you trust the
 file and it registers `@hug.page("/")`, use `hug web file.py` to open
 the application. To choose a single function in either renderer use

@@ -18,11 +18,12 @@ pub struct Client {
 }
 
 impl Client {
-    pub(crate) fn new(app: App, api: bool) -> io::Result<Self> {
-        let (kind, path) = if api {
-            ("post", format!("/{}", app.plan.name.replace('_', "-")))
+    pub(crate) fn new(app: App, kind: &str) -> io::Result<Self> {
+        let api = kind == "post";
+        let path = if api {
+            format!("/{}", app.plan.name.replace('_', "-"))
         } else {
-            ("ui", "/".into())
+            "/".into()
         };
         let router = build_router(
             vec![(kind.into(), path.clone(), app)],
@@ -73,6 +74,10 @@ impl Client {
                     self.cookie = value.split(';').next().map(str::to_owned);
                 }
                 let status = response.status().as_u16();
+                if status == 303 && header_value(response.headers(), "location") != Some(&self.path)
+                {
+                    return Err(io::Error::other("Unexpected fixture redirect"));
+                }
                 let media = header_value(response.headers(), "content-type")
                     .unwrap_or_default()
                     .to_owned();

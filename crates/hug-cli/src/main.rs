@@ -1,4 +1,5 @@
 #![forbid(unsafe_code)]
+mod adaptive;
 mod completion;
 mod design;
 mod designer;
@@ -339,8 +340,13 @@ fn dispatch() -> Result<u8, String> {
             }
             return library::launch(selected, desktop, no_open, trust_library, &types);
         }
-        // Keep ordinary scripts usable as function choosers. An explicit
-        // backend with a file always requests its registered application.
+        if !preview_only && !sign_in && page.is_none() && (target == "." || target.ends_with(".py"))
+        {
+            let root = env::current_dir().map_err(|e| e.to_string())?;
+            if let Some(status) = adaptive::launch(&root, &target, desktop, no_open)? {
+                return Ok(status);
+            }
+        }
         let explicit_app = native.is_some() || page.is_some() || sign_in;
         native = Some(desktop);
         if !preview_only
@@ -547,6 +553,15 @@ fn dispatch() -> Result<u8, String> {
     }
     if json || against.is_some() {
         let mut output = serde_json::to_value(&s).map_err(|e| e.to_string())?;
+        if action == "inspect"
+            && against.is_none()
+            && s.fields
+                .iter()
+                .any(|field| field.has_file_hint() && field.file.is_none())
+        {
+            // A computed limit still signals file selection. Expose no expression or value.
+            output["unresolved_file_hint"] = true.into();
+        }
         if examples {
             output["examples"] =
                 serde_json::to_value(source::read_examples(&s)?).map_err(|e| e.to_string())?;

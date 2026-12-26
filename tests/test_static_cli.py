@@ -284,11 +284,14 @@ def report(
                     error = self.cli(*args, status=2).stderr
                     self.assertNotIn("hug web", error)
 
-    def test_plain_chooser_and_paths_with_shell_punctuation(self):
+    def test_adaptive_launch_needs_python_but_preview_stays_static(self):
         self.file.write_text(SHIPPING + "\ndef second(): pass\n", encoding="utf-8")
         error = self.cli("ui", "file.py", status=2).stderr
-        self.assertIn("Choose a function", error)
-        self.assertNotIn("hug web", error)
+        self.assertIn("HUG_PYTHON", error)
+        self.assertNotIn("Choose a function", error)
+        preview = self.cli("ui", "--preview", "file.py", status=2)
+        self.assertIn("Choose a function", preview.stderr)
+        self.assertNotIn("missing-python", preview.stderr)
         other = self.root / "demo & more.py"
         other.write_text(SHIPPING + "\n__all__ = []\n", encoding="utf-8")
         error = self.cli("ui", other.name, status=2).stderr

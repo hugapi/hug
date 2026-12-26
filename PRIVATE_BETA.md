@@ -81,3 +81,16 @@ Launcher and smoke scripts are installed once. Version pin or launcher changes
 need a separate migration. See tools/beta/rehearse.py for disposable tests.
 Use `~/Projects/hug-beta/start hug ...` or `~/Projects/hug-beta/start python ...`
 from scratch directories for automation. Never test against owner edits.
+
+## Adaptive apps · HOPE 329
+
+The first owner walkthrough added a second function to shipping. Keep
+personal copies untouched. Check the candidate on a disposable copy.
+
+- Open `hug ui .` and `hug web .` in a trusted directory with one module.
+  Calculate 10 → 12.5, then add 12 + 8 → 20. Turn on International and
+  check 45 with the sum still present. Resize with a draft in progress.
+- Repeat after reordering in both studio hosts. Check the exact TOML diff,
+  conflict handling, undo, reset and a newly added function.
+- Check nested search and switching with colliding names, an import
+  sentinel and a protected page before signing off the broader milestone.

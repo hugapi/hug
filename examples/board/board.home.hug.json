@@ -1,0 +1,17 @@
+{
+  "version": 2,
+  "cases": [
+    {
+      "adapters": ["native", "browser"],
+      "submit": "create_post",
+      "draft": {"email": "ada@example.org", "text": "First note"},
+      "expect": {
+        "fields": {"email": "ada@example.org", "text": ""},
+        "focus": "text",
+        "table": "recent_posts",
+        "columns": ["created", "text"],
+        "rows": [{"text": "First note"}]
+      }
+    }
+  ]
+}

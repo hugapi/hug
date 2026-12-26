@@ -41,6 +41,16 @@ pub fn document(
     let nonce = Escape(nonce);
     let forms = include_str!("form.css");
     let layout = include_str!("components.css");
+    let adaptive = if body.starts_with(r#"<div class="hug-adaptive""#) {
+        include_str!("adaptive.css")
+    } else {
+        ""
+    };
+    let sidebar = if body.starts_with(r#"<div class="hug-adaptive" data-layout="sidebar""#) {
+        include_str!("adaptive.js")
+    } else {
+        ""
+    };
     let enhance = concat!(
         include_str!("error-focus.js"),
         include_str!("components.js")
@@ -50,7 +60,7 @@ pub fn document(
 <html lang="en"><head><meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>{title}</title>
-<style nonce="{nonce}">{forms}{layout}{theme}</style></head>
+<style nonce="{nonce}">{forms}{layout}{adaptive}{theme}</style></head>
 <body class="hug composed"><main>{links}
 "#
     );
@@ -60,7 +70,11 @@ pub fn document(
     html.push_str(body);
     html.push_str("</main>\n");
     if interactive {
-        write!(html, r#"<script nonce="{nonce}">{enhance}</script>"#).unwrap();
+        write!(
+            html,
+            r#"<script nonce="{nonce}">{enhance}{sidebar}</script>"#
+        )
+        .unwrap();
     }
     html.push_str("</body></html>");
     html
@@ -109,6 +123,11 @@ pub fn resolved_link(label: &str, path: &str) -> String {
 }
 
 pub fn group(kind: &str, body: &str) -> String {
+    if matches!(kind, "grid" | "stack" | "sidebar") {
+        return format!(
+            r#"<div class="hug-adaptive" data-layout="{kind}"><h1 class="announce">Tools</h1><div class="column">{body}</div></div>"#
+        );
+    }
     let layout = if kind == "row" { "row" } else { "column" };
     format!(r#"<div class="{layout}">{body}</div>"#)
 }
@@ -124,11 +143,26 @@ pub struct FormOptions<'a> {
 }
 
 pub fn form(options: FormOptions<'_>, state: &FormState<'_>) -> String {
+    form_with_settings(None, options, state)
+}
+
+pub fn form_with_settings(
+    settings: Option<&super::Presentation>,
+    options: FormOptions<'_>,
+    state: &FormState<'_>,
+) -> String {
+    let defaults = super::Presentation::default();
+    let presentation = settings.unwrap_or(&defaults);
     if !local_path(options.action) {
         return text("This form is unavailable.");
     }
     let label = humanize(&options.plan.name);
-    let button = Escape(options.button.unwrap_or(&label));
+    let button = Escape(
+        options
+            .button
+            .or(presentation.button.as_deref())
+            .unwrap_or(&label),
+    );
     let action = Escape(options.action);
     let key = Escape(options.key);
     let token = Escape(state.token);
@@ -138,6 +172,15 @@ pub fn form(options: FormOptions<'_>, state: &FormState<'_>) -> String {
 <input type="hidden" name="_hug_csrf" value="{token}">
 <input type="hidden" name="_hug_form" value="{key}">"#
     );
+    if settings.is_some() {
+        html.push_str(&section_heading(
+            presentation.title.as_deref().unwrap_or(&label),
+            2,
+        ));
+        if let Some(summary) = options.plan.doc.lines().next() {
+            html.push_str(&text(summary));
+        }
+    }
     if success {
         html.push_str(r#"<div class="result" data-success role="status">"#);
         if let Some(result) = state.result {
@@ -170,7 +213,7 @@ pub fn form(options: FormOptions<'_>, state: &FormState<'_>) -> String {
         &submitted,
         &prefix,
         focus,
-        &super::Presentation::default(),
+        presentation,
     );
     html.push_str(r#"<p class="feedback" role="status"></p>"#);
     if options.destructive {
@@ -234,6 +277,18 @@ pub fn table_with_filters(
         r#"<section class="reader" data-hug-table="{}" aria-label="{name}""#,
         Escape(options.key)
     );
+    let failed = options.failed
+        || options.columns.iter().any(|col| {
+            col.starts_with('_') || options.rows.iter().any(|row| row.get(col).is_none())
+        });
+    if !failed {
+        write!(
+            html,
+            r#" data-hug-columns="{}""#,
+            Escape(&options.columns.join(" "))
+        )
+        .unwrap();
+    }
     if let Some(seconds) = options.refresh_every.filter(|s| *s > 0) {
         write!(html, r#" data-seconds="{seconds}""#).unwrap();
     }
@@ -253,10 +308,6 @@ pub fn table_with_filters(
     if !filters.is_empty() && local_path(options.refresh_url) {
         render_filters(&mut html, &options, &title, filters, query);
     }
-    let failed = options.failed
-        || options.columns.iter().any(|col| {
-            col.starts_with('_') || options.rows.iter().any(|row| row.get(col).is_none())
-        });
     if failed {
         html.push_str(r#"<p class="issue" data-failed>Could not load this table.</p>"#);
     } else if options.rows.is_empty() {

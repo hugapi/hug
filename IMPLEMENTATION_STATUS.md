@@ -2,12 +2,18 @@
 
 The current priority is [private beta 1](PRIVATE_BETA.md). Production gates remain open.
 
-Source of truth for the specifications is [HOPE at aca0939](https://github.com/hugapi/HOPE/tree/aca0939db4749d6d6b4dcbba3293431a2f2a147f/all).
+Source of truth for the specifications is [HOPE at 1e551e7](https://github.com/hugapi/HOPE/tree/1e551e70225db485a96bb98aab32edb1ededf8b3/all).
 Read each numbered document for its complete contract. This table maps intended
 owners to remaining gates. A path is a plan until evidence is recorded below.
 The [owner walkthrough](research/usability/owner.md) supersedes earlier
 plans for external participants across every milestone. No human outcomes
 have been recorded. Code review and automated verification continue.
+
+**Protocol 28 archive checks.** The same Linux wheel at `f3749662` ran on
+[CPython 3.11–3.15](research/interpreters-f3749662.md). The [three-engine
+replay](research/browser-f3749662.md) retains one expected WebKit keyboard
+failure. The [fresh CLI comparison](benchmarks/beta-comparison.md) records
+five runs and the host conditions needed to interpret them.
 
 **Local launches, protocol 28.** Use `hug ui` and `hug web` for an
 application and `hug design` and `hug design --web` for the editor.
@@ -1376,7 +1382,12 @@ arguments before the slash. [Observed results](tests/test_observed_limits.py)
 require explicit disclosure and reject unsupported numeric ranges.
 [Interface planning](tests/test_fixture_plan.py) reports adapters and
 reset behavior before any project import. Verify both studio hosts through editing, stale repair, preview,
-a deliberate mismatch and recovery. Composed state fixtures remain open.
+a deliberate mismatch and recovery. The first [composed state fixture](examples/board/board.home.hug.json)
+checks a public board with one linked write and read. [Planning](tests/test_page_case.py)
+covers stale approvals and invalid cases. [Qt](tests/test_native_page_fixture.py)
+and [script-free browser](browser_tests/test_page_fixture.py) exercise the
+actual controls. Guarded flows, multi-step states and studio editing of
+page fixtures remain open.
 
 ### 328 · Using existing Python libraries
 
@@ -1403,3 +1414,13 @@ covers stalled native imports before a window becomes interactive.
 cover deliberate inspection of compiled functions and a separate launch.
 Verify the reviewed selection and generated app in both studio hosts.
 Broader stub coverage and authoring from built-in modules remain open.
+
+### 329 · Adaptive application discovery and layout
+
+The [source model](crates/hug-source/src/adaptive.rs) selects a layout
+from public declarations. [Settings](crates/hug-source/src/adaptive/settings.rs)
+preserve unmodified TOML and review order by project-relative identity.
+[Desktop](tests/test_adaptive_desktop.py) and [browser](browser_tests/test_adaptive.py)
+check independent forms and narrow displays. See the [beta checklist](PRIVATE_BETA.md).
+Large nested project navigation, inherited overrides, static group previews,
+full paired editor coverage and deployment evidence remain open.

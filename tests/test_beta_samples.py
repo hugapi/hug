@@ -12,6 +12,7 @@ FILES = {
     "shipping/file.py",
     "shipping/file.calculate_shipping.hug.json",
     "board/board.py",
+    "board/board.home.hug.json",
     "quotes/README.md",
     "quotes/file.py",
     "quotes/file.quote_shipping.hug.json",

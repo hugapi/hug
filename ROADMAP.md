@@ -2,7 +2,7 @@
 
 The current priority is [private beta 1](PRIVATE_BETA.md). Production gates remain open.
 
-[Accepted HOPEs at aca0939](https://github.com/hugapi/HOPE/tree/aca0939db4749d6d6b4dcbba3293431a2f2a147f/all)
+[Accepted HOPEs at 1e551e7](https://github.com/hugapi/HOPE/tree/1e551e70225db485a96bb98aab32edb1ededf8b3/all)
 define the scope. [Implementation status](IMPLEMENTATION_STATUS.md) tracks evidence.
 The [engineering queue](BACKLOG.md) records parallel ownership and next work.
 The roadmap is an ordered set of gates. Advance independent work in parallel.
@@ -69,7 +69,7 @@ Keep provider setup, explicit publication and verification separately timed.
 
 ## Native and web interfaces
 
-[HOPE 326](https://github.com/hugapi/HOPE/blob/aca0939db4749d6d6b4dcbba3293431a2f2a147f/all/HOPE-326--Native-and-Web-Interfaces.md)
+[HOPE 326](https://github.com/hugapi/HOPE/blob/1e551e70225db485a96bb98aab32edb1ededf8b3/all/HOPE-326--Native-and-Web-Interfaces.md)
 requires two independent renderers for both applications and hug studio.
 Use `hug ui` and `hug design` for native windows. Use `hug web` and
 `hug design --web` for browser applications and the browser editor.
@@ -106,7 +106,7 @@ presentation in TOML. A draft is an intermediate result.
 
 ## First-class examples
 
-[HOPE 327](https://github.com/hugapi/HOPE/blob/aca0939db4749d6d6b4dcbba3293431a2f2a147f/all/HOPE-327--First-Class-Examples.md)
+[HOPE 327](https://github.com/hugapi/HOPE/blob/1e551e70225db485a96bb98aab32edb1ededf8b3/all/HOPE-327--First-Class-Examples.md)
 uses one reviewed example across inspection, documentation, forms and
 explicit tests. Keep private inputs, authority and real results out of
 inert previews. Require independent failure, stale signature repair and
@@ -114,7 +114,14 @@ disposable adapter runs before closing this gate.
 
 ## Existing libraries
 
-[HOPE 328](https://github.com/hugapi/HOPE/blob/aca0939db4749d6d6b4dcbba3293431a2f2a147f/all/HOPE-328--Using-Existing-Python-Libraries.md)
+[HOPE 328](https://github.com/hugapi/HOPE/blob/1e551e70225db485a96bb98aab32edb1ededf8b3/all/HOPE-328--Using-Existing-Python-Libraries.md)
 extends M1 and M3 discovery to existing libraries. Separate source browsing,
 trusted inspection and invocation. Test module navigation, corrections and
 reviewed reuse across both renderers and both studio hosts.
+
+## Adaptive project milestone
+
+[HOPE 329](https://github.com/hugapi/HOPE/blob/1e551e70225db485a96bb98aab32edb1ededf8b3/all/HOPE-329--Adaptive-Application-Discovery-and-Layout.md)
+is foundational to M1, M4 and M5. Private beta 1 starts with independent
+shipping and addition forms in one window. Next verify lazy project
+navigation, duplicate names, inherited overrides and paired editor saves.
