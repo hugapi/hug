@@ -520,14 +520,21 @@ def check(wheel: Path, *, forms: bool = False, receipt: Path | None = None):
             raise ValueError("A receipt requires an embedded manual.")
         if forms:
             # Load Hug from the fresh environment before exposing the test
-            # helpers. Explicit names make missing tests fail the check.
+            # helpers. Require absence so a skipped Qt check or an installed
+            # Playwright with no Firefox binary cannot mask a dependency leak.
             run(
                 python,
                 "-IB",
                 "-c",
-                "import hug, sys, unittest; sys.path.append(sys.argv.pop(1)); "
+                "import hug, importlib.util, sys, unittest\n"
+                "for name in ('PySide6', 'playwright'):\n"
+                "    if importlib.util.find_spec(name) is not None:\n"
+                "        raise SystemExit(f'Unexpected {name} in base installation')\n"
+                "sys.path.append(sys.argv.pop(1))\n"
                 "unittest.main(module=None, verbosity=2)",
                 ROOT / "tests",
+                "test_native_fixtures.NativeFixtures.test_missing_qt_stops_before_doctest_or_other_adapters",
+                "test_browser_availability.BrowserAvailability.test_missing_browser_stops_before_doctest_and_other_adapters",
                 "test_file_input.FileInput.test_binary_and_empty_file_reach_python_without_filename",
                 "test_file_input.FileInput.test_missing_and_oversized_files_explain_how_to_retry",
                 "test_reader_filters.ReaderFilters.test_two_independent_readers_and_retained_choices_after_write",
@@ -571,7 +578,9 @@ def check(wheel: Path, *, forms: bool = False, receipt: Path | None = None):
 if __name__ == "__main__":
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument(
-        "--forms", action="store_true", help="Exercise installed HTTP forms on loopback"
+        "--forms",
+        action="store_true",
+        help="Check missing UI dependencies and exercise installed HTTP forms on loopback",
     )
     parser.add_argument(
         "--receipt",
