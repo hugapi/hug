@@ -27,7 +27,9 @@ Use hug run TARGET --help for the live options. This imports the module."
         }
         "inspect" => {
             "Usage: hug inspect TARGET [--json] [--examples] [--presentation | --against FILE [--strict]]
+       hug inspect FILE.py --layout [--json]
        hug inspect --runtime FILE.py [FUNCTION] [--json | --openapi]
+Use --layout to explain automatic forms, groups and exclusions without running code.
 Use --examples to inspect public example inputs and expectations.
 Read saved source without importing it. Use . or FILE.py to list definitions.
 --runtime imports a trusted application to read registrations. --openapi

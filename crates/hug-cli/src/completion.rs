@@ -173,6 +173,12 @@ fn suggestions(root: &Path, context: &[String], prefix: &str) -> BTreeSet<String
             }
         }
         ("inspect", Some("--runtime")) => {}
+        ("inspect", Some(file)) if file.ends_with(".py") => match &context[2..] {
+            [] => add("--json --layout"),
+            [flag] if flag == "--json" => add("--layout"),
+            [flag] if flag == "--layout" => add("--json"),
+            _ => {}
+        },
         ("inspect", Some(_)) => add("--json --presentation --against --examples"),
         ("library", None) => add("--builtins --search"),
         ("library", Some("--search")) => {

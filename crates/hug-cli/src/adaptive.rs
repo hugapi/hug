@@ -166,6 +166,32 @@ pub(super) fn tools(
     symbols: &mut [source::Symbol],
     explain: bool,
 ) -> Result<ToolLayout, String> {
+    let (model, origins) = resolve(root, path, symbols)?;
+    if explain && symbols.len() > 1 {
+        for entry in &model.entries {
+            if let Some(reason) = &entry.reason {
+                eprintln!("{}: {reason}", entry.name);
+            }
+        }
+    }
+    let sections = adaptive::sections(&model, &origins.organization);
+    if sections.is_empty() && !origins.organization.hidden.is_empty() {
+        return Err(
+            "All tools are hidden. Restore a tool in hug studio or edit hug.layout.toml.".into(),
+        );
+    }
+    Ok(ToolLayout {
+        layout: model.layout,
+        sections,
+        reason: origins.layout_reason,
+    })
+}
+
+fn resolve(
+    root: &Path,
+    path: &Path,
+    symbols: &mut [source::Symbol],
+) -> Result<(adaptive::Model, adaptive::settings::Origins), String> {
     let canonical = root.canonicalize().map_err(|e| e.to_string())?;
     let root = canonical.as_path();
     let parent = path.parent().ok_or("Choose a local module.")?;
@@ -187,24 +213,146 @@ pub(super) fn tools(
         .to_str()
         .ok_or("Use a UTF-8 module name.")?
         .replace(std::path::MAIN_SEPARATOR, "/");
-    let (model, origins) =
-        adaptive::settings::resolve_model(adaptive::project(symbols), &settings, &module, true)?;
-    if explain && symbols.len() > 1 {
-        for entry in &model.entries {
-            if let Some(reason) = &entry.reason {
-                eprintln!("{}: {reason}", entry.name);
+    adaptive::settings::resolve_model(adaptive::project(symbols), &settings, &module, true)
+}
+
+#[derive(serde::Serialize)]
+struct Note<'a> {
+    name: &'a str,
+    kind: &'static str,
+    reason: &'a str,
+}
+
+// Parameter shapes are questions for the author. Never pass these hints to
+// the launch planner, infer an effect or select a reader for automatic execution.
+fn suggestion(symbol: &source::Symbol) -> Option<(&'static str, &'static str)> {
+    match symbol.fields.as_slice() {
+        [cursor, limit]
+            if cursor.name == "cursor"
+                && cursor.control == Some("nullable_text")
+                && limit.name == "limit"
+                && limit.annotation.as_deref() == Some("int")
+                && [cursor, limit].iter().all(|f| f.binding != "positional_only") =>
+        {
+            Some(("reader", "Cursor and limit suggest a paged reader. Verify read access, effects and visible columns before using hug.table."))
+        }
+        [entry, revision, _, ..]
+            if entry.name == "entry"
+                && revision.name == "revision"
+                && [entry, revision].iter().all(|f| f.required && f.annotation.as_deref() == Some("int")) =>
+        {
+            Some(("correction", "Entry and revision suggest a correction. Review authorization, editable fields and stale edits before linking a refresh."))
+        }
+        _ => None,
+    }
+}
+
+pub(super) fn inspect(root: &Path, target: &str, json: bool) -> Result<u8, String> {
+    let path = root
+        .join(target)
+        .canonicalize()
+        .map_err(|e| format!("{target}: {e}"))?;
+    if !path.is_file() || !path.extension().is_some_and(|ext| ext == "py") {
+        return Err("Select a Python file.".into());
+    }
+    let (mut symbols, registration) = adaptive::declarations(&path)?;
+    let mut layout = None;
+    let mut sections = Vec::new();
+    let mut notes = Vec::new();
+    let mut origins = adaptive::settings::Origins::default();
+    let mut module = None;
+    use adaptive::Registration;
+    let reason = match registration {
+        Registration::Page => {
+            "An authored page takes precedence. Review its access checks.".to_owned()
+        }
+        Registration::Other => {
+            "Use the authored registrations. No automatic forms are proposed.".to_owned()
+        }
+        Registration::Undeclared if symbols.is_empty() => {
+            "No public functions. Check __all__ and private names.".to_owned()
+        }
+        Registration::Undeclared => {
+            let (model, settings) = resolve(root, &path, &mut symbols)?;
+            origins = settings;
+            sections = adaptive::sections(&model, &origins.organization);
+            let visible: std::collections::BTreeSet<_> =
+                sections.iter().flat_map(|section| &section.names).collect();
+            let relative = symbols[0]
+                .path
+                .to_string_lossy()
+                .replace(std::path::MAIN_SEPARATOR, "/");
+            module = Some(relative);
+            layout = match visible.len() {
+                0 => None,
+                1 => Some("single".to_owned()),
+                _ => Some(model.layout),
+            };
+            for symbol in &symbols {
+                let (kind, reason) = if let Some(exclusion) = adaptive::exclusion(symbol) {
+                    let selected = source::selected_text(symbol);
+                    if selected.fields.iter().any(|f| f.is_selected_text())
+                        && selected.fields.iter().all(|f| f.control.is_some())
+                    {
+                        ("excluded", "Select by name with hug ui or hug web for literal text, or add str annotations to join automatic layout.")
+                    } else {
+                        ("excluded", exclusion)
+                    }
+                } else if !visible.contains(&symbol.name) {
+                    (
+                        "hidden",
+                        "Hidden in hug.layout.toml. Remove its hidden entry to restore it.",
+                    )
+                } else if let Some(hint) = suggestion(symbol) {
+                    hint
+                } else {
+                    continue;
+                };
+                notes.push(Note {
+                    name: &symbol.name,
+                    kind,
+                    reason,
+                });
             }
+            origins.layout_reason
+        }
+    };
+    const SCOPE: &str =
+        "Source only. No code ran. Verify dynamic registrations, access and effects separately.";
+    if json {
+        println!(
+            "{}",
+            serde_json::json!({
+                "version": 1, "evidence": "source", "scope": SCOPE,
+                "module": module, "layout": layout, "reason": reason, "sections": sections,
+                "layout_source": origins.layout, "order_sources": origins.order, "notes": notes,
+            })
+        );
+    } else {
+        println!("{SCOPE}");
+        if let Some(module) = module {
+            println!("{module} · {}", layout.as_deref().unwrap_or("no forms"));
+        }
+        println!("{reason}");
+        if let Some(scope) = origins.layout {
+            println!("Layout preference in hug.layout.toml ({scope}).");
+        }
+        if !origins.order.is_empty() {
+            println!(
+                "Order from hug.layout.toml ({}) then source order.",
+                origins.order.join(", ")
+            );
+        }
+        for section in sections {
+            println!(
+                "  {} · {}",
+                section.label.as_deref().unwrap_or("Tools"),
+                section.names.join(", ")
+            );
+        }
+        for note in notes {
+            println!("  {} ({})  {}", note.name, note.kind, note.reason);
         }
     }
-    let sections = adaptive::sections(&model, &origins.organization);
-    if sections.is_empty() && !origins.organization.hidden.is_empty() {
-        return Err(
-            "All tools are hidden. Restore a tool in hug studio or edit hug.layout.toml.".into(),
-        );
-    }
-    Ok(ToolLayout {
-        layout: model.layout,
-        sections,
-        reason: origins.layout_reason,
-    })
+    Ok(0)
 }

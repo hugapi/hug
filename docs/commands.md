@@ -127,6 +127,20 @@ hug inspect file.py:calculate_shipping --json > before.json
 hug inspect calculate_shipping --against before.json --strict
 ```
 
+Try `hug inspect file.py --layout` before running an unfamiliar module.
+It explains the proposed layout, lists visible groups in display order
+and tells you why a public function was excluded. Add `--json` for a
+machine-readable report. Compare the result before and after the
+[shipping layout edit](#browse-a-project). Remove just that preference
+to return to the inherited layout.
+
+The report reads one file and its applicable `hug.layout.toml` settings.
+Direct registrations take precedence, even on private functions.
+A possible reader or correction is a question for review. The input
+names alone cannot establish behavior, access or a refresh relationship.
+Dynamic registrations still need a live check. The report never imports,
+calls, saves or publishes anything.
+
 For final registrations use
 `hug inspect --runtime FILE.py [FUNCTION] [--json | --openapi]`.
 The text view groups registrations by function. Each registration shows

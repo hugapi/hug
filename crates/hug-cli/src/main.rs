@@ -38,7 +38,7 @@ Usage: hug <command> [options] <name | file.py:name | module.name>
   list       Find public functions and classes without importing the project
   library    Browse a Python module or package without importing it
   check      Check a Python file for interface mistakes (--strict, --examples, --json)
-  inspect    Read a signature without importing the project (--json)
+  inspect    Read a signature or explain a file layout (--layout) without imports
   docs       Read --manual, print Markdown for a function or preview a project
   test       Run doctests or explicit disposable cases (TARGET --interfaces)
   run        Run a command with positional arguments and named options
@@ -514,6 +514,7 @@ fn dispatch() -> Result<u8, String> {
     let mut json = false;
     let mut against = None;
     let mut strict = false;
+    let mut layout = false;
     let mut presentation = false;
     let mut examples = false;
     if action == "inspect" {
@@ -521,6 +522,7 @@ fn dispatch() -> Result<u8, String> {
             match arg.as_str() {
                 "--json" if !json => json = true,
                 "--examples" if !examples => examples = true,
+                "--layout" if !layout => layout = true,
                 "--presentation" if !presentation => presentation = true,
                 "--strict" if !strict => strict = true,
                 "--against" if against.is_none() => {
@@ -528,6 +530,11 @@ fn dispatch() -> Result<u8, String> {
                 }
                 _ => return Err(format!("Unexpected argument {arg}. Try hug --help.")),
             }
+        }
+        if layout
+            && (!target.ends_with(".py") || examples || presentation || against.is_some() || strict)
+        {
+            return Err("Use hug inspect FILE.py --layout [--json].".into());
         }
         if examples && (against.is_some() || target == "." || target.ends_with(".py")) {
             return Err("Use hug inspect FUNCTION --examples [--json].".into());
@@ -558,6 +565,9 @@ fn dispatch() -> Result<u8, String> {
     if action == "inspect" && (target == "." || target.ends_with(".py")) {
         if against.is_some() {
             return Err("Compare one function at a time.".into());
+        }
+        if layout {
+            return adaptive::inspect(&root, &target, json);
         }
         return static_tools::list(&root, &target, json);
     }
