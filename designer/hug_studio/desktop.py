@@ -832,6 +832,10 @@ class Studio(QMainWindow):
                     "The current page changed. Review it before adding a page."
                 )
                 return
+            self.targets = data["targets"]
+            if data.get("recovery"):
+                self.show_recovery(data["recovery"])
+                return
             dialog = NewPage(
                 self,
                 self.targets,
@@ -1097,6 +1101,7 @@ class Studio(QMainWindow):
                 )
                 removed = target is None
             elif operation == "reverse":
+                target = result.get("function_target", target)
                 self.function_token = result["reverse"]
                 removed = result["redo"]
                 self.reverse_function.setText(

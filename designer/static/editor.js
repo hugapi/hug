@@ -2334,6 +2334,12 @@ async function reviewOperation(
             await open(saved.target);
             if (saved.function_target != null)
               implementationNotice(saved, targets[saved.function_target].file);
+            else if (
+              token?.startsWith("stub-") &&
+              target === saved.target &&
+              model.body_line
+            )
+              implementationNotice(model, targets[target].file);
           }
           $("status").textContent = "Saved";
         } catch (e) {
@@ -2498,8 +2504,14 @@ function newPage(attach = false) {
   create.disabled = true;
   buttons.append(button("Cancel", close, "secondary"), create);
   api("actors")
-    .then(({ actors }) => {
+    .then(({ actors, targets: current, recovery: pending }) => {
       if (!create.isConnected) return;
+      targets = current;
+      recoveryNotice(pending);
+      if (pending.length) {
+        failure("Resolve pending saves before creating a page.");
+        return;
+      }
       readActor = compose.access(access, actors);
       create.disabled = false;
     })

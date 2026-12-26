@@ -189,8 +189,8 @@ class Desktop(unittest.TestCase):
             self.assertEqual(path.exists(), not removing)
         self.assertEqual(path.read_bytes(), original)
         revised = original.replace(
-            b"raise NotImplementedError", b"return weight * 1.25"
-        )
+            b") -> float:", b"    express: bool = False,\n) -> float:"
+        ).replace(b"raise NotImplementedError", b"return weight * 1.25")
         path.write_bytes(revised)
         w.reverse_function.trigger()
         self.wait(lambda: not w.saving and not w.pending)
@@ -205,6 +205,18 @@ class Desktop(unittest.TestCase):
         source = self.app.activeModalWidget()
         self.assertEqual(source.findChild(QLineEdit).text(), "actions.py:1")
         source.reject()
+
+        from hug_studio.new_page import NewPage
+
+        w.new_action.trigger()
+        self.wait(lambda: isinstance(self.app.activeModalWidget(), NewPage))
+        page = self.app.activeModalWidget()
+        page.writer.setCurrentText("calculate_shipping · actions.py")
+        self.assertIn(
+            "calculate_shipping(weight, international, express)", page.summary.text()
+        )
+        page.reject()
+        self.assertEqual(path.read_bytes(), revised)
 
     def test_function_and_page(self):
         from PySide6.QtWidgets import QCheckBox
@@ -248,6 +260,9 @@ class Desktop(unittest.TestCase):
                 {p.name: p.read_bytes() for p in root.iterdir()},
                 {} if removing else contents,
             )
+
+        self.assertEqual(w.draft.opened["name"], "calculate_shipping")
+        self.assertEqual(w.draft.opened["body_line"], 6)
 
     def test_public_page(self):
         from PySide6.QtWidgets import QCheckBox

@@ -362,7 +362,6 @@ impl Project {
                 };
                 return self.stub(signature, page, mode, digest, acknowledged);
             }
-            Action::Actors => return self.actors(),
             Action::Suggest {
                 path,
                 name,
@@ -465,11 +464,15 @@ impl Project {
                 return self.history(target, digest);
             }
             Action::Project => return self.catalog(false),
-            Action::Rescan {} => {
-                // Keep discovery separate from the editor's grouped saves.
+            Action::Rescan {} | Action::Actors => {
+                // New page needs current inputs and providers together. Reuse
+                // the picker's stable IDs, launch scope and grouped save lock.
                 let mut runner = control()?;
-                let catalog = self.catalog(true)?;
+                let mut catalog = self.catalog(true)?;
                 runner.retain_review(|id| self.target(id).is_ok());
+                if matches!(action, Action::Actors) {
+                    catalog["actors"] = self.actors()?;
+                }
                 return Ok(catalog);
             }
             Action::Layout {

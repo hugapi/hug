@@ -169,11 +169,8 @@ class Signature(unittest.TestCase):
         self.assertEqual(self.path.read_bytes(), marker)
         self.assertEqual(list(self.root.iterdir()), [self.path])
 
-    def test_author_implement_reload_and_run(self):
+    def save_shipping(self):
         p = self.page
-        expect(self.proposed.get_by_role("spinbutton")).to_be_visible()
-        expect(self.proposed.get_by_role("checkbox")).to_be_visible()
-        expect(self.proposed.locator("form,script")).to_have_count(0)
         self.review.click()
         expect(p.locator("#body pre")).to_contain_text("raise NotImplementedError")
         self.assertEqual(list(self.root.iterdir()), [])
@@ -181,11 +178,9 @@ class Signature(unittest.TestCase):
         self.save.click()
         expect(p.get_by_role("dialog")).to_be_hidden()
         self.assertEqual(self.path.read_bytes(), SOURCE.encode())
-        p.get_by_role("button", name="View source details").click()
-        expect(p.get_by_label("Source location")).to_have_value("actions.py:6")
-        p.keyboard.press("Escape")
 
-        # Only run the known implementation in this private, newly-created project.
+    def implement_shipping(self):
+        p = self.page
         implementation = SOURCE.replace(
             ") -> float:", "    express: bool = False,\n) -> float:"
         ).replace(
@@ -194,6 +189,60 @@ class Signature(unittest.TestCase):
         )
         self.path.write_bytes(implementation.encode())
         expect(p.locator("#status")).to_have_text("Reloaded from disk", timeout=10000)
+        return implementation
+
+    def test_new_page_uses_implemented_inputs_after_reload(self):
+        p = self.page
+        self.save_shipping()
+        implementation = self.implement_shipping()
+        # Go directly from the reloaded form to the draft, without Refresh list.
+        p.locator("#new").click()
+        p.get_by_role("button", name="Create draft").click()
+        p.get_by_role(
+            "button", name="Add form · calculate_shipping in actions.py"
+        ).click()
+        props = p.locator("#properties")
+        expect(
+            props.get_by_text("weight, international, express", exact=True)
+        ).to_be_visible()
+        clear = props.get_by_role("group", name="Clear on success")
+        clear.get_by_role("checkbox", name="express").check()
+        props.get_by_label("Focus on success").select_option("express")
+        p.locator("#review").click()
+        diff = p.locator("#body pre")
+        expect(diff).to_contain_text('clear_on_success=["express"]')
+        expect(diff).to_contain_text('focus_on_success="express"')
+        self.assertFalse((self.root / "app.py").exists())
+        self.assertEqual(self.path.read_bytes(), implementation.encode())
+
+    def test_redo_standalone_restores_implementation_handoff(self):
+        p = self.page
+        self.save_shipping()
+        dialog = p.get_by_role("dialog")
+        for action in ("Undo function creation", "Redo function creation"):
+            p.locator("#reverse").click()
+            self.ack.check()
+            dialog.get_by_role("button", name=action).press("Enter")
+            expect(dialog).to_be_hidden()
+        self.assertEqual(self.path.read_bytes(), SOURCE.encode())
+        expect(p.locator("#problem")).to_contain_text("placeholder on line 6")
+        source = p.get_by_role("button", name="View source details")
+        expect(source).to_be_focused()
+        source.press("Enter")
+        expect(p.get_by_label("Source location")).to_have_value("actions.py:6")
+
+    def test_author_implement_reload_and_run(self):
+        p = self.page
+        expect(self.proposed.get_by_role("spinbutton")).to_be_visible()
+        expect(self.proposed.get_by_role("checkbox")).to_be_visible()
+        expect(self.proposed.locator("form,script")).to_have_count(0)
+        self.save_shipping()
+        p.get_by_role("button", name="View source details").click()
+        expect(p.get_by_label("Source location")).to_have_value("actions.py:6")
+        p.keyboard.press("Escape")
+
+        # Only run the known implementation in this private, newly-created project.
+        implementation = self.implement_shipping()
         expect(
             p.frame_locator("#preview").get_by_role("checkbox", name="Express")
         ).to_be_visible()

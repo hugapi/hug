@@ -168,7 +168,7 @@ impl Project {
                 actors.push(json!({"target":target,"file":file,"name":t.name,"line":line}));
             }
         }
-        Ok(json!({"actors":actors}))
+        Ok(Value::Array(actors))
     }
     pub(super) fn suggest_page(
         &self,

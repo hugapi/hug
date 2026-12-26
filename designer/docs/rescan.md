@@ -103,3 +103,9 @@ and a failed directory scan. One check starts and stops a trusted page
 from the test fixture in a separate development worker. Setting `GUIBUILDER_BIN` to the absolute
 path of a development binary exercises the service directly and skips
 the launcher and the installed worker check.
+
+Opening **New page** or adding a page to an existing module refreshes
+the same scoped list before offering actions and providers. For example,
+after adding an `express` input in Python, check that the form lists it
+before choosing success behavior. The final review checks the source again.
+If discovery fails, fix the reported issue before starting a new page.
