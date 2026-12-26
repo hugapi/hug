@@ -1,0 +1,69 @@
+"""Stage a trusted, locally verified private trial report and its four wheels."""
+
+import argparse
+import os
+import runpy
+import shutil
+import tempfile
+from pathlib import Path
+
+HERE = Path(__file__).resolve().parent
+
+
+def main():
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("--init", action="store_true")
+    for name in ("home", "report", "wheelhouse", "qt"):
+        parser.add_argument(name, type=Path)
+    args = parser.parse_args()
+    os.umask(0o077)
+    launcher = runpy.run_path(str(HERE / "launcher.py"))
+    report = launcher["read"](args.report)
+    sources = {}
+    for name, sha in launcher["validate"](report).items():
+        source = (args.wheelhouse if name.startswith("hug") else args.qt) / name
+        # Maintainer wheelhouses may link to a local artifact cache.
+        if launcher["digest"](source.resolve(strict=True)) != sha:
+            parser.error(f"Checksum mismatch for {name}")
+        sources[source] = sha
+    home = args.home
+    try:
+        launcher["check_home"](home, init=args.init)
+    except (ValueError, OSError) as error:
+        parser.error(str(error))
+    if args.init:
+        home.mkdir(mode=0o700)
+        (home / "versions").mkdir()
+        (home / "packages").mkdir()
+        for name in ("shell.bash", "smoke.py", "launcher.py"):
+            shutil.copyfile(
+                HERE / name, home / ("start" if name == "launcher.py" else name)
+            )
+        (home / "start").chmod(0o700)
+        runpy.run_path(str(HERE / "samples.py"))["seed"](
+            home, HERE.parents[1] / "examples"
+        )
+    elif (home / "start").is_symlink() or not (home / "start").is_file():
+        parser.error("Choose an initialized private beta directory.")
+    for source, sha in sources.items():
+        parent = home / "packages" / sha
+        parent.mkdir(exist_ok=True)
+        if parent.is_symlink():
+            parser.error("Refusing a linked wheel directory.")
+        path = parent / source.name
+        if path.is_symlink():
+            parser.error("Refusing a linked wheel file.")
+        if path.is_file() and launcher["digest"](path) == sha:
+            continue
+        with tempfile.TemporaryDirectory(dir=parent) as scratch:
+            copy = Path(scratch) / source.name
+            shutil.copyfile(source, copy)
+            if launcher["digest"](copy) != sha:
+                parser.error(f"Source changed during staging of {source.name}")
+            os.replace(copy, path)
+    launcher["replace"](home / "next.json", report)
+    print("Staged", launcher["describe"](report))
+
+
+if __name__ == "__main__":
+    main()
