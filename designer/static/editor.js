@@ -11,6 +11,7 @@ import {
 import {
   clearExample,
   exampleEditor,
+  exampleNumber,
   repairExample,
   fillExample,
   illustrate,
@@ -1700,7 +1701,7 @@ async function authorExample(kind, selected) {
   if (kind === "remove") return check({ kind, selection: entry.id });
   try {
     const data = entry
-      ? await api("examplepreview", { ...base, id: entry.id })
+      ? await api("examplepreview", { ...base, id: entry.id }, exampleNumber)
       : null;
     if (!ready(waiting)) return;
     form = exampleEditor(

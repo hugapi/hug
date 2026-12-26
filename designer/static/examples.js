@@ -285,6 +285,19 @@ function invalid(control, message) {
   throw Error(message);
 }
 
+// An edit must distinguish a JSON float like 10.0 from an integer 10,
+// even if the only change is to the example name.
+class ExampleNumber {
+  constructor(text) {
+    this.text = text;
+  }
+}
+export function exampleNumber(_key, value, context) {
+  return typeof value === "number" ? new ExampleNumber(context?.source) : value;
+}
+const unsupportedNumber =
+  "This browser cannot preserve the example’s numbers. Use a newer browser or edit this example in the desktop editor.";
+
 function scalarEditor(panel, title, type, choices = []) {
   if (type === "boolean" || choices.length) {
     const values = choices.length ? choices : [true, false];
@@ -313,7 +326,9 @@ function scalarEditor(panel, title, type, choices = []) {
     input.inputMode = whole ? "numeric" : "decimal";
   return {
     set(value) {
-      input.value = String(value);
+      if (value instanceof ExampleNumber && !value.text)
+        throw Error(unsupportedNumber);
+      input.value = value instanceof ExampleNumber ? value.text : String(value);
     },
     read() {
       const text = input.value;
@@ -345,6 +360,14 @@ function scalarEditor(panel, title, type, choices = []) {
               ? "an exact integer."
               : "a finite number with a decimal point if needed."),
         );
+      if (!whole && (/[.eE]/.test(text) || Object.is(value, -0))) {
+        if (typeof JSON.rawJSON !== "function")
+          invalid(input, unsupportedNumber);
+        // Only serialize a validated, finite number. JSON.stringify alone
+        // would drop both the sign of zero and an integral float's suffix.
+        const token = Object.is(value, -0) ? "-0" : String(value);
+        return JSON.rawJSON(/[.e]/.test(token) ? token : token + ".0");
+      }
       return value;
     },
   };
@@ -428,9 +451,11 @@ function expectationEditor(panel, initial) {
         ? initial.kind
         : initial.value === null
           ? "null"
-          : typeof initial.value === "string"
-            ? "text"
-            : typeof initial.value;
+          : initial.value instanceof ExampleNumber
+            ? "number"
+            : typeof initial.value === "string"
+              ? "text"
+              : typeof initial.value;
     controls.get(kind.value)?.control.set(initial.value);
   }
   kind.onchange();

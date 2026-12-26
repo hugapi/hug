@@ -153,6 +153,7 @@ jobs:
           python -IB designer/research/acceptance/interface_selection.py -v InterfaceSelection.test_browser
           python -IB designer/tests/test_editor.py -v
           python -IB designer/tests/test_browser_first_run.py -v
+          python -IB designer/tests/test_example_numbers_browser.py -v
           python -IB designer/tests/test_library_browser.py -v
           python -IB designer/tests/test_cut.py -v
           python -IB designer/tests/test_accessibility_tree.py -v

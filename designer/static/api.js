@@ -3,7 +3,7 @@ const token = /^#[a-f0-9]{64}$/.test(location.hash)
   : sessionStorage.getItem("session");
 if (token) sessionStorage.setItem("session", token);
 history.replaceState(null, "", "/");
-export async function api(op, data = {}) {
+export async function api(op, data = {}, reviver) {
   const response = await fetch("/api", {
     method: "POST",
     headers: { "Content-Type": "application/json", "X-GuiBuilder": token },
@@ -13,7 +13,11 @@ export async function api(op, data = {}) {
     throw Error(
       "Use the private link printed by hug design to open this session.",
     );
-  const result = await response.json().catch(() => {
+  const parsed =
+    reviver && response.ok
+      ? response.text().then((text) => JSON.parse(text, reviver))
+      : response.json();
+  const result = await parsed.catch(() => {
     throw Error(
       "Could not complete the request. Check the local server and draft size.",
     );
