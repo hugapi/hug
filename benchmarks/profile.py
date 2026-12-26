@@ -85,7 +85,9 @@ def fingerprints(app=APP):
     }
 
 
-def environment(modes):
+def environment(modes=()):
+    """Capture host details. Only include profile commands a caller selects."""
+
     def read(name):
         try:
             return Path(name).read_text().strip()
