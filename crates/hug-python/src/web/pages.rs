@@ -346,7 +346,10 @@ impl Node {
             Node::Table(table)
                 if view.partial
                     && (!view.feedback.success
-                        || table.refresh.as_deref() != Some(&view.feedback.key)) =>
+                        || !table.refresh.as_deref().is_some_and(|keys| {
+                            keys.split_ascii_whitespace()
+                                .any(|key| key == view.feedback.key)
+                        })) =>
             {
                 String::new()
             }
@@ -656,6 +659,20 @@ impl Request {
                                 }
                                 for key in &form.clear {
                                     data.values.remove(key);
+                                    // Empty text cannot bind to a number on the next submit.
+                                    // Restore only the explicitly cleared numeric control.
+                                    if let Some(Value::Number(number)) = form
+                                        .app
+                                        .plan
+                                        .fields
+                                        .iter()
+                                        .find(|field| &field.name == key)
+                                        .and_then(|field| field.default.as_ref())
+                                    {
+                                        data.values.remove(&format!("_hug_null.{key}"));
+                                        data.values
+                                            .insert(key.clone(), Value::String(number.to_string()));
+                                    }
                                 }
                                 update(&mut |state, token| {
                                     if !state.same_scope(actor.as_deref(), path, &filters)

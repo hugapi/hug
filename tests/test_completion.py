@@ -29,6 +29,33 @@ class LaunchCompletion(unittest.TestCase):
     def complete(self, *words):
         return self.cli("completion", "--", *words).stdout.splitlines()
 
+    def test_destination_flags_need_no_interpreter_or_account(self):
+        name = "calculate_shipping"
+        commands = self.complete("")
+        for action in ("execution", "deploy", "status", "rollback", "undeploy"):
+            self.assertIn(action, commands)
+        self.assertEqual(self.complete("deploy", ""), [name])
+        self.assertEqual(self.complete("serve", name, "--"), ["--socket"])
+        for action in ("run", "ui", "web", "inspect", "test"):
+            flags = self.complete(action, name, "--")
+            self.assertIn("--on", flags)
+            self.assertIn("--aws", flags)
+            self.assertNotIn("--on", self.complete(action, "desk.py", "--"))
+            self.assertNotIn("--aws", self.complete(action, "file.py:" + name, "--"))
+        for flag in ("--preview", "--native", "--web"):
+            self.assertNotIn("--on", self.complete("ui", name, flag, "--"))
+        self.assertIn("--on", self.complete("web", "--no-open", name, "--"))
+        self.assertEqual(self.complete("test", "--on", "--"), ["--example"])
+        self.assertEqual(self.complete("run", "--on", "--"), ["--remote-only"])
+        for action in ("deploy", "status", "rollback", "undeploy"):
+            self.assertEqual(self.complete(action, name, "--"), ["--aws"])
+            flags = self.complete(action, "--aws", "--")
+            self.assertIn("--profile", flags)
+            self.assertIn("--account", flags)
+            self.assertNotIn("--approve", flags)
+            self.assertEqual("--build" in flags, action == "deploy")
+            self.assertEqual("--plan" in flags, action != "status")
+
     def test_interpreter_inventory_never_suggests_library_import(self):
         self.assertEqual(self.complete("library", "--"), ["--builtins", "--search"])
         self.assertEqual(
@@ -206,6 +233,7 @@ def upload(data: Annotated[bytes, hug.File(max_bytes=64)]): pass
         self.assertEqual(self.complete("ui", "to"), [])
         self.assertEqual(self.complete("run", "up"), [])
         self.assertEqual(self.complete("serve", "up"), [])
+        self.assertEqual(self.complete("deploy", "up"), [])
         self.assertEqual(self.complete("ui", "up"), ["upload"])
         self.assertEqual(self.complete("inspect", "sec"), ["seconds"])
 
@@ -214,11 +242,11 @@ def upload(data: Annotated[bytes, hug.File(max_bytes=64)]): pass
             "def calculate_shipping(weight: float, *, _actor): pass\n",
             encoding="utf-8",
         )
-        for command in ("run", "serve", "ui", "web", "inspect"):
+        for command in ("run", "serve", "deploy", "ui", "web", "inspect"):
             self.assertEqual(self.complete(command, "calc"), [])
 
     @unittest.skipUnless(os.name == "posix" and shutil.which("bash"), "requires Bash")
-    def test_route_prefix_and_value_stay_in_shell(self):
+    def test_destination_and_route_values_stay_in_shell(self):
         bash = shutil.which("bash")
         logger = self.root / "hug"
         logger.write_text(
@@ -234,6 +262,24 @@ def upload(data: Annotated[bytes, hug.File(max_bytes=64)]): pass
                 "-c",
                 script
                 + """
+COMP_WORDS=(hug deploy calculate_shipping --aws --profile private)
+COMP_CWORD=5
+_hug_complete
+COMP_WORDS=(hug run calculate_shipping --aws --account = private)
+COMP_CWORD=6
+_hug_complete
+COMP_WORDS=(hug inspect --profile=private --aws --)
+COMP_CWORD=4
+_hug_complete
+COMP_WORDS=(hug serve calculate_shipping --socket /private)
+COMP_CWORD=4
+_hug_complete
+COMP_WORDS=(hug run calculate_shipping --on /private --rem)
+COMP_CWORD=5
+_hug_complete
+COMP_WORDS=(hug status calculate_shipping --aws --account private --profile private --reg)
+COMP_CWORD=8
+_hug_complete
 COMP_WORDS=(hug web --page /private)
 COMP_CWORD=3
 _hug_complete
@@ -262,6 +308,16 @@ _hug_complete
         self.assertEqual(
             (self.root / "arguments").read_text().splitlines(),
             [
+                "completion",
+                "--",
+                "run",
+                "--on",
+                "--rem",
+                "completion",
+                "--",
+                "status",
+                "--aws",
+                "--reg",
                 "completion",
                 "--",
                 "web",
@@ -298,6 +354,10 @@ _hug_complete
                 "-c",
                 script
                 + """
+COMP_WORDS=(hug web calculate_shipping --aws --profile=private --acc)
+COMP_CWORD=5
+_hug_complete
+printf '%s\\n' "${COMPREPLY[@]}"
 COMP_WORDS=(hug web --no-open de)
 COMP_CWORD=3
 _hug_complete
@@ -338,6 +398,7 @@ printf '%s\\n' "${COMPREPLY[@]}"
         self.assertEqual(
             result.stdout.splitlines(),
             [
+                "--account",
                 "desk.py",
                 "--preview",
                 "desk.py",

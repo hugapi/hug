@@ -219,7 +219,23 @@ def compile_result(annotation, include=None):
         origin = get_origin(hint)
         args = get_args(hint)
         if origin is Annotated:
-            return build(args[0], path, records)
+            from ._invariants import bounds
+
+            item = build(args[0], path, records)
+            rule = bounds(args[0], args[1:], path)
+            if not rule:
+                return item
+            compiled = rule[0]
+
+            def guaranteed(value, location, active):
+                result = item(value, location, active)
+                if not compiled.accepts(result):
+                    raise ProjectionError(
+                        f"{location}: output guarantee failed. Check the outcome before retrying."
+                    )
+                return result
+
+            return guaranteed
         if origin in (Union, UnionType) and len(args) == 2 and NoneType in args:
             item = build(next(t for t in args if t is not NoneType), path, records)
             return lambda v, p, a: None if v is None else item(v, p, a)

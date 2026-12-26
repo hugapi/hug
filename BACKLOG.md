@@ -6,12 +6,41 @@ and what to pick up next. Update assignments at handoff. Use one writer per
 area. The lead reviews diffs, runs integrated tests and pushes scoped commits.
 Keep isolated build directories and environments for parallel verification.
 
+## Independent execution
+
+The [execution trial](research/execution.md) on codex/execution is ready
+for independent use. The integrated engineering assignments are closed.
+The one authorized AWS rehearsal is complete and cleaned up. Any new
+account work requires new authorization.
+
+Next, review draft HOPE-9999 and resolve compatibility beyond file digests,
+deployment races, least-privilege end-user access and per-call attribution.
+Keep the destination visible in each renderer. Design explicit durable
+state bindings, idempotent effects, separately reviewed HTTP and event
+publication, and Studio destination controls before expanding deployment.
+Test numbered Lambda invocation in a future authorized account trial.
+
 ## Owner trial
 
-The [installed Flutter trial](research/flutter-preview.md) is ready for
-independent use. Keep the current launcher and project directories stable.
-Core, browser, Linux desktop and studio rehearsals are recorded there.
-No implementation assignments remain active for this timebox.
+The [overnight workshop](examples/workshop/MORNING.md) is ready for independent trial.
+[Evidence](research/overnight.md) covers the paired update and rollback.
+Keep the existing launcher and project directories stable. The integration,
+storage, rules and mobile assignments are complete for this trial.
+
+Next independent work after owner feedback, in order of risk
+
+1. Storage — decide on explicit app schema migrations and export. Test
+   indexed day queries and stable multi-page reports during concurrent edits.
+2. Application UI — try row-selected corrections with draft comparison.
+   Keep the ID, revision, editable fields and write permission explicit.
+3. Sharing — design durable submission receipts scoped to member and
+   operation, then test interrupted commits and reauthentication. Keep
+   external serving disabled pending transport and membership review.
+4. Mobile — run the iPhone simulator on macOS and connect the Android
+   interpreter experiment to the app sandbox. Stress Linux shutdown
+   during held reads before expanding distribution.
+5. Studio — teach its source reader bounded annotations and display
+   enforcement coverage without calling predicates. Test round trips.
 
 Pause broader milestones for the owner's independent trial. Preserve
 [HOPE 330](IMPLEMENTATION_STATUS.md#330--flutter-application-rendering)
@@ -50,6 +79,6 @@ reviews for reproductions. Never infer access from a provider count.
 ## Requires owner input
 
 The [owner walkthrough](research/usability/owner.md), manual
-screen-reader checks and an authorized provider deployment remain open.
+screen-reader checks and a production deployment assessment remain open.
 Keep preparatory work separate from outcomes. No release, public service,
 or material spending without authorization. Do not recruit participants.

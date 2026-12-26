@@ -1,0 +1,18 @@
+{
+  "version": 1,
+  "cases": [
+    {"example": "Empty", "adapters": ["python", "cli", "http"]},
+    {"example": "Domestic", "adapters": ["python", "cli", "http"]},
+    {"example": "International", "adapters": ["python", "cli", "http"]},
+    {
+      "cli": ["-1"],
+      "http": {"weight": -1},
+      "error": {"field": "weight", "code": "outside_bounds"}
+    },
+    {
+      "cli": ["heavy"],
+      "http": {"weight": "heavy"},
+      "error": {"field": "weight", "code": "invalid_float"}
+    }
+  ]
+}

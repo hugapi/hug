@@ -22,6 +22,7 @@ struct Input {
     default: Option<String>,
     #[serde(deserialize_with = "Deserialize::deserialize")]
     choices: Option<Vec<String>>,
+    bounds: Option<BTreeMap<String, serde_json::Number>>,
 }
 
 #[derive(Deserialize)]
@@ -35,6 +36,8 @@ struct Binding {
     #[serde(deserialize_with = "Deserialize::deserialize")]
     output: Option<Vec<String>>,
     output_kind: Option<String>,
+    output_bounds: Option<BTreeMap<String, serde_json::Number>>,
+    preconditions: Option<Vec<Vec<String>>>,
     output_types: Option<BTreeMap<String, String>>,
     providers: u64,
     // Older snapshots omit these declarations. An explicit null is invalid.
@@ -184,6 +187,14 @@ impl Input {
         let name = Some(self.name.as_str());
         let (old_type, old_nullable) = old.shape();
         let (new_type, new_nullable) = self.shape();
+        if old.bounds != self.bounds {
+            report.add(
+                "bounds",
+                name,
+                "input bounds changed, review defaults and examples",
+                true,
+            );
+        }
         if old_type != new_type {
             report.add("type", name, "accepted input type changed", true);
         }
@@ -322,6 +333,17 @@ impl Binding {
 
     fn compare(&self, old: Option<&Self>, report: &mut Report) {
         if let Some(old) = old {
+            if self.preconditions.is_some() || old.preconditions.is_some() {
+                report.add(
+                    "precondition",
+                    None,
+                    "review opaque Python preconditions in source",
+                    true,
+                );
+            }
+            if self.output_bounds != old.output_bounds {
+                report.add("output_bounds", None, "output guarantee changed", true);
+            }
             if self.function != old.function {
                 report.add("function", None, "registered function name changed", true);
             }

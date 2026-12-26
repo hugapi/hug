@@ -18,6 +18,7 @@ classifiers = [
 ]
 
 [project.optional-dependencies]
+aws = ["boto3[crt]>=1.41,<2"]
 native = ["PySide6-Essentials>=6.8,<7"]
 studio = ["hug-studio==0.1.0a1"]
 scripts = ["packaging>=24.2"]

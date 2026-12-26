@@ -86,15 +86,19 @@ impl<'a> Layout<'_, 'a> {
                 let Some(event) = table.arguments.find_keyword(option) else {
                     continue;
                 };
-                let Some(owner) = super::tables::event_name(&event.value) else {
-                    continue;
+                let sources = match &event.value {
+                    Expr::Tuple(group) => group.elts.as_slice(),
+                    one => std::slice::from_ref(one),
                 };
-                if self
-                    .placed
-                    .get(owner)
-                    .is_some_and(|(c, _)| member(c) == Some("form") && c.start() < table.start())
-                {
-                    events.insert(event.value.start());
+                for source in sources {
+                    let Some(owner) = super::tables::event_name(source) else {
+                        continue;
+                    };
+                    if self.placed.get(owner).is_some_and(|(c, _)| {
+                        member(c) == Some("form") && c.start() < table.start()
+                    }) {
+                        events.insert(source.start());
+                    }
                 }
             }
         }

@@ -1,4 +1,4 @@
-//! One direct, public assignment to a string Literal in the current module.
+//! Direct public Literal and Annotated assignments in the current module.
 use super::{
     bindings::Names, exports::Exports, nullable_member, redaction, simple_type, typing_name,
 };
@@ -17,6 +17,8 @@ pub(super) struct Aliases<'a> {
     annotated: Option<TextSize>,
     bytes_unbound: bool,
     str_unbound: bool,
+    int_unbound: bool,
+    float_unbound: bool,
 }
 
 impl Aliases<'_> {
@@ -27,6 +29,16 @@ impl Aliases<'_> {
     pub(super) fn trusted_text(&self, expr: &Expr) -> bool {
         self.str_unbound
             && matches!(expr, Expr::Subscript(sub) if self.trusted_annotation(&sub.value))
+    }
+
+    pub(super) fn trusted_scalar(&self, annotated: &Expr, scalar: &str) -> bool {
+        self.trusted_annotation(annotated)
+            && match scalar {
+                "int" => self.int_unbound,
+                "float" => self.float_unbound,
+                "str" => self.str_unbound,
+                _ => false,
+            }
     }
 
     fn trusted_annotation(&self, annotated: &Expr) -> bool {
@@ -98,11 +110,14 @@ pub(super) fn collect<'a>(
                 else {
                     continue;
                 };
-                if typing_name(&sub.value) != Some("Literal") {
+                if !matches!(typing_name(&sub.value), Some("Literal" | "Annotated")) {
                     continue;
                 }
                 let origin = match sub.value.as_ref() {
-                    Expr::Name(_) if aliases.literal.is_some() => "Literal",
+                    Expr::Name(n) if n.id == "Literal" && aliases.literal.is_some() => "Literal",
+                    Expr::Name(n) if n.id == "Annotated" && aliases.annotated.is_some() => {
+                        "Annotated"
+                    }
                     Expr::Attribute(_) if aliases.typing.is_some() => "typing",
                     _ => continue,
                 };
@@ -127,6 +142,8 @@ pub(super) fn collect<'a>(
         let names = bindings.get_or_insert_with(|| Names::collect(body));
         aliases.bytes_unbound = names.unbound("bytes");
         aliases.str_unbound = names.unbound("str");
+        aliases.int_unbound = names.unbound("int");
+        aliases.float_unbound = names.unbound("float");
         if !names.unique("hug") {
             aliases.hug = None;
         }

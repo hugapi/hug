@@ -423,7 +423,15 @@ def ship(API_KEY: Literal["sensitive-choice", "other-key"] = "sensitive-choice",
         )
         self.assertEqual(
             complete("run", "search", "--"),
-            ["--count", "--help", "--null-count", "--page-size", "--tag"],
+            [
+                "--aws",
+                "--count",
+                "--help",
+                "--null-count",
+                "--on",
+                "--page-size",
+                "--tag",
+            ],
         )
         self.assertEqual(complete("run", "omit"), [])
         self.cli("docs", ".", "--build", "site")

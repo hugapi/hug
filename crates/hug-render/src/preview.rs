@@ -97,7 +97,10 @@ fn sample(field: &StaticField) -> Result<(Field, Value), String> {
     Ok((
         Field {
             name: field.name.clone(),
-            kind,
+            kind: field
+                .bounds
+                .clone()
+                .map_or(kind, |rule| Kind::Bounded(Box::new(rule))),
             keyword_only: field.binding == "keyword_only",
             nullable: control.starts_with("nullable_"),
             default,

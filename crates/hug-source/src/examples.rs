@@ -87,7 +87,7 @@ const BIND: &str =
 const TYPE: &str = "Match each example input to its declared scalar type and public choices.";
 const PRIVATE: &str = "Use a public example without private, sensitive or file inputs.";
 
-fn literal(expr: &Expr) -> Result<ExampleValue, &'static str> {
+pub(crate) fn literal(expr: &Expr) -> Result<ExampleValue, &'static str> {
     use ExampleValue::*;
     let (value, negative) = match expr {
         Expr::NoneLiteral(_) => return Ok(Null),
@@ -123,6 +123,11 @@ pub(crate) fn accepts(field: &StaticField, value: &ExampleValue) -> bool {
     {
         return false;
     }
+    if let Some(rule) = &field.bounds {
+        if !matches!(value, Null) && !rule.accepts(&serde_json::json!(value)) {
+            return false;
+        }
+    }
     let ty = field.annotation.as_deref().unwrap_or_default();
     match value {
         Null => field.nullable(),
@@ -143,6 +148,9 @@ fn inputs(
     let mut add = |field: &StaticField, expr: &Expr| {
         let value = literal(expr)?;
         if !accepts(field, &value) {
+            if field.bounds.is_some() {
+                return Err("Check this example against the current scalar type and bounds. Keep the expected result for review.");
+            }
             return Err(TYPE);
         }
         if values.insert(field.name.clone(), value).is_some() {

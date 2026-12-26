@@ -103,7 +103,7 @@ impl Presentation {
                 .fields
                 .get(&field.name)
                 .is_some_and(|c| c.rows.is_some())
-                && !matches!(field.kind, Kind::Text | Kind::NonEmpty)
+                && !matches!(field.kind.base(), Kind::Text | Kind::NonEmpty)
             {
                 return Err(format!(
                     "[{}.fields.{}] rows: use a plain str text field.",
@@ -649,6 +649,17 @@ fn control(
             (state.codes.get(&field.name) == Some(&"invalid_float"))
                 .then_some("Use a decimal point, for example 1.25.")
         });
+    let with_rule;
+    let hint = if let Kind::Bounded(rule) = &field.kind {
+        with_rule = format!(
+            "{}Must be {}.",
+            hint.map(|h| format!("{h} ")).unwrap_or_default(),
+            rule.requirement()
+        );
+        Some(with_rule.as_str())
+    } else {
+        hint
+    };
     let file = matches!(field.kind, Kind::File { .. });
     let value = if file {
         Cow::Borrowed("")
@@ -771,7 +782,7 @@ fn control(
         }
         html.push_str("</label>");
         let rows = presentation.fields.get(&field.name).and_then(|c| c.rows);
-        let control = match (&field.kind, rows) {
+        let control = match (field.kind.base(), rows) {
             (Kind::Text, Some(n)) => &Kind::TextArea(n),
             (Kind::NonEmpty, Some(n)) => &Kind::NonEmptyTextArea(n),
             (kind, _) => kind,

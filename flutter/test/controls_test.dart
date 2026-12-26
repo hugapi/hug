@@ -61,6 +61,119 @@ void main() {
   TextField field(WidgetTester tester, int i) =>
       tester.widget<TextField>(inputs.at(i));
 
+  testWidgets('numeric reset restores zero and repeats with a fresh note', (
+    tester,
+  ) async {
+    final requests = <Map<String, dynamic>>[];
+    await tester.pumpWidget(
+      host([
+        HugForm(
+          form: const {
+            'id': 'log',
+            'title': 'Record activity',
+            'button': 'Save',
+            'fields': [
+              {
+                'kind': 'int',
+                'name': 'minutes',
+                'default': 0,
+                'nullable': true,
+              },
+              {'kind': 'str', 'name': 'note', 'default': ''},
+            ],
+            'clear_on_success': ['note', 'minutes'],
+          },
+          submit: (values) async {
+            requests.add(values);
+            return {'result': 'Saved'};
+          },
+        ),
+      ]),
+    );
+    await tester.enterText(inputs.first, '15');
+    await tester.enterText(inputs.last, 'Saw');
+    for (var i = 0; i < 2; i++) {
+      await tester.tap(find.text('Save'));
+      await tester.pumpAndSettle();
+    }
+    await tester.tap(find.text('Use null for minutes'));
+    await tester.pumpAndSettle();
+    for (var i = 0; i < 2; i++) {
+      await tester.tap(find.text('Save'));
+      await tester.pumpAndSettle();
+    }
+    expect(requests, [
+      {'minutes': '15', 'note': 'Saw'},
+      {'minutes': '0', 'note': ''},
+      {'minutes': null, 'note': ''},
+      {'minutes': '0', 'note': ''},
+    ]);
+  });
+
+  testWidgets(
+    'time picker keeps seconds and a cancelled date keeps its draft',
+    (tester) async {
+      tester.view.devicePixelRatio = 1;
+      tester.view.physicalSize = const Size(375, 812);
+      addTearDown(tester.view.reset);
+      final saved = <Map<String, dynamic>>[];
+      await tester.pumpWidget(
+        host([
+          HugForm(
+            form: const {
+              'id': 'event',
+              'title': 'Activity',
+              'button': 'Save',
+              'fields': [
+                {
+                  'kind': 'date',
+                  'name': 'day',
+                  'label': 'Day',
+                  'default': '2028-02-29',
+                },
+                {
+                  'kind': 'time',
+                  'name': 'at',
+                  'label': 'At',
+                  'default': '09:30:05.125',
+                },
+                {
+                  'kind': 'datetime',
+                  'name': 'start',
+                  'label': 'Start',
+                  'default': '2028-02-29T00:00',
+                },
+              ],
+            },
+            submit: (values) async {
+              saved.add(values);
+              return {'result': 'Saved'};
+            },
+          ),
+        ]),
+      );
+      Future<void> tap(Finder finder) async {
+        await tester.tap(finder);
+        await tester.pumpAndSettle();
+      }
+
+      await tap(find.byTooltip('Choose Day'));
+      await tap(find.text('Cancel'));
+      await tap(find.byTooltip('Choose At'));
+      await tap(find.text('OK'));
+      await tap(find.byTooltip('Choose Start'));
+      await tap(find.text('OK'));
+      await tap(find.text('OK'));
+      expect(saved, isEmpty);
+      await tap(find.text('Save'));
+      expect(saved.single, {
+        'day': '2028-02-29',
+        'at': '09:30:05.125',
+        'start': '2028-02-29T00:00',
+      });
+    },
+  );
+
   testWidgets('nullable notes preserve empty text, drafts and error focus', (
     tester,
   ) async {

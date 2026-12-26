@@ -124,3 +124,42 @@ Rust form plan. The browser and desktop widgets share the same input model.
 Studio previews disable submissions and stay separate from trusted runs.
 These adapters are for local development. They do not provide a deployment
 service, an offline phone runtime or user authentication.
+
+## Mobile development clients
+
+Use the same cached SDK and locked packages. Each command generates a
+fresh runner under framework build output, separate from the Python project.
+For Android use an isolated SDK, Gradle cache, developer home and test
+signing key. The first build may need Gradle and Maven downloads.
+
+```sh
+tools/build_mobile.sh android
+tools/build_mobile.sh ios
+```
+
+The Android command prints the development APK path. This is a native
+Flutter build using the generated runner's debug signature. Keep it
+private. For the [isolated emulator exercise](../research/overnight-android.md)
+the trusted computer runs Python and SQLite. The app accepts a temporary
+loopback link and connects through an explicit ADB reverse mapping.
+The separate Android Python probe needs no live server.
+
+The iOS command prints a generated Runner workspace. On macOS it also
+attempts the simulator build. See [Mac steps](../research/overnight-ios.md).
+Linux project generation alone gives no evidence of iOS execution.
+
+## Paged readers and forms
+
+A linked reader can refresh after several explicitly chosen writers.
+Older requests the next page and Newest returns to the first. Refresh
+and linked updates retain the selected page. Only the phone host requests
+another read when it resumes. The worker keeps at most 64 opaque page
+references per session, each scoped to its reader and backed by a cursor
+of at most 4096 bytes. Return to Newest if a page expires. A read failure
+hides old rows without replaying a write.
+
+A successful reset restores a declared numeric default, including zero.
+Dates and local clock readings can be typed or picked. Changing the clock
+with the picker selects minute precision. Editing text accepts seconds
+according to [the temporal input rules](../docs/temporal.md).
+The trusted worker supplies bound hints and validates submissions.

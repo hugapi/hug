@@ -99,6 +99,34 @@ fn projected(value: &Bound<'_, PyAny>) -> PyResult<Value> {
     scalar(value)
 }
 
+// Keep output guarantees on the same compiled comparison as input binding.
+#[pyclass(frozen)]
+struct ScalarRule(hug_core::Bounds);
+
+#[pymethods]
+impl ScalarRule {
+    #[new]
+    fn new(scalar: &str, limits: &str) -> PyResult<Self> {
+        let limits = serde_json::from_str(limits)
+            .map_err(|_| PlanError::new_err("Expected numeric bounds."))?;
+        hug_core::Bounds::new(scalar, limits)
+            .map(Self)
+            .map_err(PlanError::new_err)
+    }
+
+    fn accepts(&self, value: &Bound<'_, PyAny>) -> PyResult<bool> {
+        Ok(self.0.accepts(&scalar(value)?))
+    }
+
+    fn requirement(&self) -> String {
+        self.0.requirement()
+    }
+
+    fn schema(&self) -> String {
+        self.0.schema().to_string()
+    }
+}
+
 struct App {
     timeout: Option<std::time::Duration>,
     presentation: hug_render::Presentation,
@@ -234,6 +262,10 @@ fn compile(py: Python<'_>, (function, name, doc, fields): Handler) -> PyResult<A
                         } else {
                             Kind::NonEmptyTextArea(rows)
                         }
+                    }
+                    "range_int" | "range_float" | "length_str" if choices.len() == 2 => {
+                        let (_, scalar) = ty.split_once('_').unwrap();
+                        Kind::Bounded(Box::new(ScalarRule::new(scalar, &choices[0])?.0))
                     }
                     "int" => Kind::Integer,
                     "float" => Kind::Float,
@@ -422,6 +454,26 @@ fn openapi_operation(
     Ok(api::operation(&app.plan, method, path, result, timeout_ms).to_string())
 }
 
+/// A JSON call without an HTTP listener. Reuse the real binder, public
+/// projection and field corrections. Never serialize Python exceptions.
+#[pyfunction]
+fn invoke_json(py: Python<'_>, handler: Handler, body: String) -> PyResult<String> {
+    use serde_json::json;
+    let app = compile(py, handler)?;
+    let Ok(inputs) = api::parse(body.as_bytes()) else {
+        return Ok(json!({"status":"invalid","errors":[]}).to_string());
+    };
+    let reply = match app.plan.bind(&inputs, hug_core::Source::Json) {
+        Err(errors) => json!({"status":"invalid","errors":errors}),
+        Ok(values) => match app.call(py, values, None)? {
+            Outcome::Success(value) => json!({"status":"ok","value":value}),
+            Outcome::Busy => json!({"status":"busy"}),
+            Outcome::Rejected(error) => json!({"status":"correction","errors":[error]}),
+        },
+    };
+    Ok(reply.to_string())
+}
+
 #[pyfunction]
 fn fixture_http(py: Python<'_>, handler: Handler, body: String) -> PyResult<(u16, String, String)> {
     let app = compile(py, handler)?;
@@ -555,6 +607,9 @@ fn execute(
                             format!("/ --no-{}", field.name.replace('_', "-"))
                         }
                         Kind::Boolean => "Boolean".to_owned(),
+                        Kind::Bounded(rule) => {
+                            format!("{} (must be {})", rule.scalar, rule.requirement())
+                        }
                         Kind::Integer => "Integer".to_owned(),
                         Kind::Float => "Float".to_owned(),
                         Kind::Date => "Date".to_owned(),
@@ -661,6 +716,7 @@ fn execute(
 
 #[pymodule]
 fn _native(module: &Bound<'_, PyModule>) -> PyResult<()> {
+    module.add_class::<ScalarRule>()?;
     module.add("PROTOCOL", "28")?;
     module.add("MAX_ITEMS", hug_core::MAX_ITEMS)?;
     module.add("_BusyRefusal", module.py().get_type::<_BusyRefusal>())?;
@@ -682,6 +738,7 @@ fn _native(module: &Bound<'_, PyModule>) -> PyResult<()> {
     module.add_function(wrap_pyfunction!(desktop::desktop_form, module)?)?;
     module.add_function(wrap_pyfunction!(desktop::desktop_submit, module)?)?;
     module.add_function(wrap_pyfunction!(openapi_operation, module)?)?;
+    module.add_function(wrap_pyfunction!(invoke_json, module)?)?;
     module.add_function(wrap_pyfunction!(fixture_http, module)?)?;
     module.add_function(wrap_pyfunction!(fixture_page, module)?)?;
     module.add_function(wrap_pyfunction!(fixture_ui, module)?)?;

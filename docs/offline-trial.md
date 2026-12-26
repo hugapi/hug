@@ -14,8 +14,9 @@ Ctrl+C to return to the prompt.
 3. For saved history, see the [board source](2.-message-board.md#board-source).
    It records UTC time on save, stores rows in local SQLite and connects
    `hug.table` to the form's success event on a page at `/`.
-   The board collection adds and lists rows. To change saved entries,
-   use a store with updates and stable IDs, such as Python's `sqlite3`.
+   To [correct one record](2.-message-board.md#correct-a-saved-record),
+   pass its ID, observed revision and the fields to change. Review the
+   latest row before resolving a conflict.
 4. Decide [what clears and where focus returns](form-success.md).
    Try an invalid entry, correct it and check that exactly one row appears.
 

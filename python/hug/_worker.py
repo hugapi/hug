@@ -13,6 +13,14 @@ from types import NoneType, UnionType
 from typing import Annotated, Literal, Union, get_args, get_origin
 
 from ._errors import Busy
+from ._invariants import (
+    PreconditionError,
+    bounds,
+    control,
+    preconditions,
+    requirements,
+    result_bounds,
+)
 from ._lifespan import registered, resources
 from ._projection import ProjectionError, compile_result, planning
 from ._registry import prepare_site
@@ -189,6 +197,9 @@ def _fields(signature, overrides, converters=None, records=None):
             from ._components import Email, File, NonEmpty, TextArea
 
             annotation, *metadata = get_args(annotation)
+            rule = bounds(annotation, metadata, name)
+            if rule:
+                _, kind, choices = rule
             files = [hint for hint in metadata if isinstance(hint, File)]
             if files:
                 if (
@@ -849,7 +860,7 @@ def _application(
             raise
         print(f"{filename}: {exc}", file=sys.stderr)
         return 2
-    except ProjectionError as exc:
+    except (ProjectionError, PreconditionError) as exc:
         if proxy is not None:
             raise
         print(f"{name}: {exc}", file=sys.stderr)
@@ -922,7 +933,10 @@ def _inspect(selected):
                     print(f"    {p.name}   unresolved")
                     continue
                 for name, kind, choices, default, _, nullable, required in fields:
+                    kind, choices, hint = control(kind, choices)
                     label = "choices" if kind == "str" and choices else kind
+                    if hint:
+                        label += f" ({hint})"
                     if nullable:
                         label = f"optional[{label}]"
                     state = "required" if required else "default (hidden)"
@@ -945,10 +959,16 @@ def _inspect(selected):
                 print(f"    Request providers: {len(entry.provide)} (private)")
             if entry.include is not None:
                 print(f"    Public selection: {', '.join(entry.include) or '(empty)'}")
+            for _, names, _, _ in requirements(function):
+                print(
+                    f"    Precondition on {', '.join(names)} (opaque Python predicate)"
+                )
             if entry.kind != "page":
                 kind, fields, _ = output_shape(signature, entry)
                 label = "Stream item" if entry.kind == "stream" else "Returns"
                 print(f"    {label}: {kind or 'unknown'}")
+                if rule := result_bounds(signature.return_annotation):
+                    print(f"      Guarantee: {rule[2][1]}")
                 for path, field_type in sorted((fields or {}).items()):
                     print(f"      {path}   {field_type}")
     print("Effects and access rules unknown. No handlers invoked.")
@@ -1050,6 +1070,7 @@ def _adapter(
             choices and "key" in field.lower().replace(".", "_").split("_")
         ):
             raise ValueError(f"{field}: secret values require a custom interface")
+    check = preconditions(function, signature, fields, binding)
     positional = tuple(
         (p.name, p.default)
         for p in signature.parameters.values()
@@ -1062,6 +1083,8 @@ def _adapter(
         for field, convert in converters.items():
             if kwargs.get(field) is not None:
                 kwargs[field] = convert(kwargs[field])
+        if check:
+            check(kwargs)
         if records:
             from ._records import construct
 
@@ -1075,6 +1098,10 @@ def _adapter(
         return function(*args, **named)
 
     if binding and binding.kind == "page":
+        if result_bounds(signature.return_annotation):
+            raise ValueError(
+                "Declare a scalar result guarantee on a form action or operation."
+            )
         if binding.template:
             from ._templates import renderer
 
@@ -1180,9 +1207,13 @@ def fixture_ui(function, exercise, source=None):
     def check(plan):
         settings = _fixture_settings(source, plan)
         booleans = {key for key, kind, *_ in plan[3] if kind == "bool"}
-        return exercise(
-            _native.fixture_ui(plan, settings), json.loads(settings), booleans
-        )
+        expected = json.loads(settings)
+        for key, kind, choices, *_ in plan[3]:
+            requirement = control(kind, choices)[2]
+            if requirement:
+                field = expected.setdefault("fields", {}).setdefault(key, {})
+                field["requirement"] = requirement
+        return exercise(_native.fixture_ui(plan, settings), expected, booleans)
 
     return _fixture_plan(function, "fixture", check)
 

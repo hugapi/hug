@@ -219,6 +219,14 @@ impl Report {
 
     fn compare(&mut self, name: &str, old: &Value, new: &Value) {
         let field = Some(name);
+        if old.get("bounds") != new.get("bounds") {
+            self.add(
+                "bounds",
+                field,
+                "input bounds changed, review defaults and examples",
+                true,
+            );
+        }
         match (old.get("file"), new.get("file")) {
             (Some(before), Some(after)) => {
                 if before["max_bytes"] != after["max_bytes"] {

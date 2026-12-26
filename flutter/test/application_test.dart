@@ -2,7 +2,7 @@ import 'dart:async';
 
 import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
-import 'package:hug_flutter/main.dart';
+import 'package:hug_flutter/application.dart';
 import 'package:material_ui/material_ui.dart';
 
 const board = {
@@ -47,6 +47,144 @@ Future<void> compose(WidgetTester tester) async {
 }
 
 void main() {
+  testWidgets('older page survives linked success, read failure and retry', (
+    tester,
+  ) async {
+    final requests = <Data>[];
+    var fail = false;
+    await tester.pumpWidget(
+      Application(
+        request: (message) async {
+          requests.add(message);
+          if (message == requests.first) return {'root': board};
+          if (message['action'] == 'submit') return {'result': 'Posted'};
+          if (fail) throw StateError('private');
+          if (message['page'] == 'ticket') {
+            return {
+              'rows': [
+                ['Earlier'],
+              ],
+            };
+          }
+          return {
+            'rows': [
+              ['Latest'],
+            ],
+            'next': 'ticket',
+          };
+        },
+      ),
+    );
+    Future<void> tap(String text) async {
+      final button = find.text(text);
+      await tester.ensureVisible(button);
+      await tester.tap(button);
+      await tester.pumpAndSettle();
+    }
+
+    await tester.pumpAndSettle();
+    await tap('Older');
+    expect(find.text('Earlier'), findsOneWidget);
+    await compose(tester);
+    expect(find.text('Earlier'), findsOneWidget);
+    fail = true;
+    await tap('Refresh');
+    expect(find.text('Earlier'), findsNothing);
+    expect(find.textContaining('return to Newest'), findsOneWidget);
+    fail = false;
+    await tap('Refresh');
+    expect(find.text('Earlier'), findsOneWidget);
+    await tap('Newest');
+    expect(find.text('Latest'), findsOneWidget);
+    expect(find.text('reader@example.org'), findsOneWidget);
+    const older = {...read, 'page': 'ticket'};
+    expect(requests, [open, read, older, submit, older, older, older, read]);
+  });
+
+  for (final phone in [false, true]) {
+    testWidgets('resume reads only when requested by the host (phone=$phone)', (
+      tester,
+    ) async {
+      final messages = <Data>[];
+      await tester.pumpWidget(
+        MaterialApp(
+          home: Scaffold(
+            body: ApplicationPage(
+              refreshOnResume: phone,
+              request: (message) async {
+                messages.add(message);
+                return message == messages.first
+                    ? {'root': board}
+                    : {'rows': []};
+              },
+            ),
+          ),
+        ),
+      );
+      await tester.pumpAndSettle();
+      await tester.enterText(find.byType(TextField).last, 'retain');
+      tester.binding.handleAppLifecycleStateChanged(AppLifecycleState.inactive);
+      tester.binding.handleAppLifecycleStateChanged(AppLifecycleState.resumed);
+      await tester.pumpAndSettle();
+      expect(messages, [open, read, if (phone) read]);
+      expect(find.text('retain'), findsOneWidget);
+    });
+  }
+
+  testWidgets('only declared writers refresh the linked reader', (
+    tester,
+  ) async {
+    final requests = <String>[];
+    final page = {
+      'kind': 'column',
+      'children': [
+        for (final id in ['log', 'edit', 'logbook'])
+          {
+            'kind': 'form',
+            'id': id,
+            'title': id,
+            'button': 'Run $id',
+            'fields': [],
+          },
+        {
+          'kind': 'table',
+          'id': 'rows',
+          'title': 'Recent',
+          'columns': ['Title'],
+          'refresh': 'log edit',
+        },
+      ],
+    };
+    await tester.pumpWidget(
+      Application(
+        request: (message) async {
+          requests.add(message['id'] ?? 'open');
+          return switch (message['action']) {
+            'open' => {'root': page},
+            'read' => {'rows': []},
+            _ => {'result': 'Done'},
+          };
+        },
+      ),
+    );
+    await tester.pumpAndSettle();
+    for (final id in ['log', 'edit', 'logbook']) {
+      final button = find.text('Run $id');
+      await tester.ensureVisible(button);
+      await tester.tap(button);
+      await tester.pumpAndSettle();
+    }
+    expect(requests, [
+      'open',
+      'rows',
+      'log',
+      'rows',
+      'edit',
+      'rows',
+      'logbook',
+    ]);
+  });
+
   testWidgets('denial keeps the draft and only success triggers a read', (
     tester,
   ) async {

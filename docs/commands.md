@@ -16,6 +16,56 @@ for automatic opening and manual fallback.
 | Try a desktop form, browser form or JSON endpoint | `hug ui`, `hug web`, `hug serve` | Yes |
 | Serve a registered application | `hug dev`, `hug profile`, `hug start` | Yes |
 
+## hug execution
+
+For experimental private execution, type `hug execution`. The client
+can render a trusted function without importing the project. Try this
+in a private directory you own (mode 700) with the shipping example below.
+In one terminal run `hug serve calculate_shipping --socket quote.sock`.
+In a second terminal in that directory, run one command at a time.
+
+```bash
+hug run calculate_shipping 10 --on quote.sock
+hug ui calculate_shipping --on quote.sock
+hug web calculate_shipping --on quote.sock
+hug inspect calculate_shipping --on quote.sock
+hug deploy calculate_shipping --aws --build shipping.zip
+```
+
+Only the last command packages code. It builds a new ZIP offline and
+lists its contents. Review the whole source file and every dependency.
+No website is published. The socket trusts your OS user. The destination
+can receive your inputs. A lost reply can follow a successful write.
+Check the outcome before trying again. Stop the worker with Ctrl+C.
+
+Use `hug run --local NAME` for local parameters named `on`, `aws` or
+`remote_only`. For overlapping remote options use
+`hug run --on worker.sock NAME -- --profile Alice`.
+
+## hug deploy
+
+Use `hug deploy --help` for AWS options. With explicit account settings
+a plan reads provider state. Applying changes requires its review digest.
+Remote inspection sends a real request and can incur costs. Ordinary
+`hug inspect NAME` stays offline.
+
+## hug status
+
+Use `hug status --help` to see the required AWS identity options.
+Status reads the selected managed Lambda and its published versions.
+
+## hug rollback
+
+Use `hug rollback --help` to plan moving the live alias to its previous
+version. Review the plan before supplying its approval digest. This
+does not undo application writes.
+
+## hug undeploy
+
+Use `hug undeploy --help` to plan deleting a managed Lambda including
+every version. Applying that plan is irreversible. The execution role
+and application data remain.
+
 ## Help and version
 
 ```sh
@@ -126,6 +176,20 @@ hug inspect calculate_shipping
 hug inspect file.py:calculate_shipping --json > before.json
 hug inspect calculate_shipping --against before.json --strict
 ```
+
+Try `hug inspect file.py --layout` before running an unfamiliar module.
+It explains the proposed layout, lists visible groups in display order
+and tells you why a public function was excluded. Add `--json` for a
+machine-readable report. Compare the result before and after the
+[shipping layout edit](#browse-a-project). Remove just that preference
+to return to the inherited layout.
+
+The report reads one file and its applicable `hug.layout.toml` settings.
+Direct registrations take precedence, even on private functions.
+A possible reader or correction is a question for review. The input
+names alone cannot establish behavior, access or a refresh relationship.
+Dynamic registrations still need a live check. The report never imports,
+calls, saves or publishes anything.
 
 For final registrations use
 `hug inspect --runtime FILE.py [FUNCTION] [--json | --openapi]`.

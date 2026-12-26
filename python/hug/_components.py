@@ -103,7 +103,7 @@ class Table:
     key: str | None
     columns: tuple[str, ...] | None
     page_size: int
-    refresh_on: _Success | None
+    refresh_on: _Success | tuple[_Success, ...] | None
     invalidate_on: _Success | None
     refresh_every: int | None
     filters: tuple[str, ...] = ()
@@ -274,6 +274,7 @@ def form(
     In a hug.page, give repeated forms distinct keys. After success,
     clear_on_success=["text"] resets just that input and
     focus_on_success="text" returns focus to it. Use the parameter names.
+    Clearing a numeric input restores its numeric default when declared.
     For a destructive action, supply a clear button label. Both interfaces
     show a warning. Native forms also ask for confirmation after validation.
 
@@ -327,7 +328,7 @@ def table(
     columns: list[str] | tuple[str, ...] | None = None,
     filters: list[str] | tuple[str, ...] = (),
     page_size: int = 20,
-    refresh_on: _Success | None = None,
+    refresh_on: _Success | tuple[_Success, ...] | None = None,
     invalidate_on: _Success | None = None,
     refresh_every: int | None = None,
 ) -> Table:
@@ -346,6 +347,9 @@ def table(
 
         def recent_posts(cursor: str | None = None, limit: int = 20):
             return posts.recent(cursor=cursor, limit=limit)
+
+    To refresh after either of two actions, set
+    refresh_on=(composer.success, editor.success).
 
     Choose 1 to 100 rows per page. For periodic reads, set refresh_every
     to an integer from 1 to 4_294_967_295 seconds. None disables polling.
@@ -372,9 +376,14 @@ def table(
         )
     if refresh_on is not None and invalidate_on is not None:
         raise ValueError("Choose either refresh_on or invalidate_on")
-    for event in (refresh_on, invalidate_on):
+    triggers = refresh_on if isinstance(refresh_on, tuple) else (refresh_on,)
+    if isinstance(refresh_on, tuple) and (not triggers or None in triggers):
+        raise ValueError("Supply one or more form success events")
+    for event in (*triggers, invalidate_on):
         if event is not None and not isinstance(event, _Success):
             raise TypeError("Use a form's .success to connect a table to a submission")
+    if len(set(triggers)) != len(triggers):
+        raise ValueError("List each form success event once")
     return Table(
         reader,
         key,
@@ -460,6 +469,11 @@ def flatten_with_events(tree) -> tuple:
 
     result = visit(tree, "")
     for path, event in links:
-        if event not in events:
+        sources = event if isinstance(event, tuple) else (event,)
+        if any(source not in events for source in sources):
             raise ValueError(f"Table {path!r} refers to a form outside this page")
+        # Placement keys cannot contain spaces. Keep the single-key wire shape
+        # and resolve the same ordered group for guarded page comparisons.
+        if isinstance(event, tuple):
+            events[event] = " ".join(events[source] for source in sources)
     return result, events

@@ -119,6 +119,130 @@ class InstalledBridge(unittest.TestCase):
         finally:
             conn.close()
 
+    def test_local_clock_fields_use_the_worker_before_invocation(self):
+        self.source.write_text(
+            """from datetime import date, time, datetime
+from pathlib import Path
+def event(day: date, at: time, happened: datetime):
+    Path('calls').touch()
+    return [day.isoformat(),at.isoformat(),happened.isoformat()]
+"""
+        )
+        self.start("event")
+        fields = self.send(OPEN)["root"]["fields"]
+        self.assertEqual([f["kind"] for f in fields], ["date", "time", "datetime"])
+        values = {
+            "day": "2028-02-29",
+            "at": "09:30:05.125",
+            "happened": "2028-02-29T12:00",
+        }
+        result = {"action": "submit", "id": "event", "values": values}
+        for name, value in (
+            ("day", "2027-02-29"),
+            ("at", "25:00"),
+            ("happened", "2028-02-29T12:00Z"),
+        ):
+            reply = self.send({**result, "values": {**values, name: value}})
+            self.assertIn(name, reply["errors"])
+        self.assertFalse(self.calls.exists())
+        self.assertEqual(
+            json.loads(self.send(result)["result"]),
+            ["2028-02-29", "09:30:05.125000", "2028-02-29T12:00:00"],
+        )
+        self.assertTrue(self.calls.exists())
+
+    def test_duplicate_session_credential_does_not_authorize_a_write(self):
+        self.start("quote")
+        conn = HTTPConnection("127.0.0.1", self.port, timeout=4)
+        self.addCleanup(conn.close)
+        payload = json.dumps(QUOTE).encode()
+        conn.putrequest("POST", "/session")
+        for name, value in self.headers.items():
+            conn.putheader(name, value)
+        conn.putheader("X-Hug-Session", "other")
+        conn.putheader("Content-Length", len(payload))
+        conn.endheaders(payload)
+        self.assertEqual(conn.getresponse().status, 403)
+        self.assertFalse(self.calls.exists())
+
+    def test_journal_refreshes_after_either_writer_and_denies_stale_edits(self):
+        import hug
+
+        if not hasattr(hug, "Range"):
+            self.skipTest("This pinned worker predates range checks.")
+        journal = RUNTIME.parent.parent / "examples/workshop/journal/file.py"
+        shutil.copyfile(journal, self.source)
+        self.start("file.py")
+        _, add, table, _, edit = self.send(OPEN)["root"]["children"]
+        self.assertEqual(table["refresh"].split(" "), [add["id"], edit["id"]])
+        quantity = add["fields"][1]
+        self.assertEqual(quantity["kind"], "int")
+        self.assertIn("at least 1", quantity["hint"])
+
+        def submit(form, **values):
+            return self.send({"action": "submit", "id": form["id"], "values": values})
+
+        def rows():
+            return self.send({"action": "read", "id": table["id"]})["rows"]
+
+        self.assertIn("quantity", submit(add, task="Cut", quantity="0")["errors"])
+        self.assertEqual(rows(), [])
+        self.assertIn("result", submit(add, task="Cut", quantity="1"))
+        (first,) = rows()
+        values = {"entry": first[0], "revision": first[1], "new_quantity": "4"}
+        self.assertIn("result", submit(edit, **values))
+        (updated,) = rows()
+        self.assertEqual(updated[0], first[0])
+        self.assertEqual(updated[4], "4")
+        self.assertIn("revision", submit(edit, **values)["errors"])
+        self.assertEqual(rows(), [updated])
+
+    def test_private_paging_handles_are_bounded_and_scoped_to_one_reader(self):
+        self.source.write_text(
+            """import hug
+from pathlib import Path
+
+def first(cursor=None, limit=1):
+    with Path("calls").open("a") as log:
+        print(cursor, file=log)
+    if cursor is None:
+        return hug.Page([{"title": "Latest"}], "private-canary")
+    if cursor == "private-canary":
+        return hug.Page([{"title": "Previous"}], None)
+    raise AssertionError("untrusted cursor")
+
+def second(cursor=None, limit=1):
+    Path("other").touch()
+    return hug.Page([], None)
+
+@hug.page("/")
+def home():
+    return hug.column(
+        hug.table(first, columns=["title"], page_size=1),
+        hug.table(second, columns=["title"], page_size=1),
+    )
+"""
+        )
+        self.start("file.py")
+        first, second = self.send(OPEN)["root"]["children"]
+        read = {"action": "read", "id": first["id"]}
+        page = self.send(read)
+        self.assertEqual(page["rows"], [["Latest"]])
+        self.assertNotEqual(page["next"], "private-canary")
+        old = {**read, "page": page["next"]}
+        self.assertIn("error", self.send({**old, "id": second["id"]}))
+        self.assertIn("error", self.send({**old, "page": "private-canary"}))
+        self.assertFalse((self.root / "other").exists())
+        self.assertEqual(self.calls.read_text().splitlines(), ["None"])
+        for _ in range(2):
+            self.assertEqual(self.send(old), {"rows": [["Previous"]]})
+        for _ in range(64):
+            self.send(read)
+        before = self.calls.read_bytes()
+        self.assertIn("error", self.send(old))
+        self.assertEqual(self.calls.read_bytes(), before)
+        self.assertEqual(self.send(read)["rows"], [["Latest"]])
+
     def test_board_receipt_matches_a_single_public_row(self):
         shutil.copyfile(RUNTIME.parent.parent / "examples/board/board.py", self.source)
         self.start("file.py")

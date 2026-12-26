@@ -175,7 +175,7 @@ def validate_tree(root, case):
         or form[8]
         or table[1] != expected["table"]
         or list(table[3]) != expected["columns"]
-        or table[6] != form[1]
+        or form[1] not in (table[6] or "").split()
         or table[7]
         or table[8]
     ):

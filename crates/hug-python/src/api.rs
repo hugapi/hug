@@ -112,6 +112,7 @@ fn field_schema(field: &Field, query: bool) -> Value {
         Kind::Strings => {
             json!({"type":"array","items":{"type":"string"},"maxItems":hug_core::MAX_ITEMS})
         }
+        Kind::Bounded(rule) => rule.schema(),
         Kind::Integer => json!({"type":"integer","format":"int64"}),
         Kind::Float => json!({"type":"number","format":"double"}),
         Kind::Date => json!({"type":"string","format":"date"}),

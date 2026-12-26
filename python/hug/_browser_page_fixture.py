@@ -61,7 +61,7 @@ def _table(page, case):
     if (
         columns != case["expect"]["columns"]
         or table.get_attribute("data-hug-table") != case["expect"]["table"]
-        or table.get_attribute("data-refresh-on") != case["submit"]
+        or case["submit"] not in (table.get_attribute("data-refresh-on") or "").split()
         or table.locator("[data-failed]").count()
         or not table.is_visible()
     ):

@@ -99,13 +99,16 @@ def _verify(page, status, case, expect, settings):
         expect(field).to_have_attribute("aria-invalid", "true")
         expect(field).to_have_attribute("data-code", error["code"])
         description = f"hug-field-{name}-error"
-        hint = settings.get("fields", {}).get(name, {}).get("hint")
-        if hint or error["code"] == "invalid_float":
+        options = settings.get("fields", {}).get(name, {})
+        hint = options.get("hint")
+        if error["code"] == "invalid_float" and not hint:
+            hint = "Use a decimal point, for example 1.25."
+        hint = " ".join(filter(None, (hint, options.get("requirement"))))
+        if hint:
             description += f" hug-field-{name}-hint"
             help_text = page.locator(f'[id="hug-field-{name}-hint"]')
             expect(help_text).to_be_visible()
-            if hint:
-                expect(help_text).to_have_text(hint)
+            expect(help_text).to_have_text(hint)
         expect(field).to_have_attribute("aria-describedby", description)
         issue = page.locator(f'[id="hug-field-{name}-error"]')
         expect(issue).to_be_visible()

@@ -34,11 +34,16 @@ Usage: hug <command> [options] <name | file.py:name | module.name>
   inspect --runtime FILE.py [FUNCTION] [--json | --openapi]   Import and list live bindings
   start      Trial a registered Unix app behind an HTTPS proxy
   profile    Measure a trusted registered app locally (FILE.py)
-  serve      Serve a local JSON POST endpoint and /openapi.json
+  serve      Serve a local JSON POST endpoint or a private --socket PATH
+  deploy     Prepare or deploy one private Lambda operation (--aws --help)
+  status     Inspect a private Lambda deployment
+  rollback   Restore the previous Lambda version
+  undeploy   Review removal of a managed Lambda function
+  execution  Show how to select --on PATH or --aws for run, ui, web, inspect and test
   list       Find public functions and classes without importing the project
   library    Browse a Python module or package without importing it
   check      Check a Python file for interface mistakes (--strict, --examples, --json)
-  inspect    Read a signature without importing the project (--json)
+  inspect    Read a signature or explain a file layout (--layout) without imports
   docs       Read --manual, print Markdown for a function or preview a project
   test       Run doctests or explicit disposable cases (TARGET --interfaces)
   run        Run a command with positional arguments and named options
@@ -178,6 +183,46 @@ fn interpreter() -> Result<PathBuf, String> {
 fn dispatch() -> Result<u8, String> {
     let mut args = env::args().skip(1).peekable();
     let action = args.next().unwrap_or_default();
+    if action == "execution"
+        || (matches!(
+            action.as_str(),
+            "deploy" | "status" | "rollback" | "undeploy"
+        ) && matches!(args.peek().map(String::as_str), Some("--help" | "-h")))
+    {
+        println!("{}", help::command(&action));
+        return Ok(0);
+    }
+    // Select a destination before resolving any local project. A remote-only
+    // client may have no application installed. Never fall back after failure.
+    let local = action == "run" && args.next_if(|s| s == "--local").is_some();
+    let mut baseline = false;
+    let destination = !local
+        && env::args().skip(2).take_while(|s| s != "--").any(|arg| {
+            if baseline {
+                baseline = false;
+                return false;
+            }
+            baseline = action == "inspect" && arg == "--against";
+            if action == "serve" {
+                arg == "--socket" || arg.starts_with("--socket=")
+            } else {
+                matches!(arg.as_str(), "--on" | "--aws" | "--remote-only")
+                    || arg.starts_with("--on=")
+            }
+        });
+    if matches!(
+        action.as_str(),
+        "deploy" | "status" | "rollback" | "undeploy"
+    ) || (destination
+        && matches!(
+            action.as_str(),
+            "run" | "ui" | "web" | "serve" | "inspect" | "test"
+        ))
+    {
+        let mut cmd = Command::new(interpreter()?);
+        cmd.args(["-I", "-B", "-m", "hug._execution", PROTOCOL_TAG, &action]);
+        return launch(cmd, args);
+    }
     match action.as_str() {
         "" | "--help" | "-h" | "help" => {
             println!("{HELP}");
@@ -514,6 +559,7 @@ fn dispatch() -> Result<u8, String> {
     let mut json = false;
     let mut against = None;
     let mut strict = false;
+    let mut layout = false;
     let mut presentation = false;
     let mut examples = false;
     if action == "inspect" {
@@ -521,6 +567,7 @@ fn dispatch() -> Result<u8, String> {
             match arg.as_str() {
                 "--json" if !json => json = true,
                 "--examples" if !examples => examples = true,
+                "--layout" if !layout => layout = true,
                 "--presentation" if !presentation => presentation = true,
                 "--strict" if !strict => strict = true,
                 "--against" if against.is_none() => {
@@ -528,6 +575,11 @@ fn dispatch() -> Result<u8, String> {
                 }
                 _ => return Err(format!("Unexpected argument {arg}. Try hug --help.")),
             }
+        }
+        if layout
+            && (!target.ends_with(".py") || examples || presentation || against.is_some() || strict)
+        {
+            return Err("Use hug inspect FILE.py --layout [--json].".into());
         }
         if examples && (against.is_some() || target == "." || target.ends_with(".py")) {
             return Err("Use hug inspect FUNCTION --examples [--json].".into());
@@ -558,6 +610,9 @@ fn dispatch() -> Result<u8, String> {
     if action == "inspect" && (target == "." || target.ends_with(".py")) {
         if against.is_some() {
             return Err("Compare one function at a time.".into());
+        }
+        if layout {
+            return adaptive::inspect(&root, &target, json);
         }
         return static_tools::list(&root, &target, json);
     }

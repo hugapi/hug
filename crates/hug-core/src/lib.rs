@@ -2,6 +2,8 @@
 /// revisions distinguish incompatible builds of the same development release.
 pub const PROTOCOL_TAG: &str = concat!(env!("CARGO_PKG_VERSION"), "+protocol.28");
 
+mod bounds;
+pub use bounds::Bounds;
 pub mod companion;
 mod records;
 pub mod route;
@@ -26,6 +28,7 @@ pub struct Field {
 
 #[derive(Clone, Debug, PartialEq)]
 pub enum Kind {
+    Bounded(Box<Bounds>),
     Text,
     Strings,
     Email,
@@ -46,6 +49,13 @@ pub enum Kind {
 }
 
 impl Kind {
+    pub fn base(&self) -> &Kind {
+        match self {
+            Kind::Bounded(rule) => rule.base(),
+            _ => self,
+        }
+    }
+
     pub const EMAIL_REQUIREMENT: &'static str = "an email address such as name@example.org";
     pub const NONEMPTY_REQUIREMENT: &'static str = "more than whitespace";
 }
@@ -121,7 +131,8 @@ impl Field {
             code,
             message: format!("{} must be {expected}.", self.name),
         };
-        match &self.kind {
+        let value = match self.kind.base() {
+            Kind::Bounded(_) => unreachable!(),
             Kind::File { .. } => Err(error("invalid_file", "a selected file")),
             Kind::Strings => raw
                 .as_array()
@@ -175,7 +186,13 @@ impl Field {
                 .or_else(|| text.filter(|_| external)?.parse().ok())
                 .map(Value::from)
                 .ok_or_else(|| error("invalid_boolean", "true or false")),
+        }?;
+        if let Kind::Bounded(rule) = &self.kind {
+            if !rule.accepts(&value) {
+                return Err(error("outside_bounds", &rule.requirement()));
+            }
         }
+        Ok(value)
     }
 }
 
@@ -262,7 +279,7 @@ impl Plan {
                 !(source == Source::Form
                     && field.default.is_none()
                     && !field.nullable
-                    && matches!(field.kind, Kind::Integer | Kind::Float)
+                    && matches!(field.kind.base(), Kind::Integer | Kind::Float)
                     && value.as_str() == Some(""))
             });
             let parsed = match raw {

@@ -1,4 +1,4 @@
-"""Stage a trusted, locally verified private trial report and its four wheels."""
+"""Stage a trusted, locally verified private trial report with an optional pinned AWS SDK."""
 
 import argparse
 import os
@@ -13,15 +13,27 @@ HERE = Path(__file__).resolve().parent
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--init", action="store_true")
+    parser.add_argument(
+        "--aws-sdk",
+        type=Path,
+        help="Include the pinned SDK from this offline wheelhouse",
+    )
     for name in ("home", "report", "wheelhouse", "qt"):
         parser.add_argument(name, type=Path)
     args = parser.parse_args()
     os.umask(0o077)
     launcher = runpy.run_path(str(HERE / "launcher.py"))
     report = launcher["read"](args.report)
+    if args.aws_sdk is not None:
+        report.setdefault("aws_sdk", launcher["AWS_SDK"])
+    elif "aws_sdk" in report:
+        parser.error("Supply the pinned SDK wheelhouse with --aws-sdk.")
     sources = {}
     for name, sha in launcher["validate"](report).items():
-        source = (args.wheelhouse if name.startswith("hug") else args.qt) / name
+        directory = args.wheelhouse if name.startswith("hug") else args.qt
+        if name in launcher["AWS_SDK"]:
+            directory = args.aws_sdk
+        source = directory / name
         # Maintainer wheelhouses may link to a local artifact cache.
         if launcher["digest"](source.resolve(strict=True)) != sha:
             parser.error(f"Checksum mismatch for {name}")

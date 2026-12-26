@@ -44,3 +44,18 @@ Review the proposed source and the fields that will be cleared. Hug
 refuses to discard comments inside a replaced expression. The editor
 must check for external changes before writing. Reopen a changed page
 and reselect the form before trying again.
+
+## Record and correct in one view
+
+For two writers, keep a single recent list. Use
+`refresh_on=(add.success, edit.success)` on the table, where `add` and
+`edit` are separate placed forms on this page. Success from either
+refreshes the same reader once. Rejection preserves the draft. Removing
+the connection leaves a manually refreshable list. Use Python for
+multi-form connections in this beta. Studio editing of a tuple is unverified.
+
+Use `clear_on_success=["note", "minutes_ago"]` to clear text and reset a
+numeric control to its declared number, including zero. Otherwise a blank
+number would make the next submission invalid. A number without a default
+still clears to empty. If the browser cannot confirm a write, refresh the
+list before considering a second submission.

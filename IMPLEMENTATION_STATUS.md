@@ -2,6 +2,24 @@
 
 The current priority is [private beta 1](PRIVATE_BETA.md). Production gates remain open.
 
+**26 December 2026 · Independent execution.** Core ce4d314b, Studio
+c04b15d5 and protocol 28. Start with the [guide](MORNING.md) or
+[acceptance evidence](research/execution.md). Draft HOPE-9999 at
+3b10d5da remains unaccepted. CLI, Qt, HTML and Flutter select a trusted
+worker or private Lambda independently. A temporary live deployment was
+verified and removed. The final numbered invocation path is SDK-tested
+only. [Execution](EXECUTION.md) and [deployment](DEPLOYMENT.md) describe
+limits and permissions. No public deployment or production claim.
+
+**26 December 2026 · Overnight workshop.** See [the guide](examples/workshop/MORNING.md)
+and [acceptance results](research/overnight.md). Core 82936ec9, Studio
+c04b15d5 and Flutter source 32981305 retain protocol 28. The workshop
+exercises revision-checked SQLite edits, two-writer refresh, local dates,
+a private loopback trial, static layout explanations, source examples and
+experimental boundary rules. Android emulator and on-device interpreter
+checks are separate. iOS remains unbuilt. Earlier dated notes describe
+their respective revisions.
+
 Source of truth for the specifications is [HOPE at 13d2c97](https://github.com/hugapi/HOPE/tree/13d2c97bbaf8aa5552a8af559daecbe52b7ae777/all).
 Read each numbered document for its complete contract. This table maps intended
 owners to remaining gates. A path is a plan until evidence is recorded below.
@@ -1498,7 +1516,7 @@ d130b9e6. Desktop assistive checks and provider deployment remain open.
 ### 330 · Flutter application rendering
 
 [Shared widgets](flutter/lib/controls.dart) render scalar inputs, choices,
-status and validation. The [application](flutter/lib/main.dart) reflows
+status and validation. The [application](flutter/lib/application.dart) reflows
 compact forms, retains drafts and refreshes linked recent rows. The
 [preview bridge](flutter/runtime.py) uses the installed protocol 28 Python
 worker primitives and Rust prepared forms. Desktop uses private pipes.
@@ -1507,5 +1525,5 @@ Web uses an ephemeral loopback origin. See the [build](flutter/BUILD.md),
 and [trial](PRIVATE_BETA.md#flutter-preview).
 
 Keep the established Qt and HTML paths available. Full studio editing,
-guarded pages, complex controls, navigation, paging, installable mobile
-packages, broader accessibility and release packaging remain open.
+guarded pages, complex controls, navigation, offline mobile packaging,
+physical devices, broader accessibility and release packaging remain open.

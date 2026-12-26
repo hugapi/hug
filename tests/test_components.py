@@ -22,6 +22,17 @@ def recent_posts(cursor=None, limit=20):
 
 
 class ComponentTests(unittest.TestCase):
+    def test_multiple_writers_belong_to_this_page(self):
+        a = hug.form(create_post, key="a")
+        b = hug.form(create_post, key="b")
+        feed = hug.table(recent_posts, refresh_on=(a.success, b.success))
+        flatten(hug.column(a, b, feed))
+        with self.assertRaisesRegex(ValueError, "outside"):
+            flatten(hug.column(a, feed))
+        for triggers in ((), (None,), (a.success, a.success), (a, b)):
+            with self.assertRaises((TypeError, ValueError)):
+                hug.table(recent_posts, refresh_on=triggers)
+
     def test_describe_a_board_without_invocation(self):
         clear = ["text"]
         columns = ["created", "text"]

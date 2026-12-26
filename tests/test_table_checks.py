@@ -108,6 +108,7 @@ class TableChecks(unittest.TestCase):
             "hug.table(reader, refresh_every=seconds())",
             "hug.table(reader, **options)",
             "hug.table(reader, invalidate_on=missing.success)",
+            "def panel(add, edit): return hug.table(rows, refresh_on=(add.success, edit.success))",
             "writer = hug.form(send)\ndef home(writer): return hug.row(writer, hug.table(rows, refresh_on=writer.success))",
             "writer = hug.form(send)\nwriter = other\nhug.row(writer, hug.table(rows, refresh_on=writer.success))",
             "writer = hug.form(send)\nhug.table(rows, refresh_on=writer.success)",
@@ -122,6 +123,25 @@ class TableChecks(unittest.TestCase):
                 (item,) = self.check(source, strict=False)
                 self.assertEqual(item["code"], "HUG-TABLE-005")
                 self.assertEqual(item["severity"], "unresolved")
+
+    def test_two_writers_and_one_reader(self):
+        source = """import hug
+@hug.page("/")
+def page():
+    add = hug.form(record)
+    edit = hug.form(correct)
+    feed = hug.table(rows, refresh_on=(add.success, edit.success))
+    return hug.column(add, feed, edit)
+"""
+        self.assertEqual(self.check(source), [])
+        for bad in ("missing.success", "invoke()"):
+            (finding,) = self.check(source.replace("edit.success", bad), strict=False)
+            self.assertEqual(finding["code"], "HUG-TABLE-005")
+        for bad in ("()", "(add.success, add.success)", "(add.success, None)"):
+            (finding,) = self.check(
+                source.replace("(add.success, edit.success)", bad), 1, strict=False
+            )
+            self.assertEqual(finding["code"], "HUG-TABLE-004")
 
     def test_form_and_readers_in_distinct_columns(self):
         source = """import hug
