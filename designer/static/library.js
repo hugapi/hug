@@ -11,6 +11,7 @@ const note = (text) => el("p", "note", text);
 const warning = (text) => el("p", "caution", text);
 
 function describe(call) {
+  if (chosen !== call) observed = undefined;
   chosen = call;
   updateRun();
   for (const item of $("results").querySelectorAll("[data-target]"))
@@ -20,7 +21,11 @@ function describe(call) {
     );
   content.replaceChildren(
     el("h2", "", call?.target ?? catalog.module),
-    note("Inspecting source does not run library code."),
+    note(
+      signature(call)
+        ? "This signature came from a trusted import."
+        : "Inspecting source does not run library code.",
+    ),
   );
   for (const message of catalog.warnings) content.append(warning(message));
   if (!call) {
@@ -35,7 +40,14 @@ function describe(call) {
     );
     return;
   }
-  content.append(note("Defined by " + call.origin + " · " + call.evidence));
+  content.append(
+    note(
+      "Defined by " +
+        call.origin +
+        " · " +
+        (signature(call) ? "compiled" : call.evidence),
+    ),
+  );
   if (call.signature != null)
     content.append(el("pre", "", call.name + call.signature));
   if (call.stub_signature)
@@ -44,6 +56,7 @@ function describe(call) {
     content.append(el("pre", "", "Overload · " + overload));
   if (call.doc) content.append(el("p", "", call.doc));
   for (const message of call.warnings) content.append(warning(message));
+  if (call.evidence === "unverified") return describeCompiled(call);
   if (!call.fields.length) return;
   content.append(el("h3", "", "Inputs"));
   for (const field of call.fields) {
@@ -121,6 +134,7 @@ function filter() {
 async function browse(module, keep = false) {
   if (loading) return;
   loading = true;
+  observed = undefined;
   updateRun();
   $("notice").textContent = "Reading source…";
   try {
@@ -243,10 +257,178 @@ const types = {
   bool: "bool · Yes or no",
 };
 
+// Keep the observed signature separate from the import-free catalog.
+// Consent authorizes one inspection. Run and Save have separate reviews.
+let observed;
+function signature(call) {
+  return observed?.call === call ? observed : undefined;
+}
+
+function observedInputs(fields) {
+  const section = el("section", "type-list");
+  section.setAttribute("aria-label", "Observed signature");
+  section.append(el("h3", "", "Observed signature"));
+  for (const field of fields)
+    section.append(
+      row(
+        field.name,
+        [
+          field.binding.replaceAll("_", " "),
+          field.required ? "Required" : "Optional",
+          field.annotation
+            ? "Annotation · " + field.annotation
+            : "No scalar annotation",
+        ].join(" · "),
+      ),
+    );
+  if (!fields.length) section.append(note("No inputs observed."));
+  return section;
+}
+
+function describeCompiled(call) {
+  const result = signature(call);
+  if (result) {
+    content.append(
+      observedInputs(result.fields),
+      note(
+        "Run checks the signature again before opening a form. Refresh or choose manual inputs to clear this observation from the tab.",
+      ),
+      button(
+        "Use manual inputs",
+        () => {
+          observed = undefined;
+          describe(call);
+          $("inspect").focus();
+        },
+        "secondary",
+      ),
+    );
+  } else {
+    const inspect = button(
+      "Inspect signature",
+      () => reviewInspection(call),
+      "secondary",
+      "search",
+    );
+    inspect.id = "inspect";
+    inspect.disabled = busy || loading || Boolean(running);
+    content.append(
+      inspect,
+      note(
+        "Review a one-time import to see the inputs, or choose Run locally to enter them manually.",
+      ),
+    );
+  }
+}
+
+async function reviewInspection(call, back, resume) {
+  const source = catalog;
+  const matches = (result) =>
+    result.target === call.target &&
+    result.origin === call.origin &&
+    result.source === source.kind;
+  const active = () => chosen === call && source === catalog && !loading;
+  const checking = note("Checking this library selection…");
+  dialog("Review signature inspection", checking);
+  const cancel = back
+    ? button("Back to inputs", back, "secondary")
+    : button("Cancel", close, "secondary");
+  actions.append(cancel);
+  cancel.focus();
+  try {
+    const review = await api("libraryinspectreview", {
+      module: source.module,
+      name: call.name,
+      revision: source.revision,
+    });
+    if (!current(checking)) return;
+    if (!active() || !matches(review) || !review.approval || !review.review)
+      throw Error(
+        "Refresh the library and review the selected function again.",
+      );
+    const trust = el("input");
+    trust.type = "checkbox";
+    const label = el("label", "ack");
+    label.append(
+      trust,
+      "I trust this library for one import and signature check.",
+    );
+    body.replaceChildren(
+      row("Target", review.target),
+      row("Defined by", review.origin),
+      row("Source", sources[review.source]),
+      warning(review.review),
+      note(
+        "This approval covers one signature check. Run and Save need separate reviews.",
+      ),
+      ...(back
+        ? [
+            note(
+              "A successful inspection replaces manual inputs. You will still choose each type and review Run separately.",
+            ),
+          ]
+        : []),
+      label,
+    );
+    const inspect = button(
+      "Trust and inspect",
+      async () => {
+        if (busy || !current(inspect) || !trust.checked || !active()) return;
+        lock(true);
+        dialog(
+          "Inspecting signature",
+          note("Importing the reviewed library in a separate process…"),
+        );
+        try {
+          const result = await api("libraryinspect", {
+            approval: review.approval,
+            trust: true,
+          });
+          if (
+            !active() ||
+            !matches(result) ||
+            !result.inspection ||
+            !Array.isArray(result.fields)
+          )
+            throw Error(
+              "Could not verify this signature. Refresh the library before continuing.",
+            );
+          observed = { call, fields: result.fields, token: result.inspection };
+          describe(call);
+          if (resume) resume();
+          else {
+            close();
+            $("details").focus();
+          }
+        } catch (e) {
+          message("Could not inspect the signature", e.message);
+          if (back && active())
+            actions.prepend(button("Back to inputs", back, "secondary"));
+        } finally {
+          lock(false);
+        }
+      },
+      "primary",
+      "search",
+    );
+    inspect.disabled = true;
+    trust.onchange = () => {
+      inspect.disabled = !trust.checked;
+    };
+    actions.append(inspect);
+  } catch (e) {
+    if (current(checking)) {
+      checking.remove();
+      error(e.message);
+    }
+  }
+}
+
 function chooseTypes(panel, call, forPage = false) {
   const rows = new Map();
   let index = 0;
-  const manual = call.evidence === "unverified";
+  const live = signature(call);
+  const manual = call.evidence === "unverified" && !live;
   const none = el("input");
   none.type = "checkbox";
   const list = el("div", "type-list");
@@ -301,22 +483,25 @@ function chooseTypes(panel, call, forPage = false) {
     noInputs.append(none, "This function takes no inputs.");
     panel.append(more, noInputs);
   } else {
-    for (const field of call.fields) {
+    for (const field of live?.fields ?? call.fields) {
       if (!forPage && (field.type || field.inferred_type)) continue;
-      if (field.type && !Object.hasOwn(types, field.type))
+      const declared = field.type ?? field.annotation;
+      if (declared && !Object.hasOwn(types, declared))
         throw Error(
           "Choose a function with scalar inputs. " +
             field.name +
             " has a different declared type.",
         );
-      add(field.name, field.type ? { [field.type]: types[field.type] } : types);
+      add(field.name, declared ? { [declared]: types[declared] } : types);
     }
     if (rows.size)
       panel.prepend(
         note(
           forPage
             ? "Choose a type for every input, including defaults. The form shows all listed inputs."
-            : "Choose each missing type yourself. Suggestions and stubs are hints only.",
+            : live
+              ? "Choose each input type. Run imports the library again and checks the live signature."
+              : "Choose each missing type yourself. Suggestions and stubs are hints only.",
         ),
       );
   }
@@ -346,6 +531,8 @@ function chooseTypes(panel, call, forPage = false) {
 }
 
 function inputs(call) {
+  const live = signature(call);
+  if (live) return observedInputs(live.fields);
   const section = el("div", "type-list");
   for (const field of call.fields) {
     const type = field.type ?? field.inferred_type;
@@ -364,10 +551,22 @@ function inputs(call) {
   return section;
 }
 
-function configure(call) {
+function configure(call, selectedSurface = "") {
   const form = el("div", "type-list");
   const surface = picker(form, "Run on", surfaces);
+  surface.value = selectedSurface;
   const resolve = chooseTypes(form, call);
+  if (call.evidence === "unverified" && !signature(call)) {
+    surface.parentElement.after(
+      button(
+        "Inspect signature",
+        () =>
+          reviewInspection(call, edit, () => configure(call, surface.value)),
+        "secondary",
+        "search",
+      ),
+    );
+  }
   function edit() {
     dialog(
       "Run a library function",
@@ -444,7 +643,7 @@ async function reviewRun(call, request, edit) {
       ...Object.entries(result.types).map(([key, value]) =>
         row(key, value + " · your choice"),
       ),
-      ...(call.evidence === "unverified"
+      ...(call.evidence === "unverified" && !signature(call)
         ? [
             note(
               Object.keys(selected).length
@@ -619,6 +818,7 @@ let dragging, inverse;
 
 function updatePageButtons() {
   const unavailable = busy || loading || Boolean(running);
+  if ($("inspect")) $("inspect").disabled = unavailable;
   addPage.disabled = unavailable || !(dragging || chosen);
   historyButton.disabled = unavailable;
   $("drop-hint").textContent = running
@@ -665,15 +865,11 @@ historyButton.onclick = () =>
   reviewPage("libraryundo", { token: inverse.token }, inverse);
 
 async function beginPage(call) {
-  if (
-    call.evidence === "unverified" ||
-    call.evidence === "stub" ||
-    !call.fields.length ||
-    call.fields.length > 32
-  )
+  const fields = signature(call)?.fields ?? call.fields;
+  if (call.evidence === "stub" || !fields.length || fields.length > 32)
     return message(
       "Cannot add this function",
-      "Choose a Python source function with 1–32 public scalar inputs. Compiled functions and stubs alone cannot create a page form.",
+      "Choose a Python source function with 1–32 public scalar inputs. For compiled functions, use Inspect signature first.",
     );
   const checking = note("Finding pages in the current project…");
   dialog("Add to page", checking);
@@ -779,6 +975,7 @@ function pageDraft(call, pages) {
         name: call.name,
         revision: catalog.revision,
         types: resolve(),
+        inspection: signature(call)?.token,
         action: action.value,
         binding: binding.value,
         button: submit.value || undefined,

@@ -431,3 +431,33 @@ and a re-exported parcel quote. All eleven passed on CPython 3.12. These
 use the studio service to start a reviewed library form. The archive has
 no library Run controls yet. Its library browsing and example tests used
 the actual interfaces. Later shutdown changes are outside this wheel pair.
+
+### Library forms and example repair, protocol 28
+
+Linux x86-64, from the two source archives
+
+| Package | Wheel SHA-256 |
+| --- | --- |
+| hug `2ab62503` | `adee6505762c8434b0ae332412e833a7dfa78d901f763b553cde2f9354f98bad` |
+| hug studio `3333a104` | `eb4494c6a6282cdbb2e53a9d2588e72ecca6174973cac3fba2aec90e49624da6` |
+
+The offline checker used tests from that studio commit. CPython 3.12
+ran 213 checks with eight skips, then both installed-library cases passed.
+CPython 3.15 passed 252 offscreen Qt checks, 14 native launch checks,
+10 application launch checks and five rescan checks. Chromium, Firefox
+and WebKit each passed 13 library, 11 example and five launch cases.
+Qt drag coverage uses simulated event delivery. No physical pointer,
+screen reader or owner timing is implied.
+
+The [library tests](tests/test_library_forms_runtime.py) create a module,
+preserve the public import of a nested re-export, reverse saved bytes and
+check refusal after provider or implementation changes. Run review
+resolves the import again in the project and selected interpreter. A
+changed nested definition invalidates the approval. The saved Python
+contains a normal import and explicit type choices. It does not permanently
+bind the environment in which the author inspected it.
+
+This build predates signature inspection in studio. Two packaging
+test fixtures were corrected in `96e1f37f` after the earlier hosted jobs
+rejected an incomplete list of Python modules. All six installer and
+ten source-package checks passed locally after the correction.

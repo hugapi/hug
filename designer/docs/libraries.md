@@ -70,8 +70,32 @@ To use an existing page, choose its file, name, route and insertion
 position. A protected destination retains its provider. The library
 function itself receives no account.
 
-Page creation currently supports public, undecorated Python source
+For Python source, page creation supports public, undecorated
 functions with 1–32 explicit scalar input types. Keep local packages
 beside the application. The import preserves a public re-export spelling
 without pinning an installation path or version. Review dependencies
 again when moving to another environment.
+
+## Inspect a compiled function
+
+On CPython with a file-backed math extension, try `hug design math.sqrt`
+or `hug design --web math.sqrt`. If there is no matching stub, the
+static explorer can show a name without knowing its signature.
+
+Choose **Inspect signature** and read the origin. **Trust and inspect**
+imports the selected library in a separate interpreter. Module startup
+and signature discovery can execute code with your permissions. Only
+approve trusted libraries. Inspection does not submit the form.
+
+For `math.sqrt`, expect a required positional-only input named `x`.
+Select `float` yourself. Review a run, submit `81` and expect `9.0`.
+Alternatively, add the form to a page and review the generated binding.
+Consent to inspect never authorizes a run or a save. A new review,
+refresh or selection change can require fresh inspection.
+
+Studio keeps the signature receipt in memory. Generated Python records
+the import and type choices. Reopening the page does not repeat the
+trusted inspection. A compiled signature is checked when running the
+saved app. This flow requires an unverified file-backed extension in
+the standard library or installed packages. For a built-in math module
+see [the command-line workflow](../../docs/library-inspection.md).

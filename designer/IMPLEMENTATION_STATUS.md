@@ -710,11 +710,15 @@ on Linux. A real macOS result is still needed.
 covers named examples from three origins, typed companion editing and
 one-use Python tests in both editors. A changed rate fails the original
 assertion. Review and undo check source and companion revisions. The
-browser can capture preview inputs. Signature repair, richer adapter
-workflows and composed examples still need acceptance.
+[follow-up build](INTEGRATION.md#library-forms-and-example-repair-protocol-28)
+adds desktop capture of selected sample inputs and reviewed input renames.
+Richer adapter workflows and composed example states still need acceptance.
 
 The [library view](docs/libraries.md) searches modules without executing
-Python. Both hosts show source and stub evidence. The backend binds a
-reviewed scalar run to the selected origin and rejects changed files before
-import. Run controls in both hosts, drag into compositions and verified
-reopening of generated forms remain open.
+Python. Both hosts show source and stub evidence, launch selected scalar
+forms after approval, and support keyboard and drag placement of source
+functions. Installed checks cover new and guarded pages, review, stale
+save, undo, redo, and reopening a nested package binding. The frozen
+pair predates the separate [trusted inspection](docs/libraries.md#inspect-a-compiled-function)
+flow, now covered in development builds on Linux. Hosted
+platform verification and the owner walkthrough remain open.

@@ -13,7 +13,7 @@ from playwright.sync_api import expect, sync_playwright
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 from test_actor_runtime import AUTH
 from test_library_runtime import build, snapshot
-from test_runtime import HUG, Project, server
+from test_runtime import HUG, Project, api, server
 
 
 class BrowserLibrary(Project):
@@ -50,6 +50,16 @@ class BrowserLibrary(Project):
                 None
                 if r.url.startswith(f"http://{url.netloc}/")
                 else errors.append("external request")
+            ),
+        )
+        self.session = url
+        self.operations = []
+        page.on(
+            "request",
+            lambda r: (
+                self.operations.append(r.post_data_json["op"])
+                if r.method == "POST" and r.url.endswith("/api")
+                else None
             ),
         )
         page.set_default_timeout(5000)
@@ -189,13 +199,149 @@ class BrowserLibrary(Project):
         self.assertEqual(f.imports() + f.calls(), [])
         self.assertEqual(snapshot(f.source), before)
 
-    def test_compiled_signature_requires_manual_choice(self):
+    def compiled(self, target="math.sqrt"):
         spec = find_spec("math")
         if not spec or not (spec.origin or "").endswith(tuple(EXTENSION_SUFFIXES)):
             self.skipTest("Requires a file-backed math extension.")
         if Path(spec.origin).with_name("math.pyi").is_file():
             self.skipTest("This math extension has a signature stub.")
-        page = self.open_library(self.project, "math.sqrt")
+        return self.open_library(self.project, target)
+
+    def inspection_review(self, view, page):
+        view.get_by_role("button", name="Inspect signature").click()
+        dialog = page.get_by_role("dialog")
+        expect(dialog).to_have_accessible_name("Review signature inspection")
+        expect(dialog).to_contain_text("Standard library")
+        expect(dialog).to_contain_text("signature code can change files")
+        expect(dialog).to_contain_text("does not call the function")
+        trust = dialog.get_by_role("checkbox", name="I trust this library")
+        inspect = dialog.get_by_role("button", name="Trust and inspect")
+        expect(trust).not_to_be_checked()
+        expect(inspect).to_be_disabled()
+        trust.check()
+        return inspect
+
+    def test_inspection_needs_fresh_consent_and_displays_observations_only(self):
+        page = self.compiled()
+        details = page.get_by_role("region", name="Function details")
+        dialog = page.get_by_role("dialog")
+        report = details.get_by_role("region", name="Observed signature")
+        self.inspection_review(details, page)
+        expect(dialog).to_contain_text("math.sqrt")
+        dialog.get_by_role("button", name="Cancel").click()
+        self.assertNotIn("libraryinspect", self.operations)
+        launch = self.inspection_review(details, page)
+        # A newer review in the same studio session invalidates the old one.
+        catalog = api(self.session, "library")
+        api(
+            self.session,
+            "libraryinspectreview",
+            module="math",
+            name="sqrt",
+            revision=catalog["revision"],
+        )
+        launch.click()
+        expect(dialog.get_by_role("alert")).to_contain_text("Refresh")
+        expect(report).to_have_count(0)
+        dialog.get_by_role("button", name="Back to library").click()
+        self.inspection_review(details, page).click()
+        expect(report).to_contain_text("x")
+        expect(report).to_contain_text(
+            "positional only · Required · No scalar annotation"
+        )
+        self.assertEqual(self.operations.count("libraryinspect"), 2)
+        self.assertNotIn("libraryrun", self.operations)
+        self.assertNotIn("libraryform", self.operations)
+        page.get_by_role("button", name="Refresh").click()
+        expect(details.get_by_role("button", name="Inspect signature")).to_be_enabled()
+        expect(report).to_have_count(0)
+        self.assertEqual(self.operations.count("libraryinspect"), 2)
+
+    def test_manual_run_can_request_a_signature_without_trusting_run(self):
+        page = self.compiled()
+        dialog = self.choices(page)
+        surface = dialog.get_by_role("combobox", name="Run on")
+        surface.select_option("web")
+        add = dialog.get_by_role("button", name="Add input")
+        add.click()
+        manual = dialog.get_by_role("textbox", name="Input name 1")
+        manual.fill("manual")
+        self.inspection_review(dialog, page)
+        dialog.get_by_role("button", name="Back to inputs").click()
+        expect(manual).to_have_value("manual")
+        self.assertNotIn("libraryinspect", self.operations)
+        self.inspection_review(dialog, page).click()
+        expect(surface).to_have_value("web")
+        expect(add).to_have_count(0)
+        expect(dialog).to_contain_text("positional only")
+        field = dialog.get_by_role("combobox", name="Type for x")
+        expect(field).to_have_value("")
+        review = dialog.get_by_role("button", name="Review run")
+        review.click()
+        expect(dialog.get_by_role("alert")).to_contain_text("Choose a type for x")
+        field.select_option("float")
+        review.click()
+        expect(dialog).to_contain_text("float · your choice")
+        self.assertNotIn("libraryrun", self.operations)
+        self.approve(dialog)
+        app = self.open_form(page, dialog)
+        app.locator('[name="x"]').fill("64")
+        app.locator("button[type=submit]").click()
+        expect(app.locator("#hug-result")).to_have_text("8.0")
+        dialog.get_by_role("button", name="Stop app").click()
+        expect(page.get_by_role("status")).to_have_text("Stopped")
+        self.assertEqual(self.operations.count("libraryinspect"), 1)
+        self.assertEqual(self.operations.count("libraryrun"), 1)
+
+    def test_inspected_extension_still_requires_types_and_review_to_save(self):
+        page = self.compiled()
+        target = self.project / "app.py"
+        details = page.get_by_role("region", name="Function details")
+        self.inspection_review(details, page).click()
+        expect(details.get_by_role("region", name="Observed signature")).to_be_visible()
+        dialog = self.page_draft(page)
+        dialog.get_by_role("combobox", name="Destination").select_option("new")
+        dialog.get_by_role("textbox", name="Heading").fill("Square root")
+        review = dialog.get_by_role("button", name="Review page")
+        review.click()
+        expect(dialog.get_by_role("alert")).to_contain_text("Choose a type for x")
+        self.assertNotIn("libraryform", self.operations)
+        dialog.get_by_role("combobox", name="Type for x").select_option("float")
+        review.click()
+        expect(dialog).to_contain_text("Trusted inspection observed")
+        expect(dialog).to_contain_text("from math import sqrt")
+        expect(dialog).to_contain_text("hug.library.bind(sqrt, x=float)")
+        self.assertFalse(target.exists())
+        self.save_change(dialog)
+        self.assertIn(b"from math import sqrt", target.read_bytes())
+        page.get_by_role("button", name="Undo page change").click()
+        self.save_change(dialog, "undo")
+        self.assertFalse(target.exists())
+        self.assertEqual(self.operations.count("libraryinspect"), 1)
+        self.assertNotIn("libraryrun", self.operations)
+        details.get_by_role("button", name="Use manual inputs").click()
+        expect(details.get_by_role("region", name="Observed signature")).to_have_count(
+            0
+        )
+        page.get_by_role("button", name="Add to page", exact=True).click()
+        expect(dialog.get_by_role("alert")).to_contain_text("Inspect signature first")
+
+    def test_failed_inspection_does_not_supply_inputs_or_retry(self):
+        page = self.compiled("math.no_such_function")
+        details = page.get_by_role("region", name="Function details")
+        self.inspection_review(details, page).click()
+        dialog = page.get_by_role("dialog")
+        expect(dialog.get_by_role("alert")).to_contain_text("Could not inspect")
+        dialog.get_by_role("button", name="Back to library").click()
+        expect(details.get_by_role("region", name="Observed signature")).to_have_count(
+            0
+        )
+        expect(details.get_by_role("button", name="Inspect signature")).to_be_enabled()
+        self.assertEqual(self.operations.count("libraryinspect"), 1)
+        self.assertNotIn("libraryrun", self.operations)
+
+    def test_compiled_signature_requires_manual_choice(self):
+        page = self.compiled()
         dialog = self.choices(page)
         expect(dialog).to_contain_text("compiled signature is unknown")
         dialog.get_by_role("combobox", name="Run on").select_option("web")

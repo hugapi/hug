@@ -34,11 +34,20 @@ ORIGINS = {
 SCALARS = ("str", "int", "float", "bool")
 
 
-def describe(catalog, call, *, no_matches=False):
-    lines = [
-        "Static inspection · Browsing does not run library code.",
-        *catalog["warnings"],
-    ]
+def _observed(field):
+    requirement = "Required" if field["required"] else "Optional"
+    binding = field["binding"].replace("_", " ")
+    annotation = field["annotation"] or "No scalar annotation"
+    return f"{binding} · {requirement} · {annotation}"
+
+
+def describe(catalog, call, *, no_matches=False, inspection=None):
+    intro = (
+        "Observed signature · One trusted import. Running or saving needs a separate review."
+        if inspection
+        else "Static inspection · Browsing does not run library code."
+    )
+    lines = [intro, *catalog["warnings"]]
     if not call:
         if no_matches:
             lines.append("No matches in this module. Clear the search with Escape.")
@@ -50,7 +59,13 @@ def describe(catalog, call, *, no_matches=False):
             )
         return "\n\n".join(lines)
 
-    lines.append(f"Defined by {call['origin']} · {call['evidence']}")
+    evidence = "initially unverified" if inspection else call["evidence"]
+    lines.append(f"Defined by {call['origin']} · {evidence}")
+    if inspection:
+        if not inspection["fields"]:
+            lines.append("No inputs.")
+        for field in inspection["fields"]:
+            lines.append(field["name"] + " · " + _observed(field))
     if call["signature"]:
         lines.append(call["name"] + call["signature"])
     if call["stub_signature"]:
@@ -151,12 +166,14 @@ class PageDrop(QPushButton):
             self.click()
 
 
-def _page_help(call):
+def _page_help(call, inspection):
     if "target" not in call:
         return "Select a function to add it to a page."
-    if call["evidence"] in {"unverified", "stub"}:
-        return "Adding to a page needs a Python definition. Compiled or stub-only members cannot be saved."
-    if not 1 <= len(call["fields"]) <= 32:
+    if call["evidence"] == "unverified" and not inspection:
+        return "Compiled member. Inspect the signature of a trusted standard library or installed function before adding it to a page."
+    if call["evidence"] == "stub":
+        return "Adding to a page needs a definition. A type stub alone cannot be saved."
+    if not 1 <= len((inspection or call)["fields"]) <= 32:
         return "Adding to a page needs between 1 and 32 scalar inputs."
     if any(f["type"] and f["type"] not in SCALARS for f in call["fields"]):
         return "Saved library forms accept str, int, float and bool inputs only."
@@ -175,6 +192,8 @@ class LibraryWindow(QMainWindow):
         self.history = {}
         self.parent_module = None
         self.composing = False
+        self.inspecting = False
+        self.inspection = None
         self.reverse = None
         self.redo = False
         self.setWindowTitle("Library — hug studio")
@@ -251,6 +270,9 @@ class LibraryWindow(QMainWindow):
         self.page_hint = label("")
         layout.addWidget(self.page_hint)
         actions = QHBoxLayout()
+        self.inspect = QPushButton("Inspect signature…")
+        self.inspect.clicked.connect(lambda: self.inspect_signature())
+        actions.addWidget(self.inspect)
         self.add_page = PageDrop(self.results)
         self.add_page.clicked.connect(self.compose)
         self.undo_page = QPushButton("Undo page change")
@@ -270,11 +292,20 @@ class LibraryWindow(QMainWindow):
 
     def controls(self):
         call = self.current() or {}
-        self.runner.update(not self.composing and "target" in call)
-        idle = not (
-            self.composing or self.runner.busy or self.runner.process or self.job
+        self.runner.update(
+            not self.composing and not self.inspecting and "target" in call
         )
-        reason = _page_help(call)
+        idle = not (
+            self.composing
+            or self.inspecting
+            or self.runner.busy
+            or self.runner.process
+            or self.job
+        )
+        inspectable = self.inspectable()
+        self.inspect.setVisible(inspectable)
+        self.inspect.setEnabled(idle and inspectable)
+        reason = _page_help(call, self.inspection)
         if self.runner.process:
             reason = "Stop the running form before changing a page."
         hint = reason or "Drag this function onto Add to page, or press Ctrl+I."
@@ -285,6 +316,46 @@ class LibraryWindow(QMainWindow):
         self.undo_page.setVisible(bool(self.reverse))
         self.undo_page.setEnabled(idle and bool(self.reverse))
         self.undo_page.setText("Redo page change" if self.redo else "Undo page change")
+
+    def inspectable(self):
+        call = self.current() or {}
+        return (
+            not self.inspection
+            and call.get("evidence") == "unverified"
+            and self.data["kind"] in {"stdlib", "installed"}
+            and call["origin"] == call["target"]
+        )
+
+    def inspect_signature(self, run=None):
+        if (
+            self.inspecting
+            or not self.inspectable()
+            or (not run and not self.inspect.isEnabled())
+        ):
+            return
+        self.inspecting = True
+        self.controls()
+        dialog = SignatureReview(self, run)
+        dialog.finished.connect(self.inspected)
+        dialog.open()
+        dialog.load()
+
+    def inspected(self, accepted):
+        dialog = self.sender()
+        self.inspecting = False
+        if accepted and dialog.result_data:
+            self.inspection = dialog.result_data
+            self.select(self.results.currentRow())
+            if dialog.run_form:
+                dialog.run_form.use_observed()
+            else:
+                self.details.setFocus()
+            self.message(
+                "Signature inspected. Choose a type for every input before running or saving."
+            )
+        else:
+            self.controls()
+        dialog.deleteLater()
 
     def compose(self, undo=False):
         if not (self.undo_page if undo else self.add_page).isEnabled():
@@ -363,6 +434,7 @@ class LibraryWindow(QMainWindow):
         if self.job:
             return
         self.current_module = module
+        self.inspection = None
         self.selected = selected
         self.restore_focus = focus
         for widget in (
@@ -472,6 +544,8 @@ class LibraryWindow(QMainWindow):
         if not self.data:
             return
         item = self.entries[row] if row >= 0 else {}
+        if self.inspection and self.inspection["target"] != item.get("target"):
+            self.inspection = None
         title = item.get("target", item.get("name", self.data["module"]))
         self.heading.show_name(title)
         self.details.setAccessibleDescription(title)
@@ -479,6 +553,7 @@ class LibraryWindow(QMainWindow):
             self.data,
             item if "target" in item else None,
             no_matches=not self.entries and bool(self.search.text().strip()),
+            inspection=self.inspection,
         )
         self.details.setPlainText(f"{title}\n\n{content}")
         self.controls()
@@ -486,6 +561,7 @@ class LibraryWindow(QMainWindow):
     def closeEvent(self, event):
         if (
             self.composing
+            or self.inspecting
             or self.runner.busy
             or (self.runner.process and not self.runner.confirm_stop())
         ):
@@ -499,6 +575,107 @@ class LibraryWindow(QMainWindow):
                 event.ignore()
                 return
         super().closeEvent(event)
+
+
+class SignatureReview(SourceReview):
+    """Require a fresh approval for one import and signature check."""
+
+    def __init__(self, host, run_form):
+        super().__init__(run_form or host)
+        self.host = host
+        self.run_form = run_form
+        self.call = host.current()
+        self.catalog = host.data
+        self.approval = self.result_data = None
+        self.checking = False
+        self.setWindowTitle("Inspect signature")
+        self.resize(560, 350)
+        box = QVBoxLayout(self)
+        self.summary = QPlainTextEdit()
+        self.summary.setAccessibleName("Signature inspection review")
+        self.summary.setReadOnly(True)
+        self.summary.setTabChangesFocus(True)
+        box.addWidget(self.summary)
+        self.approve.setText("I trust this library for one import and signature check.")
+        self.approve.setEnabled(False)
+        box.addWidget(self.approve)
+        self.problem = label("Checking the selected library…")
+        box.addWidget(self.problem)
+        self.inspect = self.buttons.button(BUTTON.Save)
+        self.inspect.setText("Trust and inspect")
+        self.inspect.setEnabled(False)
+        self.approve.toggled.connect(self.inspect.setEnabled)
+        self.buttons.accepted.connect(self.confirm)
+        self.buttons.rejected.connect(self.reject)
+        for button in self.buttons.buttons():
+            button.setAutoDefault(False)
+        self.buttons.button(BUTTON.Cancel).setDefault(True)
+        box.addWidget(self.buttons)
+
+    def load(self):
+        self.checking = True
+        self.host.request(
+            "libraryinspectreview",
+            {
+                "module": self.catalog["module"],
+                "revision": self.catalog["revision"],
+                "name": self.call["name"],
+            },
+            self.received,
+        )
+
+    def received(self, data, error):
+        self.checking = False
+        self.buttons.button(BUTTON.Cancel).setEnabled(True)
+        if not error and (
+            self.host.data is not self.catalog
+            or self.host.current() is not self.call
+            or data["source"] != self.catalog["kind"]
+            or data["target"] != self.call["target"]
+            or data["origin"] != self.call["origin"]
+        ):
+            error = "The selection changed. Refresh the library before inspecting."
+        if error:
+            self.problem.setText(error)
+            self.buttons.button(BUTTON.Cancel).setFocus()
+            return
+        if "approval" in data:
+            self.approval = data["approval"]
+            self.summary.setPlainText(
+                f"{ORIGINS[data['source']]} · {data['target']}\nDefined by {data['origin']}\n\n"
+                + data["review"]
+            )
+            self.problem.clear()
+            self.approve.setEnabled(True)
+            self.summary.setFocus()
+        else:
+            self.result_data = data
+            self.accept()
+
+    def confirm(self):
+        if self.checking or not self.approval or not self.approve.isChecked():
+            return
+        approval, self.approval = self.approval, None
+        self.approve.setChecked(False)
+        self.approve.setEnabled(False)
+        if self.host.data is not self.catalog or self.host.current() is not self.call:
+            self.received(
+                None, "The selection changed. Refresh the library before inspecting."
+            )
+            return
+        self.buttons.button(BUTTON.Cancel).setEnabled(False)
+        self.problem.setText(
+            "Importing in a separate Python process. Wait for inspection to finish…"
+        )
+        self.checking = True
+        self.host.request(
+            "libraryinspect", {"approval": approval, "trust": True}, self.received
+        )
+
+    def reject(self):
+        if not self.checking:
+            self.approval = None
+            super().reject()
 
 
 class LibraryRun(NativeRun):
@@ -575,9 +752,17 @@ def _type_choice(name, inferred=None, declared=None):
     return choice
 
 
-def _inputs(form, call, *, confirm=False):
+def _inputs(form, call, *, confirm=False, inspection=None):
     choices = {}
     form.addRow(label(call["target"], True))
+    if inspection:
+        form.addRow(label("Observed signature · Confirm each input type."))
+        for field in inspection["fields"]:
+            key = field["name"]
+            choice = choices[key] = _type_choice(key, declared=field["annotation"])
+            form.addRow(key, choice)
+            form.addRow("", label(_observed(field)))
+        return choices
     for text in call["warnings"]:
         form.addRow(label(text))
     hints = {
@@ -651,9 +836,14 @@ class LibraryForm(SourceReview):
         box.addWidget(self.scroll)
         self.form = QFormLayout(panel)
         self.form.setFieldGrowthPolicy(QFormLayout.ExpandingFieldsGrow)
-        self.choices = _inputs(self.form, call)
+        self.choices = _inputs(self.form, call, inspection=window.inspection)
         self.manual = []
-        if call["evidence"] == "unverified":
+        if call["evidence"] == "unverified" and not window.inspection:
+            if window.inspectable():
+                self.inspect = QPushButton("Inspect signature…")
+                self.inspect.setAutoDefault(False)
+                self.inspect.clicked.connect(self.inspect_signature)
+                self.form.addRow(self.inspect)
             self.form.addRow(
                 label(
                     "Enter each Python input name and type. For no inputs, remove the empty row. The worker checks the live signature after import."
@@ -699,6 +889,23 @@ class LibraryForm(SourceReview):
             button.setAutoDefault(False)
         self.buttons.button(BUTTON.Cancel).setDefault(True)
         box.addWidget(self.buttons)
+        self.inputs()
+
+    def inspect_signature(self):
+        if any(name.text() or choice.currentData() for name, choice in self.manual):
+            self.problem.setText(
+                "Clear your manual inputs first. Inspection replaces those rows with observed names."
+            )
+            return
+        self.problem.clear()
+        self.host.inspect_signature(self)
+
+    def use_observed(self):
+        self.scroll.hide()
+        self.manual.clear()
+        while self.form.rowCount():
+            self.form.removeRow(0)
+        self.choices = _inputs(self.form, self.call, inspection=self.host.inspection)
         self.inputs()
 
     def add_input(self):
@@ -800,6 +1007,9 @@ class LibraryForm(SourceReview):
             scope,
             *self.call["warnings"],
         ]
+        if self.host.inspection:
+            for field in self.host.inspection["fields"]:
+                lines.append(f"Observed {field['name']} · {_observed(field)}")
         for field in self.call["fields"]:
             name = field["name"]
             if name not in data["types"]:
@@ -838,6 +1048,8 @@ class PageForm(SourceReview):
                 "revision": host.data["revision"],
                 "name": self.call["name"],
             }
+            if host.inspection:
+                self.draft["inspection"] = host.inspection["inspection"]
         self.digest = self.saved = None
         self.checking = False
         direction = "Redo" if host.redo else "Undo"
@@ -943,7 +1155,9 @@ class PageForm(SourceReview):
                 "Confirm each input type. The saved form asks for every value, even if Python has a default."
             )
         )
-        self.choices = _inputs(form, call, confirm=True)
+        self.choices = _inputs(
+            form, call, confirm=True, inspection=self.host.inspection
+        )
         self.destination.currentIndexChanged.connect(self.choose)
         self.choose()
         self.edit()

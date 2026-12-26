@@ -144,7 +144,7 @@ dialog .caution {
   border-radius: 7px;
   white-space: pre-wrap;
 }
-dialog .type-list,
+.type-list,
 dialog .library-option {
   display: grid;
   min-width: 0;

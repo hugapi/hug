@@ -13,7 +13,7 @@ from PySide6.QtGui import QDragEnterEvent, QDropEvent
 from PySide6.QtTest import QTest
 from PySide6.QtWidgets import QApplication, QPushButton
 
-from hug_studio.library import LibraryForm, LibraryWindow, PageForm
+from hug_studio.library import LibraryForm, LibraryWindow, PageForm, SignatureReview
 from hug_studio.session import Session
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
@@ -47,14 +47,21 @@ class NativeLibrary(Project):
         self.addCleanup(self.check_source, f, snapshot(f.source))
         return self.at(f.source)
 
-    def at(self, folder, target="parcel_ledger.calculate_shipping", kind="project"):
+    def at(
+        self,
+        folder,
+        target="parcel_ledger.calculate_shipping",
+        kind="project",
+        *,
+        project=None,
+    ):
         root = source_argument(folder)
         session = self.enterContext(
             Session(
                 SCRIPTS / ("hug-studio" + SUFFIX),
                 [
                     "--project",
-                    root,
+                    source_argument(project) if project else root,
                     "--library",
                     target,
                     "--library-root",
@@ -462,14 +469,142 @@ class NativeLibrary(Project):
         self.stop()
         self.assertEqual(snapshot(f.source), before)
 
-    def test_compiled_member_needs_explicit_parameter_name_and_type(self):
+    def compiled(self):
         shared = sysconfig.get_config_var("DESTSHARED")
         root = Path(shared) if shared else Path(sys.base_prefix) / "DLLs"
         if not any(root.glob("math.*")):
             self.skipTest("A separate compiled math module is unavailable.")
-        w = self.at(root, "math.sqrt", "stdlib")
+        w = self.at(root, "math.sqrt", "stdlib", project=self.project)
         self.assertFalse(w.add_page.isEnabled() or w.results.dragEnabled())
         self.assertIn("Compiled", w.page_hint.text())
+        self.assertTrue(w.inspect.isVisible())
+        return w
+
+    def signature(self, button):
+        self.press(button)
+        d = QApplication.activeModalWidget()
+        self.assertIsInstance(d, SignatureReview)
+        self.assertIs(d.focusWidget(), d.summary)
+        self.assertFalse(d.approve.isChecked() or d.inspect.isEnabled())
+        text = d.summary.toPlainText()
+        self.assertIn("Standard library · math.sqrt", text)
+        self.assertIn("network", text)
+        self.assertIn("does not call", text)
+        self.assertNotIn(d.approval, text)
+        return d
+
+    def test_trusted_inspection_then_separate_review_to_save_sqrt_and_undo(self):
+        w = self.compiled()
+        before = snapshot(self.project)
+        with patch.object(w.session, "request", wraps=w.session.request) as request:
+            d = self.signature(w.inspect)
+            self.press(d.approve)
+            QTest.keyClick(d, Qt.Key_Escape)
+            self.assertIsNone(w.inspection)
+            self.assertFalse(w.add_page.isEnabled())
+            d = self.signature(w.inspect)
+            self.press(d.approve)
+            self.press(d.inspect)
+            self.assertEqual(
+                [call.args[0] for call in request.call_args_list],
+                ["libraryinspectreview", "libraryinspectreview", "libraryinspect"],
+            )
+        self.assertFalse(w.inspect.isVisible())
+        self.assertIs(w.focusWidget(), w.details)
+        observed = w.details.toPlainText()
+        self.assertIn("Observed signature", observed)
+        self.assertIn("x · positional only · Required · No scalar annotation", observed)
+        token = w.inspection["inspection"]
+        self.assertNotIn(token, observed)
+        self.assertEqual(snapshot(self.project), before)
+        self.press(w.add_page)
+        d = self.composition()
+        d.destination.setCurrentIndex(0)
+        d.page.heading.setText("Square root")
+        self.assertEqual(d.choices["x"].currentIndex(), -1)
+        self.press(d.review)
+        self.assertIn("type for x", d.problem.text())
+        d.choices["x"].setCurrentText("float")
+        self.press(d.review)
+        self.assertFalse(d.approve.isChecked() or d.save.isEnabled())
+        text = d.summary.toPlainText()
+        self.assertIn("Trusted inspection observed x", text)
+        self.assertIn("+from math import sqrt", text)
+        self.assertNotIn(token, text)
+        self.assertEqual(snapshot(self.project), before)
+        self.press(d.approve)
+        self.press(d.save)
+        page = (self.project / "app.py").read_text()
+        self.assertIn("hug.library.bind(sqrt, x=float)", page)
+        self.assertNotIn(token, page)
+        self.reverse("Undo")
+        self.assertEqual(snapshot(self.project), before)
+        self.assertEqual(w.session.request("runstatus"), {"running": False})
+        w.refresh.trigger()
+        self.ready()
+        self.assertIsNone(w.inspection)
+        self.assertFalse(w.add_page.isEnabled())
+        self.assertNotIn("Observed signature", w.details.toPlainText())
+
+    def test_replaced_inspection_approval_cannot_retry(self):
+        w = self.compiled()
+        d = self.signature(w.inspect)
+        w.session.request(
+            "libraryinspectreview",
+            module="math",
+            name="sqrt",
+            revision=w.data["revision"],
+        )
+        self.press(d.approve)
+        self.press(d.inspect)
+        self.assertIn("Refresh", d.problem.text())
+        self.assertFalse(d.approve.isEnabled() or d.inspect.isEnabled() or d.approval)
+        QTest.keyClick(d, Qt.Key_Escape)
+        self.assertIsNone(w.inspection)
+        self.assertTrue(w.inspect.isEnabled())
+        self.assertFalse(w.add_page.isEnabled())
+
+    def test_run_chooser_preserves_manual_input_and_requires_a_separate_launch(self):
+        w = self.compiled()
+        d = self.form("web")
+        name, _ = d.manual[0]
+        name.setText("manual")
+        self.press(d.inspect)
+        self.assertIs(QApplication.activeModalWidget(), d)
+        self.assertIn("manual", d.problem.text())
+        self.assertEqual(name.text(), "manual")
+        name.clear()
+        check = self.signature(d.inspect)
+        self.press(check.approve)
+        self.press(check.inspect)
+        self.assertIs(QApplication.activeModalWidget(), d)
+        self.assertFalse(d.manual or w.runner.process or d.start.isEnabled())
+        self.assertIs(d.focusWidget(), d.choices["x"])
+        self.assertEqual(d.choices["x"].currentIndex(), -1)
+        d.choices["x"].setCurrentText("float")
+        self.press(d.review)
+        self.assertIn("x · float", d.summary.toPlainText())
+        self.assertIn("Observed x · positional only", d.summary.toPlainText())
+        self.assertFalse(d.approve.isChecked() or d.start.isEnabled())
+        self.assertEqual(w.session.request("runstatus"), {"running": False})
+        self.press(d.approve)
+        self.press(d.start)
+        self.assertTrue(w.runner.url, w.statusBar().currentMessage())
+        self.assertEqual(
+            test_library_runtime.Library.submit(
+                self, urlsplit(w.runner.url), {"x": "25"}
+            ),
+            "5.0",
+        )
+        self.stop()
+        self.assertIsNotNone(w.inspection)
+        w.search.setText("missing")
+        w.search.setText("sqrt")
+        self.assertIsNone(w.inspection)
+        self.assertFalse(w.add_page.isEnabled())
+
+    def test_compiled_member_needs_explicit_parameter_name_and_type(self):
+        w = self.compiled()
         d = self.form("web")
         self.assertEqual(w.current()["evidence"], "unverified")
         self.assertEqual(len(d.manual), 1)
