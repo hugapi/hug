@@ -5,7 +5,7 @@ use std::path::Path;
 
 // FNV-1a with length-prefixed fields, stable across compiler versions and
 // independent of platform word size. This is deliberately not a secret.
-pub(super) fn fingerprint(parts: &[&[u8]]) -> String {
+pub(crate) fn fingerprint(parts: &[&[u8]]) -> String {
     let mut value = 0xcbf29ce484222325_u64;
     for part in parts {
         for byte in (part.len() as u64).to_le_bytes().iter().chain(part.iter()) {

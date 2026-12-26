@@ -18,10 +18,11 @@ mod parse;
 mod source;
 pub use parse::{
     actor_provider, ambiguous_module, analyze_editor, analyze_editor_workspace, check, check_text,
-    check_with_examples, has_page_declaration, hide_default, local_imports, pages, pages_from_text,
-    pages_in_workspace, pages_with_actor_in_workspace, script_metadata, stable_binding,
-    symbols_from_text, ActorControl, ActorPageLayout, ActorReference, ByteSpan, Diagnostic,
-    EditorAnalysis, FieldHover, LayoutNode, LayoutProperty, PageLayout, ScriptMetadata, Span,
+    check_with_examples, has_page_declaration, has_page_declaration_from_text, hide_default,
+    local_imports, pages, pages_from_text, pages_in_workspace, pages_with_actor_in_workspace,
+    script_metadata, stable_binding, symbols_from_text, ActorControl, ActorPageLayout,
+    ActorReference, ByteSpan, Diagnostic, EditorAnalysis, FieldHover, LayoutNode, LayoutProperty,
+    PageLayout, ScriptMetadata, Span,
 };
 pub use parse::{
     control_section_catalog, table_section_catalog, FormSection, TableSection, TableSectionCatalog,
@@ -251,8 +252,32 @@ fn incomplete(error: String) -> String {
 }
 
 fn files(root: &Path) -> Result<Vec<PathBuf>, String> {
-    let mut pending = vec![absolute(root)?];
     let mut files = vec![];
+    visit_files(&absolute(root)?, |path| {
+        files.push(path);
+        std::ops::ControlFlow::Continue(())
+    })?;
+    files.sort();
+    Ok(files)
+}
+
+fn reparse_point(metadata: &fs::Metadata) -> bool {
+    #[cfg(windows)]
+    {
+        use std::os::windows::fs::MetadataExt;
+        metadata.file_attributes() & 0x400 != 0
+    }
+    #[cfg(not(windows))]
+    metadata.is_symlink()
+}
+
+// Keep the lazy project selector and full discovery on the same exclusions.
+// The visitor may stop once it has enough evidence, before sorting or parsing.
+fn visit_files(
+    root: &Path,
+    mut visit: impl FnMut(PathBuf) -> std::ops::ControlFlow<()>,
+) -> Result<(), String> {
+    let mut pending = vec![root.to_owned()];
     while let Some(directory) = pending.pop() {
         let entries =
             fs::read_dir(&directory).map_err(|e| format!("{}: {e}", directory.display()))?;
@@ -266,6 +291,14 @@ fn files(root: &Path) -> Result<Vec<PathBuf>, String> {
             let kind = entry
                 .file_type()
                 .map_err(|e| format!("{}: {e}", path.display()))?;
+            #[cfg(windows)]
+            if reparse_point(
+                &entry
+                    .metadata()
+                    .map_err(|e| format!("{}: {e}", path.display()))?,
+            ) {
+                continue;
+            }
             if kind.is_dir() {
                 if !matches!(
                     name.to_str(),
@@ -277,13 +310,15 @@ fn files(root: &Path) -> Result<Vec<PathBuf>, String> {
                 {
                     pending.push(path);
                 }
-            } else if kind.is_file() && path.extension().is_some_and(|ext| ext == "py") {
-                files.push(path);
+            } else if kind.is_file()
+                && path.extension().is_some_and(|ext| ext == "py")
+                && visit(path).is_break()
+            {
+                return Ok(());
             }
         }
     }
-    files.sort();
-    Ok(files)
+    Ok(())
 }
 
 #[derive(Default)]

@@ -257,3 +257,20 @@ fn new_package_and_module_settings_remain_separate_and_reject_out_of_scope_entri
     )
     .is_err());
 }
+
+#[test]
+fn precomputed_model_matches_the_symbol_projection_and_origins() {
+    use hug_source::adaptive::{project, settings::resolve_model};
+    let source = nested();
+    let model = project(&source);
+    assert!(resolve_model(model.clone(), SETUP, FILE, false).is_err());
+    assert!(resolve_model(model.clone(), SETUP, "project", true).is_err());
+    let (resolved, origin) = resolve_model(model, SETUP, FILE, true).unwrap();
+    let expected = module_with_settings(&source, SETUP, FILE).unwrap();
+    assert_eq!(
+        serde_json::to_value(resolved).unwrap(),
+        serde_json::to_value(expected).unwrap()
+    );
+    assert_eq!(origin.layout.as_deref(), Some(FILE));
+    assert_eq!(origin.order, ["project", "pkg", "pkg/sub", FILE]);
+}

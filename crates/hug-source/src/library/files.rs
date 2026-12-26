@@ -18,7 +18,7 @@ pub(super) fn validate(module: &str) -> Result<(), String> {
 }
 
 #[derive(Clone, Default)]
-pub(super) struct Files {
+pub(crate) struct Files {
     pub directory: Option<PathBuf>,
     pub parents: Vec<(String, PathBuf)>,
     pub source: Option<PathBuf>,

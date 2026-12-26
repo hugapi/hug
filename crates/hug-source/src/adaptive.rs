@@ -1,6 +1,10 @@
 //! Propose a local layout from source facts only. Eligibility is a suggestion,
 //! never permission to import, run or publish a function. Callers must still
 //! check the live signature, registrations and access before binding any form.
+mod review;
+pub use review::{review, ReviewedModule};
+mod roots;
+pub use roots::{roots, Roots};
 pub mod settings;
 
 use crate::Symbol;
