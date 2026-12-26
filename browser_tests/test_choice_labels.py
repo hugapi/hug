@@ -24,6 +24,44 @@ def join(
 
 
 class ChoiceLabels(unittest.TestCase):
+    def test_visible_separator_labels_send_the_exact_whitespace(self):
+        source = r"""from typing import Literal
+
+def split(separator: Literal[" ", "  ", "\t", "\u00a0", "(space)", r"(\t)"] = "  "):
+    return separator.encode().hex()
+"""
+        with (
+            tempfile.TemporaryDirectory() as folder,
+            sync_playwright() as playwright,
+            launch_browser(playwright) as browser,
+        ):
+            Path(folder, "file.py").write_text(source, encoding="utf-8")
+            page = browser.new_page(java_script_enabled=False)
+            with ui_server(folder, target="split") as url:
+                page.goto(url)
+                box = page.get_by_role("combobox", name="Separator")
+                expect(box.locator("option:checked")).to_have_text("(2 spaces)")
+                for caption, value in [
+                    ("(space) 2", " "),
+                    ("(2 spaces)", "  "),
+                    (r"(\t) 2", "\t"),
+                    (r"(\u00a0)", "\u00a0"),
+                    ("(space)", "(space)"),
+                    (r"(\t)", r"(\t)"),
+                ]:
+                    with self.subTest(caption=caption):
+                        expect(
+                            box.get_by_role("option", name=caption, exact=True)
+                        ).to_have_count(1)
+                        box.select_option(label=caption)
+                        expect(box).to_have_value(value)
+                        page.get_by_role("button", name="Split", exact=True).press(
+                            "Enter"
+                        )
+                        expect(page.locator("#hug-result")).to_have_text(
+                            value.encode().hex()
+                        )
+
     def test_explicit_empty_uses_a_distinct_visible_option_and_submits_empty_text(self):
         with (
             tempfile.TemporaryDirectory() as folder,

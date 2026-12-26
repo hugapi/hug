@@ -265,6 +265,42 @@ class DesktopDefaults(unittest.TestCase):
             self.assertTrue(button.isEnabled())
             self.assertEqual(result.toPlainText(), text)
 
+    def test_separator_captions_preserve_keyboard_choices_and_optional_default(self):
+        from PySide6.QtCore import Qt
+        from PySide6.QtGui import QAccessible
+
+        calls = []
+
+        def split(
+            separator: Literal[" ", "  ", "\t", "\u00a0", " \t", "(space)", r"(\t)"]
+            | None = "  ",
+        ):
+            calls.append(separator)
+
+        html = self.render(split)
+        self.assertIn('<option value="  " selected>(2 spaces)</option>', html)
+        box = self.window.findChild(self.qt.QComboBox, "separator")
+        self.assertEqual(box.currentText(), "(2 spaces)")
+        box.setFocus()
+        self.test.keyClick(box, Qt.Key.Key_Home)
+        for value, caption in [
+            (" ", "(space) 2"),
+            ("  ", "(2 spaces)"),
+            ("\t", r"(\t) 2"),
+            ("\u00a0", r"(\u00a0)"),
+            (" \t", r"(\u0020\t)"),
+            ("(space)", "(space)"),
+            (r"(\t)", r"(\t)"),
+        ]:
+            with self.subTest(value=value):
+                self.assertEqual(box.currentText(), caption)
+                self.assertEqual(box.currentData(), value)
+                interface = QAccessible.queryAccessibleInterface(box)
+                self.assertEqual(interface.text(QAccessible.Text.Value), caption)
+                self.submit_both({"separator": value})
+                self.assertEqual(calls[-2:], [value, value])
+                self.test.keyClick(box, Qt.Key.Key_Down)
+
     def test_inert_page_keeps_raw_choice_and_empty_default(self):
         choices = ["(empty)", ""]
         form = self.desktop._describe(

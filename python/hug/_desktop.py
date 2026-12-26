@@ -278,6 +278,20 @@ def _choice_caption(base, labels):
     return caption
 
 
+def _choice_label(value, labels):
+    if not value:
+        return _choice_caption("(empty)", labels)
+    if not value.isspace():
+        return value
+    if not value.strip(" "):
+        base = "(space)" if len(value) == 1 else f"({len(value)} spaces)"
+    else:
+        escapes = {"\t": r"\t", "\n": r"\n", "\r": r"\r"}
+        text = "".join(escapes.get(ch, f"\\u{ord(ch):04x}") for ch in value)
+        base = f"({text})"
+    return _choice_caption(base, labels)
+
+
 def _control(field):
     kind = field["control"]
     default = field.get("default")
@@ -295,7 +309,7 @@ def _control(field):
             widget.addItem("No", "false")
         else:
             for value in choices:
-                widget.addItem(value or _choice_caption("(empty)", labels), value)
+                widget.addItem(_choice_label(value, labels), value)
         widget.setCurrentIndex(-1 if default is None else widget.findData(initial))
     elif kind in ("strings", "repeatable_text", "nullable_repeatable_text"):
         widget = StringList(field.get("label") or _title(field["name"]), default or [])

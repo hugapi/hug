@@ -116,7 +116,9 @@ def _validate(path, load, handler):
                 entry,
                 None,
             )
-            if conflict := _native.check_plan(plan, entry.kind == "cli"):
+            if entry.kind == "ui":
+                _native.prepare_form(plan)
+            elif conflict := _native.check_plan(plan, entry.kind == "cli"):
                 yield _diagnostic(
                     path,
                     entry.line,
@@ -138,6 +140,8 @@ def _validate(path, load, handler):
             if entry.template and isinstance(exc, _TemplateDependencyError):
                 reason = "The template renderer could not import Jinja2."
                 advice = "Install the hug[templates] extra in the selected Python environment and check the Jinja2 installation."
+            elif entry.kind == "ui" and isinstance(exc, _native.PlanError):
+                advice = "Check web inputs. For choices with CR or LF, use names such as 'lf' and 'crlf' instead."
             elif entry.provide and isinstance(exc, TypeError):
                 advice = "Bind each provider to a private parameter and accept one request. Use async providers last on async JSON routes."
             else:

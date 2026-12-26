@@ -1,6 +1,6 @@
 //! Local forms use the same compiled plan, binding rules and public projection
 //! as browser forms. The Python launcher selects unguarded actions only.
-use super::{prepare_form, web, Handler, Outcome, PlanError, PreparedForm};
+use super::{compile, web, Handler, Outcome, PlanError, PreparedForm};
 use hug_core::{FieldError, Inputs, Kind, Source, MAX_ITEMS};
 use pyo3::{
     exceptions::PyPermissionError,
@@ -12,7 +12,7 @@ use serde_json::Value;
 
 #[pyfunction]
 pub(super) fn desktop_form(py: Python<'_>, handler: Handler) -> PyResult<PreparedForm> {
-    let form = prepare_form(py, handler)?;
+    let form = PreparedForm(std::sync::Arc::new(compile(py, handler)?));
     form.check_desktop()?;
     Ok(form)
 }

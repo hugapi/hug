@@ -15,6 +15,24 @@ use std::borrow::Cow;
 use std::collections::BTreeMap;
 use std::fmt::{self, Display, Write};
 
+/// Browsers normalize line breaks when parsing and submitting option values.
+/// Distinct Python choices could silently select the same application action.
+pub fn validate_web_form(plan: &Plan) -> Result<(), String> {
+    for field in &plan.fields {
+        let Kind::Choices(choices) = &field.kind else {
+            continue;
+        };
+        if choices.iter().any(|value| value.contains(['\r', '\n'])) {
+            return Err(format!(
+                "{}: web form choices cannot contain CR or LF. Use names such as \
+                 'lf' and 'crlf' and map them to line endings in Python.",
+                field.name
+            ));
+        }
+    }
+    Ok(())
+}
+
 /// Presentation changes never mutate the binding plan or Python signature.
 #[derive(Default, serde::Deserialize)]
 #[serde(default, deny_unknown_fields)]
@@ -734,11 +752,7 @@ fn control(
                 }
                 if let Kind::Choices(choices) = &field.kind {
                     for choice in choices {
-                        if choice.is_empty() {
-                            option(html, choice, &choice_caption("(empty)", choices), current);
-                        } else {
-                            option(html, choice, choice, current);
-                        }
+                        option(html, choice, &choice_label(choice, choices), current);
                     }
                 } else {
                     option(html, "true", "Yes", current);
@@ -795,15 +809,40 @@ fn control(
 }
 
 // Match the desktop captions, including collisions after HTML collapses spaces.
-fn choice_caption(base: &'static str, choices: &[String]) -> Cow<'static, str> {
-    let mut caption = Cow::Borrowed(base);
+fn choice_label<'a>(value: &'a str, choices: &[String]) -> Cow<'a, str> {
+    if !value.trim().is_empty() {
+        return Cow::Borrowed(value);
+    }
+    let base = match value {
+        "" => "(empty)".to_owned(),
+        " " => "(space)".to_owned(),
+        _ if value.bytes().all(|b| b == b' ') => format!("({} spaces)", value.len()),
+        _ => {
+            let mut label = String::from("(");
+            for ch in value.chars() {
+                match ch {
+                    '\t' => label.push_str("\\t"),
+                    '\n' => label.push_str("\\n"),
+                    '\r' => label.push_str("\\r"),
+                    _ => write!(label, "\\u{:04x}", ch as u32).unwrap(),
+                }
+            }
+            label.push(')');
+            label
+        }
+    };
+    Cow::Owned(choice_caption(&base, choices))
+}
+
+fn choice_caption(base: &str, choices: &[String]) -> String {
+    let mut caption = base.to_owned();
     let mut number = 1;
     while choices
         .iter()
         .any(|choice| choice.split_whitespace().eq(caption.split_whitespace()))
     {
         number += 1;
-        caption = Cow::Owned(format!("{base} {number}"));
+        caption = format!("{base} {number}");
     }
     caption
 }
