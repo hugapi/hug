@@ -63,7 +63,8 @@ pub(super) fn rows(
         )]
     };
     let decoded;
-    let (raw, source) = if source == Source::Command {
+    let (raw, source) = if source == Source::Command || (source == Source::Form && raw.is_string())
+    {
         decoded =
             super::unique_json(raw.as_str().ok_or_else(bad)?.as_bytes()).map_err(|_| bad())?;
         (&decoded, Source::Json)

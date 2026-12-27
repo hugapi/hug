@@ -574,6 +574,19 @@ fn render_fields<'a>(
                     ))
                 )
                 .unwrap();
+            } else if let Some((root, _)) = name.split_once('[').filter(|(root, _)| {
+                plan.fields
+                    .iter()
+                    .any(|f| f.name == *root && matches!(f.kind, Kind::Records(_)))
+            }) {
+                write!(
+                    html,
+                    r##"<li><a href="#{prefix}-field-{}">{} — {}</a></li>"##,
+                    Escape(root),
+                    Escape(name),
+                    Escape(error)
+                )
+                .unwrap();
             } else {
                 write!(html, "<li>{}</li>", Escape(error)).unwrap();
             }
@@ -651,7 +664,26 @@ fn control(
                 .then_some("Use a decimal point, for example 1.25.")
         });
     let with_rule;
-    let hint = if let Kind::Bounded(rule) = &field.kind {
+    let hint = if let Kind::Records(item) = &field.kind {
+        let keys = item
+            .fields
+            .iter()
+            .map(|f| {
+                if f.default.is_none() {
+                    format!("{} (required)", f.name)
+                } else {
+                    f.name.clone()
+                }
+            })
+            .collect::<Vec<_>>()
+            .join(", ");
+        with_rule = format!(
+            "{}Enter a JSON array with up to {} objects. Use [] for no rows. Fields: {keys}.",
+            hint.map(|h| format!("{h} ")).unwrap_or_default(),
+            hug_core::MAX_ROWS
+        );
+        Some(with_rule.as_str())
+    } else if let Kind::Bounded(rule) = &field.kind {
         with_rule = format!(
             "{}Must be {}.",
             hint.map(|h| format!("{h} ")).unwrap_or_default(),
@@ -667,7 +699,17 @@ fn control(
     } else {
         field_value(field, state)
     };
-    let error = state.errors.get(&field.name);
+    let row_error = if matches!(field.kind, Kind::Records(_)) {
+        let prefix = format!("{}[", field.name);
+        state
+            .errors
+            .iter()
+            .find(|(k, _)| k.starts_with(&prefix))
+            .map(|(k, v)| format!("{k} — {v}"))
+    } else {
+        None
+    };
+    let error = state.errors.get(&field.name).or(row_error.as_ref());
     let mut feedback = String::new();
     if error.is_some() {
         if let Some(code) = state.codes.get(&field.name) {
@@ -784,6 +826,7 @@ fn control(
         html.push_str("</label>");
         let rows = presentation.fields.get(&field.name).and_then(|c| c.rows);
         let control = match (field.kind.base(), rows) {
+            (Kind::Records(_), _) => &Kind::TextArea(6),
             (Kind::Text, Some(n)) => &Kind::TextArea(n),
             (Kind::NonEmpty, Some(n)) => &Kind::NonEmptyTextArea(n),
             (kind, _) => kind,

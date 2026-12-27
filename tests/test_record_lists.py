@@ -2,6 +2,7 @@
 
 import json
 import os
+import re
 import subprocess
 import sys
 import tempfile
@@ -14,7 +15,7 @@ from typing import Annotated
 
 import hug
 from hug import _native, _worker
-from test_runtime import HUG, api_request, server
+from test_runtime import HUG, api_request, request, server
 
 SOURCE = """from dataclasses import dataclass, field
 from datetime import date
@@ -215,3 +216,54 @@ class RecordLists(unittest.TestCase):
 
             with self.assertRaises((TypeError, ValueError)):
                 handler(apply)
+
+    def test_html_recovers_exact_draft_and_links_indexed_feedback(self):
+        with server(self.folder, "prepare") as host:
+            status, cookie, page = request(host)
+            self.assertEqual(status, 200)
+            self.assertIn("Enter a JSON array", page)
+            csrf = re.search(r'name="_hug_csrf" value="([^"]+)"', page)[1]
+
+            def submit(items):
+                return request(
+                    host,
+                    {"_hug_csrf": csrf, "steps": json.dumps(items)},
+                    Cookie=cookie.split(";")[0],
+                )
+
+            status, _, page = submit(
+                [{"title": "</textarea><script>bad</script>", "minutes": -1}]
+            )
+            self.assertEqual(status, 400, page[:300])
+            self.assertIn("steps[0].minutes", page)
+            self.assertIn('-field-steps"', page)
+            self.assertIn("&lt;/textarea&gt;", page)
+            self.assertNotIn("<script>bad</script>", page)
+            self.assertFalse(self.ran.exists())
+            status, _, page = submit([{"title": "fixed"}])
+            self.assertEqual(status, 200, page[:300])
+            self.assertTrue(self.ran.exists())
+
+    def test_limit_and_public_correction_scope(self):
+        @dataclass
+        class Row:
+            title: str
+
+        def keep(rows: list[Row]) -> int:
+            if rows and (path := rows[0].title):
+                raise hug.InputError(path, "An explicit correction.")
+            return len(rows)
+
+        form = _native.desktop_form(handler(keep))
+        self.assertEqual(form.submit({"rows": [{"title": ""}] * 32})["value"], 32)
+        for path in [
+            "rows[0]._hidden",
+            "rows[-1].title",
+            "rows[01].title",
+            "rows[32].title",
+        ]:
+            result = form.submit({"rows": [{"title": path}]})
+            self.assertEqual(result["status"], "failed")
+            self.assertNotIn("An explicit correction.", str(result))
+        result = form.submit({"rows": [{"title": "rows[0].title"}]})
+        self.assertEqual(result["errors"], {"rows[0].title": "An explicit correction."})

@@ -53,13 +53,14 @@ class Rows:
 
 
 def describe(cls, path, scalar_fields, converters, records, parents=(), *, row=None):
+    location = f"{row}[]" if row else path
     if cls in parents or len(parents) >= 16:
-        raise ValueError(f"{path}: recursive or excessively deep input record")
+        raise ValueError(f"{location}: recursive or excessively deep input record")
     if not cls.__dataclass_params__.init:
-        raise ValueError(f"{path}: expected a dataclass with an initializer")
+        raise ValueError(f"{location}: expected a dataclass with an initializer")
 
     if len(records) >= 512:
-        raise ValueError(f"{path}: at most 512 nested records")
+        raise ValueError(f"{location}: at most 512 nested records")
     members = []
     scalars = set()
     declared = [f for f in fields(cls) if f.init]
@@ -69,12 +70,12 @@ def describe(cls, path, scalar_fields, converters, records, parents=(), *, row=N
             and field.default is MISSING
             and field.default_factory is MISSING
         ):
-            raise ValueError(f"{path}: private constructor fields need defaults")
+            raise ValueError(f"{location}: private constructor fields need defaults")
     selected = {f.name for f in declared if not f.name.startswith("_")}
     if row and len(selected) > 16:
         raise ValueError(f"{row}: use at most 16 public scalar fields per row")
     if not selected:
-        raise ValueError(f"{path}: expected public constructor fields")
+        raise ValueError(f"{location}: expected public constructor fields")
     try:
         constructor = shape(cls)
         constructor.bind(**dict.fromkeys(selected))
@@ -87,8 +88,8 @@ def describe(cls, path, scalar_fields, converters, records, parents=(), *, row=N
         }
         constructor.bind(**dict.fromkeys(required))
     except (ValueError, TypeError):
-        raise ValueError(f"{path}: unsupported dataclass constructor") from None
-    hints = dict(_public_hints(cls, path, selected))
+        raise ValueError(f"{location}: unsupported dataclass constructor") from None
+    hints = dict(_public_hints(cls, location, selected))
     for field in declared:
         name = field.name
         if name not in selected:
@@ -161,7 +162,6 @@ def describe(cls, path, scalar_fields, converters, records, parents=(), *, row=N
                 scalar_fields(inspect.Signature([parameter]), {}, leaf)
             )
         except (TypeError, ValueError) as exc:
-            location = f"{row}[]" if row else path
             raise ValueError(f"{location}.{exc}") from None
         if row and description[0] in ("strings", "file"):
             raise ValueError(f"{row}[].{name}: use a public scalar field")

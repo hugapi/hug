@@ -1123,7 +1123,7 @@ def _adapter(
         fields.append(field)
     repeated = [converters.pop(name) for name, kind, *_ in fields if kind == "records"]
     if repeated:
-        if binding and binding.kind not in ("post", "cli"):
+        if binding and binding.kind not in ("post", "cli", "ui"):
             raise ValueError(
                 "Use a record list on an app form, CLI command or HTTP JSON POST."
             )
