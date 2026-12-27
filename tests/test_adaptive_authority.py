@@ -6,6 +6,7 @@ import unittest
 from pathlib import Path
 
 import test_web_command
+from flutter_client import HAS_FLUTTER
 from test_runtime import request
 
 PLAIN = '''
@@ -205,7 +206,7 @@ globals()["quote"] = _internal
         )
         self.assertNotEqual(self.catalog()["module_review"], revision)
         error = self.command("ui", "--project-review", revision, "desk.py")
-        self.assertIn("changed", error)
+        self.assertIn("changed" if HAS_FLUTTER else "Flutter client missing", error)
         self.assertFalse((self.root / "imported").exists())
 
     def test_hidden_tools_stay_out_of_implicit_launch_and_remain_explicit(self):

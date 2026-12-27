@@ -7,7 +7,10 @@ typedef _Data = Map<String, dynamic>;
 
 /// Only validated presentation values. A narrow editor can show a wide app,
 /// and a web editor can simulate a native target without changing logic.
-_Data resolveAppearance(List<_Data> scopes, Set<String> axes) {
+Map<String, dynamic> resolveAppearance(
+  List<Map<String, dynamic>> scopes,
+  Set<String> axes,
+) {
   final output = <_Entry>[];
   final properties = <_Entry>[];
   for (final layer in scopes) {

@@ -93,8 +93,9 @@ class HugVisualBlock extends StatelessWidget {
             'spacer',
             'icon',
             'divider',
-          }.contains(item['kind']))
+          }.contains(item['kind'])) {
         return null;
+      }
       // Apply only the three presentation properties to existing fields.
       // Neither the control identity nor its value changes on resize.
       if (item['kind'] == 'tool' && item['inputs'] is VisualNode) {

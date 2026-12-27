@@ -19,14 +19,16 @@ void main() {
         if (saves == 1) return {'error': 'Invalid amount.'};
         return {'result': 'Saved', 'next_page': '/history'};
       }
-      if (m['action'] == 'read')
+      if (m['action'] == 'read') {
         return {
           'rows': [
             ['Entry'],
           ],
         };
-      if (m['action'] == 'navigate' && ++visits == 1)
+      }
+      if (m['action'] == 'navigate' && ++visits == 1) {
         return {'error': 'Cannot open history.'};
+      }
       final home = m['action'] != 'navigate';
       return {
         'navigation': {
