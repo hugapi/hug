@@ -50,6 +50,42 @@ const intro = {'id': 'intro', 'kind': 'heading', 'text': 'Intro'};
 
 void main() {
   testWidgets(
+    'Layer reorder follows focus across repeated moves and stays inside its group',
+    (t) async {
+      await open(t, 1460, [
+        {
+          'id': 'panel',
+          'kind': 'card',
+          'label': 'Details',
+          'children': <Data>[
+            intro,
+            {'id': 'second', 'kind': 'text', 'text': 'Detail'},
+            {'id': 'third', 'kind': 'text', 'text': 'End'},
+          ],
+        },
+        {'id': 'after', 'kind': 'heading', 'text': 'After'},
+      ]);
+      final introTile = find.widgetWithText(ListTile, 'Intro');
+      await t.ensureVisible(introTile);
+      await t.pumpAndSettle();
+      Focus.of(
+        t.element(find.descendant(of: introTile, matching: find.text('Intro'))),
+      ).requestFocus();
+      await t.pumpAndSettle();
+      await t.sendKeyDownEvent(LogicalKeyboardKey.altLeft);
+      for (final (step, expected) in [1, 2, 2, 1].indexed) {
+        await t.sendKeyEvent(
+          step == 3 ? LogicalKeyboardKey.arrowUp : LogicalKeyboardKey.arrowDown,
+        );
+        await t.pumpAndSettle();
+        final blocks = preview(t).blocks;
+        expect(blocks.first['children'][expected]['id'], 'intro');
+        expect(blocks[1]['id'], 'after');
+      }
+      await t.sendKeyUpEvent(LogicalKeyboardKey.altLeft);
+    },
+  );
+  testWidgets(
     'Insert, field and target guidance stay visible alongside application style scopes',
     (t) async {
       await open(t, 1280, []);

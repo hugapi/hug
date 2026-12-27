@@ -28,7 +28,7 @@ The fixture keeps a list in memory. Each new process starts empty. Python
 generates the timestamp. The exclusion changes this layout only. Opening
 `hug design activities.py:export_activity` still selects the function.
 
-## Acceptance checklist through build ab
+## Acceptance checklist through build af
 
 ### Code first
 
@@ -123,8 +123,8 @@ generates the timestamp. The exclusion changes this layout only. Opening
 - [x] Sketch public display pages and try their navigation before creating Python.
 - [x] Bind multiple unimplemented interactions in a single sketch in Chromium.
   Reopen the saved layout and run both functions independently.
-- [ ] Repeat multi-form creation on desktop. Preserve identities, overrides,
-  opaque code and registrations across pages.
+- [x] Repeat two-form creation and both standalone actions on Linux desktop.
+- [ ] Preserve identities, overrides, opaque code and registrations across pages.
 - [x] Review and launch a tool, action, field, table, scalar result and
   nested heading in Chromium. Stop from a changed selection with a draft.
   Refuse stale approval and deny a guarded component sign-in. Verify a
@@ -527,6 +527,26 @@ displayed the requested paper without losing the first result. The first
 attempt timed out waiting for the editor. The passing check observes the
 location and launch receipts separately. This does not test an actual Vim
 installation.
+
+Build af (`a7c6e375`, core `d5181998`) keeps the previous undo or redo
+until a new module is approved. Chromium cancelled a replacement and
+restored the original file. Deliberately choosing the opposite functions
+kept both selections and showed the mismatched input. Swapping the two
+then allowed review, save, reopen and independent execution. The Linux
+desktop check used AT-SPI in a private KWin session to sketch two text
+forms, generate Python, bind and save, close studio and run each action
+in an app-only installation. It replaced only the two placeholder bodies
+on disk. It did not test a desktop IDE. To repeat, put the app-only
+launcher beside `start` as `app-only` and use the isolated environments
+expected by `rehearse_interrupt_native.py`.
+
+```sh
+python -IB flutter/rehearse_multi_native.py "$studio"
+```
+
+The follow-up Layers widget test focuses a layer inside a card. Alt with
+Up or Down moves that same layer repeatedly, stopping at sibling boundaries.
+Installed host shortcut interception is still unverified.
 
 ### Reproduce the browser checks
 

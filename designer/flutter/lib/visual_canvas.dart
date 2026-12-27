@@ -1045,7 +1045,21 @@ class _CanvasState extends State<_Canvas> {
     int depth = 0,
   }) => [
     for (final (index, b) in blocks.indexed) ...[
-      layer(b, blocks, parent, index, depth),
+      KeyedSubtree(
+        key: ValueKey("layer:${b['id']}"),
+        child: CallbackShortcuts(
+          bindings: {
+            const SingleActivator(LogicalKeyboardKey.arrowUp, alt: true): () {
+              if (!busy && index > 0) drop(b['id'], parent, index - 1);
+            },
+            const SingleActivator(LogicalKeyboardKey.arrowDown, alt: true): () {
+              if (!busy && index + 1 < blocks.length)
+                drop(b['id'], parent, index + 2);
+            },
+          },
+          child: layer(b, blocks, parent, index, depth),
+        ),
+      ),
       if (id == b['id'])
         Wrap(
           alignment: WrapAlignment.center,
@@ -1070,6 +1084,7 @@ class _CanvasState extends State<_Canvas> {
           'Layers',
           style: TextStyle(fontSize: 16, fontWeight: FontWeight.w600),
         ),
+        const Text('Alt + ↑ or ↓ moves a focused layer.'),
         const SizedBox(height: 6),
         VisualPalette(onInsert: (kind) => insert(kind)),
         if (blank && model.unbound != null)

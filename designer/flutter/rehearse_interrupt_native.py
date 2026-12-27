@@ -17,7 +17,7 @@ from pathlib import Path
 HERE = Path(__file__).resolve().parent
 
 
-def sandbox(launcher, projects, *, connections=False, linked=False):
+def sandbox(launcher, projects, *, connections=False, linked=False, multi=False):
     environment = launcher.with_name("start-env")
     assert not environment.is_symlink() and (environment / "pyvenv.cfg").is_file()
     mounts = []
@@ -39,8 +39,8 @@ def sandbox(launcher, projects, *, connections=False, linked=False):
         if connections
         else "rehearse_interrupt_native.py"
     )
-    if linked:
-        script = "rehearse_linked_native.py"
+    if linked or multi:
+        script = "rehearse_multi_native.py" if multi else "rehearse_linked_native.py"
         mounts.extend(["--ro-bind", HERE / script, f"/trial/{script}"])
         for name in ("app-only", "app-only-env"):
             path = launcher.with_name(name)
