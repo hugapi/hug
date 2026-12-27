@@ -179,6 +179,28 @@ A target override replaces the full set of number formats for that target.
 **Reset decimals** returns to inheritance. Review the layout diff to see
 exactly which fields change.
 
+## Reuse a result view
+
+Suppose `stock()` and `reserved()` return lists of the same dataclass.
+Choose the table, card or custom view for **Stock Result**. Select
+**Reserved Result**, choose **Use another result view**, then **Follow
+stock**. The reserved results now use the stock display rules at every
+width. The link replaces the previous mapping on the destination. Check
+the columns in each preview, especially any that were previously hidden.
+
+The link shares presentation only. Each function keeps its own access
+checks, records and refresh schedule. In the running app you can search
+one table without filtering the other. Use **Edit view on stock** to
+change both. Choose **Detach and keep appearance** to make a separate
+copy, then edit it independently.
+
+Both readers must be visible in the same module with matching public
+field names, order and types. Studio offers only readers with a saved
+or drafted view. Disconnect prefills first. You cannot follow a reader
+that already follows another. If a type changes, review the proposed
+unlink before saving. An automatic replacement view can show additional
+public fields. Missing or ambiguous readers can require a manual edit.
+
 ## Inspect the post board
 
 ```sh

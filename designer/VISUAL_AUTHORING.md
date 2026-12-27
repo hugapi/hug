@@ -1055,6 +1055,22 @@ These changes are outside the installed desktop and private laptop builds.
 python -IB flutter/rehearse_decimals_native.py "$studio"
 ```
 
+### Share a presentation between readers
+
+The isolated bd pair used studio `10c99173` (wheel `7b2e892e`) and core
+`8f451812` (wheels `ffbb265a` and `3884a30c`). Both installed Linux and
+Chromium editors linked two inventory results, reopened the link and
+detached a copy. Independent app launches read each reader once. Searching
+Stock left Reserved visible, clearing restored the original rows, and no
+write ran. Python stayed byte-identical. Chromium also rehearsed reviewed
+unlink after a field type changed. Reuse requires matching ordered typed
+public columns within the module. Chains and prefill dependencies are
+refused. The editor suite passed 280 Flutter and 213 Rust checks.
+
+```sh
+python -IB flutter/rehearse_share_native.py "$studio" --app-launcher "$app"
+```
+
 ### Local journals and portable storage
 
 [HOPE 334](https://github.com/hugapi/HOPE/blob/bed5b7a5cce0add9b7b1b3bd854322b3701b1018/all/HOPE-334--Portable-Persistence-and-Synchronization.md)
@@ -1118,7 +1134,7 @@ The following independent workflows use the same two launchers.
 
 ```sh
 for trial in proportions resize target_size target_bounds style_inheritance emphasis fields workshop views custom correction navigation elapsed reuse visibility \
-    field_target hierarchy image website filters promotion bind gallery paging manual_visibility organization sections result_repairs search layers linked_sketch page_edges table_events decimals role_switch multi_bind layer_move flow
+    field_target hierarchy image website filters promotion bind gallery paging manual_visibility organization sections result_repairs search layers linked_sketch page_edges table_events decimals share role_switch multi_bind layer_move flow
 do
     python -IB "flutter/rehearse_${trial}.py" "$studio" --app-launcher "$runtime" || exit 1
 done
