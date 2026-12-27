@@ -57,6 +57,12 @@ class _CanvasState extends State<_Canvas> {
   String? get repairNotice {
     final reset = model.source['result_reset'] as Data?;
     if (reset == null) return null;
+    if (reset['changes'] case final List changes) {
+      final affected = [
+        for (final item in changes) '${item["target"]} · ${item["width"]}',
+      ];
+      return 'These result settings no longer fit the Python fields. This draft resets only the listed views. Check which public fields will appear before saving.\n${affected.join("\n")}';
+    }
     return "The saved ${reset['width']} result for ${reset['target']} no longer fits. "
         "This draft starts from inherited settings. Check which public fields are visible before saving.";
   }

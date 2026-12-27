@@ -154,13 +154,19 @@ pub(super) fn describe(
     };
     let mut result = match render(text) {
         Err(error) if saved && generated.is_none() => {
-            let Some((candidate, target, width)) =
-                visual::propose_result_reset(&symbols, text, file)
-            else {
+            let Some(repair) = visual::propose_result_resets(&symbols, text, file) else {
                 return Err(error);
             };
-            let mut proposed = render(&candidate)?;
-            proposed["result_reset"] = json!({"target":target,"width":width});
+            let mut proposed = render(&repair.proposal)?;
+            let resets: Vec<_> = repair
+                .resets
+                .into_iter()
+                .map(|(target, width)| json!({"target":target,"width":width}))
+                .collect();
+            proposed["result_reset"] = match resets.as_slice() {
+                [one] => one.clone(),
+                _ => json!({"changes":resets}),
+            };
             proposed
         }
         other => other?,

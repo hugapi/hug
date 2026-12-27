@@ -397,7 +397,7 @@ fn invalid_and_unrelated_mappings_report_without_exposing_fields_or_broadening_s
     api(&session, save(&session, &action)).unwrap();
     fs::write(
         root.join("file.py"),
-        SOURCE.replace("author: str", "creator: str"),
+        SOURCE.replace("def activities(", "def history("),
     )
     .unwrap();
     let stale = session.catalog(true).unwrap();
@@ -484,5 +484,35 @@ fn a_single_stale_width_can_be_reviewed_without_changing_the_saved_file() {
             assert!(canvas(&open(&root, true))["result_reset"].is_null());
         }
     }
+    assert!(!root.join("file.imported").exists());
+}
+
+#[test]
+fn stale_views_together_still_require_current_source_and_explicit_save() {
+    let (_tmp, root) = project();
+    let session = open(&root, false);
+    let mut request = change(&canvas(&session));
+    api(&session, save(&session, &request)).unwrap();
+    let path = root.join("hug.layout.toml");
+    let before = fs::read(&path).unwrap();
+    let python = root.join("file.py");
+    let revised = SOURCE.replace("author: str", "creator: str");
+    fs::write(&python, &revised).unwrap();
+    let project = open(&root, true);
+    let view = canvas(&project);
+    assert_eq!(
+        view["result_reset"]["changes"],
+        json!([
+            {"width":"narrow","target":"file.py:activities"},
+            {"width":"wide","target":"file.py:activities"}
+        ])
+    );
+    assert_eq!(view["organization"], request["organization"]);
+    request["visual"] = view["design"].clone();
+    request["visual_revision"] = view["revision"].clone();
+    let approved = save(&project, &request);
+    fs::write(&python, format!("{revised}# changed again\n")).unwrap();
+    assert!(api(&project, approved).is_err());
+    assert_eq!(fs::read(path).unwrap(), before);
     assert!(!root.join("file.imported").exists());
 }
