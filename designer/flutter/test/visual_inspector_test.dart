@@ -405,7 +405,7 @@ void main() {
   );
 
   testWidgets(
-    'Field-only overrides include their renderer and keep unrelated shared roles live',
+    'Field-only overrides inherit the renderer across explicit choices and reset',
     (t) async {
       final draft = Draft(
         activity(
@@ -418,7 +418,6 @@ void main() {
       await click(t, 'Narrow');
       await tap(t, find.byTooltip('Move author up'));
       expect(draft.views['narrow'], {
-        'kind': 'list',
         'fields': ['author', 'title', 'timestamp'],
       });
       await click(t, 'Grid');
@@ -426,14 +425,18 @@ void main() {
       expect(find.text('Grid fields'), findsOneWidget);
       await tap(t, find.byTooltip('Reset kind'));
       expect(draft.views['narrow'], {
-        'kind': 'list',
         'fields': ['author', 'title', 'timestamp'],
       });
       await click(t, 'Wide');
       await click(t, 'Subtitle field');
       await tap(t, find.text('author').last);
-      expect(draft.views['wide'], {'kind': 'list', 'subtitle': 'author'});
-      expect(draft.views['shared'], {'kind': 'list', 'title': 'title'});
+      expect(draft.views['wide'], {'subtitle': 'author'});
+      await click(t, 'Shared');
+      await click(t, 'Cards');
+      await click(t, 'Narrow');
+      expect(find.text('Inherited · Shared · Cards'), findsOneWidget);
+      expect(draft.views['narrow']['fields'], ['author', 'title', 'timestamp']);
+      expect(draft.views['narrow'].containsKey('kind'), isFalse);
     },
   );
 
@@ -458,14 +461,13 @@ void main() {
       await click(t, 'Narrow');
       await tap(t, find.byTooltip('Move timestamp up'));
       expect(draft.views['narrow'], {
-        'kind': 'timeline',
         'fields': ['title', 'timestamp', 'author'],
       });
       await click(t, 'Cards');
       expect(draft.views['narrow']['kind'], 'cards');
       expect(draft.views['narrow'].containsKey('time'), isFalse);
       await tap(t, find.byTooltip('Reset kind'));
-      expect(draft.views['narrow']['kind'], 'timeline');
+      expect(draft.views['narrow'].containsKey('kind'), isFalse);
       await click(t, 'Reset Narrow');
       await click(t, 'Shared');
       await click(t, 'Table');
@@ -520,9 +522,9 @@ void main() {
       await click(t, 'Wide');
       await click(t, 'Date field');
       await tap(t, find.text('day').last);
-      expect(draft.views['wide'], {'kind': 'timeline', 'time': 'day'});
+      expect(draft.views['wide'], {'time': 'day'});
       await tap(t, find.byTooltip('Reset time'));
-      expect(draft.views['wide'], {'kind': 'timeline'});
+      expect(draft.views['wide'], isNull);
       expect(find.text('Inherited · Shared · timestamp'), findsOneWidget);
     },
   );
@@ -561,7 +563,6 @@ void main() {
 
       await setPlaces('2');
       expect(draft.views['shared'], {
-        'kind': 'auto',
         'decimals': {'amount': 2},
       });
       await tap(t, find.byTooltip('Choose Original for amount first'));
@@ -572,7 +573,7 @@ void main() {
       await setPlaces('Original');
       expect(draft.views['narrow']['decimals'], isEmpty);
       await tap(t, find.byTooltip('Reset decimals'));
-      expect(draft.views['narrow'], {'kind': 'auto'});
+      expect(draft.views['narrow'], isNull);
       await setPlaces('6');
       await click(t, 'Summary');
       expect(draft.views['narrow'], {'kind': 'summary'});
@@ -655,11 +656,7 @@ void main() {
         ),
       );
       expect(draft.edits, hasLength(1));
-      expect(draft.views['shared'], {
-        'kind': 'auto',
-        'clock': 'relative',
-        'time': 'timestamp',
-      });
+      expect(draft.views['shared'], {'clock': 'relative', 'time': 'timestamp'});
       expect(find.text('Clock field'), findsOneWidget);
       expect(
         find.textContaining('without a time zone stay unchanged'),
@@ -693,12 +690,12 @@ void main() {
       await click(t, 'Narrow');
       await click(t, 'Elapsed');
       await tap(t, find.text('Upcoming').last);
-      expect(draft.views['narrow'], {'kind': 'cards', 'clock': 'upcoming'});
+      expect(draft.views['narrow'], {'clock': 'upcoming'});
       await tap(t, find.byTooltip('Reset clock'));
-      expect(draft.views['narrow'], {'kind': 'cards'});
+      expect(draft.views['narrow'], isNull);
       await click(t, 'Elapsed');
       await tap(t, find.text('Absolute').last);
-      expect(draft.views['narrow'], {'kind': 'cards', 'clock': 'absolute'});
+      expect(draft.views['narrow'], {'clock': 'absolute'});
       await tap(t, find.byTooltip('Reset clock'));
       await click(t, 'Calendar');
       expect(draft.views['narrow'], {'kind': 'calendar', 'clock': 'absolute'});
@@ -735,11 +732,7 @@ void main() {
       findsNothing,
     );
     await tap(t, find.descendant(of: dialog, matching: find.text('due')));
-    expect(draft.views['wide'], {
-      'kind': 'timeline',
-      'time': 'due',
-      'clock': 'upcoming',
-    });
+    expect(draft.views['wide'], {'time': 'due', 'clock': 'upcoming'});
     expect(find.byTooltip('Reset time'), findsNothing);
     await click(t, 'Date field');
     await tap(t, find.text('timestamp').last);
@@ -1016,9 +1009,9 @@ void main() {
       await click(t, 'Narrow');
       await click(t, 'End field');
       await tap(t, find.text('checked').last);
-      expect(draft.views['narrow'], {'kind': 'table', 'end': 'checked'});
+      expect(draft.views['narrow'], {'end': 'checked'});
       await tap(t, find.byTooltip('Reset end'));
-      expect(draft.views['narrow'], {'kind': 'table'});
+      expect(draft.views['narrow'], isNull);
       expect(find.text('Inherited · Shared · done'), findsOneWidget);
       await click(t, 'End field');
       await tap(t, find.text('checked').last);

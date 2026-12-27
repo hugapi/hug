@@ -452,8 +452,7 @@ class _ResultState extends State<_Result> {
   Data get local => rules[width] as Data? ?? const {};
   Data get view => {...base, ...local};
 
-  // A variant requires its renderer. Keep the other inherited properties
-  // live by storing only the individual mappings the author changed.
+  // Field and role edits must keep following the inherited renderer.
   void change(String key, dynamic value) {
     final next = {...local};
     if (value == null) {
@@ -464,7 +463,6 @@ class _ResultState extends State<_Result> {
     if (key == 'kind' || key == 'clock') {
       cleanRoles(next, next['kind'] ?? base['kind'] ?? 'auto');
     }
-    if (next.isNotEmpty) next.putIfAbsent('kind', () => base['kind'] ?? 'auto');
     setView(next.isEmpty ? null : next);
   }
 
@@ -783,12 +781,7 @@ class _ResultState extends State<_Result> {
         'Select a datetime. Values without a time zone keep their original text.',
       );
       if (mounted && field != null) {
-        final next = <String, dynamic>{
-          ...local,
-          'kind': kind,
-          'clock': mode,
-          'time': field,
-        };
+        final next = <String, dynamic>{...local, 'clock': mode, 'time': field};
         cleanRoles(next, kind);
         setView(next);
       }
@@ -860,8 +853,8 @@ class _ResultState extends State<_Result> {
         'badge' || 'group' => value == null || visible.contains(value),
         'kind' =>
           local.length == 1 ||
-              kind != (value ?? 'auto') &&
-                  (!{'timeline', 'calendar'}.contains(value) ||
+              kind == (value ?? 'auto') ||
+              (!{'timeline', 'calendar'}.contains(value) ||
                       dates.contains(base['time'])) &&
                   (value != 'chart' || metrics.contains(base['metric'])) &&
                   (value != 'custom' || validCustom) &&
