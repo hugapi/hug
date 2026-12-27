@@ -57,6 +57,17 @@ pub fn exclusion(symbol: &Symbol) -> Option<&'static str> {
     if symbol.fields.iter().any(|field| field.has_file_hint()) {
         return Some("File inputs require a standalone form.");
     }
+    if symbol.library_bindable
+        && !symbol.has_private_input
+        && symbol
+            .display_rows()
+            .is_some_and(|row| row.page_size.is_some() && !row.after.is_empty())
+        && symbol
+            .adaptive_fields()
+            .all(crate::StaticField::table_filter)
+    {
+        return None;
+    }
     // Dotted dataclass leaves cannot be loaded from scalar examples. Their
     // declaration must independently rule out omitted private parameters,
     // variadics and decorators before accepting the complete public shape.
@@ -102,7 +113,7 @@ pub fn project(symbols: &[Symbol]) -> Model {
             // Count three more lines as one label-and-control row. This is
             // a sizing hint. Both renderers reflow at the actual window width.
             cost = symbol.doc.chars().count().saturating_sub(80).div_ceil(120);
-            for field in &symbol.fields {
+            for field in symbol.adaptive_fields() {
                 cost += field.item_fields.len()
                     + usize::from(field.rows.unwrap_or(1))
                     + usize::from(field.nullable());

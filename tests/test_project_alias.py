@@ -5,6 +5,7 @@ import json
 import unittest
 
 import test_web_command
+from flutter_client import HAS_FLUTTER
 
 SOURCE = """
 from pathlib import Path
@@ -90,7 +91,13 @@ class ProjectAlias(unittest.TestCase):
             ("old", ordinary["old"]["review"]),
         ):
             with self.subTest(name=name, review=review):
-                self.assertIn("review", self.launch(name, review).lower())
+                # Project-only checks run inside the selected renderer. Rust
+                # can reject some invalid selections even earlier.
+                error = self.launch(name, review).lower()
+                if not HAS_FLUTTER and "flutter client missing" in error:
+                    self.assertIn("install hug[app]", error)
+                else:
+                    self.assertIn("review", error)
                 self.assertFalse((self.root / "imported").exists())
 
     def test_other_working_directory_refused_even_with_valid_review(self):

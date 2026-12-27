@@ -10,6 +10,8 @@ import tempfile
 import unittest
 from pathlib import Path
 
+from flutter_client import HAS_FLUTTER
+
 HUG = Path(sysconfig.get_path("scripts")) / ("hug.exe" if os.name == "nt" else "hug")
 
 
@@ -51,6 +53,9 @@ class ScriptCli(unittest.TestCase):
         self.cli("check", "quote.py")
         for action in ("test", "run", "serve", "ui"):
             result = self.cli(action, "quote", status=2)
+            if action == "ui" and not HAS_FLUTTER:
+                self.assertIn("Flutter client missing", result.stderr)
+                continue
             self.assertIn("quote.py:1", result.stderr)
             self.assertIn(sys.executable, result.stderr)
         self.assertEqual(list(self.root.iterdir()), [self.file])

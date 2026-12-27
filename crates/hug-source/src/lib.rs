@@ -85,6 +85,9 @@ pub struct DisplayRows {
     pub record: String,
     pub columns: Vec<OutputField>,
     pub output_only: Vec<String>,
+    /// Only set for a checked, explicitly linked hug.Page reader.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub page_size: Option<u8>,
     /// Direct public hug.refresh declarations only, never inferred readers.
     pub after: Vec<String>,
     /// Possible local snapshot triggers. Never authority to invoke a reader.
@@ -244,6 +247,17 @@ pub fn selected_text(symbol: &Symbol) -> Symbol {
 }
 
 impl Symbol {
+    /// Keep cursor and limit in ordinary signatures but never in the
+    /// controls of a verified, linked page reader.
+    pub fn adaptive_fields(&self) -> impl Iterator<Item = &StaticField> {
+        let paged = self
+            .display_rows()
+            .is_some_and(|row| row.page_size.is_some());
+        self.fields
+            .iter()
+            .filter(move |f| !paged || !matches!(f.name.as_str(), "cursor" | "limit"))
+    }
+
     /// Display hints stay separate from declared API contracts. Elide the
     /// whole shape if any field name signals sensitive information.
     pub fn display_rows(&self) -> Option<&DisplayRows> {

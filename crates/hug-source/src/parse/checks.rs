@@ -866,7 +866,7 @@ fn analyze(
                 for range in std::mem::take(&mut checks.hints.records.unresolved_refresh) {
                     checks.report("HUG-REFRESH-001","unresolved",range,None,
                         "Cannot verify this record refresh from source.",
-                        "Use hug.refresh(recent, after=save) once with a list reader and distinct earlier public writers. Only optional keyword-only string Literal filters are allowed. Use after=(save, correct) for several writers.",
+                        "Use hug.refresh(recent, after=save) once with a list reader or recent(cursor=None, limit=20) -> hug.Page[Record] and distinct earlier public writers. Only optional keyword-only string Literal filters are allowed. Use after=(save, correct) for several writers.",
                     );
                 }
                 if text.contains("collection") {

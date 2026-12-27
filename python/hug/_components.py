@@ -574,10 +574,11 @@ def flatten_with_events(tree) -> tuple:
 
 
 def refresh(reader: Callable, *, after: Callable | tuple[Callable, ...]) -> None:
-    """Opt a local list reader into automatic reads alongside selected writers.
+    """Opt a local record reader into automatic reads alongside selected writers.
 
     Call hug.refresh(recent, after=(create, correct)) once at module level.
-    Choose a read-only function returning list[Record]. Optional keyword-only
+    Choose list[Record] or a hug.Page[Record] reader taking cursor=None
+    and limit=20 for older entries. Optional keyword-only
     string Literal parameters become filters. Defaults apply on the first read.
     Its result should be bounded, for example the latest 20 records. Flutter
     can call it on opening, after success and on explicit refresh. Nothing
@@ -593,9 +594,24 @@ def refresh(reader: Callable, *, after: Callable | tuple[Callable, ...]) -> None
         raise ValueError("Choose public functions defined together in this module.")
     if len({reader, *writers}) != len(writers) + 1:
         raise ValueError("Choose a reader and distinct writers.")
+    params = shape(reader).parameters
+    paging = {"cursor", "limit"} & params.keys()
+    if paging and (
+        len(paging) != 2
+        or params["cursor"].default is not None
+        or type(params["limit"].default) is not int
+        or not 1 <= params["limit"].default <= 100
+        or any(
+            params[n].kind == params[n].POSITIONAL_ONLY
+            or params[n].annotation is not params[n].empty
+            for n in paging
+        )
+    ):
+        raise ValueError("For paging use cursor=None and limit=20 (1 to 100).")
     if any(
         p.kind != p.KEYWORD_ONLY or p.default is p.empty or p.name.startswith("_")
-        for p in shape(reader).parameters.values()
+        for p in params.values()
+        if p.name not in paging
     ):
         raise ValueError(
             "Choose a reader with only optional public keyword-only Literal filters."

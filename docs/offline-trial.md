@@ -227,9 +227,9 @@ and [success behavior](form-success.md).
 - No form? Try `hug list` and select a name. Use `file.py:function`
   for duplicates. Check `hug inspect ticket` for an unresolved annotation.
 - History empty? Check your working directory and database filename.
-- In the paired Linux trial, try `hug ui --flutter file.py` or
-  `hug web --flutter file.py`. Flutter supports a subset of controls.
-  Use the ordinary commands for the full editor. Android experiments
+- In the paired Linux trial, `hug ui file.py` and `hug web file.py`
+  use Flutter by default. Open the same source in `hug design .`
+  or `hug design --web .` for visual editing. Android experiments
   and iPhone builds are separate. This journal runs locally on one
   computer and provides no device synchronization.
 

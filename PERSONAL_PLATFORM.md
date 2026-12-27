@@ -153,3 +153,118 @@ field exposure and permissions independently before any beta update.
 - Next gates include the 30ef4669 scoped project picker, a fresh full
   regression run, reviewing remaining relationship and scheduling friction,
   backup and upgrade checks, then a matched update and morning walkthrough.
+
+## Morning handoff · 27 December
+
+The Linux trial uses core `a1de8d6c`, studio `f1df39b8` and protocol 28.
+Identify the build by source and hashes. The package versions alone
+cannot distinguish it from the previous installation.
+
+| Wheel | SHA-256 |
+| --- | --- |
+| hug | `30fb20df437b18db2c05db1640567b48a7260d98a965bf94c5dae833a888493d` |
+| hug-flutter | `219a16ee13d86a3bd6027b0ea0c3f5fe1acaf760ffb88ee41104f6b1fd53ecfa` |
+| hug-studio | `7570cd237664064a65db4e02544d45e87a88a0e3786796f8c53bfb658ecfd994` |
+
+### Try a change
+
+1. Open a fresh beta or QuickPython shell. Run `hug-try records`.
+   Keep the printed directory. A repeat command makes another copy.
+   Open `hug design .`, select the results, choose a table for wide
+   screens and cards for narrow ones. Review and save. Close studio.
+2. Run `hug ui .`. Give a task a title and choose Bench. Enable Remind
+   and try zero minutes. Correct it to 15. One task should appear with
+   its timestamp. Remind records a preference. It sends no notification.
+   Quit and run `hug web .` from the same folder. Narrow the window.
+3. Stop the server. Run `hug-try team`, inspect `app.py`, and run
+   `hug-team` in a private terminal. Use the full printed link in two
+   browser profiles on this computer. Follow the
+   [two-person correction exercise](docs/workshop-team.md).
+4. Use `hug-try schedule` to compare the two occurrences of 01:30.
+   Use `hug-try blank` to start your own project. The installed
+   `hug docs --manual` has the [offline progression](docs/offline-trial.md).
+
+### How much Python remains?
+
+For an ordinary Python list, the writer can append the dataclass and the
+reader can return the list. A matching, statically verified direct list
+can refresh automatically. For durable history, the 36-line
+[records example](examples/workshop_records/file.py) keeps the record
+and writer parameter intact. Replace the list with an explicit binding,
+use `add` and opt the reader into automatic execution.
+
+```python
+_tasks = hug.store.sqlite("workshop.sqlite3").collection("tasks", Task)
+
+def record(task: Task):
+    return f"Saved task {_tasks.add(task)}."
+
+def recent() -> list[Task]:
+    return list(_tasks.recent().items)
+
+hug.refresh(recent, after=record)
+```
+
+This view stops at twenty entries. The 157-line
+[shared workshop](examples/workshop_team/app.py) adds two identities,
+related projects, cursor paging, filtering, conditional updates and a
+page. Those extra lines include access decisions, time formatting and
+row mapping. A page of records in an automatic interface still needs a
+simpler path. Keep authorization separate from visual membership.
+
+### Verification and limits
+
+- The installed editor saved an inert design. The independent Chromium
+  renderer reopened it with a wide table and narrow cards. The accepted
+  submission caused one write and one refresh. The Linux desktop pair
+  edited a label and returned 12.5 for a single shipping call.
+- All 143 Flutter widget checks passed. The [watch rehearsal](research/workshop-watch.md)
+  passed with the packaged client in WebKit, Firefox and Chromium.
+  The visibility events were simulated. Closing a tab, lost connections,
+  sign-out and revocation were exercised with real local requests.
+- The [upgrade exercise](tools/beta/REHEARSAL.md) used the previous
+  be2eac09/81f678de pair, matching sample archive and optional SDK.
+  Both pinned sessions and a changed file survived update, rollback,
+  a failed protocol check and recovery. The editor wrapper was a stand-in.
+- The [Android emulator](research/workshop-android.md) and
+  [offline APK](research/mobile-offline.md) results were separate experiments.
+  No physical phone, private household connection, offline write queue,
+  iOS installation or notification delivery was verified. Keep the local
+  workshop on loopback. Both users are trusted to edit every session.
+- Next prioritize a private, authenticated two-phone trial with revocation,
+  conflicting edits and a clear reconnect experience. Preserve the explicit
+  boundary between a missing acknowledgement and permission to retry.
+
+### Installation evidence
+
+The paired Linux suite ran 1,648 tests with 310 skipped and no failures.
+A separate core-only run reported four assertions expecting Flutter-specific
+errors. The CLI correctly rejected the missing renderer before executing
+the application. The three affected test modules passed after distinguishing
+these environments, 14 passing and two skipped in each configuration.
+The archived Rust workspace and Clippy passed on 30ef4669. No Rust source
+changed between that revision and the active build.
+
+The launcher verified the installed studio preview and web quote before
+switching. The previous executable still answered the protocol check.
+The backup scripts matched their original hashes. A new QuickPython shell
+reported 0.2.1 and resolved both workshop shortcuts. The installed CLI
+saved a disposable Hinge task and reopened it in another process.
+No reinstallation of QuickPython was required.
+
+[HOPE 312](https://github.com/hugapi/HOPE/blob/46d8a475c674bead3538405f52ce560e2213c906/all/HOPE-312--Application-Storage.md)
+records the choice between an embedded value and a separate identity.
+Nested schema conversions still require explicit work. The candidate
+passed ten embedded-value tests. An additional repeated-list correction
+survived an additive parent migration and rejected a stale edit.
+
+### Development after the freeze
+
+Storage inspection diagnostics a65eb305 passed 327 Rust checks across
+two crates and seven installed data checks. The manual form visibility
+guard 2bb92743 passed 16 projection tests. Keep it out of the installed
+contract until the studio planner and pending-state widgets pass together.
+Five Dart analyzer notices in the archive were addressed separately.
+Analysis was clean and the same 143 widget checks passed after cleanup.
+The running beta still uses the frozen wheels. The archived manual's
+older optional Flutter wording is superseded by the default commands above.

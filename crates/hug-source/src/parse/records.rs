@@ -83,11 +83,15 @@ impl Records<'_> {
         if !matches!(sub.value.as_ref(), Expr::Name(n) if n.id == "list") {
             return None;
         }
-        let record = self.earlier(&sub.slice)?;
+        self.display(&sub.slice, budget)
+    }
+
+    fn display(&self, item: &Expr, budget: &mut usize) -> Option<DisplayRows> {
+        let record = self.earlier(item)?;
         if record.records != 1 || record.columns.len() > 512 {
             return None;
         }
-        let Expr::Name(class) = sub.slice.as_ref() else {
+        let Expr::Name(class) = item else {
             return None;
         };
         *budget = budget.checked_sub(record.list_cost + class.id.len())?;
@@ -101,6 +105,7 @@ impl Records<'_> {
                 .filter(|f| !inputs.contains(&f.name))
                 .map(|f| f.name.clone())
                 .collect(),
+            page_size: None,
             after: vec![],
             passive_after: vec![],
         })
@@ -668,8 +673,11 @@ pub(super) fn collect<'a>(
             _ => {}
         }
     }
-    if hug && !found.lists.is_empty() && bindings.as_ref().is_some_and(|n| n.unique("hug")) {
-        refreshes(body, exports, &mut found, aliases);
+    if hug && !found.types.is_empty() && aliases.hug.is_some() {
+        refreshes(body, exports, &mut found, aliases, &mut list_budget);
+        found
+            .lists
+            .retain(|_, rows| rows.page_size.is_none() || !rows.after.is_empty());
     }
     if !found.lists.is_empty() && found.unresolved_refresh.is_empty() {
         if let Some(names) = bindings {
@@ -679,14 +687,53 @@ pub(super) fn collect<'a>(
     found
 }
 
+// The cursor belongs to the table, never to a user-editable input.
+// Do not discard annotations or effects from non-standard paging options.
+fn page_size(f: &ruff_python_ast::StmtFunctionDef) -> Option<u8> {
+    let p = &f.parameters;
+    if !f.decorator_list.is_empty()
+        || !p.posonlyargs.is_empty()
+        || p.kwarg.is_some()
+        || p.vararg.is_some()
+    {
+        return None;
+    }
+    let mut cursor = false;
+    let mut size = None;
+    for arg in p.args.iter().chain(&p.kwonlyargs) {
+        match arg.name().as_str() {
+            "cursor"
+                if arg.parameter.annotation().is_none()
+                    && matches!(arg.default(), Some(Expr::NoneLiteral(_))) =>
+            {
+                cursor = true
+            }
+            "limit" if arg.parameter.annotation().is_none() => {
+                let Expr::NumberLiteral(n) = arg.default()? else {
+                    return None;
+                };
+                let Number::Int(value) = &n.value else {
+                    return None;
+                };
+                size = Some(value.as_u16().filter(|n| (1..=100).contains(n))? as u8);
+            }
+            "cursor" | "limit" => return None,
+            _ => {}
+        }
+    }
+    cursor.then_some(size).flatten()
+}
+
 /// Read direct declarations without importing the module or following aliases.
 fn refreshes(
     body: &[Stmt],
     exports: &Exports<'_>,
     records: &mut Records<'_>,
     aliases: &Aliases<'_>,
+    budget: &mut usize,
 ) {
     let mut public = BTreeMap::new();
+    let mut paged = BTreeSet::new();
     let mut imported = false;
     for stmt in body {
         match stmt {
@@ -717,6 +764,26 @@ fn refreshes(
                 let Some(f) = public.get(reader.id.as_str()) else {
                     continue;
                 };
+                if let Some(Expr::Subscript(sub)) = f.returns.as_deref() {
+                    if matches!(&*sub.value, Expr::Attribute(a) if a.attr.as_str()=="Page"
+                        && matches!(&*a.value, Expr::Name(n) if n.id=="hug"))
+                        && aliases.hug.is_some_and(|at| at < f.start())
+                    {
+                        if !paged.insert(f.start()) {
+                            records.lists.remove(&f.start());
+                            records.unresolved_refresh.push(call.range());
+                            continue;
+                        }
+                        let (Some(mut rows), Some(limit)) =
+                            (records.display(&sub.slice, budget), page_size(f))
+                        else {
+                            records.unresolved_refresh.push(call.range());
+                            continue;
+                        };
+                        rows.page_size = Some(limit);
+                        records.lists.insert(f.start(), rows);
+                    }
+                }
                 let Some(row) = records.lists.get_mut(&f.start()) else {
                     continue;
                 };
@@ -730,11 +797,15 @@ fn refreshes(
                 };
                 let mut seen = BTreeSet::from([reader.id.as_str()]);
                 let count = f.parameters.iter().count();
-                let filters = count == 0
-                    || (count == f.parameters.kwonlyargs.len() && {
-                        let (_, fields) = super::signature_with_aliases(f, aliases);
-                        fields.len() == count && fields.iter().all(StaticField::table_filter)
-                    });
+                let filters = count == 0 || {
+                    let (_, fields) = super::signature_with_aliases(f, aliases);
+                    fields.len() == count
+                        && fields.iter().all(|field| {
+                            (row.page_size.is_some()
+                                && matches!(field.name.as_str(), "cursor" | "limit"))
+                                || field.table_filter()
+                        })
+                };
                 if row.after.is_empty() && filters && !writers.is_empty() && writers.iter().all(
                     |writer| matches!(writer, Expr::Name(w) if public.contains_key(w.id.as_str()) && seen.insert(w.id.as_str())),
                 ) {

@@ -110,6 +110,7 @@ pub(super) struct ModuleOptions {
     pub layout: Option<String>,
     pub layout_reason: Option<String>,
     independent: Vec<String>,
+    paged: std::collections::BTreeMap<String, u8>,
     visual: Option<hug_source::adaptive::visual::Description>,
     appearance: Option<hug_source::adaptive::appearance::Launch>,
     aliases: bool,
@@ -223,6 +224,17 @@ pub(super) fn module_options(root: &Path, module: &str) -> ModuleOptions {
                 options.selected_text = Some((review.revision.clone(), names));
             }
             if !tools.sections.is_empty() || tools.visual.is_some() {
+                for symbol in &symbols {
+                    if let Some(size) = symbol.display_rows().and_then(|r| r.page_size) {
+                        if tools
+                            .sections
+                            .iter()
+                            .any(|s| s.names.contains(&symbol.name))
+                        {
+                            options.paged.insert(symbol.name.clone(), size);
+                        }
+                    }
+                }
                 if tools.visual.is_some() {
                     options.independent = symbols
                         .iter()
@@ -521,6 +533,9 @@ pub fn run(mut args: impl Iterator<Item = String>) -> Result<u8, String> {
                 }
                 if !options.sections.is_empty() || options.visual.is_some() {
                     data["module_sections"] = json!(options.sections);
+                    if !options.paged.is_empty() {
+                        data["paged_readers"] = json!(options.paged);
+                    }
                     data["module_layout"] = json!(options.layout);
                     data["layout_reason"] = json!(options.layout_reason);
                     if let Some(visual) = options.visual {
