@@ -14,7 +14,9 @@ from typing import Annotated, Literal, Union, get_args, get_origin
 
 from ._errors import Busy
 from ._invariants import (
+    Duration,
     PreconditionError,
+    availability,
     bounds,
     control,
     preconditions,
@@ -213,6 +215,8 @@ def _fields(signature, overrides, converters=None, records=None):
             rule = bounds(annotation, metadata, name)
             if rule:
                 _, kind, choices = rule
+                if isinstance(metadata[0], Duration) and converters is not None:
+                    converters[name] = metadata[0]
             files = [hint for hint in metadata if isinstance(hint, File)]
             if files:
                 if (
@@ -1119,8 +1123,18 @@ def _adapter(
         name: hint for name, hint in converters.items() if isinstance(hint, Reference)
     }
     checks = _record_checks(records)
-    if references or checks:
+    durations = {
+        name: hint.unit
+        for name, hint in converters.items()
+        if isinstance(hint, Duration)
+    }
+    for name in durations:
+        del converters[name]
+    switches = availability(function, records, fields)
+    if references or checks or durations or switches:
         fields = InputFields(fields, references, checks)
+        fields.durations = durations
+        fields.available = switches
     check = preconditions(function, signature, fields, binding)
     positional = tuple(
         (p.name, p.default)

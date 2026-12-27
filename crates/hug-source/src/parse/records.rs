@@ -58,6 +58,9 @@ impl Records<'_> {
                 .map(|leaf| {
                     let mut field = leaf.clone();
                     field.name = format!("{root}.{}", field.name);
+                    if let Some(source) = &mut field.requires_positive {
+                        *source = format!("{root}.{source}");
+                    }
                     field
                 })
                 .collect(),
@@ -94,7 +97,7 @@ fn dataclass(class: &StmtClassDef) -> bool {
 // Only hug.require above a literal dataclass preserves its input shape.
 // Treat the named predicate as opaque. Trusted Python checks its parameters
 // and its implementation. Never copy predicate or message text to a view.
-fn supported_rules(class: &StmtClassDef, record: &Record, names: &Names, hug: bool) -> bool {
+fn supported_rules(class: &StmtClassDef, record: &mut Record, names: &Names, hug: bool) -> bool {
     let (_, rules) = class.decorator_list.split_last().unwrap();
     if rules.is_empty() {
         return true;
@@ -106,28 +109,56 @@ fn supported_rules(class: &StmtClassDef, record: &Record, names: &Names, hug: bo
         let Expr::Call(call) = &rule.expression else {
             return false;
         };
-        let [Expr::Name(predicate)] = call.arguments.args.as_slice() else {
-            return false;
-        };
-        if super::checks::member(call) != Some("require")
-            || !names.unique(predicate.id.as_str())
-            || call.arguments.keywords.len() != 2
-        {
+        if call.arguments.keywords.len() != 2 {
             return false;
         }
         let literal = |key| match &call.arguments.find_keyword(key)?.value {
             Expr::StringLiteral(s) => Some(s.value.to_str()),
             _ => None,
         };
-        literal("field").is_some_and(|name| {
-            !redaction(name).1
-                && record
-                    .leaves
-                    .iter()
-                    .any(|f| f.name == name && !name.contains('.'))
-        }) && literal("message").is_some_and(|m| {
-            !m.trim().is_empty() && m.chars().count() <= 512 && crate::printable(m)
-        })
+        let Some(name) = literal("field") else {
+            return false;
+        };
+        if name.contains('.')
+            || redaction(name).1
+            || !literal("message").is_some_and(|m| {
+                !m.trim().is_empty() && m.chars().count() <= 512 && crate::printable(m)
+            })
+        {
+            return false;
+        }
+        let Some(index) = record.leaves.iter().position(|f| f.name == name) else {
+            return false;
+        };
+        match (super::checks::member(call), call.arguments.args.as_slice()) {
+            (Some("require"), [Expr::Name(predicate)]) => names.unique(predicate.id.as_str()),
+            (Some("requires_positive"), [Expr::StringLiteral(source)]) => {
+                let source = source.value.to_str();
+                if source.contains('.')
+                    || !record
+                        .columns
+                        .iter()
+                        .any(|f| f.name == source && f.kind == "int")
+                    || !record
+                        .leaves
+                        .iter()
+                        .any(|f| f.name == source && f.control == Some("number") && !f.reference)
+                {
+                    return false;
+                }
+
+                let switch = &mut record.leaves[index];
+                if switch.control != Some("checkbox")
+                    || switch.default.as_deref() != Some("False")
+                    || switch.requires_positive.is_some()
+                {
+                    return false;
+                }
+                switch.requires_positive = Some(source.to_owned());
+                true
+            }
+            _ => false,
+        }
     })
 }
 
@@ -453,7 +484,7 @@ pub(super) fn collect<'a>(
                     && simple_type(name).is_none()
                     && !redaction(name).1
                 {
-                    if let Some(record) = describe(
+                    if let Some(mut record) = describe(
                         class,
                         &found,
                         names,
@@ -462,7 +493,7 @@ pub(super) fn collect<'a>(
                         field && names.unique("field"),
                         &mut budget,
                     ) {
-                        if supported_rules(class, &record, names, hug) {
+                        if supported_rules(class, &mut record, names, hug) {
                             found.types.insert(name, record);
                         }
                     }

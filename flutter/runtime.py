@@ -70,6 +70,8 @@ class Session:
         prepared, name, doc, fields = plan
         controls = []
         references = getattr(fields, "references", {})
+        durations = getattr(fields, "durations", {})
+        available = getattr(fields, "available", {})
         for field, kind, choices, default, _, nullable, required in fields:
             rule_hint = None
             upload = {}
@@ -126,6 +128,14 @@ class Session:
             controls.append(
                 {
                     **upload,
+                    **(
+                        {"duration_unit": durations[field]}
+                        if field in durations
+                        else {}
+                    ),
+                    **(
+                        {"available_if": available[field]} if field in available else {}
+                    ),
                     **({"reference": True} if field in references else {}),
                     "name": field,
                     "label": options.get(
@@ -973,7 +983,9 @@ def _visual_nodes(session, forms, presentation):
             raise Unsupported("Update hug-flutter to render this layout block.")
         return dict(block, visual_block=True)
 
-    children = [node for block in design["blocks"] if (node := place(block)) is not None]
+    children = [
+        node for block in design["blocks"] if (node := place(block)) is not None
+    ]
     # Unplaced tools keep the inherited order from the reviewed module sections.
     children.extend(tools.values())
     if presentation["layout"] != "sidebar":

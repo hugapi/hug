@@ -4,6 +4,7 @@ import os
 import secrets
 from dataclasses import dataclass
 from datetime import UTC, datetime
+from pathlib import Path
 from typing import Annotated, Literal
 
 import hug
@@ -19,6 +20,8 @@ def identify(request):
     if all(key and key.isascii() for key in keys.values()):
         for member, key in keys.items():
             if secrets.compare_digest(supplied, key):
+                if Path(f"{member}.revoked").exists():
+                    raise PermissionError
                 return member
     raise PermissionError
 
@@ -126,6 +129,10 @@ def workshop(*, _actor):
     change = hug.form(revise, button="Save changes")
     return hug.column(
         hug.heading("Team workshop"),
+        hug.text(
+            f"Signed in as {_actor}. Refresh Recent to see other members’ changes."
+        ),
+        hug.text("If a save is interrupted, check Recent before submitting again."),
         hug.row(hug.form(create_project, clear_on_success=["title"]), begin),
         hug.table(
             recent,
