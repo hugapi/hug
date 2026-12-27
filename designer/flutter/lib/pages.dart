@@ -16,6 +16,7 @@ part 'page_components.dart';
 part 'page_connections.dart';
 part 'page_events.dart';
 part 'page_image.dart';
+part 'page_routes.dart';
 part 'page_row.dart';
 part 'page_settings.dart';
 part 'page_sketch_links.dart';
@@ -89,6 +90,8 @@ class _PagesState extends State<_Pages> {
   String? problem, notice;
   // Keep just the current inverse. Its digest is issued anew on every review.
   Data? inverse;
+  int? inverseTarget;
+  bool get canReverse => inverse != null && inverseTarget == selected;
   bool redo = false;
 
   @override
@@ -271,6 +274,27 @@ class _PagesState extends State<_Pages> {
     await _load(target, creating: target == null);
   }
 
+  Future<void> _follow(_Visit visit) async {
+    if (busy || draft != null) return;
+    notice = null;
+    await _load(visit.target);
+    if (!mounted || opened == null || selected != visit.target) return;
+    final doc = opened!;
+    final path = visit.node;
+    final links = connections!;
+    if (!visit.matches(doc)) {
+      setState(
+        () => problem =
+            'The page connection changed on disk. Check the reopened page.',
+      );
+      return;
+    }
+    if (path == null) return;
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      if (mounted && connections == links && draft == null) links.focus(path);
+    });
+  }
+
   void _edit(
     String action,
     _Layer layer, {
@@ -415,6 +439,7 @@ class _PagesState extends State<_Pages> {
       notice = removed
           ? 'Removed the page file.'
           : (result['warning'] ?? 'Saved. Reopened the page from disk.');
+      inverseTarget = removed ? null : target;
       await _load(removed ? null : target);
     } catch (e) {
       if (!mounted) return;
@@ -448,7 +473,7 @@ class _PagesState extends State<_Pages> {
           ),
           title: Text(title, overflow: TextOverflow.ellipsis),
           actions: [
-            if (inverse != null && edit == null)
+            if (canReverse && edit == null)
               TextButton.icon(
                 onPressed: busy ? null : () => _submit(reversing: true),
                 label: Text(redo ? 'Redo' : 'Undo'),
@@ -538,7 +563,7 @@ class _PagesState extends State<_Pages> {
                                       : null,
                                 )
                               else if (doc != null) ...[
-                                if (inverse?['op'] == 'layout')
+                                if (canReverse && inverse?['op'] == 'layout')
                                   const Text(
                                     'Undo restores the previous text in a new reviewed edit. Python quoting may change.',
                                   ),
@@ -546,6 +571,7 @@ class _PagesState extends State<_Pages> {
                                   doc,
                                   catalog: catalog,
                                   connections: connections,
+                                  routes: _PageRoutes(doc, pages, _follow),
                                   edit: _edit,
                                   run: (path) => LaunchActions(
                                     call: widget.request,

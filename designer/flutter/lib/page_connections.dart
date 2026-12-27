@@ -9,6 +9,9 @@ class _PageConnections {
     for (final layer in _layers(root)) {
       final node = layer.node;
       if (node['kind'] == 'table') tables.add(layer);
+      if (_routeOf(node) != null) {
+        _anchors[_address(layer.path)] = GlobalKey();
+      }
       if (node['kind'] == 'form' && node['binding'] is String) {
         final String binding = node['binding'];
         forms[binding] = forms.containsKey(binding) ? null : layer;
@@ -44,9 +47,11 @@ class _PageConnections {
 
   String _name(_Layer layer) {
     final node = layer.node;
-    final title = node['kind'] == 'form'
-        ? 'form ${node['binding']}'
-        : 'table ${node['target']}';
+    final title = switch (node['kind']) {
+      'form' => 'form ${node['binding'] ?? node['target']}',
+      'link' => 'link ${_routeOf(node)}',
+      _ => 'table ${node['target']}',
+    };
     return '$title · ${_address(layer.path)}';
   }
 
@@ -91,6 +96,13 @@ class _PageConnections {
     );
   }
 
+  void focus(String address) {
+    final context = _anchors[address]?.currentContext;
+    if (context == null) return;
+    Focus.of(context).requestFocus();
+    Scrollable.ensureVisible(context, alignment: 0.12);
+  }
+
   Widget? links(_Layer layer) {
     final targets = _targets[_address(layer.path)];
     if (targets == null) return null;
@@ -101,12 +113,7 @@ class _PageConnections {
           TextButton.icon(
             icon: const Icon(Icons.link, size: 18),
             label: Text('Show ${_name(target)}'),
-            onPressed: () {
-              final context = _anchors[_address(target.path)]?.currentContext;
-              if (context == null) return;
-              Focus.of(context).requestFocus();
-              Scrollable.ensureVisible(context, alignment: 0.12);
-            },
+            onPressed: () => focus(_address(target.path)),
           ),
       ],
     );

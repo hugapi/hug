@@ -85,8 +85,33 @@ def design(browser, launcher, root):
             "On success · Open /thanks in Flutter"
             in page.locator("body").aria_snapshot()
         )
+        # Follow the placement in each direction without sending a live action.
+        click(page, "Design thanks · /thanks")
+        expect(button(page, "Undo")).to_have_count(0)
+        click(page, "Show success from book · 0.1")
+        expect(
+            page.get_by_role("heading", name="form reserve · 0.1", exact=True)
+        ).to_be_in_viewport()
+        expect(button(page, "Undo")).to_be_enabled()
         assert module.read_bytes() == expected
         assert set(root.iterdir()) == {module}
+    # A direct link has its own address even when it shares a destination.
+    linked = expected.replace(
+        b'hug.heading("Book a seat"),',
+        b'hug.link("View receipt", "/thanks"),',
+    )
+    module.write_bytes(linked)
+    with visit(browser, root, command) as page:
+        expect(button(page, "Open page book · app.py")).to_be_enabled()
+        options = button(page, "Design thanks · /thanks")
+        expect(options).to_have_count(2)
+        options.first.dispatch_event("click")
+        click(page, "Show link from book · 0.0")
+        expect(
+            page.get_by_role("heading", name="link /thanks · 0.0", exact=True)
+        ).to_be_in_viewport()
+        assert set(root.iterdir()) == {module} and module.read_bytes() == linked
+    module.write_bytes(expected)
     return expected
 
 

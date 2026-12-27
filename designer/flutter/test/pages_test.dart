@@ -226,6 +226,103 @@ void main() {
     },
   );
 
+  for (final kind in ['success', 'link']) {
+    testWidgets('Follow a $kind connection to a page and back without Run', (
+      t,
+    ) async {
+      final calls = <Data>[];
+      var changed = false;
+      const routes = [
+        _site,
+        {'route': '/done', 'guarded': false, 'name': 'done'},
+      ];
+      const title = 'Design done · /done';
+      final source = kind == 'link' ? 'link /done · 0.1' : 'form save · 0.1';
+      await _open(t, (message) async {
+        calls.add(message);
+        if (message['op'] == 'actors')
+          return {
+            ..._project,
+            'targets': [
+              _page,
+              {..._page, 'target': 5, 'name': 'done'},
+              {..._page, 'target': 7, 'name': 'done', 'file': 'other.py'},
+            ],
+          };
+        if (message['target'] == 5)
+          return {
+            ..._doc,
+            'name': 'done',
+            'site_routes': routes,
+            'incoming_navigation': [
+              {'name': 'home', 'node': '0.1', 'kind': kind, 'route': '/'},
+            ],
+            'page': {
+              'name': 'done',
+              'route': '/done',
+              'root': {
+                'kind': 'text',
+                'properties': {
+                  'text': {'value': 'Finished'},
+                },
+              },
+            },
+          };
+        return {
+          ..._doc,
+          'site_routes': routes,
+          'page': {
+            'name': 'home',
+            'route': '/',
+            'root': {
+              'kind': 'column',
+              'children': [
+                {
+                  'kind': 'text',
+                  'properties': {
+                    'text': {'value': 'Intro'},
+                  },
+                },
+                if (kind == 'link')
+                  {
+                    'kind': 'link',
+                    'properties': {
+                      'label': {'value': 'Next'},
+                      'path': {'value': changed ? '/other' : '/done'},
+                    },
+                  }
+                else
+                  {
+                    'kind': 'form',
+                    'target': 'save',
+                    'fields': ['name'],
+                    'properties': {
+                      'navigate_on_success': {
+                        'value': changed ? '/other' : '/done',
+                      },
+                    },
+                  },
+              ],
+            },
+          },
+        };
+      });
+      await _click(t, title);
+      final back = 'Show $kind from home · 0.1';
+      await _click(t, back);
+      expect(Focus.of(t.element(find.text(source))).hasPrimaryFocus, isTrue);
+      expect(find.text(source).hitTestable(), findsOneWidget);
+      await _click(t, title);
+      changed = true;
+      await _click(t, back);
+      expect(find.textContaining('connection changed on disk'), findsOneWidget);
+      expect(find.text(title), findsNothing);
+      expect(calls.where((c) => c['op'] != 'actors'), [
+        for (final id in [4, 5, 4, 5, 4]) {'op': 'open', 'target': id},
+      ]);
+    });
+  }
+
   testWidgets('Do not guess a target for ambiguous bindings', (t) async {
     final root = (_doc['page'] as Data)['root'] as Data;
     final layers = List<Data>.of(root['children'] as List<Data>);
