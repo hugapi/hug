@@ -22,7 +22,8 @@ pub(super) fn check(
     eligible: &BTreeSet<String>,
     scope: &str,
 ) -> Result<(), String> {
-    let mut ids = BTreeSet::new();
+    let mut ids = std::collections::BTreeMap::new();
+    let mut links = Vec::new();
     let mut tools = BTreeSet::new();
     let mut queue: Vec<_> = blocks.iter().rev().map(|b| (b, 1, false)).collect();
     while let Some((b, depth, layered)) = queue.pop() {
@@ -35,7 +36,7 @@ pub(super) fn check(
                 .id
                 .bytes()
                 .all(|c| c.is_ascii_alphanumeric() || matches!(c, b'_' | b'-'))
-            || !ids.insert(&b.id)
+            || ids.insert(&b.id, b).is_some()
         {
             return Err(format!("Use a unique, short placement ID in {scope}."));
         }
@@ -76,6 +77,7 @@ pub(super) fn check(
         match (kind, b.text.as_deref(), b.target.as_ref()) {
             ("heading" | "text" | "label" | "help", Some(value), None) if text(value, 4096) => {}
             ("spacer" | "divider" | "icon", None, None) => {}
+            ("reuse", None, Some(source)) => links.push((b, source, depth)),
             ("tool", None, Some(_)) if layered => {
                 return Err(invalid(
                     "Keep interactive controls outside a layered stack.",
@@ -95,6 +97,42 @@ pub(super) fn check(
                     "Choose supported content or a distinct eligible tool.",
                 ))
             }
+        }
+    }
+    // Validate definitions after collection so the placement may come first.
+    // A link never copies another link or an executable control.
+    let mut size = ids.len();
+    for (usage, source, depth) in links {
+        let Some(def) = ids
+            .get(source)
+            .filter(|b| CONTAINERS.contains(&b.kind.as_str()))
+        else {
+            return Err(format!("{scope} placement {} needs an existing display group. Restore it or detach the placement first.",usage.id));
+        };
+        if !bounds(
+            usage.min_width.or(def.min_width),
+            usage.max_width.or(def.max_width),
+        ) || !bounds(
+            usage.min_height.or(def.min_height),
+            usage.max_height.or(def.max_height),
+        ) {
+            return Err(format!(
+                "Check the size on {} against the limits on its source group.",
+                usage.id
+            ));
+        }
+        let mut pending = vec![(*def, depth)];
+        while let Some((item, level)) = pending.pop() {
+            if matches!(item.kind.as_str(), "tool" | "reuse") {
+                return Err(format!("Keep tools and links to other groups outside shared group {source}. Detach {} before adding them.",usage.id));
+            }
+            size += item.children.len();
+            if size > 512 || level > 12 {
+                return Err(
+                    "Including linked groups, use up to 512 placements and 12 levels.".into(),
+                );
+            }
+            pending.extend(item.children.iter().map(|child| (child, level + 1)));
         }
     }
     Ok(())
@@ -131,6 +169,29 @@ mod tests {
         )
         .is_err());
     }
+    #[test]
+    fn references_are_finite_display_only_and_respect_inherited_bounds() {
+        let mut b: Vec<Block> = serde_json::from_value(json!([
+            {"kind":"reuse","id":"again","target":"address","padding":8},
+            {"kind":"card","id":"address","max_width":420,"children":[{"id":"street","kind":"label","text":"Studio"}]}
+        ])).unwrap();
+        let valid =
+            |items: &[Block]| check(items, &BTreeSet::from(["a.py:f".to_string()]), "a.py").is_ok();
+        assert!(valid(&b));
+        assert!(!valid(&b[..1]));
+        b[0].min_width = Some(480);
+        assert!(!valid(&b));
+        b[0].min_width = None;
+        b[1].children =
+            vec![
+                serde_json::from_value(json!({"kind":"tool","target":"a.py:f","id":"x"})).unwrap(),
+            ];
+        assert!(!valid(&b));
+        let usage = b.remove(0);
+        b[0].children = vec![usage];
+        assert!(!valid(&b));
+    }
+
     #[test]
     fn containment() {
         let allowed = BTreeSet::from(["a.py:f".into()]);
