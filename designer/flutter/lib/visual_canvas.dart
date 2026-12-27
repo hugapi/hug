@@ -283,6 +283,81 @@ class _CanvasState extends State<_Canvas> {
     });
   }
 
+  Data? originalRecord;
+
+  Future<void> _connectRecord() async {
+    final spec = sketch;
+    if (spec == null || !VisualProperties.commitFocused()) return;
+    final project = await widget.request({'op': 'rescan'});
+    if (!mounted) return;
+    if (project['can_create'] != true ||
+        (project['recovery'] as List? ?? const []).isNotEmpty) {
+      throw const FormatException(
+        'Open the project folder and resolve interrupted saves first.',
+      );
+    }
+    final root = project['adaptive'] as Data?;
+    final registered = {
+      for (final entry in _items(project['targets']))
+        if (_strings(entry['surfaces']).isNotEmpty) _file(entry),
+    };
+    final files = <String, Set<String>>{};
+    for (final entry in _items(root?['entries'])) {
+      final file = _file(entry);
+      if (entry['eligible'] == true && !registered.contains(file)) {
+        (files[file] ??= <String>{}).add(_key(entry));
+      }
+    }
+    files.removeWhere((_, names) => names.length < 2);
+    if (root == null || files.isEmpty) {
+      throw const FormatException(
+        'Add a matching public writer and list reader to the same Python module, then connect again.',
+      );
+    }
+    final file = files.length == 1
+        ? files.keys.single
+        : await _pickRecordModule(context, files.keys.toList());
+    if (!mounted || file == null) return;
+    final current = root['visual']?['scope'] == file
+        ? root
+        : (await widget.request({
+                'op': 'adaptive_scope',
+                'scope': file,
+                if (root['scope_revision'] != null)
+                  'scope_revision': root['scope_revision'],
+              }))['adaptive']
+              as Data?;
+    if (!mounted) return;
+    final visual = current?['visual'] as Data?;
+    if (visual == null || visual['scope'] != file) {
+      throw FormatException(
+        current?['visual_warning'] ??
+            'Check the module before connecting the sketch.',
+      );
+    }
+    final verified = <String>{};
+    for (final key in files[file]!) {
+      final target = _verified(project, key);
+      if (target != null && visual['tools']?[key]?['target'] == target)
+        verified.add(key);
+    }
+    final binding = RecordBinding(spec, visual, verified);
+    final choice = await _pickRecord(context, binding);
+    if (choice == null || !mounted) return;
+    final bound = binding.bind(model, choice.writer, choice.reader);
+    setState(() {
+      originalSketch = model;
+      originalRecord = spec;
+      sketch = null;
+      model = bound;
+      plan = current!;
+      selection = VisualDesign.flatten(model.visible)
+          .firstWhere((b) => b['target'] == choice.writer)['id'];
+      tab = 1;
+      generation++;
+    });
+  }
+
   Future<void> detachSketch() async {
     final original = originalSketch;
     if (original == null || busy) return;
@@ -297,8 +372,10 @@ class _CanvasState extends State<_Canvas> {
     if (!mounted) return;
     setState(() {
       model = original;
+      sketch = originalRecord;
       plan = widget.plan;
       originalSketch = null;
+      originalRecord = null;
       problem = null;
       selection = null;
       tab = 1;
@@ -530,6 +607,7 @@ class _CanvasState extends State<_Canvas> {
           .firstOrNull;
       plan = next!;
       originalSketch = null;
+      originalRecord = null;
       model = fresh;
       generation++;
       final updated = VisualDesign.flatten(model.visible)
@@ -600,6 +678,10 @@ class _CanvasState extends State<_Canvas> {
 
   Future<void> review({bool history = false}) => guard(() async {
     if (!history && (!VisualProperties.commitFocused() || !model.dirty)) return;
+    if (creating && model.source['attach_only'] == true && !history) {
+      await _connectRecord();
+      return;
+    }
     if (blank && !history) {
       if (model.unbound != null || attachOnly) {
         await _bind();
@@ -948,7 +1030,13 @@ class _CanvasState extends State<_Canvas> {
                   icon: const Icon(Icons.article_outlined),
                   label: const Text('Create page from sketch'),
                 ),
-              if ((blank && !attachOnly && model.unbound == null) || creating)
+              if (creating)
+                OutlinedButton.icon(
+                  onPressed: () => guard(_connectRecord),
+                  icon: const Icon(Icons.link),
+                  label: const Text('Connect to existing module'),
+                ),
+              if ((blank && model.unbound == null) || creating)
                 FilledButton.icon(
                   onPressed: collection,
                   icon: const Icon(Icons.dataset_outlined),

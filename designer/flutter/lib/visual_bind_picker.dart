@@ -238,3 +238,124 @@ Future<Map<String, String>?> _pickInteractions(
     ),
   );
 }
+
+Future<String?> _pickRecordModule(BuildContext context, List<String> modules) {
+  return showDialog<String>(
+    context: context,
+    builder: (ctx) => AlertDialog(
+      title: const Text('Connect to existing module'),
+      scrollable: true,
+      content: Column(
+        crossAxisAlignment: CrossAxisAlignment.stretch,
+        children: [
+          const Text('Choose a module to check for a matching form and list.'),
+          for (final module in modules)
+            TextButton(
+              onPressed: () => Navigator.pop(ctx, module),
+              child: Text(module),
+            ),
+        ],
+      ),
+      actions: [
+        TextButton(
+          onPressed: () => Navigator.pop(ctx),
+          child: const Text('Cancel'),
+        ),
+      ],
+    ),
+  );
+}
+
+Future<({String writer, String reader})?> _pickRecord(
+  BuildContext context,
+  RecordBinding binding,
+) {
+  final name = binding.record;
+  String? writer = binding.writers.length == 1 ? binding.writers.single : null;
+  String? reader = binding.readers.length == 1 ? binding.readers.single : null;
+  Widget choice(
+    String role,
+    List<String> options,
+    String? value,
+    ValueChanged<String?> set,
+  ) => DropdownButtonFormField<String>(
+    initialValue: value,
+    isExpanded: true,
+    decoration: InputDecoration(labelText: role),
+    items: [
+      for (final id in options)
+        DropdownMenuItem(value: id, child: Text(id.split(':').last)),
+    ],
+    onChanged: set,
+  );
+  return showDialog<({String writer, String reader})>(
+    context: context,
+    builder: (ctx) => StatefulBuilder(
+      builder: (ctx, update) => AlertDialog(
+        title: Text('Connect $name'),
+        scrollable: true,
+        content: SizedBox(
+          width: 500,
+          child: Column(
+            spacing: 12,
+            crossAxisAlignment: CrossAxisAlignment.stretch,
+            children: [
+              Text(
+                binding.module.scope,
+                style: Theme.of(ctx).textTheme.titleMedium,
+              ),
+              Text('${binding.parameter}: $name · ${binding.signature}'),
+              if (binding.spec['timestamp'] case final String stamp)
+                Text('Output only · $stamp: datetime'),
+              if (binding.writers.isEmpty || binding.readers.isEmpty) ...[
+                if (binding.writers.isEmpty)
+                  Text(
+                    'No matching writer. Use a single required ${binding.parameter}: $name parameter with these required fields.',
+                  ),
+                if (binding.readers.isEmpty)
+                  Text(
+                    'No matching reader. Use a function with no inputs returning list[$name] with these public fields.',
+                  ),
+                const Text(
+                  'Both tools must be visible and unplaced. Check the module or edit the collection, then try again.',
+                ),
+              ] else ...[
+                choice(
+                  'Writer',
+                  binding.writers,
+                  writer,
+                  (v) => update(() => writer = v),
+                ),
+                choice(
+                  'Reader',
+                  binding.readers,
+                  reader,
+                  (v) => update(() => reader = v),
+                ),
+                if (writer != null && reader != null)
+                  Text(binding.effect(writer!, reader!)),
+                const Text(
+                  'Place the sketch before the remaining tools. Keep the module’s storage, membership, access and behavior. Only presentation settings are proposed. Review them before saving.',
+                ),
+              ],
+            ],
+          ),
+        ),
+        actions: [
+          TextButton(
+            onPressed: () => Navigator.pop(ctx),
+            child: const Text('Cancel'),
+          ),
+          if (binding.writers.isNotEmpty && binding.readers.isNotEmpty)
+            FilledButton(
+              onPressed: writer == null || reader == null
+                  ? null
+                  : () =>
+                        Navigator.pop(ctx, (writer: writer!, reader: reader!)),
+              child: const Text('Use these functions'),
+            ),
+        ],
+      ),
+    ),
+  );
+}

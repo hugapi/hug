@@ -389,3 +389,200 @@ VisualDesign bindSketch(
   if (module.rejection case final String reason) throw FormatException(reason);
   return module;
 }
+
+/// Match declarations on one module revision, never inferred field labels.
+class RecordBinding {
+  RecordBinding(this.spec, Data visual, Set<String> verified)
+    : module = _module(visual) {
+    final placed = VisualDesign.flatten(module.blocks)
+        .where((b) => b['kind'] == 'tool')
+        .map((b) => b['target'])
+        .toSet();
+    for (final key in module.members) {
+      if (!verified.contains(key) || placed.contains(key)) continue;
+      final tool = module.tools[key] as Data;
+      final shape = module.results[key] as Data?;
+      if (shape == null && _matchesWriter(tool)) writers.add(key);
+      if (shape != null && _matchesReader(tool, shape)) readers.add(key);
+    }
+  }
+  final Data spec;
+  final VisualDesign module;
+  final writers = <String>[], readers = <String>[];
+  String get record => spec['record'];
+  String get parameter => spec['parameter'];
+  late final fields = {
+    for (final input in spec['fields'])
+      input['name'] as String: input['kind'] as String,
+  };
+  String get signature =>
+      fields.entries.map((e) => '${e.key}: ${e.value}').join(', ');
+
+  bool _matchesWriter(Data tool) {
+    final fact = tool['record'];
+    if (fact is! Data ||
+        fact['name'] != record ||
+        fact['parameter'] != parameter)
+      return false;
+    final expected = {
+      for (final e in fields.entries) '$parameter.${e.key}': e.value,
+    };
+    for (final input in tool['fields']) {
+      if (input is! Data ||
+          input['required'] != true ||
+          input['nullable'] == true ||
+          input['reference'] == true ||
+          input['inferred_from_default'] == true ||
+          !_scalars.contains(input['type']) ||
+          expected.remove(input['name']) != input['type'])
+        return false;
+    }
+    return expected.isEmpty;
+  }
+
+  bool _matchesReader(Data tool, Data shape) {
+    final timestamp = spec['timestamp'];
+    if (shape['record'] != record ||
+        shape['page_size'] != null ||
+        (tool['fields'] as List).isNotEmpty ||
+        shape['fields'] is! List ||
+        shape['columns'] is! List ||
+        shape['output_only'] is! List)
+      return false;
+    final expected = {
+      ...fields,
+      if (timestamp != null) timestamp as String: 'datetime',
+    };
+    final columns = shape['columns'] as List;
+    final generated = shape['output_only'] as List;
+    if (columns.length != expected.length ||
+        !columns.toSet().containsAll(expected.keys) ||
+        (timestamp == null
+            ? generated.isNotEmpty
+            : generated.length != 1 || generated.single != timestamp))
+      return false;
+    for (final field in shape['fields']) {
+      if (field is! Data ||
+          field['kind'] is! String ||
+          expected.remove(field['name']) != field['kind'])
+        return false;
+    }
+    return expected.isEmpty;
+  }
+
+  String effect(String writer, String reader) {
+    final name = writer.split(':').last;
+    if (module.writers(reader).contains(writer)) {
+      return module.results[reader]['after'] != null
+          ? 'Python already calls this reader on open and after $name succeeds.'
+          : 'A passive list snapshot updates after $name succeeds without calling the reader.';
+    }
+    return module.writers(reader).any(module.members.contains)
+        ? 'This result updates after other actions. Review Refresh connections after saving to add $name.'
+        : 'This reader stays manual. To refresh after $name, review Refresh connections after saving.';
+  }
+
+  VisualDesign bind(VisualDesign sketch, String writer, String reader) {
+    if (!writers.contains(writer) ||
+        !readers.contains(reader) ||
+        writer == reader ||
+        sketch.source['sketch'] != true ||
+        sketch.scope != spec['path'])
+      throw const FormatException(_refresh);
+    if (sketch.members.length != 2 ||
+        !['writer', 'reader'].every(
+          (role) => sketch.members.contains('${sketch.scope}:${spec[role]}'),
+        )) {
+      throw const FormatException(
+        'Restore both sketched tools before connecting them.',
+      );
+    }
+    final target = _module(module.source);
+    final next = {
+      'path': target.scope,
+      'writer': writer.split(':').last,
+      'reader': reader.split(':').last,
+    };
+    // Capture both roles in sketch order, including its automatic suffix.
+    final copy = VisualDesign(sketch.source)
+      ..draft = jsonDecode(jsonEncode(sketch.draft));
+    copy.design['blocks'] = copy.fresh();
+    final incoming = copy.collectionDraft(spec, next);
+    final design = incoming['visual'] as Data;
+    if (sketch.curated && !target.curated) {
+      throw const FormatException(
+        'Switch the sketch to automatic membership to preserve the existing module membership.',
+      );
+    }
+    final combined = <Data>[
+      ...(design['blocks'] as List).cast<Data>(),
+      ...target.blocks,
+    ];
+    _check(combined);
+    void merge(Data destination, Data additions) {
+      for (final e in additions.entries) {
+        if (destination.containsKey(e.key) &&
+            jsonEncode(destination[e.key]) != jsonEncode(e.value)) {
+          throw FormatException(
+            'The module already has settings for ${e.key}. Reset the conflicting sketch setting or choose another module.',
+          );
+        }
+        destination[e.key] = e.value;
+      }
+    }
+
+    final layout = incoming['layout'];
+    if (layout != 'inherit' &&
+        target.draft['layout'] != 'inherit' &&
+        layout != target.draft['layout']) {
+      throw const FormatException(
+        'Choose Inherited in the sketch to keep the existing module layout.',
+      );
+    }
+    if (design['results'].containsKey(reader) &&
+        (target.resultSources.containsKey(reader) ||
+            target.following(reader).isNotEmpty)) {
+      throw const FormatException(
+        'Resolve the existing shared result view before changing this mapping.',
+      );
+    }
+    target.edit(() {
+      target.design['blocks'] = combined;
+      if (layout != 'inherit') target.draft['layout'] = layout;
+      for (final key in ['forms', 'results', 'prefills']) {
+        if (design[key] case final Data changes when changes.isNotEmpty) {
+          merge((target.design[key] ??= <String, dynamic>{}) as Data, changes);
+        }
+      }
+      merge(
+        target.draft['organization']['groups'],
+        incoming['organization']['groups'],
+      );
+      for (final layer in sketch.layers) {
+        final scope = layer['scope'] == sketch.scope
+            ? target.scope
+            : layer['scope'];
+        final rules = layer['rules'] as Data;
+        if (rules.isEmpty ||
+            (scope != target.scope &&
+                sketch.draft['appearance']?[scope] == null))
+          continue;
+        final saved = target.layers
+            .where((l) => l['scope'] == scope)
+            .firstOrNull;
+        if (saved == null)
+          throw const FormatException(
+            'Reset the sketch appearance before changing modules.',
+          );
+        final merged = <String, dynamic>{...saved['rules'] as Data};
+        merge(merged, rules);
+        if (jsonEncode(merged) != jsonEncode(saved['rules'])) {
+          (target.draft['appearance'] ??= <String, dynamic>{})[scope] = merged;
+        }
+      }
+    });
+    if (target.rejection case final String reason)
+      throw FormatException(reason);
+    return target;
+  }
+}
