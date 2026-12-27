@@ -78,6 +78,12 @@ def design(page, root, reset):
         click(page, "Grid")
         page.get_by_role("checkbox", name="Narrow", exact=True).dispatch_event("click")
         click(page, "Automatic")
+        expect(
+            page.get_by_text("Showing 2 of 3 public fields", exact=False)
+        ).to_be_attached()
+        click(page, "Move units up")
+        click(page, "Reset fields")
+        expect(button(page, "Move units up")).to_be_attached()
         expect(button(page, "Reset Narrow")).to_be_attached()
     expected = {READER: BASE if reset else WIDE}
     layout = root / "hug.layout.toml"

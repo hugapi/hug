@@ -618,6 +618,7 @@ class _ResultState extends State<_Result> {
     final choice = view;
     final kind = choice['kind'] ?? 'auto';
     final mappedRows = const {
+      'auto',
       'cards',
       'list',
       'grid',
@@ -703,7 +704,8 @@ class _ResultState extends State<_Result> {
         !columns.containsAll(visible) ||
         title != null && !visible.contains(title) ||
         subtitle != null && (!visible.contains(subtitle) || subtitle == title);
-    final mapped = tie == null && !stale && kind != 'auto';
+    final mapped = tie == null && !stale;
+    final ordered = mapped && !numeric;
 
     Future<String?> chooseField(
       List<String> options,
@@ -973,7 +975,7 @@ class _ResultState extends State<_Result> {
                     ),
                   if (!stale && kind == 'auto')
                     Text(
-                      'The app chooses how to show the ${columns.length} public ${columns.length == 1 ? 'field' : 'fields'}.',
+                      'Showing ${fields.length} of ${columns.length} public fields. The app uses cards in compact spaces and a table when there is room.',
                     ),
                   if (!stale && kind != 'summary') ...[
                     SwitchListTile(
@@ -1083,8 +1085,15 @@ class _ResultState extends State<_Result> {
                     Text(
                       kind == 'summary'
                           ? 'Count records on this page. A numeric field also shows its sum.'
-                          : 'One bar per record on this page.',
+                          : 'One bar per record on this page. The title and numeric field determine what appears.',
                     ),
+                    if (available.isNotEmpty)
+                      const Text(
+                        'Restore hidden fields below to make them available for mapping.',
+                      ),
+                    if (local.containsKey('fields') ||
+                        base.containsKey('fields'))
+                      origin('fields', 'Available fields'),
                   ],
                   if (mapped && kind == 'json')
                     const Text(
@@ -1160,7 +1169,7 @@ class _ResultState extends State<_Result> {
                       label: const Text('Reuse view'),
                     ),
                   ],
-                  if (mapped) ...[
+                  if (ordered) ...[
                     Text(switch (kind) {
                       'cards' => 'Card fields',
                       'list' => 'List fields',
@@ -1178,7 +1187,7 @@ class _ResultState extends State<_Result> {
               ],
             ),
           ),
-          if (mapped)
+          if (ordered)
             SliverReorderableList(
               itemCount: fields.length,
               onReorderItem: move,

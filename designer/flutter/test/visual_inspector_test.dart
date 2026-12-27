@@ -229,6 +229,26 @@ void main() {
     },
   );
 
+  testWidgets('Automatic keeps inherited fields visible and editable', (
+    t,
+  ) async {
+    final draft = Draft(activity());
+    await draft.show(t);
+    await click(t, 'Cards');
+    await tap(t, find.byTooltip('Hide author'));
+    await click(t, 'Narrow');
+    await click(t, 'Automatic');
+    expect(find.textContaining('Showing 2 of 3 public fields'), findsOneWidget);
+    await tap(t, find.byTooltip('Move timestamp up'));
+    expect(draft.views['narrow']['fields'], ['timestamp', 'title']);
+    await click(t, 'author');
+    expect(draft.views['narrow']['fields'], ['timestamp', 'title', 'author']);
+    expect(draft.views['shared']['fields'], ['title', 'timestamp']);
+    await tap(t, find.byTooltip('Reset fields'));
+    expect(draft.views['narrow'], {'kind': 'auto'});
+    expect(find.textContaining('Showing 2 of 3 public fields'), findsOneWidget);
+  });
+
   testWidgets(
     'Keyboard toggles a view, reorders public fields and retains the last one',
     (t) async {
@@ -535,7 +555,9 @@ void main() {
     expect(find.text('Choose a numeric field'), findsOneWidget);
     await click(t, 'minutes');
     expect(draft.views['shared'], {'kind': 'chart', 'metric': 'minutes'});
+    expect(find.textContaining('Drag or use the arrows'), findsNothing);
     await click(t, 'Summary');
+    expect(find.textContaining('Drag or use the arrows'), findsNothing);
     expect(draft.views['shared'], {'kind': 'summary', 'metric': 'minutes'});
     await tap(t, find.byTooltip('Reset metric'));
     expect(draft.views['shared'], {'kind': 'summary'});
@@ -555,12 +577,24 @@ void main() {
       await tap(t, find.text('Relative').last);
       expect(find.text('Choose a clock field'), findsOneWidget);
       expect(find.text('_secret'), findsNothing);
-      expect(find.text('day'), findsNothing);
+      expect(
+        find.descendant(
+          of: find.byType(AlertDialog),
+          matching: find.text('day'),
+        ),
+        findsNothing,
+      );
       await click(t, 'Cancel');
       expect(draft.edits, isEmpty);
       await click(t, 'Absolute');
       await tap(t, find.text('Relative').last);
-      await click(t, 'timestamp');
+      await tap(
+        t,
+        find.descendant(
+          of: find.byType(AlertDialog),
+          matching: find.text('timestamp'),
+        ),
+      );
       expect(draft.edits, hasLength(1));
       expect(draft.views['shared'], {
         'kind': 'auto',
