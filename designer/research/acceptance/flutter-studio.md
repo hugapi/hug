@@ -71,3 +71,27 @@ then Browser, Trust and run and Stop app.
 The subsequent source changes for inert record fields and string lists
 passed Flutter analysis, 52 Flutter tests and 16 Python checks against
 the same environment. The 84b358dc wheel predates these preview changes.
+
+## Default Flutter candidate
+
+Linux x86-64 archive 81f678de includes the record and list preview changes.
+The clean installation used these SHA-256 digests.
+
+| Wheel | Revision | SHA-256 |
+| --- | --- | --- |
+| hug | 3e373a46 | `06daac7b2270ee95286a920b2b0e85cf96d9ecf66d5b2f05a8f265e1fdaf22c6` |
+| hug-flutter | 3e373a46 | `0396995e7ecf454d40043f2b59610b4efca4f9d74b20c66601ca02fd533f5074` |
+| hug-studio | 81f678de | `151a35b8bff5961911a621c0a0f3ac5df19da8cba46d29c3691b512fbc7bcf1d` |
+
+Flutter analysis and 52 tests, Rust formatting, Clippy, 166 Rust tests and
+16 Python checks passed. With HUG_APP_RENDERER unset, Linux desktop and
+Chromium displayed disabled parcel.mass and tags controls. Chromium saved
+and reopened a custom mass label without importing or changing the Python
+source. Direct library launch, module and library stale and denied reviews,
+single approval and Stop passed. The complete Chromium rehearsal exercised
+managed cancellation before import, approved launch, Stop, examples, a
+stub, a raw greeting and a linked board restarted without studio.
+
+On the first board run after validation, the standalone app's Email control
+lost the initial m of the synthetic address at rehearse.py line 374.
+The entire unchanged rehearsal passed on repeat. The cause remains open.
