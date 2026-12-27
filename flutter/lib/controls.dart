@@ -512,6 +512,21 @@ class _HugFormState extends State<HugForm> {
     );
   }
 
+  // Take one local clock reading on explicit activation, never on preview
+  // or rebuild. The Python date/time inputs use offset-free wall time.
+  void _useClock(String name, String kind) {
+    if (!_enabled || _nulls.contains(name)) return;
+    final local = DateTime.now().toIso8601String();
+    final draft = switch (kind) {
+      'date' => local.substring(0, 10),
+      'time' => local.substring(11, 19),
+      _ => local.substring(0, 19),
+    };
+    _text[name]!.text = draft;
+    _edit(name, draft);
+    _focusField(name);
+  }
+
   Future<void> _pick(String name, String kind) async {
     final generation = _generation;
     final original = _text[name]!.text;
@@ -821,7 +836,7 @@ class _HugFormState extends State<HugForm> {
       );
     }
     final rows = field['rows'] as int?;
-    return TextField(
+    final input = TextField(
       autofillHints: null,
       autocorrect: false,
       key: ValueKey((name, _resets[name])),
@@ -843,6 +858,22 @@ class _HugFormState extends State<HugForm> {
               _ => TextInputType.text,
             },
       onChanged: (value) => _edit(name, value),
+    );
+    if (format == null) return input;
+    final shortcut = kind == 'date' ? 'Today' : 'Now';
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.end,
+      children: [
+        input,
+        TextButton(
+          onPressed: enabled ? () => _useClock(name, kind) : null,
+          child: Text(
+            shortcut,
+            semanticsLabel:
+                'Use ${shortcut.toLowerCase()} for $label, device local time',
+          ),
+        ),
+      ],
     );
   }
 
@@ -1011,6 +1042,7 @@ class _RecordView extends StatelessWidget {
     this.rows,
     this.title,
     this.subtitle,
+    this.time,
   );
 
   final String kind;
@@ -1018,6 +1050,7 @@ class _RecordView extends StatelessWidget {
   final List<List<String>> rows;
   final int? title;
   final int? subtitle;
+  final int? time;
 
   static _RecordView? resolve(HugRecords source, double width) {
     final names = source.fieldNames ?? source.columns;
@@ -1033,7 +1066,14 @@ class _RecordView extends StatelessWidget {
     }
     final props = {if (shared is Map) ...shared, if (target is Map) ...target};
     final kind = props['kind'] ?? 'auto';
-    if (!const {'auto', 'cards', 'table', 'grid', 'list'}.contains(kind)) {
+    if (!const {
+      'auto',
+      'cards',
+      'table',
+      'grid',
+      'list',
+      'timeline',
+    }.contains(kind)) {
       return null;
     }
     final fields = props['fields'] ?? names;
@@ -1044,6 +1084,11 @@ class _RecordView extends StatelessWidget {
     }
     final title = props['title'];
     final subtitle = props['subtitle'];
+    final time = kind == 'timeline' ? props['time'] : null;
+    if (kind == 'timeline' &&
+        (!fields.contains(time) || time == title || time == subtitle)) {
+      return null;
+    }
     if ((title != null && (title == subtitle || !fields.contains(title))) ||
         (subtitle != null && !fields.contains(subtitle))) {
       return null;
@@ -1061,6 +1106,7 @@ class _RecordView extends StatelessWidget {
       ],
       title == null ? null : fields.indexOf(title),
       subtitle == null ? null : fields.indexOf(subtitle),
+      time == null ? null : fields.indexOf(time),
     );
   }
 
@@ -1085,6 +1131,7 @@ class _RecordView extends StatelessWidget {
     }
 
     Widget entry(List<String> row) {
+      final compact = kind == 'list' || kind == 'timeline';
       Widget primary(int field, TextStyle? style) => Text(
         row[field],
         style: style,
@@ -1092,10 +1139,10 @@ class _RecordView extends StatelessWidget {
       );
       return Container(
         padding: EdgeInsets.symmetric(
-          horizontal: kind == 'list' ? 0 : 14,
-          vertical: kind == 'list' ? 6 : 12,
+          horizontal: compact ? 0 : 14,
+          vertical: compact ? 6 : 12,
         ),
-        decoration: kind == 'list'
+        decoration: compact
             ? null
             : BoxDecoration(
                 color: colors.surface,
@@ -1120,7 +1167,7 @@ class _RecordView extends StatelessWidget {
                 text.bodyMedium?.copyWith(color: colors.onSurfaceVariant),
               ),
             for (int i = 0; i < columns.length; i++)
-              if (i != title && i != subtitle)
+              if (i != title && i != subtitle && i != time)
                 MergeSemantics(
                   child: Row(
                     crossAxisAlignment: CrossAxisAlignment.start,
@@ -1133,6 +1180,62 @@ class _RecordView extends StatelessWidget {
                 ),
           ],
         ),
+      );
+    }
+
+    if (time case final index?) {
+      // Keep the reader's order, including repeated dates in another group.
+      // Parse only the date boundary. DateTime.parse would shift offsets.
+      final days = <Widget>[];
+      final iso = RegExp(r'^(\d{4}-\d{2}-\d{2})(?:[ T](.+))?$');
+      String? previous;
+      for (final row in rows) {
+        final stamp = row[index];
+        final parts = iso.firstMatch(stamp);
+        if (parts == null && stamp != '—') {
+          return const Text('Choose a date or timestamp for this timeline.');
+        }
+        final day = parts?[1] ?? 'Undated';
+        if (day != previous) {
+          days.add(
+            Semantics(
+              header: true,
+              child: Text(
+                day,
+                semanticsLabel: '${columns[index]}, $day',
+                style: text.titleSmall?.copyWith(color: colors.primary),
+              ),
+            ),
+          );
+          previous = day;
+        }
+        days.add(
+          Container(
+            decoration: BoxDecoration(
+              border: BorderDirectional(
+                start: BorderSide(width: 3, color: colors.primaryContainer),
+              ),
+            ),
+            padding: const EdgeInsetsDirectional.only(start: 12),
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.stretch,
+              children: [
+                if (parts?[2] case final clock?)
+                  Text(
+                    clock,
+                    semanticsLabel: '${columns[index]}, $stamp',
+                    style: label,
+                  ),
+                entry(row),
+              ],
+            ),
+          ),
+        );
+      }
+      return Column(
+        crossAxisAlignment: CrossAxisAlignment.stretch,
+        spacing: 10,
+        children: days,
       );
     }
 
