@@ -95,6 +95,38 @@ class HugVisualBlock extends StatelessWidget {
             'divider',
           }.contains(item['kind']))
         return null;
+      // Apply only the three presentation properties to existing fields.
+      // Neither the control identity nor its value changes on resize.
+      if (item['kind'] == 'tool' && item['inputs'] is VisualNode) {
+        final inputs = item['inputs'] as VisualNode;
+        final path = item['control'] is VisualNode ? 'control' : 'form';
+        final form = item[path];
+        if (form is VisualNode && form['fields'] is List) {
+          VisualNode restyle(VisualNode field) {
+            final choices = inputs[field['name']];
+            if (choices is! VisualNode) return field;
+            final selected = resolveAppearance([
+              {'rules': choices},
+            ], axes);
+            return {
+              ...field,
+              for (final name in ['label', 'hint', 'rows'])
+                if (selected.containsKey(name)) name: selected[name],
+            };
+          }
+
+          item = {
+            ...item,
+            path: {
+              ...form,
+              'fields': (form['fields'] as List)
+                  .cast<VisualNode>()
+                  .map(restyle)
+                  .toList(),
+            },
+          };
+        }
+      }
       if (values.isEmpty && item['children'] == null) return item;
       final children = <VisualNode>[];
       final positions = <int>[];
