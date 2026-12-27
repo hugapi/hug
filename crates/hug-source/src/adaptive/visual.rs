@@ -61,10 +61,52 @@ pub struct FormOptions {
     pub confirmation: Option<String>,
 }
 
+/// A target replaces both bounds of an axis together. Omit the axis to
+/// inherit it, use "auto" to release it, or specify a fixed size or range.
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+#[serde(untagged, deny_unknown_fields)]
+pub enum AxisSize {
+    Keyword(String),
+    Fixed(u16),
+    Range {
+        #[serde(
+            default,
+            deserialize_with = "supplied",
+            skip_serializing_if = "Option::is_none"
+        )]
+        min: Option<u16>,
+        #[serde(
+            default,
+            deserialize_with = "supplied",
+            skip_serializing_if = "Option::is_none"
+        )]
+        max: Option<u16>,
+    },
+}
+
+// Only omission inherits. An explicit JSON null is not a size or bound.
+fn supplied<'de, T: Deserialize<'de>, D: serde::Deserializer<'de>>(
+    d: D,
+) -> Result<Option<T>, D::Error> {
+    T::deserialize(d).map(Some)
+}
+
 /// Presentation differences only. A breakpoint cannot rebind or execute a tool.
 #[derive(Clone, Debug, Default, PartialEq, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
 pub struct Variant {
+    #[serde(
+        default,
+        deserialize_with = "supplied",
+        skip_serializing_if = "Option::is_none"
+    )]
+    pub width: Option<AxisSize>,
+    #[serde(
+        default,
+        deserialize_with = "supplied",
+        skip_serializing_if = "Option::is_none"
+    )]
+    pub height: Option<AxisSize>,
     /// A display leaf or an independent manual form may be hidden on one target.
     /// Membership and runtime permissions remain unchanged.
     #[serde(skip_serializing_if = "Option::is_none")]
