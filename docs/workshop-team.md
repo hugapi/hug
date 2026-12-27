@@ -42,6 +42,8 @@ entire fragment. Reuse the original link if you need to reconnect.
 Paste just Kim's code into **Authorization** in the first profile and Jo's
 in the second. Choose **Sign in**. Missing or identical codes deny access.
 
+See [reading related titles](related-records.md) for the scoped project lookup.
+
 ## Begin, finish and correct
 
 1. As Kim, enter `Cabinet` under **Title** and choose **Create Project**.

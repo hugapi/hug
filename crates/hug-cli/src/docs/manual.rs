@@ -63,6 +63,7 @@ const GUIDES: &[(&str, &str)] = sources![
     "docs/proxy.md",
     "docs/reconcile.md",
     "docs/records.md",
+    "docs/related-records.md",
     "docs/remove.md",
     "docs/repair-batch.md",
     "docs/repair.md",
