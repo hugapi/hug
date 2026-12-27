@@ -31,6 +31,7 @@ class Navigation:
             raise ValueError("Choose a parameterless public page.")
         page = self.session_type()
         page.links = set()
+        page.success_paths = {}
 
         def link(text, path):
             item = {"kind": "link", "text": text}
@@ -52,8 +53,19 @@ class Navigation:
             desktop=True,
             destinations=self.entries,
             row_edits=True,
+            success_paths=page.success_paths,
         )
         page.root = page.component(build())
+        for destination in page.success_paths.values():
+            target = self.routes.get(destination)
+            if (
+                target is None
+                or destination == route
+                or _worker.shape(target.function).parameters
+            ):
+                raise ValueError(
+                    "Choose another public fixed page for navigate_on_success."
+                )
         if self.style:
             self.style(page.root, self.routes[route].function.__name__)
         return page
@@ -88,7 +100,13 @@ class Navigation:
         del data["view"]
         page = self.pages[self.route]
         if data.get("action") in ("read", "submit", "lookup"):
-            return page.respond(data)
+            result = page.respond(data)
+            if data.get("action") == "submit" and "result" in result:
+                destination = page.success_paths.get(data["id"])
+                if destination:
+                    page.links.add(destination)
+                    result["next_page"] = destination
+            return result
         if data == {"action": "back"} and self.history:
             self.open(self.history.pop())
             return self.describe()

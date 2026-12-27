@@ -1108,7 +1108,7 @@ def _visual_nodes(session, forms, presentation):
             return child
 
         result = dict(
-            definition, children=[copy_child(c) for c in definition["children"]]
+            definition, children=[copy_child(c) for c in definition.get("children", ())]
         )
         for key in (
             "id",
@@ -1316,7 +1316,9 @@ def prepare(session, module, path, names, aw, text_review, presentation=None):
         )
         page = navigation.open(route)
         # Keep the existing single-page wire format for simple apps.
-        session.navigation = navigation if site or page.links else page
+        session.navigation = (
+            navigation if site or page.links or page.success_paths else page
+        )
         return
     forms = []
     functions = []

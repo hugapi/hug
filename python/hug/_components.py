@@ -107,6 +107,7 @@ class Form:
     focus_on_success: str | None
     destructive: bool = False
     _bound: _Bound = field(default=(), repr=False)
+    navigate_on_success: str | None = None
     success: _Success = field(default_factory=_Success, init=False, repr=False)
 
     def from_row(
@@ -297,6 +298,7 @@ def form(
     destructive: bool = False,
     clear_on_success: list[str] | tuple[str, ...] = (),
     focus_on_success: str | None = None,
+    navigate_on_success: str | None = None,
 ) -> Form:
     """Build a form from a function's parameters and display its result.
 
@@ -308,6 +310,9 @@ def form(
     In a hug.page, give repeated forms distinct keys. After success,
     clear_on_success=["text"] resets just that input and
     focus_on_success="text" returns focus to it. Use the parameter names.
+    For a public Flutter page, navigate_on_success="/history" opens that
+    fixed page only after a successful submission. A failed visit never
+    repeats the write. Semantic websites keep the result on the same page.
     Clearing a numeric input restores its numeric default when declared.
     For a destructive action, supply a clear button label. Both interfaces
     show a warning. Native forms also ask for confirmation after validation.
@@ -328,6 +333,16 @@ def form(
         raise ValueError(
             "Name the destructive action explicitly, for example button='Remove draft'"
         )
+    if navigate_on_success is not None:
+        from . import _native
+
+        if type(navigate_on_success) is not str or "{" in navigate_on_success:
+            raise ValueError("Choose a fixed page path for navigate_on_success.")
+        _native.check_route(navigate_on_success, "page", None)
+        if focus_on_success is not None or destructive:
+            raise ValueError(
+                "Choose navigation on a non-destructive form without focus_on_success."
+            )
     clear = _names(clear_on_success, "clear_on_success")
     focus = (
         ()
@@ -352,7 +367,16 @@ def form(
                     raise ValueError(
                         f"Unknown {option} field {name!r}. Public parameters: {public or 'none'}"
                     )
-    return Form(function, key, button, clear, focus_on_success, destructive, bound)
+    return Form(
+        function,
+        key,
+        button,
+        clear,
+        focus_on_success,
+        destructive,
+        bound,
+        navigate_on_success,
+    )
 
 
 def table(

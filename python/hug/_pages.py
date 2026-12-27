@@ -177,6 +177,7 @@ def describe(
     session=None,
     destinations=(),
     row_edits=False,
+    success_paths=None,
 ):
     def call(function, /, **kwargs):
         value = function(**kwargs)
@@ -346,6 +347,12 @@ def describe(
                 plan, names = prepare(
                     component.function, "_actor" in kwargs, resources, placement
                 )
+                if desktop and component.navigate_on_success is not None:
+                    if success_paths is None:
+                        raise ValueError(
+                            "Use navigate_on_success on public Flutter pages only."
+                        )
+                    success_paths[key] = component.navigate_on_success
                 if row_edits:
                     forms[key] = plan[3]
                 for name in (*component.clear_on_success, component.focus_on_success):
