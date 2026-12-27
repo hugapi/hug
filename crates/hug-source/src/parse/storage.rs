@@ -71,8 +71,52 @@ pub fn describe(text: &str) -> Result<Vec<Collection>, String> {
     let Ok(exports) = exports::read(body) else {
         return Ok(vec![]);
     };
-    if names.dynamic {
+    let Declarations {
+        mut collections,
+        bindings,
+        mut budget,
+    } = declarations(body, &names, &exports)?;
+    if bindings.is_empty() {
         return Ok(vec![]);
+    }
+    for stmt in body {
+        let Stmt::FunctionDef(f) = stmt else { continue };
+        let name = f.name.as_str();
+        if !exports.includes(name)
+            || !exports.remains_function(name)
+            || hide_default(name)
+            || !names.unique(name)
+        {
+            continue;
+        }
+        let mut calls = Calls {
+            bindings: &bindings,
+            seen: BTreeSet::new(),
+            function: name,
+            collections: &mut collections,
+            budget: Some(budget),
+        };
+        calls.visit_body(&f.body);
+        budget = calls.budget.ok_or(TOO_LARGE)?;
+    }
+    Ok(collections)
+}
+
+/// Only the static source inspector needs the local binding names.
+#[derive(Default)]
+pub(super) struct Declarations<'a> {
+    pub(super) collections: Vec<Collection>,
+    pub(super) bindings: BTreeMap<&'a str, usize>,
+    budget: usize,
+}
+
+pub(super) fn declarations<'a>(
+    body: &'a [Stmt],
+    names: &Names<'a>,
+    exports: &exports::Exports<'a>,
+) -> Result<Declarations<'a>, String> {
+    if names.dynamic {
+        return Ok(Declarations::default());
     }
     let mut budget = EVIDENCE_BUDGET;
     let mut imports = Imports::default();
@@ -178,30 +222,14 @@ pub fn describe(text: &str) -> Result<Vec<Collection>, String> {
                 .chain(["store", "sync"]),
         )
     {
-        return Ok(vec![]);
+        return Ok(Declarations::default());
     }
 
-    for stmt in body {
-        let Stmt::FunctionDef(f) = stmt else { continue };
-        let name = f.name.as_str();
-        if !exports.includes(name)
-            || !exports.remains_function(name)
-            || hide_default(name)
-            || !names.unique(name)
-        {
-            continue;
-        }
-        let mut calls = Calls {
-            bindings: &bindings,
-            seen: BTreeSet::new(),
-            function: name,
-            collections: &mut collections,
-            budget: Some(budget),
-        };
-        calls.visit_body(&f.body);
-        budget = calls.budget.ok_or(TOO_LARGE)?;
-    }
-    Ok(collections)
+    Ok(Declarations {
+        collections,
+        bindings,
+        budget,
+    })
 }
 
 struct Calls<'a> {

@@ -16,6 +16,7 @@ mod examples;
 pub use examples::{Example, ExampleExpectation, ExampleValue};
 mod parse;
 mod source;
+pub use parse::modeling;
 pub use parse::storage;
 pub use parse::{
     actor_provider, ambiguous_module, analyze_editor, analyze_editor_workspace, check, check_text,
