@@ -14,6 +14,13 @@ pub(crate) struct Focus {
     pub field: Option<String>,
 }
 impl Focus {
+    pub(crate) fn scalar_result(symbol: &Symbol) -> bool {
+        matches!(
+            symbol.return_type.as_deref(),
+            Some("str" | "float" | "bool" | "int")
+        )
+    }
+
     pub(super) fn verify(
         &self,
         file: &str,
@@ -50,7 +57,7 @@ impl Focus {
             .contains_key(&format!("{file}:{}", self.name));
         match self.kind.as_str() {
             "tool" => Ok(()),
-            "result" if result => Ok(()),
+            "result" if result || Self::scalar_result(symbol) => Ok(()),
             "action" if !result || !symbol.fields.is_empty() => Ok(()),
             "field"
                 if symbol.fields.iter().any(|f| {
@@ -112,5 +119,52 @@ fn page_focus_requires_a_known_canonical_position() {
     }
     for path in ["1", "0.", "0.-1", "0.00", "0.+0", "0.0.0", "0.1", "0.2"] {
         assert!(page(&tree, path).is_err());
+    }
+}
+
+#[test]
+fn scalar_focus_needs_a_visible_tool_with_a_supported_return_annotation() {
+    let file = "quotes.py";
+    let name = "quote";
+    let focus = Focus {
+        kind: "result".into(),
+        name: name.into(),
+        field: None,
+    };
+    for (suffix, scalar) in [
+        (" -> str", true),
+        (" -> bool", true),
+        (" -> float", true),
+        (" -> int", true),
+        ("", false),
+        (" -> None", false),
+        (" -> int | None", false),
+        (" -> list[str]", false),
+        (" -> dict[str, int]", false),
+        (" -> bytes", false),
+    ] {
+        // The body is deliberately identical. Never infer a result from it.
+        let source = format!("def {name}(){suffix}:\n    return 10\n");
+        let (symbols, _) =
+            hug_source::adaptive::module_from_text(std::path::Path::new(file), &source).unwrap();
+        let visual = visual::describe(&symbols, "", file).unwrap();
+        let visible = [name.to_owned()];
+        assert_eq!(Focus::scalar_result(&symbols[0]), scalar, "{suffix}");
+        assert_eq!(
+            focus.verify(file, &symbols, &visible, &visual).is_ok(),
+            scalar,
+            "{suffix}"
+        );
+        assert!(focus.verify(file, &symbols, &[], &visual).is_err());
+        let forged = Focus {
+            field: Some("value".into()),
+            ..focus.clone()
+        };
+        assert!(forged.verify(file, &symbols, &visible, &visual).is_err());
+        let action = Focus {
+            kind: "action".into(),
+            ..focus.clone()
+        };
+        assert!(action.verify(file, &symbols, &visible, &visual).is_ok());
     }
 }

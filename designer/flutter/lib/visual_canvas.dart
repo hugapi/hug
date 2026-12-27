@@ -61,6 +61,7 @@ class _CanvasState extends State<_Canvas> {
   }
 
   String? get id => selection?.split('/').first;
+  bool get selectedResult => selection?.endsWith('/$scalarResultSlot') == true;
 
   void select(String key) {
     setState(() {
@@ -201,8 +202,14 @@ class _CanvasState extends State<_Canvas> {
       plan = next!;
       model = fresh;
       generation++;
-      if (!VisualDesign.flatten(model.visible).any((b) => b['id'] == id))
+      final updated = VisualDesign.flatten(model.visible)
+          .where((b) => b['id'] == id)
+          .firstOrNull;
+      if (updated == null ||
+          (selectedResult &&
+              model.tools[updated['target']]?['scalar_result'] != true)) {
         selection = null;
+      }
     });
   }
 
@@ -315,6 +322,12 @@ class _CanvasState extends State<_Canvas> {
     }
     final name = model.tools[block['target']]?['name'];
     if (name == null) return;
+    if (selectedResult) {
+      if (block['form']?['scalar_result'] == true) {
+        yield {'kind': 'result', 'name': name};
+      }
+      return;
+    }
     if (selection!.contains('/')) {
       yield {
         'kind': 'field',
@@ -377,7 +390,9 @@ class _CanvasState extends State<_Canvas> {
             crossAxisAlignment: WrapCrossAlignment.center,
             children: [
               Text(model.scope, style: Theme.of(context).textTheme.titleSmall),
-              if (selection?.contains('/') == true)
+              if (selectedResult)
+                const Text(' / Result')
+              else if (selection?.contains('/') == true)
                 Text(' / ${selection!.split('/').last}'),
               DecoratedBox(
                 decoration: BoxDecoration(
@@ -1041,7 +1056,7 @@ class _CanvasState extends State<_Canvas> {
             VisualDesign.children(node)
                 .any((child) => child['id'] == block['id']),
       ),
-      field: selection?.contains('/') == true
+      field: !selectedResult && selection?.contains('/') == true
           ? selection!.split('/').last
           : null,
       reviewLayoutFirst: model.dirty,

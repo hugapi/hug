@@ -79,6 +79,7 @@ fn tool(symbol: &Symbol, target: usize, settings: &str) -> Result<Value, String>
     let mut tool = json!({
         "target":target, "name":symbol.name, "title":saved.title().map(str::to_owned).unwrap_or_else(||title(&symbol.name)),
         "button":props["button"]["value"], "fields":controls,
+        "scalar_result":crate::run::Focus::scalar_result(symbol),
         "description":symbol.doc.chars().take(512).filter(|c| !c.is_control()).collect::<String>(),
     });
     for key in ["result_label", "result_hint", "wrap_result"] {

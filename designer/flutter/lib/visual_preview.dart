@@ -10,6 +10,9 @@ import 'projection.dart';
 import 'visual_block.dart';
 import 'visual_design.dart';
 
+// Unlike a public Python input name, this suffix cannot denote an argument.
+const scalarResultSlot = '@result';
+
 /// Sizing gestures ask for the selected placement at the start of the gesture.
 /// Reading a render box here yields logical device pixels before fit-to-pane
 /// scaling. No simulated dimension is saved by selecting or resizing the host.
@@ -888,6 +891,7 @@ class _Screen extends StatelessWidget {
       return const Text('Check this tool’s source before previewing.');
     final fields = (form?['fields'] as List? ?? const []).cast<Data>();
     final showForm = form != null && (fields.isNotEmpty || result == null);
+    final output = '${b['id']}/$scalarResultSlot';
     final supported = fields.every(
       (f) => _public(f['name']) && f['kind'] != null,
     );
@@ -917,6 +921,36 @@ class _Screen extends StatelessWidget {
           if (!supported)
             const Text('Check the input annotations to preview this form.'),
         ],
+        if (showForm &&
+            supported &&
+            result == null &&
+            form['scalar_result'] == true)
+          _Select(
+            key: ValueKey('select:$pane:$output'),
+            label: '${_label(b)} result',
+            selected: canvas.selected == output,
+            onTap: () => canvas.onSelect(output),
+            child: Container(
+              padding: const EdgeInsets.all(12),
+              decoration: BoxDecoration(
+                borderRadius: BorderRadius.circular(10),
+                border: Border.all(
+                  color: Theme.of(context).colorScheme.outlineVariant,
+                ),
+              ),
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.stretch,
+                spacing: 4,
+                children: [
+                  Text(
+                    form['result_label'] ?? 'Result',
+                    style: Theme.of(context).textTheme.titleMedium,
+                  ),
+                  Text(form['result_hint'] ?? 'Shown after submission.'),
+                ],
+              ),
+            ),
+          ),
         if (result != null)
           Text('Sample result', style: Theme.of(context).textTheme.labelLarge),
         if (_messages[scene] case final message?) ...[
