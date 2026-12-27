@@ -38,12 +38,17 @@ void main() {
 
     await tester.pumpWidget(Application(request: request));
     await tester.pumpAndSettle();
-    final up = find.byTooltip('Up to parent');
+    expect(find.bySemanticsLabel('Refresh'), findsOneWidget);
+    final search = find.bySemanticsLabel('Search package $scope');
+    expect(search, findsOneWidget);
+    final up = find.bySemanticsLabel('Up to parent');
     expect(up, findsNothing);
     await tester.enterText(find.byType(TextField), 'portal');
     await tester.pump();
-    await tester.tap(find.byTooltip('Search package $scope'));
+    expect(search, findsOneWidget);
+    await tester.tap(search);
     await tester.pumpAndSettle();
+    expect(up, findsOneWidget);
     await tester.tap(up);
     await tester.pumpAndSettle();
     expect(up, findsNothing);
@@ -156,7 +161,7 @@ void main() {
     await tester.pumpAndSettle();
     await press(find.text('shop'));
     await press(find.text('shop.billing'));
-    await press(find.byTooltip('Up to parent'));
+    await press(find.bySemanticsLabel('Up to parent'));
     await tester.enterText(find.byType(TextField), 'quote');
     await tester.pumpAndSettle();
     await tester.testTextInput.receiveAction(TextInputAction.search);
@@ -176,7 +181,7 @@ void main() {
       tester.widget<FilledButton>(find.byType(FilledButton)).onPressed,
       isNull,
     );
-    await press(find.byTooltip('Refresh'));
+    await press(find.bySemanticsLabel('Refresh'));
     await press(review);
     await press(find.text('Trust and open'));
     expect(find.text('Opened billing'), findsOneWidget);

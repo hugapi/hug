@@ -196,6 +196,17 @@ class _PickerState extends State<ProjectPicker> {
     );
   }
 
+  // Linux exposes the icon's label as the button name, not its tooltip.
+  Widget _iconButton(String label, IconData icon, VoidCallback? onPressed) =>
+      Tooltip(
+        message: label,
+        excludeFromSemantics: true,
+        child: IconButton(
+          icon: Icon(icon, semanticLabel: label),
+          onPressed: onPressed,
+        ),
+      );
+
   @override
   Widget build(BuildContext context) {
     final title = _results
@@ -217,12 +228,12 @@ class _PickerState extends State<ProjectPicker> {
               Row(
                 children: [
                   if (_results || (_library ? up.isNotEmpty : _module != scope))
-                    IconButton(
-                      onPressed: _busy
+                    _iconButton(
+                      'Up to parent',
+                      Icons.arrow_back,
+                      _busy
                           ? null
                           : () => _browse(_results ? scope : up.join('.')),
-                      tooltip: 'Up to parent',
-                      icon: const Icon(Icons.arrow_back),
                     ),
                   Expanded(
                     child: Semantics(
@@ -235,14 +246,14 @@ class _PickerState extends State<ProjectPicker> {
                       ),
                     ),
                   ),
-                  IconButton(
-                    tooltip: 'Refresh',
-                    onPressed: _busy
+                  _iconButton(
+                    'Refresh',
+                    Icons.refresh,
+                    _busy
                         ? null
                         : () => _results
                               ? _find(_view['query'])
                               : _browse(_module),
-                    icon: const Icon(Icons.refresh),
                   ),
                 ],
               ),
@@ -257,14 +268,14 @@ class _PickerState extends State<ProjectPicker> {
                   onSubmitted: _find,
                   decoration: InputDecoration(
                     labelText: _compiled ? 'Function name' : 'Filter this list',
-                    suffixIcon: IconButton(
-                      tooltip: _library
+                    suffixIcon: _iconButton(
+                      _library
                           ? 'Review by name'
                           : scope.isEmpty
                           ? 'Search whole project'
                           : 'Search package $scope',
-                      icon: const Icon(Icons.search),
-                      onPressed: _busy || _search.text.trim().isEmpty
+                      Icons.search,
+                      _busy || _search.text.trim().isEmpty
                           ? null
                           : () => _find(_search.text),
                     ),
