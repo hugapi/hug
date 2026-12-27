@@ -47,6 +47,7 @@ def sandbox(launcher, projects, *, scenario="interrupt"):
         "decimals": "rehearse_decimals_native.py",
         "share": "rehearse_share_native.py",
         "refresh": "rehearse_refresh_native.py",
+        "collection_bind": "rehearse_collection_bind_native.py",
         "caption": "rehearse_caption_native.py",
         "storage": "rehearse_storage_native.py",
         "table_events": "rehearse_table_events_native.py",
@@ -79,6 +80,7 @@ def sandbox(launcher, projects, *, scenario="interrupt"):
         "navigation",
         "section_routes",
         "page_compare",
+        "collection_bind",
     }:
         mounts.extend(["--ro-bind", HERE / script, f"/trial/{script}"])
     if scenario in {

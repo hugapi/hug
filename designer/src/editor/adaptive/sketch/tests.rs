@@ -426,3 +426,41 @@ fn sqlite_does_not_adopt_existing_data_or_reuse_storage_consent() {
     assert!(!review["source"].as_str().unwrap().contains("datetime"));
     assert_eq!(fs::read_dir(root).unwrap().count(), 0);
 }
+#[test]
+fn occupied_filename_projects_only_the_new_record_and_never_grants_a_write() {
+    let (_temp, root, _) = session();
+    let module = root.join("activities.py");
+    let saved="from pathlib import Path\nPath('imported').touch()\n\ndef private_example(title:str):return title\n";
+    fs::write(&module, saved).unwrap();
+    fs::write(
+        root.join("activities.hug.toml"),
+        "[private_example]\ntitle='Existing title'\n",
+    )
+    .unwrap();
+    let settings =
+        "[modules.\"activities.py\"]\nlayout='sidebar'\nhidden=['activities.py:private_example']\n";
+    fs::write(root.join("hug.layout.toml"), settings).unwrap();
+    let project = Project::discover(&root).unwrap();
+    let mut preview = proposal();
+    preview["mode"] = json!("preview");
+    let response = api(&project, preview.clone()).unwrap();
+    assert_eq!(response["visual"]["attach_only"], true);
+    assert_eq!(response["visual"]["targets"].as_array().unwrap().len(), 2);
+    for word in ["private_example", "Existing title", "sidebar"] {
+        assert!(!response.to_string().contains(word), "{word}");
+    }
+    for key in ["digest", "diff", "source"] {
+        assert!(response.get(key).is_none());
+    }
+    assert!(api(&project, proposal()).is_err());
+    preview["mode"] = json!("save");
+    preview["acknowledged"] = json!(true);
+    preview["digest"] = json!("preview");
+    assert!(api(&project, preview).is_err());
+    assert_eq!(fs::read_to_string(&module).unwrap(), saved);
+    assert_eq!(
+        fs::read_to_string(root.join("hug.layout.toml")).unwrap(),
+        settings
+    );
+    assert!(!root.join("imported").exists());
+}

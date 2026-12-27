@@ -85,7 +85,7 @@ fn token() -> Result<String, String> {
     Ok(format!("stub-{:032x}", u128::from_be_bytes(bytes)))
 }
 
-fn module(path: &str) -> Result<&str, String> {
+pub(super) fn module(path: &str) -> Result<&str, String> {
     let stem = path.strip_suffix(".py").ok_or(NAME)?;
     if !stem.as_bytes().first().is_some_and(u8::is_ascii_alphabetic)
         || !stem

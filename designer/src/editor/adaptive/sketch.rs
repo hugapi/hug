@@ -248,10 +248,20 @@ impl Sketch {
         super::apply_styles(&planned, &self.path, &self.appearance)
     }
 
-    fn proposal(&self, root: &Path) -> Result<(Value, Transaction), String> {
+    fn proposal(&self, root: &Path) -> Result<(Value, Option<Transaction>), String> {
+        // An existing basename may describe a sketch, never a creation target.
+        // Keep its source, companion, presentation and settings out of this preview.
+        stub_save::module(&self.path)?;
+        let attach_only = matches!(self.mode, Mode::Preview)
+            && root
+                .join(&self.path)
+                .symlink_metadata()
+                .is_ok_and(|m| m.is_file());
         let mut dependencies = vec![];
-        stub_save::check_siblings(root, &[&self.path], false, |item| dependencies.push(item))?;
-        // check_siblings validated a single public ASCII module stem.
+        if !attach_only {
+            stub_save::check_siblings(root, &[&self.path], false, |item| dependencies.push(item))?;
+        }
+        // module validated a single public ASCII module stem.
         // Never accept a database path or collection name from the client.
         let database = if self.storage == Storage::Sqlite {
             let stem = self.path.strip_suffix(".py").ok_or(NAME)?;
@@ -305,7 +315,11 @@ impl Sketch {
             symbols[0].placeholder_line = None;
             Some(line)
         };
-        let before = transaction::read_layout(root)?;
+        let before = if attach_only {
+            None
+        } else {
+            transaction::read_layout(root)?
+        };
         let text = std::str::from_utf8(before.as_deref().unwrap_or_default()).map_err(|_| STALE)?;
         let layout = self.layout(&symbols, text)?;
         let ids = symbols
@@ -331,6 +345,10 @@ impl Sketch {
             return Err("Choose public scalar fields for the reader's record.".into());
         }
         visual["sketch"] = json!(true);
+        if attach_only {
+            visual["attach_only"] = json!(true);
+            return Ok((json!({"visual":visual}), None));
+        }
         super::canvas::storage(&mut visual, &self.path, &source);
         if let Some(line) = line {
             visual["unfinished"] = json!({"name":self.writer,"body_line":line});
@@ -368,7 +386,7 @@ impl Sketch {
         }
         Ok((
             json!({"file":self.path,"visual":visual,"source":source,"body_line":line,"review":review}),
-            tx,
+            Some(tx),
         ))
     }
 }
@@ -398,6 +416,12 @@ impl Project {
             None
         };
         let (mut result, tx) = draft.proposal(&self.root)?;
+        let Some(tx) = tx else {
+            if matches!(draft.mode, Mode::Preview) {
+                return Ok(result);
+            }
+            return Err(REVIEW.into());
+        };
         match draft.mode {
             Mode::Preview => return Ok(result),
             Mode::Review => {
