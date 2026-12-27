@@ -12,6 +12,15 @@ from pathlib import Path
 HERE = Path(__file__).resolve().parent
 sys.path.insert(0, str(HERE))
 
+LAYOUT = b"""[appearance.project]
+version = 1
+rules = {shared = {scale = 110, accent = "#225e98"}}
+
+[appearance."app.py:home"]
+version = 1
+rules = {narrow = {scale = 120}}
+"""
+
 SOURCE = b"""from dataclasses import dataclass
 from pathlib import Path
 
@@ -62,6 +71,13 @@ def desktop(launcher):
         root = Path("/projects")
         module = root / "app.py"
         module.write_bytes(SOURCE)
+        layout = root / "hug.layout.toml"
+        layout.write_bytes(LAYOUT)
+
+        def unchanged():
+            assert set(root.iterdir()) == {module, layout}
+            assert module.read_bytes() == SOURCE and layout.read_bytes() == LAYOUT
+
         os.chdir(root)
         with running(launcher, "hug", "design", module.name) as child:
             os.chdir(tmp)
@@ -92,7 +108,7 @@ def desktop(launcher):
                 time.sleep(0.38)
 
             def inert():
-                assert set(root.iterdir()) == {module} and module.read_bytes() == SOURCE
+                unchanged()
                 text = labels()
                 assert all(
                     token not in text
@@ -100,16 +116,31 @@ def desktop(launcher):
                 ), text
                 assert "Simulated · No application code runs." in text
                 assert not any(
-                    n.get_name() in {"Web", "Native", "Linux", "iOS"}
-                    for n in ui.nodes()
-                )
-                assert not any(
                     n.get_name() in ("Store part", "Refresh") and n.get_n_actions()
                     for n in ui.nodes()
                 )
                 assert not ui.find("button", "Review Python") and not ui.find(
                     "button", "Run app"
                 )
+
+            def sources(index, axes, narrow):
+                click(f"Preview {index} style sources")
+                text = labels()
+                assert axes in text, text
+                assert "Accent · #245c90" in text and "hug.site · shared" in text, text
+                assert "Inherits #225e98 from project · shared" in text, text
+                if narrow:
+                    assert (
+                        "Text size · 120%" in text and "app.py:home · narrow" in text
+                    ), text
+                    assert "Inherits 110% from project · shared" in text, text
+                else:
+                    assert "Text size · 110%" in text and "project · shared" in text, (
+                        text
+                    )
+                    assert "Inherits automatic" in text and "120%" not in text, text
+                click("Close")
+                wait(lambda: ui.find("button", "Close page preview"), "Back to preview")
 
             def compare(
                 title="Parts desk", navigation="Workshop index", *, configure=False
@@ -127,8 +158,16 @@ def desktop(launcher):
                     text
                 )
                 inert()
+                sources(1, "Web · Linux · Light", False)
+                sources(2, "Native · iOS · Light", True)
                 if configure:
+                    click("iOS")
+                    option("Android")
+                    sources(2, "Native · Android · Light", True)
                     click("Wide web size")
+                    option("Narrow web · 480 × 800")
+                    sources(1, "Web · Linux · Light", True)
+                    click("Narrow web size")
                     option("Desktop · 1280 × 800")
                     for name in ("Dark appearance", "Enlarged text"):
                         click("Preview 2 display options")
@@ -152,6 +191,8 @@ def desktop(launcher):
                     assert text.count("Example 1") == 1 and "No entries yet." in text, (
                         text
                     )
+                    sources(2, "Native · Android · Dark", True)
+                    sources(1, "Web · Linux · Light", False)
                     inert()
                 click("Close page preview")
                 wait(lambda: ui.find("button", "Compare page sizes"), "Back in editor")
@@ -185,9 +226,9 @@ def desktop(launcher):
             time.sleep(0.85)
             close_window(pid)
             assert child.wait(timeout=10) == 0
-        assert set(root.iterdir()) == {module} and module.read_bytes() == SOURCE
+        unchanged()
         print(
-            "Verified independent device simulations and unsaved title and navigation comparisons without imports or application effects."
+            "Verified project and page style inheritance, independent device simulations and unsaved title and navigation comparisons without imports or application effects."
         )
 
 
