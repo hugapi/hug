@@ -53,3 +53,24 @@ Immediate follow-ups include installed duration and nested editor checks,
 session expiry and history restoration, backup recovery, offline guides,
 and a short path from list to persistent reactive reader. Validate form
 field exposure and permissions independently before any beta update.
+
+## Second integration checkpoint
+
+- Installed core 6dc3118e and studio 56796e21 passed an independent Chromium
+  replay of the visual activity fixture. The separate application retained
+  the wide table and narrow cards. The next core archive 2ca0796c passed
+  1,226 installed tests with 310 skips. 48 local Flutter bridge checks
+  passed, including guarded page focus and stale review refusal.
+- 37e3dee7 covers six installed Run targets in Chromium and Linux KWin
+  plus a real foreground clock advancing without extra reads. These are
+  desktop processes at narrow widths, not physical phone trials.
+- 4355df90 paired with its own renderer passed repeated input trials at
+  375 px on both hosts (d6ae7042). The follow-up semantic HTML form uses
+  a JSON array. e4f2659c extends startup diagnostics through preparation.
+- 5e1401fd links existing integer project IDs after an explicit checked
+  migration and backup. 029f3419 adds the workshop row correction planner.
+  Test the new link in both studio hosts and run against the shared store.
+- Active work covers conditional requirements and temporal order, returning
+  to a shared table, responsive reuse and navigation, followed by installed
+  pair trials, offline progression, proposal review and rollback rehearsal.
+  The existing owner slot remains untouched.

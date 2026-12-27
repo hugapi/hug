@@ -116,6 +116,7 @@ class Session:
         references = getattr(fields, "references", {})
         durations = getattr(fields, "durations", {})
         available = getattr(fields, "available", {})
+        requirements = getattr(fields, "requirements", {})
         for field, kind, choices, default, _, nullable, required in fields:
             rule_hint = None
             upload = {}
@@ -192,6 +193,11 @@ class Session:
                     ),
                     **(
                         {"available_if": available[field]} if field in available else {}
+                    ),
+                    **(
+                        {"requirement": requirements[field]}
+                        if field in requirements
+                        else {}
                     ),
                     **({"reference": True} if field in references else {}),
                     "name": field,
@@ -1070,7 +1076,53 @@ def _visual_nodes(session, forms, presentation):
     if not design.get("blocks"):
         return forms
 
+    # The shared planner has checked IDs and expansion budgets. Materialize
+    # fresh display nodes without resolving another tool.
+    def index(items):
+        for item in items:
+            if "id" in item:
+                yield item["id"], item
+            yield from index(item.get("children", ()))
+
+    containers = ("row", "column", "stack", "grid", "group", "card", "tabs")
+    blocks = dict(index(design["blocks"]))
+
+    def expand(placement):
+        definition = blocks.get(placement["target"])
+        if not definition or definition["kind"] not in containers:
+            raise Unsupported(
+                "Restore the original display group or detach this placement."
+            )
+
+        def copy_child(item):
+            if item["kind"] in ("tool", "reuse"):
+                raise Unsupported("Only share groups containing display content.")
+            child = dict(item, id=f"{placement['id']}/{item['id']}")
+            if "children" in item:
+                child["children"] = [copy_child(c) for c in item["children"]]
+            return child
+
+        result = dict(
+            definition, children=[copy_child(c) for c in definition["children"]]
+        )
+        for key in (
+            "id",
+            "style",
+            "label",
+            "padding",
+            "flex",
+            "min_width",
+            "max_width",
+            "min_height",
+            "max_height",
+        ):
+            if key in placement:
+                result[key] = placement[key]
+        return result
+
     def place(block, nested=False):
+        if block["kind"] == "reuse":
+            block = expand(block)
         kind = block["kind"]
         if kind == "tool":
             control = tools.pop(block["target"], None)
@@ -1083,7 +1135,7 @@ def _visual_nodes(session, forms, presentation):
             ):
                 return control
             return dict(block, visual_block=True, control=control)
-        if kind in ("row", "column", "stack", "grid", "group", "card", "tabs"):
+        if kind in containers:
             items = [
                 node
                 for child in block.get("children", [])
