@@ -223,6 +223,10 @@ pub struct View {
     pub format: Option<String>,
     #[serde(skip_serializing_if = "Option::is_none")]
     pub companion: Option<String>,
+    /// Display precision by numeric field. Omission inherits the entire map.
+    /// An explicit empty map restores the original display strings.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub decimals: Option<BTreeMap<String, u8>>,
     /// Filter the current display rows locally, using only projected fields.
     /// Omission inherits the parent setting. Explicit false switches it off.
     #[serde(skip_serializing_if = "Option::is_none")]
@@ -431,6 +435,33 @@ impl Views {
                         .into(),
                 );
             }
+            let numeric = |name: &String| {
+                fields.contains(name)
+                    && shape
+                        .fields
+                        .iter()
+                        .any(|f| f.name == *name && matches!(f.kind.as_str(), "int" | "float"))
+            };
+            if matches!(
+                view.kind.as_str(),
+                "auto" | "table" | "list" | "cards" | "grid"
+            ) {
+                if let Some(decimals) = view.decimals.as_ref().or_else(|| base?.decimals.as_ref()) {
+                    for (name, places) in decimals {
+                        if *places > 6 {
+                            return Err("Choose 0 to 6 decimal places.".into());
+                        }
+                        if !numeric(name) {
+                            return Err("A decimal mapping needs a visible integer or float field. Restore the field or reset decimal formatting for this view.".into());
+                        }
+                    }
+                }
+            } else if view.decimals.is_some() {
+                return Err(
+                    "Use decimal formatting only on Automatic, table, list, cards or grid views."
+                        .into(),
+                );
+            }
             let title = view.title.as_ref().or_else(|| base?.title.as_ref());
             let subtitle = view.subtitle.as_ref().or_else(|| base?.subtitle.as_ref());
             if view.kind == "custom" {
@@ -482,14 +513,7 @@ impl Views {
                     return Err("Choose a numeric field for the chart.".into());
                 }
                 if let Some(name) = metric {
-                    if !fields.contains(name)
-                        || title == metric
-                        || subtitle == metric
-                        || !shape
-                            .fields
-                            .iter()
-                            .any(|f| f.name == *name && matches!(f.kind.as_str(), "int" | "float"))
-                    {
+                    if !numeric(name) || title == metric || subtitle == metric {
                         return Err(
                             "Choose a distinct visible integer or float field for the metric."
                                 .into(),
@@ -847,6 +871,96 @@ mod result_tests {
         ] {
             assert!(describe(&symbols, &invalid, FILE).is_err(), "{invalid}");
         }
+    }
+
+    #[test]
+    fn decimal_maps_inherit_replace_or_clear_as_one_property() {
+        let shape = ResultShape {
+            columns: ["label", "count", "price"].map(String::from).to_vec(),
+            fields: [("label", "str"), ("count", "int"), ("price", "float")]
+                .map(|(name, kind)| Field {
+                    name: name.into(),
+                    kind: kind.into(),
+                })
+                .to_vec(),
+        };
+        let check = |text: &str| serde_json::from_str::<Views>(text).unwrap().check(&shape);
+        check(
+            r#"{
+            "shared":{"kind":"auto","decimals":{"count":0,"price":6}},
+            "narrow":{"kind":"cards","fields":["count"],"decimals":{"count":1}},
+            "wide":{"kind":"list","fields":["label"],"decimals":{}},
+            "targets":{"web+narrow":{"kind":"grid"},"web+wide":{"kind":"table"}}
+        }"#,
+        )
+        .unwrap();
+        check(r#"{"shared":{"kind":"cards","decimals":{"price":2}},"wide":{"kind":"json","fields":["label"]}}"#).unwrap();
+        for text in [
+            r#"{"shared":{"kind":"table","decimals":{"count":7}}}"#,
+            r#"{"shared":{"kind":"cards","decimals":{"label":1}}}"#,
+            r#"{"shared":{"kind":"list","decimals":{"_private":1}}}"#,
+            r#"{"shared":{"kind":"auto","decimals":{"price":2}},"wide":{"kind":"list","fields":["label"]}}"#,
+            r#"{"targets":{"web":{"kind":"auto","decimals":{"count":2}},"narrow+dark":{"kind":"cards","fields":["price"]}}}"#,
+            r#"{"shared":{"kind":"json","decimals":{}}}"#,
+            r#"{"shared":{"kind":"summary","metric":"price","decimals":{"price":2}}}"#,
+            r#"{"shared":{"kind":"custom","title":"label","decimals":{"count":0}}}"#,
+        ] {
+            assert!(check(text).unwrap_err().contains("decimal"), "{text}");
+        }
+        let tie = r#"{"wide":{"kind":"grid","decimals":{"price":2}},"targets":{"web":{"kind":"table","decimals":{}}}}"#;
+        assert!(check(tie).unwrap_err().contains("tie"));
+    }
+
+    #[test]
+    fn decimal_precision_round_trips_and_stale_repair_keeps_other_settings() {
+        const FILE: &str = "activities.py";
+        const ID: &str = "activities.py:activities";
+        let module = include_str!("../../tests/fixtures/activities.py")
+            .replace("author: str", "minutes: float");
+        let symbols = crate::symbols_from_text(std::path::Path::new(FILE), &module).unwrap();
+        let base = "# keep\r\n[visual.\"activities.py\"]\r\nversion = 1\r\n[visual.\"activities.py\".results.\"activities.py:activities\"]\r\nwide = {kind='table'} # desktop\r\n";
+        let mut design = describe(&symbols, base, FILE).unwrap().design;
+        let view = design.results.get_mut(ID).unwrap();
+        view.narrow = Some(View {
+            kind: "cards".into(),
+            decimals: Some(BTreeMap::from([("minutes".into(), 2)])),
+            ..Default::default()
+        });
+        let saved = plan(&symbols, base, FILE, &design).unwrap();
+        assert!(saved.contains("decimals = { minutes = 2 }"));
+        assert_eq!(describe(&symbols, &saved, FILE).unwrap().design, design);
+        let reset = saved.replace("{ minutes = 2 }", "{}");
+        let parsed = describe(&symbols, &reset, FILE).unwrap();
+        let json = serde_json::to_value(&parsed.design.results[ID]).unwrap();
+        assert_eq!(json["narrow"]["decimals"], serde_json::json!({}));
+        assert!(json["wide"].get("decimals").is_none());
+        let annotated = saved.replace("narrow = ", "# phone\r\nnarrow = ");
+        let cleared = plan(&symbols, &annotated, FILE, &parsed.design).unwrap();
+        assert_eq!(cleared, annotated.replace("{ minutes = 2 }", "{  }"));
+        assert_eq!(
+            describe(&symbols, &cleared, FILE).unwrap().design,
+            parsed.design
+        );
+        for value in ["-1", "1.5", "256", "true"] {
+            assert!(describe(
+                &symbols,
+                &saved.replace("minutes = 2", &format!("minutes = {value}")),
+                FILE
+            )
+            .is_err());
+        }
+        let changed = crate::symbols_from_text(
+            std::path::Path::new(FILE),
+            &module.replace("minutes: float", "minutes: str"),
+        )
+        .unwrap();
+        let error = describe(&changed, &saved, FILE).unwrap_err();
+        assert!(error.contains(ID) && error.contains("decimal"));
+        let (proposal, target, layer) = propose_result_reset(&changed, &saved, FILE).unwrap();
+        assert_eq!(
+            (proposal.as_str(), target.as_str(), layer),
+            (base, ID, "narrow")
+        );
     }
 
     #[test]
