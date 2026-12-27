@@ -1,8 +1,70 @@
 //! Explicit Flutter application launches. Never fall back to another renderer.
 use super::{address, STALE};
-use std::process::{Command, Stdio};
+use hug_source::adaptive;
+use std::{
+    path::{Path, PathBuf},
+    process::{Command, Stdio},
+};
 
 pub(super) const FAILED: &str = "Flutter could not run this app. Check the matching hug-flutter installation, display, imports and supported controls. Review any effects before trying again.";
+
+// Keep the same project base through review and launch. The opaque
+// module revision covers direct local imports and package initializers,
+// in addition to the editor's separate page and control checks.
+pub(super) struct Page {
+    pub(super) root: PathBuf,
+    module: adaptive::ReviewedModule,
+    file: String,
+}
+
+impl Page {
+    pub(super) fn review(root: &Path, source: &Path) -> Result<Self, String> {
+        let file = source
+            .strip_prefix(root)
+            .ok()
+            .and_then(Path::to_str)
+            .ok_or(STALE)?
+            .replace(std::path::MAIN_SEPARATOR, "/");
+        let stem = file
+            .strip_suffix(".py")
+            .filter(|s| !s.contains('.'))
+            .ok_or(STALE)?;
+        let module=adaptive::review(root,&stem.replace('/',".")).map_err(|_| "Review the page from its project folder. Check package names, direct imports and layout settings. For a Python package, open its parent.")?;
+        if module.path != source {
+            return Err(STALE.into());
+        }
+        Ok(Self {
+            root: root.into(),
+            module,
+            file,
+        })
+    }
+
+    pub(super) fn verify(&self) -> Result<(), String> {
+        let current = adaptive::review(&self.root, &self.module.module).map_err(|_| STALE)?;
+        if current.path != self.module.path || current.revision != self.module.revision {
+            return Err(STALE.into());
+        }
+        Ok(())
+    }
+
+    pub(super) fn append(
+        &self,
+        cmd: &mut Command,
+        route: &str,
+        sign_in: bool,
+        focus: Option<&str>,
+    ) {
+        cmd.args(["--project-review", &self.module.revision, "--page", route]);
+        if sign_in {
+            cmd.arg("--sign-in");
+        }
+        if let Some(node) = focus {
+            cmd.args(["--focus-node", node]);
+        }
+        cmd.arg(&self.file);
+    }
+}
 
 pub(super) fn command(
     cmd: &mut Command,

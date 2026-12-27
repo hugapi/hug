@@ -478,7 +478,10 @@ impl Project {
                     &t.name,
                     &revision,
                     surface,
-                    (focus_node, self.scope.recursive()),
+                    (
+                        focus_node,
+                        self.scope.recursive().then_some(self.root.as_path()),
+                    ),
                 );
             }
             Action::Run {

@@ -119,6 +119,7 @@ fn page_placeholder(
 }
 
 struct Review {
+    flutter_page: Option<flutter::Page>,
     check_siblings: bool,
     unfinished: Option<String>,
     imports: Vec<libraries::Import>,
@@ -144,9 +145,15 @@ impl Review {
     }
 
     fn describe(&self) -> Value {
-        let file = env::current_dir()
-            .ok()
-            .and_then(|cwd| self.source.strip_prefix(cwd).ok())
+        let file = self
+            .flutter_page
+            .as_ref()
+            .and_then(|page| self.source.strip_prefix(&page.root).ok())
+            .or_else(|| {
+                env::current_dir()
+                    .ok()
+                    .and_then(|cwd| self.source.strip_prefix(cwd).ok())
+            })
             .unwrap_or_else(|| Path::new(self.source.file_name().unwrap_or_default()));
         let mut description = json!({
             "target":self.target, "file": file.to_string_lossy(), "name": self.name,
@@ -176,24 +183,23 @@ impl Review {
             .ok_or(STALE)?;
         let mut cmd = child_command(
             hug,
-            self.source.parent().ok_or(STALE)?,
+            self.flutter_page
+                .as_ref()
+                .map(|p| p.root.as_path())
+                .or_else(|| self.source.parent())
+                .ok_or(STALE)?,
             self.kind == "native",
         )?;
         if matches!(self.kind, "flutter_native" | "flutter_web") {
             let desktop = self.kind == "flutter_native";
             if self.page {
-                if !flutter::valid_file(file) {
-                    return Err(STALE.into());
-                }
                 flutter::prefix(&mut cmd, desktop)?;
-                cmd.args(["--page", self.route.as_deref().ok_or(STALE)?]);
-                if self.sign_in {
-                    cmd.arg("--sign-in");
-                }
-                if let Some(node) = &self.focus_node {
-                    cmd.args(["--focus-node", node]);
-                }
-                cmd.arg(file);
+                self.flutter_page.as_ref().ok_or(STALE)?.append(
+                    &mut cmd,
+                    self.route.as_deref().ok_or(STALE)?,
+                    self.sign_in,
+                    self.focus_node.as_deref(),
+                );
             } else {
                 flutter::command(&mut cmd, desktop, file, Some(&self.name))?;
             }
@@ -306,6 +312,22 @@ impl Running {
         let snapshot = Snapshot::read(&review.source)?;
         if version(&review.source, &snapshot, review.page)? != review.revision {
             return Err(STALE.into());
+        }
+        if let Some(page) = &review.flutter_page {
+            page.verify()?;
+            if native::sign_in(
+                &review.source,
+                &review.name,
+                review.route.as_deref().ok_or(STALE)?,
+                &snapshot,
+            )? != review.sign_in
+            {
+                return Err(STALE.into());
+            }
+            if let Some(address) = &review.focus_node {
+                let doc = pages::describe(&review.source, &review.name, &snapshot)?.ok_or(STALE)?;
+                focus::page(&doc["page"]["root"], address)?;
+            }
         }
         if review.check_siblings {
             let bytes = snapshot.source_bytes()?;
@@ -564,7 +586,7 @@ impl Runner {
         name: &str,
         revision: &str,
         surface: Option<Surface>,
-        local: (Option<String>, bool),
+        local: (Option<String>, Option<&Path>),
     ) -> Result<Value, String> {
         self.review(target, source, name, revision, surface, Some(local))
     }
@@ -578,10 +600,11 @@ impl Runner {
         name: &str,
         revision: &str,
         surface: Option<Surface>,
-        local: Option<(Option<String>, bool)>,
+        local: Option<(Option<String>, Option<&Path>)>,
     ) -> Result<Value, String> {
         let standalone = local.is_some();
-        let (focus_node, directory) = local.unwrap_or_default();
+        let (focus_node, root) = local.unwrap_or_default();
+        let directory = root.is_some();
         self.reap()?;
         if self.running.is_some() {
             return Err("Stop the current application before starting another.".into());
@@ -646,6 +669,14 @@ impl Runner {
         } else {
             return Err("This function has authored bindings without a visual interface. Use its registered interface.".into());
         };
+        let flutter_page = if page && flutter {
+            Some(flutter::Page::review(
+                root.or_else(|| source.parent()).ok_or(STALE)?,
+                source,
+            )?)
+        } else {
+            None
+        };
         let route = if page {
             let path = hug_source::pages(source)
                 .map_err(|_| STALE)?
@@ -687,6 +718,7 @@ impl Runner {
             focus::page(&doc["page"]["root"], address)?;
         }
         let review = Review {
+            flutter_page,
             check_siblings: directory && surfaces.is_empty(),
             unfinished,
             imports: if page {
@@ -847,6 +879,7 @@ mod tests {
     fn pending() -> Runner {
         let mut runner = Runner::new(Path::new("unavailable"));
         runner.review = Some(Review {
+            flutter_page: None,
             check_siblings: false,
             unfinished: None,
             imports: Vec::new(),
