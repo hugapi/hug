@@ -913,7 +913,11 @@ class _Preview extends StatelessWidget {
                 FilledButton.tonalIcon(
                   onPressed: design,
                   icon: const Icon(Icons.dashboard_outlined),
-                  label: Text("Design ${entry['name']} in app"),
+                  label: Text(
+                    "Design ${entry['name']} in app",
+                    semanticsLabel:
+                        "Design ${entry['name']} in app · ${_file(entry)}",
+                  ),
                 ),
               TextButton(onPressed: open, child: Text("Edit ${entry['name']}")),
             ],

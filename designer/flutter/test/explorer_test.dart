@@ -153,6 +153,37 @@ const view = {
 };
 
 void main() {
+  testWidgets('Design announces the module for duplicate names', (t) async {
+    size(t);
+    const files = [prices, 'parcel/offers.py'];
+    final entries = <Data>[
+      for (final file in files)
+        {
+          ...targets.first,
+          'file': file,
+          'target': file == prices ? 17 : 3,
+          'eligible': true,
+        },
+    ];
+    await start(t, {
+      'targets': entries,
+      'adaptive': {
+        ...plan(),
+        'entries': entries,
+        'scopes': [
+          for (final file in files) {'scope': file, 'kind': 'module'},
+        ],
+      },
+    }, (action) async => model(action['target']));
+    expect(find.text('Design quote in app'), findsNWidgets(2));
+    for (final file in files) {
+      expect(
+        find.bySemanticsLabel('Design quote in app · $file'),
+        findsOneWidget,
+      );
+    }
+  });
+
   testWidgets(
     'Design resolves the exact module even with duplicate function names',
     (t) async {

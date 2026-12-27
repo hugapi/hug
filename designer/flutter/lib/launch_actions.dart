@@ -491,10 +491,13 @@ class _RunState extends State<_RunDialog> {
       info['kind'] == _desktop ? 'Desktop window' : 'Private browser app',
       style: Theme.of(context).textTheme.titleMedium,
     ),
-    SelectableText(
-      info['file'] == null
-          ? info['target']
-          : "${info['file']}  /  ${info['name']}",
+    // A read-only SelectableText can expose an empty textbox on web.
+    SelectionArea(
+      child: Text(
+        info['file'] == null
+            ? info['target']
+            : "${info['file']}  /  ${info['name']}",
+      ),
     ),
     if (widget.selection?.location case final String location)
       Text('Opens the saved app at $location. No action is submitted.'),

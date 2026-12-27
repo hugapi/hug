@@ -359,6 +359,12 @@ void main() {
           continue;
         }
         expect(find.text('Opens quote, discount.'), findsOneWidget);
+        expect(
+          find.bySemanticsLabel(
+            RegExp(r'shop/pricing\.py\s+/\s+shop\.pricing'),
+          ),
+          findsOneWidget,
+        );
         expect(find.text('Page /'), findsNothing);
         await tap(tester, 'Trust and run');
         expect(s.calls.last, {
