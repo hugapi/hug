@@ -156,6 +156,101 @@ Future<void> _save(WidgetTester t) async {
 
 void main() {
   testWidgets(
+    'Follow precise repeated placements by keyboard without running or editing',
+    (t) async {
+      final calls = <Data>[];
+      final root = (_doc['page'] as Data)['root'] as Data;
+      final layers = List<Data>.of(root['children'] as List<Data>);
+      final first = layers[1];
+      final second = {...first, 'binding': 'revision'};
+      final table = layers[2];
+      final nested = {
+        'kind': 'column',
+        'children': [
+          second,
+          {
+            ...table,
+            'properties': {
+              'refresh_on': {
+                'value': 'create_post_form.success, revision.success',
+              },
+            },
+            'row_edit': {
+              'form': 'revision',
+              'identity': 'entry',
+              'revision': 'revision',
+              'fields': {'text': 'text'},
+            },
+          },
+          {
+            ...table,
+            'properties': {
+              'invalidate_on': {'value': 'revision.success'},
+            },
+          },
+        ],
+      };
+      await _open(t, (msg) async {
+        calls.add(msg);
+        if (msg['op'] == 'actors') return _project;
+        return {
+          ..._doc,
+          'page': {
+            'root': {
+              ...root,
+              'children': [...layers, nested],
+            },
+          },
+        };
+      });
+      expect(find.text('Show form revision · 0.3.0'), findsNWidgets(2));
+      expect(find.text('Show table recent_posts · 0.3.1'), findsNWidgets(2));
+      final link = find.text('Show table recent_posts · 0.3.1').first;
+      await t.ensureVisible(link);
+      Focus.of(t.element(link)).requestFocus();
+      await t.pumpAndSettle();
+      await t.sendKeyEvent(LogicalKeyboardKey.enter);
+      await t.pumpAndSettle();
+      void landed(String name) {
+        final title = find.text(name);
+        expect(Focus.of(t.element(title)).hasPrimaryFocus, isTrue);
+        expect(title.hitTestable(), findsOneWidget);
+      }
+
+      landed('table recent_posts · 0.3.1');
+      await _tap(t, find.text('Show form revision · 0.3.0').first);
+      landed('form revision · 0.3.0');
+      await _click(t, 'Show table recent_posts · 0.3.2');
+      landed('table recent_posts · 0.3.2');
+      expect(calls.map((c) => c['op']), ['actors', 'open']);
+    },
+  );
+
+  testWidgets('Do not guess a target for ambiguous bindings', (t) async {
+    final root = (_doc['page'] as Data)['root'] as Data;
+    final layers = List<Data>.of(root['children'] as List<Data>);
+    await _open(
+      t,
+      (msg) async => msg['op'] == 'actors'
+          ? _project
+          : {
+              ..._doc,
+              'page': {
+                'root': {
+                  ...root,
+                  'children': [
+                    ...layers,
+                    {...layers[1]},
+                  ],
+                },
+              },
+            },
+    );
+    expect(find.textContaining('Show form '), findsNothing);
+    expect(find.textContaining('Show table '), findsNothing);
+  });
+
+  testWidgets(
     'Project from a narrow page respects drafts and refreshed target IDs',
     (t) async {
       t.view.devicePixelRatio = 1;

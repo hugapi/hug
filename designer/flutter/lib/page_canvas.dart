@@ -99,8 +99,15 @@ Map<String, String> _destinations(Data doc) => {
 };
 
 class _Canvas extends StatelessWidget {
-  const _Canvas(this.doc, {this.run, this.catalog, this.edit});
+  const _Canvas(
+    this.doc, {
+    this.run,
+    this.catalog,
+    this.edit,
+    this.connections,
+  });
   final Data doc;
+  final _PageConnections? connections;
   final Data? catalog;
   final _EditPage? edit;
   final Widget Function(String?)? run;
@@ -297,7 +304,7 @@ class _Canvas extends StatelessWidget {
     final columns = _names(node['fields']);
     final event = _property(node, 'refresh_on');
     final binding = event?.replaceFirst(RegExp(r'\.success$'), '');
-    final connections = [
+    final bindings = [
       for (final l in _layers(root))
         if (l.node['kind'] == 'form' && l.node['binding'] != null)
           l.node['binding'],
@@ -365,8 +372,8 @@ class _Canvas extends StatelessWidget {
         }
         if (canWire &&
             _canConnect(node) &&
-            connections.isNotEmpty &&
-            (binding == null || connections.contains(binding))) {
+            bindings.isNotEmpty &&
+            (binding == null || bindings.contains(binding))) {
           action('connect', 'Connect form');
         }
       }
@@ -398,6 +405,8 @@ class _Canvas extends StatelessWidget {
         child: Column(
           crossAxisAlignment: CrossAxisAlignment.stretch,
           children: [
+            if (connections?.header(layer) case final Widget header)
+              header,
             if (section != null)
               _placedSection(node, section)
             else if (_group(node)) ...[
@@ -476,6 +485,7 @@ class _Canvas extends StatelessWidget {
               )
             else
               Text('${_describe(node)} · inspect in Python'),
+            if (connections?.links(layer) case final Widget links) links,
             if (actions.isNotEmpty) Wrap(spacing: 4, children: actions),
           ],
         ),

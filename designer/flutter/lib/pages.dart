@@ -12,6 +12,7 @@ import 'projection.dart';
 
 part 'page_canvas.dart';
 part 'page_components.dart';
+part 'page_connections.dart';
 part 'page_image.dart';
 part 'page_row.dart';
 part 'page_settings.dart';
@@ -80,6 +81,7 @@ class _PagesState extends State<_Pages> {
   // Keep the sketch across retries, but never seed another new page with it.
   late Data? pendingSketch = widget.sketchRoot;
   Data? opened;
+  _PageConnections? connections;
   _Draft? draft;
   bool busy = true, wrote = false;
   String? problem, notice;
@@ -118,6 +120,7 @@ class _PagesState extends State<_Pages> {
       selected = target;
       if (target != null) pendingSketch = null;
       opened = null;
+      connections = null;
       problem = null;
       busy = true;
     });
@@ -156,6 +159,7 @@ class _PagesState extends State<_Pages> {
                 'Open a literal page in Python to inspect this layout.',
           );
         }
+        connections = _PageConnections(doc['page']['root']);
         opened = doc;
       } else if (creating && canCreate) {
         draft = _Draft('create', catalog, sketchRoot: pendingSketch);
@@ -539,6 +543,7 @@ class _PagesState extends State<_Pages> {
                                 _Canvas(
                                   doc,
                                   catalog: catalog,
+                                  connections: connections,
                                   edit: _edit,
                                   run: (path) => LaunchActions(
                                     call: widget.request,

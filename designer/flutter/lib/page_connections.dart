@@ -1,0 +1,110 @@
+part of 'pages.dart';
+
+/// Scoped to one opened document. A new review, reload or route must never
+/// reuse focus targets from a previous tree with the same structural paths.
+class _PageConnections {
+  _PageConnections(Data root) {
+    final forms = <String, _Layer?>{};
+    final tables = <_Layer>[];
+    for (final layer in _layers(root)) {
+      final node = layer.node;
+      if (node['kind'] == 'table') tables.add(layer);
+      if (node['kind'] == 'form' && node['binding'] is String) {
+        final String binding = node['binding'];
+        forms[binding] = forms.containsKey(binding) ? null : layer;
+      }
+    }
+    for (final table in tables) {
+      final node = table.node;
+      final names = <String>{
+        for (final key in ['refresh_on', 'invalidate_on'])
+          for (final event
+              in _property(node, key)?.split(', ') ?? const <String>[])
+            if (event.endsWith('.success'))
+              event.substring(0, event.length - '.success'.length),
+        if (node['row_edit']?['form'] case final String binding) binding,
+      };
+      for (final name in names) {
+        final form = forms[name];
+        if (form == null) continue;
+        _add(form, table);
+        _add(table, form);
+      }
+    }
+  }
+
+  final _targets = <String, List<_Layer>>{};
+  final _anchors = <String, GlobalKey>{};
+
+  void _add(_Layer source, _Layer target) {
+    final id = _address(source.path);
+    (_targets[id] ??= []).add(target);
+    _anchors.putIfAbsent(id, () => GlobalKey());
+  }
+
+  String _name(_Layer layer) {
+    final node = layer.node;
+    final title = node['kind'] == 'form'
+        ? 'form ${node['binding']}'
+        : 'table ${node['target']}';
+    return '$title · ${_address(layer.path)}';
+  }
+
+  Widget? header(_Layer layer) {
+    final key = _anchors[_address(layer.path)];
+    if (key == null) return null;
+    return Focus(
+      skipTraversal: true,
+      child: Builder(
+        key: key,
+        builder: (context) {
+          final active = Focus.of(context).hasPrimaryFocus;
+          final colors = Theme.of(context).colorScheme;
+          return Semantics(
+            header: true,
+            child: Container(
+              padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 4),
+              decoration: BoxDecoration(
+                borderRadius: BorderRadius.circular(6),
+                color: active ? colors.primaryContainer : null,
+                border: Border.all(
+                  color: active ? colors.primary : Colors.transparent,
+                  width: 2,
+                ),
+              ),
+              child: Text(
+                _name(layer),
+                style: TextStyle(
+                  color: active
+                      ? colors.onPrimaryContainer
+                      : colors.onSurfaceVariant,
+                ),
+              ),
+            ),
+          );
+        },
+      ),
+    );
+  }
+
+  Widget? links(_Layer layer) {
+    final targets = _targets[_address(layer.path)];
+    if (targets == null) return null;
+    return Wrap(
+      spacing: 4,
+      children: [
+        for (final target in targets)
+          TextButton.icon(
+            icon: const Icon(Icons.link, size: 18),
+            label: Text('Show ${_name(target)}'),
+            onPressed: () {
+              final context = _anchors[_address(target.path)]?.currentContext;
+              if (context == null) return;
+              Focus.of(context).requestFocus();
+              Scrollable.ensureVisible(context, alignment: 0.12);
+            },
+          ),
+      ],
+    );
+  }
+}
