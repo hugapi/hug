@@ -1365,7 +1365,7 @@ class _HugFormState extends State<HugForm> {
     );
     if (kind == 'choice') {
       final choices = (field['choices'] as List).cast<String>();
-      return DropdownButtonFormField<String>(
+      final choiceField = DropdownButtonFormField<String>(
         focusNode: _focus[name],
         decoration: decoration,
         initialValue: _values[name],
@@ -1381,6 +1381,22 @@ class _HugFormState extends State<HugForm> {
             ),
         ],
         onChanged: enabled ? (value) => _edit(name, value!) : null,
+      );
+      if (!widget.inert) return choiceField;
+      // A disabled dropdown can still expose its internal web button as
+      // actionable. Give the preview one distinct, read-only description.
+      final selected = _values[name];
+      return Semantics(
+        container: true,
+        excludeSemantics: true,
+        button: true,
+        enabled: false,
+        label: decoration.labelText,
+        value: selected is String && !checked
+            ? _choiceLabel(selected, choices)
+            : null,
+        hint: decoration.helperText,
+        child: choiceField,
       );
     }
     final rows = field['rows'] as int?;
