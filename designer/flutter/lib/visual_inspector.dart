@@ -422,6 +422,8 @@ class _Result extends StatefulWidget {
   State<_Result> createState() => _ResultState();
 }
 
+const _decimalViews = {'auto', 'table', 'list', 'grid', 'cards'};
+
 class _ResultState extends State<_Result> {
   late String width = widget.initialTarget;
   void selectTarget(String target) {
@@ -468,6 +470,7 @@ class _ResultState extends State<_Result> {
 
   void cleanRoles(Data next, String type) {
     if (type == 'summary') next.remove('search');
+    if (!_decimalViews.contains(type)) next.remove('decimals');
     // Drop unused roles only if removing them cannot resurrect a
     // conflicting inherited mapping.
     if (const {'table', 'summary', 'json'}.contains(type) &&
@@ -632,6 +635,35 @@ class _ResultState extends State<_Result> {
         (choice['fields'] as List?)?.cast<String>() ?? columns.toList();
     final visible = fields.toSet();
     final available = columns.difference(visible);
+    final supportsDecimals = _decimalViews.contains(kind);
+    final numbers = fields
+        .where((field) => {'int', 'float'}.contains(hints[field]))
+        .toSet();
+    final decimals = supportsDecimals
+        ? choice['decimals'] as Data? ?? const <String, dynamic>{}
+        : const <String, dynamic>{};
+    final inheritedDecimals =
+        base['decimals'] as Data? ?? const <String, dynamic>{};
+    bool fits(Data settings) => settings.entries.every(
+      (e) =>
+          numbers.contains(e.key) &&
+          e.value is int &&
+          e.value >= 0 &&
+          e.value <= 6,
+    );
+    void setPlaces(String field, String value) {
+      final settings = {...decimals};
+      if (value.isEmpty) {
+        settings.remove(field);
+      } else {
+        settings[field] = int.parse(value);
+      }
+      change(
+        'decimals',
+        settings.isEmpty && inheritedDecimals.isEmpty ? null : settings,
+      );
+    }
+
     final title = choice['title'] as String?;
     final subtitle = choice['subtitle'] as String?;
     final dates = fields
@@ -691,6 +723,7 @@ class _ResultState extends State<_Result> {
           (_options[key]?.containsKey(value) ?? visible.contains(value));
     });
     final stale =
+        !fits(decimals) ||
         custom && !validCustom ||
         clockConflict ||
         dated && !times.contains(time) ||
@@ -819,6 +852,9 @@ class _ResultState extends State<_Result> {
                   instants.contains(choice['time']) &&
                   (value != 'elapsed' ||
                       canStart && starts.contains(choice['time'])),
+        'decimals' => fits(inheritedDecimals),
+        'fields' =>
+          value == null || decimals.keys.every((name) => value.contains(name)),
         'metric' => kind != 'chart' || metrics.contains(value),
         'title' => !needsTitle || titles.contains(value),
         'badge' || 'group' => value == null || visible.contains(value),
@@ -847,6 +883,12 @@ class _ResultState extends State<_Result> {
           value == null
               ? 'Default'
               : '${owner(key)} · ${_options[key]?[value] ?? 'Check mapping'}',
+        'decimals' =>
+          value == null
+              ? 'Original numbers'
+              : !fits(inheritedDecimals)
+              ? 'Check inherited fields'
+              : '${owner(key)} · ${inheritedDecimals.isEmpty ? 'Original numbers' : inheritedDecimals.entries.map((e) => '${e.key} (${e.value})').join(', ')}',
         'fields' =>
           value == null
               ? 'Declared order'
@@ -954,6 +996,15 @@ class _ResultState extends State<_Result> {
                         icon: const Icon(Icons.restart_alt, size: 18),
                         label: Text('Reset ${OutputTarget.label(width)}'),
                       ),
+                    ),
+                  if (!fits(decimals))
+                    TextButton.icon(
+                      onPressed: () => change(
+                        'decimals',
+                        inheritedDecimals.isEmpty ? null : <String, dynamic>{},
+                      ),
+                      icon: const Icon(Icons.restart_alt),
+                      label: const Text('Use original numbers'),
                     ),
                   if (clockConflict)
                     TextButton.icon(
@@ -1169,6 +1220,24 @@ class _ResultState extends State<_Result> {
                       label: const Text('Reuse view'),
                     ),
                   ],
+                  if (mapped && supportsDecimals && numbers.isNotEmpty) ...[
+                    Text('Number display', style: theme.textTheme.titleSmall),
+                    for (final name in numbers)
+                      _role(
+                        'Decimal places · $name',
+                        decimals[name]?.toString() ?? '',
+                        ['', for (var n = 0; n <= 6; n++) '$n'],
+                        (value) => setPlaces(name, value),
+                        labels: const {'': 'Original'},
+                      ),
+                    if (local.containsKey('decimals') ||
+                        inheritedDecimals.isNotEmpty) ...[
+                      origin('decimals', 'Number display'),
+                      const Text(
+                        'Search matches the displayed numbers. Rounding leaves the original values unchanged. Each override replaces the entire number display setting.',
+                      ),
+                    ],
+                  ],
                   if (ordered) ...[
                     Text(switch (kind) {
                       'cards' => 'Card fields',
@@ -1217,6 +1286,8 @@ class _ResultState extends State<_Result> {
                   shape: hints[name],
                   why: fields.length == 1
                       ? 'Keep at least one field'
+                      : decimals.containsKey(name)
+                      ? 'Choose Original for $name first'
                       : role == null
                       ? null
                       : 'Change the $role field first',

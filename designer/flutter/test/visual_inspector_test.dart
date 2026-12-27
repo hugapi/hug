@@ -541,6 +541,65 @@ void main() {
     expect(draft.views['shared']['kind'], 'json');
     expect(find.textContaining('displayed text'), findsOneWidget);
   });
+  testWidgets(
+    'Number display inherits, overrides, clears and resets at one width',
+    (t) async {
+      final input = activity();
+      input['result']['columns'] = ['title', 'amount', '_internal'];
+      input['result']['fields'] = [
+        {'name': 'amount', 'kind': 'float'},
+        {'name': '_internal', 'kind': 'int'},
+      ];
+      final draft = Draft(input);
+      await draft.show(t);
+      expect(find.text('Decimal places · title'), findsNothing);
+      expect(find.textContaining('_internal'), findsNothing);
+      Future<void> setPlaces(String choice) async {
+        await click(t, 'Decimal places · amount');
+        await tap(t, find.text(choice).last);
+      }
+
+      await setPlaces('2');
+      expect(draft.views['shared'], {
+        'kind': 'auto',
+        'decimals': {'amount': 2},
+      });
+      await tap(t, find.byTooltip('Choose Original for amount first'));
+      expect(find.byTooltip('Hide amount'), findsNothing);
+      await click(t, 'Narrow');
+      await setPlaces('0');
+      expect(draft.views['narrow']['decimals'], {'amount': 0});
+      await setPlaces('Original');
+      expect(draft.views['narrow']['decimals'], isEmpty);
+      await tap(t, find.byTooltip('Reset decimals'));
+      expect(draft.views['narrow'], {'kind': 'auto'});
+      await setPlaces('6');
+      await click(t, 'Summary');
+      expect(draft.views['narrow'], {'kind': 'summary'});
+      expect(find.text('Decimal places · amount'), findsNothing);
+      expect(draft.views['shared']['decimals'], {'amount': 2});
+    },
+  );
+  testWidgets(
+    'Stale decimal mappings omit private names and can be removed alone',
+    (t) async {
+      final draft = Draft(
+        activity(
+          presentation: {
+            'shared': {
+              'kind': 'list',
+              'search': true,
+              'decimals': {'_secret': 1},
+            },
+          },
+        ),
+      );
+      await draft.show(t);
+      expect(find.textContaining('_secret'), findsNothing);
+      await click(t, 'Use original numbers');
+      expect(draft.views['shared'], {'kind': 'list', 'search': true});
+    },
+  );
   testWidgets('Chart accepts a numeric role and summary can reuse it', (
     t,
   ) async {
