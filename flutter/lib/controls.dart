@@ -1433,9 +1433,22 @@ class _HugFormState extends State<HugForm> {
                   ? widget.fieldBuilder!(field['name'], _control(field))
                   : _control(field),
             ),
+          if (widget.form['destructive'] == true)
+            Text(
+              'Destructive action',
+              style: TextStyle(color: Theme.of(context).colorScheme.error),
+            ),
           FilledButton(
             focusNode: _button,
-            style: FilledButton.styleFrom(minimumSize: const Size(48, 48)),
+            style: FilledButton.styleFrom(
+              minimumSize: const Size(48, 48),
+              backgroundColor: widget.form['destructive'] == true
+                  ? Theme.of(context).colorScheme.error
+                  : null,
+              foregroundColor: widget.form['destructive'] == true
+                  ? Theme.of(context).colorScheme.onError
+                  : null,
+            ),
             onPressed: _enabled ? _submit : null,
             child: Text(
               _busy ? 'Submitting…' : widget.form['button'] ?? title,
