@@ -49,6 +49,60 @@ Data visualSource() => {
 };
 
 void main() {
+  test(
+    'Draft copying keeps a visible writer, projected text and a separate form',
+    () {
+      final source = jsonDecode(jsonEncode(visualSource())) as Data;
+      source['results'][result]['passive_after'] = [create];
+      source['results'][result]['copy_columns'] = ['title', 'author'];
+      source['design']['results'][result] = {
+        'shared': {'kind': 'selection', 'title': 'title'},
+      };
+      final model = VisualDesign(source);
+      model.prefill(result, {
+        'target': exportKey,
+        'fields': {'title': 'title'},
+      });
+      for (final id in [create, result, exportKey]) {
+        model.exclude(id);
+        expect(model.rejection, contains('Disconnect'));
+        expect(model.members, contains(id));
+      }
+      final reader = model.preview.firstWhere((b) => b['target'] == result);
+      reader['result']['presentation'] = {
+        'shared': {
+          'kind': 'selection',
+          'title': 'author',
+          'fields': ['author'],
+        },
+      };
+      model.update(reader);
+      expect(model.rejection, contains('Disconnect'));
+      model.prefill(result, null);
+      expect(model.dirty, isFalse);
+      model.step(redo: false);
+      expect(model.prefills[result]['target'], exportKey);
+      model.step(redo: true);
+      expect(model.prefills, isEmpty);
+      model.exclude(create);
+      expect(model.members, isNot(contains(create)));
+    },
+  );
+
+  test('Optional choices remain unset on an inferred screen', () {
+    final source = visualSource();
+    final f = source['tools'][create]['fields'][0] as Data;
+    f.addAll(<String, Object>{
+      'control': 'nullable_select',
+      'required': false,
+      'nullable': true,
+      'choices': ['earlier', 'later'],
+    });
+    final model = VisualDesign(source);
+    final preview = model.preview.firstWhere((b) => b['target'] == create);
+    expect(preview['form']['fields'][0]['default'], isNull);
+  });
+
   test('Compare only presentation values and preserve both revisions', () {
     final model = VisualDesign(visualSource());
     final disk = VisualDesign(visualSource()..['revision'] = 'nonpublic-token');

@@ -169,7 +169,7 @@ pub(super) fn describe(
 }
 
 // A result shape alone does not imply a read edge. Expose only direct
-// refresh declarations and indices into verified public Literal choices.
+// refresh declarations, proven passive readers and safe copy candidates.
 fn linked_filters(
     results: &mut Value,
     symbols: &[Symbol],
@@ -180,25 +180,35 @@ fn linked_filters(
         let Some(rows) = symbol.display_rows() else {
             continue;
         };
-        if rows.after.is_empty()
+        let Some(shape) = results.get_mut(format!("{file}:{}", symbol.name)) else {
+            continue;
+        };
+        let explicit = !rows.after.is_empty();
+        let writers: Vec<_> = (if explicit {
+            &rows.after
+        } else {
+            &rows.passive_after
+        })
+        .iter()
+        .map(|name| format!("{file}:{name}"))
+        .filter(|key| tools.contains_key(key))
+        .collect();
+        shape[if explicit { "after" } else { "passive_after" }] = json!(writers);
+        shape["copy_columns"] = json!(shape["fields"]
+            .as_array()
+            .into_iter()
+            .flatten()
+            .filter(|f| f["kind"] == "str")
+            .filter_map(|f| f["name"].as_str())
+            .filter(|n| visual::copyable_text(n) && !rows.output_only.iter().any(|v| v == n))
+            .collect::<Vec<_>>());
+        if writers.is_empty()
+            || !explicit
             || symbol.fields.is_empty()
             || !symbol.fields.iter().all(|f| f.table_filter())
         {
             continue;
         }
-        let Some(shape) = results.get_mut(format!("{file}:{}", symbol.name)) else {
-            continue;
-        };
-        let writers: Vec<_> = rows
-            .after
-            .iter()
-            .map(|name| format!("{file}:{name}"))
-            .filter(|key| tools.contains_key(key))
-            .collect();
-        if writers.is_empty() {
-            continue;
-        }
-        shape["after"] = json!(writers);
         shape["filters"] = Value::Array(
             symbol
                 .fields
@@ -244,7 +254,9 @@ pub(super) fn project(
             pinned.push(target);
         }
         let symbol = by_name.get(entry.name.as_str()).ok_or(STALE)?;
-        tools.insert(id.clone(), tool(symbol, target, presentation)?);
+        let mut description = tool(symbol, target, presentation)?;
+        description["draft_inputs"] = json!(visual::draft_inputs(symbol));
+        tools.insert(id.clone(), description);
         eligible.push(id);
     }
     if !ids.is_empty() || pinned.len() != order.len() {

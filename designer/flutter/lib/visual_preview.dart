@@ -894,14 +894,19 @@ class _Screen extends StatelessWidget {
     // parameters is an explicit form again. Check the complete draft,
     // including sibling tabs and other pages of the local sidebar.
     final filters = (result?['filters'] as List? ?? const []).cast<Data>();
-    final writers = result?['after'] as List? ?? const [];
-    final filtered =
-        filters.isNotEmpty &&
+    final writers =
+        (result?['after'] ?? result?['passive_after']) as List? ?? const [];
+    final automatic =
+        writers.isNotEmpty &&
         VisualDesign.flatten(blocks).any(
           (item) => item['kind'] == 'tool' && writers.contains(item['target']),
         );
+    final filtered = filters.isNotEmpty && automatic;
+    final manual = result?['copy_columns'] != null && !automatic;
     final showForm =
-        form != null && !filtered && (fields.isNotEmpty || result == null);
+        form != null &&
+        !filtered &&
+        (fields.isNotEmpty || result == null || manual);
     final output = '${b['id']}/$scalarResultSlot';
     final supported = fields.every(
       (f) => _public(f['name']) && f['kind'] != null,

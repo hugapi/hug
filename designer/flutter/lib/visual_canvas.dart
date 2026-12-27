@@ -1091,6 +1091,13 @@ class _CanvasState extends State<_Canvas> {
     final groups = VisualGroups(model.complete);
     final actions = groupActions(block, groups);
     final panel = VisualInspector(
+      connections: block['kind'] == 'tool'
+          ? _Connections(
+              model,
+              block['target'],
+              (link) => setState(() => model.prefill(block['target'], link)),
+            )
+          : null,
       key: ValueKey('$generation-${block['id']}'),
       block: block,
       ancestors: model.ancestors(block['id']),

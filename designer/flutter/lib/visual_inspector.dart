@@ -61,6 +61,7 @@ class VisualInspector extends StatelessWidget {
   const VisualInspector({
     super.key,
     required this.block,
+    this.connections,
     this.tab = false,
     this.ancestors = const [],
     this.field,
@@ -74,6 +75,7 @@ class VisualInspector extends StatelessWidget {
     required this.onDuplicate,
   });
 
+  final Widget? connections;
   final Data block;
   final bool tab;
   final List<Data> ancestors;
@@ -236,6 +238,11 @@ class VisualInspector extends StatelessWidget {
               ),
             ),
           ),
+          if (connections != null)
+            SliverPadding(
+              padding: const EdgeInsets.symmetric(horizontal: 14),
+              sliver: SliverToBoxAdapter(child: connections),
+            ),
           if (result != null)
             _Result(
               result: result,

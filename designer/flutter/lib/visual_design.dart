@@ -274,7 +274,9 @@ class VisualDesign {
               'kind': inputKind(f),
               ...fieldHints(f),
               'choices': inputChoices(f),
-              'default': f['reference'] == true
+              'default':
+                  f['reference'] == true ||
+                      (f['nullable'] == true && f['required'] == false)
                   ? null
                   : switch (inputKind(f)) {
                       'date' => '2026-01-17',
@@ -488,6 +490,17 @@ class VisualDesign {
     final idx = peers.indexWhere((b) => b['id'] == id);
     final raw = peers[idx];
     if (item['kind'] != raw['kind'] || item['target'] != raw['target']) return;
+    final link = prefills[item['target']];
+    if (link != null) {
+      final allowed = copyColumns(
+        item['target'],
+        item['result']?['presentation'],
+      );
+      if (!(link['fields'] as Map).values.every(allowed.contains)) {
+        rejection = 'Disconnect prefill before changing Selection or hiding mapped fields.';
+        return;
+      }
+    }
     peers[idx] = {
       for (final pair in item.entries)
         if (!{'form', 'options', 'result', 'children'}.contains(pair.key) &&
@@ -518,8 +531,48 @@ class VisualDesign {
     }, typing: item['text'] != raw['text'] ? id : null);
   }
 
+  Data get prefills => design['prefills'] ?? <String, dynamic>{};
+
+  List<String> writers(String reader) {
+    final data = results[reader];
+    return ((data?['after'] ?? data?['passive_after'] ?? const []) as List)
+        .cast<String>();
+  }
+
+  List<String> copyColumns(String reader, Data? views) {
+    if (views == null ||
+        views.length != 1 ||
+        views['shared']?['kind'] != 'selection')
+      return [];
+    final fields = views['shared']['fields'] ?? results[reader]['columns'];
+    return [
+      for (final col in results[reader]['copy_columns'] ?? const [])
+        if (fields.contains(col)) col,
+    ];
+  }
+
+  void prefill(String reader, Data? mapping) => edit(() {
+    if (mapping == null) {
+      prefills.remove(reader);
+      if (prefills.isEmpty) design.remove('prefills');
+    } else {
+      (design['prefills'] ??= <String, dynamic>{})[reader] = mapping;
+    }
+  });
+
   void exclude(String key) {
     if (!tools.containsKey(key)) return;
+    if (members.contains(key)) {
+      for (final link in prefills.entries) {
+        if (key == link.key ||
+            key == link.value['target'] ||
+            !writers(link.key).any((w) => w != key && members.contains(w))) {
+          rejection =
+              'Disconnect prefill on ${link.key} before excluding this tool.';
+          return;
+        }
+      }
+    }
     edit(() {
       if (members.contains(key)) {
         if (curated) {
@@ -576,6 +629,12 @@ class VisualDesign {
       if (rules.containsKey(previous['path']))
         rules[next['path']] = rules.remove(previous['path']);
     }
+    if (visual['prefills'] case final Data links) {
+      visual['prefills'] = remap(links);
+      for (final link in links.values) {
+        link['target'] = rename(link['target']);
+      }
+    }
     visual['results'] = remap(visual['results']);
     final org = updated['organization'] as Data;
     org['hidden'] = (org['hidden'] as List).cast<String>().map(rename).toList();
@@ -615,7 +674,7 @@ class VisualDesign {
       'appearance': {
         for (final layer in m.layers) layer['scope']: layer['rules'],
       },
-      "Resolved layout": m.layout,
+      'Resolved layout': m.layout,
       'tools': m.source['targets'],
     };
     compare('', settings(disk), settings(this));

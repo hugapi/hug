@@ -15,6 +15,7 @@ import 'visual_style.dart';
 import 'visual_palette.dart';
 
 part 'visual_canvas.dart';
+part 'visual_connections.dart';
 part 'explorer_layout.dart';
 part 'explorer_tree.dart';
 part 'explorer_library.dart';
