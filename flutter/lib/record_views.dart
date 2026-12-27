@@ -25,6 +25,7 @@ class _PageSearch extends StatefulWidget {
 class _PageSearchState extends State<_PageSearch> {
   final input = TextEditingController();
   final focus = FocusNode();
+  int generation = 0;
 
   @override
   void dispose() {
@@ -59,6 +60,7 @@ class _PageSearchState extends State<_PageSearch> {
       spacing: 8,
       children: [
         Semantics(
+          key: ValueKey(generation),
           container: true,
           child: TextField(
             controller: input,
@@ -89,8 +91,18 @@ class _PageSearchState extends State<_PageSearch> {
                           semanticLabel: 'Clear search',
                         ),
                         onPressed: () {
-                          setState(input.clear);
-                          focus.requestFocus();
+                          // A pointer click can detach the browser editor
+                          // while Flutter still considers it focused. Renew
+                          // the semantics node too so the next input reaches
+                          // the filter instead of only changing the DOM.
+                          focus.unfocus();
+                          setState(() {
+                            input.clear();
+                            generation++;
+                          });
+                          WidgetsBinding.instance.addPostFrameCallback((_) {
+                            if (mounted && !widget.inert) focus.requestFocus();
+                          });
                         },
                       ),
                     ),

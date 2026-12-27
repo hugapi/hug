@@ -73,6 +73,15 @@ def exercise(browser, launcher, work):
         page.get_by_role("button", name="Clear search").click(timeout=4000)
         expect(text("Painting")).to_be_attached()
         expect(text("Pottery")).to_be_attached()
+        # After Clear the DOM alone can show the next query. Check the rows too.
+        field.click(timeout=4000)
+        expect(field).to_be_focused()
+        frames(page)
+        page.keyboard.type("Paint", delay=35)
+        expect(field).to_have_value("Paint")
+        expect(text("Pottery")).not_to_be_attached()
+        expect(text("Painting")).to_be_attached()
+        expect(page.get_by_role("group", name="1 of 2 on this page")).to_be_attached()
         assert actions == ["open", "read"], actions
 
 
