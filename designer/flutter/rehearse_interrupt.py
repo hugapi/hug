@@ -20,11 +20,7 @@ from contextlib import contextmanager
 from pathlib import Path
 from threading import Timer
 
-from playwright.sync_api import expect, sync_playwright
-
 sys.path.insert(0, str(Path(__file__).resolve().parent))
-from rehearse import button, visit
-from rehearse_visual import exchange
 
 SOURCE = "activities.py"
 LAYOUT = "hug.layout.toml"
@@ -164,7 +160,8 @@ def verify(root, clean, undo):
     return marker
 
 
-def reopen(browser, launcher, command, base, clean, undo):
+@contextmanager
+def interrupted(command, base, clean, undo, surface):
     base.mkdir()
     root = capture(command, base, undo)
     marker = verify(root, clean, undo)
@@ -174,16 +171,13 @@ def reopen(browser, launcher, command, base, clean, undo):
         ask(child, DRAFT, denied=True)
         ask(
             child,
-            {"op": "adaptive_run_review", "scope": SOURCE, "surface": "flutter_web"},
+            {"op": "adaptive_run_review", "scope": SOURCE, "surface": surface},
             denied=True,
         )
-    with visit(
-        browser, root, [launcher, "hug", "design", "--web", "--no-open", "."]
-    ) as page:
-        notice = page.get_by_text("Review interrupted saves", exact=True)
-        expect(notice).to_be_attached()
-        assert marker.name in page.locator("body").aria_snapshot()
-        expect(button(page, "Save changes")).to_have_count(0)
+    edited = None
+
+    def restore():
+        nonlocal edited
         assert verify(root, clean, undo) == marker
         # Simulate the author's explicit choice to keep the sketch and a
         # concurrent Python edit. Never copy staged files into the project.
@@ -195,10 +189,8 @@ def reopen(browser, launcher, command, base, clean, undo):
         with (root / LAYOUT).open("xb") as target:
             target.write((clean / LAYOUT).read_bytes())
         marker.rename(base / marker.name)
-        with exchange(page, "op", "rescan") as refresh:
-            button(page, "Refresh from disk").click()
-        assert refresh.value.json()["result"]["recovery"] == []
-        expect(notice).to_have_count(0)
+
+    yield root, marker, restore
     assert set(root.iterdir()) == {root / SOURCE, root / LAYOUT}
     assert (root / SOURCE).read_bytes() == edited
     assert (root / LAYOUT).read_bytes() == (clean / LAYOUT).read_bytes()
@@ -206,7 +198,35 @@ def reopen(browser, launcher, command, base, clean, undo):
         assert item.read_bytes() == (base / marker.name / item.name).read_bytes()
 
 
+def reopen(browser, launcher, command, base, clean, undo):
+    from playwright.sync_api import expect
+    from rehearse import button, visit
+    from rehearse_visual import exchange
+
+    with (
+        interrupted(command, base, clean, undo, "flutter_web") as (
+            root,
+            marker,
+            restore,
+        ),
+        visit(
+            browser, root, [launcher, "hug", "design", "--web", "--no-open", "."]
+        ) as page,
+    ):
+        notice = page.get_by_text("Review interrupted saves", exact=True)
+        expect(notice).to_be_attached()
+        assert marker.name in page.locator("body").aria_snapshot()
+        expect(button(page, "Save changes")).to_have_count(0)
+        restore()
+        with exchange(page, "op", "rescan") as refresh:
+            button(page, "Refresh from disk").click()
+        assert refresh.value.json()["result"]["recovery"] == []
+        expect(notice).to_have_count(0)
+
+
 def main():
+    from playwright.sync_api import sync_playwright
+
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("launcher", type=Path)
     launcher = parser.parse_args().launcher.resolve(strict=True)

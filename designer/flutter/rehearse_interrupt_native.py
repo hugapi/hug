@@ -1,0 +1,143 @@
+"""Rehearse interrupted sketch creation and undo on a disposable Linux desktop.
+
+Supply an installed test launcher with its own sibling start-env directory.
+Requires bubblewrap, KWin, AT-SPI and system Python with GI.
+"""
+
+import argparse
+import os
+import socket
+import subprocess
+import sys
+import tempfile
+import time
+from contextlib import ExitStack
+from pathlib import Path
+
+HERE = Path(__file__).resolve().parent
+
+
+def sandbox(launcher, projects):
+    environment = launcher.with_name("start-env")
+    assert not environment.is_symlink() and (environment / "pyvenv.cfg").is_file()
+    mounts = []
+    for path, destination in [
+        (launcher, launcher),
+        (environment, environment),
+        (HERE / "rehearse_interrupt_native.py", "/trial/rehearse_interrupt_native.py"),
+        (HERE / "rehearse_interrupt.py", "/trial/rehearse_interrupt.py"),
+        (HERE.parents[1] / "flutter/native_smoke.py", "/trial/native_smoke.py"),
+    ]:
+        mounts.extend(["--ro-bind", path, destination])
+    # fmt: off
+    subprocess.run(
+        [
+            "bwrap",
+            "--unshare-all", "--new-session", "--die-with-parent", "--clearenv",
+            "--ro-bind", "/usr", "/usr", "--symlink", "usr/bin", "/bin", "--symlink", "usr/sbin", "/sbin",
+            "--symlink", "usr/lib64", "/lib64", "--symlink", "usr/lib", "/lib", "--ro-bind", "/etc", "/etc",
+            "--proc", "/proc", "--dev", "/dev", "--tmpfs", "/tmp", "--tmpfs", "/run", "--tmpfs", "/var",
+            *mounts,
+            "--bind",
+            projects,
+            "/projects",
+            "--chdir", "/tmp", "--setenv", "PATH", "/usr/bin:/bin", "--setenv", "HOME", "/tmp",
+            "--setenv", "LANG", "C.UTF-8", "--", "/usr/bin/python3", "-IB",
+            "/trial/rehearse_interrupt_native.py",
+            launcher,
+        ],
+        timeout=100,
+        check=True,
+    )
+    # fmt: on
+
+
+def desktop(launcher):
+    assert socket.if_nameindex() == [(1, "lo")]
+    assert not Path("/run/user").exists() and not Path("/dev/snd").exists()
+    assert (
+        not {"DISPLAY", "WAYLAND_DISPLAY", "DBUS_SESSION_BUS_ADDRESS"}
+        & os.environ.keys()
+    )
+    sys.path.insert(0, str(HERE))
+    from native_smoke import close_window, controls, isolate, running, wait
+    from rehearse_interrupt import ask, editor, installed, interrupted, reviewed
+
+    with tempfile.TemporaryDirectory() as tmp, ExitStack() as stack:
+        base = Path(tmp)
+        isolate(base, stack)
+        command = installed(launcher, base)
+        clean = base / "clean"
+        clean.mkdir()
+        with editor(command, clean) as child:
+            assert ask(child, reviewed(child))["saved"]
+        ui = controls("com.example.hug_studio_flutter")
+
+        def labels():
+            return [node.get_name() or "" for node in ui.nodes()]
+
+        for undo in (False, True):
+            with interrupted(
+                command,
+                Path("/projects") / ("undo" if undo else "create"),
+                clean,
+                undo,
+                "flutter_native",
+            ) as (root, marker, restore):
+                os.chdir(root)
+                with running(launcher, "hug", "design", ".") as child:
+                    os.chdir(base)
+                    wait(
+                        lambda: marker.name in "\n".join(labels()),
+                        "Missing recovery marker",
+                    )
+                    assert "Review interrupted saves" in labels()
+                    assert not {"Run app", "Save changes", "Canvas"} & set(labels())
+                    pid = next(ui.nodes()).get_process_id()
+                    restore()
+                    ui.tap("button", "Refresh from disk")
+                    wait(
+                        lambda: (
+                            "Review interrupted saves" not in labels()
+                            and "Run app" in labels()
+                            and "Create Activity" in labels()
+                        ),
+                        "Recovery did not clear",
+                    )
+                    ui.tap("button", "Canvas")
+
+                    wait(
+                        lambda: (
+                            {
+                                "Close canvas",
+                                "Implement create_activity",
+                                "Select Activities result",
+                            }
+                            <= set(labels())
+                        ),
+                        "Missing restored sketch",
+                    )
+                    # Exercise settled recovery. Closing during a Flutter route
+                    # transition is a separate native shutdown race.
+                    time.sleep(0.8)
+                    close_window(pid)
+                    status = child.wait(timeout=10)
+                    assert status == 0, status
+    print("Installed desktop recovery preserved edits and cleared both interruptions.")
+
+
+def main():
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("launcher", type=Path)
+    launcher = parser.parse_args().launcher.resolve(strict=True)
+    if sys.platform != "linux" or not __debug__:
+        parser.error("Use Linux with Python assertions enabled.")
+    if HERE == Path("/trial"):
+        desktop(launcher)
+    else:
+        with tempfile.TemporaryDirectory(dir=launcher.parent) as projects:
+            sandbox(launcher, projects)
+
+
+if __name__ == "__main__":
+    main()
