@@ -10,7 +10,7 @@ A: You can use Hug alongside Django or the web framework of your choice, but it 
 
 Q: *Is Hug compatible with Python 2?*
 
-A: Python 2 is not supported by Hug. However, if you need to account for backwards compatability, there are workarounds. For example, you can wrap the decorators:
+A: Python 2 is not supported by Hug. However, if you need to account for backwards compatibility, there are workarounds. For example, you can wrap the decorators:
 
 ```Python
 def my_get_fn(func, *args, **kwargs):
@@ -56,7 +56,7 @@ It will return to you a structure of "base_url -> url -> HTTP method -> Version 
 
 Q: *How can I configure a unique 404 route?*
 
-A: By default, Hug will call `documentation_404()` if no HTTP route is found. However, if you want to configure other options (such as routing to a directiory, or routing everything else to a landing page) you can use the `@hug.sink('/')` decorator to create a "catch-all" route:
+A: By default, Hug will call `documentation_404()` if no HTTP route is found. However, if you want to configure other options (such as routing to a directory, or routing everything else to a landing page) you can use the `@hug.sink('/')` decorator to create a "catch-all" route:
 
 ```Python
 import hug
