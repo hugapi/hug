@@ -115,7 +115,7 @@ shared sizing controls in the inspector.
 Review the diff in `hug.layout.toml`. Resize the running app across
 600 logical pixels to try both layouts with a draft still open.
 
-## Acceptance checklist through build az
+## Acceptance checklist through build bf
 
 ### Code first
 
@@ -193,8 +193,16 @@ Review the diff in `hug.layout.toml`. Resize the running app across
 - [x] Follow direct authored connections in both directions in Chromium.
   Include multiple writers, correction, invalidation and navigation across
   public pages. Verify link and success return focus in Linux studio.
-- [ ] Check equivalent traversal through reusable behavior sections and
-  guarded page navigation without disclosing restricted routes.
+- [x] Traverse shared display, form and table placements on public pages
+  in both installed hosts. Refuse stale targets and exclude guarded links.
+- [ ] Verify navigation between guarded pages without disclosing restricted routes.
+- [ ] Compare unsaved heading text, level, caption and site styles in two
+  authored previews. Verify synthetic table scenes without reader calls.
+- [ ] Bind a sketched collection to a compatible existing record reader
+  while keeping mappings and overrides. Review incompatible schema changes.
+- [ ] Author an explicit reader refresh from its writer or its table,
+  separate from passive snapshots. Check invocation, undo and failure.
+- [ ] Rehearse exact text undo on parenthesized and single-quoted literals.
 - [x] Compare independently pinned desktop, tablet, iPhone, Android and
   browser sizes, light and dark appearance and enlarged text. Verify
   empty, single, many, long, loading, invalid, denied, offline and failed
@@ -234,6 +242,9 @@ Review the diff in `hug.layout.toml`. Resize the running app across
   nested heading in Chromium. Stop from a changed selection with a draft.
   Refuse stale approval and deny a guarded component sign-in. Verify a
   desktop field launch without submission.
+- [x] Run a manual zero-input record action and tool from Chromium.
+  Verify focus does not submit and automatic tables lack an action.
+- [ ] Verify an explanatory notice for focus hidden by the target viewport.
 - [ ] Run each exact project, package, module, page, route, group, section,
   component, function, field, action and result context across the four
   editor and app host pairings. Verify parameters, dependencies, identity,
@@ -1092,7 +1103,30 @@ and DOM attributes, without inspecting CanvasKit pixels.
 
 ```sh
 python -IB flutter/rehearse_caption_native.py "$studio"
-python -IB flutter/rehearse_paged_gallery.py "$app" --check-search-reset
+python -IB flutter/rehearse_paged_gallery.py "$runtime" --check-search-reset
+```
+
+### Find a shared placement and run a manual reader
+
+Isolated bf used studio `64183c33` (wheel `634b2ee1`) with the be core and
+renderer. Expand **visible placements** on a shared section. On a known
+public page in the same module, **Show** moves focus to the exact address.
+Linux verified both directions for a shared form and reader and two
+placements of one display helper. Chromium verified all three kinds
+between pages and rejected a jump after an external edit. Neither editor
+imported the module or changed Python. The navigation requires a matching
+file revision, helper, kind and address across pages.
+
+A zero-input manual list reader can have effects. Chromium launched the
+tool and action independently after consent, observed no export on focus,
+then recorded one export per deliberate submission. The passive reader
+had no action. The earlier build reproduced the missing Run control.
+The bf build passed 290 Flutter tests, 217 Rust tests and 13 host checks.
+
+```sh
+python -IB flutter/rehearse_placement.py "$studio"
+python3 -IB flutter/rehearse_section_routes_native.py "$studio"
+python -IB flutter/rehearse_manual_focus.py "$studio"
 ```
 
 ### Local journals and portable storage
