@@ -151,7 +151,8 @@ Future<void> open(
   expect(session.project['adaptive'], isNotNull);
   await t.pumpWidget(Studio(request: session.request));
   await t.pumpAndSettle();
-  await click(t, find.byKey(const ValueKey('select:0:writer/$name')));
+  final pane = width < 580 ? 1 : 0;
+  await click(t, find.byKey(ValueKey('select:$pane:writer/$name')));
   expect(find.text('Edit field'), findsOneWidget);
   expect(session.calls.single['op'], 'project');
 }

@@ -133,7 +133,8 @@ class VisualPreviewState extends State<VisualPreview> {
     _Options(_Device.phone, 'native', TargetPlatform.iOS),
   ];
   int? solo;
-  int compact = 0;
+  // Small hosts start at a readable scale. An explicit choice survives resize.
+  int compact = 1;
 
   @override
   Widget build(BuildContext context) => LayoutBuilder(
@@ -148,8 +149,15 @@ class VisualPreviewState extends State<VisualPreview> {
               padding: const EdgeInsets.symmetric(horizontal: 4, vertical: 8),
               child: Row(
                 children: [
-                  const Expanded(
-                    child: Text('Simulated · No application code runs.'),
+                  Expanded(
+                    child: Text(
+                      widget.selected == null &&
+                              VisualDesign.flatten(widget.blocks).any(
+                                (b) => b['form']?['fields']?.isNotEmpty == true,
+                              )
+                          ? 'Simulated · No application code runs. Select a field to edit it.'
+                          : 'Simulated · No application code runs.',
+                    ),
                   ),
                   if (narrow)
                     for (final i in [0, 1])
@@ -189,7 +197,10 @@ class VisualPreviewState extends State<VisualPreview> {
                             options: panes[i],
                             change: (apply) => setState(apply),
                             expand: single == null
-                                ? () => setState(() => solo = i)
+                                ? () => setState(() {
+                                    solo = i;
+                                    compact = i;
+                                  })
                                 : null,
                           ),
                         ),

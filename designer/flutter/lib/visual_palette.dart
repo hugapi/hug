@@ -34,11 +34,14 @@ class VisualPalette extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) => MenuAnchor(
-    builder: (context, controller, _) => IconButton(
-      tooltip: 'Insert content',
-      onPressed: () =>
-          controller.isOpen ? controller.close() : controller.open(),
-      icon: const Icon(Icons.add_circle_outline),
+    builder: (context, controller, _) => Tooltip(
+      message: 'Insert content',
+      child: FilledButton.tonalIcon(
+        onPressed: () =>
+            controller.isOpen ? controller.close() : controller.open(),
+        icon: const Icon(Icons.add_circle_outline),
+        label: const ExcludeSemantics(child: Text('Insert content')),
+      ),
     ),
     menuChildren: [
       for (final item in visualItems.entries) ...[

@@ -172,6 +172,9 @@ void main() {
     (t) async {
       final host = Host();
       await host.mount(t, width: 360);
+      expect(MediaQuery.sizeOf(pane(t, 1)).width, 390);
+      await t.tap(find.byTooltip('Show preview 1'));
+      await t.pumpAndSettle();
       await menu(t, 1, 'platform', 'Windows');
       await menu(t, 1, 'renderer', 'Native');
       expect(spacing(t, 0), 14);

@@ -408,17 +408,28 @@ class _CanvasState extends State<_Canvas> {
                   busy: busy,
                 ),
               for (final focus in destinations())
-                LaunchActions.module(
+                TextButtonTheme(
                   key: ValueKey(focus.toString()),
-                  call: widget.request,
-                  scope: model.scope,
-                  visualRevision: model.source['revision'],
-                  functions: [
-                    for (final key in model.members) model.tools[key]['name'],
-                  ],
-                  focus: focus,
-                  dirty: model.dirty,
-                  busy: busy,
+                  data: MediaQuery.sizeOf(context).width < 1450
+                      ? TextButtonThemeData(
+                          style: TextButton.styleFrom(
+                            textStyle: Theme.of(context).textTheme.labelMedium,
+                            padding: const EdgeInsets.symmetric(horizontal: 6),
+                            iconSize: 16,
+                          ),
+                        )
+                      : Theme.of(context).textButtonTheme,
+                  child: LaunchActions.module(
+                    call: widget.request,
+                    scope: model.scope,
+                    visualRevision: model.source['revision'],
+                    functions: [
+                      for (final key in model.members) model.tools[key]['name'],
+                    ],
+                    focus: focus,
+                    dirty: model.dirty,
+                    busy: busy,
+                  ),
                 ),
               if (!blank && !creating)
                 action('Refresh from disk', Icons.refresh, refresh),
@@ -683,17 +694,13 @@ class _CanvasState extends State<_Canvas> {
     child: ListView(
       padding: const EdgeInsets.all(12),
       children: [
-        Row(
-          children: [
-            const Expanded(
-              child: Text(
-                'Layers',
-                style: TextStyle(fontSize: 16, fontWeight: FontWeight.w600),
-              ),
-            ),
-            VisualPalette(onInsert: (kind) => insert(kind)),
-          ],
+        const Text(
+          'Layers',
+          style: TextStyle(fontSize: 16, fontWeight: FontWeight.w600),
         ),
+        const SizedBox(height: 6),
+        VisualPalette(onInsert: (kind) => insert(kind)),
+        const SizedBox(height: 12),
         DropdownButtonFormField<String>(
           key: ValueKey(model.draft['layout']),
           initialValue: model.draft['layout'],
@@ -971,7 +978,7 @@ class _CanvasState extends State<_Canvas> {
             ),
             const SizedBox(height: 8),
             const Text(
-              'Select a form or result in either preview. Insert content above the first layer or after your selection.',
+              'Select a field, form or result in either preview. Use Insert content in Layers to add text and groups.',
             ),
             const SizedBox(height: 12),
             OutlinedButton.icon(
@@ -984,6 +991,13 @@ class _CanvasState extends State<_Canvas> {
               icon: const Icon(Icons.notes),
               label: const Text('Add paragraph'),
             ),
+            if (model.layers.isNotEmpty)
+              const Padding(
+                padding: EdgeInsets.only(top: 12),
+                child: Text(
+                  'For screen-specific changes, open Style and choose Target filters.',
+                ),
+              ),
             for (final (i, layer) in model.layers.indexed)
               VisualStyle(
                 scope: layer['scope'],

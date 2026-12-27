@@ -11,7 +11,12 @@ Future<void> open(WidgetTester t, double width, List<Data> blocks) async {
   t.view.devicePixelRatio = 1;
   t.view.physicalSize = Size(width, 940);
   addTearDown(t.view.reset);
-  final source = visualSource()..['layout'] = 'single';
+  final source = visualSource()
+    ..['layout'] = 'single'
+    ..['appearance'] = <Data>[
+      {'scope': 'project', 'rules': <String, dynamic>{}},
+      {'scope': 'activities.py', 'rules': <String, dynamic>{}},
+    ];
   source['design']['blocks'] = blocks;
   await t.pumpWidget(
     Studio(
@@ -44,6 +49,35 @@ Future<void> click(WidgetTester t, Finder finder) async {
 const intro = {'id': 'intro', 'kind': 'heading', 'text': 'Intro'};
 
 void main() {
+  testWidgets(
+    'Insert, field and target guidance stay visible alongside application style scopes',
+    (t) async {
+      await open(t, 1280, []);
+      expect(find.text('Insert content'), findsOneWidget);
+      expect(find.textContaining('Select a field to edit it.'), findsOneWidget);
+      expect(
+        find.textContaining('open Style and choose Target filters'),
+        findsOneWidget,
+      );
+      expect(find.text('project · Shared'), findsOneWidget);
+      expect(find.text('activities.py · Shared'), findsOneWidget);
+      await click(t, find.widgetWithText(ListTile, 'Create activity'));
+      expect(find.text('Run app'), findsOneWidget);
+      for (final kind in ['tool', 'action']) {
+        final command = find.text('Run from $kind create_activity');
+        expect(command, findsOneWidget);
+        expect(t.getRect(command).right, lessThanOrEqualTo(1280));
+      }
+      expect(find.text('Review changes'), findsOneWidget);
+      await click(t, find.text('Insert content'));
+      expect(find.text('Card'), findsOneWidget);
+      await t.sendKeyEvent(LogicalKeyboardKey.escape);
+      await t.pumpAndSettle();
+      expect(find.text('Card'), findsNothing);
+      expect(t.takeException(), isNull);
+    },
+  );
+
   testWidgets(
     'Breakpoint changes retain both simulated state and narrow edit scope',
     (t) async {
