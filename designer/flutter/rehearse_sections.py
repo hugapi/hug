@@ -92,6 +92,95 @@ def extract(page, path):
     return second
 
 
+EDIT = "Edit shared section"
+SHARED = "Lamp workshop"
+LOCAL = "Saturday workshop"
+
+
+def audience(page, first, second):
+    expect(button(page, EDIT)).to_have_count(2)
+    shown = safe(page)
+    assert shown.count("2 visible placements") == 2
+    assert shown.count(DETAIL) == 2
+    assert shown.count(first) == (2 if first == second else 1)
+    assert shown.count(second) == (2 if first == second else 1)
+    expect(button(page, "Edit text")).to_have_count(0)
+
+
+def customize(page, path, reusable):
+    page.set_viewport_size({"width": 1540, "height": 1800})
+    audience(page, TITLE, TITLE)
+    button(page, EDIT).first.dispatch_event("click")
+    expect(button(page, "Make an input")).to_be_attached()
+    shown = safe(page)
+    assert (
+        "Affected placements" in shown
+        and "home · 0.0" in shown
+        and "home · 0.1" in shown
+    )
+    enter(page, "Shared text", SHARED)
+    change(
+        page,
+        path,
+        {"kind": "set_section_text", "path": [0], "section": "notice", "value": SHARED},
+        SHARED,
+    )
+    both = reusable.replace(TITLE, SHARED)
+    assert path.read_text(encoding="utf-8") == both
+    audience(page, SHARED, SHARED)
+    button(page, EDIT).first.dispatch_event("click")
+    click(page, "Make an input")
+    enter(page, "New input name", "title")
+    change(
+        page,
+        path,
+        {
+            "kind": "parameterize_section",
+            "path": [0],
+            "section": "notice",
+            "parameter": "title",
+        },
+        "def notice(*, title: str):",
+    )
+    audience(page, SHARED, SHARED)
+    calls = (
+        both.replace("def notice():", "def notice(*, title: str):")
+        .replace(f'hug.heading("{SHARED}")', "hug.heading(title)")
+        .replace("notice()", f'notice(title="{SHARED}")')
+    )
+    assert path.read_text(encoding="utf-8") == calls
+    button(page, EDIT).last.dispatch_event("click")
+    expect(button(page, "This placement")).to_be_attached()
+    assert "Only home at 0.1 will change." in safe(page)
+    enter(page, "Placement text", LOCAL)
+    change(
+        page,
+        path,
+        {
+            "kind": "set_section_argument",
+            "path": [1],
+            "parameter": "title",
+            "value": LOCAL,
+        },
+        LOCAL,
+    )
+    audience(page, SHARED, LOCAL)
+    head, match, tail = calls.rpartition(SHARED)
+    assert match
+    final = head + LOCAL + tail
+    assert path.read_text(encoding="utf-8") == final
+    click(page, "Undo")
+    approve(page)
+    expect(button(page, "Redo")).to_be_enabled()
+    assert path.read_text(encoding="utf-8") == calls
+    audience(page, SHARED, SHARED)
+    click(page, "Redo")
+    approve(page)
+    expect(button(page, "Undo")).to_be_enabled()
+    assert path.read_text(encoding="utf-8") == final
+    return final
+
+
 def trial(browser, root, studio, app):
     saved_group(root, browser, studio, app)
     path = root / "app.py"
@@ -104,6 +193,16 @@ def trial(browser, root, studio, app):
         expect(page.get_by_text(TITLE, exact=True)).to_have_count(2)
         assert safe(page).count(DETAIL) == 2
     assert path.read_text(encoding="utf-8") == reusable
+    with visit(browser, root, editor) as page:
+        final = customize(page, path, reusable)
+    with visit(browser, root, editor) as page:
+        page.set_viewport_size({"width": 1540, "height": 1800})
+        audience(page, SHARED, LOCAL)
+    with visit(browser, root, launch) as page:
+        expect(page.get_by_text(LOCAL, exact=True)).to_have_count(1)
+        expect(page.get_by_text(SHARED, exact=True)).to_have_count(1)
+        assert safe(page).count(DETAIL) == 2
+    assert path.read_text(encoding="utf-8") == final
     assert all(p.read_bytes() == content for p, content in siblings.items())
     assert set(root.iterdir()) == {path, *siblings}
 
@@ -124,4 +223,6 @@ if __name__ == "__main__":
             )
         finally:
             browser.close()
-    print("Verified extraction, cancellation, reuse and an independent two-call app.")
+    print(
+        "Verified extraction, reuse, shared edits, parameterization, local edits, undo, redo and independent page rendering."
+    )
