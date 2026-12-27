@@ -2,9 +2,15 @@ part of 'application.dart';
 
 /// An observed revision belongs to a draft. Refreshes must never advance it.
 class _RowEditor extends StatefulWidget {
-  const _RowEditor({super.key, required this.form, required this.submit});
+  const _RowEditor({
+    super.key,
+    required this.form,
+    required this.submit,
+    required this.lookup,
+  });
   final Data form;
   final Request submit;
+  final HugLookup lookup;
 
   @override
   State<_RowEditor> createState() => _RowEditorState();
@@ -108,7 +114,12 @@ class _RowEditorState extends State<_RowEditor> {
           key: ObjectKey(draft),
           container: true,
           explicitChildNodes: true,
-          child: HugForm(form: draft, submit: _save, autofocusFirst: true),
+          child: HugForm(
+            form: draft,
+            submit: _save,
+            lookup: widget.lookup,
+            autofocusFirst: true,
+          ),
         ),
         TextButton(
           onPressed: _busy ? null : () => setState(() => _draft = null),

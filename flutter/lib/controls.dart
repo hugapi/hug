@@ -81,6 +81,13 @@ String _choiceLabel(String value, List<String> choices) {
   return caption;
 }
 
+/// Read one page of choices for an explicitly bound reference field.
+typedef HugLookup = Future<Map<String, dynamic>> Function(
+  String field,
+  String query,
+  String? page,
+);
+
 /// One independent draft. Only the submit button sends values to the adapter.
 class HugForm extends StatefulWidget {
   const HugForm({
@@ -91,12 +98,14 @@ class HugForm extends StatefulWidget {
     this.fieldBuilder,
     this.autofocusFirst = false,
     this.chooseFile,
+    this.lookup,
   });
 
   final Map<String, dynamic> form;
   final Future<Map<String, dynamic>> Function(Map<String, dynamic> values)
   submit;
   final bool inert;
+  final HugLookup? lookup;
 
   /// Wrap disabled controls in studio selection affordances only.
   final Widget Function(String name, Widget input)? fieldBuilder;

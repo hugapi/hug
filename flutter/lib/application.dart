@@ -143,6 +143,15 @@ class _PageState extends State<ApplicationPage> {
       case 'link':
         return _PageLink(link: node);
       case 'form':
+        Future<Data> lookup(String field, String query, String? page) =>
+            _request({
+              'action': 'lookup',
+              'id': node['id'],
+              'field': field,
+              'query': query,
+              'page': ?page,
+            });
+
         Future<Data> submit(Data values) async {
           final answer = await _request({
             'action': 'submit',
@@ -162,9 +171,15 @@ class _PageState extends State<ApplicationPage> {
                   key: ValueKey(node['id']),
                   form: node,
                   submit: submit,
+                  lookup: lookup,
                   chooseFile: chooseFile,
                 )
-              : _RowEditor(key: editor, form: node, submit: submit),
+              : _RowEditor(
+                  key: editor,
+                  form: node,
+                  submit: submit,
+                  lookup: lookup,
+                ),
         );
       case 'table':
         return _panel(
