@@ -910,6 +910,7 @@ class _Screen extends StatelessWidget {
               return _Select(
                 key: ValueKey('select:$pane:$id'),
                 label: 'Field $name',
+                field: true,
                 selected: canvas.selected == id,
                 onTap: () => canvas.onSelect(id),
                 child: IgnorePointer(child: input),
@@ -970,11 +971,13 @@ class _Select extends StatefulWidget {
   const _Select({
     required super.key,
     required this.label,
+    this.field = false,
     required this.selected,
     required this.onTap,
     required this.child,
   });
   final String label;
+  final bool field;
   final bool selected;
   final VoidCallback onTap;
   final Widget child;
@@ -1028,7 +1031,14 @@ class _SelectState extends State<_Select> {
 
   @override
   Widget build(BuildContext context) {
-    final colors = Theme.of(context).colorScheme;
+    final theme = Theme.of(context);
+    final colors = theme.colorScheme;
+    final highlight = focused
+        ? colors.tertiary
+        : widget.selected
+        ? colors.primary
+        : Colors.transparent;
+    final text = TextStyle(color: colors.onSurfaceVariant);
     return Semantics(
       container: true,
       explicitChildNodes: true,
@@ -1041,18 +1051,35 @@ class _SelectState extends State<_Select> {
         onFocusChange: (v) => setState(() => focused = v),
         onTap: widget.onTap,
         child: Container(
-          foregroundDecoration: BoxDecoration(
-            borderRadius: BorderRadius.circular(10),
-            border: Border.all(
-              color: focused
-                  ? colors.tertiary
-                  : widget.selected
-                  ? colors.primary
-                  : Colors.transparent,
-              width: focused ? 4 : 3,
-            ),
-          ),
-          child: widget.child,
+          // Leave floating labels unobstructed. A leading marker
+          // keeps its size and the other pane's geometry stable on focus.
+          foregroundDecoration: widget.field
+              ? BoxDecoration(
+                  border: BorderDirectional(
+                    start: BorderSide(color: highlight, width: focused ? 5 : 4),
+                  ),
+                )
+              : BoxDecoration(
+                  borderRadius: BorderRadius.circular(10),
+                  border: Border.all(color: highlight, width: focused ? 4 : 3),
+                ),
+          child: widget.field
+              ? Theme(
+                  data: theme.copyWith(
+                    disabledColor: colors.onSurfaceVariant,
+                    inputDecorationTheme: theme.inputDecorationTheme.copyWith(
+                      floatingLabelStyle: text,
+                      labelStyle: text,
+                      hintStyle: text,
+                      disabledBorder: OutlineInputBorder(
+                        borderRadius: BorderRadius.circular(10),
+                        borderSide: BorderSide(color: colors.outline),
+                      ),
+                    ),
+                  ),
+                  child: widget.child,
+                )
+              : widget.child,
         ),
       ),
     );
