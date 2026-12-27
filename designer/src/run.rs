@@ -205,7 +205,7 @@ impl Review {
                     &mut cmd,
                     self.route.as_deref().ok_or(STALE)?,
                     self.sign_in(),
-                    self.focus_node.as_deref(),
+                    self.page_context.as_ref().ok_or(STALE)?.focus.as_ref(),
                 );
             } else {
                 flutter::command(&mut cmd, desktop, file, Some(&self.name))?;

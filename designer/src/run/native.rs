@@ -10,7 +10,7 @@ const PAGE: &str = "Native Run needs one verified component page at a fixed addr
 pub(super) struct PageContext {
     pub revision: String,
     pub actor: Option<serde_json::Value>,
-    focus: Option<serde_json::Value>,
+    pub(super) focus: Option<super::focus::Placement>,
     opaque: bool,
 }
 
@@ -46,14 +46,9 @@ pub(super) fn page_context(
         return Err(PAGE.into());
     }
     let root = &opened["page"]["root"];
-    let focus = address.map(|path| super::focus::page(root, path)).transpose()?.map(|node| {
-        // Only identify the selected placement. Never echo inputs, examples,
-        // page text, opaque Python or any values from the identity provider.
-        serde_json::json!({
-            "kind":node["kind"], "target":node["target"], "binding":node["binding"],
-            "key":node["properties"]["key"]["value"], "section":node["properties"]["section"]["value"]
-        })
-    });
+    let focus = address
+        .map(|location| super::focus::placement(root, location))
+        .transpose()?;
     Ok(PageContext {
         revision: opened["revision"].as_str().ok_or(STALE)?.to_owned(),
         actor: opened.get("actor").cloned(),
@@ -172,7 +167,39 @@ def home(*, _actor):
         assert_eq!(data["focus"]["binding"], "entry");
         assert_eq!(data["focus"]["key"], "task");
         assert!(!data.to_string().contains("canary"));
+        let part = |location| {
+            page_context(
+                &file,
+                "home",
+                "/work",
+                &Snapshot::read(&file).unwrap(),
+                Some(location),
+            )
+        };
+        let field = part("0.1/field/title").unwrap();
+        assert_eq!(field.actor, context.actor);
+        assert_eq!(
+            serde_json::to_value(&field).unwrap()["focus"],
+            serde_json::json!({
+                "kind":"form", "target":"save", "binding":"entry", "key":"task","section":null,
+                "part":"field", "field":"title"
+            })
+        );
+        assert_ne!(field, part("0.1/result").unwrap());
+        for bad in [
+            "0.1/field/_actor",
+            "0.1/field/other",
+            "0.1/field/title/action",
+            "0.0/action",
+            "0/result",
+        ] {
+            assert!(part(bad).is_err(), "{bad}");
+        }
+        fs::write(&file, source.replace("title: str", "label: str")).unwrap();
+        assert!(part("0.1/field/title").is_err());
+        fs::write(&file, source).unwrap();
         fs::write(&policy, format!("{provider}# changed\n")).unwrap();
+        assert_ne!(part("0.1/field/title").unwrap(), field);
         assert_ne!(review().unwrap(), context);
         fs::write(
             &file,
@@ -182,6 +209,67 @@ def home(*, _actor):
         assert!(review().is_err());
         fs::write(&file, source.replace("{'_actor': member}", "unknown")).unwrap();
         assert!(review().is_err());
+    }
+
+    #[test]
+    fn public_record_form_subtargets_emit_separate_flags_without_importing() {
+        let dir = tempfile::tempdir().unwrap();
+        let file = dir.path().canonicalize().unwrap().join("parts.py");
+        fs::write(
+            &file,
+            "from dataclasses import dataclass
+import hug
+raise RuntimeError('do not import')
+@dataclass
+class Parcel:
+    weight: float
+
+def ship(parcel: Parcel) -> str:
+    return 'private-canary'
+
+@hug.page('/')
+def home():
+    return hug.form(ship)
+",
+        )
+        .unwrap();
+        let snapshot = Snapshot::read(&file).unwrap();
+        let review = |focus| page_context(&file, "home", "/", &snapshot, Some(focus));
+        for (location, flags, part) in [
+            ("0", vec![], None),
+            ("0/action", vec!["--focus-action"], Some("action")),
+            ("0/result", vec!["--focus-result"], Some("result")),
+            (
+                "0/field/parcel.weight",
+                vec!["--focus-field", "parcel.weight"],
+                Some("field"),
+            ),
+        ] {
+            let placement = review(location).unwrap().focus.unwrap();
+            let data = serde_json::to_value(&placement).unwrap();
+            assert_eq!(data.get("part").and_then(serde_json::Value::as_str), part);
+            assert_eq!(data.get("field").is_some(), part == Some("field"));
+            assert!(!data.to_string().contains("canary"));
+            let mut cmd = Command::new("hug");
+            placement.append(&mut cmd);
+            assert!(cmd
+                .get_args()
+                .eq(["--focus-node", "0"].into_iter().chain(flags)));
+        }
+        for bad in [
+            "0/field/parcel",
+            "0/field/weight",
+            "0/field/parcel._weight",
+            "0/field/parcel..weight",
+            "0/field/",
+            "0/field",
+            "0/action/result",
+            "0//action",
+            "0/result/",
+            "0.0/action",
+        ] {
+            assert!(review(bad).is_err(), "{bad}");
+        }
     }
 
     #[test]

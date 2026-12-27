@@ -3,6 +3,7 @@
 use super::STALE;
 use hug_source::{adaptive::visual, Symbol};
 use serde::{Deserialize, Serialize};
+use serde_json::Value;
 use std::process::Command;
 
 #[derive(Clone, Debug, Deserialize, Serialize)]
@@ -105,7 +106,133 @@ impl Focus {
         }
     }
 }
-pub(super) fn page<'a>(
+
+/// The address remains a page-relative path. A form subtarget changes
+/// only the initial focus within that placement, never the callable.
+#[derive(Debug, PartialEq, Serialize)]
+pub(super) struct Placement {
+    #[serde(skip)]
+    address: String,
+    kind: String,
+    target: Option<String>,
+    binding: Option<String>,
+    key: Option<String>,
+    section: Option<String>,
+    #[serde(flatten)]
+    part: Option<Part>,
+}
+
+#[derive(Debug, PartialEq, Serialize)]
+#[serde(tag = "part", content = "field", rename_all = "lowercase")]
+enum Part {
+    Field(String),
+    Action,
+    Result,
+}
+
+impl Placement {
+    pub(super) fn append(&self, cmd: &mut Command) {
+        cmd.args(["--focus-node", &self.address]);
+        match &self.part {
+            Some(Part::Field(name)) => {
+                cmd.args(["--focus-field", name]);
+            }
+            Some(Part::Action) => {
+                cmd.arg("--focus-action");
+            }
+            Some(Part::Result) => {
+                cmd.arg("--focus-result");
+            }
+            None => {}
+        }
+    }
+}
+
+// Match the inert form preview. A partially projected form is an opaque
+// unit in the canvas and cannot offer any of its individual controls.
+fn supported_input(input: &Value) -> bool {
+    if !input["name"].as_str().is_some_and(|name| {
+        name.len() <= 2048
+            && name.split('.').all(|p| {
+                !p.is_empty() && !p.starts_with(['_', '-']) && !p.chars().any(char::is_control)
+            })
+    }) {
+        return false;
+    }
+    let Some(kind) = input["control"].as_str() else {
+        return false;
+    };
+    match kind.strip_prefix("nullable_").unwrap_or(kind) {
+        "text" | "textarea" | "email" | "number" | "integer" | "date" | "time"
+        | "datetime-local" | "checkbox" => true,
+        "select" => {
+            input["choices"].as_array().is_some_and(|c| !c.is_empty())
+                || matches!(input["type"].as_str(), Some("bool" | "bool | None"))
+        }
+        "repeatable_text" => input["max_items"].is_u64(),
+        "repeatable_record" => {
+            input["max_items"].is_u64()
+                && input["item_fields"].as_array().is_some_and(|items| {
+                    !items.is_empty()
+                        && items.iter().all(|item| {
+                            item["item_fields"].is_null()
+                                && item["reference"] != true
+                                && supported_input(item)
+                        })
+                })
+        }
+        _ => false,
+    }
+}
+
+fn form_part(node: &Value, suffix: &str) -> Result<Part, String> {
+    const CHOOSE: &str =
+        "Reopen the page and choose a visible input, action or result on a supported form.";
+    let inputs = node["preview_inputs"].as_array().ok_or(CHOOSE)?;
+    let names = node["fields"].as_array().ok_or(CHOOSE)?;
+    if node["kind"] != "form"
+        || !node["library_target"].is_null()
+        || !node["target"].is_string()
+        || names.len() != inputs.len()
+        || !names
+            .iter()
+            .zip(inputs)
+            .all(|(name, input)| *name == input["name"] && supported_input(input))
+    {
+        return Err(CHOOSE.into());
+    }
+    match suffix {
+        "action" => Ok(Part::Action),
+        "result" => Ok(Part::Result),
+        _ => {
+            let field = suffix
+                .strip_prefix("field/")
+                .filter(|s| names.iter().any(|name| name == *s))
+                .ok_or(CHOOSE)?;
+            Ok(Part::Field(field.into()))
+        }
+    }
+}
+
+pub(super) fn placement(root: &Value, location: &str) -> Result<Placement, String> {
+    let (address, suffix) = location
+        .split_once('/')
+        .map_or((location, None), |(a, s)| (a, Some(s)));
+    let node = page(root, address)?;
+    // Never echo defaults, examples, page content or provider values.
+    let text = |value: &Value| value.as_str().map(str::to_owned);
+    Ok(Placement {
+        address: address.to_owned(),
+        kind: text(&node["kind"]).ok_or(STALE)?,
+        target: text(&node["target"]),
+        binding: text(&node["binding"]),
+        key: text(&node["properties"]["key"]["value"]),
+        section: text(&node["properties"]["section"]["value"]),
+        part: suffix.map(|s| form_part(node, s)).transpose()?,
+    })
+}
+
+fn page<'a>(
     mut root: &'a serde_json::Value,
     address: &str,
 ) -> Result<&'a serde_json::Value, String> {
@@ -113,7 +240,11 @@ pub(super) fn page<'a>(
     if parts.next() != Some("0") {
         return Err(STALE.into());
     }
-    for part in parts {
+    // Flutter accepts at most 64 page steps, each up to six digits.
+    for (depth, part) in parts.enumerate() {
+        if depth >= 64 || part.len() > 6 {
+            return Err(STALE.into());
+        }
         let index = part.parse::<usize>().map_err(|_| STALE)?;
         if index.to_string() != part {
             return Err(STALE.into());
@@ -134,6 +265,46 @@ fn page_focus_requires_a_known_canonical_position() {
     for path in ["1", "0.", "0.-1", "0.00", "0.+0", "0.0.0", "0.1", "0.2"] {
         assert!(page(&tree, path).is_err());
     }
+    let deep = (0..65).fold(
+        tree,
+        |child, _| serde_json::json!({"kind":"column","children":[child]}),
+    );
+    assert!(page(&deep, &format!("0{}", ".0".repeat(64))).is_ok());
+    assert!(page(&deep, &format!("0{}", ".0".repeat(65))).is_err());
+}
+
+#[test]
+fn refuse_individual_targets_on_incomplete_or_indirect_forms() {
+    use serde_json::json;
+    let mut form = json!({"kind":"form", "target":"store", "fields":["note"], "preview_inputs":[{"name":"note", "control":"text"}]});
+    for patch in [
+        json!({"kind":"form_section"}),
+        json!({"kind":"table"}),
+        json!({"library_target":"pkg.store"}),
+        json!({"preview_inputs":[]}),
+        json!({"preview_inputs":[{"name":"note"}]}),
+        json!({"preview_inputs":[{"name":"note","control":"other"}]}),
+        json!({"preview_inputs":[{"name":"other","control":"text"}]}),
+        json!({"fields":["parcel._id"],"preview_inputs":[{"name":"parcel._id","control":"text"}]}),
+    ] {
+        let mut invalid = form.clone();
+        invalid
+            .as_object_mut()
+            .unwrap()
+            .extend(patch.as_object().unwrap().clone());
+        assert!(placement(&invalid, "0").is_ok());
+        for location in ["0/field/note", "0/field/parcel._id", "0/action", "0/result"] {
+            assert!(
+                placement(&invalid, location).is_err(),
+                "{location} {invalid}"
+            );
+        }
+    }
+    form["preview_inputs"][0] = json!({"name":"note","control":"repeatable_record","max_items":32,"item_fields":[{"name":"title","control":"text"}]});
+    assert!(placement(&form, "0/field/note").is_ok());
+    assert!(placement(&form, "0/field/note.title").is_err());
+    form["preview_inputs"][0]["item_fields"][0] = Value::Null;
+    assert!(placement(&form, "0/action").is_err());
 }
 
 #[test]

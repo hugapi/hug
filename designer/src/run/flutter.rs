@@ -55,14 +55,14 @@ impl Page {
         cmd: &mut Command,
         route: &str,
         sign_in: bool,
-        focus: Option<&str>,
+        focus: Option<&super::focus::Placement>,
     ) {
         cmd.args(["--project-review", &self.module.revision, "--page", route]);
         if sign_in {
             cmd.arg("--sign-in");
         }
         if let Some(node) = focus {
-            cmd.args(["--focus-node", node]);
+            node.append(cmd);
         }
         cmd.arg(&self.file);
     }
@@ -208,7 +208,9 @@ mod tests {
         let page = Page::review(&root, &source).unwrap();
         let mut cmd = Command::new("hug");
         prefix(&mut cmd, false).unwrap();
-        page.append(&mut cmd, "/review", true, Some("0.1"));
+        let tree = serde_json::json!({"kind":"column","children":[{},{"kind":"heading"}]});
+        let location = super::super::focus::placement(&tree, "0.1").unwrap();
+        page.append(&mut cmd, "/review", true, Some(&location));
         assert!(cmd.get_args().eq([
             "web",
             "--flutter",
