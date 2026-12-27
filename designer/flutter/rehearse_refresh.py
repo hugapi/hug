@@ -111,8 +111,23 @@ def trial(root, browser, studio, launcher):
             if stale:
                 continue
             for action, data in [("Undo", SOURCE), ("Redo", LINKED)]:
-                click(page, action)
-                click(page, action + " Python")
+                with exchange(page, "op", "adaptive_undo") as reviewed:
+                    click(page, action)
+                proposal = reviewed.value.json()["result"]
+                assert proposal["refresh_history"] and proposal["scope"] == source.name
+                assert proposal["review"] and "private-example" not in str(proposal)
+                expect(button(page, action + " Python")).to_be_disabled()
+                page.get_by_role(
+                    "checkbox", name="I reviewed the Python"
+                ).dispatch_event("click")
+                with exchange(page, "op", "adaptive_undo") as saved:
+                    click(page, action + " Python")
+                assert saved.value.request.post_data_json == {
+                    "op": "adaptive_undo",
+                    "acknowledged": True,
+                    "digest": proposal["digest"],
+                }
+                assert saved.value.json()["result"]["saved"]
                 expect(
                     button(page, "Redo" if action == "Undo" else "Undo")
                 ).to_be_enabled()
