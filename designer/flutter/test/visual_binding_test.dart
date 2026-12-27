@@ -27,6 +27,272 @@ VisualDesign sketch([List<Data> layers = const [heading]]) {
 Data module() => jsonDecode(jsonEncode(visualSource()));
 
 void main() {
+  const signature = {
+    'name': 'sketched',
+    'path': 'proposal.py',
+    'result': 'str',
+    'fields': [
+      {
+        'name': 'title',
+        'kind': 'str',
+        'nullable': false,
+        'initial': {'kind': 'required'},
+      },
+      {
+        'name': 'number',
+        'kind': 'int',
+        'nullable': false,
+        'initial': {'kind': 'value', 'value': '74'},
+      },
+      {
+        'name': 'flag',
+        'kind': 'bool',
+        'nullable': false,
+        'initial': {'kind': 'required'},
+      },
+      {
+        'name': 'mode',
+        'kind': 'str',
+        'nullable': false,
+        'choices': ['Fast', 'Slow'],
+        'initial': {'kind': 'value', 'value': 'Fast'},
+      },
+    ],
+  };
+  const draft = {
+    'kind': 'draft',
+    'signature': signature,
+    'id': 'draft_1',
+    'label': 'My form',
+    'style': {
+      'shared': {'scale': 110},
+    },
+    'variants': {
+      'wide': {'padding': 16},
+    },
+  };
+  Data typed() {
+    final source = module();
+    final tool = source['tools'][exportKey];
+    tool['result_type'] = 'str';
+    tool['fields'].insertAll(0, [
+      {
+        'name': 'mode',
+        'control': 'select',
+        'type': 'Literal["Fast", "Slow"]',
+        'required': false,
+        'choices': ['Fast', 'Slow'],
+      },
+      {
+        'name': 'flag',
+        'control': 'select',
+        'type': 'bool',
+        'required': true,
+        'choices': [],
+      },
+      {
+        'name': 'number',
+        'control': 'number',
+        'type': 'int',
+        'required': false,
+        'choices': [],
+      },
+    ]);
+    return jsonDecode(jsonEncode(source));
+  }
+
+  test('Bind the form inserted from the blank canvas without storing the signature', () {
+    final blank = sketch();
+    final id = blank.sketchForm(signature, after: 'heading_1');
+    final bound = bindSketch(blank, typed(), exportKey);
+    expect(bound.blocks, [
+      heading,
+      {'kind': 'tool', 'id': id, 'target': exportKey},
+    ]);
+    expect(bound.unbound, isNull);
+    expect(blank.unbound?['signature'], signature);
+  });
+
+  test(
+    'Bind one nested form in situ by typed names without exposing defaults',
+    () {
+      final source = typed();
+      source['design']['blocks'] = [
+        {'id': 'record', 'kind': 'tool', 'target': create, 'label': 'Original'},
+      ];
+      source['design']['forms'] = {
+        exportKey: {'confirmation': 'Proceed?'},
+      };
+      source['order'] = [1];
+      final before = jsonEncode(source);
+      final blank = sketch([
+        {
+          'id': 'one',
+          'kind': 'row',
+          'children': [
+            heading,
+            draft,
+            {'kind': 'divider', 'id': 'two'},
+          ],
+        },
+      ]);
+      final original = jsonEncode(blank.draft);
+      final bound = bindSketch(blank, source, exportKey);
+      final placement = {...draft}..remove('signature');
+      expect(bound.blocks.first['children'], [
+        heading,
+        {...placement, 'kind': 'tool', 'target': exportKey},
+        {'kind': 'divider', 'id': 'two'},
+      ]);
+      expect(bound.blocks.last, source['design']['blocks'].first);
+      expect(
+        VisualDesign.flatten(bound.complete)
+            .where((b) => b['target'] == exportKey),
+        hasLength(1),
+      );
+      expect(bound.design['forms'], source['design']['forms']);
+      expect(bound.proposal()['order'], source['order']);
+      expect(
+        bound.tools[exportKey]['fields'],
+        source['tools'][exportKey]['fields'],
+      );
+      for (final value in [
+        'signature',
+        'sketched',
+        'proposal.py',
+        '74',
+        'Fast',
+      ]) {
+        expect(jsonEncode(bound.proposal()), isNot(contains(value)));
+      }
+      final saved = bound.proposal();
+      bound.step(redo: false);
+      expect(bound.proposal(), VisualDesign(source).proposal());
+      bound.step(redo: true);
+      expect(bound.proposal(), saved);
+      expect(jsonEncode(blank.draft), original);
+      expect(jsonEncode(source), before);
+    },
+  );
+
+  test(
+    'Unspecified return annotation permits scalar result with matching inputs',
+    () {
+      final unspecific = {...signature}..remove('result');
+      final source = typed();
+      source['tools'][exportKey]['result_type'] = 'float';
+      final bound = bindSketch(
+        sketch([
+          {...draft, 'signature': unspecific},
+        ]),
+        source,
+        exportKey,
+      );
+      expect(bound.blocks.single['target'], exportKey);
+    },
+  );
+
+  test(
+    'Wrong or inferred inputs and mismatched returns cannot bind a form',
+    () {
+      final blank = sketch([draft]);
+      final original = jsonEncode(blank.draft);
+      for (final change in <void Function(Data)>[
+        (tool) => tool['result_type'] = null,
+        (tool) => tool['result_type'] = 'bool',
+        (tool) => tool['fields'].removeLast(),
+        (tool) => tool['fields'][0]['name'] = 'other',
+        (tool) => tool['fields'][0]['name'] = 'title',
+        (tool) => tool['fields'][0]['choices'] = ['Slow', 'Fast'],
+        (tool) => tool['fields'][0]['choices'] = 'Fast',
+        (tool) => tool['fields'][0]['type'] = 'ModeEnum',
+        (tool) => tool['fields'][1]['required'] = false,
+        (tool) => tool['fields'][2]['type'] = 'float',
+        (tool) => tool['fields'][2]['inferred_from_default'] = true,
+        (tool) => tool['fields'][2]['required'] = true,
+        (tool) => tool['fields'][2]['reference'] = true,
+        (tool) => tool['fields'][3]['nullable'] = true,
+        (tool) => tool['fields'][3]['name'] = '_secret',
+        (tool) => tool['fields'][3]['type'] = null,
+        (tool) => tool['fields'][3]['control'] = 'file',
+        (tool) => tool['fields'][3] = null,
+        (tool) => tool['fields'].add({'name': 'extra'}),
+      ]) {
+        final source = typed();
+        change(source['tools'][exportKey]);
+        final before = jsonEncode(source);
+        expect(
+          () => bindSketch(blank, source, exportKey),
+          throwsFormatException,
+        );
+        expect(jsonEncode(source), before);
+        expect(jsonEncode(blank.draft), original);
+      }
+    },
+  );
+
+  test('Refuse ambiguous, linked, layered and already placed forms', () {
+    const group = {
+      'id': 'container',
+      'kind': 'card',
+      'children': [draft],
+    };
+    for (final layers in <List<Data>>[
+      [
+        draft,
+        {...draft, 'id': 'second'},
+      ],
+      [
+        {...draft, 'signature': null},
+      ],
+      [
+        {
+          ...draft,
+          'signature': {
+            ...signature,
+            'fields': [false],
+          },
+        },
+      ],
+      [
+        {...draft, 'target': exportKey},
+      ],
+      [
+        group,
+        {'kind': 'reuse', 'id': 'copy', 'target': 'container'},
+      ],
+      [
+        {
+          'kind': 'stack',
+          'id': 'stack',
+          'children': [group],
+        },
+      ],
+    ]) {
+      expect(
+        () => bindSketch(sketch(layers), typed(), exportKey),
+        throwsFormatException,
+      );
+    }
+    for (final block in [
+      {
+        'kind': 'column',
+        'id': 'row',
+        'children': [
+          {'id': 'existing', 'kind': 'tool', 'target': exportKey},
+        ],
+      },
+      {...heading, 'id': 'draft_1'},
+    ]) {
+      final source = typed();
+      source['design']['blocks'] = [block];
+      expect(
+        () => bindSketch(sketch([draft]), source, exportKey),
+        throwsFormatException,
+      );
+    }
+  });
+
   test(
     'pin only the selected tool in one undoable edit of the detached module',
     () {
