@@ -22,6 +22,14 @@ pub enum Edit {
         path: Vec<usize>,
         value: u8,
     },
+    // Only the management path provides byte-exact undo for a keyword
+    // that was previously absent. Keep legacy layout wire edits unchanged.
+    #[serde(skip)]
+    SetDisplay {
+        path: Vec<usize>,
+        property: String,
+        value: Option<String>,
+    },
     Button {
         path: Vec<usize>,
         value: String,
@@ -76,7 +84,10 @@ pub fn apply_in(
         if (actor.is_some() || shared)
             && !matches!(
                 edit,
-                Edit::Text { .. } | Edit::Level { .. } | Edit::Button { .. }
+                Edit::Text { .. }
+                    | Edit::Level { .. }
+                    | Edit::Button { .. }
+                    | Edit::SetDisplay { .. }
             )
         {
             return Err(
@@ -317,6 +328,9 @@ fn change(source: &str, root: &LayoutNode, edit: &Edit) -> Result<Patch, String>
             if node.kind != "heading" || !(1..=6).contains(value) {
                 return Err("Choose a heading and a level from 1 to 6.".into());
             }
+            if *value == 1 && !node.properties.contains_key("level") {
+                return Ok((node.span.start..node.span.start, String::new()));
+            }
             property(source, node, "level", value.to_string())
         }
         Edit::Button { path, value } => {
@@ -325,6 +339,34 @@ fn change(source: &str, root: &LayoutNode, edit: &Edit) -> Result<Patch, String>
                 return Err(BEHAVIOR.into());
             }
             property(source, node, "button", literal(value)?)
+        }
+        Edit::SetDisplay {
+            path,
+            property: key,
+            value,
+        } => {
+            let node = select(root, path)?;
+            match (node.kind.as_str(), key.as_str(), value.as_deref()) {
+                ("form", "button", Some(caption)) => property(source, node, key, literal(caption)?),
+                ("heading", "level", Some(level))
+                    if matches!(level, "1" | "2" | "3" | "4" | "5" | "6") =>
+                {
+                    property(source, node, key, level.into())
+                }
+                ("heading", "level", Some(_)) => Err("Choose a heading level from 1 to 6.".into()),
+                ("form", "button", None)
+                    if node
+                        .properties
+                        .get("destructive")
+                        .is_some_and(|p| p.value == "true") =>
+                {
+                    Err("Keep an explicit button caption for a destructive action.".into())
+                }
+                ("form", "button", None) | ("heading", "level", None) => {
+                    remove_keyword(source, node, key)
+                }
+                _ => Err("Choose a form caption or a heading level.".into()),
+            }
         }
         Edit::Insert {
             path,
@@ -429,9 +471,6 @@ fn property(source: &str, node: &LayoutNode, key: &str, value: String) -> Result
     if key == "text" {
         return Err(OPAQUE.into());
     }
-    if key == "level" && value == "1" {
-        return Ok((node.span.start..node.span.start, String::new()));
-    }
     let span = arguments(node)?;
     let body = source.get(span.clone()).ok_or(STALE)?;
     let trimmed = body.trim_end();
@@ -440,6 +479,43 @@ fn property(source: &str, node: &LayoutNode, key: &str, value: String) -> Result
     }
     let at = span.start + trimmed.trim_end_matches(',').len();
     Ok((at..at, format!("{}{key}={value}", separator(body))))
+}
+
+// Forms and headings both require a first positional argument. Remove
+// just the preceding comma, keyword and literal. Leave any trailing comma
+// and comments in place. Parentheses and comments inside the span are
+// ambiguous, so insist on an exact match before reparsing the edit.
+fn remove_keyword(source: &str, node: &LayoutNode, key: &str) -> Result<Patch, String> {
+    let span = node
+        .properties
+        .get(key)
+        .ok_or("This setting already uses its default.")?
+        .span;
+    let body = arguments(node)?;
+    let prefix = source.get(body.start..span.start).ok_or(STALE)?;
+    let before = prefix
+        .trim_end()
+        .strip_suffix('=')
+        .ok_or(TRIVIA)?
+        .trim_end()
+        .strip_suffix(key)
+        .ok_or(TRIVIA)?
+        .trim_end()
+        .strip_suffix(',')
+        .ok_or(TRIVIA)?;
+    let rest = source.get(span.end..body.end).ok_or(STALE)?.trim_start();
+    if before
+        .rsplit(['\r', '\n'])
+        .next()
+        .is_some_and(|line| line.contains('#'))
+        || !(rest.is_empty() || rest.starts_with(','))
+        || rest
+            .strip_prefix(',')
+            .is_some_and(|tail| tail.trim_start_matches([' ', '\t']).starts_with('#'))
+    {
+        return Err(TRIVIA.into());
+    }
+    Ok((body.start + before.len()..span.end, String::new()))
 }
 
 // Only splice a sibling sequence for which we can prove where every

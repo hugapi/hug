@@ -68,6 +68,12 @@ pub enum Operation {
         path: Vec<usize>,
         name: String,
     },
+    SetDisplay {
+        path: Vec<usize>,
+        property: String,
+        #[serde(deserialize_with = "Option::deserialize")]
+        value: Option<String>,
+    },
     SetImage {
         path: Vec<usize>,
         image_path: String,
@@ -892,6 +898,35 @@ impl Project {
             Operation::RemoveComponent { path: indices } => {
                 let actor = provider(&files, path, page)?;
                 hug_author::remove_component(&files, path, page, indices, actor.as_ref())
+            }
+            Operation::SetDisplay {path: indices, property, value} => {
+                let actor = provider(&files, path, page)?;
+                let change = crate::layout::Edit::SetDisplay {
+                    path: indices.clone(), property: property.clone(), value: value.clone(),
+                };
+                let (next, updated, _) = crate::layout::apply_in(
+                    &files, Path::new(path), &files[path], page, &[change], actor.as_ref(),
+                )?;
+                if next == files[path] {
+                    return Err("Choose a different caption or heading level.".into());
+                }
+                let effect = match (property.as_str(), value.is_some()) {
+                    ("button", false) => "Restore the action’s default caption",
+                    ("button", true) => "Set the action’s caption",
+                    ("level", false) => "Restore the default heading level (1)",
+                    _ => "Set the heading level",
+                };
+                let mut review = vec![format!(
+                    "{effect} on {page}{indices:?}. Actions, links and access settings stay unchanged."
+                )];
+                if let Some(actor) = actor {
+                    review.push(format!("The page retains {} from {}.", actor.name, actor.path));
+                }
+                Ok(hug_author::Proposal {
+                    files: Workspace::from([(path.to_owned(), next)]),
+                    pages: vec![updated],
+                    review,
+                })
             }
             Operation::SetTableEvents {path: indices, refresh, invalidate} => {
                 let actor = provider(&files, path, page)?;

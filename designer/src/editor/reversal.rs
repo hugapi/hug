@@ -587,6 +587,124 @@ def home(*, _actor):
         assert_eq!(fs::read_to_string(&file).unwrap(), after);
     }
 
+    fn display(path: &[usize], property: &str, value: Option<&str>) -> Value {
+        json!({"kind":"set_display","path":path,"property":property,"value":value})
+    }
+
+    #[test]
+    fn display_defaults_and_exact_heading_history_are_distinct() {
+        let (_dir, file) = fixture();
+        let project = Project::one(&file, "home").unwrap();
+        let level = |value| display(&[], "level", value);
+        assert!(serde_json::from_value::<Operation>(json!({
+            "kind":"set_display", "path":[], "property":"level"
+        }))
+        .is_err());
+        for op in [
+            level(None),
+            level(Some("0")),
+            level(Some("7")),
+            level(Some("01")),
+            display(&[], "button", Some("Wrong target")),
+            display(&[], "text", Some("Do not replace")),
+        ] {
+            assert!(review(&project, 0, op).is_err());
+        }
+        let saved = change(&project, 0, level(Some("1")));
+        let explicit = PAGES.replace("heading(\"Home\")", "heading(\"Home\", level=1)");
+        assert_eq!(fs::read_to_string(&file).unwrap(), explicit);
+        assert!(review(&project, 0, level(Some("1"))).is_err());
+        let undo = reverse(&project, &saved);
+        assert_eq!(fs::read_to_string(&file).unwrap(), PAGES);
+        reverse(&project, &undo);
+        assert_eq!(fs::read_to_string(&file).unwrap(), explicit);
+        change(&project, 0, level(Some("6")));
+        assert_eq!(
+            fs::read_to_string(&file).unwrap(),
+            explicit.replace("level=1", "level=6")
+        );
+        change(&project, 0, level(None));
+        assert_eq!(fs::read_to_string(&file).unwrap(), PAGES);
+    }
+
+    #[test]
+    fn guarded_caption_preserves_events_comments_crlf_and_approval_scope() {
+        let (_dir, file) = fixture();
+        let auth = file.with_file_name("policy.py");
+        fs::write(&auth, AUTH).unwrap();
+        let board = BOARD
+            .replace(
+                "hug.form(save)",
+                "hug.form(\n        save,\n        focus_on_success='text',\n    )  # writer",
+            )
+            .replace(
+                "hug.table(rows)",
+                "hug.table(rows, refresh_on=composer.success)",
+            )
+            .replace('\n', "\r\n");
+        fs::write(&file, &board).unwrap();
+        let project = Project::one(&file, "home").unwrap();
+        let button = |value| display(&[0], "button", value);
+        let set = button(Some("Save"));
+        let checked = review(&project, 0, set.clone()).unwrap();
+        assert_eq!(checked["actor"]["name"], "member");
+        assert!(!checked.to_string().contains("private-canary"));
+        assert_eq!(fs::read_to_string(&file).unwrap(), board);
+        let rev = revision(&project, 0);
+        fs::write(&auth, format!("{AUTH}\n# reconsider access\n")).unwrap();
+        assert!(project
+            .manage(
+                0,
+                &rev,
+                serde_json::from_value(set.clone()).unwrap(),
+                Mode::Save,
+                Some(checked["digest"].as_str().unwrap().into()),
+                true
+            )
+            .is_err());
+        assert_eq!(fs::read_to_string(&file).unwrap(), board);
+        fs::write(&auth, AUTH).unwrap();
+        let saved = change(&project, 0, set);
+        let explicit = board.replace(
+            "focus_on_success='text',",
+            "focus_on_success='text',\r\n        button=\"Save\",",
+        );
+        assert_eq!(fs::read_to_string(&file).unwrap(), explicit);
+        let undo = reverse(&project, &saved);
+        assert_eq!(fs::read_to_string(&file).unwrap(), board);
+        reverse(&project, &undo);
+        let reset = change(&project, 0, button(None));
+        assert_eq!(fs::read_to_string(&file).unwrap(), board);
+        reverse(&project, &reset);
+        assert_eq!(fs::read_to_string(&file).unwrap(), explicit);
+        let single = explicit.replace("button=\"Save\"", "button = 'Save'");
+        fs::write(&file, &single).unwrap();
+        let edited = change(&project, 0, button(Some("Send")));
+        assert_eq!(
+            fs::read_to_string(&file).unwrap(),
+            single.replace("'Save'", "\"Send\"")
+        );
+        reverse(&project, &edited);
+        assert_eq!(fs::read_to_string(&file).unwrap(), single);
+    }
+
+    #[test]
+    fn display_reset_refuses_a_destructive_default_and_ambiguous_comments() {
+        let (_dir, file) = fixture();
+        fs::write(file.with_file_name("policy.py"), AUTH).unwrap();
+        for call in [
+            "save, button='Remove', destructive=True",
+            "save, # reason,\n        button='Save'",
+            "save, button='Save', # specific to this label\n    ",
+        ] {
+            let original = BOARD.replace("form(save)", &format!("form({call})"));
+            fs::write(&file, &original).unwrap();
+            let project = Project::one(&file, "home").unwrap();
+            assert!(review(&project, 0, display(&[0], "button", None)).is_err());
+            assert_eq!(fs::read_to_string(&file).unwrap(), original);
+        }
+    }
+
     #[test]
     fn guarded_table_events_keep_identity_across_review_undo_and_stale_notice() {
         let (_dir, file) = fixture();
