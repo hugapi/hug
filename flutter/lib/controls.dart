@@ -5,6 +5,8 @@ import 'package:flutter/foundation.dart' show listEquals;
 import 'package:flutter/services.dart' show LogicalKeyboardKey;
 import 'package:material_ui/material_ui.dart';
 
+part 'record_views.dart';
+
 /// Shared application and preview styling. Derive paired foreground and
 /// background colours together so a custom accent works in either appearance.
 ThemeData hugTheme(
@@ -1272,6 +1274,8 @@ class _RecordView extends StatelessWidget {
     this.title,
     this.subtitle,
     this.time,
+    this.metric,
+    this.names,
   );
 
   final String kind;
@@ -1280,6 +1284,8 @@ class _RecordView extends StatelessWidget {
   final int? title;
   final int? subtitle;
   final int? time;
+  final int? metric;
+  final List<String> names;
 
   static _RecordView? resolve(HugRecords source, double width) {
     final names = source.fieldNames ?? source.columns;
@@ -1302,6 +1308,11 @@ class _RecordView extends StatelessWidget {
       'grid',
       'list',
       'timeline',
+      'calendar',
+      'summary',
+      'chart',
+      'json',
+      'selection',
     }.contains(kind)) {
       return null;
     }
@@ -1313,8 +1324,20 @@ class _RecordView extends StatelessWidget {
     }
     final title = props['title'];
     final subtitle = props['subtitle'];
-    final time = kind == 'timeline' ? props['time'] : null;
-    if (kind == 'timeline' &&
+    final dated = kind == 'timeline' || kind == 'calendar';
+    final time = dated ? props['time'] : null;
+    final metric = kind == 'chart' || kind == 'summary'
+        ? props['metric']
+        : null;
+    if (kind == 'chart' && metric == null ||
+        metric != null &&
+            (!fields.contains(metric) ||
+                metric == title ||
+                metric == subtitle) ||
+        kind == 'selection' && title == null) {
+      return null;
+    }
+    if (dated &&
         (!fields.contains(time) || time == title || time == subtitle)) {
       return null;
     }
@@ -1336,6 +1359,8 @@ class _RecordView extends StatelessWidget {
       title == null ? null : fields.indexOf(title),
       subtitle == null ? null : fields.indexOf(subtitle),
       time == null ? null : fields.indexOf(time),
+      metric == null ? null : fields.indexOf(metric),
+      [for (final i in indexes) names[i] as String],
     );
   }
 
@@ -1350,6 +1375,9 @@ class _RecordView extends StatelessWidget {
       fontWeight: FontWeight.w700,
     );
     final value = text.bodyMedium?.copyWith(color: colors.onSurface);
+    if (kind == 'summary') {
+      return _measures(this, context);
+    }
     if (rows.isEmpty) {
       return Container(
         decoration: BoxDecoration(border: border, borderRadius: radius),
@@ -1412,6 +1440,15 @@ class _RecordView extends StatelessWidget {
       );
     }
 
+    if (kind == 'chart') {
+      return _measures(this, context);
+    }
+    if (kind == 'json') {
+      return _jsonRecords(this);
+    }
+    if (kind == 'calendar' || kind == 'selection') {
+      return _SelectedRecords(view: this, entry: entry);
+    }
     if (time case final index?) {
       // Keep the reader's order, including repeated dates in another group.
       // Parse only the date boundary. DateTime.parse would shift offsets.
