@@ -1,0 +1,54 @@
+# Editing and reopening a signed-in workshop
+
+Use the [installed exercise](rehearse_workshop_studio.py) with two disposable
+Linux environments. Install matching hug and hug-flutter wheels in both, and
+hug-studio only in the editor environment. Run from the checkout matching
+the application wheel. The test driver needs Playwright and a local Chromium
+executable. Use an isolated home and a loopback-only network namespace.
+
+```sh
+python -IB research/rehearse_workshop_studio.py \
+    --editor "$EDITOR_ENV" --app "$APP_ENV" --chromium "$CHROME"
+```
+
+The driver copies [the fictional workshop](../examples/workshop_team/app.py)
+to temporary storage. It generates fresh codes for Jo and Kim and supplies
+them only to the independent worker. Keep assertions enabled. Diagnostics
+intentionally omit browser traces, URLs and request bodies.
+
+## Observations
+
+On Linux with Chrome 159.0.8154.58 and Playwright 1.66.1, a loopback-only
+rehearsal passed with the archived example from `39a8e1c2` and studio
+`82ecd6c1` (Flutter client `ac3ff74c`). The newer example using
+`get_many` needs a matching newer core.
+
+| Wheel | SHA-256 |
+| --- | --- |
+| hug | `a4b7e95536eb7e2054f7516fae75e3f9219ec1a87adf04b002461377b3649e90` |
+| hug-flutter | `d264419eaa584dbc13d362c18999210206eb30244bdd7fa9f12269fc105c1683` |
+| hug-studio | `c13f06d18dc2222265ea01bcd737bd57d0da699ebd8d3f1d0b1d5e1b56048b47` |
+
+1. In browser studio, move Completed above Started and set four rows per
+   page. Review identifies the actor provider. Save needs explicit
+   acknowledgement and the reviewed digest. Before that, the project stays
+   untouched. After save, only column order and page size differ in the
+   Python syntax tree.
+2. Close studio. The standalone app refuses the pre-edit review. Replacing
+   the provider body invalidates a fresh review. Neither refusal creates a
+   database. Restoring the reviewed bytes restores eligibility.
+3. Sign in from separate 360 and 390 pixel browser contexts. The
+   [two-member exercise](../flutter/test_workshop_team_live.py) checks
+   filtered reads, a required handoff note, a concurrent stale correction,
+   lost acknowledgement without write replay, reconnect and revocation.
+   Stop the process, restart it and sign in again. The reordered table
+   reports entry 2 at revision 3 with Jo's correction and the note Complete.
+4. In another empty directory reopen the edited page in studio. Cancel Run.
+   Changing the source or adding layout settings after review independently
+   blocks approval. A fresh approval opens Sign in without revealing the
+   protected page. Stop the managed child in studio.
+
+The managed launch checks the sign-in boundary. Only the independent app
+receives member codes. This exercise covers browser studio and browser
+apps on one machine. It does not establish physical mobile or desktop
+host behavior, deployment readiness or the safety of an arbitrary project.

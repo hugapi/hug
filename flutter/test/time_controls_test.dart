@@ -12,6 +12,67 @@ Widget host(Widget body) => MaterialApp(
 );
 
 void main() {
+  testWidgets('Set Finished keeps its draft without submitting it when off', (
+    tester,
+  ) async {
+    final sent = <Map<String, dynamic>>[];
+    const stamp = '2026-11-01T01:15:04.250';
+    const readback = '2026-11-01 01:15:04.250';
+    await tester.binding.setSurfaceSize(const Size(320, 960));
+    addTearDown(() => tester.binding.setSurfaceSize(null));
+    await tester.pumpWidget(
+      host(
+        MediaQuery(
+          data: const MediaQueryData(textScaler: TextScaler.linear(1.4)),
+          child: HugForm(
+            form: const {
+              'id': 'appointment',
+              'title': 'Workshop',
+              'button': 'Save',
+              'fields': [
+                {
+                  'name': 'finished',
+                  'label': 'Finished',
+                  'kind': 'datetime',
+                  'nullable': true,
+                  'default': null,
+                },
+              ],
+            },
+            submit: (values) async {
+              sent.add(values);
+              return {'result': 'Saved'};
+            },
+          ),
+        ),
+      ),
+    );
+    Future<void> toggle() async {
+      await tester.tap(find.text('Set Finished'));
+      await tester.pumpAndSettle();
+    }
+
+    expect(find.byType(TextField), findsNothing);
+    await toggle();
+    await tester.enterText(find.byType(TextField), stamp);
+    await tester.pumpAndSettle();
+    expect(find.text(readback), findsOneWidget);
+    await tester.binding.setSurfaceSize(const Size(1200, 960));
+    await tester.pumpAndSettle();
+    expect(find.text(readback), findsNothing);
+    await toggle();
+    await toggle();
+    expect(
+      tester.widget<TextField>(find.byType(TextField)).controller!.text,
+      stamp,
+    );
+    await toggle();
+    expect(sent, isEmpty);
+    await tester.tap(find.text('Save'));
+    await tester.pumpAndSettle();
+    expect(sent.single, containsPair('finished', null));
+  });
+
   testWidgets('Today and Now set local drafts explicitly and never submit', (
     tester,
   ) async {
@@ -52,13 +113,8 @@ void main() {
     );
     await tester.pumpWidget(form(false));
     await tester.pumpAndSettle();
-    expect(
-      tester
-          .widget<TextButton>(find.widgetWithText(TextButton, 'Now').first)
-          .onPressed,
-      isNull,
-    );
-    await tester.tap(find.text('Use null for Start'));
+    expect(find.bySemanticsLabel(RegExp('Use now for Start')), findsNothing);
+    await tester.tap(find.text('Set Start'));
     await tester.pumpAndSettle();
     final before = DateTime.now();
     await tester.tap(find.text('Today'));

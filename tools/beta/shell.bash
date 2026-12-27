@@ -59,15 +59,8 @@ GUIDE
                 ;;
             team)
                 cat <<'GUIDE'
-Inspect app.py and run hug check --strict app.py. To try two members locally,
-paste the following block in this shell. It prints two temporary codes.
-
-(
-  export WORKSHOP_KIM="$(python -c 'import secrets; print(secrets.token_hex(32))')"
-  export WORKSHOP_JO="$(python -c 'import secrets; print(secrets.token_hex(32))')"
-  printf 'Kim %s\nJo  %s\n' "$WORKSHOP_KIM" "$WORKSHOP_JO"
-  hug web --no-open --sign-in app.py
-)
+Inspect app.py and run hug check --strict app.py. When you trust the code,
+run hug-team here. It prints two temporary codes and starts the local app.
 
 Keep the codes and private link to yourself. Open the complete URL in two
 browser profiles. Kim creates Cabinet. Jo selects Cabinet and starts a Cut.
@@ -79,6 +72,25 @@ GUIDE
         esac
     }
     complete -W 'records team blank' hug-try
+    hug-team() (
+        set +x
+        if [[ $# != 0 || ${PWD%/*} != "$HUG_BETA_HOME/projects" ||
+              ${PWD##*/} != team-* || ! -f app.py || -L app.py ||
+              "$(pwd -P)" != "$PWD" ]]; then
+            printf '%s\n' 'Run hug-team in a trusted hug-try team folder containing app.py.' >&2
+            exit 2
+        fi
+        if [[ ! -t 1 ]]; then
+            printf '%s\n' 'Run in a private terminal to see the temporary codes.' >&2
+            exit 2
+        fi
+        umask 077
+        WORKSHOP_KIM=$("$VIRTUAL_ENV/bin/python" -IBS -c 'import secrets; print(secrets.token_hex(32))') || exit 1
+        WORKSHOP_JO=$("$VIRTUAL_ENV/bin/python" -IBS -c 'import secrets; print(secrets.token_hex(32))') || exit 1
+        export WORKSHOP_KIM WORKSHOP_JO
+        printf 'Private workshop codes for this run only. Keep the link private.\nKim %s\nJo  %s\n' "$WORKSHOP_KIM" "$WORKSHOP_JO"
+        exec "$VIRTUAL_ENV/bin/hug" web --no-open --sign-in app.py
+    )
     hug-offline() {
         cat <<'GUIDE'
 Start in shipping. Open hug design . or hug design --web .
@@ -89,6 +101,7 @@ From any directory, try a fresh workspace. Each command enters a new folder,
 prints how to reopen it and leaves earlier copies and their databases alone.
   hug-try records   # A timestamped dataclass, a rule and persistent history
   hug-try team      # Two members, project search, shared edits and conflicts
+  hug-team          # Run that trusted team copy locally with fresh codes
   hug-try blank     # Design first, then implement in your Python editor
 Use fictional data. Close each app or stop its server before switching.
 GUIDE

@@ -86,12 +86,12 @@ def revise(
     return "Changes saved."
 
 
-def _row(item):
+def _row(item, related):
     session = item.record
     return {
         "entry": item.id,
         "revision": item.revision,
-        "project": projects.get(session.project).record.title,
+        "project": related[session.project].record.title,
         "task": session.task,
         "status": "Done" if session.completed else "Running",
         "started": session.started.astimezone().strftime("%b %d %H:%M %Z"),
@@ -112,7 +112,9 @@ def recent(
     _actor,
 ):
     where = {"started_by": _actor} if show == "Started by me" else {}
-    return sessions.snapshots(cursor, limit, where=where).map(_row)
+    page = sessions.snapshots(cursor, limit, where=where)
+    related = projects.get_many(item.record.project for item in page.items)
+    return page.map(lambda item: _row(item, related))
 
 
 @hug.page("/", provide={"_actor": identify})

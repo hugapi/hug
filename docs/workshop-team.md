@@ -10,8 +10,14 @@ To add members to an existing single-user notebook, follow
 
 ## Start in a fresh folder
 
-In the Flutter beta shell, type `hug-try team` for a fresh copy and follow
-the printed steps. Alternatively, start at the root of a matching hug
+In the Flutter beta shell, type `hug-try team` for a fresh copy. Review
+`app.py`. When you trust it, run `hug-team` in a private terminal. Each
+launch prints new codes for Kim and Jo and starts a loopback server.
+Ctrl+C stops it. Run `hug-team` again in the same folder to keep the rows
+and replace the codes. Terminal scrollback can retain previous codes.
+Skip the shell block below if you used this shortcut.
+
+Alternatively, start at the root of a matching hug
 checkout and copy just the example. If you already have a disposable
 copy of this version, start in its folder and skip the first three commands.
 For an older integer-only database, see [Link an older workshop](#link-an-older-workshop).
@@ -41,6 +47,8 @@ Open the **original private URL printed by hug** in both profiles. Keep its
 entire fragment. Reuse the original link if you need to reconnect.
 Paste just Kim's code into **Authorization** in the first profile and Jo's
 in the second. Choose **Sign in**. Missing or identical codes deny access.
+
+See [reading related titles](related-records.md) for the scoped project lookup.
 
 ## Begin, finish and correct
 

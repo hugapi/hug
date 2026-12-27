@@ -370,7 +370,10 @@ module list directly can be displayed alongside a form taking that same
 record type. The app reads a snapshot of the list on opening, on manual
 refresh and after a matching form succeeds. It does not call the function
 to read the list. The app applies the declared public result checks.
-A failed read never resubmits the form.
+A failed read never resubmits the form. If you declare a custom rule such
+as `@hug.ensure` on the reader, its check needs a real invocation. The
+reader stays an explicit action until you authorize reads with
+`hug.refresh`. No predicate runs just to open a passive list.
 
 A function that filters, calls a database, runs other code or takes
 parameters stays an explicit action unless you opt into `hug.refresh` below. Its `list[Activity]` result still

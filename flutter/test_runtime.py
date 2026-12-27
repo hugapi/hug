@@ -1294,6 +1294,42 @@ def greeting(name):
         )
         self.assertEqual(self.calls.read_text().splitlines(), ["-1.0 False"])
 
+    def shell_get(self, path, expected, **headers):
+        connection = HTTPConnection("127.0.0.1", self.port, timeout=3)
+        try:
+            connection.request("GET", path, headers=headers)
+            response = connection.getresponse()
+            self.assertEqual(response.status, expected)
+            self.assertEqual(response.headers["Cache-Control"], "no-store")
+            return response.read(), response.headers["Content-Type"]
+        finally:
+            connection.close()
+
+    def test_private_shell_is_absent_from_unsigned_launch(self):
+        shutil.copytree(
+            RUNTIME.parent / "web/install", self.root / ".client/build/web/install"
+        )
+        self.start("quote")
+        for path in ("/install/", "/install/index.html", "/install/app.webmanifest"):
+            self.shell_get(path, 404, **{"X-Forwarded-Proto": "https"})
+        self.assertFalse(self.calls.exists())
+
+    def test_private_shell_assets_never_authorize_an_open(self):
+        shutil.copytree(
+            RUNTIME.parent / "web/install", self.root / ".client/build/web/install"
+        )
+        self.source.write_text(SHARED_WORKSHOP, encoding="utf-8")
+        self.command.append("--sign-in")
+        self.start("file.py")
+        self.shell_get("/install/", 404, Host="unrelated.invalid")
+        self.shell_get("/install/index.html", 404)
+        page, _ = self.shell_get("/install/", 200)
+        manifest, kind = self.shell_get("/install/app.webmanifest", 200)
+        self.assertEqual(kind, "application/manifest+json")
+        self.assertNotIn(self.headers["X-Hug-Session"].encode(), page + manifest)
+        self.send(OPEN, status=403, headers={"X-Hug-Session": ""})
+        self.assertEqual(self.send(OPEN), {"sign_in": "/"})
+
     def test_session_requires_local_origin_and_token(self):
         self.start("quote")
         for headers in (

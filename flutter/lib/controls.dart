@@ -728,17 +728,19 @@ class _HugFormState extends State<HugForm> {
     final requirement = _requirement(field);
     if (!nullable && field['requirement'] == null) return input;
     final error = checked ? _errors[name] as String? : null;
+    final optionalClock =
+        nullable && const {'date', 'time', 'datetime'}.contains(field['kind']);
     return Column(
       mainAxisSize: MainAxisSize.min,
       crossAxisAlignment: CrossAxisAlignment.stretch,
       children: [
-        input,
+        if (!optionalClock) input,
         if (nullable)
           CheckboxListTile(
             contentPadding: EdgeInsets.zero,
-            title: Text('Use null for $label'),
+            title: Text(optionalClock ? 'Set $label' : 'Use null for $label'),
             focusNode: _nullFocus[name],
-            value: checked,
+            value: optionalClock ? !checked : checked,
             subtitle: error == null
                 ? null
                 : Text(
@@ -748,9 +750,14 @@ class _HugFormState extends State<HugForm> {
                     ),
                   ),
             onChanged: _enabled
-                ? (value) => _edit(name, value!, toggleNull: true)
+                ? (value) => _edit(
+                    name,
+                    optionalClock ? value != true : value!,
+                    toggleNull: true,
+                  )
                 : null,
           ),
+        if (optionalClock && (!checked || widget.inert)) input,
         if (requirement != null)
           Semantics(
             container: true,
@@ -778,6 +785,39 @@ class _HugFormState extends State<HugForm> {
     _edit(name, draft);
     _focusField(name);
   }
+
+  // A single-line input can scroll the year or seconds out of view. Keep a
+  // wrapping copy available at narrow widths without parsing it as an instant.
+  Widget _clockDraft(String name) => LayoutBuilder(
+    builder: (context, box) => ValueListenableBuilder<TextEditingValue>(
+      valueListenable: _text[name]!,
+      builder: (context, value, _) {
+        final draft = value.text;
+        if (draft.isEmpty ||
+            draft.length > 23 ||
+            !RegExp(r'^[0-9T:.-]+$').hasMatch(draft)) {
+          return const SizedBox.shrink();
+        }
+        final theme = Theme.of(context).textTheme;
+        final width = TextPainter.computeWidth(
+          text: TextSpan(text: draft, style: theme.bodyLarge),
+          textDirection: TextDirection.ltr,
+          textScaler: MediaQuery.textScalerOf(context),
+        );
+        // Reserve the trailing picker tap target and field padding.
+        if (width + kMinInteractiveDimension + 24 <= box.maxWidth) {
+          return const SizedBox.shrink();
+        }
+        return ExcludeSemantics(
+          child: Text(
+            draft.replaceFirst('T', ' '),
+            textDirection: TextDirection.ltr,
+            style: theme.bodySmall,
+          ),
+        );
+      },
+    ),
+  );
 
   Future<void> _pick(String name, String kind) async {
     final generation = _generation;
@@ -1325,7 +1365,7 @@ class _HugFormState extends State<HugForm> {
     );
     if (kind == 'choice') {
       final choices = (field['choices'] as List).cast<String>();
-      return DropdownButtonFormField<String>(
+      final choiceField = DropdownButtonFormField<String>(
         focusNode: _focus[name],
         decoration: decoration,
         initialValue: _values[name],
@@ -1341,6 +1381,22 @@ class _HugFormState extends State<HugForm> {
             ),
         ],
         onChanged: enabled ? (value) => _edit(name, value!) : null,
+      );
+      if (!widget.inert) return choiceField;
+      // A disabled dropdown can still expose its internal web button as
+      // actionable. Give the preview one distinct, read-only description.
+      final selected = _values[name];
+      return Semantics(
+        container: true,
+        excludeSemantics: true,
+        button: true,
+        enabled: false,
+        label: decoration.labelText,
+        value: selected is String && !checked
+            ? _choiceLabel(selected, choices)
+            : null,
+        hint: decoration.helperText,
+        child: choiceField,
       );
     }
     final rows = field['rows'] as int?;
@@ -1373,6 +1429,7 @@ class _HugFormState extends State<HugForm> {
       crossAxisAlignment: CrossAxisAlignment.end,
       children: [
         input,
+        if (!checked) _clockDraft(name),
         TextButton(
           onPressed: enabled ? () => _useClock(name, kind) : null,
           child: Text(

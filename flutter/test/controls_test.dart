@@ -57,6 +57,29 @@ Widget host(List<Widget> forms) => MaterialApp(
 );
 
 void main() {
+  testWidgets('An inert choice announces the selected value without a tap', (
+    t,
+  ) async {
+    await t.pumpWidget(
+      host([
+        HugForm(form: shipping, inert: true, submit: (_) => fail('inert')),
+      ]),
+    );
+    await t.pumpAndSettle();
+    final speed = find.bySemanticsLabel('Speed');
+    expect(speed, findsOneWidget);
+    expect(
+      t.getSemantics(speed),
+      isSemantics(
+        isButton: true,
+        hasEnabledState: true,
+        isEnabled: false,
+        hasTapAction: false,
+        value: 'Standard',
+      ),
+    );
+  });
+
   final inputs = find.byType(TextField);
   TextField field(WidgetTester tester, int i) =>
       tester.widget<TextField>(inputs.at(i));

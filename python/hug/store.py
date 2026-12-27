@@ -4,7 +4,7 @@ import json
 import math
 import os
 import sys
-from collections.abc import Callable
+from collections.abc import Callable, Iterable, Mapping
 from contextlib import closing, contextmanager
 from contextvars import ContextVar
 from dataclasses import MISSING, dataclass, field, fields, is_dataclass
@@ -633,6 +633,32 @@ class _Collection(Generic[_T]):
             decode = json.JSONDecoder(object_pairs_hook=_unique_fields).decode
             return Snapshot(identifier, revision, self._decode(payload, decode))
 
+    def get_many(
+        self, ids: Iterable[int], *, where: Mapping[str, object] | None = None
+    ) -> dict[int, Snapshot[_T]]:
+        """Read up to 100 IDs in one snapshot, keyed in first-request order.
+
+        Raise Conflict for a missing or filtered-out record. As with snapshots,
+        choose any required owner filter from the trusted application context.
+        """
+        if isinstance(ids, (str, bytes, bytearray, memoryview)):
+            raise TypeError("Supply an iterable of integer record IDs.")
+        if where is not None and not isinstance(where, Mapping):
+            raise TypeError("Supply field equality filters as a mapping.")
+        requested = {}
+        for index, identifier in enumerate(ids):
+            if index == 100:
+                raise ValueError("Read at most 100 IDs at a time, including repeats.")
+            requested[_positive(identifier)] = None
+        with self._matching(where, None, None, ids=tuple(requested)) as matches:
+            found = {
+                identifier: Snapshot(identifier, revision, self._restore(data))
+                for identifier, revision, data in matches
+            }
+        if found.keys() != requested.keys():
+            raise Conflict(_CONFLICT)
+        return {identifier: found[identifier] for identifier in requested}
+
     def update(self, identifier: int, revision: int, /, **changes) -> Snapshot[_T]:
         """Apply named fields to the observed revision, checking the transition once."""
         if not changes:
@@ -871,6 +897,7 @@ class _Collection(Generic[_T]):
         count=-1,
         *,
         after=None,
+        ids=None,
     ):
         where = {} if where is None else dict(where)
         between = {} if between is None else dict(between)
@@ -914,6 +941,9 @@ class _Collection(Generic[_T]):
                     continue
                 yield _positive(identifier), _positive(revision), data
 
+        if ids == ():
+            yield iter(())
+            return
         with self._database._transaction() as db:
             rows = self._database._rows(
                 db,
@@ -922,6 +952,7 @@ class _Collection(Generic[_T]):
                 boundary,
                 oldest_first,
                 -1 if where or between or contains else count,
+                ids=ids,
             )
             if after is None:
                 yield matches(rows)
@@ -1202,7 +1233,7 @@ class _SQLite:
                 raise ValueError("SQLite did not insert the record.")
         return row.lastrowid
 
-    def _rows(self, db, name, schema, boundary, oldest_first, count):
+    def _rows(self, db, name, schema, boundary, oldest_first, count, *, ids=None):
         if (
             db is None
             or not self._initialized(db)
@@ -1211,6 +1242,13 @@ class _SQLite:
             if boundary is not None:
                 raise ValueError(_BAD_CURSOR)
             return []
+        if ids is not None:
+            slots = ",".join("?" for _ in ids)
+            return db.execute(
+                f"SELECT id, {self._revision(db)}, payload FROM hug_records "
+                f"WHERE collection=? AND id IN ({slots})",
+                (name, *ids),
+            )
         if boundary is not None:
             found = db.execute(
                 "SELECT 1 FROM hug_records WHERE collection=? AND id=?",
