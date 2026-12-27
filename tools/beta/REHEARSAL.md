@@ -35,3 +35,24 @@ and package cache. A preexisting installation needs a separately reviewed
 launcher and shell refresh to provide `start new` and `hug-try`. Preserve
 local customizations and rollback copies. Never initialize an existing home
 again. A passing run does not certify the user's editor or activate an update.
+
+## Refresh the two managed scripts separately
+
+For an initialized private Flutter home, first inspect the planned change.
+
+```sh
+python3.12 -IB tools/beta/refresh_launcher.py "$BETA_HOME"
+```
+
+After rehearsal and review, use the same checkout and add `--apply`.
+The helper recognizes the original be2eac09 scripts and its deployed
+launcher variant with a single unwrapped usage message. It refuses
+customizations or links. It saves the original files as
+`start.before-hug-try` and `shell.bash.before-hug-try`. It uses the
+switch lock and replaces each script atomically, launcher first. If
+interrupted, repeat the same command. Run with `--restore` to put the
+checked backups back in reverse order. Both commands retain backups.
+
+This does not switch packages, edit editor wrappers or replace projects.
+Existing shells retain their definitions. When switching back to an older
+package with no sample archive, use `hug-try blank`.
