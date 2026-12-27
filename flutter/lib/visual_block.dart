@@ -74,7 +74,37 @@ class HugVisualBlock extends StatelessWidget {
   final ValueChanged<String>? onSelect;
 
   @override
-  Widget build(BuildContext context) => _build(context, node);
+  Widget build(BuildContext context) {
+    // Resolve the whole subtree before the parent measures flex and tab labels.
+    final axes = HugAppearance.targets(context);
+    VisualNode project(VisualNode item) {
+      final rules = item['variants'];
+      final values = rules is Map
+          ? resolveAppearance([
+              {'rules': rules},
+            ], axes)
+          : const <String, dynamic>{};
+      if (values.isEmpty && item['children'] == null) return item;
+      return {
+        ...item,
+        for (final key in const [
+          'text',
+          'label',
+          'padding',
+          'gap',
+          'wrap',
+          'flex',
+          'align',
+          'icon',
+        ])
+          if (values.containsKey(key)) key: values[key],
+        if (item['children'] != null)
+          'children': _children(item).map(project).toList(),
+      };
+    }
+
+    return _build(context, project(node));
+  }
 
   Widget _build(BuildContext context, VisualNode item) {
     final style = item['style'];

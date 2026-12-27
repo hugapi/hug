@@ -58,9 +58,7 @@ pub fn validate(rules: &Rules) -> Result<(), String> {
     if rules.len() > 96 {
         return Err("Use at most 96 appearance targets per scope.".into());
     }
-    let mut prior = Vec::new();
     for (target, style) in rules {
-        let selectors = axes(target)?;
         if style == &Style::default()
             || style.scale.is_some_and(|s| !(80..=200).contains(&s))
             || style.spacing.is_some_and(|s| s > 64)
@@ -85,6 +83,15 @@ pub fn validate(rules: &Rules) -> Result<(), String> {
         {
             return Err(format!("Check appearance properties for {target}. Use a color seed #RRGGBB, scale 80–200, spacing 0–64 and radius 0–48."));
         }
+    }
+    check_targets(rules)
+}
+
+// Equal-specificity rules on different axes must commute.
+pub(super) fn check_targets<T: Serialize>(rules: &BTreeMap<String, T>) -> Result<(), String> {
+    let mut prior = Vec::new();
+    for (target, style) in rules {
+        let selectors = axes(target)?;
         let keys: BTreeSet<_> = serde_json::to_value(style)
             .unwrap()
             .as_object()

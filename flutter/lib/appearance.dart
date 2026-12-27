@@ -47,6 +47,15 @@ class HugAppearance extends StatelessWidget {
   final List<dynamic>? layers;
   final String? renderer, platform;
   final Widget child;
+  static Set<String> targets(BuildContext context) =>
+      context.dependOnInheritedWidgetOfExactType<_Resolved>()?.axes ??
+      {
+        kIsWeb ? 'web' : 'native',
+        defaultTargetPlatform.name.toLowerCase(),
+        Theme.of(context).brightness.name,
+        MediaQuery.sizeOf(context).width < 600 ? 'narrow' : 'wide',
+      };
+
   static double spacing(BuildContext context, double fallback) =>
       (context
                   .dependOnInheritedWidgetOfExactType<_Resolved>()

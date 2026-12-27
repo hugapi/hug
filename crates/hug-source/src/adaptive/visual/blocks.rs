@@ -44,6 +44,39 @@ pub(super) fn check(
         let kind = b.kind.as_str();
         let container = CONTAINERS.contains(&kind);
         let invalid = |reason: &str| format!("{scope} placement {} — {reason}", b.id);
+        if !b.variants.is_empty() {
+            if b.variants.len() > 96 || b.variants.contains_key("shared") || kind == "reuse" {
+                return Err(invalid("Set shared values directly and use up to 96 targets on the original placement."));
+            }
+            super::super::appearance::check_targets(&b.variants)?;
+            for variant in b.variants.values() {
+                if variant == &super::Variant::default()
+                    || variant.padding.is_some_and(|n| n > 128)
+                    || variant.gap.is_some_and(|n| !container || n > 128)
+                    || variant.flex.is_some_and(|n| !(1..=24).contains(&n))
+                    || variant.wrap.is_some() && kind != "row"
+                    || variant.align.as_deref().is_some_and(|x| {
+                        !container || !matches!(x, "start" | "center" | "end" | "stretch")
+                    })
+                    || variant
+                        .text
+                        .as_deref()
+                        .is_some_and(|x| b.text.is_none() || !text(x, 4096))
+                    || variant
+                        .icon
+                        .as_deref()
+                        .is_some_and(|x| kind != "icon" || !ICONS.contains(&x))
+                    || variant
+                        .label
+                        .as_deref()
+                        .is_some_and(|x| !text(x, 256) || x.contains(['\n', '\r']))
+                {
+                    return Err(invalid(
+                        "Check the content, spacing or alignment for this target.",
+                    ));
+                }
+            }
+        }
         if !container && !b.children.is_empty() {
             return Err(invalid("Only containers can have children."));
         }
@@ -192,6 +225,27 @@ mod tests {
         assert!(!valid(&b));
     }
 
+    #[test]
+    fn target_differences_must_be_unambiguous_and_presentation_only() {
+        let parse = |rules| {
+            serde_json::from_value::<Block>(
+                json!({"id":"intro","kind":"heading","text":"Welcome","variants":rules}),
+            )
+        };
+        let valid = |rules| check(&[parse(rules).unwrap()], &BTreeSet::new(), "file.py").is_ok();
+        assert!(valid(
+            json!({"web":{"text":"Web"},"native":{"text":"App"},"narrow":{"padding":4},"web+narrow":{"text":"Short"}})
+        ));
+        assert!(parse(json!({"web":{"target":"file.py:other"}})).is_err());
+        for rules in [
+            json!({"native":{"text":"A"},"wide":{"text":"B"}}),
+            json!({"shared":{"padding":10}}),
+            json!({"web":{"gap":4}}),
+            json!({"ios":{"text":""}}),
+        ] {
+            assert!(!valid(rules));
+        }
+    }
     #[test]
     fn containment() {
         let allowed = BTreeSet::from(["a.py:f".into()]);
