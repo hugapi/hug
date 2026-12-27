@@ -94,7 +94,7 @@ def write(root, hug):
     return json.loads(response)["module_review"]
 
 
-def cases(root, revision):
+def cases(root, revision, hug):
     review = ["--project-review", revision]
     tool = [*review, "--focus-tool", "record"]
     yield "field", [*tool, "--focus-field", "task.code"]
@@ -105,6 +105,27 @@ def cases(root, revision):
     (root / "file.py").write_text(PAGE, encoding="utf-8")
     (root / "hug.layout.toml").unlink()
     yield "node", ["--page", "/", "--focus-node", "0.1"]
+    (root / "file.py").write_text(
+        SOURCE.split("def recent")[0]
+        + PAGE.replace(
+            'hug.text("Second section")', 'hug.row(hug.form(record, key="log"))'
+        ),
+        encoding="utf-8",
+    )
+    catalog = subprocess.check_output(
+        [hug, "library", "file", "--root", ".", "--json"], cwd=root, timeout=12
+    )
+    node = [
+        "--project-review",
+        json.loads(catalog)["module_review"],
+        "--page",
+        "/",
+        "--focus-node",
+        "0.1.0",
+    ]
+    yield "field", [*node, "--focus-field", "task.code"]
+    yield "action", [*node, "--focus-action"]
+    yield "result", [*node, "--focus-result"]
 
 
 def browser_check(root, hug, revision, chrome, follow):
@@ -115,16 +136,16 @@ def browser_check(root, hug, revision, chrome, follow):
         sync_playwright() as driver,
         driver.chromium.launch(executable_path=chrome) as browser,
     ):
-        for case, flags in cases(root, revision):
+        for case, flags in cases(root, revision, hug):
             with web["session"](
                 browser, [hug, "web", *flags], root, "file.py", 375
             ) as (page, actions):
                 try:
-                    if case != "node":
+                    if "--page" not in flags:
                         expect(
                             page.get_by_role("group", name="3 min elapsed").first
                         ).to_be_attached()
-                    else:
+                    elif case == "node":
                         expect(
                             page.get_by_text(LABELS[case], exact=False).first
                         ).to_be_attached()
@@ -136,7 +157,7 @@ def browser_check(root, hug, revision, chrome, follow):
                                 "group", name="3 min elapsed"
                             )
                         ).to_be_attached()
-                    elif case == "node":
+                    elif case in ("node", "block"):
                         expect(page.locator("flt-semantics:focus")).to_contain_text(
                             LABELS[case]
                         )
@@ -151,11 +172,11 @@ def browser_check(root, hug, revision, chrome, follow):
                         expect(
                             page.get_by_role("group", name="4 min elapsed").first
                         ).to_be_attached(timeout=70000)
-                    if case != "node":
+                    if "--page" not in flags:
                         expect(
                             page.get_by_role("group", name="59 sec total").first
                         ).to_be_attached()
-                    if actions != (["open"] if case == "node" else ["open", "read"]):
+                    if actions != (["open"] if "--page" in flags else ["open", "read"]):
                         raise AssertionError(actions)
                 except Exception:
                     print(page.locator("body").aria_snapshot(), actions)
@@ -181,20 +202,20 @@ def native_check(root, hug, revision, follow):
                 for n in controls.nodes()
             )
 
-        for case, flags in cases(root, revision):
+        for case, flags in cases(root, revision, hug):
             with native["running"](hug, "ui", *flags, "file.py"):
                 try:
-                    if case != "node":
+                    if "--page" not in flags:
                         wait(lambda: contains("3 min elapsed"), "clock")
                     wait(lambda case=case: contains(LABELS[case]), case)
-                    if case == "clock":
-                        # Linux exposes the result container as an unnamed focused
+                    if case in ("clock", "block"):
+                        # Linux exposes the launch container as an unnamed focused
                         # panel. Its children carry the user-visible labels.
-                        def clock_focused():
+                        def container_focused(label=LABELS[case]):
                             for node in controls.nodes():
-                                if "3 min elapsed" in (node.get_name() or ""):
+                                if label in (node.get_name() or ""):
                                     # The toolkit inserts anonymous layout panels
-                                    # inside the focused result container.
+                                    # inside the focused launch container.
                                     parent = node.get_parent()
                                     for _ in range(3):
                                         if not parent:
@@ -206,13 +227,13 @@ def native_check(root, hug, revision, follow):
                                         parent = parent.get_parent()
                             return False
 
-                        wait(clock_focused, "Focused live result container")
+                        wait(container_focused, f"Focused {case} container")
                     else:
                         wait(lambda case=case: focused(LABELS[case]), f"Focus {case}")
                     if case == "clock" and follow:
                         time.sleep(58)
                         wait(lambda: contains("4 min elapsed"), "elapsed minute")
-                    if case != "node":
+                    if "--page" not in flags:
                         wait(lambda: contains("59 sec total"), "fixed duration")
                 except Exception:
                     print([(n.get_role_name(), n.get_name()) for n in controls.nodes()])
@@ -266,7 +287,7 @@ def main():
             "read"
         ] * 5:
             raise AssertionError("Launch submitted a form or read more than once")
-    print("No dispatch; one initial read per application.")
+    print("No dispatch. One read per automatic module and none for page forms.")
 
 
 if __name__ == "__main__":

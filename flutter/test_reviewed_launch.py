@@ -83,15 +83,80 @@ class ReviewedLaunch(unittest.TestCase):
             ["--project-review", self.catalog("file")["module_review"], *args]
         )
 
-    def desk(self):
-        self.source.write_text(PAGE)
+    def desk(self, node="0.1", *inside, source=PAGE):
+        self.source.write_text(source)
         (self.root / "members.py").write_text(MEMBERS)
         self.layout.write_text(STYLE)
-        self.pin("--page", "/desk", "--sign-in", "--focus-node", "0.1")
+        self.pin("--page", "/desk", "--sign-in", "--focus-node", node, *inside)
 
     def untouched(self):
         for name in ("imported", "provider", "opened", "home", "calls", "reads"):
             self.assertFalse((self.root / name).exists(), name)
+
+    def test_page_control_needs_review_before_import(self):
+        self.command.extend(["--page", "/", "--focus-node", "0", "--focus-action"])
+        self.refuse("file.py", PAGE)
+        self.assertIn("--project-review", self.refusal)
+        self.untouched()
+
+    def test_page_text_has_no_form_result(self):
+        self.source.write_text(PAGE)
+        (self.root / "members.py").write_text(MEMBERS)
+        self.layout.write_text(STYLE)
+        self.pin("--page", "/", "--focus-node", "0", "--focus-result")
+        self.refuse("file.py", PAGE)
+        self.assertIn("Choose a form", self.refusal)
+
+    def test_guarded_field_targets_only_selected_key(self):
+        source = (
+            PAGE.replace(
+                "import hug",
+                "import hug\nfrom dataclasses import dataclass\n@dataclass\nclass Task:\n    note: str",
+            )
+            .replace("save(note: str", "save(task: Task")
+            .replace(
+                "hug.form(save), hug.table",
+                'hug.form(save, key="first"), hug.row(hug.form(save, key="second")), hug.table',
+            )
+        )
+        self.desk("0.1.0", "--focus-field", "task.note", source=source)
+        self.start("file.py")
+        self.assertEqual(self.send(OPEN), {"sign_in": "/desk"})
+        self.assertEqual(
+            self.send({"action": "sign_in", "authorization": "invalid"}),
+            {"denied": True},
+        )
+        reply = self.send({"action": "sign_in", "authorization": "first"})
+        first, row, table = reply["root"]["children"]
+        self.assertNotIn("initial_path", first)
+        self.assertNotIn("initial_path", table)
+        chosen = row["children"][0]
+        self.assertEqual(chosen["id"], "second")
+        self.assertEqual(chosen["initial_field"], "task.note")
+        self.assertFalse(self.calls.exists())
+        self.assertFalse((self.root / "reads").exists())
+
+    def test_page_action(self):
+        self.desk("0.0", "--focus-action")
+        self.start("file.py")
+        reply = self.send({"action": "sign_in", "authorization": "first"})
+        self.assertTrue(reply["root"]["children"][0]["initial_action"])
+        self.assertFalse(self.calls.exists())
+
+    def test_page_result(self):
+        self.desk("0.0", "--focus-result")
+        self.start("file.py")
+        reply = self.send({"action": "sign_in", "authorization": "first"})
+        self.assertTrue(reply["root"]["children"][0]["initial_result"])
+        self.assertFalse(self.calls.exists())
+
+    def test_actor_is_never_focusable(self):
+        self.desk("0.0", "--focus-field", "_actor")
+        self.start("file.py")
+        self.assertEqual(
+            self.send({"action": "sign_in", "authorization": "first"}), {"denied": True}
+        )
+        self.assertFalse(self.calls.exists())
 
     def test_hidden_placement_refused_before_import(self):
         self.pin("--focus-block", "hidden")

@@ -1705,6 +1705,8 @@ def _initial(root, focus):
         item["initial_action"] = True
     elif focus.focus_result and item.get("kind") == "form":
         item["initial_result"] = True
+    elif focus.focus_result and focus.focus_node is not None:
+        raise Unsupported("Choose a form on the reviewed page to focus its result.")
     else:
         item["initial_target"] = True
 
@@ -2374,10 +2376,16 @@ def main():
     )
     args = parser.parse_args()
     focus = None
-    if (
-        args.focus_field is not None or args.focus_action or args.focus_result
-    ) and not args.focus_tool:
-        parser.error("Choose --focus-tool with a field, action or result.")
+    if args.focus_field is not None or args.focus_action or args.focus_result:
+        if args.focus_node is not None:
+            if not args.project_review:
+                parser.error(
+                    "Review the page with --project-review before focusing a form control."
+                )
+        elif not args.focus_tool:
+            parser.error(
+                "Choose --focus-tool or a reviewed --focus-node with a field, action or result."
+            )
     if args.focus_tool is not None or args.focus_block is not None:
         if not args.project_review or not (args.focus_tool or args.focus_block):
             parser.error("Choose a reviewed module for this launch location.")
