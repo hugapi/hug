@@ -265,7 +265,13 @@ class _PagesState extends State<_Pages> {
     await _load(target, creating: target == null);
   }
 
-  void _edit(String action, _Layer layer, {int? gap, Data? function}) {
+  void _edit(
+    String action,
+    _Layer layer, {
+    int? gap,
+    String? sourceForm,
+    Data? function,
+  }) {
     if (busy || draft != null) return;
     setState(() {
       problem = notice = null;
@@ -276,6 +282,7 @@ class _PagesState extends State<_Pages> {
         layer: layer,
         gap: gap,
         function: function,
+        sourceForm: sourceForm,
       );
     });
     _top();

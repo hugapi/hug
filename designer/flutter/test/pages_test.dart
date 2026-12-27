@@ -322,6 +322,51 @@ void main() {
     expect(results, [true]);
   });
 
+  for (final blocked in [false, true]) {
+    testWidgets(
+      'Source form offers only a free table, stale notice = $blocked',
+      (t) async {
+        final calls = <Data>[];
+        final root = (_doc['page'] as Data)['root'] as Data;
+        final layers = List<Data>.of(root['children'] as List<Data>);
+        layers[2] = {
+          ...layers[2],
+          'properties': {
+            if (blocked) 'invalidate_on': {'value': 'create_post_form.success'},
+          },
+        };
+        final doc = {
+          ..._doc,
+          'page': {
+            ..._doc['page'] as Data,
+            'root': {...root, 'children': layers},
+          },
+        };
+        await _open(t, (msg) async {
+          calls.add(msg);
+          if (msg['op'] == 'actors') return _project;
+          if (msg['op'] == 'open') return doc;
+          return _review;
+        });
+        if (blocked) {
+          expect(find.text('Connect a table…'), findsNothing);
+          expect(find.text('Connect form'), findsNothing);
+          expect(find.textContaining('stale without reading'), findsOneWidget);
+          return;
+        }
+        await _click(t, 'Connect a table…');
+        await _click(t, 'recent_posts · 0.2');
+        await _click(t, 'Review Python');
+        expect(calls.last['operation'], {
+          'kind': 'connect',
+          'path': [2],
+          'binding': 'create_post_form',
+        });
+        expect(calls.last['mode'], 'review');
+      },
+    );
+  }
+
   testWidgets('Connection review survives conflict and keeps fresh consent', (
     t,
   ) async {
@@ -336,7 +381,9 @@ void main() {
     }
 
     await _open(t, call);
-    await _click(t, 'Connect form');
+    expect(find.text('Connect form'), findsOneWidget);
+    await _click(t, 'Edit refresh of recent_posts · 0.2');
+    expect(find.text('Table · recent_posts · 0.2'), findsOneWidget);
     await _pick(t, 'Refresh after', 'No connection');
     await _click(t, 'Review Python');
     expect(calls.last, {
@@ -845,6 +892,9 @@ void main() {
     await _click(t, 'Review Python');
     await _save(t);
     expect(saved, mapping);
+    expect(find.text('On success · Read recent · 0.0 again'), findsNWidgets(2));
+    expect(find.text('Edit refresh of recent · 0.0'), findsNothing);
+    expect(find.text('Edit mapping from recent · 0.0'), findsOneWidget);
     expect(find.text('Prefill new_note from note'), findsOneWidget);
     expect(
       find.text('Refresh after begin.success, change.success'),

@@ -39,6 +39,9 @@ extension _Settings on _EditorState {
         'set_table_options' => columns([]),
         'set_row_edit' => rowSettings(),
         'connect' => [
+          Text(
+            'Table · ${d.layer!.node["target"]} · ${_address(d.layer!.path)}',
+          ),
           const Text(
             'Refresh the visible rows when the selected form succeeds. This calls the reader again.',
           ),

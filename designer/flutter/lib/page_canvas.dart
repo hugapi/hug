@@ -207,6 +207,65 @@ class _Canvas extends StatelessWidget {
     );
   }
 
+  /// Table paths are structural. Matching by callable name alone would
+  /// redirect a repeated reader or a second placement of the same form.
+  Iterable<Widget> _effects(String form) sync* {
+    final available = <String, _Layer>{};
+    for (final table in _layers(root).where((l) => l.node['kind'] == 'table')) {
+      final node = table.node;
+      final id = '${node["target"]} · ${_address(table.path)}';
+      final event = _property(node, 'refresh_on');
+      final notice = _property(node, 'invalidate_on');
+      final refresh = event?.split(', ').contains('$form.success') == true;
+      final invalidates = notice?.split(', ').contains('$form.success') == true;
+      if (refresh) yield Text('On success · Read $id again');
+      if (invalidates)
+        yield Text('On success · Mark $id stale without reading');
+      if (node['row_edit']?['form'] == form) {
+        yield Text(
+          'Edit a row in $id to fill this form. Saving requires a separate submission.',
+        );
+        if (editable)
+          yield TextButton(
+            onPressed: () => edit!('set_row_edit', table),
+            child: Text('Edit mapping from $id'),
+          );
+      }
+      if (editable && _canConnect(node) && event == null) available[id] = table;
+      if (editable && _canConnect(node) && refresh) {
+        yield TextButton.icon(
+          icon: const Icon(Icons.sync, size: 18),
+          onPressed: () => edit!('connect', table, sourceForm: form),
+          label: Text('Edit refresh of $id'),
+        );
+      }
+    }
+    if (available.isNotEmpty) {
+      yield PopupMenuButton<_Layer>(
+        tooltip: 'Choose a table to refresh after $form succeeds',
+        onSelected: (table) => edit!('connect', table, sourceForm: form),
+        itemBuilder: (_) => [
+          for (final entry in available.entries)
+            PopupMenuItem(value: entry.value, child: Text(entry.key)),
+        ],
+        child: const Padding(
+          padding: EdgeInsets.symmetric(vertical: 12),
+          child: Text('Connect a table…'),
+        ),
+      );
+    }
+  }
+
+  bool _canConnect(Data node) {
+    final columns = _names(node['fields']);
+    final event = _property(node, 'refresh_on');
+    return columns.isNotEmpty &&
+        columns.toSet().length == columns.length &&
+        _property(node, 'notify_peers') == null &&
+        _property(node, 'invalidate_on') == null &&
+        event?.contains(',') != true;
+  }
+
   Widget _layer(_Layer layer) {
     final node = layer.node;
     final kind = node['kind'];
@@ -286,7 +345,8 @@ class _Canvas extends StatelessWidget {
                 _RowCorrection(root, node).forms.isNotEmpty)) {
           action('set_row_edit', 'Row editing');
         }
-        if (connections.isNotEmpty &&
+        if (_canConnect(node) &&
+            connections.isNotEmpty &&
             (binding == null || connections.contains(binding))) {
           action('connect', 'Connect form');
         }
@@ -343,6 +403,7 @@ class _Canvas extends StatelessWidget {
               _form(layer),
               if (node['binding'] != null)
                 Text('Success event · ${node['binding']}.success'),
+              if (node['binding'] case final String writer) ..._effects(writer),
               if (clear.isNotEmpty) Text('Clear · $clear'),
               if (focus != null) Text('Focus · $focus'),
               if (destination != null)
@@ -361,6 +422,16 @@ class _Canvas extends StatelessWidget {
               ),
               Text('Rows per page · ${_property(node, 'page_size') ?? '20'}'),
               if (event != null) Text('Refresh after $event'),
+              if (_property(node, 'invalidate_on') case final String events)
+                Text(
+                  'Mark stale after $events. Reading again is a separate choice.',
+                ),
+              if (_property(node, 'notify_peers') case final String audience)
+                Text(
+                  'Notify signed-in peers · $audience. Review the audience in Python.',
+                ),
+              if (event?.contains(',') == true)
+                const Text('Edit these refresh sources together in Python.'),
               if (node['row_edit'] != null)
                 ..._correctionSummary(node['row_edit']),
               if (_property(node, 'refresh_every') != null)

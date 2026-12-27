@@ -7,6 +7,7 @@ typedef _EditPage = void Function(
   String action,
   _Layer layer, {
   int? gap,
+  String? sourceForm,
   Data? function,
 });
 
@@ -91,6 +92,7 @@ class _Draft {
     this.layer,
     this.sketchRoot,
     int? gap,
+    String? sourceForm,
     Data? function,
   }) {
     if (layer == null) return;
@@ -140,7 +142,8 @@ class _Draft {
     }
     if (kind == 'connect') {
       final event = _property(node, 'refresh_on');
-      table.binding = event?.replaceFirst(RegExp(r'\.success$'), '') ?? '';
+      table.binding =
+          sourceForm ?? event?.replaceFirst(RegExp(r'\.success$'), '') ?? '';
     }
     if (kind == 'website') text = doc!['website']?['css'] ?? '';
     if (kind == 'site') {
