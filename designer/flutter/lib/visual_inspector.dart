@@ -62,6 +62,8 @@ class VisualInspector extends StatelessWidget {
     super.key,
     required this.block,
     this.connections,
+    this.initialResultTarget = 'shared',
+    this.onResultTarget,
     this.tab = false,
     this.ancestors = const [],
     this.field,
@@ -75,6 +77,8 @@ class VisualInspector extends StatelessWidget {
     required this.onDuplicate,
   });
 
+  final String initialResultTarget;
+  final ValueChanged<String>? onResultTarget;
   final Widget? connections;
   final Data block;
   final bool tab;
@@ -245,6 +249,8 @@ class VisualInspector extends StatelessWidget {
             ),
           if (result != null)
             _Result(
+              initialTarget: initialResultTarget,
+              onTarget: onResultTarget,
               result: result,
               changed: (presentation) => onChange({
                 ...block,
@@ -400,7 +406,14 @@ class _ContentState extends State<_Content> {
 }
 
 class _Result extends StatefulWidget {
-  const _Result({required this.result, required this.changed});
+  const _Result({
+    required this.result,
+    required this.changed,
+    required this.initialTarget,
+    this.onTarget,
+  });
+  final String initialTarget;
+  final ValueChanged<String>? onTarget;
   final Data result;
   final ValueChanged<Data> changed;
   @override
@@ -408,7 +421,12 @@ class _Result extends StatefulWidget {
 }
 
 class _ResultState extends State<_Result> {
-  String width = 'shared';
+  late String width = widget.initialTarget;
+  void selectTarget(String target) {
+    setState(() => width = target);
+    widget.onTarget?.call(target);
+  }
+
   Data get presentation => widget.result['presentation'] as Data? ?? const {};
   Data get rules => {
     for (final key in _widths.keys)
@@ -530,7 +548,7 @@ class _ResultState extends State<_Result> {
           (presentation['shared']?['clock'] ?? 'absolute') != 'absolute')
         'clock': 'absolute',
     };
-    setState(() => width = destination);
+    selectTarget(destination);
     setView(copy);
   }
 
@@ -867,7 +885,7 @@ class _ResultState extends State<_Result> {
                         label: Text(option.value),
                         labelPadding: const EdgeInsets.symmetric(horizontal: 6),
                         padding: const EdgeInsets.all(4),
-                        onSelected: (_) => setState(() => width = option.key),
+                        onSelected: (_) => selectTarget(option.key),
                       ),
                   ],
                 ),
@@ -876,11 +894,7 @@ class _ResultState extends State<_Result> {
                   'wide' => '600 px and above',
                   _ => 'Applies to both widths unless overridden.',
                 }, style: theme.textTheme.bodySmall),
-                OutputTarget(
-                  target: width,
-                  rules: rules,
-                  select: (target) => setState(() => width = target),
-                ),
+                OutputTarget(target: width, rules: rules, select: selectTarget),
                 if (tie != null)
                   Text(
                     'This would overlap ${OutputTarget.label(tie)}. Add another result filter to make the target more specific.',

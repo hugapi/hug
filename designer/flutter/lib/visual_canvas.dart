@@ -36,6 +36,8 @@ class _CanvasState extends State<_Canvas> {
   int tab = 1, generation = 0;
   // Move the same trees between split and compact layouts. In particular
   // retain the active result width, both device settings and editor focus.
+  // The inspected target is a viewing preference, outside draft history.
+  final _resultTargets = <String, String>{};
   final previewKey = GlobalKey<VisualPreviewState>();
   final inspectorKey = GlobalKey(), layersKey = GlobalKey();
 
@@ -1222,7 +1224,10 @@ class _CanvasState extends State<_Canvas> {
     final input = creating ? null : model.inputAt(selection);
     final groups = VisualGroups(model.complete);
     final actions = groupActions(block, groups);
+    final resultKey = '${model.scope}/${block['target']}';
     final panel = VisualInspector(
+      initialResultTarget: _resultTargets[resultKey] ?? 'shared',
+      onResultTarget: (value) => _resultTargets[resultKey] = value,
       connections: block['kind'] == 'tool'
           ? _Connections(
               model,
