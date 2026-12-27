@@ -148,12 +148,18 @@ class _HugFormState extends State<HugForm> {
   String? _result;
   Map<String, dynamic>? _records;
   int? _pending;
+  DialogRoute<bool>? _review;
+  String? _reviewedForm;
   bool get _busy => _pending != null;
   int _generation = 0;
   final _resets = <String, int>{};
 
   bool get _enabled =>
-      !widget.inert && !_busy && !_selecting && _choosing == null;
+      !widget.inert &&
+      !_busy &&
+      !_selecting &&
+      _choosing == null &&
+      _review == null;
   Iterable<Map<String, dynamic>> get _fields =>
       (widget.form['fields'] as List).cast<Map<String, dynamic>>();
 
@@ -186,6 +192,10 @@ class _HugFormState extends State<HugForm> {
   @override
   void didUpdateWidget(HugForm oldWidget) {
     super.didUpdateWidget(oldWidget);
+    if (_review != null &&
+        (widget.inert || jsonEncode(widget.form) != _reviewedForm)) {
+      _cancelReview();
+    }
     if (widget.lookup == null &&
         _choosing != null &&
         _fields.any((f) => f['name'] == _choosing && f['reference'] == true)) {
@@ -280,6 +290,7 @@ class _HugFormState extends State<HugForm> {
 
   @override
   void dispose() {
+    _cancelReview();
     _button.dispose();
     _release();
     super.dispose();
@@ -372,6 +383,7 @@ class _HugFormState extends State<HugForm> {
 
   void _edit(String name, Object value, {bool toggleNull = false}) {
     _edited = true;
+    if (_review != null) setState(_cancelReview);
     // A rejected dependency belongs to the submitted pair. Editing either
     // input replaces that rejection with live guidance. Keep other errors.
     final dependentErrors = [
@@ -417,10 +429,81 @@ class _HugFormState extends State<HugForm> {
     _records = null;
   }
 
+  // Invalidate approval immediately. If the owner disappears (for example,
+  // after sign-out), remove this exact dialog after the current build.
+  void _cancelReview() {
+    final route = _review;
+    if (route == null) return;
+    _review = null;
+    _reviewedForm = null;
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      if (route.isActive) route.navigator?.removeRoute(route);
+    });
+  }
+
+  Future<bool> _confirm(Object prompt) async {
+    if (prompt is! String ||
+        prompt.trim().isEmpty ||
+        prompt.runes.length > 256) {
+      setState(
+        () => _error = 'Check the confirmation message before submitting.',
+      );
+      return false;
+    }
+    final action = widget.form['button'] ?? widget.form['title'];
+    final route = DialogRoute<bool>(
+      context: context,
+      builder: (context) {
+        void close(bool approved) {
+          if (ModalRoute.of(context)?.isCurrent == true) {
+            Navigator.pop(context, approved);
+          }
+        }
+
+        return AlertDialog(
+          scrollable: true,
+          title: Text('Confirm $action'),
+          content: Text(prompt),
+          actions: [
+            TextButton(
+              autofocus: true,
+              onPressed: () => close(false),
+              child: const Text('Cancel'),
+            ),
+            FilledButton(
+              onPressed: () => close(true),
+              child: const Text('Confirm'),
+            ),
+          ],
+        );
+      },
+    );
+    setState(() {
+      _reviewedForm = jsonEncode(widget.form);
+      _review = route;
+    });
+    final approved = await Navigator.of(context).push(route);
+    if (!mounted || _review != route) return false;
+    final matches = jsonEncode(widget.form) == _reviewedForm;
+    setState(() {
+      _review = null;
+      _reviewedForm = null;
+    });
+    if (approved != true) {
+      WidgetsBinding.instance.addPostFrameCallback((_) {
+        if (mounted && _enabled) _button.requestFocus();
+      });
+    }
+    return approved == true && matches;
+  }
+
   Future<void> _submit() async {
     if (!_enabled) return;
     final generation = _generation;
     final originalFocus = FocusManager.instance.primaryFocus;
+    final prompt = widget.form['confirmation'];
+    if (prompt != null && !await _confirm(prompt)) return;
+    if (!mounted || generation != _generation || !_enabled) return;
     // The adapter validates numeric syntax and range. Never silently round,
     // coerce or discard an invalid draft before it gets there.
     final values = <String, dynamic>{
