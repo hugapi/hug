@@ -37,7 +37,7 @@ from ._invariants import (
     result_bounds,
     rule_hints,
 )
-from ._projection import _plain_fields, _read
+from ._projection import _plain_fields, _read, _scalar
 from ._references import Reference
 from ._signatures import _hide_default
 
@@ -97,6 +97,58 @@ class Snapshot(Generic[_T]):
     id: int
     revision: int
     record: _T = field(repr=False)
+
+    def row(
+        self, /, *names: str, with_revision: bool = False, **display: object
+    ) -> dict[str, object]:
+        """Copy selected public scalar fields and explicit display values.
+
+        item.row("title", with_revision=True, status="Ready") includes entry
+        and revision. It never fetches relationships or grants edit access.
+        """
+        if type(with_revision) is not bool:
+            raise TypeError("Choose True or False for with_revision.")
+        if not names and not display:
+            raise ValueError("Select at least one field or display value.")
+        result = (
+            {"entry": _positive(self.id), "revision": _positive(self.revision)}
+            if with_revision
+            else {}
+        )
+        columns = (*names, *display)
+        if any(
+            type(name) is not str
+            or not name.isidentifier()
+            or name.startswith("_")
+            or _hide_default(name)
+            for name in columns
+        ):
+            raise ValueError("Choose public, nonsensitive row columns.")
+        if len(set(columns)) != len(columns) or not result.keys().isdisjoint(columns):
+            raise ValueError("Choose each row column only once.")
+        record = type(self.record)
+        declared = {f.name for f in fields(record)}
+        if not declared.issuperset(names):
+            raise ValueError("Select declared dataclass fields.")
+        _plain_fields(record, names)
+        for name in names:
+            result[name] = _read(self.record, name, "row")
+        result.update(display)
+        for value in result.values():
+            kind = type(value)
+            if value is None:
+                continue
+            if (
+                kind is not str
+                and kind is not int
+                and kind is not bool
+                and kind is not float
+            ):
+                raise ValueError(
+                    "Use plain text, numbers, booleans or None. Format other row values explicitly."
+                )
+            _scalar(value, kind, "row")
+        return result
 
 
 @dataclass(frozen=True, slots=True)

@@ -53,3 +53,57 @@ refresh or access message. Never retry without the filter.
   mapping is local to this read. Discard it on refresh or identity change.
 - A correction still needs the observed revision and a new authorization
   check. Reading a title grants no permission to edit the project.
+
+## Display selected fields from a snapshot
+
+A simple correction table often needs a few stored fields plus the revision
+the person actually saw. Use `item.row` inside `Page.map` to keep the same
+cursor and copy only those fields. For the practice journal, a reader can
+format the local time while keeping the stored timestamp intact.
+
+```python
+def recent(cursor=None, limit=5):
+    page = sessions.snapshots(cursor, limit)
+    return page.map(
+        lambda item: item.row(
+            "activity", "minutes", "note",
+            with_revision=True,
+            time=item.record.recorded.astimezone().strftime("%b %d %H:%M"),
+        )
+    )
+```
+
+Each name selects one declared field. Keyword arguments supply the actual
+values for computed columns. For example, the team workshop can use the
+already authorized project lookup above and choose its status label in
+ordinary Python.
+
+```python
+def _row(item, related):
+    session = item.record
+    return item.row(
+        "task", "started_by", "edited_by", "note",
+        with_revision=True,
+        project=related[session.project].record.title,
+        status="Done" if session.completed else "Running",
+        started=session.started.astimezone().strftime("%b %d %H:%M %Z"),
+        completed=(
+            session.completed.astimezone().strftime("%b %d %H:%M %Z")
+            if session.completed else "—"
+        ),
+    )
+```
+
+- `with_revision=True` adds `entry` and `revision`. Both stay out by default.
+  If the record itself declares fields with those names you can select them
+  directly with the flag off. A column may appear only once.
+- Supply at least one field or computed value. Choose public, nonsensitive
+  identifiers. Private names, credential-like names and unknown stored
+  fields are rejected. A new field on the dataclass stays out until selected.
+- Values must be plain text, signed 64-bit integers, finite floats, booleans
+  or `None`. Format times or select a specific related value yourself.
+  The projection never invokes a callable or fetches another record.
+  Any expressions you supply as arguments run in Python before the call.
+- A fresh dictionary is returned. A column label cannot establish that its
+  contents are safe. Review computed values for disclosure, restrict the
+  read to the viewer, and check access and revision again on each edit.
