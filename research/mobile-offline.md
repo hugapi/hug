@@ -91,6 +91,50 @@ A second build signed by the same disposable key can be installed with
 `adb install -r "$apk"` to exercise an upgrade without deleting the
 database. Stop the disposable emulator with `adb emu kill` when finished.
 
+## Snapshot row upgrade, 27 December 2026
+
+A fresh AOSP 35 x86-64 emulator ran three locally signed builds in a
+loopback-only namespace with USB hidden. The ADB reverse list was empty.
+Android, Gradle, Rust and Flutter used disposable copies of cached tools.
+After moving the Flutter SDK and pub cache, running
+`dart pub get --offline` in the copied SDK's `packages/flutter_tools`
+regenerated its local package paths before creating the runner.
+
+The baseline and records builds used `ac5a5e26`. For the upgrade only the
+journal example was replaced with the version from `c87dadb7`. This tests
+an app-code change on the same SDK. All three APKs passed signature,
+permission, ABI and exact embedded-source checks. The packaged
+`hug/store.py` matched the SDK byte for byte and contained `Snapshot.row`.
+Only the second journal used it.
+
+1. The first journal rejected quantity 0, kept **Sand** and **Birch**, then
+   saved quantity 1. The [correction driver](../flutter/mobile/check_correction.py)
+   checked prefill, refused 0 and saved quantity 4. Entry 1 reached
+   revision 2 and survived a cold restart.
+2. After `adb install -r` the updated app showed the same single entry,
+   revision, displayed time, quantity and note. The driver again rejected
+   0 and changed 4 to 6. The row refreshed to revision 3 and reappeared on
+   cold restart. The only displayed timestamp remained unchanged.
+3. The separate records app disabled **Remind** at zero minutes. An empty
+   title produced a field error and focused Title while retaining **Lathe**.
+   Entering **Hinge** and **15** enabled **Remind**. One save showed the
+   record with a generated UTC timestamp. The
+   [records driver](../flutter/mobile/check_records.py) checked both cold
+   launches in dark mode. Returning to the journal still showed its one
+   Sand entry at revision 3.
+
+| Private build | Bytes | SHA-256 |
+| --- | ---: | --- |
+| Journal before | 20,611,176 | `576ac188ccc3f9fc0cc96f44ddc4702b80796804b3f8928b0ecbb3d39d1d8632` |
+| Journal after | 20,611,152 | `7ab9bbb2ec803d725b82639ae80a41660b3259c9942176d55e501d95d7491f24` |
+| Workshop records | 20,610,720 | `914a91948cf91f8c95f548a12e5980a36e05be6a7cb8aaee78439653d63ae8ee` |
+
+The [embedded C host probe](../flutter/mobile/ios/check_host.py) also
+passed with the upgraded journal and the `ac5a5e26` core wheel on Linux
+CPython 3.12 and 3.15. This checks the dispatcher and header syntax only.
+It supplies no iPhone execution evidence. The emulator was stopped at the
+end of the trial.
+
 ## Where work runs
 
 - [Dart](../flutter/lib/mobile_offline.dart) uses the shared application
