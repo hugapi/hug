@@ -59,6 +59,18 @@ def recent(cursor=None, limit=2, *, _actor) -> hug.Page[Piece]:
 def trial(root, browser, launcher):
     source = root / MODULE
     tools = root / "tools.py"
+    layout = root / "hug.layout.toml"
+    settings = """[appearance.project]
+version=1
+rules={shared={scale=110, accent="#225e98"}}
+[appearance."shelf.py:workshop"]
+version=1
+rules={narrow={scale=120}}
+[appearance."shelf.py:private_example"]
+version=1
+rules={wide={accent="#111122"}}
+"""
+    layout.write_text(settings)
     source.write_text(SOURCE)
     tools.write_text(TOOLS)
     with visit(
@@ -86,7 +98,7 @@ def trial(root, browser, launcher):
             size(page, 1, "Wide web", "840 × 810")
             size(page, 2, "iPhone", "390 × 844")
             for axis in ("platform", "renderer", "style sources"):
-                expect(button(page, f"Preview 1 {axis}")).to_have_count(0)
+                expect(button(page, f"Preview 1 {axis}")).to_be_enabled()
             expect(
                 page.get_by_role("heading", name=title, level=level, exact=True)
             ).to_have_count(2)
@@ -108,6 +120,17 @@ def trial(root, browser, launcher):
             assert operations == [], operations
 
         compare()
+        for index, scale in [(1, 110), (2, 120)]:
+            click(page, f"Preview {index} style sources")
+            expect(button(page, "Close")).to_be_attached()
+            trace = safe(page)
+            assert f"Text size · {scale}%" in trace and "project · shared" in trace, (
+                trace
+            )
+            assert ("shelf.py:workshop · narrow" in trace) == (index == 2), trace
+            assert "Accent · #245c90" in trace and "Inherits #225e98" in trace, trace
+            assert "private_example" not in trace and "#111122" not in trace
+            click(page, "Close")
         choose(page, 1, "size", "Desktop · 1280 × 800")
         size(page, 1, "Desktop", "1280 × 800")
         choose(page, 2, "display options", "Dark appearance")
@@ -159,7 +182,8 @@ def trial(root, browser, launcher):
         compare()
         close()
 
-    assert set(root.iterdir()) == {source, tools}
+    assert set(root.iterdir()) == {source, tools, layout}
+    assert layout.read_text() == settings
     assert source.read_text() == SOURCE and tools.read_text() == TOOLS
 
     # A personalized page is read-only for text edits. Confirm that the
@@ -183,7 +207,8 @@ def trial(root, browser, launcher):
             and "Member canary" not in snapshot
         ), snapshot
         click(page, "Close page preview")
-    assert set(root.iterdir()) == {source, tools}
+    assert set(root.iterdir()) == {source, tools, layout}
+    assert layout.read_text() == settings
     assert source.read_text() == dynamic and tools.read_text() == TOOLS
 
 

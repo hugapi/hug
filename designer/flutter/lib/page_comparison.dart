@@ -173,7 +173,9 @@ class _PageScreen extends StatelessWidget {
                       ),
                     HugVisualBlock(
                       node: root,
-                      spacing: hugSiteSpacing(site),
+                      spacing: site['spacing'] == null
+                          ? null
+                          : hugSiteSpacing(site),
                       render: (node) => _control(context, node),
                     ),
                   ],
