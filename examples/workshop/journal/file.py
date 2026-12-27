@@ -33,7 +33,7 @@ def record(
 
 
 def correct(entry: Positive, revision: Positive, new_quantity: Positive):
-    """Copy the entry and revision from Recent. Only the quantity changes."""
+    """Only the quantity changes."""
     try:
         entries.update(entry, revision, quantity=new_quantity)
     except hug.store.Conflict:
@@ -67,7 +67,7 @@ def workshop():
         clear_on_success=["note", "minutes_ago"],
         focus_on_success="task",
     )
-    edit = hug.form(correct, button="Correct quantity", focus_on_success="entry")
+    edit = hug.form(correct, button="Correct quantity", focus_on_success="new_quantity")
     return hug.column(
         hug.heading("Workshop"),
         add,
@@ -76,6 +76,9 @@ def workshop():
             columns=["entry", "revision", "local_time", "task", "quantity", "note"],
             page_size=5,
             refresh_on=(add.success, edit.success),
+            edit=edit.from_row(
+                identity="entry", revision="revision", fields={"new_quantity": "quantity"}
+            ),
         ),
         hug.heading("Correct a quantity", level=2),
         edit,

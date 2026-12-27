@@ -189,13 +189,62 @@ def event(day: date, at: time, happened: datetime):
         self.assertEqual(rows(), [])
         self.assertIn("result", submit(add, task="Cut", quantity="1"))
         (first,) = rows()
-        values = {"entry": first[0], "revision": first[1], "new_quantity": "4"}
+        self.assertEqual(table["edit"]["id"], edit["id"])
+        values = {k: first[index] for k, index in table["edit"]["fields"].items()}
+        self.assertEqual(values, {"entry": "1", "revision": "1", "new_quantity": "1"})
+        values["new_quantity"] = "4"
         self.assertIn("result", submit(edit, **values))
         (updated,) = rows()
         self.assertEqual(updated[0], first[0])
         self.assertEqual(updated[4], "4")
         self.assertIn("revision", submit(edit, **values)["errors"])
         self.assertEqual(rows(), [updated])
+
+    def test_correction_selection_is_not_authority(self):
+        self.source.write_text(
+            """from pathlib import Path
+import hug
+
+def recent():
+    if Path("closed").exists():
+        raise PermissionError("private-canary")
+    return [{"item": "007", "version": 3, "label": "Oak", "other": "private-canary"}]
+
+def revise(item: str, version: int, replacement: str):
+    if item != "007" or version != 3 or Path("closed").exists():
+        raise PermissionError("private-canary")
+    Path("calls").write_text(replacement)
+
+@hug.page("/")
+def home():
+    editor = hug.form(revise)
+    return hug.column(hug.table(recent, columns=["version","label","item"],
+        edit=editor.from_row(identity="item", revision="version",
+                             fields={"replacement": "label"})), editor)
+""",
+            encoding="utf-8",
+        )
+        self.start("file.py")
+        table, editor = self.send(OPEN)["root"]["children"]
+        read = {"action": "read", "id": table["id"]}
+        (row,) = self.send(read)["rows"]
+        values = {k: row[index] for k, index in table["edit"]["fields"].items()}
+        self.assertEqual(values, {"item": "007", "version": "3", "replacement": "Oak"})
+        self.assertFalse(self.calls.exists())
+
+        def submit(**change):
+            return self.send(
+                {"action": "submit", "id": editor["id"], "values": {**values, **change}}
+            )
+
+        for change in ({"item": "008"}, {"version": "4"}, {"_actor": "visitor"}):
+            self.assertIn("error", submit(**change))
+        self.assertFalse(self.calls.exists())
+        self.assertIn("result", submit(replacement="Birch"))
+        (self.root / "closed").touch()
+        self.assertIn("error", submit(replacement="Maple"))
+        self.assertNotIn("rows", self.send(read))
+        self.assertEqual(self.calls.read_text(), "Birch")
 
     def test_private_paging_handles_are_bounded_and_scoped_to_one_reader(self):
         self.source.write_text(
@@ -516,11 +565,30 @@ def unsupported(numbers: list[str]): pass
         (self.root / "hug.layout.toml").write_text(
             '[modules."file.py"]\nhidden = ["file.py:quote"]\n', encoding="utf-8"
         )
-        self.refuse(".", TOOLS)
         self.refuse("quote", TOOLS)
         self.assertFalse((self.root / "imported").exists())
-        self.start("sum")
+        self.start(".")
         self.assertEqual(self.send(OPEN)["root"]["id"], "sum")
+        self.assertNotIn("result", self.send(QUOTE))
+        self.assertFalse(self.calls.exists())
+
+    def test_saved_layout_order_and_presentation(self):
+        (self.root / "hug.layout.toml").write_text(
+            '[modules."file.py"]\nlayout="sidebar"\norder=["file.py:sum"]\n',
+            encoding="utf-8",
+        )
+        (self.root / "file.hug.toml").write_text(
+            '[sum]\nresult_label="Total"\nwrap_result=false\n',
+            encoding="utf-8",
+        )
+        self.start(".")
+        model = self.send(OPEN)["root"]
+        self.assertEqual(model["kind"], "sidebar")
+        self.assertEqual([f["id"] for f in model["children"]], ["sum", "quote"])
+        first = model["children"][0]
+        self.assertEqual(first["result_label"], "Total")
+        self.assertFalse(first["wrap_result"])
+        self.assertFalse(self.calls.exists())
 
     def test_private_parameter_cannot_become_a_form(self):
         self.refuse(

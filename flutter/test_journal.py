@@ -15,6 +15,41 @@ helpers = runpy.run_path(str(HERE / "test_browser.py"))
 session, click, type_in = (helpers[name] for name in ("session", "click", "type_in"))
 
 
+def practice(browser, command, root):
+    shutil.copy(HERE.parent / "examples/foundation/file.py", root)
+    with session(browser, command, root, "file.py", 900) as (page, actions):
+        click(page, "Activity (required)")
+        page.get_by_role("menuitem", name="Read").dispatch_event("click")
+        click(page, "Record")
+        click(page, "Edit entry 1")
+        corrected = page.get_by_role("textbox", name="Minutes (required)")
+        expect(corrected).to_be_focused()
+        expect(corrected).to_have_value("10")
+        type_in(page, "Minutes (required)", "0")
+        click(page, "Correct")
+        expect(page.get_by_text("Check your submission.", exact=False)).to_be_attached()
+        expect(corrected).to_have_value("0")
+        type_in(page, "Minutes (required)", "15")
+        click(page, "Correct")
+        expect(
+            page.get_by_role(
+                "group",
+                name=re.compile(
+                    r"Recent Entry 1 Revision 2 Time .* Activity Read Minutes 15"
+                ),
+            )
+        ).to_be_attached()
+        assert actions == [
+            "open",
+            "read",
+            "record",
+            "read",
+            "correct",
+            "correct",
+            "read",
+        ], actions
+
+
 def journal(browser, command, root):
     for name in ("file.py", "review.py"):
         shutil.copy(HERE.parent / "examples/workshop/journal" / name, root)
@@ -40,34 +75,38 @@ def journal(browser, command, root):
         expect(minutes).to_be_focused()
         expect(minutes).to_have_value("0")
         type_in(page, "Note", "Draft")
-        for name, value in (("Entry", "1"), ("Revision", "1"), ("New Quantity", "4")):
-            type_in(page, name, value)
-        page.keyboard.press("Tab")
-        helpers["frames"](page)
-        page.keyboard.press("Enter")
+        click(page, "Edit entry 1")
+        quantity = page.get_by_role("textbox", name="New Quantity")
+        expect(quantity).to_be_focused()
+        expect(quantity).to_have_value("3")
+        expect(page.get_by_role("textbox", name="Entry")).to_have_count(0)
+        expect(page.get_by_role("textbox", name="Revision")).to_have_count(0)
+        type_in(page, "New Quantity", "4")
         updated = re.compile(
             r"Recent Entry 1 Revision 2 Local Time .* Task Sand Quantity 4 Note Birch$"
         )
-        expect(recent).to_have_accessible_name(updated)
+        with session(browser, command, root, "file.py", 360) as (peer, other):
+            click(peer, "Edit entry 1")
+            type_in(peer, "New Quantity", "5")
+            assert other == ["open", "read"], other
+            page.keyboard.press("Tab")
+            helpers["frames"](page)
+            page.keyboard.press("Enter")
+            expect(recent).to_have_accessible_name(updated)
+            click(peer, "Refresh")
+            expect(peer.get_by_role("group", name=updated)).to_be_attached()
+            click(peer, "Correct quantity")
+            expect(peer.get_by_text("Refresh Recent", exact=False)).to_be_attached()
+            stale = peer.get_by_role("textbox", name="New Quantity")
+            stale.dispatch_event("click")
+            expect(stale).to_be_focused()
+            expect(stale).to_have_value("5")
+            assert other == ["open", "read", "read", "correct"], other
         draft = page.get_by_role("textbox", name="Note")
         draft.dispatch_event("click")
         expect(draft).to_be_focused()
         expect(draft).to_have_value("Draft")
-        type_in(page, "New Quantity", "5")
-        page.keyboard.press("Tab")
-        helpers["frames"](page)
-        page.keyboard.press("Enter")
-        expect(page.get_by_text("Refresh Recent", exact=False)).to_be_attached()
-        expect(recent).to_have_accessible_name(updated)
-        assert actions == [
-            "open",
-            "read",
-            "record",
-            "read",
-            "correct",
-            "read",
-            "correct",
-        ], actions
+        assert actions == ["open", "read", "record", "read", "correct", "read"], actions
     with session(browser, command, root, "file.py", 360) as (page, actions):
         expect(page.get_by_role("group", name=updated)).to_be_attached()
         assert actions == ["open", "read"], actions
@@ -87,7 +126,8 @@ if __name__ == "__main__":
         sync_playwright() as driver,
         driver.chromium.launch() as browser,
     ):
+        practice(browser, command, root)
         journal(browser, command, root)
     print(
-        "Flutter journal passed at 390 and 360 px, including restart and stale correction."
+        "Flutter journals passed at 900, 390 and 360 px, including restart and stale correction."
     )
