@@ -6,6 +6,8 @@ scripts directory alongside the matching Python package and PyO3 extension.
 The CLI can print help without launching Python. The extension targets CPython's
 3.11 stable ABI. Keep the PyO3 feature and the wheel tag in setup.cfg in sync.
 
+For the separate Linux application client, see the [prebuilt Flutter wheel](flutter.md).
+
 ## Repeat the checks
 
 For [repeatable wheel builds](reproducibility.md), set

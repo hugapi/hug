@@ -95,6 +95,7 @@ impl Selection {
 pub(super) struct ModuleOptions {
     pub launch: Option<(&'static str, hug_source::adaptive::ReviewedModule)>,
     pub sections: Vec<hug_source::adaptive::Section>,
+    pub layout: Option<String>,
     pub layout_reason: Option<String>,
     aliases: bool,
     selected_text: Option<(String, Vec<String>)>,
@@ -166,6 +167,7 @@ pub(super) fn module_options(root: &Path, module: &str) -> ModuleOptions {
             if !tools.sections.is_empty() {
                 options.launch = Some(("forms", review));
                 options.sections = tools.sections;
+                options.layout = Some(tools.layout);
                 options.layout_reason = Some(tools.reason);
             }
         }
@@ -428,6 +430,7 @@ pub fn run(mut args: impl Iterator<Item = String>) -> Result<u8, String> {
                 }
                 if !options.sections.is_empty() {
                     data["module_sections"] = json!(options.sections);
+                    data["module_layout"] = json!(options.layout);
                     data["layout_reason"] = json!(options.layout_reason);
                 }
             }
