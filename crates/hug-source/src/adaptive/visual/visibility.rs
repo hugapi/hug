@@ -60,7 +60,12 @@ pub fn manual_visibility(symbols: &[Symbol], scope: &str, design: &Design) -> BT
     for writer in linked {
         allowed.remove(&format!("{scope}:{writer}"));
     }
-    for id in design.forms.keys().chain(design.results.keys()) {
+    for id in design
+        .forms
+        .keys()
+        .chain(design.results.keys())
+        .chain(design.result_sources.keys())
+    {
         allowed.remove(id);
     }
     for (reader, link) in &design.prefills {

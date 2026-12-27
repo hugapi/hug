@@ -18,6 +18,7 @@ struct Section {
     prefills: Option<Spanned<BTreeMap<String, Prefill>>>,
     forms: Option<Spanned<BTreeMap<String, FormOptions>>>,
     results: Option<Spanned<BTreeMap<String, Views>>>,
+    result_sources: Option<Spanned<BTreeMap<String, String>>>,
 }
 
 fn parse(text: &str, scope: &str) -> Result<Option<Spanned<Section>>, String> {
@@ -54,6 +55,10 @@ pub(super) fn read(text: &str, scope: &str) -> Result<Design, String> {
             .unwrap_or_default(),
         forms: section.forms.map(Spanned::into_inner).unwrap_or_default(),
         results: section.results.map(Spanned::into_inner).unwrap_or_default(),
+        result_sources: section
+            .result_sources
+            .map(Spanned::into_inner)
+            .unwrap_or_default(),
     })
 }
 
@@ -147,6 +152,7 @@ pub fn plan(
                 prefills: None,
                 forms: None,
                 results: None,
+                result_sources: None,
             },
             text.len(),
         )
@@ -156,7 +162,8 @@ pub fn plan(
             if let Some(span) = span {
                 let old = &text[span.clone()];
                 if (old.contains('\n') && may_have_comment(old))
-                    || (matches!(key, "results" | "forms" | "prefills") && !old.starts_with('{'))
+                    || (matches!(key, "results" | "forms" | "prefills" | "result_sources")
+                        && !old.starts_with('{'))
                 {
                     return Err(format!(
                         "Edit {key} manually to preserve custom TOML or comments."
@@ -207,6 +214,17 @@ pub fn plan(
             inline(&serde_json::to_value(&design.results).unwrap(), newline, 0),
         )?;
     }
+    if design.result_sources != original.result_sources && !design.result_sources.is_empty() {
+        change(
+            "result_sources",
+            section.result_sources.as_ref().map(Spanned::span),
+            inline(
+                &serde_json::to_value(&design.result_sources).unwrap(),
+                newline,
+                0,
+            ),
+        )?;
+    }
     if design.members != original.members {
         if let Some(members) = &design.members {
             change(
@@ -229,6 +247,22 @@ pub fn plan(
             let end = span.end + usize::from(text[span.end..].starts_with(newline)) * newline.len();
             edits.push((start..end, String::new()));
         }
+    }
+    if design.result_sources.is_empty() && !original.result_sources.is_empty() {
+        let span = section.result_sources.as_ref().ok_or(MANUAL)?.span();
+        let line = text[..span.start].rfind('\n').map_or(0, |i| i + 1);
+        let key = text[line..span.start]
+            .trim_end()
+            .strip_suffix('=')
+            .map(str::trim);
+        if key != Some("result_sources")
+            || !text[span.clone()].starts_with('{')
+            || may_have_comment(&text[span.clone()])
+        {
+            return Err(MANUAL.into());
+        }
+        let end = span.end + usize::from(text[span.end..].starts_with(newline)) * newline.len();
+        edits.push((line..end, String::new()));
     }
     if design.results != original.results && separate {
         edits.extend(table_results(
@@ -261,6 +295,7 @@ pub fn plan(
                 section.blocks.as_ref().map(Spanned::span),
                 section.forms.as_ref().map(Spanned::span),
                 section.results.as_ref().map(Spanned::span),
+                section.result_sources.as_ref().map(Spanned::span),
                 section.prefills.as_ref().map(Spanned::span),
             ]
             .into_iter()

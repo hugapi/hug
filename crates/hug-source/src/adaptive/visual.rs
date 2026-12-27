@@ -8,10 +8,12 @@ mod blocks;
 mod edit;
 mod prefill;
 mod shape;
+mod sources;
 mod visibility;
 pub(super) use edit::inline;
 pub use edit::plan;
 pub use prefill::{copyable_text, draft_inputs, Prefill};
+pub use sources::{propose_result_unlinks, ResultUnlink};
 pub use visibility::manual_visibility;
 
 #[derive(Clone, Debug, PartialEq, Serialize)]
@@ -44,6 +46,10 @@ pub struct Design {
     pub members: Option<Vec<String>>,
     pub blocks: Vec<Block>,
     pub results: BTreeMap<String, Views>,
+    /// Destination to source, both qualified module-local tool IDs. Share
+    /// presentation only, never a reader, its data, or a selection.
+    #[serde(skip_serializing_if = "BTreeMap::is_empty")]
+    pub result_sources: BTreeMap<String, String>,
     #[serde(skip_serializing_if = "BTreeMap::is_empty")]
     pub forms: BTreeMap<String, FormOptions>,
     #[serde(skip_serializing_if = "BTreeMap::is_empty")]
@@ -603,7 +609,7 @@ fn describe_design(
     scope: &str,
     design: Design,
 ) -> Result<Description, String> {
-    let (model, _) =
+    let (model, origins) =
         settings::resolve_design(super::project(symbols), text, scope, true, Some(&design))?;
     let mut eligible = BTreeSet::new();
     let mut names = BTreeSet::new();
@@ -674,6 +680,10 @@ fn describe_design(
         let shape=results.get(target).ok_or("Choose an eligible local tool with a known public record list or reset its result mapping.")?;
         views.check(shape).map_err(|e| format!("{target} — {e}"))?;
     }
+    let hidden = &origins.organization.hidden;
+    for (destination, source) in &design.result_sources {
+        sources::check(&design, &results, hidden, destination, source)?;
+    }
     let mut paged = bound
         .iter()
         .filter_map(|(id, symbol)| {
@@ -682,7 +692,6 @@ fn describe_design(
         })
         .peekable();
     if !design.prefills.is_empty() || paged.peek().is_some() {
-        let hidden = settings::organization(text, scope)?.hidden;
         let visible = |id: &String| {
             bound.contains_key(id)
                 && !hidden.contains(id)
@@ -773,6 +782,7 @@ pub fn propose_result_resets(symbols: &[Symbol], text: &str, scope: &str) -> Opt
     // Prefills depend on the projected columns. Revalidate every connection
     // with its view restored before returning a proposed change.
     let prefills = std::mem::take(&mut design.prefills);
+    let result_sources = std::mem::take(&mut design.result_sources);
     let mut draft = describe_design(symbols, text, scope, design).ok()?;
     let mut resets = Vec::new();
     for (id, views) in mappings {
@@ -815,6 +825,7 @@ pub fn propose_result_resets(symbols: &[Symbol], text: &str, scope: &str) -> Opt
         return None;
     }
     draft.design.prefills = prefills;
+    draft.design.result_sources = result_sources;
     // The regular writer refuses rewrites that would discard manual comments.
     let proposal = plan(symbols, text, scope, &draft.design).ok()?;
     Some(ResultRepair { proposal, resets })
