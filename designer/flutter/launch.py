@@ -281,6 +281,8 @@ class Forms:
                     "checkbox",
                     "select",
                     "repeatable_text",
+                    "repeatable_record",
+                    "textarea",
                 )
                 or any(
                     not part or part.startswith("_")

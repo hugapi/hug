@@ -18,6 +18,9 @@ String? inputKind(Data field) {
     'datetime-local' => 'datetime',
     'text' || 'email' || 'textarea' => 'str',
     'checkbox' => 'bool',
+    'repeatable_record'
+        when field['max_items'] is int && _supportedRow(field['item_fields']) =>
+      'records',
     'repeatable_text' when field['max_items'] is int => 'strings',
     'select'
         when (field['choices'] as List).isNotEmpty ||
@@ -61,19 +64,10 @@ Data projection(Data doc, Data draft) {
           inferred['label']['value'],
       'hint': props?['hint'] ?? inferred['hint']['value'],
       'kind': kind,
-      if (kind == 'strings') 'max_items': field['max_items'],
       if ((props?['rows'] ?? doc['preview_rows']?[name] ?? field['rows'])
           case final int rows)
         'rows': rows,
-      if (field['duration_unit'] case final String unit) 'duration_unit': unit,
-      if (field['requires_positive'] case final String source)
-        'available_if': {
-          'field': source,
-          'op': 'positive',
-          'message': 'Enter a positive value first.',
-        },
-      if (field['bounds'] != null) 'bounds': field['bounds'],
-      if (field['reference'] == true) 'reference': true,
+      ...fieldHints(field),
       'required': field['required'],
       'nullable': nullable,
       'choices': choices,
@@ -85,6 +79,7 @@ Data projection(Data doc, Data draft) {
               'datetime' => '2026-01-17T09:15',
               'bool' => false,
               'strings' => ['Example'],
+              'records' => const [],
               'choice' => choices[selected],
               'int' || 'float' => 10,
               _ => 'Example',
@@ -101,3 +96,64 @@ Data projection(Data doc, Data draft) {
       if (draft.containsKey(key)) key: draft[key],
   };
 }
+
+// Use only public static facts. These explanations describe the rule,
+// without copying the handler's error text or claiming it was evaluated.
+Data fieldHints(Data field) {
+  final rule = field['requirement'];
+  final source = rule?['field'];
+  final message = switch (rule?['op']) {
+    'true' => 'Required when $source is checked.',
+    'equals' => 'Required when $source is ${rule['equals']}.',
+    'not_before' => 'Cannot be earlier than $source.',
+    _ => null,
+  };
+  return {
+    if (field['duration_unit'] case final String unit) 'duration_unit': unit,
+    if (field['requires_positive'] case final String driver)
+      'available_if': {
+        'field': driver,
+        'op': 'positive',
+        'message': 'Enter a positive $driver first.',
+      },
+    if (message != null && source is String)
+      'requirement': {
+        'op': rule['op'],
+        'field': source,
+        if (rule['equals'] is String) 'equals': rule['equals'],
+        'message': message,
+      },
+    if (field['reference'] == true) 'reference': true,
+    if (field['bounds'] != null) 'bounds': field['bounds'],
+    if (field['max_items'] != null) 'max_items': field['max_items'],
+    if (field['control'] == 'repeatable_record')
+      'item_fields': [
+        for (final row
+            in (field['item_fields'] as List? ?? const []).whereType<Data>())
+          <String, dynamic>{
+            'name': row['name'],
+            'label': row['name'],
+            'required': row['required'],
+            'kind': inputKind(row),
+            'choices': row['choices'] ?? const [],
+            'nullable': row['control']?.startsWith('nullable_') == true,
+            if (row['rows'] != null) 'rows': row['rows'],
+            ...fieldHints(row),
+          },
+      ],
+  };
+}
+
+bool _supportedRow(dynamic fields) =>
+    fields is List &&
+    fields.isNotEmpty &&
+    fields.every(
+      (f) =>
+          f is Data &&
+          f['name'] is String &&
+          (f['name'] as String).isNotEmpty &&
+          !f['name'].startsWith('_') &&
+          f['item_fields'] == null &&
+          f['reference'] != true &&
+          inputKind(f) != null,
+    );

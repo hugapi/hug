@@ -73,19 +73,7 @@ fn tool(symbol: &Symbol, target: usize, settings: &str) -> Result<Value, String>
             "nullable":field.nullable(), "choices":field.choices, "label":label,
             "hint":caption["hint"]["value"], "rows":caption["rows"]["value"].as_u64().or(field.rows.map(u64::from))
         });
-        if control.trim_start_matches("nullable_") == "repeatable_text" {
-            input["max_items"] = json!(hug_core::MAX_ITEMS);
-        }
-        if let Some(unit) = field.duration_unit {
-            input["duration_unit"] = json!(unit);
-        }
-        if let Some(source) = &field.requires_positive {
-            input["available_if"] =
-                json!({"field":source,"op":"positive","message":"Enter a positive value first."});
-        }
-        if let Some(bounds) = &field.bounds {
-            input["bounds"] = json!(bounds);
-        }
+        crate::pages::input_hints(field, &mut input);
         controls.push(input);
     }
     let mut tool = json!({

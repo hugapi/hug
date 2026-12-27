@@ -427,6 +427,41 @@ fn include_site(
 
 // Keep executable defaults, annotations and unselected filters out of
 // the page model. The public control vocabulary comes from hug-source.
+
+// Construct only display facts. Never include executable defaults, live
+// references, validation messages, entered values or unreviewed examples.
+pub(crate) fn input_hints(field: &hug_source::StaticField, input: &mut Value) {
+    if let Some(rule) = &field.requirement {
+        input["requirement"] = json!(rule);
+    }
+    if let Some(unit) = field.duration_unit {
+        input["duration_unit"] = json!(unit);
+    }
+    if let Some(source) = &field.requires_positive {
+        input["requires_positive"] = json!(source);
+    }
+    if field.reference {
+        input["reference"] = json!(true);
+    }
+    if let Some(bounds) = &field.bounds {
+        input["bounds"] = json!(bounds);
+    }
+    match field.control.map(|s| s.trim_start_matches("nullable_")) {
+        Some("repeatable_text") => input["max_items"] = json!(hug_core::MAX_ITEMS),
+        Some("repeatable_record") => {
+            input["max_items"] = json!(hug_core::MAX_ROWS);
+            input["item_fields"]=field.item_fields.iter().map(|child|{
+                if child.name.starts_with('_')||child.has_file_hint()||child.reference|| !child.item_fields.is_empty(){return Value::Null;}
+                let mut item=json!({"name":child.name,"control":child.control,"required":child.required,
+                   "type":child.annotation,"choices":child.choices,"rows":child.rows});
+                input_hints(child,&mut item);
+                item
+            }).collect();
+        }
+        _ => (),
+    }
+}
+
 fn controls(node: &hug_source::LayoutNode, model: &mut Value) {
     if node.kind == "form" {
         if let Some(inputs) = node.row_inputs() {
@@ -442,9 +477,11 @@ fn controls(node: &hug_source::LayoutNode, model: &mut Value) {
                 let Some(kind) = f.control.filter(|_| !f.has_file_hint()) else {
                     return json!({"name":f.name});
                 };
-                json!({"name":f.name,"control":kind,"required":f.required,
+                let mut input = json!({"name":f.name,"control":kind,"required":f.required,
                 "integer": f.annotation.as_deref().is_some_and(|a| a.starts_with("int")),
-                "choices":f.choices,"selected":f.default_choice,"rows":f.rows})
+                "choices":f.choices,"selected":f.default_choice,"rows":f.rows});
+                input_hints(f, &mut input);
+                input
             })
             .collect();
     } else if node.kind == "table" {

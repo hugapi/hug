@@ -270,12 +270,14 @@ class VisualDesign {
             {
               ...f,
               'kind': inputKind(f),
+              ...fieldHints(f),
               'choices': f['choices'] ?? <String>[],
               'default': switch (inputKind(f)) {
                 'date' => '2026-01-17',
                 'time' => '09:15',
                 'datetime' => '2026-01-17T09:15',
                 'strings' => ['Example'],
+                'records' => const [],
                 'choice' => (f['choices'] as List?)?.firstOrNull,
                 'bool' => false,
                 'float' || 'int' => 10,

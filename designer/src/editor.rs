@@ -991,6 +991,13 @@ fn form_model(symbol: &Symbol, names: &[String], overrides: Value) -> Value {
         "preview_choices":fields.iter().filter_map(|f| f.default_choice.map(|index| (&f.name,index))).collect::<std::collections::BTreeMap<_,_>>(),
         "preview_rows":fields.iter().filter_map(|f| f.rows.map(|rows| (&f.name,rows))).collect::<std::collections::BTreeMap<_,_>>(),
     });
+    if let Some(items) = result["fields"].as_array_mut() {
+        for (field, item) in fields.iter().zip(items) {
+            if !field.item_fields.is_empty() {
+                crate::pages::input_hints(field, item);
+            }
+        }
+    }
     result["overrides"] = overrides;
     result
 }
