@@ -22,7 +22,7 @@ pub use parse::{
     local_imports, pages, pages_from_text, pages_in_workspace, pages_with_actor_in_workspace,
     script_metadata, stable_binding, symbols_from_text, ActorControl, ActorPageLayout,
     ActorReference, ByteSpan, Diagnostic, EditorAnalysis, FieldHover, LayoutNode, LayoutProperty,
-    PageLayout, ScriptMetadata, Span,
+    PageLayout, RowEdit, ScriptMetadata, Span,
 };
 pub use parse::{
     control_section_catalog, table_section_catalog, FormSection, TableSection, TableSectionCatalog,

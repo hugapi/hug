@@ -21,6 +21,8 @@ use std::{
 mod actor;
 mod library;
 mod origin;
+mod rows;
+pub use rows::RowEdit;
 mod sections;
 mod tables;
 pub use actor::{
@@ -71,6 +73,8 @@ pub struct LayoutNode {
     success_fields: BTreeSet<String>,
     #[serde(skip)]
     inputs: Arc<[StaticField]>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub row_edit: Option<RowEdit>,
     pub properties: BTreeMap<String, LayoutProperty>,
     pub children: Vec<LayoutNode>,
 }
@@ -133,6 +137,7 @@ impl LayoutNode {
             fields: vec![],
             success_fields: BTreeSet::new(),
             inputs: Arc::default(),
+            row_edit: None,
             properties: BTreeMap::new(),
             children: vec![],
         }
@@ -256,6 +261,7 @@ fn project(
         imported: &imported,
         locals: BTreeMap::new(),
         sections: None,
+        guarded: false,
     };
     if let Some((index, kind)) = sections {
         if import.is_some() && names.unique("hug") {
@@ -674,6 +680,7 @@ fn literal(expr: &Expr) -> Option<String> {
 }
 
 struct Scope<'a> {
+    guarded: bool,
     local_path: Option<&'a str>,
     hints: &'a aliases::Aliases<'a>,
     names: &'a Names<'a>,
@@ -770,6 +777,10 @@ impl Scope<'_> {
             }
             "heading" | "text" => {
                 let [value] = args else { return None };
+                if self.guarded && kind == "text" && rows::actor_text(value) {
+                    node.kind = "actor_text".into();
+                    return call.arguments.keywords.is_empty().then_some(node);
+                }
                 let (key, text) = match value {
                     Expr::Name(n) if parameters.iter().any(|p| p == n.id.as_str()) => {
                         ("parameter", n.id.to_string())
@@ -827,7 +838,7 @@ impl Scope<'_> {
                 node.target = Some(target.id.to_string());
                 let fields =
                     if let Some((function, fields)) = self.functions.get(target.id.as_str()) {
-                        if !function.decorator_list.is_empty() {
+                        if !rows::plain_or_constrained(function) {
                             return None;
                         }
                         fields.get_or_init(|| control_fields(self.local_path, function, self.hints))
@@ -875,20 +886,8 @@ impl Scope<'_> {
                     alt
                 }
                 ("form", "button") | ("column" | "row" | "table" | "form", "key") => literal(expr)?,
-                ("table", "refresh_on" | "invalidate_on") => {
-                    let Expr::Attribute(attr) = expr else {
-                        return None;
-                    };
-                    let Expr::Name(form) = attr.value.as_ref() else {
-                        return None;
-                    };
-                    if attr.attr.as_str() != "success"
-                        || self.locals.get(form.id.as_str())?.kind != "form"
-                    {
-                        return None;
-                    }
-                    format!("{}.success", form.id)
-                }
+                ("table", "refresh_on" | "invalidate_on") => self.events(expr)?,
+                ("table", "edit") => continue,
                 ("table", "columns" | "filters") | ("form", "clear_on_success") => {
                     let items = match expr {
                         Expr::List(items) => items.elts.as_slice(),
@@ -938,6 +937,9 @@ impl Scope<'_> {
                     value,
                 },
             );
+        }
+        if let Some(kw) = call.arguments.find_keyword("edit") {
+            node.row_edit = Some(self.row_edit(&kw.value, node)?);
         }
         Some(())
     }

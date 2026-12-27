@@ -146,7 +146,7 @@ impl Catalog {
     pub(super) fn record(&mut self, path: &str, function: &StmtFunctionDef) {
         let params = &function.parameters;
         if function.type_params.is_some()
-            || !function.decorator_list.is_empty()
+            || !super::rows::plain_or_constrained(function)
             || params.vararg.is_some()
             || params.kwarg.is_some()
             || generator(function)
@@ -305,6 +305,7 @@ impl Catalog {
         {
             return None;
         }
+        scope.guarded = true;
         layout.root = scope.layout(function)?;
         let mut controls = Vec::new();
         self.controls(&layout.root, name, &mut Vec::new(), &mut controls)?;

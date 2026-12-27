@@ -10,7 +10,7 @@ from typing import Annotated, Literal
 import hug
 
 
-def identify(request):
+def identify(request) -> str:
     keys = {
         name: os.environ.get(f"WORKSHOP_{name.upper()}", "") for name in ("Kim", "Jo")
     }
