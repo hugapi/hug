@@ -39,6 +39,7 @@ pub(super) fn check(
         {
             return Err(format!("Use a unique, short placement ID in {scope}."));
         }
+        super::super::appearance::validate(&b.style)?;
         let kind = b.kind.as_str();
         let container = CONTAINERS.contains(&kind);
         let invalid = |reason: &str| format!("{scope} placement {} — {reason}", b.id);

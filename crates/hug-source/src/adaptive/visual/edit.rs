@@ -52,7 +52,7 @@ fn quote(text: &str) -> String {
 }
 
 // Block children are arrays of inline tables, not JSON objects.
-fn inline(value: &serde_json::Value, newline: &str, indent: usize) -> String {
+pub(crate) fn inline(value: &serde_json::Value, newline: &str, indent: usize) -> String {
     match value {
         serde_json::Value::Object(map) => format!(
             "{{ {} }}",
