@@ -19,6 +19,8 @@ use std::{
     sync::atomic::Ordering,
 };
 
+mod connected;
+
 const STALE: &str =
     "The selected functions or the new file changed. Review the latest project before saving.";
 const UNKNOWN: &str = "Select public functions in Python modules beside the new page.";
@@ -31,6 +33,11 @@ const REVIEW: &str = "Review the exact file and acknowledge its imports and acce
 #[serde(untagged, deny_unknown_fields)]
 pub(super) enum Draft {
     Public(Intent),
+    Connected {
+        intent: Intent,
+        siblings: Vec<Intent>,
+        navigation: Vec<(String, String)>,
+    },
     Configured {
         intent: Intent,
         actor: Option<hug_author::Target>,
@@ -41,13 +48,16 @@ pub(super) enum Draft {
 impl Draft {
     fn page(&self) -> &Intent {
         match self {
-            Self::Public(intent) | Self::Configured { intent, .. } => intent,
+            Self::Public(intent)
+            | Self::Configured { intent, .. }
+            | Self::Connected { intent, .. } => intent,
         }
     }
 }
 pub struct History {
     inverse: Transaction,
     pub target: usize,
+    siblings: Vec<usize>,
     removing: bool,
     intent: Draft,
     remember: bool,
@@ -60,9 +70,11 @@ impl History {
         project: &Project,
     ) -> Result<(hug_author::Proposal, Transaction, Option<Store>), String> {
         let targets = project.targets.lock().map_err(|_| STALE)?;
-        let target = targets.get(self.target).ok_or(STALE)?;
-        if target.retired_by_scan || target.removed.load(Ordering::Relaxed) == self.removing {
-            return Err(STALE.into());
+        for id in std::iter::once(&self.target).chain(&self.siblings) {
+            let target = targets.get(*id).ok_or(STALE)?;
+            if target.retired_by_scan || target.removed.load(Ordering::Relaxed) == self.removing {
+                return Err(STALE.into());
+            }
         }
         drop(targets);
         let (proposal, fresh) = project
@@ -89,6 +101,49 @@ impl History {
             response["history_warning"] = json!("The project change was saved. Restart history could not be updated. Check private storage or forget the previous record.");
         }
     }
+}
+
+// Only the verified declarations in this proposal enter the editor catalog.
+// Recreate dormant entries from the same bytes when restoring redo after a restart.
+fn generated(
+    source: &Path,
+    text: &str,
+    pages: &[hug_source::PageLayout],
+) -> Result<Vec<editor::Target>, String> {
+    let symbols = hug_source::symbols_from_text(source, text)?;
+    if symbols.is_empty()
+        || symbols.len() != pages.len()
+        || symbols
+            .iter()
+            .zip(pages)
+            .any(|(s, p)| !s.public || s.name != p.name)
+    {
+        return Err(INVALID.into());
+    }
+    Ok(symbols.into_iter().map(editor::Target::from).collect())
+}
+
+fn register(
+    targets: &mut Vec<std::sync::Arc<editor::Target>>,
+    pages: Vec<editor::Target>,
+    dormant: bool,
+) -> (usize, Vec<usize>) {
+    let mut ids = Vec::with_capacity(pages.len());
+    for page in pages {
+        page.removed.store(dormant, Ordering::Relaxed);
+        let id = targets
+            .iter()
+            .position(|t| t.source == page.source && t.name == page.name);
+        let page = std::sync::Arc::new(page);
+        if let Some(id) = id {
+            targets[id] = page;
+            ids.push(id);
+        } else {
+            ids.push(targets.len());
+            targets.push(page);
+        }
+    }
+    (ids.remove(0), ids)
 }
 
 fn sources(node: &Component, names: &mut BTreeSet<(String, String)>) {
@@ -282,6 +337,7 @@ impl Project {
         let Intent::CreatePage {
             path, name, root, ..
         } = intent.page();
+        let site = intent.site()?;
         let (inputs, deps) = self.workspace(root, intent)?;
         editor::check_imports(&self.root, &inputs)?;
         // Do not follow project links or inspect package contents. Local
@@ -316,11 +372,15 @@ impl Project {
                 })
             }
             Draft::Public(intent) => hug_author::plan(&inputs, intent),
+            Draft::Connected {
+                intent, siblings, ..
+            } => connected::plan(intent, siblings, site.as_ref().ok_or(INVALID)?),
         }
         .map_err(|errors| errors.join(" "))?;
-        let [page] = proposal.pages.as_slice() else {
+        let page = proposal.pages.first().ok_or(INVALID)?;
+        if site.is_none() && proposal.pages.len() != 1 {
             return Err(INVALID.into());
-        };
+        }
         if proposal.files.len() != 1 || &page.name != name || inputs.contains_key(path) {
             return Err(INVALID.into());
         }
@@ -350,9 +410,7 @@ impl Project {
         if !matches!(mode, Mode::Preview) {
             check_page_module(&self.root, path, false)?;
         }
-        let [page] = proposal.pages.as_slice() else {
-            return Err(INVALID.into());
-        };
+        let page = proposal.pages.first().ok_or(INVALID)?;
         if matches!(mode, Mode::Save) {
             if !acknowledged || digest.as_deref() != Some(tx.digest()) {
                 return Err(REVIEW.into());
@@ -367,25 +425,20 @@ impl Project {
             } else {
                 None
             };
-            let inverse = tx.commit()?;
-            let source = self.root.join(path);
-            let symbol = editor::find(&source, name)?;
+            let pages = generated(
+                &self.root.join(path),
+                proposal.files.get(path).ok_or(INVALID)?,
+                &proposal.pages,
+            )?;
             let mut targets = self.targets.lock().map_err(|_| STALE)?;
-            let target = if let Some(id) = targets
-                .iter()
-                .position(|t| t.source == source && t.name == *name)
-            {
-                targets[id] = std::sync::Arc::new(symbol.into());
-                id
-            } else {
-                targets.push(std::sync::Arc::new(symbol.into()));
-                targets.len() - 1
-            };
+            let inverse = tx.commit()?;
+            let (target, siblings) = register(&mut targets, pages, false);
             drop(targets);
             let mut response = json!({"target":target});
             let mut entry = History {
                 inverse,
                 target,
+                siblings,
                 removing: true,
                 intent,
                 remember,
@@ -396,6 +449,15 @@ impl Project {
             return Ok(response);
         }
         let mut response = json!({"page":crate::pages::page_model(page),"html":preview::page(page),"settings":path,"name":name,"line":page.line});
+        if let Some(site) = intent.site()? {
+            response["html"] = json!(preview::page_with_site(page, &site)?);
+            response["pages"] = json!(proposal
+                .pages
+                .iter()
+                .map(crate::pages::page_model)
+                .collect::<Vec<_>>());
+            response["site"] = json!(site);
+        }
         if matches!(mode, Mode::Review) {
             response["history_available"] = json!(matches!(self.store(), Ok(Some(_))));
             response["review"] = json!(proposal.review);
@@ -423,40 +485,43 @@ impl Project {
                 .candidate(&receipt.intent, removing)
                 .map_err(|_| STALE)?;
             receipt.verify(&inverse)?;
-            let Intent::CreatePage { path, name, .. } = receipt.intent.page();
+            let Intent::CreatePage { path, .. } = receipt.intent.page();
             check_page_module(&self.root, path, removing)?;
             let source = self.root.join(path);
             let mut targets = self.targets.lock().map_err(|_| STALE)?;
-            let target = if let Some(id) = targets
-                .iter()
-                .position(|t| t.source == source && &t.name == name)
-            {
-                if targets[id].retired_by_scan {
+            let (target, siblings) = if removing {
+                // Reject undo if even one of the routes falls outside this launch.
+                let mut ids = Vec::new();
+                for page in &proposal.pages {
+                    let id = targets
+                        .iter()
+                        .position(|t| {
+                            t.source == source
+                                && t.name == page.name
+                                && !t.retired_by_scan
+                                && !t.removed.load(Ordering::Relaxed)
+                        })
+                        .ok_or(STALE)?;
+                    ids.push(id);
+                }
+                (ids.remove(0), ids)
+            } else {
+                let pages = generated(
+                    &source,
+                    proposal.files.get(path).ok_or(STALE)?,
+                    &proposal.pages,
+                )?;
+                if targets.iter().any(|t| {
+                    t.source == source && (t.retired_by_scan || !t.removed.load(Ordering::Relaxed))
+                }) {
                     return Err(STALE.into());
                 }
-                id
-            } else if removing {
-                // The current page is outside this launch's selection.
-                return Err(STALE.into());
-            } else {
-                // A redo refers to a currently absent file. The regenerated
-                // source supplies the disabled catalog entry until a save.
-                let text = proposal.files.get(path).ok_or(STALE)?;
-                let mut symbols =
-                    hug_source::symbols_from_text(&source, text).map_err(|_| STALE)?;
-                let symbol = symbols
-                    .pop()
-                    .filter(|s| s.public && &s.name == name && symbols.is_empty())
-                    .ok_or(STALE)?;
-                let target = editor::Target::from(symbol);
-                target.removed.store(true, Ordering::Relaxed);
-                targets.push(std::sync::Arc::new(target));
-                targets.len() - 1
+                register(&mut targets, pages, true)
             };
-            targets[target].removed.store(!removing, Ordering::Relaxed);
             *slot = Some(History {
                 inverse,
                 target,
+                siblings,
                 removing,
                 intent: receipt.intent,
                 remember: true,
@@ -489,15 +554,17 @@ impl Project {
         let (mut proposal, fresh, store) = entry.verify(self)?;
         if digest.is_some() {
             let removed = entry.removing;
+            let targets = self.targets.lock().map_err(|_| STALE)?;
             entry.inverse = fresh.commit()?;
             entry.removing = !removed;
-            self.targets
-                .lock()
-                .map_err(|_| STALE)?
-                .get(target)
-                .ok_or(STALE)?
-                .removed
-                .store(removed, Ordering::Relaxed);
+            for id in std::iter::once(&target).chain(&entry.siblings) {
+                targets
+                    .get(*id)
+                    .ok_or(STALE)?
+                    .removed
+                    .store(removed, Ordering::Relaxed);
+            }
+            drop(targets);
             let mut response = json!({"removed":removed,"target":target});
             entry.remember(store, &mut response);
             Ok(response)
@@ -513,10 +580,14 @@ impl Project {
                     .finalize()
             );
             let Intent::CreatePage { path, .. } = entry.intent.page();
-            let [page] = proposal.pages.as_slice() else {
-                return Err(STALE.into());
-            };
-            let summary = if entry.removing {
+            let page = proposal.pages.first().ok_or(STALE)?;
+            let summary = if !entry.siblings.is_empty() {
+                if entry.removing {
+                    "Remove this entire file, all listed routes and their navigation. Check links and callers outside this folder."
+                } else {
+                    "Restore every listed page and its public navigation. Check the import and all routes before running."
+                }
+            } else if entry.removing {
                 "Remove this entire file and its route. The notes below describe the current page. Check links and callers outside this folder, including dynamic imports."
             } else {
                 "Restore the page and its route. Check the imports, access and effects before running the application."

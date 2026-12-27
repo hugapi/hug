@@ -129,6 +129,10 @@ pub enum Action {
     Create {
         intent: hug_author::Intent,
         #[serde(default)]
+        siblings: Vec<hug_author::Intent>,
+        #[serde(default)]
+        navigation: Vec<(String, String)>,
+        #[serde(default)]
         filters: Vec<filters::Selection>,
         actor: Option<hug_author::Target>,
         mode: pages::Mode,
@@ -550,6 +554,8 @@ impl Project {
             } => return self.suggest_page(&path, &name, &route, &targets),
             Action::Create {
                 intent,
+                siblings,
+                navigation,
                 filters,
                 actor,
                 mode,
@@ -562,7 +568,18 @@ impl Project {
                 } else {
                     None
                 };
-                let draft = if actor.is_some() || !filters.is_empty() {
+                let draft = if !siblings.is_empty() || !navigation.is_empty() {
+                    if actor.is_some() || !filters.is_empty() {
+                        return Err(
+                            "Connected display pages cannot include a provider or filters.".into(),
+                        );
+                    }
+                    creation::Draft::Connected {
+                        intent,
+                        siblings,
+                        navigation,
+                    }
+                } else if actor.is_some() || !filters.is_empty() {
                     creation::Draft::Configured {
                         intent,
                         actor,
