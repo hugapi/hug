@@ -97,7 +97,7 @@ rules={wide={accent="#111122"}}
             expect(button(page, "Close page preview")).to_be_enabled()
             size(page, 1, "Wide web", "840 × 810")
             size(page, 2, "iPhone", "390 × 844")
-            for axis in ("platform", "renderer", "style sources"):
+            for axis in ("platform Linux", "renderer Web", "style sources"):
                 expect(button(page, f"Preview 1 {axis}")).to_be_enabled()
             expect(
                 page.get_by_role("heading", name=title, level=level, exact=True)
