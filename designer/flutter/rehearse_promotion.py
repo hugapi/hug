@@ -86,7 +86,7 @@ def design(root, browser, studio, *, linked=False):
         expect(button(page, "Open page home · app.py")).to_be_enabled()
         assert {path} == set(root.iterdir())
         if linked:
-            click(page, "Open page home · app.py")
+            button(page, "Open page home · app.py").click()
             expect(page.get_by_role("menu", name="Popup menu")).to_be_attached()
             page.get_by_role(
                 "menuitem", name="show_repairs · app.py", exact=True
