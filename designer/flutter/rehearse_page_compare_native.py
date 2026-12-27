@@ -38,7 +38,12 @@ class Part:
     _internal: str = "private-canary"
 
 
-def store(title: str) -> str:
+@dataclass
+class Task:
+    code: str
+
+
+def store(task: Task) -> str:
     Path("written").touch()
     return "Stored"
 
@@ -50,7 +55,7 @@ def recent(cursor=None, limit=20) -> hug.Page[Part]:
 
 @hug.page("/")
 def home():
-    writer = hug.form(store, button="Store part")
+    writer = hug.form(store, key="entry", button="Store part")
     return hug.column(
         hug.heading("Parts desk"),
         writer,
@@ -150,6 +155,31 @@ def desktop(launcher):
                 assert f"Selected · {placement}" in labels()
                 inert()
 
+            def review_focus(choice, target, surface):
+                click("Run focus ·")
+                option(choice)
+                location = f"component 0.1 · {target}"
+                click(f"Run from {location}")
+                click(surface)
+                wait(lambda: ui.find("button", "Trust and run"), "Trust review")
+                text = labels()
+                assert (
+                    "Desktop window" if surface == "Desktop" else "Private browser app"
+                ) in text, text
+                assert (
+                    f"Opens the saved app at {location}. No action is submitted."
+                    in text
+                ), text
+                assert (
+                    f"form · store · binding writer · key entry · {target}" in text
+                ), text
+                assert "No identity provider is attached to this page." in text
+                assert "canary" not in text
+                unchanged()
+                click("Cancel")
+                wait(lambda: ui.find("button", f"Run from {location}"), "Cancel review")
+                unchanged()
+
             def compare(
                 title="Parts desk", navigation="Workshop index", *, configure=False
             ):
@@ -223,6 +253,9 @@ def desktop(launcher):
 
             try:
                 compare(configure=True)
+                review_focus("Field · task.code", "field task.code", "Desktop")
+                review_focus("Submit button", "action", "Browser")
+                review_focus("Result", "result", "Desktop")
                 click("Edit text")
                 ui.enter("Text", "New desk")
                 compare(title="New desk")
@@ -303,7 +336,7 @@ def desktop(launcher):
             click("Close page preview")
         unchanged()
         print(
-            "Verified layer selection and focus, project and page style inheritance, independent device simulations and unsaved title and navigation comparisons without imports or application effects."
+            "Verified keyed form input, action and result Run reviews, layer selection and focus, project and page style inheritance, independent device simulations and unsaved title and navigation comparisons without imports or application effects."
         )
 
 
