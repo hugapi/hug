@@ -2,6 +2,7 @@ import 'package:material_ui/material_ui.dart';
 
 import 'appearance.dart' show resolveAppearance;
 import 'projection.dart';
+import 'visual_sources.dart';
 import 'visual_palette.dart';
 import 'visual_properties.dart' show VisualIconPicker;
 part 'visual_variants.dart';
@@ -34,7 +35,7 @@ const _defaults = {
   'spacing': 18,
   'radius': 12,
   'density': 'standard',
-  'emphasis': 'normal',
+  'emphasis': 'by role',
 };
 const _options = <String, List<Object>>{
   'accent': ['#225E98', '#00766A', '#6747A6', '#AC452B', '#865220'],
@@ -353,6 +354,9 @@ class _VisualStyleState extends State<VisualStyle> {
                         : (value) {
                             if (value == 'custom') {
                               custom(key, current);
+                            } else if (key == 'emphasis' &&
+                                value == 'by role') {
+                              if (here) change(key, null);
                             } else if (value != null) {
                               change(key, value);
                             }
@@ -437,7 +441,7 @@ class _VisualStyleState extends State<VisualStyle> {
           )
         else if (scoped && target == 'shared')
           const Text(
-            'Choose a target filter to change content, padding and proportions for that screen.',
+            'Choose a target filter to change content, size, padding and proportions for that screen.',
           ),
         if (widget.input == null) ...[
           if (full)

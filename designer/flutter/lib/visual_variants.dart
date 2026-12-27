@@ -197,7 +197,7 @@ extension _PlacementTarget on _VisualStyleState {
               final ancestor = inherited[key];
               final base =
                   ancestor?.value ??
-                  (size ? _sharedAxis(block, key) : (input ?? block)[key]) ??
+                  (size ? sharedAxis(block, key) : (input ?? block)[key]) ??
                   (key == 'visible' ? true : null);
               final value = local[key] ?? base;
               final enabled =
@@ -241,7 +241,7 @@ extension _PlacementTarget on _VisualStyleState {
                             answer != null)
                           patch(key, answer);
                       },
-                      child: Text('${prop.value} · ${_axisSummary(value)}'),
+                      child: Text('${prop.value} · ${axisSummary(value)}'),
                     )
                   else if (key == 'icon')
                     VisualIconPicker(
@@ -295,7 +295,7 @@ extension _PlacementTarget on _VisualStyleState {
                       ),
                     ),
                   Text(
-                    '${here ? 'Override · ' : ''}Inherits ${size ? _axisSummary(base!) : base ?? 'automatic'} from ${ancestor?.owner ?? 'Shared'}',
+                    '${here ? 'Override · ' : ''}Inherits ${size ? axisSummary(base!) : base ?? 'automatic'} from ${ancestor?.owner ?? 'Shared'}',
                     maxLines: 3,
                     overflow: TextOverflow.ellipsis,
                     style: Theme.of(context).textTheme.bodySmall,
@@ -318,24 +318,6 @@ extension _PlacementTarget on _VisualStyleState {
       ],
     );
   }
-}
-
-Object _sharedAxis(Data block, String axis) {
-  final min = block['min_$axis'], max = block['max_$axis'];
-  if (min == max) return min ?? 'auto';
-  return <String, dynamic>{
-    if (min != null) 'min': min,
-    if (max != null) 'max': max,
-  };
-}
-
-String _axisSummary(Object value) {
-  if (value is int) return '$value px';
-  if (value is! Map) return 'Automatic';
-  final min = value['min'], max = value['max'];
-  if (min == null) return 'Up to $max px';
-  if (max == null) return 'At least $min px';
-  return '$min – $max px';
 }
 
 Future<Object?> _editAxis(

@@ -4,6 +4,7 @@ import 'package:hug_studio_flutter/appearance.dart';
 import 'package:hug_studio_flutter/controls.dart';
 import 'package:hug_studio_flutter/projection.dart';
 import 'package:hug_studio_flutter/visual_preview.dart';
+import 'package:hug_studio_flutter/visual_sources.dart';
 import 'package:material_ui/material_ui.dart';
 
 Finder target(int i) => find.byKey(ValueKey('select:$i:recent'));
@@ -94,6 +95,92 @@ Future<void> menu(WidgetTester t, int pane, String label, String value) async {
 
 void main() {
   testWidgets(
+    'Style sources reveal the next width without editing either pane',
+    (t) async {
+      final host = Host();
+      final layer = host.blocks.single['children'].first as Data;
+      layer.addAll({
+        'min_width': 340,
+        'max_width': 440,
+        'variants': {
+          'narrow': {
+            'width': {'max': 310},
+          },
+          'native+narrow': {'width': 'auto'},
+        },
+      });
+      await host.mount(t);
+      await t.tap(find.byTooltip('Preview 2 style sources'));
+      await t.pumpAndSettle();
+      expect(find.text('Width · Automatic'), findsOneWidget);
+      expect(find.text('recent · native+narrow'), findsOneWidget);
+      expect(
+        find.text('Inherits Up to 310 px from recent · narrow'),
+        findsOneWidget,
+      );
+      expect(
+        find.descendant(
+          of: find.byType(AlertDialog),
+          matching: find.textContaining('Private'),
+        ),
+        findsNothing,
+      );
+      await t.tap(find.text('Close'));
+      await t.pumpAndSettle();
+      await menu(t, 2, 'renderer', 'Web');
+      await t.tap(find.byTooltip('Preview 2 style sources'));
+      await t.pumpAndSettle();
+      expect(find.text('Width · Up to 310 px'), findsOneWidget);
+      expect(
+        find.text('Inherits 340 – 440 px from recent · shared'),
+        findsOneWidget,
+      );
+      expect(host.changes, isEmpty);
+    },
+  );
+
+  test(
+    'Source trace distinguishes matching labels and excludes input values',
+    () {
+      final trace = traceSources(
+        [
+          for (final size in [10, 20])
+            {
+              'scope': 'Shelf',
+              'rules': {
+                'shared': {'spacing': size},
+              },
+            },
+        ],
+        {'narrow'},
+      );
+      expect(trace['spacing']!.current.value, 20);
+      expect(trace['spacing']!.inherited!.value, 10);
+      final input = placementSources(
+        {
+          'id': 'record',
+          'inputs': {
+            'name': {
+              'narrow': {'label': 'Short'},
+            },
+          },
+          'form': {
+            'fields': [
+              {'name': 'name', 'label': 'Full name', 'default': 'Private'},
+            ],
+          },
+        },
+        {'narrow'},
+        field: 'name',
+      );
+      expect(input.keys, ['label']);
+      expect(input['label']!.current.value, 'Short');
+      expect(input['label']!.inherited!.value, 'Full name');
+      expect(input.toString(), isNot(contains('Private')));
+    },
+  );
+
+  testWidgets(
     'Renderer, platform, brightness and size resolve independently through the shared cascade',
     (t) async {
       final host = Host();
@@ -125,6 +212,7 @@ void main() {
       expect(find.text('Web · macOS · Dark'), findsOneWidget);
       expect(find.text('Selected layer · Book shelf'), findsOneWidget);
       expect(find.text('Spacing · 41 px'), findsOneWidget);
+      expect(find.text('Inherits 9 px from project · shared'), findsOneWidget);
       expect(find.text('Reading room · web+wide+dark+macos'), findsOneWidget);
       expect(find.text('project · shared'), findsOneWidget);
       expect(find.textContaining('native+narrow+android'), findsNothing);

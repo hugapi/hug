@@ -73,6 +73,23 @@ class Panel {
 }
 
 void main() {
+  testWidgets(
+    'Automatic emphasis follows the role and is never written as a token',
+    (t) async {
+      final panel = Panel(t);
+      await panel.show();
+      await panel.choose('emphasis', 'By role');
+      expect(panel.writes, 0);
+      await panel.choose('emphasis', 'Normal');
+      expect(panel.rules, {
+        'shared': {'emphasis': 'normal'},
+      });
+      await panel.tap(find.byTooltip('Reset emphasis'));
+      expect(panel.rules, isEmpty);
+      expect(find.text('Inherits By role from Automatic'), findsOneWidget);
+    },
+  );
+
   testWidgets('Target axis replaces both limits and resets independently', (
     t,
   ) async {
@@ -267,7 +284,7 @@ void main() {
       });
       await panel.choose('Style target', 'Shared');
       expect(panel.writes, 3);
-      expect(find.text('Inherits Normal from Automatic'), findsOneWidget);
+      expect(find.text('Inherits By role from Automatic'), findsOneWidget);
       expect(t.takeException(), isNull);
     },
   );

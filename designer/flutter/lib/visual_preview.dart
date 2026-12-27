@@ -9,6 +9,7 @@ import 'package:material_ui/material_ui.dart';
 import 'appearance.dart';
 import 'controls.dart';
 import 'projection.dart';
+import 'visual_sources.dart';
 import 'visual_block.dart';
 import 'visual_design.dart';
 
@@ -320,31 +321,41 @@ class _Pane extends StatelessWidget {
               'rules': step.node['style'],
             },
     ];
-    final values = resolveAppearance([
-      for (final layer in layers)
-        {
-          'rules': {
-            for (final rule in (layer['rules'] as Data).entries)
-              rule.key: {
-                for (final token in (rule.value as Data).entries)
-                  token.key: (
-                    value: token.value,
-                    owner: layer['scope'],
-                    rule: rule.key,
-                  ),
-              },
-          },
-        },
-    ], options.axes);
-    const titles = {
-      'accent': 'Accent',
-      'density': 'Density',
-      'emphasis': 'Emphasis',
-      'font': 'Font',
-      'radius': 'Corner radius',
-      'scale': 'Text size',
-      'spacing': 'Spacing',
-    };
+    final values = traceSources(layers, options.axes);
+    final field = canvas.selected?.split('/').elementAtOrNull(1);
+    final placement = chain == null
+        ? <String, SourceTrace>{}
+        : placementSources(chain.last.node, options.axes);
+    final inputs = chain == null || field == null || field == scalarResultSlot
+        ? <String, SourceTrace>{}
+        : placementSources(chain.last.node, options.axes, field: field);
+
+    Iterable<Widget> entries(
+      Map<String, String> names,
+      Map<String, SourceTrace> traces,
+    ) sync* {
+      for (final token in names.entries) {
+        final trace = traces[token.key];
+        if (trace == null) continue;
+        final item = trace.current;
+        final fallback = trace.inherited;
+        final small = Theme.of(context).textTheme.bodySmall;
+        yield Column(
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
+            Text('${token.value} · ${sourceValue(token.key, item.value)}'),
+            Text('${item.owner} · ${item.rule}', style: small),
+            Text(
+              fallback == null
+                  ? 'Inherits automatic'
+                  : 'Inherits ${sourceValue(token.key, fallback.value)} from ${fallback.owner} · ${fallback.rule}',
+              style: small,
+            ),
+          ],
+        );
+      }
+    }
+
     showDialog<void>(
       context: context,
       builder: (context) => AlertDialog(
@@ -373,26 +384,24 @@ class _Pane extends StatelessWidget {
                     : 'Selected layer · ${chain.last.node['label'] ?? chain.last.node['id']}',
                 style: Theme.of(context).textTheme.titleMedium,
               ),
+              if (inputs.isNotEmpty) ...[
+                Text(
+                  'Selected input · $field',
+                  style: Theme.of(context).textTheme.titleSmall,
+                ),
+                ...entries(inputNames, inputs),
+              ],
+              if (placement.isNotEmpty) ...[
+                Text(
+                  'Placement',
+                  style: Theme.of(context).textTheme.titleSmall,
+                ),
+                ...entries(placementNames, placement),
+                const Divider(),
+              ],
               if (values.isEmpty)
                 const Text('Automatic appearance. No matching style rules.'),
-              for (final token in titles.entries)
-                if (values[token.key] case final item?)
-                  Column(
-                    crossAxisAlignment: CrossAxisAlignment.start,
-                    children: [
-                      Text(
-                        '${token.value} · ${item.value}${switch (token.key) {
-                          'scale' => '%',
-                          'spacing' || 'radius' => ' px',
-                          _ => '',
-                        }}',
-                      ),
-                      Text(
-                        '${item.owner} · ${item.rule}',
-                        style: Theme.of(context).textTheme.bodySmall,
-                      ),
-                    ],
-                  ),
+              ...entries(styleNames, values),
               if (MediaQuery.highContrastOf(context))
                 const Text('High contrast overrides custom accents.'),
             ],
