@@ -14,7 +14,7 @@ fn text(value: &str, limit: usize) -> bool {
 }
 fn bounds(min: Option<u16>, max: Option<u16>) -> bool {
     let hi = max.unwrap_or(4096);
-    hi <= 4096 && min.unwrap_or(0) <= hi
+    (1..=4096).contains(&hi) && min.unwrap_or(0) <= hi
 }
 
 pub(super) fn check(
@@ -147,6 +147,9 @@ mod tests {
         b.flex = Some(0);
         assert!(!valid(&b));
         b.flex = None;
+        b.max_height = Some(0);
+        assert!(!valid(&b));
+        b.max_height = None;
         let mut second = b.children[0].clone();
         second.id = "b".into();
         b.children.push(second);
