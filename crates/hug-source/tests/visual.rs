@@ -150,3 +150,42 @@ fn form_settings_follow_verified_leaf_names_without_granting_access() {
         design.forms.clear();
     }
 }
+
+#[test]
+fn live_clocks_need_a_visible_instant_and_can_be_reset() {
+    let symbols = tools();
+    let mut design = sample();
+    let target = "activities.py:activities";
+    for (overrides, valid) in [
+        (
+            json!({"wide":{"kind":"table","clock":"elapsed","time":"timestamp"}}),
+            true,
+        ),
+        (
+            json!({"wide":{"kind":"table","clock":"elapsed","time":"author"}}),
+            false,
+        ),
+        (
+            json!({"wide":{"kind":"table","clock":"countdown","time":"timestamp"}}),
+            false,
+        ),
+        (
+            json!({"shared":{"kind":"list","clock":"relative","time":"timestamp"},"narrow":{"kind":"cards","fields":["title"]}}),
+            false,
+        ),
+        (
+            json!({"shared":{"kind":"list","clock":"relative","time":"timestamp"},"narrow":{"kind":"cards","clock":"absolute","fields":["title"]}}),
+            true,
+        ),
+    ] {
+        design.results.insert(
+            target.into(),
+            serde_json::from_value(overrides.clone()).unwrap(),
+        );
+        assert_eq!(
+            plan(&symbols, BASE, SCOPE, &design).is_ok(),
+            valid,
+            "{overrides}"
+        );
+    }
+}
