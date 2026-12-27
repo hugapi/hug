@@ -116,6 +116,9 @@ fn assignment(source: &str, body: &[Stmt], node: &LayoutNode) -> Result<Range<us
 }
 
 fn linked(root: &LayoutNode, removed: &LayoutNode) -> bool {
+    if removed.row_edit.is_some() || removed.kind == "actor_text" {
+        return true;
+    }
     let links = ["refresh_on", "invalidate_on"];
     if links
         .iter()
@@ -132,7 +135,11 @@ fn linked(root: &LayoutNode, removed: &LayoutNode) -> bool {
         if links
             .iter()
             .filter_map(|name| node.properties.get(*name))
-            .any(|p| p.value == event)
+            .any(|p| p.value.split(", ").any(|e| e == event))
+            || node
+                .row_edit
+                .as_ref()
+                .is_some_and(|edit| &edit.form == binding)
         {
             return true;
         }
@@ -153,6 +160,7 @@ pub(crate) fn same(a: &LayoutNode, b: &LayoutNode, inserted: Option<ByteSpan>) -
         && a.binding == b.binding
         && a.target == b.target
         && a.fields == b.fields
+        && a.row_edit == b.row_edit
         && a.properties
             .iter()
             .map(|(k, v)| (k, &v.value))

@@ -11,6 +11,7 @@ use std::collections::{BTreeMap, BTreeSet};
 #[derive(Default)]
 pub(super) struct Records<'a> {
     types: BTreeMap<&'a str, Record>,
+    unbound_list: bool,
     pub(super) lists: BTreeMap<TextSize, Vec<OutputField>>,
 }
 
@@ -29,6 +30,47 @@ impl Records<'_> {
         self.types
             .get(id.id.as_str())
             .filter(|r| r.end < ty.start())
+    }
+
+    fn row(&self, ty: &Expr) -> Option<&Record> {
+        let Expr::Subscript(sub) = ty else {
+            return None;
+        };
+        if !self.unbound_list || !matches!(sub.value.as_ref(),Expr::Name(n) if n.id=="list") {
+            return None;
+        }
+        let row = self.earlier(&sub.slice)?;
+        (row.records == 1
+            && row.leaves.len() <= hug_core::MAX_COLUMNS
+            && row.leaves.iter().all(|f| {
+                !f.reference
+                    && !redaction(&f.name).1
+                    && !matches!(
+                        f.control,
+                        Some("repeatable_text" | "nullable_repeatable_text")
+                    )
+            }))
+        .then_some(row)
+    }
+
+    pub(super) fn row_annotation(&self, ty: &Expr) -> Option<String> {
+        self.row(ty)?;
+        let Expr::Subscript(sub) = ty else {
+            return None;
+        };
+        let Expr::Name(item) = sub.slice.as_ref() else {
+            return None;
+        };
+        Some(format!("list[{}]", item.id))
+    }
+
+    pub(super) fn apply_rows(&self, ty: &Expr, field: &mut StaticField) {
+        if let Some(row) = self.row(ty) {
+            field.item_fields = row.leaves.clone();
+            field.annotation = self.row_annotation(ty);
+            field.control = Some("repeatable_record");
+            field.reason = format!("List of records with up to {} rows", hug_core::MAX_ROWS);
+        }
     }
 
     fn list(&self, expr: &Expr, budget: &mut usize) -> Option<Vec<OutputField>> {
@@ -329,6 +371,40 @@ fn describe(
             continue;
         }
         optional |= decl.input && a.value.is_some();
+        if let Some(item) = known.row(ty) {
+            if !decl.input
+                || name.starts_with('_')
+                || redaction(name).1
+                || decl.default.is_some()
+                || decl
+                    .factory
+                    .is_some_and(|expr| !matches!(expr,Expr::Name(n) if n.id=="list"))
+                || record.leaves.len() >= 512
+            {
+                return None;
+            }
+            *budget = budget.checked_sub(cost(item, name))?;
+            parameter(
+                name,
+                Some(ty),
+                None,
+                "keyword_only",
+                aliases,
+                &mut Vec::new(),
+                &mut record.leaves,
+            );
+            let leaf = record.leaves.last_mut()?;
+            known.apply_rows(ty, leaf);
+            if decl.factory.is_some() {
+                leaf.required = false;
+                leaf.literal_default = Some("list");
+                leaf.default = Some("[]".into());
+            }
+            // A collection inside a record is not a flat table column.
+            record.records += 1;
+            record.depth = record.depth.max(2);
+            continue;
+        }
         if let Some(child) = known.earlier(ty) {
             if !decl.input || name.starts_with('_') || redaction(name).1 {
                 return None;
@@ -482,18 +558,15 @@ fn describe(
 // Account for repeated type references and long prefixes before allocating.
 // Charge the complete module so targeted inspection agrees with discovery.
 fn cost(record: &Record, prefix: &str) -> usize {
-    record
-        .leaves
-        .iter()
-        .map(|f| {
-            256 + prefix.len()
-                + f.name.len()
-                + f.default.as_ref().map_or(0, String::len)
-                + f.reason.len()
-                + f.annotation.as_ref().map_or(0, String::len)
-                + f.choices.iter().map(|s| 24 + s.len()).sum::<usize>()
-        })
-        .sum()
+    fn leaf(f: &StaticField) -> usize {
+        256 + f.item_fields.iter().map(leaf).sum::<usize>()
+            + f.name.len()
+            + f.default.as_ref().map_or(0, String::len)
+            + f.reason.len()
+            + f.annotation.as_ref().map_or(0, String::len)
+            + f.choices.iter().map(|s| 24 + s.len()).sum::<usize>()
+    }
+    record.leaves.iter().map(|f| prefix.len() + leaf(f)).sum()
 }
 
 pub(super) fn collect<'a>(
@@ -538,6 +611,7 @@ pub(super) fn collect<'a>(
             }
             Stmt::ClassDef(class) if imported && dataclass(class) => {
                 let names = bindings.get_or_insert_with(|| Names::collect(body));
+                found.unbound_list = names.unbound("list");
                 let name = class.name.as_str();
                 if !names.dynamic
                     && names.unique("dataclass")
@@ -579,7 +653,10 @@ pub(super) fn collect<'a>(
                 let mut count = 0;
                 let mut leaves = 0;
                 for arg in f.parameters.iter() {
-                    if let Some(record) = arg.annotation().and_then(|ty| found.earlier(ty)) {
+                    if let Some(record) = arg
+                        .annotation()
+                        .and_then(|ty| found.earlier(ty).or_else(|| found.row(ty)))
+                    {
                         count += record.records;
                         leaves += record.leaves.len();
                         let Some(rest) = budget.checked_sub(cost(record, arg.name().as_str()))

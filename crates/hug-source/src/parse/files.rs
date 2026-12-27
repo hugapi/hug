@@ -100,7 +100,7 @@ pub(super) fn restrict(fields: &mut [crate::StaticField], registered: bool) {
         || fields.iter().any(|f| {
             matches!(
                 f.control,
-                Some("repeatable_text" | "nullable_repeatable_text")
+                Some("repeatable_text" | "nullable_repeatable_text" | "repeatable_record")
             )
         })
     {

@@ -22,7 +22,7 @@ pub use parse::{
     local_imports, pages, pages_from_text, pages_in_workspace, pages_with_actor_in_workspace,
     script_metadata, stable_binding, symbols_from_text, ActorControl, ActorPageLayout,
     ActorReference, ByteSpan, Diagnostic, EditorAnalysis, FieldHover, LayoutNode, LayoutProperty,
-    PageLayout, ScriptMetadata, Span,
+    PageLayout, RowEdit, ScriptMetadata, Span,
 };
 pub use parse::{
     control_section_catalog, table_section_catalog, FormSection, TableSection, TableSectionCatalog,
@@ -132,6 +132,9 @@ pub struct FileMetadata {
 
 #[derive(Clone, Debug, Serialize)]
 pub struct StaticField {
+    /// Bare scalar children of a repeated dataclass, never populated from live rows.
+    #[serde(skip_serializing_if = "Vec::is_empty")]
+    pub item_fields: Vec<StaticField>,
     #[serde(skip_serializing_if = "std::ops::Not::not")]
     pub reference: bool,
     #[serde(skip_serializing_if = "Option::is_none")]
@@ -243,7 +246,7 @@ impl StaticField {
         !self.required
             || self.binding == "keyword_only"
             || self.nullable()
-            || self.control == Some("repeatable_text")
+            || matches!(self.control, Some("repeatable_text" | "repeatable_record"))
     }
 
     pub fn nullable(&self) -> bool {

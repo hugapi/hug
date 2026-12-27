@@ -83,6 +83,19 @@ class Workshop(unittest.TestCase):
             "result", self.submit(self.jo, "start", project=item["id"], task="Cut")
         )
 
+    def test_the_shared_project_is_required_even_outside_the_form(self):
+        self.start()
+        snapshot = self.app.sessions.snapshots().items[0]
+        self.assertEqual(snapshot.record.started_by, "Jo")
+        self.assertEqual(
+            self.app.projects.get(snapshot.record.project).record.created_by, "Kim"
+        )
+        with self.assertRaises(hug.store.Conflict):
+            self.app.sessions.update(snapshot.id, snapshot.revision, project=900)
+        with self.assertRaises(hug.store.Conflict):
+            self.app.projects.delete(snapshot.record.project, 1)
+        self.assertEqual(self.app.sessions.get(snapshot.id), snapshot)
+
     def test_occupied_sessions_require_identity_before_admission_advice(self):
         self.clients.MAX_CLIENTS = 2
         self.assertEqual(self.login("unknown"), {"denied": True})

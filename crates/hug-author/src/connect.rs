@@ -51,6 +51,12 @@ fn propose(
     let node = locate(&root, table, event)?;
     let current = node.properties.get("refresh_on").map(|p| p.value.as_str());
     let wanted = event.map(|value| format!("{value}.success"));
+    if current.is_some_and(|s| s.contains(',')) {
+        return Err(
+            "Keep every existing refresh source. Edit this group of links together in Python."
+                .into(),
+        );
+    }
     if current == wanted.as_deref() {
         return Err("Choose a different refresh event. This edit would change nothing.".into());
     }

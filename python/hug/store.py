@@ -62,7 +62,7 @@ class Snapshot(Generic[_T]):
 
 @dataclass(frozen=True, slots=True)
 class Migration:
-    """Added fields or expanded choices, in order, and records to check."""
+    """Fields to add, extend or link, in order, and records to check."""
 
     fields: tuple[str, ...]
     records: int
@@ -301,12 +301,18 @@ class _Collection(Generic[_T]):
     def _check_write(self, db, data):
         for key in self._bounds:
             self._check_bound(key, data[key])
+        self._check_links(db, data)
+        evaluate(self._requirements, data.__getitem__)
+
+    def _check_links(self, db, data):
         # A selection made during form validation may already be stale.
         # Inspect the target on the writer's connection without constructors.
         for key, ref in self._references.items():
             identifier = data[key]
             if identifier is None:
                 continue
+            if identifier < 1:
+                raise Conflict(_CONFLICT)
             target = ref.collection
             _, payload = self._database._lookup(
                 db, target._name, target._schema, identifier
@@ -317,7 +323,6 @@ class _Collection(Generic[_T]):
                 )
                 if data[self._reference_owner] != values[ref.owner]:
                     raise Conflict(_CONFLICT)
-        evaluate(self._requirements, data.__getitem__)
 
     def _restrict_links(self, db, identifier, changes=None):
         # Read persisted declarations even if this writer has never opened
@@ -388,7 +393,9 @@ class _Collection(Generic[_T]):
             object.__setattr__(snapshot, key, value)
         return snapshot
 
-    def _migration(self, db):
+    def _migration(self, db, link):
+        if link is not None and (type(link) is not str or link not in self._references):
+            raise ValueError("Choose a declared Reference field to link.")
         if db is None or not self._database._initialized(db):
             raise ValueError("Choose an existing collection to migrate.")
         row = self._database._schema(db, self._name, None)
@@ -403,13 +410,21 @@ class _Collection(Generic[_T]):
         except (ValueError, TypeError, RecursionError):
             raise ValueError(_INCOMPLETE) from None
         after = json.loads(self._schema)
-        if any(
+        if link is not None:
+            # Never implicitly change nullability, retarget an existing link,
+            # or combine an access change with an unrelated schema change.
+            if before != {**after, link: after[link]["type"]}:
+                raise ValueError(
+                    "Link one existing integer field at a time without other schema changes."
+                )
+        elif any(
             key not in after
             or (after[key] != kind and not _more_choices(kind, after[key]))
             for key, kind in before.items()
         ):
             raise ValueError(
-                "Only field additions and expanded choices are supported. For a rename, removal or type "
+                "Only field additions and expanded choices are supported by default. For an integer Reference, "
+                "review plan_migration(link='field'). For a rename, removal or type "
                 "change, transform a separate copy and verify it before switching."
             )
         additions = {}
@@ -437,23 +452,40 @@ class _Collection(Generic[_T]):
         changed = tuple(key for key in self._fields if before.get(key) != after[key])
         return Migration(changed, count), additions
 
-    def plan_migration(self) -> Migration:
-        """Check the declared change and count existing rows without writing."""
+    def plan_migration(self, *, link: str | None = None) -> Migration:
+        """Check the declared change without writing or running record rules.
+
+        For link="field", check existing IDs and declared owners against
+        the current database. The migration repeats this check under lock.
+        """
         with self._database._transaction() as db:
-            return self._migration(db)[0]
+            plan, _ = self._migration(db, link)
+            if link is not None and plan.fields:
+                decode = json.JSONDecoder(object_pairs_hook=_unique_fields).decode
+                for (payload,) in db.execute(
+                    "SELECT payload FROM hug_records WHERE collection=?", (self._name,)
+                ):
+                    self._check_links(db, self._values(payload, decode))
+            return plan
 
     def migrate(
-        self, *, backup: str | Path | None = None, check_requirements: bool = False
+        self,
+        *,
+        backup: str | Path | None = None,
+        check_requirements: bool = False,
+        link: str | None = None,
     ) -> Migration:
         """Backfill nullable or constant fields and allow extra choices in one transaction.
 
+        Use link="field" on its own to turn a stored integer into a declared
+        Reference. Keep the same integer values, nullability and revisions.
         For a file, choose a new private path for a complete backup. In memory,
         omit backup. A matching collection needs no changes or backup.
         For records with hug.require, approve checking every existing row
         explicitly with check_requirements=True.
         """
         with self._database._transaction(write=True) as db:
-            plan, additions = self._migration(db)
+            plan, additions = self._migration(db, link)
             if not plan.fields:
                 return plan
             if plan.records and self._requirements and check_requirements is not True:
@@ -471,7 +503,7 @@ class _Collection(Generic[_T]):
                 raise ValueError("Omit backup for an in-memory migration.")
             before = db.total_changes
             decode = json.JSONDecoder(object_pairs_hook=_unique_fields).decode
-            last = changed = 0
+            last = checked = changed = 0
             revision = self._database._revision(db)
             while rows := db.execute(
                 f"SELECT id, {revision}, payload FROM hug_records "
@@ -483,6 +515,9 @@ class _Collection(Generic[_T]):
                     _positive(version)
                     data = self._values(payload, decode, additions)
                     self._check_write(db, data)
+                    checked += 1
+                    if link is not None:
+                        continue
                     encoded = json.dumps(
                         {key: self._wire(key, value) for key, value in data.items()},
                         sort_keys=True,
@@ -502,7 +537,7 @@ class _Collection(Generic[_T]):
             )
             if (
                 schema.rowcount != 1
-                or changed != plan.records
+                or checked != plan.records
                 or db.total_changes != before + changed + 1
             ):
                 raise ValueError(_MIGRATION_ERROR)

@@ -55,7 +55,7 @@ fn version() -> &'static str {
 type Description = (
     String,
     String,
-    Vec<String>,
+    Py<PyAny>,
     Option<Py<PyAny>>,
     bool,
     bool,
@@ -152,16 +152,7 @@ impl App {
                 Value::Bool(x) => kwargs.set_item(name, x)?,
                 Value::Number(n) if n.is_i64() => kwargs.set_item(name, n.as_i64())?,
                 Value::Number(n) => kwargs.set_item(name, n.as_f64())?,
-                Value::Array(items) => {
-                    let list = PyList::empty(py);
-                    for item in items {
-                        list.append(
-                            item.as_str()
-                                .ok_or_else(|| PyValueError::new_err("Expected a string list"))?,
-                        )?;
-                    }
-                    kwargs.set_item(name, list)?;
-                }
+                Value::Array(_) => kwargs.set_item(name, desktop::output(py, v)?)?,
                 Value::String(x) => kwargs.set_item(name, x)?,
                 _ => return Err(PyValueError::new_err("Unsupported argument type")),
             }
@@ -209,7 +200,7 @@ impl App {
             .ok()?
             .extract()
             .ok()?;
-        if !self.plan.fields.iter().any(|input| input.name == field) {
+        if !self.plan.fields.iter().any(|input| input.addresses(&field)) {
             return None;
         }
         Some(FieldError {
@@ -230,10 +221,66 @@ fn display(value: Value) -> String {
 type Handler = (Py<PyAny>, String, String, Vec<Description>);
 
 fn compile(py: Python<'_>, (function, name, doc, fields): Handler) -> PyResult<App> {
-    let fields = fields
+    let fields = compile_fields(py, fields, false)?;
+    Ok(App {
+        timeout: None,
+        presentation: Default::default(),
+        request_example: None,
+        response_schema: None,
+        plan: Plan { name, doc, fields },
+        function,
+        form_identity: None,
+    })
+}
+
+fn compile_fields(py: Python<'_>, fields: Vec<Description>, row: bool) -> PyResult<Vec<Field>> {
+    fields
         .into_iter()
         .map(
             |(name, ty, choices, default, keyword_only, nullable, required)| {
+                if row
+                    && (matches!(ty.as_str(), "records" | "strings" | "file")
+                        || name.contains('.')
+                        || name.starts_with('_'))
+                {
+                    return Err(PlanError::new_err("Expected public scalar row fields."));
+                }
+                let choices = if ty == "records" {
+                    let children = choices.extract::<Vec<Description>>(py)?;
+                    if nullable || !(1..=hug_core::MAX_COLUMNS).contains(&children.len()) {
+                        return Err(PlanError::new_err(
+                            "Expected a list of records with 1 to 16 fields.",
+                        ));
+                    }
+                    let fields = compile_fields(py, children, true)?;
+                    let default = match default {
+                        None if required => None,
+                        Some(v)
+                            if !required
+                                && v.bind(py).cast::<PyList>().is_ok_and(|l| l.is_empty()) =>
+                        {
+                            Some(Value::Array(Vec::new()))
+                        }
+                        _ => {
+                            return Err(PlanError::new_err(
+                                "Use a required record list or default_factory=list.",
+                            ))
+                        }
+                    };
+                    return Ok(Field {
+                        name: name.clone(),
+                        kind: Kind::Records(Box::new(Plan {
+                            name,
+                            doc: String::new(),
+                            fields,
+                        })),
+                        keyword_only,
+                        nullable,
+                        default,
+                    });
+                } else {
+                    choices.extract::<Vec<String>>(py)?
+                };
                 let kind = match ty.as_str() {
                     "file" if required && !nullable && default.is_none() && choices.len() == 2 => {
                         let max_bytes = choices[0]
@@ -301,16 +348,7 @@ fn compile(py: Python<'_>, (function, name, doc, fields): Handler) -> PyResult<A
                 Ok(field)
             },
         )
-        .collect::<PyResult<_>>()?;
-    Ok(App {
-        timeout: None,
-        presentation: Default::default(),
-        request_example: None,
-        response_schema: None,
-        plan: Plan { name, doc, fields },
-        function,
-        form_identity: None,
-    })
+        .collect()
 }
 
 #[pyfunction]
@@ -610,6 +648,7 @@ fn execute(
                         Kind::NonEmpty | Kind::NonEmptyTextArea(_) => {
                             format!("Text (must be {})", Kind::NONEMPTY_REQUIREMENT)
                         }
+                        Kind::Records(_) => "JSON ARRAY (up to 32 records)".to_owned(),
                         Kind::Strings => "TEXT (repeat for each item)".to_owned(),
                         Kind::Choices(values) => {
                             let labels: Vec<_> = values
@@ -746,6 +785,7 @@ fn _native(module: &Bound<'_, PyModule>) -> PyResult<()> {
     module.add_class::<ScalarRule>()?;
     module.add("PROTOCOL", "28")?;
     module.add("MAX_ITEMS", hug_core::MAX_ITEMS)?;
+    module.add("MAX_ROWS", hug_core::MAX_ROWS)?;
     module.add("_BusyRefusal", module.py().get_type::<_BusyRefusal>())?;
     module.add_function(wrap_pyfunction!(prepare_site, module)?)?;
     module.add_function(wrap_pyfunction!(profiler, module)?)?;

@@ -148,6 +148,14 @@ fn copy(
         return Err("Choose a gap in a nonempty row or column.".into());
     }
     let (original, _) = insert::destination(&root, node)?;
+    if walk(original)
+        .iter()
+        .any(|n| n.row_edit.is_some() || n.kind == "actor_text")
+    {
+        return Err(
+            "Keep actor text and connected correction tables at their original placements.".into(),
+        );
+    }
     if let Some(target) = original.target.as_deref() {
         // Only an implicit placement in the destination namespace needs
         // pinning. It may be a sibling of the source, or the source itself.

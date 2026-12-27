@@ -5,7 +5,11 @@ pub const PROTOCOL_TAG: &str = concat!(env!("CARGO_PKG_VERSION"), "+protocol.28"
 mod bounds;
 pub use bounds::Bounds;
 pub mod companion;
+mod json;
 mod records;
+pub use json::unique_json;
+pub const MAX_ROWS: usize = 32;
+pub const MAX_COLUMNS: usize = 16;
 pub mod route;
 mod temporal;
 pub const MAX_ITEMS: usize = 128;
@@ -31,6 +35,7 @@ pub enum Kind {
     Bounded(Box<Bounds>),
     Text,
     Strings,
+    Records(Box<Plan>),
     Email,
     Date,
     Time,
@@ -109,7 +114,32 @@ fn email(address: &str) -> bool {
 
 impl Field {
     pub fn named(&self) -> bool {
-        self.keyword_only || self.default.is_some() || self.nullable || self.kind == Kind::Strings
+        self.keyword_only
+            || self.default.is_some()
+            || self.nullable
+            || matches!(self.kind, Kind::Strings | Kind::Records(_))
+    }
+
+    /// Only declared fields, including a bounded, canonical row index, can
+    /// receive a public correction from application code.
+    pub fn addresses(&self, path: &str) -> bool {
+        if path == self.name {
+            return true;
+        }
+        let Kind::Records(item) = &self.kind else {
+            return false;
+        };
+        let Some((index, child)) = path
+            .strip_prefix(&self.name)
+            .and_then(|tail| tail.strip_prefix('['))
+            .and_then(|rest| rest.split_once("]."))
+        else {
+            return false;
+        };
+        index
+            .parse::<usize>()
+            .is_ok_and(|i| i < MAX_ROWS && i.to_string() == index)
+            && item.fields.iter().any(|f| f.name == child)
     }
 
     pub fn validate_default(&self) -> Result<(), String> {
@@ -134,6 +164,12 @@ impl Field {
         let value = match self.kind.base() {
             Kind::Bounded(_) => unreachable!(),
             Kind::File { .. } => Err(error("invalid_file", "a selected file")),
+            // Only an empty factory default is valid. Actual rows bind via their subplan.
+            Kind::Records(_) => raw
+                .as_array()
+                .filter(|rows| rows.is_empty())
+                .map(|_| raw.clone())
+                .ok_or_else(|| error("invalid_rows", "an empty list default")),
             Kind::Strings => raw
                 .as_array()
                 .filter(|items| items.len() <= MAX_ITEMS && items.iter().all(Value::is_string))
@@ -282,6 +318,15 @@ impl Plan {
                     && matches!(field.kind.base(), Kind::Integer | Kind::Float)
                     && value.as_str() == Some(""))
             });
+            if let (Some(raw), Kind::Records(item)) = (raw, &field.kind) {
+                match records::rows(name, item, raw, source) {
+                    Ok(rows) => {
+                        args.insert(name.clone(), rows);
+                    }
+                    Err(issues) => errors.extend(issues),
+                }
+                continue;
+            }
             let parsed = match raw {
                 Some(raw) => field.parse(raw, source),
                 None if source == Source::Form

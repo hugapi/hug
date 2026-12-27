@@ -1,81 +1,11 @@
 //! JSON is a transport. Validation and defaults belong to the live plan.
 use hug_core::{Field, Inputs, Kind, Plan};
-use serde::{
-    de::{DeserializeSeed, Error, MapAccess, SeqAccess, Visitor},
-    Deserializer,
-};
+use serde::de::Error;
 use serde_json::{json, Value};
-use std::fmt;
-
-// Deserializing a nested object directly into Value would silently keep
-// only the last occurrence of each key. Visit every level before binding.
-struct UniqueKeys;
-
-impl<'de> DeserializeSeed<'de> for UniqueKeys {
-    type Value = Value;
-
-    fn deserialize<D: Deserializer<'de>>(self, decoder: D) -> Result<Value, D::Error> {
-        decoder.deserialize_any(self)
-    }
-}
-
-impl<'de> Visitor<'de> for UniqueKeys {
-    type Value = Value;
-
-    fn expecting(&self, f: &mut fmt::Formatter) -> fmt::Result {
-        f.write_str("JSON with unique field names")
-    }
-
-    fn visit_map<A: MapAccess<'de>>(self, mut map: A) -> Result<Value, A::Error> {
-        let mut fields = serde_json::Map::new();
-        while let Some(key) = map.next_key::<String>()? {
-            if key.contains('.') {
-                return Err(A::Error::custom(
-                    "use nested objects instead of dotted keys",
-                ));
-            }
-            let serde_json::map::Entry::Vacant(slot) = fields.entry(key) else {
-                return Err(A::Error::custom("duplicate key"));
-            };
-            slot.insert(map.next_value_seed(UniqueKeys)?);
-        }
-        Ok(Value::Object(fields))
-    }
-
-    fn visit_seq<A: SeqAccess<'de>>(self, mut seq: A) -> Result<Value, A::Error> {
-        let mut items = Vec::new();
-        while let Some(item) = seq.next_element_seed(UniqueKeys)? {
-            items.push(item);
-        }
-        Ok(Value::Array(items))
-    }
-
-    fn visit_bool<E>(self, value: bool) -> Result<Value, E> {
-        Ok(value.into())
-    }
-    fn visit_i64<E>(self, value: i64) -> Result<Value, E> {
-        Ok(value.into())
-    }
-    fn visit_u64<E>(self, value: u64) -> Result<Value, E> {
-        Ok(value.into())
-    }
-    fn visit_f64<E>(self, value: f64) -> Result<Value, E> {
-        Ok(value.into())
-    }
-    fn visit_str<E>(self, value: &str) -> Result<Value, E> {
-        Ok(value.into())
-    }
-    fn visit_unit<E>(self) -> Result<Value, E> {
-        Ok(Value::Null)
-    }
-}
-
 pub fn parse(bytes: &[u8]) -> serde_json::Result<Inputs> {
-    let mut decoder = serde_json::Deserializer::from_slice(bytes);
-    let Value::Object(fields) = decoder.deserialize_map(UniqueKeys)? else {
+    let Value::Object(fields) = hug_core::unique_json(bytes)? else {
         return Err(serde_json::Error::custom("expected an object"));
     };
-    decoder.end()?;
     Ok(fields.into_iter().collect())
 }
 
@@ -109,6 +39,18 @@ fn hide_default(name: &str) -> bool {
 
 fn field_schema(field: &Field, query: bool) -> Value {
     let mut schema = match &field.kind {
+        Kind::Records(row) => {
+            let mut items = record();
+            for child in &row.fields {
+                add_field(
+                    &mut items,
+                    &child.name,
+                    field_schema(child, false),
+                    child.default.is_none(),
+                );
+            }
+            json!({"type":"array", "maxItems":hug_core::MAX_ROWS, "items":items})
+        }
         Kind::Strings => {
             json!({"type":"array","items":{"type":"string"},"maxItems":hug_core::MAX_ITEMS})
         }

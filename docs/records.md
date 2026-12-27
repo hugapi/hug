@@ -202,8 +202,11 @@ final `__post_init__(self)` method containing the single assignment
 `self.added_on = datetime.now()`. Use the class from
 `from datetime import datetime` for the annotation.
 
-If a record fails to load, run `hug check --strict file.py` with your
-module's filename. It checks the source without importing the module.
+If a local Flutter app fails to load, look for a hint such as
+`file.py:5 [HUG-RECORD-001]`. It points to the first recognized record
+issue in the selected module. For all source findings, run
+`hug check --strict file.py` with your module's filename. This diagnostic
+step reads Python source without importing it or retrying the failed app.
 Use `Member = Literal[...]` to define a type alias. A colon alone leaves
 the name unassigned (`HUG-RECORD-001`). Spell the element type exactly
 as declared in `list[Activity]` (`002`). For timestamps, put the type
@@ -248,13 +251,65 @@ For JSON, send an object at each record level, for example
 factory. An explicit empty array stays empty.
 
 The supported public input factories are the built-in `list` for
-`list[str]` and the nested dataclass itself when all its inputs have
-defaults. Keep other calculations in Python. Use a generated
+`list[str]` or lists of simple records, and the nested dataclass itself
+when all its inputs have defaults. Keep other calculations in Python. Use a generated
 `init=False` field for a value such as today's date. Source inspection
 and preview never call the factory. Only successful input validation
 reaches construction. This example describes a form. The SQLite store
 accepts scalar fields, so choose a separate storage shape for lists
 or nested records.
+
+## Enter multiple records at once
+
+Use a list parameter when one action should receive all the rows in
+order. Put this in a new file and open `hug ui prepare` or `hug web prepare`.
+
+```python
+from dataclasses import dataclass
+from typing import Annotated, Literal
+
+import hug
+
+
+@dataclass
+class Step:
+    title: str
+    station: Literal["Bench", "Lathe"] = "Bench"
+    minutes: Annotated[int, hug.Range(ge=0)] = 0
+
+
+def prepare(steps: list[Step]) -> int:
+    return sum(step.minutes for step in steps)
+```
+
+In Flutter, add two rows. Enter 5 and 7 minutes and submit to get 12.
+A negative value in the second row points to `steps[1].minutes`. Hug
+checks every scalar and the declared row preconditions before constructing
+any rows or invoking `prepare`. Keep predicates and constructors free of
+side effects. Direct Python calls still take ordinary `Step` instances.
+
+Use one named option on the command line. Values inside the array use
+JSON types, including numbers without quotes.
+
+```bash
+hug run prepare --steps '[{"title":"Cut","minutes":5},{"title":"Fit","minutes":7}]'
+```
+
+A semantic HTML form uses a labeled JSON text area for that same array.
+An HTTP POST takes a JSON object such as
+`{"steps":[{"title":"Cut","minutes":5}]}`. GET query parameters do not
+carry arrays of objects. Public fields with defaults may be omitted.
+A required list accepts `[]`. Inside another dataclass, use
+`steps: list[Step] = field(default_factory=list)` for an optional empty
+collection. Omitting it calls the built-in factory when Python constructs
+the parent.
+
+Use at most 32 rows per list and 16 public scalar inputs per row. A row
+can contain dates, choices, booleans and nullable scalars. Keep uploads,
+references, nested records, other collections and sensitive inputs out
+of rows. Generated fields stay outside the constructor. A single operation
+can have up to 16 such lists. The transport's overall request limit still
+applies.
 
 ## When tables refresh
 

@@ -3,9 +3,12 @@ from collections.abc import Callable
 from pathlib import Path
 from typing import Any, Protocol, TypeAlias
 
-_Field: TypeAlias = tuple[str, str, list[str], Any, bool, bool, bool]
+_ScalarField: TypeAlias = tuple[str, str, list[str], Any, bool, bool, bool]
+_Field: TypeAlias = tuple[
+    str, str, list[str] | list[_ScalarField], Any, bool, bool, bool
+]
 _Handler: TypeAlias = tuple[Callable[..., Any], str, str, list[_Field]]
-_DesktopValues: TypeAlias = dict[str, str | list[str] | bytes]
+_DesktopValues: TypeAlias = dict[str, str | list[str] | list[dict[str, str]] | bytes]
 
 class ScalarRule:
     def __init__(self, scalar: str, limits: str) -> None: ...
@@ -18,6 +21,7 @@ class _BusyRefusal(Exception): ...
 
 PROTOCOL: str
 MAX_ITEMS: int
+MAX_ROWS: int
 
 def page_address(pattern: str, handler: _Handler, values: dict[str, Any]) -> str: ...
 def check_route(path: str, kind: str, handler: _Handler | None) -> None: ...

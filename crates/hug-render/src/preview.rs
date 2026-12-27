@@ -85,6 +85,21 @@ fn sample(field: &StaticField) -> Result<(Field, Value), String> {
         }
         "email" => (Kind::Email, json!("sample@example.org")),
         "textarea" => (Kind::TextArea(field.rows.unwrap_or(4)), json!("Example")),
+        "repeatable_record" => {
+            let fields = field
+                .item_fields
+                .iter()
+                .map(|f| sample(f).map(|(child, _)| child))
+                .collect::<Result<Vec<_>, _>>()?;
+            (
+                Kind::Records(Box::new(Plan {
+                    name: field.name.clone(),
+                    doc: String::new(),
+                    fields,
+                })),
+                json!("[]"),
+            )
+        }
         "repeatable_text" => (Kind::Strings, json!(["Example"])),
         _ => {
             return Err(format!(

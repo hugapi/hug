@@ -44,6 +44,23 @@ def _unique(pairs):
     return values
 
 
+def _row_inputs(children, row):
+    """Encode only the declared public scalar inputs. Rust binds each row."""
+    if type(row) is not dict or not row.keys() <= children.keys():
+        raise ValueError
+    inputs = {}
+    for name, value in row.items():
+        if value is None and children[name]["nullable"]:
+            inputs["_hug_null." + name] = "true"
+        elif type(value) is bool:
+            inputs[name] = "true" if value else "false"
+        elif type(value) is str:
+            inputs[name] = value
+        else:
+            raise ValueError
+    return inputs
+
+
 class Session:
     """Only selected placements are addressable. Python callables stay in the worker."""
 
@@ -70,6 +87,31 @@ class Session:
         self, key, plan, settings, clear=(), focus=None, *, selected_text=(), file=None
     ):
         prepared, name, doc, fields = plan
+        controls = self._controls(key, fields, settings, selected_text, file)
+        self.forms[key] = (
+            prepared,
+            {c["name"]: c for c in controls},
+            selected_text,
+        )
+        return {
+            "kind": "form",
+            "id": key,
+            "title": settings.get("title", title(name)),
+            **{
+                k: settings[k]
+                for k in ("result_label", "result_hint", "wrap_result")
+                if k in settings
+            },
+            "description": doc.split("\n\n")[0],
+            "fields": controls,
+            "button": settings.get("button") or title(name),
+            "clear_on_success": clear,
+            "focus_on_success": focus,
+        }
+
+    def _controls(
+        self, key, fields, settings, selected_text=(), file=None, *, row=False
+    ):
         controls = []
         references = getattr(fields, "references", {})
         durations = getattr(fields, "durations", {})
@@ -77,7 +119,19 @@ class Session:
         for field, kind, choices, default, _, nullable, required in fields:
             rule_hint = None
             upload = {}
+            if kind == "records":
+                if row or getattr(choices, "references", {}):
+                    raise Unsupported(
+                        "Use a flat record of scalar inputs for each row."
+                    )
+                upload = {
+                    "item_fields": self._controls(key, choices, {}, row=True),
+                    "max_items": _native.MAX_ROWS,
+                }
+                choices = []
             if kind == "file":
+                if row:
+                    raise Unsupported("Select file inputs outside repeated records.")
                 size, mime = choices
                 if file != (field, int(size), mime):
                     raise Unsupported("Review the named file input and its size limit.")
@@ -107,6 +161,7 @@ class Session:
                 "time",
                 "datetime",
                 "strings",
+                "records",
                 "file",
             ):
                 raise Unsupported(
@@ -155,26 +210,7 @@ class Session:
             )
         if "order" in settings:
             controls.sort(key=lambda field: settings["order"].index(field["name"]))
-        self.forms[key] = (
-            prepared,
-            {c["name"]: c for c in controls},
-            selected_text,
-        )
-        return {
-            "kind": "form",
-            "id": key,
-            "title": settings.get("title", title(name)),
-            **{
-                k: settings[k]
-                for k in ("result_label", "result_hint", "wrap_result")
-                if k in settings
-            },
-            "description": doc.split("\n\n")[0],
-            "fields": controls,
-            "button": settings.get("button") or title(name),
-            "clear_on_success": clear,
-            "focus_on_success": focus,
-        }
+        return controls
 
     def component(self, node):
         kind = node[0]
@@ -449,6 +485,12 @@ class Session:
                         "errors": {field: f"Choose a file of at most {limit} bytes."},
                         "error": "Check your submission.",
                     }
+            elif controls[field]["kind"] == "records":
+                item = controls[field]
+                if type(value) is not list or len(value) > item["max_items"]:
+                    raise ValueError
+                children = {c["name"]: c for c in item["item_fields"]}
+                inputs[field] = [_row_inputs(children, row) for row in value]
             elif controls[field]["kind"] == "strings":
                 if type(value) is not list:
                     raise ValueError
@@ -700,7 +742,7 @@ def select(target, *, reviewed=None):
     if selected_file:
         controls.add("file")
     elif not selected_text:
-        controls.add("repeatable_text")
+        controls.update(("repeatable_text", "repeatable_record"))
     names = [
         item["name"]
         for item in items
@@ -1684,12 +1726,19 @@ def main():
             return web(session, args.no_open) if args.web else desktop(session)
 
         return _worker._async_worker(launch_library)
+    from hug._diagnostics import record_hint
+
     try:
         selection = select(args.target, reviewed=args.project_review)
     except ChooseModule:
         if args.sign_in or args.page is not None:
             raise Unsupported("Choose one file for a fixed page or sign-in.") from None
         selection = None
+    except ValueError as exc:
+        if not args.project_review and (hint := record_hint(args.target)):
+            reason = f"{exc} " if isinstance(exc, Unsupported) else ""
+            raise Unsupported(reason + hint) from None
+        raise
 
     def execute(aw):
         with ExitStack() as stack:
@@ -1739,12 +1788,22 @@ def main():
                         if isinstance(exc, NameError)
                         else "Check imports and top-level code."
                     )
+                    if path.parent == Path.cwd() and (hint := record_hint(path.name)):
+                        advice = hint
                     raise Unsupported(
                         f"Could not import {path.name}{line}. {advice}"
                     ) from None
                 stack.enter_context(_worker.resources(_worker.registered(module), aw))
                 session = Session()
-                prepare(session, module, path, names, aw, text_review, presentation)
+                try:
+                    prepare(session, module, path, names, aw, text_review, presentation)
+                except (NameError, TypeError, ValueError) as exc:
+                    # A clock method is a valid Python value, and newer Python
+                    # versions may evaluate annotations only at this point.
+                    if path.parent == Path.cwd() and (hint := record_hint(path.name)):
+                        reason = f"{exc} " if isinstance(exc, Unsupported) else ""
+                        raise Unsupported(reason + hint) from None
+                    raise
                 if focus:
                     if session.protected is not None:
                         session.focus = focus

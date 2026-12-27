@@ -10,7 +10,7 @@ from typing import Annotated, Literal
 import hug
 
 
-def identify(request):
+def identify(request) -> str:
     keys = {
         name: os.environ.get(f"WORKSHOP_{name.upper()}", "") for name in ("Kim", "Jo")
     }
@@ -32,9 +32,14 @@ class Project:
     created_by: str
 
 
+db = hug.store.sqlite("workshop.sqlite3")
+projects = db.collection("projects", Project)
+ProjectID = Annotated[int, hug.Reference(projects, label="title")]
+
+
 @dataclass
 class Session:
-    project: int
+    project: ProjectID
     task: str
     started: datetime
     started_by: str
@@ -50,11 +55,8 @@ def check_time(before, after):
         raise hug.InputError("status", "Check the clock before finishing.")
 
 
-db = hug.store.sqlite("workshop.sqlite3")
-projects = db.collection("projects", Project)
 sessions = db.collection("sessions", Session, check_update=check_time)
 
-ProjectID = Annotated[int, hug.Reference(projects, label="title")]
 Positive = Annotated[int, hug.Range(ge=1)]
 
 

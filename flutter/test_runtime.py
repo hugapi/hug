@@ -229,6 +229,42 @@ rules = { web = { radius=4 } }
         self.refuse("file.py", TOOLS)
         self.assertFalse((self.root / "imported").exists())
 
+    def test_rows_preserve_order_and_reject_invalid_or_private_fields(self):
+        self.source.write_text("""from dataclasses import dataclass
+from pathlib import Path
+from typing import Annotated
+import hug
+
+@dataclass
+class Cut:
+    name: str
+    count: Annotated[int, hug.Range(ge=1)]
+    polish: bool = False
+    note: str | None = None
+
+def record(cuts: list[Cut]):
+    Path('calls').touch()
+    return '|'.join(f'{c.name},{c.count},{c.polish},{c.note}' for c in cuts)
+""")
+        self.start("file.py")
+        form = self.send(OPEN)["root"]
+        (field,) = form["fields"]
+        self.assertEqual(field["kind"], "records")
+        self.assertEqual(field["max_items"], 32)
+        self.assertEqual(field["item_fields"][1]["kind"], "int")
+        rows = [
+            {"name": "A", "count": "2", "polish": True, "note": None},
+            {"name": "B", "count": "0", "note": "007"},
+        ]
+        message = {"action": "submit", "id": form["id"], "values": {"cuts": rows}}
+        self.assertIn("cuts[1].count", self.send(message)["errors"])
+        rows[1]["count"] = "3"
+        rows[1]["_hidden"] = "attack"
+        self.assertIn("error", self.send(message))
+        del rows[1]["_hidden"]
+        self.assertFalse(self.calls.exists())
+        self.assertEqual(self.send(message)["result"], "A,2,True,None|B,3,False,007")
+
     def test_form_appearance_and_prompt(self):
         (self.root / "hug.layout.toml").write_text("""[appearance."file.py"]
 version = 1

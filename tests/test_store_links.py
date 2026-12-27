@@ -1,7 +1,9 @@
 """Typed edges on disposable workshop records, including independent writers."""
 
+import sqlite3
 import unittest
 from concurrent.futures import ThreadPoolExecutor
+from contextlib import closing
 from dataclasses import dataclass, field, make_dataclass
 from datetime import UTC, datetime, time
 from pathlib import Path
@@ -138,6 +140,127 @@ class Links(unittest.TestCase):
                     entries.count(where={"project": key}), int(child.result())
                 )
         self.assertEqual(entries.count(), projects.count())
+
+    def test_link_requires_exact_promotion_and_preserves_rows_and_replay(self):
+        db = store.sqlite(self.path)
+        projects, linked, entry = tables(db, scoped=False)
+        key = projects.add(Project("Fence", "Sam"))
+        legacy = make_dataclass("Legacy", [("project", int | None), ("_author", str)])
+        old = db.collection("entries", legacy)
+        first = old.add(legacy(key, "Jo"), operation="begin")
+        second = old.add(legacy(None, "Jo"))
+        old.update(second, 1, _author="Sam")
+        before = old.snapshots()
+        copy = self.path.with_name("copy.db")
+        original = self.path.read_bytes()
+        with self.assertRaisesRegex(ValueError, "link="):
+            linked.plan_migration()
+        with self.assertRaisesRegex(ValueError, "declared Reference"):
+            linked.migrate(link="missing", backup=copy)
+        plan = linked.plan_migration(link="project")
+        self.assertEqual(plan, store.Migration(("project",), 2))
+        with self.assertRaisesRegex(ValueError, "backup"):
+            linked.migrate(link="project")
+        self.assertEqual(self.path.read_bytes(), original)
+        self.assertFalse(copy.exists())
+        self.assertEqual(linked.migrate(link="project", backup=copy), plan)
+        self.assertEqual(
+            store.sqlite(copy).collection("entries", legacy).snapshots(), before
+        )
+        self.assertEqual(linked.migrate(link="project"), store.Migration((), 0))
+        self.assertEqual(linked.get(second).revision, 2)
+        self.assertIsNone(linked.get(second).record.project)
+        self.assertEqual(linked.add(entry(key, "Jo"), operation="begin"), first)
+        with self.assertRaisesRegex(ValueError, "schema changed"):
+            old.get(first)
+        with self.assertRaises(store.Conflict):
+            projects.delete(key, 1)
+        # A second link choice cannot retarget a promoted field.
+        with self.assertRaisesRegex(ValueError, "one existing integer"):
+            tables(db)[1].plan_migration(link="project")
+
+    def test_link_rechecks_orphans_and_owner_changes_without_repairing_rows(self):
+        db = store.sqlite(self.path)
+        projects, linked, _ = tables(db)
+        legacy = make_dataclass("Legacy", [("project", int | None), ("_author", str)])
+        old = db.collection("entries", legacy)
+        key = projects.add(Project("Bench", "Sam"))
+        for _ in range(101):
+            old.add(legacy(key, "Sam"))
+        last = old.add(legacy(key, "private-canary"))
+        with self.assertRaises(store.Conflict) as denied:
+            linked.plan_migration(link="project")
+        self.assertNotIn("private-canary", str(denied.exception))
+        old.update(last, 1, _author="Sam")
+        self.assertEqual(linked.plan_migration(link="project").records, 102)
+        projects.update(key, 1, _owner="Jo")
+        before = old.snapshots()
+        copy = self.path.with_name("before.db")
+        with self.assertRaises(store.Conflict):
+            linked.migrate(link="project", backup=copy)
+        self.assertEqual(old.snapshots(), before)
+        self.assertEqual(
+            store.sqlite(copy).collection("entries", legacy).snapshots(), before
+        )
+        projects.delete(key, 2)
+        with self.assertRaises(store.Conflict):
+            linked.plan_migration(link="project")
+        self.assertEqual(old.count(), 102)
+
+    def test_link_plan_never_runs_record_rules_and_application_needs_consent(self):
+        db = store.memory()
+        projects = db.collection("projects", Project)
+        key = projects.add(Project("Stencil", "Jo"))
+        legacy = make_dataclass("Legacy", [("project", int)])
+        db.collection("entries", legacy).add(legacy(key))
+        calls = []
+
+        def allowed(project):
+            calls.append(project)
+            return True
+
+        @hug.require(allowed, field="project", message="Choose a permitted project.")
+        @dataclass
+        class Linked:
+            project: Annotated[int, hug.Reference(projects, label="title")]
+
+        entries = db.collection("entries", Linked)
+        plan = entries.plan_migration(link="project")
+        with self.assertRaisesRegex(ValueError, "check_requirements=True"):
+            entries.migrate(link="project")
+        self.assertEqual(calls, [])
+        self.assertEqual(entries.migrate(link="project", check_requirements=True), plan)
+        self.assertEqual(calls, [key])
+
+    def test_link_rejects_unrelated_changes_and_rolls_back_extra_writes(self):
+        db = store.sqlite(self.path)
+        projects, linked, _ = tables(db, scoped=False)
+        key = projects.add(Project("Bell", "Jo"))
+        legacy = make_dataclass("Legacy", [("project", int | None), ("_author", str)])
+        old = db.collection("entries", legacy)
+        first = old.add(legacy(key, "Jo"))
+        ref = hug.Reference(projects, label="title")
+        for columns in [
+            [("project", Annotated[int, ref]), ("_author", str)],
+            [
+                ("project", Annotated[int | None, ref]),
+                ("_author", str),
+                ("extra", str, ""),
+            ],
+        ]:
+            changed = db.collection("entries", make_dataclass("Changed", columns))
+            with self.assertRaisesRegex(ValueError, "one existing integer"):
+                changed.plan_migration(link="project")
+
+        with closing(sqlite3.connect(self.path)) as sql:
+            sql.execute(
+                "CREATE TRIGGER more AFTER UPDATE ON hug_collections "
+                "BEGIN DELETE FROM hug_records; END"
+            )
+        with self.assertRaisesRegex(ValueError, "exactly the planned migration"):
+            linked.migrate(link="project", backup=self.path.with_name("original.db"))
+        self.assertEqual(old.get(first).record.project, key)
+        self.assertEqual(projects.count(), 1)
 
     def test_migration_rechecks_all_links_and_stale_handles(self):
         db = store.memory()

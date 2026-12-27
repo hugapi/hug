@@ -18,7 +18,7 @@ mod layouts;
 pub use layouts::{
     actor_provider, ambiguous_module, pages, pages_from_text, pages_in_workspace,
     pages_with_actor_in_workspace, stable_binding, ActorControl, ActorPageLayout, ActorReference,
-    ByteSpan, LayoutNode, LayoutProperty, PageLayout,
+    ByteSpan, LayoutNode, LayoutProperty, PageLayout, RowEdit,
 };
 pub use layouts::{
     control_section_catalog, table_section_catalog, FormSection, TableSection, TableSectionCatalog,
@@ -527,7 +527,10 @@ fn parameter(
         } else if redact && matches!(base, Some(Expr::Subscript(_))) {
             None
         } else {
-            annotation(expr)
+            aliases
+                .records
+                .row_annotation(expr)
+                .or_else(|| annotation(expr))
         }
     });
     let alias = match base {
@@ -689,6 +692,7 @@ fn parameter(
         None
     };
     fields.push(StaticField {
+        item_fields: Vec::new(),
         name: name.into(),
         reference: is_reference,
         duration_unit: base
@@ -716,6 +720,11 @@ fn parameter(
         bounds,
         validation,
     });
+    if required && !redact {
+        if let Some(ty) = ty {
+            aliases.records.apply_rows(ty, fields.last_mut().unwrap());
+        }
+    }
 }
 
 pub(crate) fn literal(expr: &Expr) -> Option<&'static str> {
