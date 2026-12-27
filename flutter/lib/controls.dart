@@ -184,7 +184,11 @@ class _HugFormState extends State<HugForm> {
   @override
   void didUpdateWidget(HugForm oldWidget) {
     super.didUpdateWidget(oldWidget);
-    if (widget.lookup == null) _choosing = null;
+    if (widget.lookup == null &&
+        _choosing != null &&
+        _fields.any((f) => f['name'] == _choosing && f['reference'] == true)) {
+      _choosing = null;
+    }
     if (oldWidget.form['id'] != widget.form['id'] ||
         oldWidget.inert != widget.inert) {
       _release();
@@ -206,6 +210,7 @@ class _HugFormState extends State<HugForm> {
         if (old != null &&
             old['kind'] == field['kind'] &&
             old['reference'] == field['reference'] &&
+            old['duration_unit'] == field['duration_unit'] &&
             old['nullable'] == field['nullable'] &&
             old['required'] == field['required'] &&
             old['max_bytes'] == field['max_bytes'] &&
@@ -660,6 +665,7 @@ class _HugFormState extends State<HugForm> {
               children: [
                 Expanded(
                   child: TextField(
+                    autofillHints: null,
                     controller: items[i].text,
                     focusNode: items[i].focus,
                     autocorrect: false,
@@ -718,6 +724,22 @@ class _HugFormState extends State<HugForm> {
     }
   }
 
+  void _closePicker(String name, String? value, [String? caption]) {
+    setState(() {
+      _choosing = null;
+      if (value != null) {
+        _text[name]!.text = value;
+        if (caption != null) _referenceLabels[name] = caption;
+      }
+    });
+    if (value != null) _edit(name, value);
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      if (mounted && _enabled && _focus.containsKey(name)) {
+        _focusField(name);
+      }
+    });
+  }
+
   Widget _input(
     Map<String, dynamic> field,
     String name,
@@ -747,21 +769,7 @@ class _HugFormState extends State<HugForm> {
               name: name,
               label: label,
               lookup: widget.lookup!,
-              close: (choice) {
-                setState(() {
-                  _choosing = null;
-                  if (choice != null) {
-                    _text[name]!.text = choice.$1;
-                    _referenceLabels[name] = choice.$2;
-                  }
-                });
-                if (choice != null) _edit(name, choice.$1);
-                WidgetsBinding.instance.addPostFrameCallback((_) {
-                  if (mounted && _enabled && _focus.containsKey(name)) {
-                    _focusField(name);
-                  }
-                });
-              },
+              close: (choice) => _closePicker(name, choice?.$1, choice?.$2),
             )
           else
             OutlinedButton(
@@ -849,21 +857,67 @@ class _HugFormState extends State<HugForm> {
       return _stringList(name, label, enabled, field['max_items'], hint, error);
     }
     if (kind == 'bool') {
-      final note = error ?? hint;
-      return CheckboxListTile(
-        contentPadding: EdgeInsets.zero,
-        title: Text(label),
-        subtitle: note == null
-            ? null
-            : Text(
-                note,
-                style: error == null
-                    ? null
-                    : TextStyle(color: Theme.of(context).colorScheme.error),
-              ),
-        focusNode: _focus[name],
-        value: _values[name],
-        onChanged: enabled ? (value) => _edit(name, value!) : null,
+      Widget toggle([String? guidance]) {
+        final note = error ?? guidance ?? hint;
+        // A changed dependency must never silently clear a checked box.
+        final canChange =
+            enabled && (guidance == null || _values[name] == true);
+        return CheckboxListTile(
+          contentPadding: EdgeInsets.zero,
+          title: Text(label),
+          subtitle: note == null
+              ? null
+              : Text(
+                  note,
+                  style: TextStyle(
+                    color: error == null
+                        ? Theme.of(context).colorScheme.onSurfaceVariant
+                        : Theme.of(context).colorScheme.error,
+                  ),
+                ),
+          focusNode: _focus[name],
+          value: _values[name],
+          onChanged: canChange ? (value) => _edit(name, value!) : null,
+        );
+      }
+
+      // This is a presentation hint from an explicit rule. Opaque Python
+      // predicates never run here. The worker checks every submission.
+      if (field['available_if'] case {
+        'op': 'positive',
+        'field': final String source,
+        'message': final String message,
+      }) {
+        final input = _text[source];
+        if (input != null &&
+            _fields.any(
+              (f) =>
+                  f['name'] == source &&
+                  f['kind'] == 'int' &&
+                  f['reference'] != true,
+            )) {
+          return ValueListenableBuilder(
+            valueListenable: input,
+            builder: (context, draft, child) => toggle(
+              !_nulls.contains(source) &&
+                      (_nonnegativeInteger(draft.text) ?? BigInt.zero) >
+                          BigInt.zero
+                  ? null
+                  : message,
+            ),
+          );
+        }
+      }
+      return toggle();
+    }
+    final unit = kind == 'int' ? field['duration_unit'] : null;
+    final duration = unit == 'minutes' || unit == 'seconds';
+    if (duration && _choosing == name) {
+      return _DurationEditor(
+        label: label,
+        original: _text[name]!.text,
+        unit: unit,
+        close: (value) => _closePicker(name, value),
       );
     }
     final format = switch (kind) {
@@ -874,7 +928,13 @@ class _HugFormState extends State<HugForm> {
     };
     final decoration = InputDecoration(
       hintText: format,
-      suffixIcon: format == null
+      suffixIcon: duration
+          ? _actionIcon(
+              'Choose duration for $label',
+              Icons.timer_outlined,
+              enabled ? () => setState(() => _choosing = name) : null,
+            )
+          : format == null
           ? null
           : _actionIcon(
               'Choose $label',
@@ -882,7 +942,9 @@ class _HugFormState extends State<HugForm> {
               enabled ? () => _pick(name, kind) : null,
             ),
       labelText: field['required'] == true ? '$label (required)' : label,
-      helperText: hint,
+      helperText: duration
+          ? 'Whole $unit.${hint == null ? '' : ' $hint'}'
+          : hint,
       helperMaxLines: 12,
       errorText: error,
       errorMaxLines: 12,
@@ -1070,6 +1132,122 @@ class _HugFormState extends State<HugForm> {
   }
 }
 
+// Preserve full precision for integer drafts on the web. This helper is
+// only for presentation. Original text is still validated by the server.
+final _maxInteger = BigInt.parse('9223372036854775807');
+BigInt? _nonnegativeInteger(String text) {
+  final digits = RegExp(r'^\+?0*([0-9]{1,19})$').firstMatch(text)?[1];
+  if (digits == null) return null;
+  final value = BigInt.parse(digits);
+  return value <= _maxInteger ? value : null;
+}
+
+/// Edit a nonnegative interval as clock components while keeping the raw
+/// integer draft untouched until Apply. No conversion to a time of day.
+class _DurationEditor extends StatefulWidget {
+  const _DurationEditor({
+    required this.label,
+    required this.original,
+    required this.unit,
+    required this.close,
+  });
+
+  final String label;
+  final String original;
+  final String unit;
+  final ValueChanged<String?> close;
+
+  @override
+  State<_DurationEditor> createState() => _DurationEditorState();
+}
+
+class _DurationEditorState extends State<_DurationEditor> {
+  static final _sixty = BigInt.from(60);
+  late final List<String> _names;
+  late final List<String> _parts;
+  @override
+  void initState() {
+    super.initState();
+    _names = ['Hours', 'Minutes', if (widget.unit == 'seconds') 'Seconds'];
+    final original = widget.original.isEmpty
+        ? BigInt.zero
+        : _nonnegativeInteger(widget.original);
+    _parts = List.filled(_names.length, '');
+    if (original == null) return;
+    var rest = original;
+    for (var i = _parts.length - 1; i > 0; i--) {
+      _parts[i] = (rest % _sixty).toString();
+      rest = rest ~/ _sixty;
+    }
+    _parts[0] = rest.toString();
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final values = _parts.map(_nonnegativeInteger).toList();
+    final valid =
+        values.first != null &&
+        values.skip(1).every((v) => v != null && v < _sixty);
+    final total = valid
+        ? values.skip(1).fold(values.first!, (sum, n) => sum * _sixty + n!)
+        : null;
+    return CallbackShortcuts(
+      bindings: {
+        const SingleActivator(LogicalKeyboardKey.escape): () =>
+            widget.close(null),
+      },
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.stretch,
+        spacing: 10,
+        children: [
+          Text(widget.label, style: Theme.of(context).textTheme.titleMedium),
+          for (final (i, name) in _names.indexed)
+            TextFormField(
+              autofillHints: null,
+              initialValue: _parts[i],
+              autofocus: i == 0,
+              keyboardType: TextInputType.number,
+              decoration: InputDecoration(
+                labelText: name,
+                errorText: _parts[i].isEmpty
+                    ? null
+                    : values[i] == null || i > 0 && values[i]! >= _sixty
+                    ? (i == 0 ? 'Use nonnegative whole hours.' : 'Use 0 to 59.')
+                    : null,
+              ),
+              onChanged: (text) => setState(() => _parts[i] = text),
+            ),
+          Semantics(
+            liveRegion: true,
+            child: Text(
+              total == null
+                  ? 'Enter each part, using 0 where needed.'
+                  : total > _maxInteger
+                  ? 'Duration is too large.'
+                  : '$total ${widget.unit}',
+            ),
+          ),
+          Wrap(
+            spacing: 8,
+            children: [
+              OutlinedButton(
+                onPressed: total != null && total <= _maxInteger
+                    ? () => widget.close(total.toString())
+                    : null,
+                child: const Text('Apply duration'),
+              ),
+              TextButton(
+                onPressed: () => widget.close(null),
+                child: const Text('Cancel'),
+              ),
+            ],
+          ),
+        ],
+      ),
+    );
+  }
+}
+
 /// Keep the picker inside the authorized form so losing access closes it.
 /// The server resolves and authorizes the submitted ID again on save.
 class _ReferenceSearch extends StatefulWidget {
@@ -1171,6 +1349,7 @@ class _ReferenceSearchState extends State<_ReferenceSearch> {
       spacing: 6,
       children: [
         TextField(
+          autofillHints: null,
           autofocus: true,
           enableSuggestions: false,
           autocorrect: false,
