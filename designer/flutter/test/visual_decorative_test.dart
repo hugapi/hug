@@ -8,6 +8,7 @@ import 'package:hug_studio_flutter/visual_block.dart';
 import 'package:hug_studio_flutter/visual_preview.dart';
 import 'package:material_ui/material_ui.dart';
 
+import 'visual_container_matrix_test.dart' show focusLayer, shortcut, layer;
 import 'visual_keyboard_test.dart' show press;
 import 'visual_reuse_test.dart' show click, item, preview, show, use;
 
@@ -36,6 +37,40 @@ Future<void> option(WidgetTester t, String value) async {
 }
 
 void main() {
+  testWidgets(
+    'Layers use preview names and announce position after keyboard moves',
+    (t) async {
+      await show(t, [notes()]);
+      for (final pair in {
+        'star': 'Star icon',
+        'alert': 'Check tools',
+        'gap': 'Before details',
+      }.entries) {
+        expect(
+          find.descendant(of: layer(pair.key), matching: find.text(pair.value)),
+          findsOneWidget,
+        );
+        expect(t.getSemantics(item(0, pair.key)).label, 'Select ${pair.value}');
+      }
+      await focusLayer(t, 'star');
+      await shortcut(t, LogicalKeyboardKey.arrowUp);
+      expect(preview(t).selected, 'star');
+      final status = t.getSemantics(find.text('Draft'));
+      expect(status.label, 'Draft. Workshop, position 2 of 6');
+      expect(status.getSemanticsData().flagsCollection.isLiveRegion, isTrue);
+      await shortcut(t, LogicalKeyboardKey.arrowDown);
+      expect(
+        t.getSemantics(find.text('Saved')).label,
+        'Saved. Workshop, position 3 of 6',
+      );
+      await shortcut(t, LogicalKeyboardKey.arrowLeft, indent: true);
+      expect(
+        t.getSemantics(find.text('Draft')).label,
+        'Draft. Top level, position 2 of 5',
+      );
+      expect(find.text('activities.py › Star icon'), findsOneWidget);
+    },
+  );
   testWidgets(
     'Editor names include the chosen symbol and spacer label, while decorative icons remain silent',
     (t) async {

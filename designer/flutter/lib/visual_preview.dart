@@ -684,16 +684,26 @@ class _Pane extends StatelessWidget {
   }
 }
 
-// The selection handle always needs a name, even while text is temporarily
-// empty. These fallbacks never become content or image alternatives in the app.
-String _label(Data b) {
+String _label(Data b) => visualLayerName(b, preview: true);
+
+/// Layers and preview handles always need names, even during a text edit.
+/// These fallbacks never become content or image alternatives in the app.
+String visualLayerName(Data b, {bool preview = false}) {
   final kind = b['kind'];
+  final label = b['label'];
+  // A function can have a local layer name distinct from its form caption.
+  if ((!preview || kind != 'tool') &&
+      label is String &&
+      label.trim().isNotEmpty) {
+    return label.trim();
+  }
+  if (kind == 'draft') return b['signature']['name'];
   if (kind == 'tool') return b['form']?['title'] ?? b['target'] ?? 'Tool';
+  if (kind == 'reuse') return 'Copy of ${b['target']}';
   final item = visualItems[kind];
   if (item == null) return 'Unsupported component';
-  for (final value in [b['label'], b['text']]) {
-    if (value is String && value.trim().isNotEmpty) return value.trim();
-  }
+  final text = b['text'];
+  if (text is String && text.trim().isNotEmpty) return text.trim();
   final symbol = b['icon'];
   if (kind == 'icon' && symbol is String && symbol.isNotEmpty) {
     return '${symbol[0].toUpperCase()}${symbol.substring(1)} icon';

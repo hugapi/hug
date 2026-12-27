@@ -29,7 +29,7 @@ class _Canvas extends StatefulWidget {
 class _CanvasState extends State<_Canvas> {
   late Data plan = widget.plan;
   late VisualDesign model = VisualDesign(plan['visual']);
-  String? selection, problem;
+  String? selection, problem, keyboardLayer;
   FieldDraft? fieldDraft;
   FieldUndo? fieldUndo;
   bool busy = false;
@@ -89,6 +89,7 @@ class _CanvasState extends State<_Canvas> {
 
   void select(String key) {
     setState(() {
+      keyboardLayer = null;
       if (key != selection) model.editing = null;
       selection = key;
       tab = pinned ? 1 : 2;
@@ -608,6 +609,7 @@ class _CanvasState extends State<_Canvas> {
       plan = next!;
       originalSketch = null;
       originalRecord = null;
+      keyboardLayer = null;
       model = fresh;
       generation++;
       final updated = VisualDesign.flatten(model.visible)
@@ -753,6 +755,7 @@ class _CanvasState extends State<_Canvas> {
     if (busy) return;
     if ((redo ? model.future : model.past).isNotEmpty) {
       setState(() {
+        keyboardLayer = null;
         model.step(redo: redo);
         generation++;
         if (!VisualDesign.flatten(model.visible).any((b) => b['id'] == id))
@@ -914,6 +917,33 @@ class _CanvasState extends State<_Canvas> {
     );
   }
 
+  // Reordering a focused tile can leave its accessible name unchanged.
+  // Announce its visible position without changing the command names.
+  Widget status(List<Data> tree) {
+    final state = blank || model.dirty ? 'Draft' : 'Saved';
+    final key = keyboardLayer;
+    final path = key != null && key == selection
+        ? VisualDesign.path(tree, key)
+        : null;
+    String? position;
+    if (path != null) {
+      final parent = path.length == 1 ? null : path[path.length - 2].node;
+      final siblings = parent == null ? tree : VisualDesign.children(parent);
+      final where = parent == null ? 'Top level' : label(parent);
+      position =
+          '$where, position ${path.last.index + 1} of ${siblings.length}';
+    }
+    return Semantics(
+      container: true,
+      liveRegion: position != null,
+      child: Text(
+        state,
+        semanticsLabel: position == null ? null : '$state. $position',
+        style: Theme.of(context).textTheme.labelMedium,
+      ),
+    );
+  }
+
   Widget toolbar(List<Data> tree) => Material(
     color: Colors.white,
     child: Padding(
@@ -972,10 +1002,7 @@ class _CanvasState extends State<_Canvas> {
                     vertical: 4,
                     horizontal: 9,
                   ),
-                  child: Text(
-                    blank || model.dirty ? 'Draft' : 'Saved',
-                    style: Theme.of(context).textTheme.labelMedium,
-                  ),
+                  child: status(tree),
                 ),
               ),
             ],
@@ -1118,16 +1145,7 @@ class _CanvasState extends State<_Canvas> {
     ),
   );
 
-  String label(Data b) =>
-      b['label'] ??
-      switch (b['kind']) {
-        'draft' => b['signature']['name'],
-        'tool' => b['form']['title'] ?? b['target'],
-        'spacer' => 'Spacer',
-        'reuse' => 'Copy of ${b['target']}',
-        _ =>
-          b['text']?.toString().trim().isEmpty == false ? b['text'] : b['kind'],
-      };
+  String label(Data b) => visualLayerName(b);
 
   // In compact mode the Layers tab is the only visible drop destination.
   // The middle of a container appends a child, while the edges target peers.
@@ -1377,6 +1395,7 @@ class _CanvasState extends State<_Canvas> {
     final focus = FocusManager.instance.primaryFocus;
     focus?.unfocus();
     perform();
+    keyboardLayer = model.rejection == null ? selection : null;
     WidgetsBinding.instance.addPostFrameCallback((_) {
       final tile = focus?.context;
       if (!mounted ||
