@@ -121,6 +121,7 @@ Future<void> _open(
   Request request, {
   int? target = 4,
   ValueChanged<bool?>? done,
+  ValueChanged<int>? onSelected,
 }) async {
   await t.pumpWidget(
     MaterialApp(
@@ -133,6 +134,7 @@ Future<void> _open(
                 request,
                 _project,
                 target: target,
+                onSelected: onSelected,
               );
               done?.call(wrote);
             },
@@ -153,6 +155,62 @@ Future<void> _save(WidgetTester t) async {
 }
 
 void main() {
+  testWidgets(
+    'Project from a narrow page respects drafts and refreshed target IDs',
+    (t) async {
+      t.view.devicePixelRatio = 1;
+      t.view.physicalSize = const Size(348, 860);
+      addTearDown(t.view.resetDevicePixelRatio);
+      addTearDown(t.view.resetPhysicalSize);
+      final selected = <int>[];
+      var present = true;
+      Future<Data> call(Data message) async {
+        switch (message['op']) {
+          case 'actors':
+            return {
+              ..._project,
+              'targets': [if (present) _writer, _reader, _page],
+            };
+          case 'open':
+            expect(message['target'], 4);
+            return _doc;
+          default:
+            throw StateError('Unexpected request $message');
+        }
+      }
+
+      await _open(t, call, target: null, onSelected: selected.add);
+      expect(
+        t.getTopLeft(find.text('Project')).dy,
+        greaterThan(t.getBottomLeft(find.text('Open page')).dy),
+      );
+      await t.enterText(_control('Page heading'), 'Keep this title');
+      await _click(t, 'Project');
+      await _click(t, 'Keep editing');
+      expect(
+        t.widget<TextField>(_control('Page heading')).controller!.text,
+        'Keep this title',
+      );
+      expect(find.text('Project overview'), findsNothing);
+      await _click(t, 'Project');
+      await _click(t, 'Discard');
+      await _click(t, 'home');
+      expect(find.text('Community board'), findsOneWidget);
+      await _click(t, 'Project');
+      await _tap(t, find.byTooltip('Close'));
+      expect(find.text('Community board'), findsOneWidget);
+      await _click(t, 'Project');
+      present = false;
+      await _click(t, 'create_post');
+      expect(selected, isEmpty);
+      expect(find.textContaining('no longer visible'), findsOneWidget);
+      await _click(t, 'Project');
+      await _click(t, 'recent_posts');
+      expect(selected, [1]);
+      expect(find.text('Start'), findsOneWidget);
+    },
+  );
+
   testWidgets('A typed board, a review, a save and a separate undo and redo', (
     t,
   ) async {

@@ -244,7 +244,13 @@ class _EditorState extends State<Editor> {
   Data? pageDoc;
   Future<void> pages(int? target) async {
     if (dirty) return;
-    await editPages(context, call, project, target: target);
+    await editPages(
+      context,
+      call,
+      project,
+      target: target,
+      onSelected: (id) => selected = id,
+    );
     if (mounted) await open(refresh: true);
   }
 

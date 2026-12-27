@@ -3,6 +3,7 @@ import 'package:material_ui/material_ui.dart';
 
 import 'app_link.dart' if (dart.library.js_interop) 'app_link_web.dart';
 import 'controls.dart';
+import 'explorer.dart' show explore;
 import 'launch_actions.dart';
 import 'projection.dart';
 
@@ -19,10 +20,11 @@ Future<bool?> editPages(
   Request request,
   Data project, {
   int? target,
+  ValueChanged<int>? onSelected,
 }) => Navigator.of(context).push<bool>(
   MaterialPageRoute(
     fullscreenDialog: true,
-    builder: (_) => _Pages(request, project, target),
+    builder: (_) => _Pages(request, project, target, onSelected),
   ),
 );
 
@@ -47,10 +49,11 @@ Iterable<_Layer> _layers(Data node, [List<int> path = const []]) sync* {
 }
 
 class _Pages extends StatefulWidget {
-  const _Pages(this.request, this.project, this.target);
+  const _Pages(this.request, this.project, this.target, this.onSelected);
   final Request request;
   final Data project;
   final int? target;
+  final ValueChanged<int>? onSelected;
 
   @override
   State<_Pages> createState() => _PagesState();
@@ -89,7 +92,11 @@ class _PagesState extends State<_Pages> {
     if (scroll.hasClients) scroll.jumpTo(0);
   }
 
-  Future<void> _load(int? target, {bool creating = false}) async {
+  Future<void> _load(
+    int? target, {
+    bool creating = false,
+    bool fromProject = false,
+  }) async {
     setState(() {
       draft = null;
       selected = target;
@@ -106,6 +113,19 @@ class _PagesState extends State<_Pages> {
       }
       catalog = data;
       if (target != null) {
+        // Project can refresh its catalog. Only hand off a stable ID still
+        // present as a plain function in this launch's refreshed scope.
+        if (fromProject &&
+            targets.any(
+              (item) =>
+                  item['target'] == target &&
+                  item['removed'] != true &&
+                  _names(item['surfaces']).isEmpty,
+            )) {
+          widget.onSelected!(target);
+          Navigator.pop(context, wrote);
+          return;
+        }
         if (!pages.any((t) => t['target'] == target)) {
           throw const FormatException(
             'This page is no longer visible. Check the file and reopen it.',
@@ -167,8 +187,58 @@ class _PagesState extends State<_Pages> {
       });
       _top();
     } else {
+      if (opened != null && selected != null)
+        widget.onSelected?.call(selected!);
       Navigator.pop(context, wrote);
     }
+  }
+
+  Future<void> _project() async {
+    if (!await _leaveDraft() || !mounted) return;
+    final choice = await explore(context, widget.request, catalog);
+    if (!mounted) return;
+    if (choice != null && choice != selected) inverse = null;
+    final target = choice ?? selected;
+    await _load(
+      target,
+      creating: target == null && canCreate,
+      fromProject: choice != null,
+    );
+  }
+
+  Widget _navigation() {
+    final picker = _pick<int>('Open page', selected, {
+      for (final page in pages) page['target']: _title(page),
+    }, (id) => _switch(id));
+    if (widget.onSelected == null ||
+        !targets.any(
+          (item) => item['removed'] != true && _names(item['surfaces']).isEmpty,
+        )) {
+      return picker;
+    }
+    final project = OutlinedButton.icon(
+      onPressed: busy ? null : _project,
+      icon: const Icon(Icons.account_tree_outlined),
+      label: const Text('Project'),
+    );
+    return LayoutBuilder(
+      builder: (context, constraints) {
+        if (constraints.maxWidth < 460 ||
+            MediaQuery.textScalerOf(context).scale(14) > 21) {
+          return Column(
+            crossAxisAlignment: CrossAxisAlignment.stretch,
+            children: [picker, project],
+          );
+        }
+        return Row(
+          spacing: 12,
+          children: [
+            Expanded(child: picker),
+            project,
+          ],
+        );
+      },
+    );
   }
 
   Future<void> _switch(int? target) async {
@@ -411,11 +481,7 @@ class _PagesState extends State<_Pages> {
                                 _banner(problem!, error: true),
                               if (notice != null) _banner(notice!),
                               if (edit == null || selected == null) ...[
-                                if (pages.isNotEmpty)
-                                  _pick<int>('Open page', selected, {
-                                    for (final page in pages)
-                                      page['target']: _title(page),
-                                  }, (id) => _switch(id)),
+                                if (pages.isNotEmpty) _navigation(),
                                 if (canCreate && edit == null)
                                   Align(
                                     alignment: Alignment.centerLeft,
