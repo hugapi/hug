@@ -311,6 +311,58 @@ of rows. Generated fields stay outside the constructor. A single operation
 can have up to 16 such lists. The transport's overall request limit still
 applies.
 
+## Show a calculation without asking for it
+
+A workshop needs the total for a batch. The person entering it already
+knows the number of pieces and the unit cost in cents. Use Python's
+`field(init=False)` to leave the total out of the form.
+
+```python
+from dataclasses import dataclass, field
+
+
+@dataclass
+class Batch:
+    pieces: int
+    unit: int
+    total: int = field(init=False)
+
+    def __post_init__(self):
+        self.total = self.pieces * self.unit
+
+
+_batches: list[Batch] = []
+
+
+def record(batch: Batch):
+    _batches.append(batch)
+
+
+def recent() -> list[Batch]:
+    return _batches
+```
+
+Save this in an empty folder as `file.py`. Try `hug inspect file.py --data`,
+then `hug ui .` or `hug web .`. Enter 6 pieces at 7 cents and press Record.
+The table should show 42 cents. Opening the form does not calculate a
+sample total. Python computes it during construction, just as for
+`Batch(6, 7)`. Hug checks the declared result types when displaying the
+record. An integer field containing a boolean fails that check.
+
+Source inspection recognizes direct assignments in `__post_init__(self)`
+to declared `int`, `float`, `str` and `bool` fields with `init=False`, as well as
+the timestamp pattern above. It can follow simple arithmetic, comparisons
+and strings such as `f"Total {self.total}"` using public fields already set.
+Keep each assignment separate. Other calls, control flow, shadowed names
+or unresolved annotations can leave the automatic form unavailable.
+An unrelated `@property` does not create a column. Hug never calls a getter
+to fill one. Avoid using a descriptor with the same name as a field.
+
+A stored total is a snapshot. Loading or correcting a saved record does
+not rerun its constructor. If a correction changes the quantity, explicitly
+update the total in the same write, or derive it in a separate result
+record. Use `check_update` when a mismatch must prevent a write.
+
 ## When tables refresh
 
 In a plain local Flutter app, a parameterless function returning a

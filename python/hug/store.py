@@ -37,6 +37,7 @@ from ._invariants import (
     result_bounds,
     rule_hints,
 )
+from ._projection import _plain_fields, _read
 from ._references import Reference
 from ._signatures import _hide_default
 
@@ -198,6 +199,7 @@ class _Collection(Generic[_T]):
         self._record = record
         self._name = name
         self._check_update = check_update
+        _plain_fields(record, (f.name for f in fields(record)))
         hints = get_type_hints(record, include_extras=True)
         self._references = {}
         self._reference_owner = reference_owner
@@ -298,7 +300,7 @@ class _Collection(Generic[_T]):
     def _encode(self, record):
         data = {}
         for key in self._fields:
-            value = getattr(record, key)
+            value = _read(record, key, "stored record")
             self._validate_field(key, value)
             data[key] = self._wire(key, value)
         return json.dumps(data, sort_keys=True)
@@ -429,6 +431,7 @@ class _Collection(Generic[_T]):
     def _restore(self, data):
         # A read restores exactly the declared snapshot. Running __init__ or
         # __post_init__ again could transform values or repeat a side effect.
+        _plain_fields(self._record, data)
         snapshot = object.__new__(self._record)
         for key, value in data.items():
             object.__setattr__(snapshot, key, value)
@@ -631,7 +634,7 @@ class _Collection(Generic[_T]):
                 object.__setattr__(proposed, key, value)
             encoded = self._encode(proposed)
             self._check_payload(db, encoded, original)
-            changed = {k for k, v in changes.items() if getattr(previous, k) != v}
+            changed = {k for k, v in changes.items() if original[k] != v}
             if changed:
                 self._restrict_links(db, identifier, changed)
             before = db.total_changes

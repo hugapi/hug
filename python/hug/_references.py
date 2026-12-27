@@ -3,6 +3,7 @@
 from dataclasses import dataclass, field
 
 from ._errors import InputError
+from ._projection import _read
 from ._signatures import _hide_default
 
 
@@ -63,7 +64,9 @@ class Reference:
         if type(identifier) is not int or not 0 < identifier < 2**63:
             raise Conflict
         item = self.collection.get(identifier)
-        if any(getattr(item.record, k) != v for k, v in where.items()):
+        if any(
+            _read(item.record, k, "record reference") != v for k, v in where.items()
+        ):
             raise Conflict
         return item
 
@@ -87,7 +90,7 @@ class Reference:
         ).map(
             lambda item: {
                 "id": str(item.id),
-                "label": getattr(item.record, self.label)[:256],
+                "label": _read(item.record, self.label, "record reference")[:256],
             }
         )
 
