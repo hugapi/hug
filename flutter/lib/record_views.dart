@@ -176,6 +176,28 @@ class _SelectedRecords extends StatefulWidget {
 class _SelectedRecordsState extends State<_SelectedRecords> {
   int? selected;
   Object page = Object();
+  String? notice;
+  DialogRoute<bool>? review;
+
+  void _cancelPrefill() {
+    final route = review;
+    if (route == null) return;
+    review = null;
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      if (route.isActive) route.navigator?.removeRoute(route);
+    });
+  }
+
+  @override
+  void dispose() {
+    _cancelPrefill();
+    super.dispose();
+  }
+
+  void _select(int? index) => setState(() {
+    selected = index;
+    notice = null;
+  });
 
   @override
   void didUpdateWidget(_SelectedRecords oldWidget) {
@@ -186,12 +208,92 @@ class _SelectedRecordsState extends State<_SelectedRecords> {
     if (a.kind != b.kind ||
         a.title != b.title ||
         a.time != b.time ||
+        a.prefill?.form != b.prefill?.form ||
+        !mapEquals(a.prefill?.fields, b.prefill?.fields) ||
         !listEquals(a.names, b.names) ||
         a.rows.length != b.rows.length ||
         a.rows.indexed.any((row) => !listEquals(row.$2, b.rows[row.$1]))) {
+      notice = review != null
+          ? 'Records changed. Choose a record again.'
+          : null;
+      _cancelPrefill();
       selected = null;
       page = Object();
     }
+  }
+
+  Future<void> _prefill(int index, HugPrefill link) async {
+    if (review != null) return;
+    final form = link.form.currentState;
+    final ticket = page;
+    final view = widget.view;
+    // Only projected values appear in this review. Never recover a column
+    // by indexing the adapter's original row.
+    final values = {
+      for (final entry in link.fields.entries)
+        entry.key: view.rows[index][view.names.indexOf(entry.value)],
+    };
+    final before = form is _HugFormState ? form._inspectDraft(values) : null;
+    if (form is! _HugFormState || before == null) {
+      setState(
+        () => notice =
+            'Cannot copy these values. Check the form and its text fields.',
+      );
+      return;
+    }
+    final title = form.widget.form['title'];
+    final generation = form._generation;
+    final route = DialogRoute<bool>(
+      context: context,
+      builder: (context) => AlertDialog(
+        scrollable: true,
+        title: const Text('Replace draft fields?'),
+        content: Column(
+          crossAxisAlignment: CrossAxisAlignment.start,
+          mainAxisSize: MainAxisSize.min,
+          spacing: 12,
+          children: [
+            Text(
+              'Only these fields in “$title” will change. Nothing will be submitted.',
+            ),
+            for (final entry in values.entries)
+              Text(
+                '${before[entry.key]!.label} (${entry.key})\n${jsonEncode(entry.value)}',
+              ),
+          ],
+        ),
+        actions: [
+          TextButton(
+            autofocus: true,
+            onPressed: () => Navigator.pop(context, false),
+            child: const Text('Cancel'),
+          ),
+          FilledButton(
+            onPressed: () => Navigator.pop(context, true),
+            child: const Text('Replace fields'),
+          ),
+        ],
+      ),
+    );
+    review = route;
+    final replace = await Navigator.of(context).push(route);
+    if (!mounted || review != route) return;
+    review = null;
+    if (replace != true) return;
+    if (page != ticket ||
+        selected != index ||
+        link.form.currentState != form ||
+        form._generation != generation ||
+        form.widget.form['title'] != title ||
+        !mapEquals(before, form._inspectDraft(values))) {
+      setState(() => notice = 'The draft changed. Review the fields again.');
+      return;
+    }
+    form._replaceDraft(values);
+    setState(
+      () =>
+          notice = 'Copied into “$title”. Review the draft before submitting.',
+    );
   }
 
   @override
@@ -220,18 +322,26 @@ class _SelectedRecordsState extends State<_SelectedRecords> {
                 ),
               ),
           ],
-          onChanged: (index) => setState(() => selected = index),
+          onChanged: _select,
         ),
         if (selected case final i?) ...[
           widget.entry(rows[i]),
-          Align(
-            alignment: AlignmentDirectional.centerStart,
-            child: TextButton(
-              onPressed: () => setState(() => selected = null),
-              child: const Text('Clear selection'),
-            ),
+          Wrap(
+            spacing: 8,
+            children: [
+              if (view.prefill case final link?)
+                OutlinedButton(
+                  onPressed: () => _prefill(i, link),
+                  child: const Text('Prefill form'),
+                ),
+              TextButton(
+                onPressed: () => _select(null),
+                child: const Text('Clear selection'),
+              ),
+            ],
           ),
         ],
+        if (notice != null) Semantics(liveRegion: true, child: Text(notice!)),
       ],
     );
   }

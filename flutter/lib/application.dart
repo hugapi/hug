@@ -51,6 +51,7 @@ enum _Connection { ready, interrupted, checking, restored }
 
 class _PageState extends State<ApplicationPage> {
   final _editors = <String, GlobalKey<_RowEditorState>>{};
+  final _drafts = <String, GlobalKey<State<HugForm>>>{};
   String? _access;
   String? _ended;
   bool _canSignOut = false;
@@ -189,7 +190,19 @@ class _PageState extends State<ApplicationPage> {
 
   late Future<Data> _model = widget.request({'action': 'open'}).then(_index);
   Data _index(Data data) {
+    final forms = <String, int>{};
+    final requested = <String>{};
     void indexEditors(Data node) {
+      if (node case {'kind': 'form', 'id': final String id}) {
+        forms[id] = (forms[id] ?? 0) + 1;
+      }
+      if (node case {
+        'kind': 'table',
+        'automatic': true,
+        'prefill': {'target': final String target},
+      }) {
+        requested.add(target);
+      }
       if (node['edit'] case final Data edit) {
         _editors[edit['id']] = GlobalKey<_RowEditorState>();
       }
@@ -203,7 +216,30 @@ class _PageState extends State<ApplicationPage> {
     }
 
     if (data['root'] case final Data root) indexEditors(root);
+    // Only a unique, independent form can receive a local draft. Row editors
+    // manage their own identity and revision, and are never prefill targets.
+    _drafts.clear();
+    for (final id in requested) {
+      if (forms[id] == 1 && !_editors.containsKey(id)) {
+        _drafts[id] = GlobalKey<State<HugForm>>();
+      }
+    }
     return data;
+  }
+
+  HugPrefill? _prefill(Data node) {
+    if (node case {
+      'automatic': true,
+      'prefill': {'target': final String id, 'fields': final Data fields},
+    }) {
+      final form = _drafts[id];
+      if (form != null &&
+          fields.isNotEmpty &&
+          fields.values.every((name) => name is String)) {
+        return (form: form, fields: Map<String, String>.unmodifiable(fields));
+      }
+    }
+    return null;
   }
 
   final _events = StreamController<String>.broadcast();
@@ -260,7 +296,7 @@ class _PageState extends State<ApplicationPage> {
         return _panel(
           editor == null
               ? HugForm(
-                  key: ValueKey(node['id']),
+                  key: _drafts[node['id']] ?? ValueKey(node['id']),
                   form: node,
                   submit: submit,
                   lookup: lookup,
@@ -277,6 +313,7 @@ class _PageState extends State<ApplicationPage> {
         return _panel(
           _Recent(
             editor: _editors[node['edit']?['id']],
+            prefill: _prefill(node),
             node: node,
             request: _request,
             events: _events.stream,
@@ -410,6 +447,7 @@ class _PageState extends State<ApplicationPage> {
 class _Recent extends StatefulWidget {
   const _Recent({
     required this.editor,
+    required this.prefill,
     required this.node,
     required this.request,
     required this.events,
@@ -417,6 +455,7 @@ class _Recent extends StatefulWidget {
     required this.offerRefreshOnReturn,
   });
   final GlobalKey<_RowEditorState>? editor;
+  final HugPrefill? prefill;
   final Data node;
   final Request request;
   final Stream<String> events;
@@ -698,6 +737,7 @@ class _RecentState extends State<_Recent> {
               rows: _rows!,
               fieldNames: widget.node['field_names'],
               presentation: widget.node['presentation'],
+              prefill: _stale ? null : widget.prefill,
             ),
           )
         else if (_rows!.isEmpty)
