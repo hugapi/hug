@@ -1,6 +1,6 @@
 # Flutter-first migration
 
-See [HOPE 330](https://github.com/hugapi/HOPE/blob/91f2d53359981499ec94f373adb420fbaa75c125/all/HOPE-330--Flutter-Application-Rendering.md).
+See [HOPE 330](https://github.com/hugapi/HOPE/blob/4e39262701be933871932fb598d8f0658788728e/all/HOPE-330--Flutter-Application-Rendering.md).
 Development branch `codex/hug-3`. Baseline 99f075f9. Linux private beta,
 protocol 28. Open `~/Projects/hug-beta/start` and try each command separately.
 

@@ -35,7 +35,7 @@ experimental boundary rules. Android emulator and on-device interpreter
 checks are separate. iOS remains unbuilt. Earlier dated notes describe
 their respective revisions.
 
-Source of truth for the specifications is [HOPE at 91f2d53](https://github.com/hugapi/HOPE/tree/91f2d53359981499ec94f373adb420fbaa75c125/all).
+Source of truth for the specifications is [HOPE at 4e39262](https://github.com/hugapi/HOPE/tree/4e39262701be933871932fb598d8f0658788728e/all).
 Read each numbered document for its complete contract. This table maps intended
 owners to remaining gates. A path is a plan until evidence is recorded below.
 The [owner walkthrough](research/usability/owner.md) supersedes earlier
@@ -140,6 +140,7 @@ for platform scope and the builds used.
 | 330 | M4–7 [Flutter](#330--flutter-application-rendering) | Check each application and studio host independently. |
 | 331 | M1–7 progressive complexity | Verify the next useful change and the reverse path, starting with the untyped greeting. |
 | 332 | M2–7 first-class invariants | Trace actual enforcement from declaration through validation, result and commit. |
+| 333 | M1–7 [visual application authoring](STUDIO_GOAL.md) | Open. Automatic result rendering alone does not verify editable target variants, scoped Run or a round trip from a blank canvas. |
 
 ## Evidence log
 
