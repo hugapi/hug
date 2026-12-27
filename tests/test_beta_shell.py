@@ -78,3 +78,57 @@ class BetaShell(unittest.TestCase):
                     shell.kill()
         self.assertFalse((home / "profile-ran").exists())
         self.assertEqual(history.read_text(encoding="utf-8"), "existing\n")
+
+    def test_team_codes_are_private_to_one_deliberate_run(self):
+        home = Path(self.enterContext(tempfile.TemporaryDirectory()))
+        project = home / "projects/team-rehearsal"
+        project.mkdir(parents=True)
+        (project / "app.py").write_text("raise AssertionError")
+        (project / "secrets.py").write_text("raise AssertionError")
+        launch = home / "bin/hug"
+        launch.parent.mkdir()
+        (launch.parent / "python").symlink_to(sys.executable)
+        launch.write_text("""#!/bin/bash
+[[ $1 == completion ]] && exit 0
+[[ $* == 'web --no-open --sign-in app.py' ]] || exit 3
+[[ $WORKSHOP_KIM != "$WORKSHOP_JO" && ${#WORKSHOP_KIM} == 64 && ${#WORKSHOP_JO} == 64 ]] || exit 4
+echo trial
+""")
+        launch.chmod(0o700)
+        terminal, slave = os.openpty()
+        self.addCleanup(os.close, terminal)
+        self.addCleanup(os.close, slave)
+        command = """
+source "$1"
+hug-team >codes && exit 5
+hug-team extra && exit 6
+hug-team || exit 7
+hug-team || exit 8
+[[ $WORKSHOP_KIM == inherited && ! -v WORKSHOP_JO ]] || exit 9
+cd ..
+hug-team && exit 10
+exit 0
+"""
+        run = subprocess.run(
+            ["bash", "--noprofile", "--norc", "-c", command, "trial", SHELL],
+            cwd=project,
+            check=False,
+            env={
+                "HUG_APP_RENDERER": "flutter",
+                "HUG_BETA_HOME": str(home),
+                "WORKSHOP_KIM": "inherited",
+                "VIRTUAL_ENV": str(home),
+                "PATH": os.defpath,
+            },
+            stdout=slave,
+            stderr=subprocess.PIPE,
+            timeout=10,
+        )
+        self.assertEqual(run.returncode, 0, run.stderr)
+        self.assertEqual((project / "codes").read_bytes(), b"")
+        data = os.read(terminal, 8192).splitlines()
+        self.assertEqual(data.count(b"trial"), 2)
+        codes = [
+            line.split()[1] for line in data if line.startswith((b"Kim ", b"Jo  "))
+        ]
+        self.assertEqual(len(set(codes)), 4)

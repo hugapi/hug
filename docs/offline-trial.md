@@ -18,7 +18,7 @@ work alone. No application code runs until you launch the app.
    Close the app and run `hug web .` to check that the task is still there.
    The reminder is a stored preference. It sends no alerts.
 2. Stop the server with Ctrl+C and type `hug-try team`. This is a
-   separate example with an empty history. Follow the printed steps for
+   separate example with an empty history. Review `app.py`, then run `hug-team` for
    [a shared workshop](workshop-team.md) in two local browser profiles.
    Try editing one session in both profiles and saving both versions.
 3. Stop the server and type `hug-try blank` to start your own project.
