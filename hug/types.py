@@ -307,7 +307,7 @@ class SmartBoolean(type(boolean)):
 
 
 class InlineDictionary(Type, metaclass=SubTyped):
-    """A single line dictionary, where items are separated by commas and key:value are separated by a pipe"""
+    """A single line dictionary, where items are separated by a pipe and each key:value pair by its first colon"""
 
     def __init__(self, *args, **kwargs):
         super().__init__(*args, **kwargs)
@@ -321,7 +321,7 @@ class InlineDictionary(Type, metaclass=SubTyped):
 
     def __call__(self, string):
         dictionary = {}
-        for key, value in (item.split(":") for item in string.split("|")):
+        for key, value in (item.split(":", 1) for item in string.split("|")):
             key, value = key.strip(), value.strip()
             dictionary[self.key_type(key) if self.key_type else key] = (
                 self.value_type(value) if self.value_type else value

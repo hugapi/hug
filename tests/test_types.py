@@ -259,6 +259,10 @@ def test_inline_dictionary():
     assert hug.types.inline_dictionary("1:2|3:4") == {"1": "2", "3": "4"}
     with pytest.raises(ValueError):
         hug.types.inline_dictionary("1")
+    assert hug.types.inline_dictionary("next:https://example.com/a|at:12:30") == {
+        "next": "https://example.com/a",
+        "at": "12:30",
+    }
 
     int_dict = hug.types.InlineDictionary[int]()
     assert int_dict("1:2") == {1: "2"}
