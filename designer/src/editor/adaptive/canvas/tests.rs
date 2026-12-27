@@ -303,6 +303,23 @@ hug.refresh(recent, after=record)
         assert_eq!(fs::read_dir(&root).unwrap().count(), 1);
         assert_eq!(fs::read_to_string(root.join("file.py")).unwrap(), source);
     }
+    let paged = source
+        .replace("def recent(*,", "def recent(cursor=None, limit=2, *,")
+        .replacen("-> list[Task]", "-> hug.Page[Task]", 1);
+    fs::write(root.join("file.py"), paged).unwrap();
+    for file in [true, false] {
+        let displayed = canvas(&open(&root, file));
+        let shape = &displayed["results"]["file.py:recent"];
+        assert_eq!(shape["page_size"], 2);
+        assert_eq!(shape["filters"][0]["name"], "station");
+        let inputs = displayed["tools"]["file.py:recent"]["fields"]
+            .as_array()
+            .unwrap();
+        assert_eq!(inputs.len(), 2);
+        assert_eq!(inputs[0]["name"], "station");
+        assert!(!displayed.to_string().contains("cursor"));
+        assert_eq!(fs::read_dir(&root).unwrap().count(), 1);
+    }
 }
 
 #[test]

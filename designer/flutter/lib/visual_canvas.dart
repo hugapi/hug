@@ -487,7 +487,11 @@ class _CanvasState extends State<_Canvas> {
       };
       return;
     }
-    if (block['result'] != null) yield {'kind': 'result', 'name': name};
+    if (block['result'] != null) {
+      yield {'kind': 'result', 'name': name};
+      // A linked table has filters but no form action to focus.
+      if (model.writers(block['target']).any(model.members.contains)) return;
+    }
     if (block['result'] == null ||
         (block['form']?['fields'] as List? ?? []).isNotEmpty) {
       yield {'kind': 'tool', 'name': name};

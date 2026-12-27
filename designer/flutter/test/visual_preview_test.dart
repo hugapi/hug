@@ -180,6 +180,18 @@ void main() {
     expect(host.selected, 'reader');
     expect(find.byType(HugRecords), findsNWidgets(2));
 
+    host.update(() => reader['result']['page_size'] = 2);
+    await t.pumpAndSettle();
+    expect(find.text('Up to 2 per page · simulated'), findsNWidgets(2));
+    expect(
+      t
+          .widgetList<HugRecords>(find.byType(HugRecords))
+          .every((view) => view.rows.length == 2),
+      isTrue,
+    );
+    expect(find.text('Older'), findsNWidgets(2));
+    host.update(() => reader['result'].remove('page_size'));
+
     // A stale choice index cannot become a different selection or disclose
     // an unrelated fallback value.
     host.update(() => reader['result']['filters'][0]['selected'] = 2);

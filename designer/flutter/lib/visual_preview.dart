@@ -901,6 +901,10 @@ class _Screen extends StatelessWidget {
         VisualDesign.flatten(blocks).any(
           (item) => item['kind'] == 'tool' && writers.contains(item['target']),
         );
+    final pageSize = result?['page_size'] as int?;
+    if (pageSize != null && !automatic) {
+      return const Text('Restore a linked writer to preview this history.');
+    }
     final filtered = filters.isNotEmpty && automatic;
     final manual = result?['copy_columns'] != null && !automatic;
     final showForm =
@@ -977,6 +981,11 @@ class _Screen extends StatelessWidget {
               semanticsLabel: 'Apply filters · ${_label(b)}',
             ),
           ),
+        ],
+        if (pageSize != null) ...[
+          Text('Up to $pageSize per page · simulated'),
+          if (scene == _Scene.many)
+            const TextButton(onPressed: null, child: Text('Older')),
         ],
         if (result != null)
           Text('Sample result', style: Theme.of(context).textTheme.labelLarge),
@@ -1175,7 +1184,7 @@ Widget _records(Data result, _Scene scene) {
   final count = switch (scene) {
     _Scene.empty => 0,
     _Scene.single || _Scene.long => 1,
-    _ => 4,
+    _ => (result['page_size'] as int? ?? 4).clamp(1, 4),
   };
   String sample(int i, String key) {
     return switch (kinds[key]) {

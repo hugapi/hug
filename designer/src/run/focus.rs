@@ -55,16 +55,23 @@ impl Focus {
         let result = visual
             .results
             .contains_key(&format!("{file}:{}", self.name));
+        let reader = symbol.display_rows().is_some_and(|rows| {
+            rows.after
+                .iter()
+                .chain(&rows.passive_after)
+                .any(|writer| functions.contains(writer))
+        });
         match self.kind.as_str() {
             "tool" => Ok(()),
             "result" if result || Self::scalar_result(symbol) => Ok(()),
-            "action" if !result || !symbol.fields.is_empty() => Ok(()),
+            "action" if !reader && (!result || symbol.adaptive_fields().next().is_some()) => Ok(()),
             "field"
-                if symbol.fields.iter().any(|f| {
-                    Some(&f.name) == self.field.as_ref()
-                        && f.control.is_some()
-                        && !f.name.split('.').any(|part| part.starts_with('_'))
-                }) =>
+                if !reader
+                    && symbol.adaptive_fields().any(|f| {
+                        Some(&f.name) == self.field.as_ref()
+                            && f.control.is_some()
+                            && !f.name.split('.').any(|part| part.starts_with('_'))
+                    }) =>
             {
                 Ok(())
             }

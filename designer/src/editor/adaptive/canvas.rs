@@ -44,14 +44,12 @@ fn tool(symbol: &Symbol, target: usize, settings: &str) -> Result<Value, String>
         preview::candidate(symbol, settings).map_err(|_| crate::editor::INVALID)?
     };
     let names = symbol
-        .fields
-        .iter()
+        .adaptive_fields()
         .map(|f| f.name.clone())
         .collect::<Vec<_>>();
     let props = describe_presentation(&names, &symbol.name, &saved, "saved");
     let fields = symbol
-        .fields
-        .iter()
+        .adaptive_fields()
         .map(|field| (field.name.as_str(), field))
         .collect::<BTreeMap<_, _>>();
     let mut controls = Vec::new();
@@ -202,17 +200,19 @@ fn linked_filters(
             .filter_map(|f| f["name"].as_str())
             .filter(|n| visual::copyable_text(n) && !rows.output_only.iter().any(|v| v == n))
             .collect::<Vec<_>>());
+        if let Some(size) = rows.page_size {
+            shape["page_size"] = json!(size);
+        }
         if writers.is_empty()
             || !explicit
-            || symbol.fields.is_empty()
-            || !symbol.fields.iter().all(|f| f.table_filter())
+            || symbol.adaptive_fields().next().is_none()
+            || !symbol.adaptive_fields().all(|f| f.table_filter())
         {
             continue;
         }
         shape["filters"] = Value::Array(
             symbol
-                .fields
-                .iter()
+                .adaptive_fields()
                 .map(|field| {
                     json!({
                         "name":field.name, "label":title(&field.name),

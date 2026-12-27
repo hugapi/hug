@@ -34,6 +34,10 @@ class _Connections extends StatelessWidget {
             label: Text('Edit prefill from ${name(edge.key)}'),
             onPressed: () => visit(edge.key),
           ),
+        if (result?['page_size'] case final int size)
+          Text(
+            'Up to $size records per page. Older loads another page. A successful write returns to the newest records with the applied filters.',
+          ),
         if (writers.isNotEmpty) ...[
           Text(
             '${result['after'] == null ? "Automatic" : "Declared"} refresh after ${writers.map(name).join(', ')} succeeds.',

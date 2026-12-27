@@ -49,6 +49,22 @@ Data visualSource() => {
 };
 
 void main() {
+  test('Paged reader cannot outlive its last writer in a draft', () {
+    final source = jsonDecode(jsonEncode(visualSource())) as Data;
+    source['results'][result]['page_size'] = 2;
+    source['results'][result]['after'] = [create];
+    final model = VisualDesign(source);
+    model.exclude(create);
+    expect(model.rejection, contains('linked writer'));
+    expect(model.dirty, false);
+    model.exclude(result);
+    model.exclude(create);
+    expect(model.members, [exportKey]);
+    model.exclude(result);
+    expect(model.rejection, contains('linked writer'));
+    expect(model.members, [exportKey]);
+  });
+
   test(
     'Independent form visibility stays out of behavior and review metadata',
     () {

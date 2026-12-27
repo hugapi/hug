@@ -89,6 +89,15 @@ class VisualDesign {
     final before = jsonEncode(draft);
     try {
       apply();
+      final shown = members.toSet();
+      for (final reader in shown) {
+        if (results[reader]?['page_size'] != null &&
+            !writers(reader).any(shown.contains)) {
+          draft = jsonDecode(before);
+          rejection = 'Keep a linked writer visible or exclude $reader first.';
+          return;
+        }
+      }
       for (final b in flatten(blocks)) {
         if (b['kind'] == 'tool' &&
             (b['variants'] as Data?)?.values.any((v) => v['visible'] != null) ==
