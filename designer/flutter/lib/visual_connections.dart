@@ -23,11 +23,22 @@ class _Connections extends StatelessWidget {
       (e) => e.value['target'] == tool,
     );
     String name(String id) => id.split(':').last;
+    Widget jump(String id, {required bool reader}) => TextButton.icon(
+      icon: Icon(reader ? Icons.table_rows_outlined : Icons.input, size: 17),
+      onPressed: () => visit(id),
+      label: Text('Show ${reader ? "result" : "form"} ${name(id)}'),
+    );
     return Column(
       crossAxisAlignment: CrossAxisAlignment.start,
       children: [
         if (updates.isNotEmpty)
           Text('On success, refresh ${updates.map(name).join(', ')}.'),
+        if (updates.isNotEmpty)
+          Wrap(
+            children: [
+              for (final reader in updates) jump(reader, reader: true),
+            ],
+          ),
         for (final edge in incoming)
           TextButton.icon(
             icon: const Icon(Icons.input),
@@ -41,6 +52,17 @@ class _Connections extends StatelessWidget {
         if (writers.isNotEmpty) ...[
           Text(
             '${result['after'] == null ? "Automatic" : "Declared"} refresh after ${writers.map(name).join(', ')} succeeds.',
+          ),
+          Text(
+            result['after'] == null
+                ? 'Passive list snapshot · reads the collection without calling the function.'
+                : 'Declared reader · calls the reader when the app opens and after a linked change.',
+            style: Theme.of(context).textTheme.bodySmall,
+          ),
+          Wrap(
+            children: [
+              for (final writer in writers) jump(writer, reader: false),
+            ],
           ),
           if (link != null) ...[
             TextButton.icon(
