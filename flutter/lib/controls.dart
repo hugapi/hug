@@ -1480,7 +1480,8 @@ class _HugFormState extends State<HugForm> {
             },
       onChanged: (value) => _edit(name, value),
     );
-    if (format == null) return input;
+    // Keep the textbox target inside the field, away from adjacent actions.
+    if (format == null) return Semantics(container: true, child: input);
     final shortcut = kind == 'date' ? 'Today' : 'Now';
     return Column(
       crossAxisAlignment: CrossAxisAlignment.end,
