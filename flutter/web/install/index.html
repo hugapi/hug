@@ -1,0 +1,27 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <base href="/">
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="theme-color" content="#225e98">
+  <link rel="icon" href="/install/icon-192.png">
+  <link rel="apple-touch-icon" href="/install/icon-192.png">
+  <title>Private app</title>
+</head>
+<body>
+  <main style="max-width:26rem; margin:8vh auto; padding:1rem; font:1.05rem/1.5 system-ui; color:#182f46">
+    <h1>Private app</h1>
+    <p id="status" role="status">Use a dedicated HTTPS address for this shortcut.</p>
+    <section hidden>
+      <p>Use your browser’s install or home screen menu to save this shortcut.
+      You’ll need a connection, the current private link and a fresh sign-in each time.</p>
+      <label for="link">Private link for <b id="site" style="overflow-wrap:anywhere"></b></label>
+      <input id="link" type="password" autocomplete="off" autocapitalize="off" spellcheck="false"
+             style="display:block; box-sizing:border-box; width:100%; padding:.7rem; font:inherit; margin:.5rem 0 1rem">
+      <button type="button" style="color:white; background:#225e98; font:inherit; padding:.75rem 1.25rem; border:0; border-radius:.45rem">Continue to sign in</button>
+    </section>
+  </main>
+  <script src="/launch.js"></script>
+</body>
+</html>

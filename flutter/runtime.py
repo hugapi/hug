@@ -1656,12 +1656,22 @@ def web(session, no_open):
             self.wfile.write(data)
 
         def do_GET(self):
-            asset = assets.get(self.path.partition("?")[0])
+            path = self.path.partition("?")[0]
+            if path.startswith("/install/"):
+                # Only a signed-in app offers the private shell. This static
+                # entry grants no authority, even behind an HTTPS proxy.
+                if accounts is None or path == "/install/index.html":
+                    return self.send(b"", "text/plain", 404)
+                if path == "/install/":
+                    path += "index.html"
+            asset = assets.get(path)
             if self.headers.get_all("Host") != [host] or not asset:
                 return self.send(b"", "text/plain", 404)
             self.send(
                 asset.read_bytes(),
-                mimetypes.guess_type(asset)[0] or "application/octet-stream",
+                "application/manifest+json"
+                if path.endswith(".webmanifest")
+                else mimetypes.guess_type(asset)[0] or "application/octet-stream",
             )
 
         def do_POST(self):

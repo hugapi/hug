@@ -3,9 +3,12 @@ import 'dart:js_interop';
 
 import 'package:http/http.dart' as http;
 
-// Capture the opening request's credential before Flutter updates the route.
-// Later navigation must neither drop nor replace the active session.
-final _session = Uri.base.fragment;
+// The shell clears any private fragment before booting Flutter. Later
+// navigation must neither drop nor replace the current credential.
+@JS('window.takeLaunchKey')
+external String _takeLaunchKey();
+
+final _session = _takeLaunchKey();
 final _endpoint = Uri.base.resolve('/session');
 final _headers = {
   'Content-Type': 'application/json',
