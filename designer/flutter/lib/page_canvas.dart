@@ -235,6 +235,18 @@ class _Canvas extends StatelessWidget {
           _property(node, 'text') != null) {
         action('text', 'Edit text');
       }
+      if (kind == 'link' &&
+          _property(node, 'path') != null &&
+          _property(node, 'label') != null &&
+          _items(doc['site_routes']).isNotEmpty) {
+        action('set_link', 'Edit link');
+      }
+      if (kind == 'image' &&
+          _property(node, 'path') != null &&
+          _property(node, 'alt') != null &&
+          _names(doc['asset_prefixes']).isNotEmpty) {
+        action('set_image', 'Edit image');
+      }
       if (kind == 'form') {
         if (display && _property(node, 'button') != null)
           action('button', 'Edit button');
@@ -343,7 +355,18 @@ class _Canvas extends StatelessWidget {
             ] else if (kind == 'link')
               Text('${_property(node, 'label')} · ${_property(node, 'path')}')
             else if (kind == 'image')
-              Text('Image · ${_property(node, 'alt') ?? 'No text alternative'}')
+              ListTile(
+                contentPadding: EdgeInsets.zero,
+                leading: const Icon(Icons.image_outlined),
+                title: Text(switch (_property(node, 'alt')) {
+                  null => 'Image · Check Python for a text alternative',
+                  '' => 'Decorative image',
+                  final alt => 'Image · $alt',
+                }),
+                subtitle: Text(
+                  "${_property(node, 'path') ?? 'Image'} · Not loaded in preview",
+                ),
+              )
             else
               Text('${_describe(node)} · inspect in Python'),
             if (actions.isNotEmpty) Wrap(spacing: 4, children: actions),
@@ -399,7 +422,7 @@ class _Canvas extends StatelessWidget {
         'required': input['required'] == true,
         'kind': kind,
         'nullable': input['control'].startsWith('nullable_'),
-        'choices': _names(input['choices']),
+        'choices': inputChoices(input),
         'default': null,
       });
     }

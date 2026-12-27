@@ -431,6 +431,9 @@ fn include_site(
 // Construct only display facts. Never include executable defaults, live
 // references, validation messages, entered values or unreviewed examples.
 pub(crate) fn input_hints(field: &hug_source::StaticField, input: &mut Value) {
+    if let Some(kind @ ("bool" | "bool | None")) = field.annotation.as_deref() {
+        input["type"] = json!(kind);
+    }
     if let Some(rule) = &field.requirement {
         input["requirement"] = json!(rule);
     }

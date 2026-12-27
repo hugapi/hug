@@ -6,6 +6,16 @@ List<String> orderOf(Data doc, Data draft) =>
     ((draft['order'] ?? doc['defaults']['order']['value']) as List)
         .cast<String>();
 
+List<String> inputChoices(Data field) {
+  final choices = (field['choices'] as List? ?? const []).cast<String>();
+  if (choices.isEmpty &&
+      (field['control'] == 'select' || field['control'] == 'nullable_select') &&
+      (field['type'] == 'bool' || field['type'] == 'bool | None')) {
+    return const ['true', 'false'];
+  }
+  return choices;
+}
+
 String? inputKind(Data field) {
   final control = field['control'];
   if (control is! String) return null;
@@ -22,10 +32,7 @@ String? inputKind(Data field) {
         when field['max_items'] is int && _supportedRow(field['item_fields']) =>
       'records',
     'repeatable_text' when field['max_items'] is int => 'strings',
-    'select'
-        when (field['choices'] as List).isNotEmpty ||
-            (field['type'] == 'bool' || field['type'] == 'bool | None') =>
-      'choice',
+    'select' when inputChoices(field).isNotEmpty => 'choice',
     _ => null,
   };
 }
@@ -44,11 +51,7 @@ Data projection(Data doc, Data draft) {
     final nullable = field['control']?.startsWith('nullable_') == true;
     final props = draft['fields']?[name];
     final inferred = defaults['fields'][name];
-    final choices =
-        kind == 'choice' &&
-            (field['type'] == 'bool' || field['type'] == 'bool | None')
-        ? ['true', 'false']
-        : (field['choices'] as List).cast<String>();
+    final choices = inputChoices(field);
     final selected = doc['preview_choices']?[name] ?? 0;
     if (kind == null ||
         name.split('.').any((part) => part.isEmpty || part.startsWith('_'))) {
@@ -71,7 +74,8 @@ Data projection(Data doc, Data draft) {
       'required': field['required'],
       'nullable': nullable,
       'choices': choices,
-      'default': nullable && field['required'] == false
+      'default':
+          field['reference'] == true || (nullable && field['required'] == false)
           ? null
           : switch (kind) {
               'date' => '2026-01-17',
@@ -135,7 +139,7 @@ Data fieldHints(Data field) {
             'label': row['name'],
             'required': row['required'],
             'kind': inputKind(row),
-            'choices': row['choices'] ?? const [],
+            'choices': inputChoices(row),
             'nullable': row['control']?.startsWith('nullable_') == true,
             if (row['rows'] != null) 'rows': row['rows'],
             ...fieldHints(row),
