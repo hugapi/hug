@@ -1,3 +1,4 @@
+import 'dart:async' show Timer;
 import 'dart:convert';
 import 'dart:typed_data';
 
@@ -6,6 +7,7 @@ import 'package:flutter/services.dart' show LogicalKeyboardKey;
 import 'package:material_ui/material_ui.dart';
 
 part 'record_views.dart';
+part 'record_clock.dart';
 
 /// Shared application and preview styling. Derive paired foreground and
 /// background colours together so a custom accent works in either appearance.
@@ -1527,11 +1529,15 @@ class HugRecords extends StatelessWidget {
     required this.rows,
     this.fieldNames,
     this.presentation,
+    this.now,
   });
 
   /// Stable field names, supplied separately when columns are display labels.
   final List<dynamic>? fieldNames;
   final Map<String, dynamic>? presentation;
+
+  /// Optional device clock replacement for deterministic previews and tests.
+  final DateTime Function()? now;
 
   final List<dynamic> columns;
   final List<dynamic> rows;
@@ -1579,7 +1585,7 @@ class _RecordView extends StatelessWidget {
   final int? metric;
   final List<String> names;
 
-  static _RecordView? resolve(HugRecords source, double width) {
+  static Widget? resolve(HugRecords source, double width) {
     final names = source.fieldNames ?? source.columns;
     if (names.length != source.columns.length ||
         names.any((c) => c is! String) ||
@@ -1642,7 +1648,7 @@ class _RecordView extends StatelessWidget {
         ? List.generate(names.length, (i) => i)
         : [for (final field in fields) names.indexOf(field)];
     if (indexes.contains(-1)) return null;
-    return _RecordView(
+    final view = _RecordView(
       kind,
       [for (final i in indexes) source.columns[i]],
       [
@@ -1654,6 +1660,24 @@ class _RecordView extends StatelessWidget {
       metric == null ? null : fields.indexOf(metric),
       [for (final i in indexes) names[i] as String],
     );
+    final mode = props['clock'] ?? 'absolute';
+    if (mode == 'absolute') return view;
+    final field = props['time'];
+    if (!const {'relative', 'elapsed', 'upcoming'}.contains(mode) ||
+        !const {
+          'auto',
+          'table',
+          'cards',
+          'list',
+          'grid',
+          'timeline',
+        }.contains(kind) ||
+        !fields.contains(field) ||
+        field == title ||
+        field == subtitle) {
+      return null;
+    }
+    return _RecordClock(view, fields.indexOf(field), mode, source.now);
   }
 
   @override

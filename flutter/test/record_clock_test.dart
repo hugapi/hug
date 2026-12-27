@@ -1,0 +1,197 @@
+import 'package:flutter_test/flutter_test.dart';
+import 'package:hug_flutter/application.dart';
+import 'package:hug_flutter/controls.dart';
+import 'package:material_ui/material_ui.dart';
+
+const first = '2028-03-01 00:01:00+12:00';
+const second = '2028-02-29T12:16:00Z';
+final start = DateTime.utc(2028, 2, 29, 12, 11);
+
+Widget host({
+  String kind = 'table',
+  String mode = 'relative',
+  List<String> stamps = const [first, second],
+  String field = 'stamp',
+  DateTime Function()? now,
+  bool visible = true,
+  Map<String, dynamic>? narrow,
+}) => MaterialApp(
+  home: Scaffold(
+    body: SingleChildScrollView(
+      child: TickerMode(
+        enabled: visible,
+        child: HugRecords(
+          columns: const ['Private', 'Task', 'Recorded'],
+          fieldNames: const ['internal', 'task', 'stamp'],
+          rows: [
+            for (int i = 0; i < stamps.length; i++)
+              ['hidden', 'Task $i', stamps[i]],
+          ],
+          presentation: {
+            'shared': {
+              'kind': kind,
+              'time': field,
+              'clock': mode,
+              'fields': ['stamp', 'task'],
+            },
+            'narrow': ?narrow,
+          },
+          now: now ?? () => start,
+        ),
+      ),
+    ),
+  ),
+);
+
+void main() {
+  testWidgets(
+    'Offset arithmetic keeps the exact stamp, grouping and approved projection',
+    (t) async {
+      await t.pumpWidget(host(kind: 'timeline'));
+      expect(find.text('2028-03-01'), findsOneWidget);
+      expect(find.text('2028-02-29'), findsOneWidget);
+      expect(find.text('00:01:00+12:00 · 10 min ago'), findsOneWidget);
+      expect(
+        find.bySemanticsLabel('Recorded, $second · in 5 min'),
+        findsOneWidget,
+      );
+      expect(find.text('hidden'), findsNothing);
+      expect(
+        t.getTopLeft(find.text('Task 0')).dy,
+        lessThan(t.getTopLeft(find.text('Task 1')).dy),
+      );
+      await t.pumpWidget(host(mode: 'elapsed'));
+      expect(find.text('$first · 10 min elapsed'), findsOneWidget);
+      expect(find.text('$second · Starts in 5 min'), findsOneWidget);
+      await t.pumpWidget(host(mode: 'upcoming', kind: 'cards'));
+      expect(find.text('$first · 10 min overdue'), findsOneWidget);
+      expect(find.text('$second · Due in 5 min'), findsOneWidget);
+      await t.pumpWidget(const SizedBox());
+    },
+  );
+
+  testWidgets(
+    'Wall times, date-only values, normalized invalid dates and nulls stay literal',
+    (t) async {
+      const stamps = [
+        '2028-02-29 11:59:00',
+        '2028-03-01',
+        '2028-02-31T10:11:00Z',
+        '—',
+      ];
+      await t.pumpWidget(host(stamps: stamps));
+      for (final stamp in stamps) {
+        expect(find.text(stamp), findsOneWidget);
+      }
+      await t.pumpWidget(host(field: 'internal'));
+      expect(find.textContaining('Check the result view'), findsOneWidget);
+      expect(find.text('hidden'), findsNothing);
+      await t.pumpWidget(host(mode: 'unknown'));
+      expect(find.textContaining('Check the result view'), findsOneWidget);
+    },
+  );
+
+  testWidgets(
+    'One foreground timer pauses when hidden, resumes from wall time and stops on removal',
+    (t) async {
+      t.binding.handleAppLifecycleStateChanged(AppLifecycleState.resumed);
+      var current = start;
+      var reads = 0;
+      DateTime now() {
+        reads++;
+        return current;
+      }
+
+      await t.pumpWidget(host(now: now, mode: 'upcoming'));
+      final initial = reads;
+      current = current.add(const Duration(minutes: 1));
+      await t.pump(const Duration(minutes: 1));
+      expect(reads, initial + 1);
+      expect(find.text('$second · Due in 4 min'), findsOneWidget);
+      t.binding.handleAppLifecycleStateChanged(AppLifecycleState.inactive);
+      await t.pump();
+      final paused = reads;
+      current = current.add(const Duration(minutes: 4));
+      await t.pump(const Duration(minutes: 4));
+      expect(reads, paused);
+      t.binding.handleAppLifecycleStateChanged(AppLifecycleState.resumed);
+      await t.pump();
+      expect(find.text('$second · Due now'), findsOneWidget);
+      await t.pumpWidget(host(now: now, visible: false));
+      final hidden = reads;
+      current = current.add(const Duration(hours: 26, minutes: 7));
+      await t.pump(const Duration(minutes: 4));
+      expect(reads, hidden);
+      await t.pumpWidget(host(now: now));
+      expect(find.text('$second · 1 d 2 hr ago'), findsOneWidget);
+      await t.pumpWidget(const SizedBox());
+      final gone = reads;
+      await t.pump(const Duration(minutes: 3));
+      expect(reads, gone);
+    },
+  );
+
+  testWidgets('Narrow override restores exact values with no live labels', (
+    t,
+  ) async {
+    t.view.devicePixelRatio = 1;
+    t.view.physicalSize = const Size(375, 810);
+    addTearDown(t.view.reset);
+    await t.pumpWidget(
+      host(narrow: const {'kind': 'cards', 'clock': 'absolute'}),
+    );
+    expect(find.text(first), findsOneWidget);
+    expect(find.textContaining('ago'), findsNothing);
+  });
+
+  testWidgets(
+    'Live result updates never dispatch a handler or disturb a sibling draft',
+    (t) async {
+      const model = {
+        'kind': 'column',
+        'children': [
+          {
+            'kind': 'form',
+            'id': 'write',
+            'title': 'Write',
+            'fields': [
+              {'name': 'text', 'kind': 'str'},
+            ],
+          },
+          {
+            'kind': 'table',
+            'id': 'rows',
+            'automatic': true,
+            'title': 'Recent',
+            'columns': ['Recorded'],
+            'field_names': ['stamp'],
+            'presentation': {
+              'shared': {'kind': 'table', 'time': 'stamp', 'clock': 'relative'},
+            },
+          },
+        ],
+      };
+      final actions = <String>[];
+      await t.pumpWidget(
+        Application(
+          request: (request) async {
+            actions.add(request['action']);
+            if (request['action'] == 'open') return {'root': model};
+            return {
+              'rows': [
+                [first],
+              ],
+            };
+          },
+        ),
+      );
+      await t.pumpAndSettle();
+      expect(find.textContaining('$first · '), findsOneWidget);
+      await t.enterText(find.byType(TextField), 'retain');
+      await t.pump(const Duration(minutes: 5));
+      expect(actions, ['open', 'read']);
+      expect(find.text('retain'), findsOneWidget);
+      await t.pumpWidget(const SizedBox());
+    },
+  );
+}
