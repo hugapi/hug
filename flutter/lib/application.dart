@@ -200,6 +200,8 @@ class _PageState extends State<ApplicationPage> {
             request: _request,
             events: _events.stream,
             refreshOnResume: widget.refreshOnResume,
+            offerRefreshOnReturn:
+                _canSignOut && !widget.refreshOnResume && node['every'] == null,
           ),
         );
       default:
@@ -317,12 +319,14 @@ class _Recent extends StatefulWidget {
     required this.request,
     required this.events,
     required this.refreshOnResume,
+    required this.offerRefreshOnReturn,
   });
   final GlobalKey<_RowEditorState>? editor;
   final Data node;
   final Request request;
   final Stream<String> events;
   final bool refreshOnResume;
+  final bool offerRefreshOnReturn;
   @override
   State<_Recent> createState() => _RecentState();
 }
@@ -376,6 +380,15 @@ class _RecentState extends State<_Recent> {
       _error = false;
     });
     _load();
+  }
+
+  void _setRefreshOnReturn(bool? enabled) {
+    setState(() {
+      _lifecycle?.dispose();
+      _lifecycle = enabled == true
+          ? AppLifecycleListener(onResume: _load)
+          : null;
+    });
   }
 
   @override
@@ -438,6 +451,18 @@ class _RecentState extends State<_Recent> {
             TextButton(onPressed: _load, child: const Text('Refresh')),
           ],
         ),
+        if (widget.offerRefreshOnReturn)
+          CheckboxListTile(
+            contentPadding: EdgeInsets.zero,
+            controlAffinity: ListTileControlAffinity.leading,
+            title: Text(
+              'Refresh on return',
+              semanticsLabel: 'Refresh on return · $title',
+            ),
+            subtitle: const Text('Read this page when the tab regains focus.'),
+            value: _lifecycle != null,
+            onChanged: _setRefreshOnReturn,
+          ),
         for (final filter in _filters)
           Padding(
             padding: const EdgeInsets.only(top: 12),
