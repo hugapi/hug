@@ -101,6 +101,51 @@ Future<void> run(WidgetTester tester, String surface) async {
 }
 
 void main() {
+  testWidgets('Run from a field binds the saved location once', (tester) async {
+    const focus = {'kind': 'field', 'name': 'quote', 'field': 'parcel.weight'};
+    for (final reply in [
+      null,
+      {'kind': 'tool', 'name': 'quote'},
+      focus,
+    ]) {
+      final session = Session()
+        ..review = {
+          'kind': 'flutter_web',
+          'approval': 'once',
+          'file': 'shop.py',
+          'name': 'shop',
+          'functions': ['quote'],
+          'focus': reply,
+          'visual_revision': 'v1',
+        };
+      await mount(
+        tester,
+        session,
+        actions: LaunchActions.module(
+          call: session.call,
+          scope: 'shop.py',
+          functions: ['quote'],
+          visualRevision: 'v1',
+          focus: focus,
+        ),
+      );
+      await tap(tester, 'Run from field quote.parcel.weight');
+      await tap(tester, 'Browser');
+      expect(session.calls.last['focus'], focus);
+      if (reply != focus) {
+        expect(find.text('Trust and run'), findsNothing);
+      } else {
+        await tap(tester, 'Trust and run');
+        expect(session.calls.last, {
+          'op': 'adaptive_run',
+          'scope': 'shop.py',
+          ...approval,
+        });
+        await tap(tester, 'Stop app');
+      }
+      await tap(tester, 'Close');
+    }
+  });
   testWidgets(
     'viewing source never jumps, stale refusal leaves location usable',
     (tester) async {
