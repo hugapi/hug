@@ -1,13 +1,15 @@
 """Run with the installed core via python -IB flutter/test_visual_runtime.py."""
 
 import json
+import sys
 import tempfile
 import unittest
 from contextlib import chdir
 from importlib.util import module_from_spec, spec_from_file_location
 from pathlib import Path
+from unittest.mock import patch
 
-from hug import _worker
+from hug import _flutter_project, _worker
 
 spec = spec_from_file_location("runtime", Path(__file__).with_name("runtime.py"))
 runtime = module_from_spec(spec)
@@ -179,6 +181,86 @@ wide = { kind = "table", fields = ["timestamp", "title"] }
 
     def test_named_scope_isolation(self):
         self.assertNotIn("visual", runtime.select("create_activity")[3])
+
+    def test_curated_subset_preserves_independent_public_access(self):
+        self.curate('"activities.py:create_activity"')
+        path, names, _, _ = runtime.select(".")
+        self.assertEqual(path, self.path.resolve())
+        self.assertEqual(names, ["create_activity"])
+        self.assertEqual(
+            runtime.select("activities.py:export_activity")[1], ["export_activity"]
+        )
+        self.assertEqual(runtime.select("activities.py:activities")[1], ["activities"])
+        self.assertIn("error", self.open().respond(READ))
+
+    @staticmethod
+    def curate(members):
+        layout = Path("hug.layout.toml")
+        text = layout.read_text(encoding="utf-8")
+        layout.write_text(
+            text.replace("version = 1", f"version = 1\nmembers = [{members}]"),
+            encoding="utf-8",
+        )
+
+    def test_curated_empty_receipt_and_direct_launch_do_not_import(self):
+        self.curate("")
+        self.path.write_text(
+            "raise RuntimeError('never import')\n" + ACTIVITIES, encoding="utf-8"
+        )
+        receipt = _flutter_project.catalog("activities")["module_review"]
+        for args in (
+            ["."],
+            ["activities.py"],
+            ["--project-review", receipt, "activities.py"],
+        ):
+            with (
+                self.subTest(args=args),
+                patch.object(sys, "argv", ["runtime.py", *args]),
+                patch.object(runtime, "desktop", lambda session: session),
+            ):
+                session = runtime.main()
+                self.assertEqual(
+                    [child["kind"] for child in session.root["children"]],
+                    ["heading", "text", "spacer"],
+                )
+                self.assertEqual(session.forms, {})
+                self.assertEqual(session.tables, {})
+                self.assertIn("error", session.respond(READ))
+        self.path.write_text(ACTIVITIES, encoding="utf-8")
+        with self.assertRaisesRegex(runtime.Unsupported, "changed"):
+            runtime.select("activities.py", reviewed=receipt)
+
+    def test_empty_project_selection_does_not_import_siblings_or_packages(self):
+        package = Path("art")
+        package.mkdir()
+        (package / "__init__.py").write_text(
+            "raise RuntimeError('never import')\n", encoding="utf-8"
+        )
+        (package / "activities.py").write_text(
+            "raise RuntimeError('never import')\n" + ACTIVITIES, encoding="utf-8"
+        )
+        self.curate("")
+        settings = Path("hug.layout.toml")
+        settings.write_text(
+            settings.read_text(encoding="utf-8").replace(
+                "activities.py", "art/activities.py"
+            ),
+            encoding="utf-8",
+        )
+        with (
+            patch.object(sys, "argv", ["runtime.py", "--web", "."]),
+            patch.object(runtime, "web", lambda project, no_open: project),
+        ):
+            project = runtime.main()
+        chosen = project.respond({"action": "browse", "module": "art.activities"})[
+            "project"
+        ]
+        self.assertEqual(chosen["sections"], [])
+        launch = project.respond(
+            {"action": "activate", "review": chosen["review"], "trusted": True}
+        )
+        self.assertEqual(launch["root"]["children"][0]["text"], "Workshop")
+        self.assertIn("error", project.respond(READ))
 
 
 if __name__ == "__main__":

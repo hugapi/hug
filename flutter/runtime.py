@@ -540,6 +540,18 @@ def select(target, *, reviewed=None):
         raise Unsupported(
             "This core cannot describe saved layouts. Update the paired runtime."
         )
+    presentation = {}
+    if whole and "module_layout" in review:
+        # Keep membership, visibility, order and grouping in one Rust plan.
+        sections = review["module_sections"]
+        presentation = {"layout": review["module_layout"], "sections": sections}
+        if (visual := review.get("visual")) is not None:
+            if visual.get("version") != 1:
+                raise Unsupported("Update hug and hug-flutter to open this design.")
+            presentation.update(scope=filename, visual=visual)
+            if not sections:
+                # An explicit content-only design does not require a Python import.
+                return path, [], None, presentation
 
     # Named text forms and older catalogs lack automatic section membership.
     # Exclude private parameters and computed defaults that public inspect
@@ -577,9 +589,15 @@ def select(target, *, reviewed=None):
         return True
 
     if not selected_text and not selected_file and "module_sections" in review:
-        allowed = {
-            name for section in review["module_sections"] for name in section["names"]
-        }
+        if not whole and review.get("visual") is not None:
+            # The module's curated set does not authorize or revoke a named tool.
+            allowed = set(review.get("independent", ()))
+        else:
+            allowed = {
+                name
+                for section in review["module_sections"]
+                for name in section["names"]
+            }
     else:
         if layout.exists():
             import tomllib
@@ -635,17 +653,11 @@ def select(target, *, reviewed=None):
         if selected_text
         else None
     )
-    presentation = {}
-    if whole and "module_layout" in review:
-        # Keep membership, visibility, order and grouping in one Rust plan.
-        sections = review["module_sections"]
+    if "sections" in presentation:
         available = set(names)
-        names = [n for s in sections for n in s["names"] if n in available]
-        presentation = {"layout": review["module_layout"], "sections": sections}
-        if (visual := review.get("visual")) is not None:
-            if visual.get("version") != 1:
-                raise Unsupported("Update hug and hug-flutter to open this design.")
-            presentation.update(scope=filename, visual=visual)
+        names = [
+            n for s in presentation["sections"] for n in s["names"] if n in available
+        ]
         if not names:
             raise Unsupported(
                 "No supported visible tools. Review the module in hug studio."
@@ -1401,6 +1413,13 @@ def main():
                     _check_pending(directory)
                     if directory == Path.cwd():
                         break
+                if names == []:
+                    session = Session()
+                    session.root = {
+                        "kind": "column",
+                        "children": _visual_nodes(session, [], presentation),
+                    }
+                    return session
                 print(f"Flutter · running trusted {path.name}", file=sys.stderr)
                 try:
                     module = _worker._load(path)
