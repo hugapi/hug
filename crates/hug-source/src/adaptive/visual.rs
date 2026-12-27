@@ -82,7 +82,20 @@ pub struct Variant {
 
 #[derive(Clone, Debug, Default, PartialEq, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
+pub struct InputStyle {
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub label: Option<String>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub hint: Option<String>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub rows: Option<u8>,
+}
+
+#[derive(Clone, Debug, Default, PartialEq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
 pub struct Block {
+    #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
+    pub inputs: BTreeMap<String, BTreeMap<String, InputStyle>>,
     pub id: String,
     pub kind: String,
     #[serde(skip_serializing_if = "Option::is_none")]
@@ -161,6 +174,41 @@ pub struct View {
     pub format: Option<String>,
     #[serde(skip_serializing_if = "Option::is_none")]
     pub companion: Option<String>,
+}
+
+impl Block {
+    fn check_inputs(&self, symbol: &Symbol) -> Result<(), String> {
+        for (name, rules) in &self.inputs {
+            let field=symbol.fields.iter().find(|field| field.name==*name && field.control.is_some() && !name.split('.').any(|part|part.starts_with('_')))
+                .ok_or_else(||format!("{} — a mapped input changed. Choose a public input or reset its appearance.",symbol.name))?;
+            if rules.is_empty() || rules.len() > 96 || rules.contains_key("shared") {
+                return Err("Edit shared input settings on the function. Use up to 96 specific targets per field.".into());
+            }
+            super::appearance::check_targets(rules)?;
+            for rule in rules.values() {
+                if rule == &InputStyle::default()
+                    || [&rule.label, &rule.hint].into_iter().flatten().any(|s| {
+                        s.trim().is_empty() || s.chars().count() > 256 || !crate::printable(s)
+                    })
+                {
+                    return Err(format!("{}.{name} — provide plain field text up to 256 characters or reset the target.",symbol.name));
+                }
+                if rule.rows.is_some_and(|n| {
+                    !(2..=40).contains(&n)
+                        || !matches!(
+                            field.control,
+                            Some("text" | "nullable_text" | "textarea" | "nullable_textarea")
+                        )
+                }) {
+                    return Err(format!(
+                        "{}.{name} — choose 2 to 40 rows for a text field.",
+                        symbol.name
+                    ));
+                }
+            }
+        }
+        Ok(())
+    }
 }
 
 impl FormOptions {
@@ -503,6 +551,7 @@ fn describe_design(
         return Err("Choose eligible forms from this module or reset stale form options.".into());
     }
     let mut results = BTreeMap::new();
+    let mut bound = BTreeMap::new();
     for symbol in symbols.iter().filter(|s| {
         s.path
             .to_str()
@@ -510,6 +559,7 @@ fn describe_design(
     }) {
         let target = format!("{scope}:{}", symbol.name);
         if eligible.contains(&target) {
+            bound.insert(target.clone(), symbol);
             if let Some(options) = design.forms.get(&target) {
                 options
                     .check(symbol)
@@ -521,6 +571,20 @@ fn describe_design(
         }
     }
     blocks::check(&design.blocks, &eligible, scope)?;
+    let mut pending = design.blocks.iter().collect::<Vec<_>>();
+    while let Some(block) = pending.pop() {
+        pending.extend(&block.children);
+        if block.inputs.is_empty() {
+            continue;
+        }
+        let symbol = block
+            .target
+            .as_ref()
+            .and_then(|target| bound.get(target))
+            .filter(|_| block.kind == "tool")
+            .ok_or("Attach input presentation to a form placement.")?;
+        block.check_inputs(symbol)?;
+    }
     for (target, views) in &design.results {
         let shape=results.get(target).ok_or("Choose an eligible local tool with a known public record list or reset its result mapping.")?;
         views.check(shape).map_err(|e| format!("{target} — {e}"))?;
