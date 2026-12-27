@@ -98,6 +98,8 @@ pub struct View {
     pub subtitle: Option<String>,
     #[serde(skip_serializing_if = "Option::is_none")]
     pub time: Option<String>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub metric: Option<String>,
 }
 
 impl Views {
@@ -111,9 +113,19 @@ impl Views {
         {
             if !matches!(
                 view.kind.as_str(),
-                "auto" | "table" | "cards" | "list" | "grid" | "timeline"
+                "auto"
+                    | "table"
+                    | "cards"
+                    | "list"
+                    | "grid"
+                    | "timeline"
+                    | "calendar"
+                    | "summary"
+                    | "chart"
+                    | "json"
+                    | "selection"
             ) {
-                return Err("Choose auto, table, cards, list, grid or timeline.".into());
+                return Err("Choose a supported result view.".into());
             }
             let base = self.shared.as_ref();
             let fields = view
@@ -134,12 +146,38 @@ impl Views {
             }
             let title = view.title.as_ref().or_else(|| base?.title.as_ref());
             let subtitle = view.subtitle.as_ref().or_else(|| base?.subtitle.as_ref());
-            if view.kind == "timeline" || view.time.is_some() {
+            if view.kind == "selection" && title.is_none() {
+                return Err("Select a visible title field for the local choice.".into());
+            }
+            if matches!(view.kind.as_str(), "chart" | "summary") {
+                let metric = view.metric.as_ref().or_else(|| base?.metric.as_ref());
+                if view.kind == "chart" && metric.is_none() {
+                    return Err("Choose a numeric field for the chart.".into());
+                }
+                if let Some(name) = metric {
+                    if !fields.contains(name)
+                        || title == metric
+                        || subtitle == metric
+                        || !shape
+                            .fields
+                            .iter()
+                            .any(|f| f.name == *name && matches!(f.kind.as_str(), "int" | "float"))
+                    {
+                        return Err(
+                            "Choose a distinct visible integer or float field for the metric."
+                                .into(),
+                        );
+                    }
+                }
+            } else if view.metric.is_some() {
+                return Err("Only charts and summaries can specify a metric.".into());
+            }
+            if matches!(view.kind.as_str(), "timeline" | "calendar") || view.time.is_some() {
                 let time = view
                     .time
                     .as_ref()
                     .or_else(|| base?.time.as_ref())
-                    .ok_or("Choose a date or datetime for the timeline.")?;
+                    .ok_or("Choose a date or datetime for this view.")?;
                 if !fields.contains(time)
                     || title == Some(time)
                     || subtitle == Some(time)
@@ -264,4 +302,40 @@ pub fn visible(
             })
         })
         .collect()
+}
+
+#[cfg(test)]
+mod result_tests {
+    use super::*;
+    #[test]
+    fn inherited_roles_use_only_selected_typed_columns() {
+        let shape = ResultShape {
+            columns: ["name", "amount", "at"].map(String::from).to_vec(),
+            fields: [("name", "str"), ("amount", "int"), ("at", "datetime")]
+                .map(|(name, kind)| Field {
+                    name: name.into(),
+                    kind: kind.into(),
+                })
+                .to_vec(),
+        };
+        let check = |text: &str| serde_json::from_str::<Views>(text).unwrap().check(&shape);
+        for text in [
+            r#"{"shared":{"kind":"summary","metric":"amount"},"wide":{"kind":"chart","title":"name"}}"#,
+            r#"{"shared":{"kind":"calendar","time":"at"},"narrow":{"kind":"timeline"}}"#,
+            r#"{"shared":{"kind":"json"},"wide":{"kind":"selection","title":"name"}}"#,
+            r#"{"wide":{"kind":"summary"}}"#,
+        ] {
+            check(text).unwrap();
+        }
+        for text in [
+            r#"{"wide":{"kind":"chart"}}"#,
+            r#"{"wide":{"kind":"chart","metric":"name"}}"#,
+            r#"{"wide":{"kind":"summary","metric":"_secret"}}"#,
+            r#"{"wide":{"kind":"calendar","time":"amount"}}"#,
+            r#"{"wide":{"kind":"selection"}}"#,
+            r#"{"shared":{"kind":"chart","metric":"amount"},"wide":{"kind":"summary","fields":["name"]}}"#,
+        ] {
+            assert!(check(text).is_err(), "{text}");
+        }
+    }
 }
