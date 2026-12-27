@@ -678,3 +678,51 @@ mod result_tests {
         }
     }
 }
+
+/// A proposed editor draft only. Runtime discovery still rejects stale designs.
+/// Reset a single broken width, never membership, permissions or another tool.
+/// Ambiguous repairs and custom target cascades require manual review.
+pub fn propose_result_reset(
+    symbols: &[Symbol],
+    text: &str,
+    scope: &str,
+) -> Option<(String, String, &'static str)> {
+    let mut design = edit::read(text, scope).ok()?;
+    let mappings = std::mem::take(&mut design.results);
+    // Validate everything except result mappings before examining any name.
+    let mut draft = describe_design(symbols, text, scope, design).ok()?;
+    let mut repair = None;
+    for (id, mut views) in mappings {
+        let shape = draft.results.get(&id)?;
+        if views.check(shape).is_err() {
+            if repair.is_some() || !views.targets.is_empty() {
+                return None;
+            }
+            let mut candidate = None;
+            for width in ["shared", "narrow", "wide"] {
+                let mut next = views.clone();
+                let removed = match width {
+                    "shared" => next.shared.take(),
+                    "narrow" => next.narrow.take(),
+                    _ => next.wide.take(),
+                };
+                if removed.is_some() && (next == Views::default() || next.check(shape).is_ok()) {
+                    if candidate.is_some() {
+                        return None;
+                    }
+                    candidate = Some((next, width));
+                }
+            }
+            let (next, width) = candidate?;
+            views = next;
+            repair = Some((id.clone(), width));
+        }
+        if views != Views::default() {
+            draft.design.results.insert(id, views);
+        }
+    }
+    let (target, width) = repair?;
+    // The regular writer refuses rewrites that would discard manual comments.
+    let proposal = plan(symbols, text, scope, &draft.design).ok()?;
+    Some((proposal, target, width))
+}
