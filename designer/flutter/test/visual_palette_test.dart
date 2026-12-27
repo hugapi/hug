@@ -40,7 +40,7 @@ void main() {
       await press(t, LogicalKeyboardKey.escape);
       expect(inserts, isEmpty);
       await press(t, LogicalKeyboardKey.enter);
-      await press(t, LogicalKeyboardKey.arrowDown);
+      expect(Focus.of(t.element(find.text('Heading'))).hasPrimaryFocus, isTrue);
       await press(t, LogicalKeyboardKey.arrowDown);
       await press(t, LogicalKeyboardKey.enter);
       expect(inserts, ['text']);

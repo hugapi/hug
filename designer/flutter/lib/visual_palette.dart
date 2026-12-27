@@ -69,6 +69,9 @@ class VisualPalette extends StatelessWidget {
                 ),
               ),
               child: MenuItemButton(
+                // Keep arrow navigation inside the open menu, away from the
+                // Layout dropdown and the layers behind it.
+                autofocus: item.key == visualItems.keys.first,
                 onPressed: () => onInsert(item.key),
                 leadingIcon: Icon(icon, size: 20),
                 trailingIcon: const Icon(Icons.drag_indicator, size: 18),
