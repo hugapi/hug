@@ -1134,10 +1134,16 @@ Widget _filter(Data input, String title) {
       choices.toSet().length != choices.length) {
     return const Text('Check the filter choices before previewing.');
   }
+  final label = "${input['label']} · $title";
+  // A null dropdown callback alone still produces an enabled web button.
   return Semantics(
     container: true,
+    excludeSemantics: true,
+    button: true,
+    enabled: false,
+    label: '$label ${choices[index]}',
     child: DropdownButtonFormField<String>(
-      decoration: InputDecoration(labelText: "${input['label']} · $title"),
+      decoration: InputDecoration(labelText: label),
       initialValue: choices[index],
       isExpanded: true,
       items: [

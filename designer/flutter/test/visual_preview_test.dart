@@ -155,6 +155,16 @@ void main() {
       find.byType(DropdownButtonFormField<String>),
     );
     expect(menus, hasLength(2));
+    final disabled = find.bySemanticsLabel('Station · Recent activities All');
+    expect(disabled, findsNWidgets(2));
+    expect(
+      t
+          .getSemantics(disabled.first)
+          .getSemanticsData()
+          .flagsCollection
+          .isEnabled,
+      Tristate.isFalse,
+    );
     for (final menu in menus) {
       expect(menu.initialValue, 'All');
       expect(menu.onChanged, isNull);
