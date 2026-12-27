@@ -7,7 +7,7 @@ fn a_lookup_uses_an_id_and_does_not_publish_the_collection() {
 from typing import Annotated
 import hug
 projects = dangerous()
-Project = Annotated[int, hug.Reference(projects, label="title", owner="_author")]
+Project = Annotated[int, hug.Reference(projects, label="title", owner="_author", archived="_retired")]
 def log(project: Project, other: Project | None = None): ...
 "#;
     let symbols = symbols_from_text(Path::new("log.py"), text).unwrap();
@@ -18,8 +18,10 @@ def log(project: Project, other: Project | None = None): ...
     assert!(adaptive::exclusion(function).is_none());
     assert!(!function.example_eligible);
     assert!(!function.signature.contains("_author"));
+    assert!(!function.signature.contains("_retired"));
     for invalid in [
         text.replace("title", "password"),
+        text.replace("\"_retired\"", "which()"),
         text.replace("projects, label", "unknown(), label"),
         text.replace("import hug", "import hug\nhug = fake"),
         text.replace("int, hug", "str, hug"),

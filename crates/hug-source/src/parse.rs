@@ -229,6 +229,11 @@ fn select_body(
         if function.decorator_list.iter().any(|d| matches!(&d.expression, Expr::Call(call) if checks::member(call) == Some("require"))) {
             warnings.push("A hug.require predicate is opaque to source inspection. Hug checks it only on submission.".into());
         }
+        if function.decorator_list.iter().any(
+            |d| matches!(&d.expression, Expr::Call(call) if checks::member(call) == Some("ensure")),
+        ) {
+            warnings.push("A hug.ensure postcondition is opaque to source inspection. Review the result check before trusted execution.".into());
+        }
         // Only resolved examples and fixed relationships preserve the
         // signature. Opaque wrappers still need a trusted check.
         let dependencies = dependencies::count(&fields);
@@ -996,6 +1001,7 @@ fn reference(expr: &Expr, aliases: &aliases::Aliases<'_>) -> bool {
     }
     let mut label = false;
     let mut owner = false;
+    let mut archived = false;
     for kw in &call.arguments.keywords {
         let Expr::StringLiteral(value) = &kw.value else {
             return false;
@@ -1008,6 +1014,7 @@ fn reference(expr: &Expr, aliases: &aliases::Aliases<'_>) -> bool {
                 label = true
             }
             Some("owner") if !owner && !name.is_empty() => owner = true,
+            Some("archived") if !archived && !name.is_empty() => archived = true,
             _ => return false,
         }
     }

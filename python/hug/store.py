@@ -6,12 +6,13 @@ import os
 import sys
 from collections.abc import Callable
 from contextlib import closing, contextmanager
+from contextvars import ContextVar
 from dataclasses import MISSING, dataclass, field, fields, is_dataclass
 from datetime import UTC, date, datetime, time
 from enum import EnumType
 from pathlib import Path
 from tempfile import TemporaryDirectory
-from threading import RLock
+from threading import RLock, get_ident
 from types import UnionType
 from typing import (
     Annotated,
@@ -117,6 +118,19 @@ def _positive(value):
     if type(value) is not int or not 1 <= value < 2**63:
         raise ValueError("Use a positive stored ID or revision.")
     return value
+
+
+def _cursor_id(value):
+    if (
+        type(value) is str
+        and 0 < len(value) <= 19
+        and value.isascii()
+        and value.isdecimal()
+        and not value.startswith("0")
+        and int(value) < 2**63
+    ):
+        return int(value)
+    raise ValueError(_BAD_CURSOR)
 
 
 def _comparable(value):
@@ -246,6 +260,7 @@ class _Collection(Generic[_T]):
             schema[key] = {
                 "type": schema[key],
                 "reference": target._name,
+                **({"archived": ref.archived} if ref.archived is not None else {}),
                 "owner": ref.owner,
                 "source_owner": reference_owner if ref.owner is not None else None,
             }
@@ -304,10 +319,10 @@ class _Collection(Generic[_T]):
             self._check_payload,
         )
 
-    def _check_payload(self, db, payload):
+    def _check_payload(self, db, payload, previous=None):
         if self._requirements or self._references or self._bounds:
             # Check exactly what will be stored, after stale/replay checks.
-            self._check_write(db, self._values(payload, json.loads))
+            self._check_write(db, self._values(payload, json.loads), previous)
 
     def _check_bound(self, key, value):
         rule = self._bounds.get(key)
@@ -316,13 +331,13 @@ class _Collection(Generic[_T]):
                 raise ValueError("Private record field outside its bounds.")
             raise InputError(key, f"Must be {rule.requirement()}.")
 
-    def _check_write(self, db, data):
+    def _check_write(self, db, data, previous=None):
         for key in self._bounds:
             self._check_bound(key, data[key])
-        self._check_links(db, data)
+        self._check_links(db, data, previous)
         evaluate(self._requirements, data.__getitem__)
 
-    def _check_links(self, db, data):
+    def _check_links(self, db, data, previous=None):
         # A selection made during form validation may already be stale.
         # Inspect the target on the writer's connection without constructors.
         for key, ref in self._references.items():
@@ -335,11 +350,19 @@ class _Collection(Generic[_T]):
             _, payload = self._database._lookup(
                 db, target._name, target._schema, identifier
             )
-            if ref.owner is not None:
+            # Archived targets can remain on historical rows. Always recheck
+            # ownership, even when the target identity has not changed.
+            selecting = previous is None or previous.get(key) != identifier
+            if ref.owner is not None or (ref.archived is not None and selecting):
                 values = target._values(
                     payload, json.JSONDecoder(object_pairs_hook=_unique_fields).decode
                 )
-                if data[self._reference_owner] != values[ref.owner]:
+                if ref.archived is not None and selecting and values[ref.archived]:
+                    raise Conflict(_CONFLICT)
+                if (
+                    ref.owner is not None
+                    and data[self._reference_owner] != values[ref.owner]
+                ):
                     raise Conflict(_CONFLICT)
 
     def _restrict_links(self, db, identifier, changes=None):
@@ -431,7 +454,16 @@ class _Collection(Generic[_T]):
         if link is not None:
             # Never implicitly change nullability, retarget an existing link,
             # or combine an access change with an unrelated schema change.
-            if before != {**after, link: after[link]["type"]}:
+            existing = before.get(link)
+            adding_archive = (
+                "archived" in after[link]
+                and isinstance(existing, dict)
+                and "archived" not in existing
+                and {**existing, "archived": after[link]["archived"]} == after[link]
+            )
+            if before != {**after, link: after[link]["type"]} and not (
+                adding_archive and before == {**after, link: existing}
+            ):
                 raise ValueError(
                     "Link one existing integer field at a time without other schema changes."
                 )
@@ -483,7 +515,10 @@ class _Collection(Generic[_T]):
                 for (payload,) in db.execute(
                     "SELECT payload FROM hug_records WHERE collection=?", (self._name,)
                 ):
-                    self._check_links(db, self._values(payload, decode))
+                    data = self._values(payload, decode)
+                    self._check_links(
+                        db, data, {k: v for k, v in data.items() if k != link}
+                    )
             return plan
 
     def migrate(
@@ -496,12 +531,14 @@ class _Collection(Generic[_T]):
         """Backfill nullable or constant fields and allow extra choices in one transaction.
 
         Use link="field" on its own to turn a stored integer into a declared
-        Reference. Keep the same integer values, nullability and revisions.
+        Reference or add its archive flag while all linked targets are active.
+        Keep the same integer values, nullability and revisions.
         For a file, choose a new private path for a complete backup. In memory,
         omit backup. A matching collection needs no changes or backup.
         For records with hug.require, approve checking every existing row
         explicitly with check_requirements=True.
         """
+        _outside_batch()
         with self._database._transaction(write=True) as db:
             plan, additions = self._migration(db, link)
             if not plan.fields:
@@ -532,7 +569,10 @@ class _Collection(Generic[_T]):
                     last = _positive(identifier)
                     _positive(version)
                     data = self._values(payload, decode, additions)
-                    self._check_write(db, data)
+                    # Existing links survive a later archive. Check new links
+                    # and backfilled reference values like new assignments.
+                    previous = {k: v for k, v in data.items() if k not in plan.fields}
+                    self._check_write(db, data, previous)
                     checked += 1
                     if link is not None:
                         continue
@@ -584,12 +624,13 @@ class _Collection(Generic[_T]):
             db,
             payload,
         ):
-            previous = self._decode(payload, decode)
+            original = self._values(payload, decode)
+            previous = self._restore(original)
             proposed = self._decode(payload, decode)
             for key, value in changes.items():
                 object.__setattr__(proposed, key, value)
             encoded = self._encode(proposed)
-            self._check_payload(db, encoded)
+            self._check_payload(db, encoded, original)
             changed = {k for k, v in changes.items() if getattr(previous, k) != v}
             if changed:
                 self._restrict_links(db, identifier, changed)
@@ -638,15 +679,17 @@ class _Collection(Generic[_T]):
         where=None,
         between=None,
         contains=None,
+        order_by: str | None = None,
         oldest_first: bool = False,
     ) -> Page[_T]:
-        """Read 1–100 records in insertion order, newest first by default."""
+        """Read 1–100 records, newest first. See snapshots for sorting."""
         page = self.snapshots(
             cursor,
             limit,
             where=where,
             between=between,
             contains=contains,
+            order_by=order_by,
             oldest_first=oldest_first,
         )
         return page.map(lambda item: item.record)
@@ -659,26 +702,31 @@ class _Collection(Generic[_T]):
         where=None,
         between=None,
         contains=None,
+        order_by: str | None = None,
         oldest_first: bool = False,
     ) -> Page[Snapshot[_T]]:
-        """Match equality, half-open ranges and casefolded text before paging."""
+        """Match equality, half-open ranges and casefolded text before paging.
+
+        Use order_by="started" for event time instead of insertion order.
+        Default descending, oldest_first=True for ascending. Nulls sort last.
+        Keep filters and order fixed across pages. Restart if the boundary
+        record was changed or deleted. Field ordering scans all matching rows.
+        """
         if type(limit) is not int or not 1 <= limit <= 100:
             raise ValueError("Choose a limit from 1 to 100.")
         if type(oldest_first) is not bool:
             raise ValueError("Choose True or False for oldest_first.")
-        boundary = None
-        if cursor is not None:
-            if not (
-                type(cursor) is str
-                and 0 < len(cursor) <= 19
-                and cursor.isascii()
-                and cursor.isdecimal()
-                and not cursor.startswith("0")
-                and int(cursor) < 2**63
+        if order_by is not None:
+            if (
+                type(order_by) is not str
+                or order_by not in self._fields
+                or order_by in self._enums
             ):
-                raise ValueError(_BAD_CURSOR)
-            boundary = int(cursor)
-
+                raise ValueError("Choose a declared scalar field for order_by.")
+            return self._ordered_page(
+                order_by, oldest_first, cursor, limit, where, between, contains
+            )
+        boundary = None if cursor is None else _cursor_id(cursor)
         items = []
         with self._matching(
             where, between, contains, boundary, oldest_first, limit + 1
@@ -687,6 +735,42 @@ class _Collection(Generic[_T]):
                 if len(items) == limit:
                     return Page(items, str(items[-1].id))
                 items.append(Snapshot(identifier, revision, self._restore(data)))
+        return Page(items)
+
+    def _ordered_page(self, field, ascending, cursor, limit, where, between, contains):
+        from heapq import nlargest, nsmallest
+
+        # Never include the sort value in a cursor. Re-read its boundary row
+        # under the same filters and snapshot, including the actor scope.
+        prefix = f"{tuple(self._fields).index(field)}{'a' if ascending else 'd'}."
+        anchor = None
+        if cursor is not None:
+            if (
+                type(cursor) is not str
+                or len(cursor) > 64
+                or not cursor.startswith(prefix)
+            ):
+                raise ValueError(_BAD_CURSOR)
+            pair = cursor[len(prefix) :].split(".")
+            if len(pair) != 2:
+                raise ValueError(_BAD_CURSOR)
+            anchor = tuple(map(_cursor_id, pair))
+
+        def key(row):
+            value = row[2][field]
+            return (
+                value is None if ascending else value is not None,
+                _comparable(value),
+                row[0],
+            )
+
+        select = nsmallest if ascending else nlargest
+        after = (anchor, key, ascending) if anchor else None
+        with self._matching(where, between, contains, after=after) as matches:
+            rows = select(limit + 1, matches, key=key)
+        items = [Snapshot(i, rev, self._restore(data)) for i, rev, data in rows[:limit]]
+        if len(rows) > limit:
+            return Page(items, f"{prefix}{items[-1].id}.{items[-1].revision}")
         return Page(items)
 
     def count(self, *, where=None, between=None, contains=None) -> int:
@@ -721,6 +805,7 @@ class _Collection(Generic[_T]):
                 raise ValueError("Choose public, nonsensitive fields to export.")
         if len(set(selected)) != len(selected):
             raise ValueError("Choose each column only once.")
+        _outside_batch()
         target = Path(destination).absolute()
         if target.resolve() == self._database._path:
             raise ValueError("Choose an export path separate from the database.")
@@ -755,7 +840,15 @@ class _Collection(Generic[_T]):
 
     @contextmanager
     def _matching(
-        self, where, between, contains, boundary=None, oldest_first=False, count=-1
+        self,
+        where,
+        between,
+        contains,
+        boundary=None,
+        oldest_first=False,
+        count=-1,
+        *,
+        after=None,
     ):
         where = {} if where is None else dict(where)
         between = {} if between is None else dict(between)
@@ -808,7 +901,81 @@ class _Collection(Generic[_T]):
                 oldest_first,
                 -1 if where or between or contains else count,
             )
-            yield matches(rows)
+            if after is None:
+                yield matches(rows)
+                return
+            from operator import gt, lt
+
+            (identifier, expected), key, ascending = after
+            try:
+                revision, payload = self._database._lookup(
+                    db, self._name, self._schema, identifier
+                )
+            except Conflict:
+                raise ValueError(_BAD_CURSOR) from None
+            first = next(matches([(identifier, revision, payload)]), None)
+            if first is None or revision != expected:
+                raise ValueError(_BAD_CURSOR)
+            boundary_key = key(first)
+            later = gt if ascending else lt
+            yield (row for row in matches(rows) if later(key(row), boundary_key))
+
+
+def _task():
+    # Avoid paying for asyncio on ordinary script startup.
+    if "asyncio" not in sys.modules:
+        return None
+    try:
+        return sys.modules["asyncio"].current_task()
+    except RuntimeError:
+        return None
+
+
+class _Batch:
+    """Join collection operations from one synchronous owner only."""
+
+    def __init__(self, store, connection):
+        self.store = store
+        self.connection = connection
+        self.thread = get_ident()
+        self.task = _task()
+        self.busy = False
+
+    @contextmanager
+    def operation(self, store):
+        db = self.connection
+        if db is None or self.thread != get_ident() or self.task is not _task():
+            raise RuntimeError("Use the transaction only in the task that opened it.")
+        if self.store is not store:
+            raise RuntimeError("Bind all participating collections to the same store.")
+        if self.busy:
+            raise RuntimeError("Do not call the store from a transition check.")
+        if not db.in_transaction:
+            raise RuntimeError("The transaction has already rolled back.")
+        self.busy = True
+        try:
+            # A transition check can reject after UPDATE. Restore that operation
+            # even if the application catches the error inside the transaction.
+            db.execute("SAVEPOINT hug_operation")
+            try:
+                yield db
+            except BaseException:
+                if db.in_transaction:
+                    db.execute("ROLLBACK TO hug_operation")
+                raise
+            finally:
+                if db.in_transaction:
+                    db.execute("RELEASE hug_operation")
+        finally:
+            self.busy = False
+
+
+_batch: ContextVar[_Batch | None] = ContextVar("hug_store_batch", default=None)
+
+
+def _outside_batch():
+    if _batch.get() is not None:
+        raise RuntimeError("Run migrations, exports and backups outside a transaction.")
 
 
 class _SQLite:
@@ -836,9 +1003,35 @@ class _SQLite:
         return _Collection(self, name, record, check_update, reference_owner)
 
     @contextmanager
+    def transaction(self):
+        """Commit related collection changes together or roll back on an exception.
+
+        Use one store instance, keep the block synchronous and short, and
+        handle failures outside it for all-or-nothing behavior. A caught
+        operation failure undoes just that operation. External effects cannot
+        be undone. This explicit write scope may create the database file.
+        """
+        if _batch.get() is not None:
+            raise RuntimeError("Use one outer store transaction.")
+        with self._transaction(write=True, create=True) as db:
+            batch = _Batch(self, db)
+            token = _batch.set(batch)
+            try:
+                yield
+                if not db.in_transaction:
+                    raise RuntimeError("The transaction has already rolled back.")
+            finally:
+                batch.connection = None
+                _batch.reset(token)
+
+    @contextmanager
     def _transaction(self, *, write=False, create=False):
         import sqlite3
 
+        if batch := _batch.get():
+            with batch.operation(self) as db:
+                yield db
+            return
         statement = "BEGIN IMMEDIATE" if write else "BEGIN"
         if self._path is None:
             # Same transaction contract for isolated tests, no filesystem.
@@ -1015,6 +1208,7 @@ class _SQLite:
         """Create a private SQLite backup at a new path. Never overwrite an existing file."""
         import sqlite3
 
+        _outside_batch()
         target = Path(destination).absolute()
         with _private_copy(target) as temp, self._transaction() as source:
             if source is None or not self._initialized(source):
@@ -1042,6 +1236,7 @@ def sqlite(path: str | Path) -> _SQLite:
         saved = posts.get(identifier)
         posts.update(saved.id, saved.revision, text="Correction")
 
+    Use with db.transaction() for related writes on the same store.
     Private fields are stored too. Choose public columns explicitly in
     hug.table and check permissions in the application's reader and writer.
     """

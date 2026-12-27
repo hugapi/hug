@@ -72,10 +72,19 @@ for the current view. Tables with scheduled polling already refresh
 automatically. A return read checks access again and counts as activity.
 While you stay in the tab, choose **Refresh** to see new work.
 
-If a save is interrupted, use
-**Refresh** or reopen the original private URL and sign in again. Verify
-the revision and note before deciding whether another write is needed.
-Reopening loses unsaved drafts.
+## Recover from a brief interruption
+
+If the browser reports **Connection interrupted**, keep the tab open.
+You can keep editing text in that tab. Saves pause and nothing queues for
+later. Once the local server is reachable, choose **Check connection**.
+This checks the original session and member again without sending your draft,
+extending the session, or retrying an action.
+
+A lost reply can hide a successful save. Once connected, choose **Refresh**
+and compare the revision and note before deciding whether to save again.
+If access ended, reopen the current private link and sign in again.
+Closing the tab, reloading, or losing access discards the draft. File choices
+may need to be made again. There is no offline draft store.
 
 To test revocation, create an empty file called `Kim.revoked` beside
 `app.py`. Refresh as Kim. The next protected operation ends the session.
@@ -256,3 +265,52 @@ project titles before resuming work.
   editable fields and connects the two successful actions to Recent.
   The Python file has 137 nonblank lines. Explicit time formatting, project
   title lookup and repeated column names account for much of the display code.
+
+## Save a project and its first task together
+
+The workshop normally lets someone choose an existing project. For a
+different workflow, create both records at once. In the workshop module
+the two collections already use the same database object, `db`.
+
+```python
+def start_project(title: str, *, _actor):
+    with db.transaction():
+        project = projects.add(Project(title, _actor))
+        start(project, "Cut", "", _actor=_actor)
+    return "Project and first session saved."
+```
+
+The first session sees the new project immediately. Other connections see
+both changes after commit. Let an error leave the block to undo the entire
+group. Catch a conflict **outside** the block if both changes must succeed.
+Catching a failed operation inside lets earlier successful changes commit.
+Wait for commit before showing generated IDs or performing external effects.
+
+Keep the block synchronous and short. It takes a writer lock and can create
+the SQLite file. Use one store instance, even when two handles would name
+the same file. Run backups, migrations and exports separately. The store
+cannot roll back external effects such as a message you sent. Calling
+`start` directly runs ordinary Python. The collection still enforces its
+own constraints and references.
+
+## Retire a choice and keep its history
+
+Give Project a field `archived: bool = False` and declare the policy on
+the selectable ID. Use the same annotation on the stored session and form.
+
+```python
+ProjectID = Annotated[int, hug.Reference(projects, label="title", archived="archived")]
+```
+
+After checking permission, call `projects.update(entry, revision, archived=True)`.
+Searches omit it. A stale submission or a new link fails even if someone
+still has the old ID. Existing sessions can still be corrected without
+changing the project. Read historical labels through an authorized
+`projects.get(entry)`. A direct lookup bypasses picker policy. Restore
+the choice by setting the flag to False with its current revision.
+Deletion remains blocked while other records link to it.
+
+For existing data, back up and migrate the boolean field first. Before
+retiring any project, review `sessions.plan_migration(link="project")`
+and migrate that link alone with a fresh backup as above. Every current
+selection must still be active. This change cannot remove an owner check.

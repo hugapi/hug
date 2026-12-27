@@ -120,3 +120,77 @@ class Queries(unittest.TestCase):
         with patch.object(jobs, "_values", side_effect=insert_after_first_read) as read:
             self.assertEqual(jobs.sum("minutes"), 30)
         self.assertEqual(jobs.sum("minutes"), 60)
+
+    def test_order_by_occurrence_ties_nulls_and_filters(self):
+        for db in self.stores():
+            jobs = db.collection("jobs", Task)
+            jobs.add(Task("Last", None, started=START + HOUR))
+            jobs.add(Task("Other team", 30, _team="west"))
+            jobs.add(Task("First", 15, started=START - HOUR))
+            jobs.add(Task("Middle", 5))
+            jobs.add(Task("Middle tie", 5))
+
+            def titles(field, ascending, jobs=jobs):
+                cursor = None
+                result = []
+                for _ in range(5):
+                    page = jobs.recent(
+                        cursor,
+                        1,
+                        order_by=field,
+                        oldest_first=ascending,
+                        where={"_team": "east"},
+                    )
+                    result.extend(job.title for job in page.items)
+                    cursor = page.next_cursor
+                    if cursor is None:
+                        return result
+                self.fail("paging did not finish")
+
+            self.assertEqual(
+                titles("started", True), ["First", "Middle", "Middle tie", "Last"]
+            )
+            self.assertEqual(
+                titles("started", False), ["Last", "Middle tie", "Middle", "First"]
+            )
+            self.assertEqual(
+                titles("minutes", True), ["Middle", "Middle tie", "First", "Last"]
+            )
+            self.assertEqual(
+                titles("minutes", False), ["First", "Middle tie", "Middle", "Last"]
+            )
+
+    def test_ordered_cursor_checks_scope_revision_direction_and_column(self):
+        jobs = store.memory().collection("jobs", Task)
+        one = jobs.add(Task("private-sort-value", 10))
+        jobs.add(Task("Another project", 6))
+        cursor = jobs.snapshots(limit=1, order_by="title").next_cursor
+        self.assertNotIn("private", cursor)
+        for options in (
+            {"order_by": "started"},
+            {"order_by": "title", "oldest_first": True},
+            {"order_by": "title", "where": {"_team": "west"}},
+            {},
+        ):
+            with self.assertRaisesRegex(ValueError, "cursor"):
+                jobs.snapshots(cursor, **options)
+        for bad in (
+            "",
+            1,
+            "1",
+            "1a.0.4",
+            cursor + "０",
+            cursor + ".",
+            cursor + "0" * 6000,
+        ):
+            with self.assertRaisesRegex(ValueError, "cursor"):
+                jobs.recent(bad, order_by="title")
+        for bad in ("absent", ["title"], True):
+            with self.assertRaisesRegex(ValueError, "order_by"):
+                jobs.recent(order_by=bad)
+        jobs.update(one, 1, title="New")
+        with self.assertRaisesRegex(ValueError, "cursor"):
+            jobs.recent(cursor, order_by="title")
+        jobs.delete(one, 2)
+        with self.assertRaisesRegex(ValueError, "cursor"):
+            jobs.recent(cursor, order_by="title")

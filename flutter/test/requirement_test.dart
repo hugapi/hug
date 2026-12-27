@@ -39,6 +39,31 @@ Widget app(
 
 void main() {
   testWidgets(
+    'A required boolean uses literal choices until explicitly selected',
+    (tester) async {
+      final sent = <Map<String, dynamic>>[];
+      await tester.pumpWidget(
+        app([
+          {
+            ...flag,
+            'kind': 'choice',
+            'choices': ['true', 'false'],
+            'required': true,
+          },
+          note,
+        ], sent),
+      );
+      expect(find.text(noteMessage), findsNothing);
+      await tester.tap(find.text('Flag (required)'));
+      await tester.pumpAndSettle();
+      await tester.tap(find.text('true').last);
+      await tester.pumpAndSettle();
+      expect(find.text(noteMessage), findsOneWidget);
+      expect(sent, isEmpty);
+    },
+  );
+
+  testWidgets(
     'Conditional guidance follows the switch without validating locally',
     (tester) async {
       final sent = <Map<String, dynamic>>[];

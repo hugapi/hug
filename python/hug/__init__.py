@@ -36,6 +36,7 @@ from ._invariants import (
 )
 from ._lifespan import lifespan
 from ._pages import HTML as html
+from ._postconditions import ensure
 from ._references import Reference
 from ._registry import assets, cli, get, page, post, site, stream, ui
 
@@ -54,6 +55,7 @@ __all__ = [
     "assets",
     "cli",
     "column",
+    "ensure",
     "example",
     "form",
     "get",

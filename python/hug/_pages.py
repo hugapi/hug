@@ -247,6 +247,8 @@ def describe(
         return plan, frozenset(field[0] for field in fields)
 
     def reader(function, names, resources):
+        if inspect.isfunction(function) and "__hug_ensure__" in vars(function):
+            raise ValueError("Use hug.ensure on a form action, not a table reader.")
         if inspect.isfunction(function) and "__hug_require__" in vars(function):
             raise ValueError("Use hug.require on a form action, not a table reader.")
         inspect_reader = (

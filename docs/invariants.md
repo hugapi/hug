@@ -193,6 +193,51 @@ For a [field addition](2.-message-board.md#add-a-field-to-an-existing-collection
 review the rules first and pass `check_requirements=True` to `migrate`
 to check every backfilled record. A failed check rolls back the change.
 
+## Check a relationship after a handler returns
+
+You can check the public result against selected inputs. For example, an
+invoice with no fees must charge exactly the quoted unit price times the
+quantity.
+
+```python
+import hug
+
+
+def _correct_total(result, quantity, unit_price):
+    return result == quantity * unit_price
+
+
+@hug.ensure(_correct_total)
+def total(quantity: int, unit_price: int = 5) -> int:
+    return quantity * unit_price
+```
+
+Try `hug run total 3`. Then introduce an error by adding one to the
+return value. Hug withholds the incorrect total. It does not retry the
+handler or ask the caller to correct valid input.
+
+Use a synchronous Python predicate with a named `result` and only the
+public scalar inputs you need. A handler using this decorator must reserve
+the name `result`. Plain text, numbers and booleans include their converted
+defaults. Leave actors, sensitive inputs, records, lists, references and
+custom conversions out of the predicate signature. Each predicate gets a
+separate copy of the public result after projection and scalar checks.
+A returned record is a dictionary of its exposed fields.
+
+Return exactly `True` for success. `False` signals a broken guarantee.
+An exception or any other value means the check could not complete.
+Use this on form actions and non-streaming operations. Direct Python calls
+stay unchanged. Source inspection, preview and input validation never run
+the check. Runtime inspection of registered functions lists the dependencies.
+Even identical names in two snapshots warrant code review because the
+predicate itself may have changed.
+
+Keep checks free of effects. The handler may already have saved changes.
+Verify the stored state before repeating an action. For a rule that must
+prevent a write, check it inside the transaction, for instance with
+`check_update` on a collection. If the action succeeds and a linked reader
+then fails, refresh just the reader.
+
 ## Know what runs
 
 The Hug binder checks scalar bounds on CLI, JSON and form submissions.

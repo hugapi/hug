@@ -12,12 +12,14 @@ class Reference:
 
     Set owner to the collection field that must match the trusted _actor.
     Omitting owner deliberately shares this lookup with all form users.
+    Set archived to a boolean field to retire choices without erasing history.
     Direct Python calls bypass interface checks. Use resolve() there.
     """
 
     collection: object = field(repr=False)
     label: str = field(kw_only=True)
     owner: str | None = field(default=None, kw_only=True)
+    archived: str | None = field(default=None, kw_only=True)
 
     def __post_init__(self):
         from .store import _Collection
@@ -38,12 +40,20 @@ class Reference:
         ):
             raise ValueError("Choose a text or integer field for the record owner.")
 
+        if self.archived is not None and (
+            type(self.archived) is not str
+            or fields.get(self.archived) is not bool
+            or self.archived in self.collection._optional
+        ):
+            raise ValueError("Choose a non-null boolean field for archived.")
+
     def _scope(self, actor):
+        active = {} if self.archived is None else {self.archived: False}
         if self.owner is None:
-            return {}
+            return active
         if type(actor) is not self.collection._fields[self.owner]:
             raise PermissionError
-        return {self.owner: actor}
+        return {**active, self.owner: actor}
 
     def resolve(self, identifier: int, *, actor=None):
         """Read a current snapshot. Missing and out-of-scope IDs look identical."""

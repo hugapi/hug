@@ -118,11 +118,20 @@ class Workshop(unittest.TestCase):
             original = self.clients.clients[self.jo][0].account
             now.return_value = 18
             self.assertIn("rows", self.read(self.jo))
+            self.assertEqual(
+                self.clients.respond({"action": "check_session", "access": self.kim}),
+                {"connected": True},
+            )
             self.assertTrue(
                 self.clients.respond({"action": "bad", "access": self.kim})["denied"]
             )
             now.return_value = 20
             self.clients.expire()
+            self.assertTrue(
+                self.clients.respond({"action": "check_session", "access": self.kim})[
+                    "denied"
+                ]
+            )
             self.assertTrue(self.read(self.kim)["denied"])
             now.return_value = 26
             self.assertIn("rows", self.read(self.jo))
@@ -183,6 +192,33 @@ class Workshop(unittest.TestCase):
         latest, earlier = self.read(self.kim)["rows"]
         self.assertEqual(latest[3], "Polish")
         self.assertEqual(earlier, done)
+
+    def test_session_check_requires_same_member_and_never_runs_page_or_reader(self):
+        probe = {"action": "check_session", "access": self.kim}
+        with (
+            patch.object(self.app.sessions, "snapshots", side_effect=AssertionError),
+            patch.object(self.app.sessions, "add", side_effect=AssertionError),
+            patch.object(
+                self.clients.clients[self.kim][0], "respond", side_effect=AssertionError
+            ),
+        ):
+            self.assertEqual(self.clients.respond(probe), {"connected": True})
+            first, second = os.environ["WORKSHOP_KIM"], os.environ["WORKSHOP_JO"]
+            os.environ.update(WORKSHOP_KIM=second, WORKSHOP_JO=first)
+            self.assertEqual(self.clients.respond(probe), {"denied": True})
+            os.environ.update(WORKSHOP_KIM=first, WORKSHOP_JO=second)
+            self.assertEqual(self.clients.respond(probe), {"denied": True})
+        self.assertNotIn(self.kim, self.clients.clients)
+        self.assertEqual(self.read(self.jo)["rows"], [])
+        self.assertEqual(
+            self.clients.respond({"action": "check_session"}), {"denied": True}
+        )
+        self.assertEqual(
+            self.clients.respond(
+                {"action": "check_session", "access": self.jo, "values": {}}
+            ),
+            {"denied": True},
+        )
 
     def test_lookup_and_mutation_require_current_membership(self):
         self.assertTrue(self.login("invalid")["denied"])

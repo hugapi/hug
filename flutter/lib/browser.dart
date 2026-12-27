@@ -68,11 +68,16 @@ void _protectedPage() {
 
 Future<Map<String, dynamic>> request(Map<String, dynamic> message) async {
   if (_departed) return {'denied': true};
-  final response = await http.post(
-    _endpoint,
-    headers: _headers,
-    body: utf8.encode(jsonEncode(message)),
-  );
+  // Neither a reconnect probe nor a write may follow a redirect to a new
+  // origin or app. Each operation below issues exactly one request.
+  final post = http.Request('POST', _endpoint)
+    ..followRedirects = false
+    ..headers.addAll(_headers)
+    ..bodyBytes = utf8.encode(jsonEncode(message));
+  final pending = post.send().then(http.Response.fromStream);
+  final response = message['action'] == 'check_session'
+      ? await pending.timeout(const Duration(seconds: 8))
+      : await pending;
   if (message['action'] == 'open' && response.statusCode == 403) {
     // A normal reload can lose the original fragment. Never persist a launch
     // link or an account token in browser storage to make Back work.
@@ -83,6 +88,12 @@ Future<Map<String, dynamic>> request(Map<String, dynamic> message) async {
             'Reopen the original private link printed by hug in your terminal.',
       },
     };
+  }
+  if (response.statusCode == 403 && _access != null) {
+    // A different launch at the same loopback address cannot resume this
+    // account. Never silently authenticate again or reuse its private draft.
+    _access = null;
+    return {'denied': true};
   }
   if (response.statusCode != 200) throw StateError('Session rejected');
   final reply =
