@@ -1,6 +1,7 @@
 """Check touch, keyboard input and recovery against an independent desk session."""
 
 import argparse
+import ast
 import re
 import runpy
 import secrets
@@ -58,7 +59,12 @@ def trial(driver, browser, desktop, args):
         profile.pop("is_mobile")
     with tempfile.TemporaryDirectory() as temp:
         root = Path(temp)
-        (root / "app.py").write_bytes(SHARED["SOURCE"].read_bytes())
+        source = SHARED["SOURCE"].read_bytes()
+        (root / "app.py").write_bytes(source)
+        peers = any(
+            isinstance(node, ast.keyword) and node.arg == "notify_peers"
+            for node in ast.walk(ast.parse(source))
+        )
         app = args.app.resolve()
         review = SHARED["revision"](app, root)
         codes = {name: secrets.token_hex(16) for name in ("Jo", "Kim")}
@@ -93,11 +99,11 @@ def trial(driver, browser, desktop, args):
                     else None
                 ),
             )
-            exercise(url, phone, desk, codes, args.focus_only)
+            exercise(url, phone, desk, codes, args.focus_only, peers)
             assert not failures
 
 
-def exercise(url, phone, desk, codes, focus_only):
+def exercise(url, phone, desk, codes, focus_only, peers):
     base = url.partition("#")[0]
     requests = []
     outbound = []
@@ -189,8 +195,12 @@ def exercise(url, phone, desk, codes, focus_only):
     TEAM["type_in"](desk, "Search Project", "bin")
     click(desk, "Search")
     click(desk, "Cabinet · ID 1")
+    expect(desk.get_by_role("textbox", name="Search Project")).to_have_count(0)
+    frames(desk)
     click(desk, "Task (required)")
     desk.get_by_role("menuitem", name="Cut").dispatch_event("click")
+    expect(desk.get_by_role("button", name="Task (required) Cut")).to_be_attached()
+    frames(desk)
     click(desk, "Start session")
     expect(
         desk.get_by_role("group", name=re.compile("Recent .*Entry 2 Revision 1"))
@@ -206,12 +216,25 @@ def exercise(url, phone, desk, codes, focus_only):
             )
         ).to_be_attached()
 
+    if peers:
+        # Discovery of another member's write must not silently replace a
+        # snapshot or submit the current draft.
+        prior = requests.count(("Kim", "read"))
+        button("Check for changes · Recent")
+        expect(
+            phone.get_by_role("group", name=re.compile("New data available"))
+        ).to_be_attached()
+        assert requests[-1] == ("Kim", "check_changes")
+        assert requests.count(("Kim", "read")) == prior
+        assert requests.count(("Kim", "create_project")) == 1
     button("Refresh")
     row(phone, 1, "Running", "Jo")
     button("Edit entry 2")
     click(desk, "Edit entry 2")
     click(desk, "Status (required) Running")
     desk.get_by_role("menuitem", name="Done").dispatch_event("click")
+    expect(desk.get_by_role("button", name="Status (required) Done")).to_be_attached()
+    frames(desk)
     TEAM["type_in"](desk, "Note (required)", "Ready")
     click(desk, "Save changes")
     row(desk, 2, "Done", "Jo", "Ready")

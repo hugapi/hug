@@ -52,3 +52,15 @@ The managed launch checks the sign-in boundary. Only the independent app
 receives member codes. This exercise covers browser studio and browser
 apps on one machine. It does not establish physical mobile or desktop
 host behavior, deployment readiness or the safety of an arbitrary project.
+
+## Peer notifications
+
+The fixture at `ac5a5e26` adds `notify_peers="workshop"`. With editor
+`ba02888c` (wheel digest prefix `e3f3b1831848`) on core `7b28f852`,
+the same reviewed table edit preserved the notification channel and
+actor declaration. Fresh launch, cancellation, stale Python and stale
+layout checks passed. The independent [app-only installation](workshop-webkit.md)
+at `cb824664` ran the saved page including the peer notification checks,
+concurrent corrections, revocation and restart.
+The same editor also passed the exercise with the `c87dadb7` example
+using `item.row` and the app-only installation from `ac5a5e26`.
