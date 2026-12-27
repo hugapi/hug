@@ -74,10 +74,7 @@ ThemeData hugSiteTheme(BuildContext context, Map<String, dynamic> style) {
   final current = Theme.of(context);
   final accent = style['accent'];
   final theme = accent is String && !MediaQuery.highContrastOf(context)
-      ? hugTheme(
-          current.brightness,
-          accent: Color(0xff000000 | int.parse(accent.substring(1), radix: 16)),
-        )
+      ? HugAppearance.siteAccent(context, accent)
       : current;
   final text = theme.textTheme;
   return theme.copyWith(

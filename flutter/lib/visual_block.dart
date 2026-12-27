@@ -113,7 +113,7 @@ class HugVisualBlock extends StatelessWidget {
     super.key,
     required this.node,
     required this.render,
-    this.spacing = 18,
+    this.spacing,
     this.decorate,
     this.parkManual,
     this.gap,
@@ -122,7 +122,9 @@ class HugVisualBlock extends StatelessWidget {
   });
   final VisualNode node;
   final Widget Function(VisualNode) render;
-  final double spacing;
+
+  /// Explicit site spacing takes precedence over inherited appearance tokens.
+  final double? spacing;
   final Widget Function(VisualNode, Widget)? decorate;
 
   /// Only the live host can park an independent form. Null keeps the tool
@@ -320,7 +322,7 @@ class HugVisualBlock extends StatelessWidget {
             spacing: _number(
               item,
               'gap',
-              HugAppearance.spacing(context, spacing),
+              spacing ?? HugAppearance.spacing(context, 18),
             ),
             children: [
               Semantics(
@@ -351,7 +353,7 @@ class HugVisualBlock extends StatelessWidget {
                 spacing: _number(
                   item,
                   'gap',
-                  HugAppearance.spacing(context, spacing),
+                  spacing ?? HugAppearance.spacing(context, 18),
                 ),
                 render: (index) => _slot(context, item, index, false),
               );
@@ -489,11 +491,15 @@ class HugVisualBlock extends StatelessWidget {
     final grid = parent['kind'] == 'grid';
     final row = parent['kind'] == 'row';
     final nowrap = parent['wrap'] == false && (row || grid);
-    final gapX = _number(parent, 'gap', HugAppearance.spacing(context, 20));
+    final gapX = _number(
+      parent,
+      'gap',
+      spacing ?? HugAppearance.spacing(context, 20),
+    );
     final gapY = _number(
       parent,
       'gap',
-      HugAppearance.spacing(context, spacing),
+      spacing ?? HugAppearance.spacing(context, 18),
     );
     return LayoutBuilder(
       builder: (context, box) {
