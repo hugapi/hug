@@ -57,6 +57,7 @@ extension _Settings on _EditorState {
           input('Section function name', d.text, (s) => d.text = s),
         ],
         'insert_section' => shared(),
+        'edit_section' => sectionSettings(),
         _ => throw StateError('Unknown page operation'),
       },
     ];

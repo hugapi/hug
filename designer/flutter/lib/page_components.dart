@@ -152,6 +152,7 @@ class _Draft {
         navigation[entry[1]] = entry[0];
       }
     }
+    if (kind == 'edit_section') sectionEdit = _SectionEdit(doc!, layer!);
     if (kind == 'insert_section')
       position = gap ?? _items(node['children']).length;
   }
@@ -217,6 +218,7 @@ class _Draft {
   Map<String, String> navigation = {};
   _Place? move;
   Data? section;
+  late final _SectionEdit sectionEdit;
   final arguments = <String, String>{};
 
   String get title => switch (kind) {
@@ -224,6 +226,7 @@ class _Draft {
     'attach' => 'Add a page to this file',
     'insert' => 'Insert component',
     'insert_section' => 'Insert shared section',
+    'edit_section' => 'Edit shared section',
     'extract_section' => 'Create shared section',
     'text' => 'Edit text',
     'button' => 'Edit button caption',
@@ -364,6 +367,9 @@ class _Draft {
           {'op': kind, 'path': path, 'value': _required(text, 'text')},
         ],
       };
+    }
+    if (kind == 'edit_section') {
+      return {'op': 'manage', ...base, 'operation': sectionEdit.operation()};
     }
     final values = switch (kind) {
       'attach' => _creation(),
