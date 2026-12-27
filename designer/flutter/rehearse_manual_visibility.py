@@ -14,6 +14,7 @@ from playwright.sync_api import expect, sync_playwright
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 from rehearse import button, enter, visit
+from rehearse_focus import review, stop
 from rehearse_reuse import save
 from rehearse_visibility import RESET, narrow, protected, visibility
 from rehearse_visual import EXPORT, MODULE, canvas, click, exchange, fixture, safe
@@ -169,6 +170,53 @@ def submit(page, root):
     assert not (root / "calls").exists()
 
 
+def focused(browser, root, studio):
+    command = [studio, "hug", "design", "--web", "--no-open", MODULE]
+    with visit(browser, root, command) as page:
+        canvas(page)
+        click(page, FORM + " Form")
+        focus = {"kind": "action", "name": "export_activity"}
+        approval = review(page, focus)
+        assert not (root / "imported").exists()
+        with exchange(page, "op", "adaptive_run") as event:
+            click(page, "Trust and run")
+        assert event.value.request.post_data_json["approval"] == approval
+        active = event.value.json()["result"]
+        app = browser.new_page(viewport={"width": 390, "height": 920})
+        effects = []
+        app.on(
+            "request",
+            lambda r: (
+                effects.append(r.post_data_json["action"])
+                if r.method == "POST"
+                else None
+            ),
+        )
+        try:
+            app.goto(active["url"])
+            notice = app.locator("flt-semantics").get_by_text(
+                "The requested item is hidden in this layout.", exact=True
+            )
+            expect(notice).to_be_attached(timeout=10000)
+            expect(button(app, FORM)).to_have_count(0)
+            expect(
+                app.get_by_role("group", name="Activities No entries yet.")
+            ).to_be_attached()
+            resize(app, 1200)
+            expect(notice).to_have_count(0)
+            enter(app, FIELD, DRAFT)
+            resize(app, 390)
+            expect(notice).to_be_attached()
+            resize(app, 1200)
+            app.get_by_role("textbox", name=FIELD).click()
+            expect(app.get_by_role("textbox", name=FIELD)).to_have_value(DRAFT)
+            assert effects == ["open", "read"]
+        finally:
+            app.close()
+            stop(page, active, dirty=False)
+        assert not (root / "exports").exists()
+
+
 def trial(browser, root, studio, app):
     source = project(root)
     layout = root / "hug.layout.toml"
@@ -177,6 +225,7 @@ def trial(browser, root, studio, app):
     with visit(browser, root, [*command, "."]) as page:
         saved = design(page, layout)
     assert set(root.iterdir()) == {root / MODULE, layout}
+    focused(browser, root, studio)
     with visit(browser, root, run) as page:
         submit(page, root)
     assert layout.read_bytes() == saved
