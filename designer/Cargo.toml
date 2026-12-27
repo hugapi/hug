@@ -14,6 +14,8 @@ hug-core = { path = "../crates/hug-core" }
 hug-author = { path = "../crates/hug-author" }
 hug-render = { path = "../crates/hug-render", features = ["preview"] }
 hug-source = { path = "../crates/hug-source" }
+ruff_python_ast = "=0.0.25"
+ruff_python_parser = "=0.0.25"
 serde = { version = "1", features = ["derive"] }
 serde_json = "1"
 sha2 = "0.10"

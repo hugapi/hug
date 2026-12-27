@@ -11,6 +11,7 @@ mod library;
 mod library_workspace;
 mod pages;
 mod pipe;
+mod refresh;
 mod repair;
 mod run;
 mod storage;

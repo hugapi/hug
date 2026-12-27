@@ -508,6 +508,8 @@ dependencies = [
  "hug-render",
  "hug-source",
  "png",
+ "ruff_python_ast",
+ "ruff_python_parser",
  "rustix",
  "serde",
  "serde_json",
