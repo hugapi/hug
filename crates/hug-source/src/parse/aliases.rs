@@ -8,6 +8,7 @@ use std::collections::BTreeMap;
 
 #[derive(Default)]
 pub(super) struct Aliases<'a> {
+    pub(super) enums: super::enums::Enums<'a>,
     pub(super) outputs: super::outputs::Outputs,
     pub(super) records: super::records::Records<'a>,
     pub(super) values: BTreeMap<&'a str, &'a Expr>,
@@ -160,8 +161,9 @@ pub(super) fn collect<'a>(
     // A large choice set can be referenced thousands of times in a small
     // file. Bound expansion before copying values into per-field evidence.
     // Count the whole module so target selection and hover stay consistent.
-    if !aliases.values.is_empty() {
-        let mut remaining = 4 * 1024 * 1024;
+    aliases.enums = super::enums::collect(body, exports, bindings);
+    if !aliases.values.is_empty() || !aliases.enums.is_empty() {
+        let mut remaining = 4 * 1024 * 1024usize;
         for stmt in body {
             let Stmt::FunctionDef(f) = stmt else { continue };
             for param in f.parameters.iter() {
@@ -171,6 +173,12 @@ pub(super) fn collect<'a>(
                 let Expr::Name(n) = nullable_member(expr).unwrap_or(expr) else {
                     continue;
                 };
+                if let Some(def) = aliases.enums.get(nullable_member(expr).unwrap_or(expr)) {
+                    let Some(rest) = remaining.checked_sub(def.cost) else {
+                        return Aliases::default();
+                    };
+                    remaining = rest;
+                }
                 if let Some(value) = aliases.values.get(n.id.as_str()) {
                     let bytes = value.range().len().to_usize();
                     if bytes > remaining {

@@ -351,6 +351,10 @@ fn describe(
             _ => base,
         };
         let kind = match resolved {
+            _ if aliases.enums.get(base).is_some() => {
+                *budget = budget.checked_sub(aliases.enums.get(base)?.cost)?;
+                "enum"
+            }
             Expr::Name(n)
                 if n.id != "UTC"
                     && temporal.contains(n.id.as_str())
@@ -376,6 +380,7 @@ fn describe(
         if let Some(default) = a.value.as_deref() {
             let valid = match (kind, default) {
                 (_, Expr::NoneLiteral(_)) => matches!(ty, Expr::BinOp(_)),
+                ("enum", Expr::Attribute(_)) => aliases.enums.member(base, default).is_some(),
                 ("choice", Expr::StringLiteral(lit)) => super::literal_choices(resolved)?
                     .iter()
                     .any(|s| s == lit.value.to_str()),
@@ -409,7 +414,12 @@ fn describe(
         record.leaves.last()?.control?;
         record.columns.push(OutputField {
             name: name.into(),
-            kind: if kind == "choice" { "str" } else { kind }.into(),
+            kind: if matches!(kind, "choice" | "enum") {
+                "str"
+            } else {
+                kind
+            }
+            .into(),
             fields: None,
         });
     }

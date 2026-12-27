@@ -7,9 +7,10 @@ import sys
 from contextlib import redirect_stdout
 from dataclasses import is_dataclass
 from datetime import date, datetime, time
+from enum import EnumType
 from pathlib import Path
 from types import NoneType, UnionType
-from typing import Annotated, Union, get_args, get_origin
+from typing import Annotated, Literal, Union, get_args, get_origin
 
 from ._components import Page
 from ._invariants import bounds, control, requirements, result_bounds
@@ -60,6 +61,11 @@ def _shape(annotation, include):
             )
         if hint is None:
             hint = NoneType
+        if isinstance(hint, EnumType) or (
+            origin is Literal and args and all(type(value) is str for value in args)
+        ):
+            # A selected output need not advertise every possible value.
+            return "str", _SCALARS[str]
         if isinstance(hint, type) and hint in _SCALARS:
             return hint.__name__, _SCALARS[hint]
         if origin is Page and len(args) == 1:

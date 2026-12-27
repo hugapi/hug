@@ -10,6 +10,7 @@ mod aliases;
 mod bindings;
 mod bounds;
 mod checks;
+mod enums;
 mod exports;
 mod files;
 mod hover;
@@ -537,10 +538,25 @@ fn parameter(
             .filter(|value| value.end() < n.start()),
         _ => None,
     };
+    let enumeration = base
+        .filter(|_| !redact)
+        .and_then(|expr| aliases.enums.get(expr));
+    let enum_choice = base.and_then(|expr| default.and_then(|d| aliases.enums.member(expr, d)));
+    let valid_enum = enumeration.filter(|_| {
+        default.is_none()
+            || enum_choice.is_some()
+            || (nullable.is_some() && matches!(default, Some(Expr::NoneLiteral(_))))
+    });
+    if valid_enum.is_some() {
+        if let Some(Expr::Name(n)) = base {
+            hint = Some(format!("{}{suffix}", n.id));
+        }
+    }
     let choices = alias
         .or(base)
         .filter(|_| !redact)
         .and_then(literal_choices)
+        .or_else(|| valid_enum.map(|def| def.choices.clone()))
         .unwrap_or_default();
     let resolved = if alias.is_some() && !choices.is_empty() {
         let suffix = if nullable.is_some() { " | None" } else { "" };
@@ -574,11 +590,19 @@ fn parameter(
         Some(Expr::StringLiteral(lit)) => choices.iter().position(|s| s == lit.value.to_str()),
         _ => None,
     };
-    let safe_default = visible.and_then(|expr| default_display(expr, choice.is_some()));
+    let safe_default = visible.and_then(|expr| {
+        if let (Some(_), Some(_), Expr::Attribute(a)) = (valid_enum, enum_choice, expr) {
+            let Expr::Name(n) = a.value.as_ref() else {
+                return None;
+            };
+            return Some(format!("{}.{}", n.id, a.attr));
+        }
+        default_display(expr, choice.is_some())
+    });
     // Keep the resolved index separate from the quoted display spelling.
     let default_choice = choice.filter(|_| {
         matches!(visible, Some(Expr::StringLiteral(lit)) if !lit.value.is_implicit_concatenated())
-    });
+    }).or(valid_enum.and(enum_choice));
     if default.is_some() {
         display.push_str(" = ");
         display.push_str(safe_default.as_deref().unwrap_or("..."));

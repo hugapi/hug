@@ -27,6 +27,13 @@ impl<'a> SourceOrderVisitor<'a> for Names<'a> {
         }
     }
 
+    // A keyword label never binds its spelling in the caller's scope.
+    // In particular hug.require(..., field=...) can coexist with
+    // "from dataclasses import field". Its value can still bind a name.
+    fn visit_keyword(&mut self, keyword: &'a ruff_python_ast::Keyword) {
+        self.visit_expr(&keyword.value);
+    }
+
     fn visit_identifier(&mut self, id: &'a Identifier) {
         *self.bindings.entry(id.as_str()).or_default() += 1;
     }

@@ -8,6 +8,7 @@ from collections.abc import Callable
 from contextlib import closing, contextmanager
 from dataclasses import MISSING, dataclass, field, fields, is_dataclass
 from datetime import UTC, date, datetime, time
+from enum import EnumType
 from pathlib import Path
 from tempfile import TemporaryDirectory
 from threading import RLock
@@ -15,6 +16,7 @@ from types import UnionType
 from typing import (
     Annotated,
     Generic,
+    Literal,
     TypeVar,
     Union,
     get_args,
@@ -24,6 +26,7 @@ from typing import (
 from weakref import finalize
 
 from ._components import Page
+from ._enums import Choices
 from ._errors import InputError
 from ._invariants import Duration, evaluate, record_requirements, result_bounds
 from ._references import Reference
@@ -59,7 +62,7 @@ class Snapshot(Generic[_T]):
 
 @dataclass(frozen=True, slots=True)
 class Migration:
-    """New fields in declaration order and the number of records to backfill."""
+    """Added fields or expanded choices, in order, and records to check."""
 
     fields: tuple[str, ...]
     records: int
@@ -86,6 +89,21 @@ def _unique_fields(pairs):
     if len(data) != len(pairs):
         raise ValueError
     return data
+
+
+def _more_choices(previous, current):
+    if type(previous) is not dict or type(current) is not dict:
+        return False
+    options = previous.get("choices")
+    return (
+        previous.keys() == current.keys() == {"type", "choices"}
+        and previous["type"] == current["type"]
+        and type(options) is list
+        and bool(options)
+        and all(type(value) is str for value in options)
+        and sorted(set(options)) == options
+        and set(options) < set(current["choices"])
+    )
 
 
 def _positive(value):
@@ -163,20 +181,38 @@ class _Collection(Generic[_T]):
         self._references = {}
         self._reference_owner = reference_owner
         self._bounds = {}
+        self._enums = {}
+        self._literals = {}
         self._fields = {}
         self._optional = set()
         schema = {}
         for f in fields(record):
             kind, nullable, reference, rule, unit = _stored_type(hints[f.name])
+            choices = None
             if nullable:
                 self._optional.add(f.name)
-            if kind not in (str, int, float, bool, date, datetime, time):
+            if get_origin(kind) is Literal:
+                options = get_args(kind)
+                if not options or not all(type(value) is str for value in options):
+                    raise TypeError("Use string Literal choices.")
+                self._literals[f.name] = frozenset(options)
+                description = "literal"
+                choices = sorted(self._literals[f.name])
+                kind = str
+            elif isinstance(kind, EnumType):
+                self._enums[f.name] = Choices(kind, f.name)
+                description = "enum"
+                choices = sorted(self._enums[f.name].members)
+            elif kind in (str, int, float, bool, date, datetime, time):
+                description = kind.__name__ if unit is None else f"duration:{unit}"
+            else:
                 raise TypeError(
-                    "Use str, int, float, bool, date, local time or aware datetime fields, optionally nullable."
+                    "Use str, int, float, bool, date, local time, aware datetime or string Enum fields, optionally nullable."
                 )
             self._fields[f.name] = kind
-            description = kind.__name__ if unit is None else f"duration:{unit}"
             schema[f.name] = description + ("?" if nullable else "")
+            if choices is not None:
+                schema[f.name] = {"type": schema[f.name], "choices": choices}
             if reference is not None:
                 self._references[f.name] = reference
             if rule is not None:
@@ -218,13 +254,20 @@ class _Collection(Generic[_T]):
             raise ValueError("Choose a declared record field.")
         if value is not None or key not in self._optional:
             _validate(self._fields[key], value)
+            if key in self._literals and value not in self._literals[key]:
+                raise ValueError("Expected a declared Literal choice.")
+
+    def _wire(self, key, value):
+        if key in self._enums and value is not None:
+            return self._enums[key].encode(value)
+        return value.isoformat() if isinstance(value, (date, time)) else value
 
     def _encode(self, record):
         data = {}
         for key in self._fields:
             value = getattr(record, key)
             self._validate_field(key, value)
-            data[key] = value.isoformat() if isinstance(value, (date, time)) else value
+            data[key] = self._wire(key, value)
         return json.dumps(data, sort_keys=True)
 
     def add(self, record: _T, *, operation: str | None = None) -> int:
@@ -291,7 +334,7 @@ class _Collection(Generic[_T]):
                     key
                     for key, spec in schema.items()
                     if isinstance(spec, dict)
-                    and spec["reference"] == self._name
+                    and spec.get("reference") == self._name
                     and (changes is None or spec["owner"] in changes)
                 ]
                 if keys:
@@ -325,6 +368,8 @@ class _Collection(Generic[_T]):
             for key, kind in self._fields.items():
                 if kind in (date, datetime, time) and data[key] is not None:
                     data[key] = kind.fromisoformat(data[key])
+                elif key in self._enums and data[key] is not None:
+                    data[key] = self._enums[key].decode(data[key])
                 self._validate_field(key, data[key])
             return data
         except (ValueError, TypeError, RecursionError):
@@ -358,9 +403,13 @@ class _Collection(Generic[_T]):
         except (ValueError, TypeError, RecursionError):
             raise ValueError(_INCOMPLETE) from None
         after = json.loads(self._schema)
-        if any(key not in after or after[key] != kind for key, kind in before.items()):
+        if any(
+            key not in after
+            or (after[key] != kind and not _more_choices(kind, after[key]))
+            for key, kind in before.items()
+        ):
             raise ValueError(
-                "Only field additions are supported. For a rename, removal or type "
+                "Only field additions and expanded choices are supported. For a rename, removal or type "
                 "change, transform a separate copy and verify it before switching."
             )
         additions = {}
@@ -381,13 +430,12 @@ class _Collection(Generic[_T]):
                 value = None
             self._validate_field(f.name, value)
             self._check_bound(f.name, value)
-            additions[f.name] = (
-                value.isoformat() if isinstance(value, (date, time)) else value
-            )
+            additions[f.name] = self._wire(f.name, value)
         (count,) = db.execute(
             "SELECT COUNT(*) FROM hug_records WHERE collection=?", (self._name,)
         ).fetchone()
-        return Migration(tuple(additions), count), additions
+        changed = tuple(key for key in self._fields if before.get(key) != after[key])
+        return Migration(changed, count), additions
 
     def plan_migration(self) -> Migration:
         """Check the declared change and count existing rows without writing."""
@@ -397,7 +445,7 @@ class _Collection(Generic[_T]):
     def migrate(
         self, *, backup: str | Path | None = None, check_requirements: bool = False
     ) -> Migration:
-        """Backfill nullable or constant fields in one transaction.
+        """Backfill nullable or constant fields and allow extra choices in one transaction.
 
         For a file, choose a new private path for a complete backup. In memory,
         omit backup. A matching collection needs no changes or backup.
@@ -406,7 +454,7 @@ class _Collection(Generic[_T]):
         """
         with self._database._transaction(write=True) as db:
             plan, additions = self._migration(db)
-            if not additions:
+            if not plan.fields:
                 return plan
             if plan.records and self._requirements and check_requirements is not True:
                 raise ValueError(
@@ -436,7 +484,8 @@ class _Collection(Generic[_T]):
                     data = self._values(payload, decode, additions)
                     self._check_write(db, data)
                     encoded = json.dumps(
-                        data, default=lambda value: value.isoformat(), sort_keys=True
+                        {key: self._wire(key, value) for key, value in data.items()},
+                        sort_keys=True,
                     )
                     update = db.execute(
                         "UPDATE hug_records SET payload=? WHERE collection=? AND id=?",
@@ -632,9 +681,8 @@ class _Collection(Generic[_T]):
             for _, _, data in matches:
                 output.write(",\n" if count else "\n")
                 json.dump(
-                    {key: data[key] for key in selected},
+                    {key: self._wire(key, data[key]) for key in selected},
                     output,
-                    default=lambda value: value.isoformat(),
                     allow_nan=False,
                 )
                 count += 1
@@ -669,6 +717,8 @@ class _Collection(Generic[_T]):
             self._validate_field(key, value)
             where[key] = _comparable(value)
         for key, (start, stop) in between.items():
+            if key in self._enums:
+                raise ValueError("Use where with an Enum member instead of a range.")
             self._validate_field(key, start)
             self._validate_field(key, stop)
             start, stop = between[key] = (_comparable(start), _comparable(stop))
