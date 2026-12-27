@@ -144,6 +144,41 @@ void main() {
             }
             expect(blocks(), expected);
           }
+          // Reapply just the empty container. Removing it must leave all
+          // former children untouched and the same identity recoverable.
+          if (keys) {
+            await shortcut(t, LogicalKeyboardKey.keyZ, indent: true);
+            await focusLayer(t, id);
+            await t.sendKeyDownEvent(LogicalKeyboardKey.shiftLeft);
+            await press(t, LogicalKeyboardKey.f10);
+            await t.sendKeyUpEvent(LogicalKeyboardKey.shiftLeft);
+          } else {
+            await click(t, find.byTooltip('Redo'));
+            await click(
+              t,
+              find.descendant(of: layer(id), matching: find.byType(ListTile)),
+            );
+          }
+          expect(blocks(), inserted);
+          if (keys) {
+            await activate(
+              t,
+              find.descendant(
+                of: item('Remove container'),
+                matching: find.text('Remove container'),
+              ),
+              menu: true,
+            );
+          } else {
+            await action('Remove container');
+          }
+          expect(blocks(), initial);
+          if (keys) {
+            await shortcut(t, LogicalKeyboardKey.keyZ);
+          } else {
+            await click(t, find.byTooltip('Undo'));
+          }
+          expect(blocks(), inserted);
         },
       );
     }

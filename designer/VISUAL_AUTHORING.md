@@ -28,7 +28,7 @@ The fixture keeps a list in memory. Each new process starts empty. Python
 generates the timestamp. The exclusion changes this layout only. Opening
 `hug design activities.py:export_activity` still selects the function.
 
-## Acceptance checklist through build ak
+## Acceptance checklist through build al
 
 ### Code first
 
@@ -72,9 +72,12 @@ generates the timestamp. The exclusion changes this layout only. Opening
   entry. Reopen the corrected value in an installed browser editor.
 - [x] Exercise rows, columns, stacks, grids, groups, cards and tabs in
   Flutter widget tests by pointer and keyboard through insertion, nesting,
-  reordering, duplication, ungrouping and undo.
-- [ ] Check removal, reading order and overflow with wrapping,
-  alignment, padding, proportions, flexible space and size bounds.
+  reordering, duplication, ungrouping, undo, redo and empty removal.
+- [x] Inspect per-pane reading order and scroll overflow in both editors.
+  Save a crowded unwrapped row, reopen it, enlarge text and verify
+  standalone widths through a browser resize.
+- [ ] Verify alignment, padding, proportions, flexible space and size
+  bounds through installed editing and both independent renderers.
 - [x] Compose a page link and mounted PNG with decorative and descriptive
   alternatives. Check the optional saved-image preview, stale refusal
   and the independent app. See the platform limits below.
@@ -553,6 +556,7 @@ expected by `rehearse_interrupt_native.py`.
 python -IB flutter/rehearse_multi_native.py "$studio"
 python -IB flutter/rehearse_move_native.py "$studio"
 python -IB flutter/rehearse_connections_native.py "$studio"
+python -IB flutter/rehearse_measure_native.py "$studio"
 ```
 
 The follow-up Layers widget test focuses a layer inside a card. Alt with
@@ -667,6 +671,50 @@ All 246 Flutter tests and 13 installed web host checks passed.
   sketch and ran both actions independently. Browser contextual launches
   covered function, action, field, table, scalar result and nested heading.
 
+### Inspect the rendered layout
+
+Choose **Reading order & overflow** under the display options of either
+preview. Pick a layer in the report to inspect it. The report follows
+mounted placement order and shows logical dimensions before fit-to-pane
+scaling. For each axis it reports the longest internal scroll extent.
+Content in other tabs and host zoom scrollbars are excluded. This is
+a snapshot of the simulation. It does not diagnose every type of paint
+clipping or certify screen reader traversal.
+
+Build al uses studio `ca31d456`, core `d5181998` and development renderer
+`62ea9b7a` with the same crowded row change as `a7a78f64`. Linux x86-64
+studio wheel SHA256
+`3bc4f6bccd06a9a8a027bd02a802f4ba056e75d19d0bd5d6e37fa2723f82e093`.
+Flutter analysis, 249 studio tests and 13 installed web host tests passed.
+The existing beta was left intact.
+
+* Chromium reported horizontal overflow of 192 and 222 logical pixels
+  for a 550-pixel minimum inside the 390 and 360 presets. It also
+  reported internal vertical scrolling on the long paragraph. The 840
+  preset had room for the paragraph. The report retained a usable
+  label for a long paragraph after shortening its menu title. Selecting
+  the caption offered Run for its exact placement. An isolated KWin
+  trial selected the caption after checking the same 192-pixel extent.
+  The editor made no Python imports in either test.
+* The browser saved a gap of 128 between four labels. Before the
+  renderer fix the labels could collapse to zero width. The reopened
+  phone preview reported 48-pixel slots and 218 pixels of scrolling.
+  Enlarged text changed these to 77 and 334. The 840 preview used 106
+  pixels per slot. Without studio installed, Chromium measured the
+  first label's accessibility bounds at 47.39, 104.65 and 47.39 CSS
+  pixels across a 390 → 840 → 390 resize. The test allows two pixels
+  for fractional positioning. Python stayed byte-identical.
+* A visual setting such as padding on a lone tool now gets the app's
+  wider layout allowance. Bare forms still use the 600-pixel cap.
+  The resize handle respects a smaller maximum width. A stack no
+  longer offers a gap between its overlapping children. An unused
+  saved gap can be removed explicitly.
+* Subsequent source adds **Shift+F10** for the focused container's
+  actions. Previously the test could not reach the menu within 60 Tab
+  presses after redo. All seven containers passed removal and undo
+  by both pointer and keyboard. A rebuilt Chromium client exercised
+  the shortcut, removal and Ctrl+Z without changing files.
+
 ### Reproduce the browser checks
 
 Use the scripts in this checkout from the `designer` directory. The
@@ -688,11 +736,11 @@ The following independent workflows use the same two launchers.
 
 ```sh
 for trial in fields workshop views custom correction navigation elapsed reuse visibility \
-    field_target hierarchy image website filters promotion bind gallery paging manual_visibility organization sections result_repairs layers linked_sketch page_edges role_switch multi_bind layer_move
+    field_target hierarchy image website filters promotion bind gallery paging manual_visibility organization sections result_repairs layers linked_sketch page_edges role_switch multi_bind layer_move flow
 do
     python -IB "flutter/rehearse_${trial}.py" "$studio" --app-launcher "$runtime" || exit 1
 done
-for trial in focus inputs recovery page_run schedule image_preview project_browser previews interrupt connections inheritance size_review insert_keys selection_path
+for trial in focus inputs recovery page_run schedule image_preview project_browser previews interrupt connections inheritance size_review insert_keys selection_path measure remove_keys
 do
     python -IB "flutter/rehearse_${trial}.py" "$studio" || exit 1
 done

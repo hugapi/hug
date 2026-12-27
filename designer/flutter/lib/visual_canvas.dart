@@ -38,6 +38,7 @@ class _CanvasState extends State<_Canvas> {
   // retain the active result width, both device settings and editor focus.
   // The inspected target is a viewing preference, outside draft history.
   final _resultTargets = <String, String>{};
+  final layerMenuKey = GlobalKey<PopupMenuButtonState<VoidCallback>>();
   final pathKey = GlobalKey<PopupMenuButtonState<String>>();
   final previewKey = GlobalKey<VisualPreviewState>();
   final inspectorKey = GlobalKey(), layersKey = GlobalKey();
@@ -1232,6 +1233,25 @@ class _CanvasState extends State<_Canvas> {
     });
   }
 
+  // Rebuild the menu for the focused placement, which may not be the
+  // current selection. Both shortcuts work without traversing the previews.
+  void openLayerMenu(String layerId, {bool actions = false}) {
+    if (busy) return;
+    select(layerId);
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      if (!mounted ||
+          busy ||
+          selection != layerId ||
+          ModalRoute.of(context)?.isCurrent != true)
+        return;
+      if (actions) {
+        layerMenuKey.currentState?.showButtonMenu();
+      } else {
+        pathKey.currentState?.showButtonMenu();
+      }
+    });
+  }
+
   List<Widget> layerRows(
     List<Data> blocks, {
     String? parent,
@@ -1242,25 +1262,20 @@ class _CanvasState extends State<_Canvas> {
         key: ValueKey("layer:${b['id']}"),
         child: CallbackShortcuts(
           bindings: {
+            if (VisualDesign.containers.contains(b['kind']))
+              const SingleActivator(
+                LogicalKeyboardKey.f10,
+                shift: true,
+                includeRepeats: false,
+              ): () =>
+                  openLayerMenu(b['id'], actions: true),
             const SingleActivator(
               LogicalKeyboardKey.keyP,
               alt: true,
               shift: true,
               includeRepeats: false,
-            ): () {
-              if (busy) return;
-              final layerId = b['id'];
-              select(layerId);
-              // The toolbar is rebuilt for the focused placement first.
-              WidgetsBinding.instance.addPostFrameCallback((_) {
-                if (mounted &&
-                    !busy &&
-                    selection == layerId &&
-                    ModalRoute.of(context)?.isCurrent == true) {
-                  pathKey.currentState?.showButtonMenu();
-                }
-              });
-            },
+            ): () =>
+                openLayerMenu(b['id']),
             const SingleActivator(
               LogicalKeyboardKey.keyM,
               alt: true,
@@ -1318,7 +1333,7 @@ class _CanvasState extends State<_Canvas> {
           style: TextStyle(fontSize: 16, fontWeight: FontWeight.w600),
         ),
         const Text(
-          'Alt + ↑ ↓ to reorder. Alt + Shift + → to nest, ← to move out, M to move, P for path.',
+          'Alt + ↑ ↓ to reorder. Alt + Shift + → to nest, ← to move out, M to move, P for path. Shift + F10 for container actions.',
         ),
         const SizedBox(height: 6),
         VisualPalette(onInsert: (kind) => insert(kind)),
@@ -1582,6 +1597,7 @@ class _CanvasState extends State<_Canvas> {
         children: [
           if (container)
             PopupMenuButton<VoidCallback>(
+              key: layerMenuKey,
               tooltip: 'Arrange, copy or ungroup',
               onSelected: (perform) => perform(),
               itemBuilder: (_) {

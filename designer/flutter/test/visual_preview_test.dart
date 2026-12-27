@@ -618,6 +618,15 @@ void main() {
       await t.pumpAndSettle();
       expect(find.byType(HugForm), findsNWidgets(2));
       expect(find.byType(HugRecords), findsNothing);
+      // Flutter retains the previous tab offstage for state preservation.
+      // Its reader must not enter the active pane's reading order.
+      await _menu(t, 'Preview 1 display options', 'Reading order & overflow');
+      expect(find.textContaining('tool · writer ·'), findsOneWidget);
+      expect(find.textContaining('tool · reader ·'), findsNothing);
+      expect(find.text('4. New activity'), findsOneWidget);
+      await t.tap(find.text('Close'));
+      await t.pumpAndSettle();
+      expect(host.selected, 'writer/activity.author');
     },
   );
 
