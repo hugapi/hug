@@ -7,6 +7,7 @@ import 'file_native.dart' if (dart.library.js_interop) 'file_web.dart';
 import 'project_picker.dart';
 import 'sign_in.dart';
 import 'tool_browser.dart';
+import 'visual_block.dart';
 
 part 'row_editor.dart';
 part 'site_navigation.dart';
@@ -111,6 +112,10 @@ class _PageState extends State<ApplicationPage> {
       if (node['edit'] case final Data edit) {
         _editors[edit['id']] = GlobalKey<_RowEditorState>();
       }
+      if (node['kind'] == 'tool' && node['visual_block'] == true) {
+        final control = node['control'];
+        if (control is Data) indexEditors(control);
+      }
       for (final child in node['children'] ?? const []) {
         indexEditors(child);
       }
@@ -128,50 +133,22 @@ class _PageState extends State<ApplicationPage> {
     super.dispose();
   }
 
-  Widget _node(Data node, double width) {
-    switch (node['kind']) {
-      case 'column':
-      case 'row':
-      case 'grid':
-        final spacing =
-            context.findAncestorStateOfType<_SiteState>()?.spacing ?? 18.0;
-        final children = (node['children'] as List).cast<Data>();
-        // Content blocks introduce the following tools and span the grid.
-        // Keep a stable widget ancestry as the available width changes.
-        double childWidth(Data child) {
-          if (node['kind'] == 'column' || width < 740 || children.length == 1) {
-            return width;
-          }
-          if (node['kind'] == 'grid' &&
-              const {'heading', 'text', 'spacer'}.contains(child['kind'])) {
-            return width;
-          }
-          return (width - 20) / 2;
-        }
+  Widget _node(Data node, double width) => HugVisualBlock(
+    node: node,
+    spacing: context.findAncestorStateOfType<_SiteState>()?.spacing ?? 18,
+    render: _control,
+  );
 
-        return Wrap(
-          spacing: 20,
-          runSpacing: spacing,
-          children: [
-            for (final child in children)
-              SizedBox(
-                width: childWidth(child),
-                child: _node(child, childWidth(child)),
-              ),
-          ],
-        );
-      case 'heading':
-        return Semantics(
-          header: true,
-          child: Text(
-            node['text'],
-            style: Theme.of(context).textTheme.headlineMedium,
-          ),
-        );
-      case 'text':
-        return Text(node['text']);
-      case 'spacer':
-        return const SizedBox(height: 16);
+  Widget _control(Data node) {
+    switch (node['kind']) {
+      case 'tool':
+        final control = node['control'];
+        if (node['visual_block'] == true && control is Data) {
+          if (control['kind'] == 'form' || control['kind'] == 'table') {
+            return _control(control);
+          }
+        }
+        return const Text('Unsupported component.');
       case 'link':
         return _PageLink(link: node);
       case 'form':

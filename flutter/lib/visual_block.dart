@@ -1,0 +1,443 @@
+import 'dart:math' as math;
+
+import 'package:material_ui/material_ui.dart';
+
+typedef VisualNode = Map<String, dynamic>;
+
+const _symbols = <String, IconData>{
+  'home': Icons.home,
+  'info': Icons.info_outline,
+  'star': Icons.star,
+  'check': Icons.check,
+  'event': Icons.event,
+  'schedule': Icons.schedule,
+  'person': Icons.person_outline,
+  'add': Icons.add,
+  'list': Icons.list,
+  'edit': Icons.edit_outlined,
+  'search': Icons.search,
+  'settings': Icons.settings,
+  'favorite': Icons.favorite_outline,
+  'place': Icons.place_outlined,
+  'warning': Icons.warning_amber,
+  'help': Icons.help_outline,
+  'mail': Icons.mail_outline,
+  'phone': Icons.phone,
+  'image': Icons.image_outlined,
+  'arrow': Icons.arrow_forward,
+};
+
+List<VisualNode> _children(VisualNode node) =>
+    (node['children'] as List? ?? const []).cast<VisualNode>();
+double _number(VisualNode node, String key, double fallback) =>
+    (node[key] as num?)?.toDouble() ?? fallback;
+
+// Child slots may be much narrower than a submit or refresh control. Scroll
+// the owning view instead of clipping the control or mounting it twice.
+double _naturalWidth(VisualNode node) {
+  final pad = _number(node, 'padding', node['kind'] == 'card' ? 16 : 0);
+  final minimum = switch (node['kind']) {
+    'tool' || 'table' || 'form' => 280.0,
+    'tabs' => 160.0,
+    _ => 0.0,
+  };
+  return minimum + 2 * pad;
+}
+
+AlignmentDirectional _alignment(VisualNode node) => switch (node['align']) {
+  'center' => AlignmentDirectional.center,
+  'end' => AlignmentDirectional.bottomEnd,
+  _ => AlignmentDirectional.topStart,
+};
+
+/// Render only presentation. The host supplies existing authorized controls
+/// or inert stand-ins. Decoration and insertion points are editor-only.
+class HugVisualBlock extends StatelessWidget {
+  const HugVisualBlock({
+    super.key,
+    required this.node,
+    required this.render,
+    this.spacing = 18,
+    this.decorate,
+    this.gap,
+    this.selected,
+    this.onSelect,
+  });
+  final VisualNode node;
+  final Widget Function(VisualNode) render;
+  final double spacing;
+  final Widget Function(VisualNode, Widget)? decorate;
+  final Widget Function(VisualNode, int, bool)? gap;
+  final String? selected;
+  final ValueChanged<String>? onSelect;
+
+  @override
+  Widget build(BuildContext context) => _build(context, node);
+
+  Widget _build(BuildContext context, VisualNode item) {
+    final text = Theme.of(context).textTheme;
+    final String content = item['text'] ?? item['label'] ?? '';
+    final children = _children(item);
+    final kind = item['kind'];
+    Widget body;
+    switch (kind) {
+      case 'heading':
+        body = Semantics(
+          header: true,
+          child: Text(content, style: text.headlineMedium),
+        );
+      case 'text':
+        body = Text(content);
+      case 'label':
+        body = Text(content, style: text.labelLarge);
+      case 'help':
+        body = Text(
+          content,
+          style: text.bodySmall?.copyWith(
+            color: Theme.of(context).colorScheme.onSurfaceVariant,
+          ),
+        );
+      case 'icon':
+        body = Icon(
+          _symbols[item['icon']] ?? Icons.help_outline,
+          semanticLabel: content.isEmpty ? null : content,
+        );
+      case 'divider':
+        body = const Divider();
+      case 'spacer':
+        body = const SizedBox(height: 16);
+      case 'row':
+      case 'column':
+      case 'grid':
+      case 'group':
+      case 'card':
+        body = _flow(context, item, children);
+        if ((kind == 'card' || kind == 'group') && content.isNotEmpty) {
+          body = Column(
+            crossAxisAlignment: CrossAxisAlignment.stretch,
+            spacing: _number(item, 'gap', spacing),
+            children: [
+              Semantics(
+                header: true,
+                child: Text(content, style: text.titleMedium),
+              ),
+              body,
+            ],
+          );
+        }
+      case 'stack':
+        body = children.isEmpty
+            ? _empty(item)
+            : Stack(
+                alignment: _alignment(item),
+                children: [
+                  for (var i = 0; i < children.length; i++)
+                    _slot(context, item, i, false),
+                ],
+              );
+      case 'tabs':
+        body = children.isEmpty
+            ? _empty(item)
+            : _Tabs(
+                nodes: children,
+                selected: selected,
+                onSelect: onSelect,
+                spacing: _number(item, 'gap', spacing),
+                render: (index) => _slot(context, item, index, false),
+              );
+      default:
+        body = render(item);
+    }
+    final inset = _number(item, 'padding', kind == 'card' ? 16 : 0);
+    if (inset > 0) body = Padding(padding: EdgeInsets.all(inset), child: body);
+    if (kind == 'card') body = Card(margin: EdgeInsets.zero, child: body);
+    body = _size(item, body);
+    if (decorate != null && item['id'] != null) body = decorate!(item, body);
+    return body;
+  }
+
+  Widget _size(VisualNode item, Widget body) {
+    final minH = _number(item, 'min_height', 0);
+    final maxH = _number(item, 'max_height', double.infinity);
+    if (maxH.isFinite) {
+      body = SingleChildScrollView(primary: false, child: body);
+    }
+    if (minH > 0 || maxH.isFinite) {
+      body = ConstrainedBox(
+        constraints: BoxConstraints(
+          minHeight: math.min(minH, maxH),
+          maxHeight: maxH,
+        ),
+        child: body,
+      );
+    }
+    final maxW = _number(item, 'max_width', double.infinity);
+    final minW = math.max(_naturalWidth(item), _number(item, 'min_width', 0));
+    if (minW > 0 || maxW.isFinite) {
+      final inner = body;
+      body = LayoutBuilder(
+        builder: (context, box) {
+          final width = math.min(box.maxWidth, maxW);
+          return Align(
+            heightFactor: 1,
+            alignment: _alignment(item),
+            child: SizedBox(
+              width: width,
+              child: SingleChildScrollView(
+                primary: false,
+                scrollDirection: Axis.horizontal,
+                child: SizedBox(width: math.max(width, minW), child: inner),
+              ),
+            ),
+          );
+        },
+      );
+    } else if (item['align'] != null && item['align'] != 'stretch') {
+      body = Align(heightFactor: 1, alignment: _alignment(item), child: body);
+    }
+    return body;
+  }
+
+  Widget _empty(VisualNode parent) => gap == null
+      ? const SizedBox.shrink()
+      : SizedBox(height: 48, child: gap!(parent, 0, false));
+
+  Widget _slot(
+    BuildContext context,
+    VisualNode parent,
+    int index,
+    bool across,
+  ) {
+    final children = _children(parent);
+    final child = _build(context, children[index]);
+    if (gap == null) return child;
+    final short = const {
+      'spacer',
+      'help',
+      'text',
+      'label',
+      'divider',
+      'icon',
+    }.contains(children[index]['kind']);
+    final depth = short ? 8.0 : 14.0;
+    return Stack(
+      fit: StackFit.passthrough,
+      children: [
+        child,
+        if (across)
+          PositionedDirectional(
+            start: 0,
+            width: 16,
+            top: 0,
+            bottom: 0,
+            child: gap!(parent, index, true),
+          )
+        else
+          Positioned(
+            top: 0,
+            left: 0,
+            right: 0,
+            height: depth,
+            child: gap!(parent, index, false),
+          ),
+        if (index == children.length - 1)
+          Positioned(
+            left: 0,
+            bottom: 0,
+            right: 0,
+            height: depth,
+            child: gap!(parent, index + 1, false),
+          ),
+      ],
+    );
+  }
+
+  /// A single Wrap retains the same element ancestry at both breakpoints.
+  /// Resizing therefore cannot recreate a form or start another table read.
+  Widget _flow(
+    BuildContext context,
+    VisualNode parent,
+    List<VisualNode> children,
+  ) {
+    if (children.isEmpty) return _empty(parent);
+    final grid = parent['kind'] == 'grid';
+    final row = parent['kind'] == 'row';
+    final nowrap = parent['wrap'] == false && (row || grid);
+    final gapX = _number(parent, 'gap', 20);
+    final gapY = _number(parent, 'gap', spacing);
+    return LayoutBuilder(
+      builder: (context, box) {
+        final width = box.maxWidth;
+        final across =
+            (row || grid) && (nowrap || width >= 740) && children.length > 1;
+        final count =
+            nowrap ||
+                row && (parent['visual_block'] == true || decorate != null)
+            ? children.length
+            : 2;
+        final widths = List.filled(children.length, width);
+        final starts = List.filled(children.length, true);
+        var extent = width;
+        bool full(VisualNode child) =>
+            grid &&
+            !nowrap &&
+            const {
+              'heading',
+              'text',
+              'label',
+              'help',
+              'spacer',
+              'divider',
+              'group',
+              'row',
+              'column',
+              'tabs',
+              'stack',
+            }.contains(child['kind']);
+        if (across) {
+          for (var i = 0; i < children.length;) {
+            if (full(children[i])) {
+              i++;
+              continue;
+            }
+            var end = i;
+            double total = 0;
+            while (end < children.length &&
+                end < i + count &&
+                !full(children[end])) {
+              total += _number(children[end], 'flex', 1);
+              end++;
+            }
+            // Preserve half-width for the last cell in a two-column grid.
+            if (end == i + 1 && count == 2) total *= 2;
+            final available = math.max(0.0, width - gapX * (count - 1));
+            double used = 0;
+            for (var j = i; j < end; j++) {
+              final child = children[j];
+              final min = math.max(
+                _number(child, 'min_width', 0),
+                math.min(
+                  _naturalWidth(child),
+                  _number(child, 'max_width', double.infinity),
+                ),
+              );
+              final share = available * _number(children[j], 'flex', 1) / total;
+              widths[j] = math.max(share, nowrap ? min : math.min(width, min));
+              starts[j] = j == i;
+              used += widths[j] + (j == i ? 0 : gapX);
+            }
+            if (nowrap) extent = math.max(extent, used);
+            i = end;
+          }
+        }
+        Widget content = Wrap(
+          spacing: gapX,
+          runSpacing: gapY,
+          crossAxisAlignment: switch (parent['align']) {
+            'center' => WrapCrossAlignment.center,
+            'end' => WrapCrossAlignment.end,
+            _ => WrapCrossAlignment.start,
+          },
+          children: [
+            for (var i = 0; i < children.length; i++)
+              SizedBox(
+                width: widths[i],
+                child: _slot(context, parent, i, !starts[i]),
+              ),
+          ],
+        );
+        if (nowrap) {
+          content = SingleChildScrollView(
+            primary: false,
+            scrollDirection: Axis.horizontal,
+            child: SizedBox(width: extent, child: content),
+          );
+        }
+        return content;
+      },
+    );
+  }
+}
+
+String _title(VisualNode child, int index) =>
+    child['label'] ??
+    child['control']?['title'] ??
+    child['form']?['title'] ??
+    child['text'] ??
+    'Tab ${index + 1}';
+
+bool _contains(VisualNode node, String selected) =>
+    node['id'] == selected ||
+    selected.startsWith('${node['id']}/') ||
+    _children(node).any((child) => _contains(child, selected));
+
+/// Instantiate a destination only after a visit. Keep drafts mounted, while
+/// pausing hidden readers through the same TickerMode used by navigation.
+class _Tabs extends StatefulWidget {
+  const _Tabs({
+    required this.nodes,
+    required this.render,
+    required this.selected,
+    required this.onSelect,
+    required this.spacing,
+  });
+  final List<VisualNode> nodes;
+  final Widget Function(int) render;
+  final String? selected;
+  final ValueChanged<String>? onSelect;
+  final double spacing;
+  @override
+  State<_Tabs> createState() => _TabsState();
+}
+
+class _TabsState extends State<_Tabs> {
+  final visited = <String>{};
+  String? active;
+  String _id(int i) => widget.nodes[i]['id'] ?? '$i';
+
+  @override
+  Widget build(BuildContext context) {
+    final nodes = widget.nodes;
+    final selected = widget.selected;
+    if (selected != null) {
+      final match = nodes.indexWhere((n) => _contains(n, selected));
+      if (match >= 0) active = _id(match);
+    }
+    if (!nodes.indexed.any((pair) => _id(pair.$1) == active)) active = _id(0);
+    visited.add(active!);
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.stretch,
+      spacing: widget.spacing,
+      children: [
+        Wrap(
+          spacing: 6,
+          runSpacing: 4,
+          children: [
+            for (final (i, child) in nodes.indexed)
+              ChoiceChip(
+                selected: _id(i) == active,
+                label: Text(_title(child, i)),
+                onSelected: (_) {
+                  setState(() => active = _id(i));
+                  widget.onSelect?.call(_id(i));
+                },
+              ),
+          ],
+        ),
+        for (var i = 0; i < nodes.length; i++)
+          if (visited.contains(_id(i)))
+            Offstage(
+              key: ValueKey(_id(i)),
+              offstage: _id(i) != active,
+              child: ExcludeFocus(
+                excluding: _id(i) != active,
+                child: TickerMode(
+                  enabled: _id(i) == active,
+                  child: widget.render(i),
+                ),
+              ),
+            ),
+      ],
+    );
+  }
+}

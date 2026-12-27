@@ -1,0 +1,239 @@
+import 'package:flutter_test/flutter_test.dart';
+import 'package:hug_flutter/application.dart';
+import 'package:hug_flutter/visual_block.dart';
+import 'package:material_ui/material_ui.dart';
+
+import 'visual_application_test.dart' show writer, records;
+
+const _writer = {
+  'kind': 'tool',
+  'visual_block': true,
+  'id': 'compose',
+  'control': writer,
+  'label': 'Entry',
+};
+const _reader = {
+  'kind': 'tool',
+  'visual_block': true,
+  'id': 'history',
+  'control': records,
+  'label': 'Review',
+};
+
+class _Session {
+  int reads = 0, writes = 0;
+  Future<void> open(WidgetTester t, Data block) async {
+    addTearDown(t.view.reset);
+    t.view.devicePixelRatio = 1;
+    t.view.physicalSize = const Size(1024, 960);
+    await t.pumpWidget(
+      Application(
+        request: (message) async {
+          switch (message['action']) {
+            case 'open':
+              return {'root': block};
+            case 'read':
+              expect(message['id'], 'activities');
+              reads++;
+              return {
+                'rows': [
+                  [writes == 0 ? 'Drawing' : 'Painting', '9:55', 'Morgan'],
+                ],
+              };
+            case 'submit':
+              expect(message['id'], 'create_activity');
+              expect(message['values']['activity.name'], 'Painting');
+              writes++;
+              return {'result': 'Saved'};
+            default:
+              throw StateError('Unexpected request');
+          }
+        },
+      ),
+    );
+    await t.pumpAndSettle();
+  }
+}
+
+Future<void> _tap(WidgetTester t, Finder finder) async {
+  await t.ensureVisible(finder);
+  await t.pumpAndSettle();
+  await t.tap(finder);
+  await t.pumpAndSettle();
+}
+
+void main() {
+  testWidgets(
+    'Nested card and weighted row keep draft, refresh identity and responsive view',
+    (t) async {
+      final session = _Session();
+      await session.open(t, const {
+        'kind': 'group',
+        'visual_block': true,
+        'id': 'outer',
+        'label': 'Sketchbook',
+        'children': [
+          {
+            'kind': 'card',
+            'visual_block': true,
+            'padding': 10,
+            'label': 'Journal',
+            'children': [
+              {'kind': 'help', 'text': 'Write about your day.'},
+              {'kind': 'divider'},
+              {
+                'kind': 'row',
+                'visual_block': true,
+                'gap': 12,
+                'children': [
+                  {..._writer, 'flex': 2},
+                  {..._reader, 'flex': 3},
+                ],
+              },
+            ],
+          },
+        ],
+      });
+      expect(find.text('Sketchbook'), findsOneWidget);
+      expect(find.text('Journal'), findsOneWidget);
+      expect(find.text('Write about your day.'), findsOneWidget);
+      final x =
+          t.getTopLeft(find.text('Activities')).dx -
+          t.getTopLeft(find.text('Create activity')).dx;
+      expect(x, closeTo((1024 - 32 - 20 - 12) * .4 + 12, .1));
+      expect(find.byType(Table), findsOneWidget);
+      await t.enterText(find.byType(TextField), 'Painting');
+      t.view.physicalSize = const Size(390, 830);
+      await t.pumpAndSettle();
+      expect(find.byType(Table), findsNothing);
+      expect(find.text('Painting'), findsOneWidget);
+      expect(session.reads, 1);
+      expect(session.writes, 0);
+      await _tap(t, find.text('Save'));
+      expect(session.writes, 1);
+      expect(session.reads, 2);
+      expect(find.text('Drawing'), findsNothing);
+      expect(find.text('Painting'), findsNWidgets(2));
+    },
+  );
+
+  testWidgets(
+    'Unvisited tabs stay idle, hidden reads pause and drafts survive navigation',
+    (t) async {
+      final session = _Session();
+      await session.open(t, const {
+        'kind': 'tabs',
+        'visual_block': true,
+        'children': [_writer, _reader],
+      });
+      expect(session.reads, 0);
+      await t.enterText(find.byType(TextField), 'Painting');
+      await _tap(t, find.widgetWithText(ChoiceChip, 'Review'));
+      expect(session.reads, 1);
+      expect(find.text('9:55'), findsOneWidget);
+      await _tap(t, find.widgetWithText(ChoiceChip, 'Entry'));
+      expect(find.text('Painting'), findsOneWidget);
+      await _tap(t, find.text('Save'));
+      expect(session.writes, 1);
+      expect(session.reads, 1);
+      await _tap(t, find.widgetWithText(ChoiceChip, 'Review'));
+      expect(session.reads, 2);
+      expect(session.writes, 1);
+      expect(find.text('Painting'), findsOneWidget);
+    },
+  );
+
+  testWidgets('Unverified wrappers and unknown leaves never invoke a control', (
+    t,
+  ) async {
+    final session = _Session();
+    await session.open(t, const {
+      'kind': 'column',
+      'children': [
+        {'kind': 'tool', 'control': records, 'visual_block': false},
+        {
+          'kind': 'tool',
+          'visual_block': true,
+          'control': {'kind': 'unknown'},
+        },
+      ],
+    });
+    expect(find.text('Unsupported component.'), findsNWidgets(2));
+    expect(session.reads + session.writes, 0);
+  });
+
+  testWidgets(
+    'A constrained row scrolls and a decorative stack preserves layer alignment',
+    (t) async {
+      await t.pumpWidget(
+        MaterialApp(
+          home: Scaffold(
+            body: SingleChildScrollView(
+              child: HugVisualBlock(
+                node: const {
+                  'kind': 'column',
+                  'children': [
+                    {
+                      'kind': 'row',
+                      'visual_block': true,
+                      'wrap': false,
+                      'gap': 0,
+                      'children': [
+                        {'kind': 'label', 'text': 'Start', 'min_width': 600},
+                        {'kind': 'label', 'text': 'End', 'min_width': 480},
+                      ],
+                    },
+                    {
+                      'kind': 'stack',
+                      'align': 'center',
+                      'children': [
+                        {
+                          'kind': 'text',
+                          'text': 'Background',
+                          'min_height': 100,
+                        },
+                        {'kind': 'icon', 'icon': 'star', 'label': 'Mark'},
+                      ],
+                    },
+                  ],
+                },
+                render: (_) => throw StateError('No controls'),
+              ),
+            ),
+          ),
+        ),
+      );
+      expect(t.getTopLeft(find.text('End')).dx, 600);
+      await t.drag(find.text('Start'), const Offset(-300, 0));
+      await t.pumpAndSettle();
+      expect(t.getTopLeft(find.text('End')).dx, lessThan(600));
+      expect(
+        t.getCenter(find.byIcon(Icons.star)),
+        t.getCenter(find.text('Background')),
+      );
+    },
+  );
+
+  testWidgets(
+    'Very narrow control slots scroll instead of clipping actions or rebuilding readers',
+    (t) async {
+      final session = _Session();
+      await session.open(t, const {
+        'kind': 'row',
+        'visual_block': true,
+        'wrap': false,
+        'children': [
+          {..._writer, 'flex': 24},
+          {..._reader, 'flex': 1, 'max_width': 180, 'max_height': 200},
+        ],
+      });
+      t.view.physicalSize = const Size(320, 680);
+      await t.pumpAndSettle();
+      expect(session.reads, 1);
+      expect(session.writes, 0);
+      expect(t.takeException(), isNull);
+      await _tap(t, find.text('Refresh'));
+      expect(session.reads, 2);
+    },
+  );
+}
