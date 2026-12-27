@@ -372,6 +372,20 @@ class _HugFormState extends State<HugForm> {
 
   void _edit(String name, Object value, {bool toggleNull = false}) {
     _edited = true;
+    // A rejected dependency belongs to the submitted pair. Editing either
+    // input replaces that rejection with live guidance. Keep other errors.
+    final dependentErrors = [
+      if (_errors.isNotEmpty)
+        for (final field in _fields)
+          if (field['available_if']
+              case {
+                'op': 'positive',
+                'field': final String source,
+                'message': final String message,
+              }
+              when source == name && _errors[field['name']] == message)
+            field['name'],
+    ];
     // TextEditingController already holds the user's draft. Avoid rebuilding
     // every other control on each keystroke.
     if (_loaded == null &&
@@ -379,6 +393,7 @@ class _HugFormState extends State<HugForm> {
         (_text.containsKey(name) || _items.containsKey(name)) &&
         _error == null &&
         _result == null &&
+        dependentErrors.isEmpty &&
         !_errors.containsKey(name)) {
       return;
     }
@@ -390,6 +405,9 @@ class _HugFormState extends State<HugForm> {
         _values[name] = value;
       }
       _errors.remove(name);
+      for (final dependent in dependentErrors) {
+        _errors.remove(dependent);
+      }
       _clearOutcome();
     });
   }
@@ -859,7 +877,7 @@ class _HugFormState extends State<HugForm> {
       return _stringList(name, label, enabled, field['max_items'], hint, error);
     }
     if (kind == 'bool') {
-      Widget toggle([String? guidance]) {
+      Widget toggle([String? guidance, String? source]) {
         final note = error ?? guidance ?? hint;
         // A changed dependency must never silently clear a checked box.
         final canChange =
@@ -879,7 +897,18 @@ class _HugFormState extends State<HugForm> {
                 ),
           focusNode: _focus[name],
           value: _values[name],
-          onChanged: canChange ? (value) => _edit(name, value!) : null,
+          onChanged: canChange
+              ? (value) {
+                  _edit(name, value!);
+                  // Unchecking the unavailable switch disables it. Keep
+                  // keyboard focus on the field that can enable it again.
+                  if (guidance != null &&
+                      source != null &&
+                      _focus[name]!.hasFocus) {
+                    _focusField(source);
+                  }
+                }
+              : null,
         );
       }
 
@@ -906,6 +935,7 @@ class _HugFormState extends State<HugForm> {
                           BigInt.zero
                   ? null
                   : message,
+              source,
             ),
           );
         }

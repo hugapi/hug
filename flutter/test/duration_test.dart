@@ -25,6 +25,7 @@ Widget app(
   List<Map<String, dynamic>> sent, {
   bool inert = false,
   bool reject = false,
+  String rejection = 'The alert needs time.',
   List<String> clear = const [],
 }) => MaterialApp(
   theme: hugTheme(Brightness.light),
@@ -44,7 +45,7 @@ Widget app(
           sent.add(message);
           if (reject) {
             return {
-              'errors': {'entry.alarm': 'The alert needs time.'},
+              'errors': {'entry.alarm': rejection},
             };
           }
           return {'result': 'Saved'};
@@ -86,11 +87,51 @@ void main() {
       await tester.pumpAndSettle();
       expect(sent.single, {'entry.length': '0', 'entry.alarm': true});
       expect(find.text('The alert needs time.'), findsOneWidget);
+      await tester.enterText(find.byType(TextField), '12');
+      await tester.pumpAndSettle();
+      expect(find.text('The alert needs time.'), findsOneWidget);
+      await tester.enterText(find.byType(TextField), '0');
+      await tester.pumpAndSettle();
       await tester.tap(find.text('Alert'));
       await tester.pumpAndSettle();
       expect(toggle(tester).value, isFalse);
       expect(toggle(tester).onChanged, isNull);
       expect(find.text(hint), findsOneWidget);
+    },
+  );
+
+  testWidgets(
+    'Correcting the source replaces the matching error with live guidance',
+    (tester) async {
+      final sent = <Map<String, dynamic>>[];
+      await tester.pumpWidget(
+        app([duration, alarm], sent, reject: true, rejection: hint),
+      );
+      await tester.enterText(find.byType(TextField), '5');
+      await tester.pumpAndSettle();
+      await tester.tap(find.text('Alert'));
+      await tester.enterText(find.byType(TextField), '0');
+      await tester.pumpAndSettle();
+      await tester.tap(find.text('Save'));
+      await tester.pumpAndSettle();
+      expect(toggle(tester).focusNode!.hasFocus, isTrue);
+      await tester.enterText(find.byType(TextField), '1');
+      await tester.pumpAndSettle();
+      expect(find.text(hint), findsNothing);
+      expect(toggle(tester).value, isTrue);
+      await tester.enterText(find.byType(TextField), '0');
+      await tester.pumpAndSettle();
+      expect(find.text(hint), findsOneWidget);
+      toggle(tester).focusNode!.requestFocus();
+      await tester.pumpAndSettle();
+      await tester.sendKeyEvent(LogicalKeyboardKey.space);
+      await tester.pumpAndSettle();
+      expect(toggle(tester).value, isFalse);
+      expect(
+        tester.widget<TextField>(find.byType(TextField)).focusNode!.hasFocus,
+        isTrue,
+      );
+      expect(sent, hasLength(1));
     },
   );
 
