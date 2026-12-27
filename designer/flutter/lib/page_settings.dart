@@ -7,6 +7,8 @@ extension _Settings on _EditorState {
       _heading(_describe(node)),
       ...switch (d.kind) {
         'site' => site(),
+        'set_link' => linkSettings(),
+        'set_image' => imageSettings(),
         'website' => website(),
         'text' || 'button' => [
           input(
@@ -59,6 +61,50 @@ extension _Settings on _EditorState {
       },
     ];
   }
+
+  List<Widget> linkSettings() {
+    final pages = d.linkPages;
+    final selected = pages[d.linkRoute];
+    return [
+      input('Link label', d.linkLabel, (text) => d.linkLabel = text),
+      _pick<String>('Link destination', d.linkRoute, {
+        for (final entry in pages.entries)
+          entry.key:
+              "${entry.value['name']} · ${entry.key}${entry.value['guarded'] ? ' · Guarded' : ''}",
+      }, (s) => update(() => d.linkRoute = s)),
+      if (selected != null)
+        _banner(
+          selected['guarded']
+              ? 'Visitors can see this link to ${d.linkRoute}. The destination checks its own access provider. The link grants no access.'
+              : 'The page at ${d.linkRoute} has no access provider. Check what visitors can read and do there.',
+        ),
+    ];
+  }
+
+  List<Widget> imageSettings() => [
+    _pick<String>('Asset mount', d.mount, {
+      for (final prefix in d.mounts) prefix: prefix,
+    }, (s) => update(() => d.mount = s)),
+    input(
+      'PNG path',
+      d.filenamePng,
+      (text) => d.filenamePng = text,
+      hint: 'Relative to the chosen mount, for example photos/desk.png',
+    ),
+    check('Decorative image', d.decorative, (v) => d.decorative = v),
+    if (d.decorative)
+      const Text('Screen readers skip decorative images.')
+    else
+      input(
+        'Text alternative',
+        d.alt,
+        (text) => d.alt = text,
+        hint: 'Describe what the image conveys in this context.',
+      ),
+    _banner(
+      'Page access rules do not protect the asset mount. Verify public access and the file before running. Preview does not read the image.',
+    ),
+  ];
 
   List<Widget> destinations() {
     final choices = <_Place, String>{};

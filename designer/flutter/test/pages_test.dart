@@ -911,4 +911,185 @@ void main() {
     expect(find.text('Focus after success'), findsOneWidget);
     expect(find.textContaining('save with focus unchanged'), findsOneWidget);
   });
+  testWidgets('Insert, review and change a guarded link and an inert PNG', (
+    t,
+  ) async {
+    final calls = <Data>[];
+    final layers = <Data>[
+      {
+        'kind': 'heading',
+        'properties': {
+          'text': {'value': 'Library'},
+        },
+      },
+    ];
+    Data doc(List<Data> children) => {
+      ..._doc,
+      'asset_prefixes': ['/assets', '/gallery/media'],
+      'site_routes': [
+        _site,
+        {'name': 'staff', 'route': '/team', 'guarded': true},
+      ],
+      'page': {
+        'name': 'home',
+        'route': '/',
+        'root': {'kind': 'column', 'children': children},
+      },
+    };
+    Future<Data> call(Data payload) async {
+      calls.add(payload);
+      switch (payload['op']) {
+        case 'actors':
+          return _project;
+        case 'open':
+          return doc(layers);
+        case 'manage':
+          final op = payload['operation'];
+          final next = [...layers];
+          final item = op['component'] ?? op;
+          final isLink = item['label'] != null;
+          final node = {
+            'kind': isLink ? 'link' : 'image',
+            'properties': {
+              'path': {
+                'value':
+                    item['destination'] ?? item['image_path'] ?? item['path'],
+              },
+              if (isLink)
+                'label': {'value': item['label']}
+              else
+                'alt': {'value': item['alt']},
+            },
+          };
+          if (op['kind'] == 'insert') {
+            next.insert(op['index'], node);
+          } else {
+            next[op['path'].single] = node;
+          }
+          if (payload['mode'] == 'review')
+            return {..._review, 'page': doc(next)['page']};
+          layers
+            ..clear()
+            ..addAll(next);
+          return {'target': 4, 'reverse': 'token'};
+        default:
+          throw StateError('Unexpected operation');
+      }
+    }
+
+    await _open(t, call);
+    await _click(t, 'Insert in column 0');
+    await _pick(t, 'Component', 'Page link');
+    await t.enterText(_control('Link label'), 'Staff area');
+    await _click(t, 'Review Python');
+    expect(find.textContaining('Choose a page in this module'), findsOneWidget);
+    expect(calls.where((e) => e['op'] == 'manage'), isEmpty);
+    await _pick(t, 'Link destination', 'staff · /team · Guarded');
+    expect(find.textContaining('link grants no access'), findsOneWidget);
+    await _click(t, 'Review Python');
+    expect(calls.last['operation'], {
+      'kind': 'insert',
+      'parent': [],
+      'index': 1,
+      'component': {'kind': 'link', 'label': 'Staff area', 'path': '/team'},
+    });
+    await _click(t, 'Back');
+    expect(layers, hasLength(1));
+    await _click(t, 'Review Python');
+    await _save(t);
+    expect(find.text('Staff area · /team'), findsOneWidget);
+    await _click(t, 'Edit link');
+    await _pick(t, 'Link destination', 'home · /');
+    expect(find.textContaining('has no access provider'), findsOneWidget);
+    await t.enterText(_control('Link label'), 'Return');
+    await _click(t, 'Review Python');
+    expect(calls.last['operation'], {
+      'kind': 'set_link',
+      'path': [1],
+      'label': 'Return',
+      'destination': '/',
+    });
+    await _save(t);
+    expect(find.text('Return · /'), findsOneWidget);
+
+    await _click(t, 'Insert in column 0');
+    await _pick(t, 'Component', 'Local PNG');
+    expect(
+      find.textContaining('do not protect the asset mount'),
+      findsOneWidget,
+    );
+    await _click(t, 'Review Python');
+    expect(
+      find.textContaining('Choose a declared asset mount'),
+      findsOneWidget,
+    );
+    await _pick(t, 'Asset mount', '/assets');
+    final count = calls.length;
+    for (final bad in [
+      '../desk.png',
+      '/elsewhere/logo.png',
+      'https://example.invalid/desk.png',
+      'desk.jpg',
+      'x%2fdesk.png',
+    ]) {
+      await t.enterText(_control('PNG path'), bad);
+      await _click(t, 'Review Python');
+      expect(find.textContaining('Enter a relative PNG'), findsOneWidget);
+    }
+    await t.enterText(_control('PNG path'), 'photos/desk.png');
+    await _click(t, 'Review Python');
+    expect(find.textContaining('Enter a text alternative'), findsOneWidget);
+    expect(calls, hasLength(count));
+    await t.enterText(_control('Text alternative'), 'Return slot');
+    await _click(t, 'Review Python');
+    expect(calls.last['operation'], {
+      'kind': 'insert',
+      'parent': [],
+      'index': 2,
+      'component': {
+        'kind': 'image',
+        'alt': 'Return slot',
+        'path': '/assets/photos/desk.png',
+      },
+    });
+    await _save(t);
+    expect(find.text('Image · Return slot'), findsOneWidget);
+    expect(
+      find.text('/assets/photos/desk.png · Not loaded in preview'),
+      findsOneWidget,
+    );
+    await _click(t, 'Edit image');
+    expect(
+      t.widget<TextField>(_control('PNG path')).controller!.text,
+      'photos/desk.png',
+    );
+    await _pick(t, 'Asset mount', '/gallery/media');
+    await t.enterText(_control('PNG path'), 'line.png');
+    await _click(t, 'Decorative image');
+    expect(_control('Text alternative'), findsNothing);
+    await _click(t, 'Review Python');
+    expect(calls.last['operation'], {
+      'kind': 'set_image',
+      'path': [2],
+      'image_path': '/gallery/media/line.png',
+      'alt': '',
+    });
+    await _save(t);
+    expect(find.text('Decorative image'), findsOneWidget);
+  });
+  testWidgets('No inferred asset mounts or link destinations', (t) async {
+    await _open(
+      t,
+      (payload) async => switch (payload['op']) {
+        'actors' => _project,
+        'open' => {..._doc, 'site_routes': null},
+        _ => throw StateError('Unexpected operation'),
+      },
+    );
+    await _click(t, 'Insert in column 0');
+    await _click(t, 'Component');
+    expect(find.text('Heading'), findsWidgets);
+    expect(find.text('Page link'), findsNothing);
+    expect(find.text('Local PNG'), findsNothing);
+  });
 }

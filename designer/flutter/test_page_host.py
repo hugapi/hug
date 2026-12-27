@@ -328,6 +328,115 @@ def internal(*, _actor):
                     )["reverse"]
                     self.check_project(expected)
 
+    def test_review_link_and_png_from_static_declarations_only(self):
+        # The declared directory does not exist. Reviewing this page cannot depend on lookup.
+        source = b"""from pathlib import Path
+import hug
+
+hug.assets("/gallery/media", directory="private-directory-canary")
+Path(__file__).with_name("imported").touch()
+
+def identify(request) -> str:
+    raise PermissionError
+
+@hug.page("/")
+def home():
+    return hug.column(
+        hug.heading("Workshop"),
+    )
+
+@hug.page("/members", provide={"_actor": identify})
+def members(*, _actor):
+    return hug.text("Members")
+"""
+        link = {"kind": "link", "label": "Team", "path": "/members"}
+        image = {
+            "kind": "image",
+            "path": "/gallery/media/room.png",
+            "alt": "Work benches",
+        }
+
+        def insert(index, component):
+            return {
+                "kind": "insert",
+                "parent": [],
+                "index": index,
+                "component": component,
+            }
+
+        changes = [
+            (insert(1, link), "link grants no access", b'hug.link("Team", "/members")'),
+            (
+                insert(2, image),
+                "does not protect the asset mount",
+                b'hug.image("/gallery/media/room.png", alt="Work benches")',
+            ),
+            (
+                {"kind": "set_link", "path": [1], "label": "Home", "destination": "/"},
+                "no page access provider",
+                b'hug.link("Home", "/")',
+            ),
+            (
+                {
+                    "kind": "set_image",
+                    "path": [2],
+                    "image_path": "/gallery/media/line.png",
+                    "alt": "",
+                },
+                "decorative image",
+                b'hug.image("/gallery/media/line.png", alt="")',
+            ),
+        ]
+        for assets in (None, self.assets):
+            self.app.write_bytes(source)
+            with self.subTest(web=bool(assets)), bridge(self.root, assets) as call:
+                target = next(
+                    t["target"]
+                    for t in call("actors")["targets"]
+                    if t["name"] == "home"
+                )
+                current = source
+                for i, (operation, reason, code) in enumerate(changes):
+                    doc = call("open", target=target)
+                    self.assertEqual(doc["asset_prefixes"], ["/gallery/media"])
+                    self.assertNotIn("private-directory-canary", json.dumps(doc))
+                    args = {"target": target, "revision": doc["revision"]}
+                    for path in (
+                        "/unmounted/desk.png",
+                        "/gallery/media/../desk.png",
+                        "https://example.invalid/desk.png",
+                    ):
+                        with self.assertRaises(StudioError):
+                            call(
+                                "manage",
+                                **args,
+                                mode="review",
+                                operation=insert(1, {**image, "path": path}),
+                            )
+                    review = call("manage", **args, mode="review", operation=operation)
+                    self.assertIn(reason, " ".join(review["review"]))
+                    self.check_project(current)
+                    saved = call(
+                        "manage",
+                        **args,
+                        mode="save",
+                        operation=operation,
+                        acknowledged=True,
+                        digest=review["digest"],
+                    )
+                    target = saved["target"]
+                    if i < 2:
+                        current = current.replace(
+                            b"    )", b"        " + code + b",\n    )"
+                        )
+                    else:
+                        current = current.replace(changes[i - 2][2], code)
+                    self.check_project(current)
+                page = call("open", target=target)["page"]
+                self.assertEqual(
+                    page["root"]["children"][2]["properties"]["alt"]["value"], ""
+                )
+
     def test_guarded_workshop_corrections_round_trip_without_starting_the_app(self):
         original = (HERE.parents[1] / "examples/workshop_team/app.py").read_bytes()
         start = original.index(b"            edit=change.from_row(")

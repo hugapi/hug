@@ -104,6 +104,24 @@ class _Draft {
     }
     if (kind == 'route') route = doc!['page']['route'] ?? '';
     if (kind == 'text' || kind == 'button') text = _property(node, kind) ?? '';
+    if (kind == 'set_link') {
+      linkLabel = _property(node, 'label') ?? '';
+      final path = _property(node, 'path');
+      if (linkPages.containsKey(path)) linkRoute = path;
+    }
+    if (kind == 'set_image') {
+      final path = _property(node, 'path') ?? '';
+      for (final prefix in mounts) {
+        if (path.startsWith('$prefix/')) {
+          mount = prefix;
+          filenamePng = path.substring(prefix.length + 1);
+          break;
+        }
+      }
+      final value = _property(node, 'alt');
+      alt = value ?? '';
+      decorative = value == '';
+    }
     if (kind == 'set_success_destination')
       destination = _property(node, 'navigate_on_success') ?? '';
     if (kind == 'set_form_success') {
@@ -156,6 +174,43 @@ class _Draft {
   String accent = '', font = '', spacing = '';
   _RowCorrection? correction;
   String destination = '';
+  String? linkRoute, mount;
+  String linkLabel = '', alt = '', filenamePng = '';
+  bool decorative = false;
+  Map<String, Data> get linkPages => {
+    for (final p in _items(doc!['site_routes']))
+      if (p['guarded'] is bool) p['route']: p,
+  };
+  List<String> get mounts => _names(doc!['asset_prefixes']);
+  String get selectedRoute {
+    if (!linkPages.containsKey(linkRoute))
+      throw const FormatException('Choose a page in this module.');
+    return linkRoute!;
+  }
+
+  String get imagePath {
+    if (!mounts.contains(mount))
+      throw const FormatException('Choose a declared asset mount.');
+    if (!filenamePng.toLowerCase().endsWith('.png') ||
+        filenamePng
+            .split('/')
+            .any(
+              (s) =>
+                  s.isEmpty ||
+                  s.startsWith('.') ||
+                  s.endsWith('.') ||
+                  RegExp(r'[^A-Za-z0-9_.-]').hasMatch(s),
+            )) {
+      throw const FormatException(
+        'Enter a relative PNG path such as photos/desk.png under the selected mount.',
+      );
+    }
+    return '$mount/$filenamePng';
+  }
+
+  String get imageAlt => decorative
+      ? ''
+      : _required(alt, 'a text alternative or mark the image as decorative');
   bool resetSite = false, resetCss = false;
   Map<String, String> navigation = {};
   _Place? move;
@@ -170,6 +225,8 @@ class _Draft {
     'extract_section' => 'Create shared section',
     'text' => 'Edit text',
     'button' => 'Edit button caption',
+    'set_link' => 'Edit link',
+    'set_image' => 'Edit image',
     'set_form_success' => 'After form success',
     'set_success_destination' => 'Success destination',
     'set_table_options' => 'Table settings',
@@ -210,6 +267,14 @@ class _Draft {
   }
 
   Data _component(String type) {
+    if (type == 'link')
+      return {
+        'kind': 'link',
+        'path': selectedRoute,
+        'label': _required(linkLabel, 'a link label'),
+      };
+    if (type == 'image')
+      return {'kind': 'image', 'path': imagePath, 'alt': imageAlt};
     if (type == 'form') {
       if (writer == null) throw const FormatException('Select a form action.');
       return {
@@ -313,6 +378,12 @@ class _Draft {
               )
             : {'path': path, 'parent': move!.parent, 'index': move!.index},
       'remove_component' => {'path': path},
+      'set_link' => {
+        'path': path,
+        'label': _required(linkLabel, 'a link label'),
+        'destination': selectedRoute,
+      },
+      'set_image' => {'path': path, 'image_path': imagePath, 'alt': imageAlt},
       'set_success_destination' => {
         'path': path,
         'destination': destination.isEmpty ? null : destination,
@@ -480,8 +551,10 @@ class _EditorState extends State<_Editor> {
     _pick(
       'Component',
       d.component,
-      const {
+      {
         'text': 'Text',
+        if (d.linkPages.isNotEmpty) 'link': 'Page link',
+        if (d.mounts.isNotEmpty) 'image': 'Local PNG',
         'heading': 'Heading',
         'form': 'Form',
         'table': 'Table',
@@ -493,7 +566,11 @@ class _EditorState extends State<_Editor> {
         d.repeat = false;
       }),
     ),
-    if (d.component == 'form' || d.component == 'table') ...[
+    if (d.component == 'link')
+      ...linkSettings()
+    else if (d.component == 'image')
+      ...imageSettings()
+    else if (d.component == 'form' || d.component == 'table') ...[
       ...role(d.component),
       check(
         'Repeat an existing placement with a distinct key',
