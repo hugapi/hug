@@ -153,6 +153,12 @@ def trial(root, browser, studio, app):
         with visit(browser, root, editor) as page:
             page.set_viewport_size({"width": 1380, "height": 1540})
             expect(button(page, "Open page workshop · shelf.py")).to_be_enabled()
+            if stale:
+                click(page, "Show form finish · 0.0.1")
+                button(page, "Show table recent · 0.1").last.dispatch_event("click")
+                expect(
+                    page.get_by_role("heading", name="table recent · 0.1", exact=True)
+                ).to_be_in_viewport()
             click(page, "Table events")
             intake = page.get_by_role("checkbox", name="intake.success", exact=True)
             finish = page.get_by_role("checkbox", name="finish.success", exact=True)
@@ -192,7 +198,10 @@ def trial(root, browser, studio, app):
         page.set_viewport_size({"width": 1380, "height": 1540})
         expect(button(page, "Table events")).to_be_enabled()
         assert "Mark stale after finish.success" in safe(page)
-        click(page, "Table events")
+        click(page, "Show form finish · 0.0.1")
+        click(page, "Show table recent · 0.1")
+        expect(button(page, "Edit stale notice of recent · 0.1")).to_be_enabled()
+        click(page, "Edit stale notice of recent · 0.1")
         expect(
             page.get_by_role("checkbox", name="Mark stale", exact=True)
         ).to_be_checked()

@@ -602,8 +602,7 @@ disposable directories and a second launcher with only the app runtime.
 * On an authored board select the writing form. Follow its success
   connection to the table, disconnect it, review and undo. The Chromium
   check on build ad verified one additional read after one successful
-  write and no private email in the table. Compound refresh expressions
-  remain read-only in this editor.
+  write and no private email in the table. Build ba adds editing for named refresh groups.
 * On the activities canvas map a title and subtitle on cards, switch to
   Table, and hide the former subtitle. The build ad app hid it at both
   widths. The authorized reader still returned the field. A role inherited
@@ -990,8 +989,23 @@ the same reader and the correction mapping. Its module inspector
 identified the two collections, lookup, snapshots and revision-checked
 update without displaying the SQLite path. The independent two-session
 trial retained the second user's accepted edit after a stale correction.
-Multiple writers and invalidation remain read-only in the connection
-editor. Repeated placements and ambiguous bindings have widget coverage.
+Repeated placements and ambiguous bindings have widget coverage.
+
+Build ba used studio `5acf7b96` (wheel `0735f96d`) with the isolated core
+and renderer from az. The Linux and Chromium editors added a second
+writer and replaced both refresh links with a single stale notice.
+Reopening preserved the comment, page size and source outside that
+argument. No import sentinel fired. In Chromium the independent application
+read once per linked write, skipped unrelated writes and retried a failed
+read without replaying the write. Marking rows stale made no request to
+the reader until explicit refresh. Separate Chromium runs repeated the
+board inverse and protected workshop correction. Changes to peer audiences
+remain Python-only. Guarded provider drift blocked an inverse in Rust.
+The build passed 274 Flutter checks and 13 web host checks.
+
+```sh
+python -IB flutter/rehearse_table_events_native.py "$studio"
+```
 
 ### Local journals and portable storage
 
@@ -1056,7 +1070,7 @@ The following independent workflows use the same two launchers.
 
 ```sh
 for trial in proportions resize target_size target_bounds style_inheritance emphasis fields workshop views custom correction navigation elapsed reuse visibility \
-    field_target hierarchy image website filters promotion bind gallery paging manual_visibility organization sections result_repairs search layers linked_sketch page_edges role_switch multi_bind layer_move flow
+    field_target hierarchy image website filters promotion bind gallery paging manual_visibility organization sections result_repairs search layers linked_sketch page_edges table_events role_switch multi_bind layer_move flow
 do
     python -IB "flutter/rehearse_${trial}.py" "$studio" --app-launcher "$runtime" || exit 1
 done

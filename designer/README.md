@@ -174,7 +174,15 @@ cd "$WORK/board"
 hug design --web board.py:home
 ```
 
-Select the form. Use [Success settings](docs/layout.md#reset-a-shared-kiosk-after-each-post)
+Select the form. Choose **Show table** to follow its connection. With
+one writer, use **Connect form**. With several writers, **Table events**
+lets you check every form that should trigger a read. Choose **Mark stale**
+and one form to show a notice instead. Polling continues independently.
+**Disconnect** removes all success connections to this table. Review
+the Python diff before saving. A table that notifies other signed-in
+users needs a Python edit so you can check who receives the notice.
+
+Use [Success settings](docs/layout.md#reset-a-shared-kiosk-after-each-post)
 to choose which fields clear and where focus returns. Follow the link
 to the table. [Table options](docs/table.md) lets you reorder columns,
 change the page size and adjust automatic refresh. To let visitors choose a category,
