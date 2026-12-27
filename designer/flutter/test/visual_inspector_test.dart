@@ -209,6 +209,8 @@ void main() {
       expect(draft.views, {
         'wide': {'kind': 'table'},
       });
+      await t.drag(find.byType(CustomScrollView), const Offset(0, 1250));
+      await t.pumpAndSettle();
       await click(t, 'Edit function');
       await click(t, 'Exclude tool');
       expect(draft.actions, ['edit', 'remove']);
@@ -426,4 +428,38 @@ void main() {
       expect(find.text('Inherited · Shared · timestamp'), findsOneWidget);
     },
   );
+  testWidgets('Calendar and local selection require a reviewed public role', (
+    t,
+  ) async {
+    final draft = Draft(activity());
+    await draft.show(t);
+    await click(t, 'Calendar');
+    await click(t, 'timestamp');
+    expect(draft.views['shared'], {'kind': 'calendar', 'time': 'timestamp'});
+    await click(t, 'Selection');
+    await tap(t, find.text('title').last);
+    expect(draft.views['shared'], {'kind': 'selection', 'title': 'title'});
+    await click(t, 'JSON');
+    expect(draft.views['shared']['kind'], 'json');
+    expect(find.textContaining('displayed text'), findsOneWidget);
+  });
+  testWidgets('Chart accepts a numeric role and summary can reuse it', (
+    t,
+  ) async {
+    final source = activity();
+    source['result']['fields'] = <Data>[
+      {'name': 'minutes', 'kind': 'int'},
+    ];
+    source['result']['columns'] = ['minutes', 'title'];
+    final draft = Draft(source);
+    await draft.show(t);
+    await click(t, 'Chart');
+    expect(find.text('Choose a numeric field'), findsOneWidget);
+    await click(t, 'minutes');
+    expect(draft.views['shared'], {'kind': 'chart', 'metric': 'minutes'});
+    await click(t, 'Summary');
+    expect(draft.views['shared'], {'kind': 'summary', 'metric': 'minutes'});
+    await tap(t, find.byTooltip('Reset metric'));
+    expect(draft.views['shared'], {'kind': 'summary'});
+  });
 }

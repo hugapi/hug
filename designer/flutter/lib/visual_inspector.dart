@@ -14,6 +14,11 @@ const _kinds = {
   'list': 'List',
   'grid': 'Grid',
   'timeline': 'Timeline',
+  'calendar': 'Calendar',
+  'chart': 'Chart',
+  'summary': 'Summary',
+  'selection': 'Selection',
+  'json': 'JSON',
 };
 
 /// Edits one placement in the parent's reversible draft. The projection is
@@ -283,11 +288,16 @@ class _ResultState extends State<_Result> {
     } else {
       next[key] = value;
     }
-    if (key == 'kind' && (value ?? base['kind']) != 'timeline') {
-      next.remove('time');
+    if (key == 'kind') {
+      cleanRoles(next, value ?? base['kind']);
     }
     if (next.isNotEmpty) next.putIfAbsent('kind', () => base['kind'] ?? 'auto');
     setView(next.isEmpty ? null : next);
+  }
+
+  void cleanRoles(Data next, String? type) {
+    if (!{'timeline', 'calendar'}.contains(type)) next.remove('time');
+    if (!{'chart', 'summary'}.contains(type)) next.remove('metric');
   }
 
   void setView(Data? choice) {
@@ -355,6 +365,9 @@ class _ResultState extends State<_Result> {
       'list',
       'grid',
       'timeline',
+      'calendar',
+      'selection',
+      'chart',
     }.contains(kind);
     final fields =
         (choice['fields'] as List?)?.cast<String>() ?? columns.toList();
@@ -371,20 +384,57 @@ class _ResultState extends State<_Result> {
               name != subtitle,
         )
         .toList();
-    final time = kind == 'timeline' ? choice['time'] as String? : null;
+    final dated = {'timeline', 'calendar'}.contains(kind);
+    final time = dated ? choice['time'] as String? : null;
+    final metrics = fields
+        .where(
+          (name) =>
+              {'int', 'float'}.contains(hints[name]) &&
+              name != title &&
+              name != subtitle,
+        )
+        .toList();
+    final numeric = {'chart', 'summary'}.contains(kind);
+    final metric = numeric ? choice['metric'] as String? : null;
+    final titles = fields.where((name) => name != subtitle).toList();
     final stale =
-        kind == 'timeline' && !dates.contains(time) ||
+        dated && !dates.contains(time) ||
+        numeric &&
+            (metric != null || kind == 'chart') &&
+            !metrics.contains(metric) ||
+        kind == 'selection' && title == null ||
         !_kinds.containsKey(kind) ||
         fields.isEmpty ||
         visible.length != fields.length ||
         !columns.containsAll(visible) ||
         title != null && !visible.contains(title) ||
         subtitle != null && (!visible.contains(subtitle) || subtitle == title);
-    final mapped = !stale && (mappedRows || kind == 'table');
+    final mapped = !stale && kind != 'auto';
 
     Future<void> select(String type) async {
       if (local['kind'] == type) return;
-      if (type != 'timeline' || dates.contains(base['time'])) {
+      final (role, options, heading, note) = switch (type) {
+        'timeline' || 'calendar' => (
+          'time',
+          dates,
+          'Group entries by date',
+          'Choose a date field. Entries retain their original order within each day.',
+        ),
+        'chart' => (
+          'metric',
+          metrics,
+          'Choose a numeric field',
+          'Plot one bar per visible record.',
+        ),
+        'selection' => (
+          'title',
+          titles,
+          'Choose a title field',
+          'Selection displays local details without submitting anything.',
+        ),
+        _ => ('', const <String>[], '', ''),
+      };
+      if (role.isEmpty || options.contains(choice[role])) {
         change('kind', type);
         return;
       }
@@ -393,17 +443,15 @@ class _ResultState extends State<_Result> {
       final date = await showDialog<String>(
         context: context,
         builder: (dialog) => AlertDialog(
-          title: const Text('Group entries by date'),
+          title: Text(heading),
           scrollable: true,
           content: Column(
             crossAxisAlignment: CrossAxisAlignment.stretch,
             children: [
-              const Text(
-                'Choose the timeline field. Entries keep their original order.',
-              ),
-              for (final name in dates)
+              Text(note),
+              for (final name in options)
                 TextButton.icon(
-                  icon: const Icon(Icons.calendar_today_outlined),
+                  icon: const Icon(Icons.view_column_outlined),
                   label: Text(name),
                   onPressed: () => Navigator.pop(dialog, name),
                 ),
@@ -418,7 +466,9 @@ class _ResultState extends State<_Result> {
         ),
       );
       if (mounted && date != null) {
-        setView({...local, 'kind': 'timeline', 'time': date});
+        final updated = <String, dynamic>{...local, 'kind': type, role: date};
+        cleanRoles(updated, type);
+        setView(updated);
       }
     }
 
@@ -434,10 +484,15 @@ class _ResultState extends State<_Result> {
       final value = base[key];
       final resettable = switch (key) {
         'time' => dates.contains(value),
+        'metric' => kind != 'chart' || metrics.contains(value),
+        'title' => kind != 'selection' || titles.contains(value),
         'kind' =>
           local.length == 1 ||
               kind != (value ?? 'auto') &&
-                  (value != 'timeline' || dates.contains(base['time'])),
+                  (!{'timeline', 'calendar'}.contains(value) ||
+                      dates.contains(base['time'])) &&
+                  (value != 'chart' || metrics.contains(base['metric'])) &&
+                  (value != 'selection' || titles.contains(base['title'])),
         _ => true,
       };
       final fallback = switch (key) {
@@ -512,7 +567,14 @@ class _ResultState extends State<_Result> {
                   selected: kind,
                   choose: stale ? null : select,
                   timeline: dates.isNotEmpty,
+                  chart: metrics.isNotEmpty,
+                  selection: titles.isNotEmpty,
                 ),
+                if (!stale && metrics.isEmpty)
+                  Text(
+                    'Chart needs an integer or decimal field separate from title and subtitle.',
+                    style: theme.textTheme.bodySmall,
+                  ),
                 if (!stale && dates.isEmpty)
                   Text(
                     'Timeline needs a visible date or datetime separate from the title and subtitle.',
@@ -559,15 +621,40 @@ class _ResultState extends State<_Result> {
                     'Entries keep their original order and group by day.',
                   ),
                 ],
+                if (mapped && numeric) ...[
+                  if (metrics.isNotEmpty) ...[
+                    _role('Numeric field', metric ?? '', [
+                      if (kind == 'summary' && base['metric'] == null) '',
+                      ...metrics,
+                    ], (name) => change('metric', name.isEmpty ? null : name)),
+                    origin('metric', 'Numeric field'),
+                  ],
+                  Text(
+                    kind == 'summary'
+                        ? 'Count records on this page. A numeric field also shows its sum.'
+                        : 'One bar per record on this page.',
+                  ),
+                ],
+                if (mapped && kind == 'json')
+                  const Text(
+                    'JSON uses public field names and displayed text.',
+                  ),
+                if (mapped && kind == 'selection')
+                  const Text(
+                    'Selecting a record shows its details locally. No action runs.',
+                  ),
                 if (mapped && mappedRows) ...[
                   for (final role in ['title', 'subtitle']) ...[
                     _role(
                       role == 'title' ? 'Title field' : 'Subtitle field',
                       choice[role] ?? '',
                       [
-                        if (base[role] == null) '',
+                        if (base[role] == null &&
+                            !(kind == 'selection' && role == 'title'))
+                          '',
                         for (final name in fields)
                           if (name != time &&
+                              name != metric &&
                               name != (role == 'title' ? subtitle : title))
                             name,
                       ],
@@ -605,6 +692,8 @@ class _ResultState extends State<_Result> {
                     ? 'subtitle'
                     : name == time
                     ? 'date'
+                    : name == metric
+                    ? 'numeric'
                     : null;
                 return _Field(
                   key: ValueKey(name),
@@ -727,8 +816,10 @@ class _Gallery extends StatelessWidget {
     required this.selected,
     required this.choose,
     required this.timeline,
+    required this.chart,
+    required this.selection,
   });
-  final bool timeline;
+  final bool timeline, chart, selection;
   final String selected;
   final ValueChanged<String>? choose;
 
@@ -742,7 +833,11 @@ class _Gallery extends StatelessWidget {
             MediaQuery.textScalerOf(context).scale(12) > 14;
         Widget tile(String key, String label) {
           final chosen = key == selected;
-          final enabled = choose != null && (key != 'timeline' || timeline);
+          final enabled =
+              choose != null &&
+              (!{'timeline', 'calendar'}.contains(key) || timeline) &&
+              (key != 'chart' || chart) &&
+              (key != 'selection' || selection);
           final shade = chosen ? colors.primaryContainer : colors.surface;
           final tone = !enabled
               ? theme.disabledColor
@@ -756,6 +851,11 @@ class _Gallery extends StatelessWidget {
               'list' => Icons.view_list_outlined,
               'grid' => Icons.grid_view_outlined,
               'timeline' => Icons.timeline,
+              'calendar' => Icons.calendar_month_outlined,
+              'summary' => Icons.functions,
+              'chart' => Icons.bar_chart,
+              'selection' => Icons.list_alt,
+              'json' => Icons.data_object,
               _ => Icons.auto_awesome_mosaic_outlined,
             },
             size: 24,
@@ -812,14 +912,11 @@ class _Gallery extends StatelessWidget {
             : Column(
                 spacing: 6,
                 children: [
-                  for (final group in [
-                    _kinds.entries.take(3),
-                    _kinds.entries.skip(3),
-                  ])
+                  for (var i = 0; i < _kinds.length; i += 3)
                     Row(
                       spacing: 6,
                       children: [
-                        for (final item in group)
+                        for (final item in _kinds.entries.skip(i).take(3))
                           Expanded(child: tile(item.key, item.value)),
                       ],
                     ),
