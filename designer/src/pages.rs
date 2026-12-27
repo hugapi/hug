@@ -429,6 +429,12 @@ fn include_site(
 // the page model. The public control vocabulary comes from hug-source.
 fn controls(node: &hug_source::LayoutNode, model: &mut Value) {
     if node.kind == "form" {
+        if let Some(inputs) = node.row_inputs() {
+            model["row_inputs"] = inputs
+                .iter()
+                .map(|field| json!({"name":field.name, "can_identify":field.choices.is_empty()}))
+                .collect();
+        }
         model["preview_inputs"] = node
             .form_fields()
             .iter()

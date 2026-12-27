@@ -210,6 +210,115 @@ def home():
                 call("websiteundo", digest=undo["digest"], acknowledged=True, **inverse)
                 self.check_project(source)
 
+    def test_guarded_workshop_corrections_round_trip_without_starting_the_app(self):
+        original = (HERE.parents[1] / "examples/workshop_team/app.py").read_bytes()
+        start = original.index(b"            edit=change.from_row(")
+        end = original.index(b"\n", original.index(b"            ),", start)) + 1
+        source = original[:start] + original[end:]
+        correction = {
+            "form": "change",
+            "identity": "entry",
+            "revision": "revision",
+            "fields": {"status": "status", "note": "note"},
+        }
+        operation = {"kind": "set_row_edit", "path": [4], "edit": correction}
+        for assets in (None, self.assets):
+            self.app.write_bytes(source)
+            with self.subTest(web=bool(assets)), bridge(self.root, assets) as call:
+                page = next(
+                    t for t in call("actors")["targets"] if t["name"] == "workshop"
+                )
+                target = page["target"]
+                doc = call("open", target=target)
+                self.assertEqual(doc["actor"]["name"], "identify")
+                table, form = doc["page"]["root"]["children"][-2:]
+                self.assertEqual(
+                    table["properties"]["refresh_on"]["value"],
+                    "begin.success, change.success",
+                )
+                self.assertNotIn("row_edit", table)
+                self.assertEqual(form["binding"], "change")
+                self.assertEqual(
+                    {item["name"]: item["can_identify"] for item in form["row_inputs"]},
+                    {"entry": True, "revision": True, "status": False, "note": True},
+                )
+                args = {
+                    "target": target,
+                    "revision": doc["revision"],
+                    "operation": operation,
+                }
+                for invalid in (
+                    {"form": "begin"},
+                    {"identity": "status"},
+                    {"fields": {"note": "entry", "status": "status"}},
+                    {"fields": {"note": "unknown", "status": "status"}},
+                ):
+                    with self.assertRaises(StudioError):
+                        call(
+                            "manage",
+                            mode="review",
+                            **{
+                                **args,
+                                "operation": {
+                                    **operation,
+                                    "edit": {**correction, **invalid},
+                                },
+                            },
+                        )
+                review = call("manage", mode="review", **args)
+                self.assertEqual(review["actor"]["name"], "identify")
+                self.assertIn("change.from_row(", review["diff"])
+                self.assertEqual(
+                    review["page"]["root"]["children"][4]["row_edit"], correction
+                )
+                self.check_project(source)
+                external = source.replace(b"return member", b"return member  # recheck")
+                self.app.write_bytes(external)
+                with self.assertRaises(StudioError):
+                    call(
+                        "manage",
+                        mode="save",
+                        **args,
+                        digest=review["digest"],
+                        acknowledged=True,
+                    )
+                self.check_project(external)
+                self.app.write_bytes(source)
+                review = call("manage", mode="review", **args)
+                saved = call(
+                    "manage",
+                    mode="save",
+                    **args,
+                    digest=review["digest"],
+                    acknowledged=True,
+                )
+                result = self.app.read_bytes()
+                self.assertIn(b"edit=change.from_row(", result)
+                self.assertIn(b"refresh_on=(begin.success, change.success)", result)
+                self.assertIn(b'provide={"_actor": identify}', result)
+                self.check_project(result)
+                loaded = call("open", target=saved["target"])
+                self.assertEqual(
+                    loaded["page"]["root"]["children"][4]["row_edit"], correction
+                )
+                disconnect = {
+                    "target": saved["target"],
+                    "revision": loaded["revision"],
+                    "operation": {**operation, "edit": None},
+                }
+                removing = call("manage", mode="review", **disconnect)
+                self.assertNotIn("row_edit", removing["page"]["root"]["children"][4])
+                token = saved["reverse"]
+                for expected in [source, result]:
+                    reverse = call("reverse", token=token)
+                    token = call(
+                        "reverse",
+                        token=token,
+                        digest=reverse["digest"],
+                        acknowledged=True,
+                    )["reverse"]
+                    self.check_project(expected)
+
     def test_board_create_switch_hosts_change_connection_and_review_inverses(self):
         with bridge(self.root) as direct:
             project = direct("actors")

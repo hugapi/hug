@@ -238,6 +238,11 @@ class _Canvas extends StatelessWidget {
           columns.isNotEmpty &&
           columns.toSet().length == columns.length) {
         action('set_table_options', 'Table settings');
+        if (node['row_edit'] != null ||
+            (columns.length >= 3 &&
+                _RowCorrection(root, node).forms.isNotEmpty)) {
+          action('set_row_edit', 'Row editing');
+        }
         if (connections.isNotEmpty &&
             (binding == null || connections.contains(binding))) {
           action('connect', 'Connect form');
@@ -309,6 +314,8 @@ class _Canvas extends StatelessWidget {
               ),
               Text('Rows per page · ${_property(node, 'page_size') ?? '20'}'),
               if (event != null) Text('Refresh after $event'),
+              if (node['row_edit'] != null)
+                ..._correctionSummary(node['row_edit']),
               if (_property(node, 'refresh_every') != null)
                 Text(
                   'Refresh every ${_property(node, 'refresh_every')} seconds',

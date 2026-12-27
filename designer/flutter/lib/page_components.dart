@@ -110,6 +110,8 @@ class _Draft {
       form.clear = value.isEmpty ? [] : value.split(', ');
       form.focus = _property(node, 'focus_on_success') ?? '';
     }
+    if (kind == 'set_row_edit')
+      correction = _RowCorrection(doc!['page']['root'], node);
     if (kind == 'set_table_options') {
       table.columns = List.of(_names(node['fields']));
       table.size = _property(node, 'page_size') ?? '20';
@@ -150,6 +152,7 @@ class _Draft {
   final form = _FormSettings();
   var table = _TableSettings();
   String accent = '', font = '', spacing = '';
+  _RowCorrection? correction;
   bool resetSite = false, resetCss = false;
   Map<String, String> navigation = {};
   _Place? move;
@@ -166,6 +169,7 @@ class _Draft {
     'button' => 'Edit button caption',
     'set_form_success' => 'After form success',
     'set_table_options' => 'Table settings',
+    'set_row_edit' => 'Row editing',
     'connect' => 'Connect a form',
     'move_component' => 'Move component',
     'remove_component' => 'Remove component',
@@ -307,6 +311,7 @@ class _Draft {
       'remove_component' => {'path': path},
       'set_form_success' => {'path': path, ...form.success},
       'set_table_options' => {'path': path, ...table.options},
+      'set_row_edit' => {'path': path, 'edit': correction!.edit},
       'connect' => {
         'path': path,
         'binding': table.binding.isEmpty ? null : table.binding,

@@ -8,6 +8,7 @@ import 'projection.dart';
 
 part 'page_canvas.dart';
 part 'page_components.dart';
+part 'page_row.dart';
 part 'page_settings.dart';
 part 'page_website.dart';
 

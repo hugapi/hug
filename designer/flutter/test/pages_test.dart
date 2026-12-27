@@ -683,4 +683,124 @@ void main() {
       );
     },
   );
+
+  testWidgets('Row editing requires explicit choices and supports disconnect', (
+    t,
+  ) async {
+    t.view.devicePixelRatio = 1;
+    t.view.physicalSize = const Size(348, 665);
+    addTearDown(t.view.resetDevicePixelRatio);
+    addTearDown(t.view.resetPhysicalSize);
+    const mapping = {
+      'form': 'change',
+      'identity': 'entry',
+      'revision': 'revision',
+      'fields': {'status': 'status', 'new_note': 'note'},
+    };
+    const inputs = [
+      {'name': 'entry', 'can_identify': true},
+      {'name': 'revision', 'can_identify': true},
+      {'name': 'status', 'can_identify': false},
+      {'name': 'new_note', 'can_identify': true},
+    ];
+    Data? saved;
+    final calls = <Data>[];
+    Data doc(Data? edit) => {
+      ..._doc,
+      'page': {
+        'name': 'home',
+        'route': '/',
+        'root': {
+          'kind': 'column',
+          'children': [
+            {
+              'kind': 'table',
+              'target': 'recent',
+              'fields': ['entry', 'revision', 'task', 'status', 'note'],
+              'properties': {
+                'refresh_on': {'value': 'begin.success, change.success'},
+              },
+              if (edit != null) 'row_edit': edit,
+            },
+            {
+              'kind': 'form',
+              'target': 'start',
+              'binding': 'begin',
+              'fields': ['task', 'note'],
+            },
+            {
+              'kind': 'form',
+              'target': 'revise',
+              'binding': 'change',
+              'fields': [for (final i in inputs) i['name']],
+              'row_inputs': inputs,
+            },
+          ],
+        },
+      },
+    };
+    Future<Data> call(Data payload) async {
+      calls.add(payload);
+      switch (payload['op']) {
+        case 'actors':
+          return _project;
+        case 'open':
+          return doc(saved);
+        case 'manage':
+          final operation = payload['operation'];
+          if (payload['mode'] == 'review')
+            return {..._review, 'page': doc(operation['edit'])['page']};
+          saved = operation['edit'];
+          return {'target': 4, 'reverse': 'token'};
+        default:
+          throw StateError('Unexpected edit');
+      }
+    }
+
+    await _open(t, call);
+    await _click(t, 'Row editing');
+    await _click(t, 'Review Python');
+    expect(find.textContaining('Choose a named correction'), findsOneWidget);
+    await _click(t, 'Correction form');
+    expect(find.text('begin · start'), findsNothing);
+    await _tap(t, find.text('change · revise').last);
+    await _click(t, 'Identity input');
+    expect(find.text('status'), findsNothing);
+    await _tap(t, find.text('entry').last);
+    await _pick(t, 'Revision input', 'revision');
+    await _pick(t, 'Column for status', 'status');
+    await _click(t, 'Review Python');
+    expect(
+      find.textContaining('Select a different displayed column'),
+      findsOneWidget,
+    );
+    expect(calls.where((x) => x['op'] == 'manage'), isEmpty);
+    await _pick(t, 'Column for new_note', 'note');
+    await _click(t, 'Review Python');
+    expect(calls.last['operation'], {
+      'kind': 'set_row_edit',
+      'path': [0],
+      'edit': mapping,
+    });
+    await _click(t, 'Back');
+    expect(saved, isNull);
+    await _click(t, 'Review Python');
+    await _save(t);
+    expect(saved, mapping);
+    expect(find.text('Prefill new_note from note'), findsOneWidget);
+    expect(
+      find.text('Refresh after begin.success, change.success'),
+      findsOneWidget,
+    );
+    await _click(t, 'Row editing');
+    await _click(t, 'Disconnect row editing');
+    await _click(t, 'Review Python');
+    expect(calls.last['operation'], {
+      'kind': 'set_row_edit',
+      'path': [0],
+      'edit': null,
+    });
+    await _save(t);
+    expect(saved, isNull);
+  });
 }

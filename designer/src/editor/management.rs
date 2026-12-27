@@ -89,6 +89,11 @@ pub enum Operation {
         #[serde(deserialize_with = "Option::deserialize")]
         refresh_every: Option<u32>,
     },
+    SetRowEdit {
+        path: Vec<usize>,
+        #[serde(deserialize_with = "Option::deserialize")]
+        edit: Option<hug_author::RowEdit>,
+    },
     SetFormSuccess {
         path: Vec<usize>,
         clear_on_success: Vec<String>,
@@ -801,6 +806,10 @@ impl Project {
                     }
                     proposal
                 })
+            }
+            Operation::SetRowEdit { path: indices, edit } => {
+                let actor = provider(&files, path, page)?;
+                hug_author::set_row_edit(&files, path, page, indices, edit.as_ref(), actor.as_ref())
             }
             Operation::SetFormSuccess { path: indices, clear_on_success, focus_on_success } => {
                 let actor = provider(&files, path, page)?;
