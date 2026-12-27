@@ -29,6 +29,7 @@ class Task:
     title: str
     code: str
     started: datetime = field(init=False, default_factory=lambda: datetime.now(UTC))
+    completed: datetime | None = field(init=False, default=None)
 
 
 def record(task: Task):
@@ -41,7 +42,10 @@ def recent() -> list[Task]:
         print("read", file=stream)
     task = Task("Cut wood", "015")
     task.started -= timedelta(minutes=3, seconds=3)
-    return [task]
+    past = Task("Saw panels", "017")
+    past.started = datetime.fromisoformat("2028-03-01T00:01:00.000001+12:00")
+    past.completed = datetime.fromisoformat("2028-02-29T12:02:00Z")
+    return [task, past]
 
 
 hug.refresh(recent, after=record)
@@ -60,7 +64,7 @@ blocks = [
 ]
 
 [visual."file.py".results."file.py:recent"]
-shared = { kind = "timeline", title = "title", fields = ["title", "started"], time = "started", clock = "relative" }
+shared = { kind = "timeline", title = "title", fields = ["title", "started", "completed"], time = "started", end = "completed", clock = "elapsed" }
 """
 PAGE = """\
 import hug
@@ -75,7 +79,7 @@ LABELS = {
     "result": "Submit to see a result.",
     "block": "History",
     "node": "Second section",
-    "clock": "3 min ago",
+    "clock": "3 min elapsed",
 }
 
 
@@ -118,7 +122,7 @@ def browser_check(root, hug, revision, chrome, follow):
                 try:
                     if case != "node":
                         expect(
-                            page.get_by_role("group", name="3 min ago").first
+                            page.get_by_role("group", name="3 min elapsed").first
                         ).to_be_attached()
                     else:
                         expect(
@@ -129,7 +133,7 @@ def browser_check(root, hug, revision, chrome, follow):
                         # The focused result group contains its live fields.
                         expect(
                             page.locator("flt-semantics:focus").get_by_role(
-                                "group", name="3 min ago"
+                                "group", name="3 min elapsed"
                             )
                         ).to_be_attached()
                     elif case == "node":
@@ -145,8 +149,12 @@ def browser_check(root, hug, revision, chrome, follow):
                         ).to_be_focused()
                     if case == "clock" and follow:
                         expect(
-                            page.get_by_role("group", name="4 min ago").first
+                            page.get_by_role("group", name="4 min elapsed").first
                         ).to_be_attached(timeout=70000)
+                    if case != "node":
+                        expect(
+                            page.get_by_role("group", name="59 sec total").first
+                        ).to_be_attached()
                     if actions != (["open"] if case == "node" else ["open", "read"]):
                         raise AssertionError(actions)
                 except Exception:
@@ -177,14 +185,14 @@ def native_check(root, hug, revision, follow):
             with native["running"](hug, "ui", *flags, "file.py"):
                 try:
                     if case != "node":
-                        wait(lambda: contains("3 min ago"), "clock")
+                        wait(lambda: contains("3 min elapsed"), "clock")
                     wait(lambda case=case: contains(LABELS[case]), case)
                     if case == "clock":
                         # Linux exposes the result container as an unnamed focused
                         # panel. Its children carry the user-visible labels.
                         def clock_focused():
                             for node in controls.nodes():
-                                if "3 min ago" in (node.get_name() or ""):
+                                if "3 min elapsed" in (node.get_name() or ""):
                                     # The toolkit inserts anonymous layout panels
                                     # inside the focused result container.
                                     parent = node.get_parent()
@@ -203,7 +211,9 @@ def native_check(root, hug, revision, follow):
                         wait(lambda case=case: focused(LABELS[case]), f"Focus {case}")
                     if case == "clock" and follow:
                         time.sleep(58)
-                        wait(lambda: contains("4 min ago"), "elapsed minute")
+                        wait(lambda: contains("4 min elapsed"), "elapsed minute")
+                    if case != "node":
+                        wait(lambda: contains("59 sec total"), "fixed duration")
                 except Exception:
                     print([(n.get_role_name(), n.get_name()) for n in controls.nodes()])
                     raise

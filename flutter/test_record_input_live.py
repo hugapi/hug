@@ -37,6 +37,18 @@ def record(cuts: list[Cut]):
         print(order, file=log)
     return f"Saved {len(cuts)} cuts"
 """
+CONDITIONAL = """\
+from datetime import date
+from pathlib import Path
+import hug
+
+@hug.required_if("done", field="note", message="Leave a completion note.")
+@hug.not_before("started", field="finished", message="Finish on or after the start.")
+def record(started: date, finished: date, done: bool = False, note: str = ""):
+    with Path("calls").open("a") as log:
+        print(started, finished, done, note, file=log)
+    return "Updated session"
+"""
 ADD = "Add item to Cuts"
 TARGET = "file.py:record"
 
@@ -77,7 +89,30 @@ def exercise(root, click, enter, toggle, focus, visible):
         raise AssertionError(f"Unexpected calls {lines}")
 
 
-def browser_check(root, hug, chrome):
+def conditional(root, click, enter, toggle, focus, visible):
+    visible("Finish on or after the start.")
+    enter("Started", "2028-02-29")
+    enter("Finished", "2028-02-28")
+    click("Record")
+    focus("Finished")
+    enter("Finished", "2028-02-29")
+    toggle("Done")
+    visible("Leave a completion note.")
+    enter("Note", "   ")
+    click("Record")
+    focus("Note")
+    if (root / "calls").exists():
+        raise AssertionError("An invalid correction reached the handler.")
+    enter("Note", "Complete")
+    click("Record")
+    visible("Updated session")
+    if (root / "calls").read_text().splitlines() != [
+        "2028-02-29 2028-02-29 True Complete"
+    ]:
+        raise AssertionError("Expected a single valid correction.")
+
+
+def browser_check(root, hug, chrome, check):
     from playwright.sync_api import expect, sync_playwright
 
     web = runpy.run_path(str(HERE / "test_browser.py"))
@@ -106,7 +141,7 @@ def browser_check(root, hug, chrome):
             ).to_be_attached()
 
         try:
-            exercise(
+            check(
                 root,
                 click=lambda name: web["click"](page, name),
                 enter=enter,
@@ -164,7 +199,7 @@ for (const window of workspace.windowList()) {
     call(f"/Scripting/Script{number}", "org.kde.kwin.Script.run")
 
 
-def native_check(root, hug):
+def native_check(root, hug, check):
     native = runpy.run_path(str(HERE / "native_smoke.py"))
     with ExitStack() as stack:
         native["isolate"](root, stack)
@@ -203,12 +238,12 @@ def native_check(root, hug):
                 frame = wait(
                     lambda: controls.find("frame", "Application"), "Application frame"
                 )
-                visible(ADD)
+                visible("Record")
                 narrow(root)
                 wait(
                     lambda: Atspi.Component.get_size(frame).x == 375, "Resize to 375px"
                 )
-                exercise(
+                check(
                     root,
                     click=lambda name: controls.tap("button", name),
                     enter=enter,
@@ -235,18 +270,26 @@ def main():
     host = parser.add_mutually_exclusive_group()
     host.add_argument("--native", action="store_true")
     host.add_argument("--chromium", type=Path)
+    parser.add_argument("--conditions", action="store_true")
     args = parser.parse_args()
     hug = args.venv.resolve(strict=True) / "bin" / "hug"
     scratch = HERE.parent / "target" / "views-tmp"
     scratch.mkdir(exist_ok=True, parents=True)
     with tempfile.TemporaryDirectory(dir=scratch, prefix="cuts-") as folder:
         root = Path(folder)
-        (root / "file.py").write_text(SOURCE, encoding="utf-8")
+        source, check = (
+            (CONDITIONAL, conditional) if args.conditions else (SOURCE, exercise)
+        )
+        (root / "file.py").write_text(source, encoding="utf-8")
         if args.native:
-            native_check(root, hug)
+            native_check(root, hug, check)
         else:
-            browser_check(root, hug, args.chromium)
-    print("Indexed rejection, correction, deletion and repeated values passed.")
+            browser_check(root, hug, args.chromium, check)
+    print(
+        "Conditional and chronological checks passed."
+        if args.conditions
+        else "Indexed rejection, correction, deletion and repeated values passed."
+    )
 
 
 if __name__ == "__main__":

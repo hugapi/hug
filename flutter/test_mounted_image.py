@@ -1,6 +1,5 @@
 """Run with a matched core via python -IB flutter/test_mounted_image.py."""
 
-import base64
 import runpy
 import tempfile
 import unittest
@@ -13,30 +12,8 @@ runtime = runpy.run_path(str(Path(__file__).with_name("test_visual_runtime.py"))
     "runtime"
 ]
 
-DOT = "iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAIAAACQd1PeAAAADElEQVR4nGNQcGgAAAFkAOHHE8n2AAAAAElFTkSuQmCC"
-PNG = base64.b64decode(DOT)
-SOURCE = """\
-import hug
-
-hug.assets("/icons", directory="icons")
-
-def identify(request):
-    if request.authorization != "Fiction":
-        raise PermissionError
-    return "member"
-
-@hug.page("/")
-def public():
-    return hug.column(
-        hug.image("/icons/dot.png", alt="Workbench"),
-        hug.image("/icons/dot.png", alt=""),
-        hug.image("/icons/missing.png", alt="Hinge"),
-    )
-
-@hug.page("/member", provide={"_actor": identify})
-def member(*, _actor):
-    return hug.image("/icons/dot.png", alt="Approved diagram")
-"""
+fixture = runpy.run_path(str(Path(__file__).with_name("test_mounted_image_live.py")))
+DOT, PNG, SOURCE = (fixture[name] for name in ("DOT", "PNG", "SOURCE"))
 
 
 class MountedImage(unittest.TestCase):
