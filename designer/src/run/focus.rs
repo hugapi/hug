@@ -55,16 +55,20 @@ impl Focus {
         let result = visual
             .results
             .contains_key(&format!("{file}:{}", self.name));
+        // A zero-input list reader without a visible writer still has a
+        // submit action. Paged readers require a writer and never have one.
         let reader = symbol.display_rows().is_some_and(|rows| {
-            rows.after
-                .iter()
-                .chain(&rows.passive_after)
-                .any(|writer| functions.contains(writer))
+            rows.page_size.is_some()
+                || rows
+                    .after
+                    .iter()
+                    .chain(&rows.passive_after)
+                    .any(|writer| functions.contains(writer))
         });
         match self.kind.as_str() {
             "tool" => Ok(()),
             "result" if result || Self::scalar_result(symbol) => Ok(()),
-            "action" if !reader && (!result || symbol.adaptive_fields().next().is_some()) => Ok(()),
+            "action" if !reader => Ok(()),
             "field"
                 if !reader
                     && symbol.adaptive_fields().any(|f| {
@@ -174,4 +178,57 @@ fn scalar_focus_needs_a_visible_tool_with_a_supported_return_annotation() {
         };
         assert!(action.verify(file, &symbols, &visible, &visual).is_ok());
     }
+}
+
+#[test]
+fn zero_input_reader_action_requires_a_visible_manual_form() {
+    let file = "activities.py";
+    let source = r#"from dataclasses import dataclass
+from pathlib import Path
+
+@dataclass
+class Activity:
+    title: str
+
+_items = []
+def create_activity(activity: Activity):
+    _items.append(activity)
+
+def activities() -> list[Activity]:
+    return _items
+
+def export_log() -> list[Activity]:
+    Path("calls").touch()
+    return _items
+"#;
+    let (symbols, _) =
+        hug_source::adaptive::module_from_text(std::path::Path::new(file), source).unwrap();
+    let visual = visual::describe(&symbols, "", file).unwrap();
+    let all = [
+        "create_activity".to_owned(),
+        "activities".to_owned(),
+        "export_log".to_owned(),
+    ];
+    let action = |name: &str| Focus {
+        kind: "action".into(),
+        name: name.into(),
+        field: None,
+    };
+    for name in ["activities", "export_log"] {
+        assert!(visual.results.contains_key(&format!("{file}:{name}")));
+        assert!(action(name).verify(file, &symbols, &[], &visual).is_err());
+        assert!(action(name)
+            .verify(file, &symbols, &all[1..], &visual)
+            .is_ok());
+    }
+    assert!(action("activities")
+        .verify(file, &symbols, &all, &visual)
+        .is_err());
+    let manual = action("export_log");
+    manual.verify(file, &symbols, &all, &visual).unwrap();
+    let mut command = Command::new("hug");
+    manual.append(&mut command);
+    assert!(command
+        .get_args()
+        .eq(["--focus-tool", "export_log", "--focus-action"]));
 }
