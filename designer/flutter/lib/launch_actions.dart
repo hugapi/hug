@@ -36,6 +36,7 @@ class LaunchActions extends StatefulWidget {
     required this.call,
     required String scope,
     required List<String> functions,
+    String? visualRevision,
     this.enableRun = true,
     this.busy = false,
     this.dirty = false,
@@ -43,7 +44,10 @@ class LaunchActions extends StatefulWidget {
        _selection = _Selection(
          'adaptive_run_review',
          'adaptive_run',
-         {'scope': scope},
+         {
+           'scope': scope,
+           if (visualRevision != null) 'visual_revision': visualRevision,
+         },
          scope.replaceAll('/', '.').replaceFirst(RegExp(r'\.py$'), ''),
          functions: List.of(functions),
        );
@@ -139,7 +143,9 @@ class _Selection {
 
   Data start(String approval) => {
     'op': launch,
-    if (launch != 'libraryrun') ...fields,
+    if (launch != 'libraryrun')
+      for (final field in fields.entries)
+        if (field.key != 'visual_revision') field.key: field.value,
     'approval': approval,
     'trust': true,
   };

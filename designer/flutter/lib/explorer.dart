@@ -6,7 +6,11 @@ import 'package:material_ui/material_ui.dart';
 import 'controls.dart';
 import 'launch_actions.dart';
 import 'projection.dart';
+import 'visual_design.dart';
+import 'visual_inspector.dart';
+import 'visual_preview.dart';
 
+part 'visual_canvas.dart';
 part 'explorer_layout.dart';
 part 'explorer_tree.dart';
 part 'explorer_library.dart';
@@ -481,6 +485,26 @@ class _ProjectState extends State<_Project> {
         appBar: AppBar(
           title: const Text('Project overview'),
           actions: [
+            if (canDesign(plan))
+              TextButton.icon(
+                icon: const Icon(Icons.dashboard_outlined),
+                label: const Text('Canvas'),
+                onPressed: locked
+                    ? null
+                    : () async {
+                        final id = await designModule(
+                          context,
+                          widget.request,
+                          plan!,
+                        );
+                        if (!context.mounted) return;
+                        if (id != null) {
+                          Navigator.pop(context, id);
+                        } else {
+                          await refresh();
+                        }
+                      },
+              ),
             IconButton(
               tooltip: 'Refresh project',
               onPressed: busy ? null : () => refresh(),

@@ -224,6 +224,13 @@ class _EditorState extends State<Editor> {
     if (mounted && pick != null && pageDoc != null) await pages(selected);
   }
 
+  Future<void> openCanvas() async {
+    final pick = await designModule(context, call, project['adaptive']);
+    if (!mounted) return;
+    if (pick != null) selected = pick;
+    await open();
+  }
+
   Data? pageDoc;
   Future<void> pages(int? target) async {
     if (dirty) return;
@@ -255,6 +262,10 @@ class _EditorState extends State<Editor> {
         pageDoc = null;
         selected = null;
         targets = [];
+        return;
+      }
+      if (first && !refresh && canDesign(project['adaptive']) && mounted) {
+        await openCanvas();
         return;
       }
       if (first &&
@@ -670,6 +681,12 @@ class _EditorState extends State<Editor> {
     final actions = Wrap(
       crossAxisAlignment: WrapCrossAlignment.center,
       children: [
+        if (canDesign(project['adaptive']))
+          TextButton.icon(
+            onPressed: busy || dirty ? null : () => protect(openCanvas),
+            icon: const Icon(Icons.dashboard_outlined),
+            label: const Text('Canvas'),
+          ),
         if (canCreate ||
             project['adaptive'] != null ||
             project['deferred'] == true)
