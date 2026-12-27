@@ -41,6 +41,7 @@ pub enum Action {
     #[serde(rename = "adaptive_run_review")]
     AdaptiveRunReview {
         scope: String,
+        visual_revision: Option<String>,
         surface: crate::run::Surface,
     },
     #[serde(rename = "adaptive_run")]
@@ -55,13 +56,7 @@ pub enum Action {
         scope_revision: Option<String>,
     },
     #[serde(rename = "adaptive_layout")]
-    AdaptiveLayout {
-        scope: Option<String>,
-        layout: String,
-        order: Vec<usize>,
-        organization: Option<hug_source::adaptive::settings::Organization>,
-        digest: Option<String>,
-    },
+    AdaptiveLayout(Box<adaptive::Edit>),
     #[serde(rename = "adaptive_undo")]
     AdaptiveUndo {
         digest: Option<String>,
@@ -607,7 +602,11 @@ impl Project {
             | Action::LibraryRun { .. } => {
                 return Err("Start hug design with a library name.".into())
             }
-            Action::AdaptiveRunReview { scope, surface } => {
+            Action::AdaptiveRunReview {
+                scope,
+                surface,
+                visual_revision,
+            } => {
                 require_clear()?;
                 let mut runner = control()?;
                 let functions = self.module_functions(&scope)?;
@@ -617,6 +616,7 @@ impl Project {
                     surface,
                     &functions,
                     self.scope.recursive(),
+                    visual_revision.as_deref(),
                 );
             }
             Action::AdaptiveRun {
@@ -634,21 +634,9 @@ impl Project {
                 require_clear()?;
                 return self.adaptive_scope(&scope, scope_revision.as_deref());
             }
-            Action::AdaptiveLayout {
-                scope,
-                layout,
-                order,
-                organization,
-                digest,
-            } => {
+            Action::AdaptiveLayout(edit) => {
                 let _guard = grouped()?;
-                return self.arrange(
-                    scope.as_deref().unwrap_or("project"),
-                    &layout,
-                    &order,
-                    organization,
-                    digest,
-                );
+                return self.arrange(edit);
             }
             Action::AdaptiveUndo { digest } => {
                 let _guard = grouped()?;

@@ -414,7 +414,10 @@ def decorated() -> list[Entry]: pass
         fs::rename(&file, file.with_file_name("previous.py")).unwrap();
         fs::create_dir(&file).unwrap();
         assert!(single.catalog(true).is_err());
-        assert_eq!(single.catalog(false).unwrap(), original);
+        let cached = single.catalog(false).unwrap();
+        assert_eq!(cached["targets"], original["targets"]);
+        assert!(cached["adaptive"]["visual_warning"].is_string());
+        assert!(cached["adaptive"]["run_scope"].is_null());
         let moved = tempfile::tempdir().unwrap();
         let other = moved.path().join("moved");
         fs::rename(&project.root, &other).unwrap();

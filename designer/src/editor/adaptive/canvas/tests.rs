@@ -1,0 +1,263 @@
+//! Exercise the session boundary with disposable source files, no Python worker.
+use crate::{
+    editor::{Action, Project},
+    run::Runner,
+};
+use serde_json::{json, Value};
+use std::{
+    fs,
+    path::{Path, PathBuf},
+    sync::Mutex,
+};
+
+const SOURCE: &str = r#"from dataclasses import dataclass, field
+from datetime import datetime
+from pathlib import Path
+Path(__file__).with_suffix(".imported").touch()
+
+@dataclass
+class Activity:
+    title: str
+    author: str
+    timestamp: datetime = field(default_factory=datetime.now, init=False)
+    _internal: str = "private-canary"
+
+_activities: list[Activity] = []
+def create_activity(activity: Activity):
+    _activities.append(activity)
+
+def activities() -> list[Activity]:
+    return _activities
+
+def export_activity(title: str = "default-canary") -> str:
+    return title.upper()
+"#;
+
+const COMPANION: &str = r#"[create_activity]
+title = "Record an activity"
+button = "Add"
+[create_activity.fields."activity.title"]
+label = "What happened?"
+hint = "Use a short title"
+"#;
+
+fn project() -> (tempfile::TempDir, PathBuf) {
+    let temp = tempfile::tempdir().unwrap();
+    let root = temp.path().canonicalize().unwrap();
+    fs::write(root.join("file.py"), SOURCE).unwrap();
+    fs::write(root.join("file.hug.toml"), COMPANION).unwrap();
+    (temp, root)
+}
+
+fn api(project: &Project, action: Value) -> Result<Value, String> {
+    let action: Action =
+        serde_json::from_value(action).map_err(|e| format!("Malformed action: {e}"))?;
+    project.handle(action, &Mutex::new(Runner::new(Path::new("unused"))))
+}
+
+fn open(root: &Path, file: bool) -> Project {
+    if file {
+        Project::file(&root.join("file.py")).unwrap()
+    } else {
+        Project::discover(root).unwrap()
+    }
+}
+
+fn canvas(project: &Project) -> Value {
+    let result = api(project, json!({"op":"project"})).unwrap();
+    let canvas = &result["adaptive"]["visual"];
+    assert_eq!(canvas["scope"], "file.py", "{result}");
+    assert_eq!(canvas["version"], 1);
+    assert_eq!(canvas["editable"], true);
+    assert!(canvas["revision"].is_string());
+    canvas.clone()
+}
+
+fn change(canvas: &Value) -> Value {
+    json!({
+        "op":"adaptive_layout","scope":"file.py","layout":"inherit","order":[],
+        "organization":{"hidden":["file.py:export_activity"],"groups":{}},
+        "visual_revision":canvas["revision"],
+        "visual":{
+            "blocks":[{"id":"heading","kind":"heading","text":"Activity journal"},
+                       {"id":"intro","kind":"text","text":"Add a short note."}],
+            "results":{"file.py:activities":{
+                "narrow":{"kind":"cards","title":"title","subtitle":"author"},
+                "wide":{"kind":"table","fields":["title","author","timestamp"]}
+            }}
+        }
+    })
+}
+
+fn save(project: &Project, request: &Value) -> Value {
+    let reviewed = api(project, request.clone()).unwrap();
+    let mut save = request.clone();
+    save["digest"] = reviewed["digest"].clone();
+    save
+}
+
+#[test]
+fn public_tools_are_inert_and_keep_order_separate_from_parent_settings() {
+    let (_temp, root) = project();
+    fs::write(root.join("hug.layout.toml"),"[project]\nlayout = 'stack'\n[modules.'file.py']\nlayout = 'grid'\norder=['file.py:export_activity']\n").unwrap();
+    let directory = open(&root, false);
+    let displayed = canvas(&directory);
+    assert_eq!(displayed, canvas(&open(&root, true)));
+    assert_eq!(displayed["preference"], "grid");
+    assert_eq!(displayed["order"], json!([2]));
+    assert_eq!(
+        displayed["targets"],
+        json!([
+            "file.py:export_activity",
+            "file.py:create_activity",
+            "file.py:activities"
+        ])
+    );
+    let tool = &displayed["tools"]["file.py:create_activity"];
+    assert_eq!(tool["title"], "Record an activity");
+    assert_eq!(tool["button"], "Add");
+    let inputs = tool["fields"].as_array().unwrap();
+    assert_eq!(inputs.len(), 2);
+    assert_eq!(inputs[0]["name"], "activity.title");
+    assert_eq!(inputs[0]["label"], "What happened?");
+    assert_eq!(inputs[0]["hint"], "Use a short title");
+    assert_eq!(inputs[1]["name"], "activity.author");
+    assert_eq!(inputs[1]["type"], "str");
+    assert_eq!(
+        displayed["results"]["file.py:activities"]["columns"],
+        json!(["title", "author", "timestamp"])
+    );
+    for private in [
+        "default-canary",
+        "private-canary",
+        "_internal",
+        "Path(__file__)",
+        root.to_str().unwrap(),
+    ] {
+        assert!(!displayed.to_string().contains(private));
+    }
+    assert!(!root.join("file.imported").exists());
+}
+
+#[test]
+fn combined_edit_review_save_undo_redo_and_reopen() {
+    for file in [false, true] {
+        let (_temp, root) = project();
+        let original = "# Keep these bytes.\n[project]\nlayout = 'stack' # Parent setting\n";
+        let layout = root.join("hug.layout.toml");
+        fs::write(&layout, original).unwrap();
+        let session = open(&root, file);
+        let displayed = canvas(&session);
+        let request = change(&displayed);
+        let reviewed = api(&session, request.clone()).unwrap();
+        let diff = reviewed["diff"].as_str().unwrap();
+        assert!(
+            diff.contains("Activity journal")
+                && diff.contains("hidden")
+                && diff.contains("timestamp")
+        );
+        assert!(!diff.contains("canary"));
+        assert_eq!(fs::read_to_string(&layout).unwrap(), original);
+        let preview = &reviewed["adaptive"]["visual"];
+        assert_eq!(
+            preview["organization"]["hidden"],
+            request["organization"]["hidden"]
+        );
+        assert_eq!(
+            preview["sections"][0]["names"],
+            json!(["create_activity", "activities"])
+        );
+        assert!(preview["tools"]["file.py:export_activity"].is_object());
+        let approval = save(&session, &request);
+        assert_eq!(api(&session, approval.clone()).unwrap()["saved"], true);
+        assert!(api(&session, approval).is_err());
+        let after = fs::read_to_string(&layout).unwrap();
+        assert!(after.starts_with(original));
+        let reopened = canvas(&open(&root, !file));
+        assert_eq!(preview["design"], reopened["design"]);
+        assert_ne!(displayed["revision"], reopened["revision"]);
+        for expected in [original, after.as_str()] {
+            let undo = api(&session, json!({"op":"adaptive_undo"})).unwrap();
+            let reverse = json!({"op":"adaptive_undo","digest":undo["digest"]});
+            api(&session, reverse.clone()).unwrap();
+            assert!(api(&session, reverse).is_err());
+            assert_eq!(fs::read_to_string(&layout).unwrap(), expected);
+        }
+        assert_eq!(fs::read_to_string(root.join("file.py")).unwrap(), SOURCE);
+        assert_eq!(
+            fs::read_to_string(root.join("file.hug.toml")).unwrap(),
+            COMPANION
+        );
+        assert!(!root.join("file.imported").exists());
+    }
+}
+
+#[test]
+fn reject_stale_drafts_different_selections_and_replayed_approvals() {
+    for file in [false, true] {
+        for path in ["file.py", "file.hug.toml", "hug.layout.toml"] {
+            let (_temp, root) = project();
+            let session = open(&root, file);
+            let request = change(&canvas(&session));
+            let mut replaced = save(&session, &request);
+            replaced["visual"]["blocks"][0]["text"] = json!("Unreviewed");
+            assert!(api(&session, replaced).is_err());
+            let approval = save(&session, &request);
+            let dependency = root.join(path);
+            let original = fs::read_to_string(&dependency).unwrap_or_default();
+            let changed = format!("{original}\n# Other tool\n");
+            fs::write(&dependency, &changed).unwrap();
+            assert!(api(&session, approval.clone()).is_err());
+            assert!(api(&session, request.clone()).is_err());
+            assert_eq!(fs::read_to_string(&dependency).unwrap(), changed);
+            fs::write(&dependency, original).unwrap();
+            assert!(api(&session, approval).is_err());
+        }
+    }
+}
+
+#[test]
+fn file_only_never_lists_siblings_or_grants_project_editing() {
+    let (_temp, root) = project();
+    fs::write(root.join("other.py"), "unparseable(").unwrap();
+    let layout = root.join("hug.layout.toml");
+    let original = "[project]\norder=['other.py:other']\n";
+    fs::write(&layout, original).unwrap();
+    let session = open(&root, true);
+    let view = canvas(&session);
+    assert!(!view.to_string().contains("other.py"));
+    let request = change(&view);
+    for scope in ["project", "other.py", "../file.py", "file.py:activities"] {
+        let mut wrong = request.clone();
+        wrong["scope"] = json!(scope);
+        assert!(api(&session, wrong).is_err());
+    }
+    let mut legacy = request.clone();
+    for key in ["visual", "visual_revision"] {
+        legacy.as_object_mut().unwrap().remove(key);
+        assert!(api(&session, legacy.clone()).is_err());
+    }
+    let single = Project::one(&root.join("file.py"), "activities").unwrap();
+    assert!(api(&single, request.clone()).is_err());
+    let approval = save(&session, &request);
+    fs::write(root.join("other.py"), "still unparseable(").unwrap();
+    api(&session, approval).unwrap();
+    assert!(fs::read_to_string(&layout).unwrap().starts_with(original));
+    fs::write(root.join("file.hug.toml"), "# edited\n").unwrap();
+    assert!(api(&session, json!({"op":"adaptive_undo"})).is_err());
+}
+
+#[test]
+fn choice_and_list_controls_never_project_default_values() {
+    let (_temp, root) = project();
+    fs::write(root.join("file.py"),"from typing import Literal\ndef choose(tag: Literal['One','Two']='Two'):\n    pass\ndef collect(items: list[str]):\n    pass\n").unwrap();
+    let displayed = canvas(&open(&root, true));
+    let input = &displayed["tools"]["file.py:choose"]["fields"][0];
+    assert_eq!(input["choices"], json!(["One", "Two"]));
+    assert_eq!(input["required"], false);
+    assert!(input.get("default").is_none() && input.get("selected").is_none());
+    assert_eq!(
+        displayed["tools"]["file.py:collect"]["fields"][0]["max_items"],
+        hug_core::MAX_ITEMS
+    );
+}

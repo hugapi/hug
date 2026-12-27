@@ -46,6 +46,7 @@ impl Runner {
         surface: Surface,
         expected: &[String],
         directory: bool,
+        visual_revision: Option<&str>,
     ) -> Result<Value, String> {
         self.reap()?;
         self.module = None;
@@ -64,6 +65,12 @@ impl Runner {
             .filter(|s| !s.contains('.'))
             .ok_or(STALE)?;
         let module = adaptive::review(root, &stem.replace('/', "."))?;
+        if visual_revision.is_some_and(|id| {
+            id != module.revision
+                || !matches!(surface, Surface::FlutterWeb | Surface::FlutterNative)
+        }) {
+            return Err(STALE.into());
+        }
         let (mut symbols, page) = adaptive::module(&module.path).map_err(|_| STALE)?;
         if module.path != root.join(file) || page {
             return Err(STALE.into());
@@ -73,10 +80,14 @@ impl Runner {
             if symbol.path != module.path || !symbol.authored_surfaces.is_empty() {
                 return Err("Open the authored application to review its registrations.".into());
             }
+            if let Some(line) = symbol.placeholder_line.filter(|_| symbol.public) {
+                return Err(super::placeholder(file, &symbol.name, line));
+            }
             symbol.path = PathBuf::from(file);
         }
         let bytes = crate::transaction::read_layout(root)?.unwrap_or_default();
         let text = std::str::from_utf8(&bytes).map_err(|_| STALE)?;
+        adaptive::visual::describe(&symbols, text, file)?;
         let (plan, origins) =
             adaptive::settings::resolve_model(adaptive::project(&symbols), text, file, true)?;
         let functions: Vec<_> = adaptive::sections(&plan, &origins.organization)
@@ -104,6 +115,9 @@ impl Runner {
         };
         let mut result = approval.describe();
         result["approval"] = json!(approval.token);
+        if visual_revision.is_some() {
+            result["visual_revision"] = json!(approval.module.revision);
+        }
         self.module = Some(approval);
         Ok(result)
     }

@@ -354,6 +354,37 @@ impl Transaction {
         after: Option<Vec<u8>>,
         dependencies: Vec<Dependency>,
     ) -> Result<Self, String> {
+        let change = Self::layout_change(before, after)?;
+        let mut transaction = Self::review(root, vec![change], vec![])?;
+        transaction.layout = Some(LayoutInputs::capture(root, dependencies)?);
+        let dir = Directory::open(root).map_err(|_| UNSAFE)?;
+        transaction.digest = transaction.seal(&dir)?;
+        Ok(transaction)
+    }
+
+    /// An explicit FILE.py launch never scans a directory. Bind a module-only
+    /// design to exactly the chosen source, its settings and the root layout.
+    pub(crate) fn module_layout(
+        root: &Path,
+        module: &Path,
+        before: Option<Vec<u8>>,
+        after: Option<Vec<u8>>,
+        source: Vec<u8>,
+        companion: Option<Vec<u8>>,
+    ) -> Result<Self, String> {
+        name(module, true)?;
+        let change = Self::layout_change(before, after)?;
+        Self::review(
+            root,
+            vec![change],
+            vec![
+                (module.to_owned(), Some(source)),
+                (module.with_extension("hug.toml"), companion),
+            ],
+        )
+    }
+
+    fn layout_change(before: Option<Vec<u8>>, after: Option<Vec<u8>>) -> Result<Change, String> {
         if before == after {
             return Err("There are no project layout changes to save.".into());
         }
@@ -362,16 +393,11 @@ impl Transaction {
                 return Err(LAYOUT_TEXT.into());
             }
         }
-        let change = Change {
+        Ok(Change {
             path: LAYOUT.into(),
             before,
             after,
-        };
-        let mut transaction = Self::review(root, vec![change], vec![])?;
-        transaction.layout = Some(LayoutInputs::capture(root, dependencies)?);
-        let dir = Directory::open(root).map_err(|_| UNSAFE)?;
-        transaction.digest = transaction.seal(&dir)?;
-        Ok(transaction)
+        })
     }
 
     // Only the constructors above validate or derive project filenames.

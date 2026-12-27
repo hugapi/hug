@@ -1,9 +1,11 @@
 //! Bind hug's static layout model to the editor's stable target IDs.
 //! A scope is an identity from the scan, never a client-supplied file to open.
-use super::{creation::diff, reversal::nonce, Project, Target, STALE};
+mod canvas;
+use super::{creation::diff, rescan::Scope, reversal::nonce, Project, Target, STALE};
+use crate::storage::Snapshot;
 use crate::transaction::{self, Transaction};
 use hug_source::{
-    adaptive::{self, settings},
+    adaptive::{self, settings, visual},
     Symbol,
 };
 use serde_json::{json, Value};
@@ -57,7 +59,7 @@ impl Overview {
         directory: bool,
         page: bool,
     ) -> Option<Self> {
-        if symbols.len() < 2 || page {
+        if symbols.is_empty() || page {
             return None;
         }
         let paths = symbols
@@ -164,6 +166,7 @@ impl Overview {
             self.module.as_deref().unwrap_or(PROJECT),
             true,
             None,
+            true,
         )
         .ok()
     }
@@ -175,6 +178,7 @@ impl Overview {
         scope: &str,
         fallback: bool,
         scope_revision: Option<&str>,
+        include_canvas: bool,
     ) -> Result<Value, String> {
         if scope_revision.is_some_and(|id| id != self.scope_revision) {
             return Err(MISSING.into());
@@ -291,6 +295,26 @@ impl Overview {
             "warning":warning, "scope":scope, "scope_revision":self.scope_revision, "origins":origins,
             "order":order, "editable":self.module.is_none() && count>=2, "run_scope":run_scope
         });
+        // Keep the project's own layout controls intact. The canvas always
+        // describes the exact module the user can review and run.
+        if include_canvas {
+            if let Some(file) = &run_scope {
+                let text = self.settings.as_deref().map_err(Clone::clone)?;
+                match canvas::describe(root, file, targets, text, fallback) {
+                    Ok(canvas) => {
+                        if canvas.get("unfinished").is_some() {
+                            view["run_scope"] = Value::Null;
+                        }
+                        view["visual"] = canvas;
+                    }
+                    Err(error) if fallback => {
+                        view["visual_warning"] = json!(error);
+                        view["run_scope"] = Value::Null;
+                    }
+                    Err(error) => return Err(error),
+                }
+            }
+        }
         if let Some(sections) = sections {
             view["sections"] = json!(sections);
         }
@@ -324,12 +348,21 @@ pub(super) struct State {
     redo: bool,
 }
 
-struct Review {
-    scope: String,
-    token: String,
+#[derive(serde::Deserialize, PartialEq)]
+#[serde(deny_unknown_fields)]
+pub struct Edit {
+    scope: Option<String>,
     layout: String,
     order: Vec<usize>,
     organization: Option<settings::Organization>,
+    visual: Option<visual::Design>,
+    visual_revision: Option<String>,
+    digest: Option<String>,
+}
+
+struct Review {
+    token: String,
+    edit: Box<Edit>,
     tx: Transaction,
 }
 
@@ -391,39 +424,26 @@ impl Project {
             scope,
             true,
             scope_revision,
+            true,
         )?;
         view["history"] = json!(self.arrangement.lock().map_err(|_| STALE)?.history());
         Ok(json!({"adaptive":view}))
     }
 
-    pub(super) fn arrange(
-        &self,
-        scope: &str,
-        layout: &str,
-        order: &[usize],
-        organization: Option<settings::Organization>,
-        digest: Option<String>,
-    ) -> Result<Value, String> {
-        if !self.scope.recursive() {
-            return Err("Open the project folder to change the application layout.".into());
-        }
+    pub(super) fn arrange(&self, mut edit: Box<Edit>) -> Result<Value, String> {
+        let scope = edit.scope.as_deref().unwrap_or(PROJECT);
         let targets = self.targets.lock().map_err(|_| STALE)?;
         let mut state = self.arrangement.lock().map_err(|_| STALE)?;
-        if let Some(token) = digest {
-            if !state
-                .pending
-                .as_ref()
-                .is_some_and(|review| review.token == token)
-            {
+        if let Some(token) = edit.digest.take() {
+            if !state.pending.as_ref().is_some_and(|r| r.token == token) {
                 return Err(STALE.into());
             }
             let review = state.pending.take().ok_or(STALE)?;
-            if review.scope != scope
-                || review.layout != layout
-                || review.order != order
-                || review.organization != organization
-            {
+            if review.edit != edit {
                 return Err(STALE.into());
+            }
+            if let Some(revision) = &edit.visual_revision {
+                canvas::verify(&self.root, scope, revision)?;
             }
             state.inverse = Some(review.tx.commit()?);
             state.reviewed = None;
@@ -435,7 +455,26 @@ impl Project {
             return Err(MISSING.into());
         }
         drop(known);
-        let files = transaction::layout_sources(&self.root)?;
+        if edit.visual.is_some() != edit.visual_revision.is_some() {
+            return Err(STALE.into());
+        }
+        let selected = if let Some(revision) = &edit.visual_revision {
+            let module = canvas::reviewed(&self.root, scope)?;
+            if module.revision != *revision {
+                return Err(STALE.into());
+            }
+            Some(Snapshot::read(&module.path)?)
+        } else {
+            None
+        };
+        let mut files = match &self.scope {
+            Scope::Directory => transaction::layout_sources(&self.root)?,
+            Scope::File(file) if selected.is_some() && *file == self.root.join(scope) => {
+                let source = selected.as_ref().ok_or(STALE)?.source_bytes()?;
+                vec![(PathBuf::from(scope), Some(source))]
+            }
+            _ => return Err("Open the project folder to change the application layout.".into()),
+        };
         let mut symbols = Vec::new();
         for (path, bytes) in &files {
             if path.extension().is_some_and(|ext| ext == "py") {
@@ -448,7 +487,8 @@ impl Project {
                 symbols.extend(items);
             }
         }
-        let keys = order
+        let keys = edit
+            .order
             .iter()
             .map(|&id| {
                 let target = targets
@@ -470,41 +510,76 @@ impl Project {
             .collect::<Result<Vec<_>, _>>()?;
         let before = transaction::read_layout(&self.root)?;
         let text = std::str::from_utf8(before.as_deref().unwrap_or_default()).map_err(|_| STALE)?;
+        let layout = edit.layout.as_str();
         let preference = match layout {
             "inherit" if scope != PROJECT => None,
             "auto" if scope == PROJECT => None,
             "auto" | "stack" | "grid" | "sidebar" => Some(layout),
             _ => return Err("Select a layout or reset to the inherited setting.".into()),
         };
-        let candidate = match &organization {
-            Some(org) if scope.ends_with(".py") => {
+        let candidate = match &edit.organization {
+            Some(org) if scope.ends_with(".py") && self.scope.recursive() => {
                 settings::plan_module(&symbols, text, scope, preference, &keys, org)?
+            }
+            _ if !self.scope.recursive() => {
+                let org = match &edit.organization {
+                    Some(value) => value.clone(),
+                    None => settings::organization(text, scope)?,
+                };
+                settings::plan_file(&symbols, text, scope, preference, &keys, &org)?
             }
             Some(_) => return Err("Choose a module to group or hide functions.".into()),
             None => settings::plan_scope(&symbols, text, scope, preference, &keys)?,
         };
+        let candidate = match &edit.visual {
+            Some(design) => visual::plan(&symbols, &candidate, scope, design)?,
+            None => candidate,
+        };
         if candidate == text {
             return Err("There are no project layout changes to save.".into());
         }
-        let adaptive = Overview::relative(&symbols, Ok(candidate.clone()), None)
-            .view(&self.root, &targets, scope, false, None)?;
+        let module = (!self.scope.recursive()).then(|| scope.to_owned());
+        let adaptive = Overview::relative(&symbols, Ok(candidate.clone()), module).view(
+            &self.root,
+            &targets,
+            scope,
+            false,
+            None,
+            selected.is_some(),
+        )?;
         if adaptive["sections"].as_array().is_some_and(Vec::is_empty) {
             return Err("Keep at least one visible function in this module.".into());
         }
-        if adaptive["editable"] != true {
+        if let Some(revision) = &edit.visual_revision {
+            if adaptive["visual"]["revision"] != *revision {
+                return Err(STALE.into());
+            }
+        } else if adaptive["editable"] != true {
             return Err("Choose a project with at least two eligible forms.".into());
         }
-        let tx = Transaction::layout(&self.root, before, Some(candidate.into_bytes()), files)?;
+        let after = Some(candidate.into_bytes());
+        let tx = if self.scope.recursive() {
+            if let Some(snapshot) = selected {
+                files.push((
+                    Path::new(scope).with_extension("hug.toml"),
+                    snapshot.companion_bytes(),
+                ));
+            }
+            Transaction::layout(&self.root, before, after, files)?
+        } else {
+            let (_, source) = files.pop().ok_or(STALE)?;
+            Transaction::module_layout(
+                &self.root,
+                Path::new(scope),
+                before,
+                after,
+                source.ok_or(STALE)?,
+                selected.ok_or(STALE)?.companion_bytes(),
+            )?
+        };
         let token = nonce()?;
         let response = json!({"adaptive":adaptive,"diff":diff(&tx)?,"digest":token});
-        state.pending = Some(Review {
-            scope: scope.into(),
-            token,
-            layout: layout.into(),
-            order: order.to_vec(),
-            organization,
-            tx,
-        });
+        state.pending = Some(Review { token, edit, tx });
         Ok(response)
     }
 
