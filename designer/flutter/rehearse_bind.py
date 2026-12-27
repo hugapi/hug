@@ -1,7 +1,7 @@
-"""Bind an unsaved sketch to ordinary Python in two separate empty projects.
+"""Bind an unsaved sketch to ordinary Python in separate empty projects.
 
 Use the private studio and app-only launchers from rehearse_visual.py. The
-second project has its own temporary, exact-file-only editor adapter.
+stub workflow has its own temporary, exact-file-only editor adapter.
 """
 
 import argparse
@@ -154,16 +154,41 @@ def save(page, source, python):
     return data
 
 
-def create(page, root):
-    click(page, "Bind Python")
-    click(page, "New function")
+def typed_form(page, root):
+    click(page, "Sketch a form")
     enter(page, "Function name", NEW.writer)
     enter(page, "Input 1 name", "sheets")
     pick(page, "Input 1 type", "int")
+    with exchange(page, "op", "stub") as check:
+        click(page, "Add to sketch")
+    assert check.value.request.post_data_json["mode"] == "review"
+    assert check.value.json()["result"]["source"] == STUB
+    forms = button(page, "Select price")
+    expect(forms).to_have_count(2)
+    for form in forms.all():
+        expect(form.get_by_role("textbox", name="sheets")).to_be_disabled()
+        expect(button(form, "Submit")).to_be_disabled()
+    click(page, "Undo")
+    expect(forms).to_have_count(0)
+    click(page, "Redo")
+    expect(forms).to_have_count(2)
+    assert not list(root.iterdir())
+    return check.value.request.post_data_json["signature"]
+
+
+def create(page, root, signature):
+    click(page, "Bind Python")
+    click(page, "New function")
+    if not signature:
+        enter(page, "Function name", NEW.writer)
+        enter(page, "Input 1 name", "sheets")
+        pick(page, "Input 1 type", "int")
     with exchange(page, "op", "stub") as review:
         click(page, "Review Python")
     payload = review.value.request.post_data_json
     receipt = review.value.json()["result"]
+    if signature:
+        assert payload["signature"] == signature
     assert payload["mode"] == "review" and "page" not in payload
     assert receipt["source"] == STUB and receipt["body_line"] == NEW.line
     expect(button(page, "Save function")).to_be_disabled()
@@ -202,7 +227,7 @@ def create(page, root):
     original(page)
 
 
-def trial(browser, root, studio, standalone, *, multiple):
+def trial(browser, root, studio, standalone, *, multiple, typed):
     root.mkdir()
     module = "file.py" if multiple else NEW.module
     source = root / module
@@ -211,15 +236,30 @@ def trial(browser, root, studio, standalone, *, multiple):
     local_editor = nullcontext() if multiple else adapter(root, NEW)
     with local_editor, visit(browser, root, [*editor, "."]) as page:
         sketch(page, root)
+        signature = typed_form(page, root) if typed else None
         if multiple:
+            if typed:
+                source.write_bytes(python.replace(b"sheets: int,", b"sheets: int = 1,"))
+                click(page, "Bind Python")
+                click(page, module + ":price")
+                expect(
+                    page.get_by_text("Check the annotation", exact=False).first
+                ).to_be_attached()
+                expect(button(page, "Select price")).to_have_count(2)
+                assert set(root.iterdir()) == {source}
             source.write_bytes(python)
             bind(page, module, multiple)
             back(page)
         else:
-            create(page, root)
+            create(page, root, signature)
         assert set(root.iterdir()) == {source} and source.read_bytes() == python
         bind(page, module, multiple)
         saved = save(page, source, python)
+        if typed:
+            blocks = tomllib.loads(saved.decode())["visual"][module]["blocks"]
+            assert blocks[2]["target"] == module + ":price"
+            assert blocks[2]["id"].startswith("draft_")
+            assert blocks[2]["kind"] == "tool" and "signature" not in blocks[2]
     with visit(browser, root, [*editor, module]) as page:
         page.set_viewport_size({"width": 1540, "height": 1240})
         previews(page, multiple)
@@ -253,13 +293,19 @@ if __name__ == "__main__":
     with tempfile.TemporaryDirectory() as directory, sync_playwright() as client:
         browser = client.chromium.launch()
         try:
-            for multiple, name in [(True, "existing"), (False, "created")]:
+            for multiple, typed, name in [
+                (True, True, "typed-existing"),
+                (False, True, "typed-created"),
+                (True, False, "existing"),
+                (False, False, "created"),
+            ]:
                 trial(
                     browser,
                     Path(directory) / name,
                     args.studio.resolve(),
                     args.app_launcher.resolve(),
                     multiple=multiple,
+                    typed=typed,
                 )
         finally:
             browser.close()
