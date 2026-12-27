@@ -120,6 +120,19 @@ def _positive(value):
     return value
 
 
+def _cursor_id(value):
+    if (
+        type(value) is str
+        and 0 < len(value) <= 19
+        and value.isascii()
+        and value.isdecimal()
+        and not value.startswith("0")
+        and int(value) < 2**63
+    ):
+        return int(value)
+    raise ValueError(_BAD_CURSOR)
+
+
 def _comparable(value):
     # A repeated wall time may have two offsets in the same zone. Python
     # ignores fold when both operands share a tzinfo object.
@@ -666,15 +679,17 @@ class _Collection(Generic[_T]):
         where=None,
         between=None,
         contains=None,
+        order_by: str | None = None,
         oldest_first: bool = False,
     ) -> Page[_T]:
-        """Read 1–100 records in insertion order, newest first by default."""
+        """Read 1–100 records, newest first. See snapshots for sorting."""
         page = self.snapshots(
             cursor,
             limit,
             where=where,
             between=between,
             contains=contains,
+            order_by=order_by,
             oldest_first=oldest_first,
         )
         return page.map(lambda item: item.record)
@@ -687,26 +702,31 @@ class _Collection(Generic[_T]):
         where=None,
         between=None,
         contains=None,
+        order_by: str | None = None,
         oldest_first: bool = False,
     ) -> Page[Snapshot[_T]]:
-        """Match equality, half-open ranges and casefolded text before paging."""
+        """Match equality, half-open ranges and casefolded text before paging.
+
+        Use order_by="started" for event time instead of insertion order.
+        Default descending, oldest_first=True for ascending. Nulls sort last.
+        Keep filters and order fixed across pages. Restart if the boundary
+        record was changed or deleted. Field ordering scans all matching rows.
+        """
         if type(limit) is not int or not 1 <= limit <= 100:
             raise ValueError("Choose a limit from 1 to 100.")
         if type(oldest_first) is not bool:
             raise ValueError("Choose True or False for oldest_first.")
-        boundary = None
-        if cursor is not None:
-            if not (
-                type(cursor) is str
-                and 0 < len(cursor) <= 19
-                and cursor.isascii()
-                and cursor.isdecimal()
-                and not cursor.startswith("0")
-                and int(cursor) < 2**63
+        if order_by is not None:
+            if (
+                type(order_by) is not str
+                or order_by not in self._fields
+                or order_by in self._enums
             ):
-                raise ValueError(_BAD_CURSOR)
-            boundary = int(cursor)
-
+                raise ValueError("Choose a declared scalar field for order_by.")
+            return self._ordered_page(
+                order_by, oldest_first, cursor, limit, where, between, contains
+            )
+        boundary = None if cursor is None else _cursor_id(cursor)
         items = []
         with self._matching(
             where, between, contains, boundary, oldest_first, limit + 1
@@ -715,6 +735,42 @@ class _Collection(Generic[_T]):
                 if len(items) == limit:
                     return Page(items, str(items[-1].id))
                 items.append(Snapshot(identifier, revision, self._restore(data)))
+        return Page(items)
+
+    def _ordered_page(self, field, ascending, cursor, limit, where, between, contains):
+        from heapq import nlargest, nsmallest
+
+        # Never include the sort value in a cursor. Re-read its boundary row
+        # under the same filters and snapshot, including the actor scope.
+        prefix = f"{tuple(self._fields).index(field)}{'a' if ascending else 'd'}."
+        anchor = None
+        if cursor is not None:
+            if (
+                type(cursor) is not str
+                or len(cursor) > 64
+                or not cursor.startswith(prefix)
+            ):
+                raise ValueError(_BAD_CURSOR)
+            pair = cursor[len(prefix) :].split(".")
+            if len(pair) != 2:
+                raise ValueError(_BAD_CURSOR)
+            anchor = tuple(map(_cursor_id, pair))
+
+        def key(row):
+            value = row[2][field]
+            return (
+                value is None if ascending else value is not None,
+                _comparable(value),
+                row[0],
+            )
+
+        select = nsmallest if ascending else nlargest
+        after = (anchor, key, ascending) if anchor else None
+        with self._matching(where, between, contains, after=after) as matches:
+            rows = select(limit + 1, matches, key=key)
+        items = [Snapshot(i, rev, self._restore(data)) for i, rev, data in rows[:limit]]
+        if len(rows) > limit:
+            return Page(items, f"{prefix}{items[-1].id}.{items[-1].revision}")
         return Page(items)
 
     def count(self, *, where=None, between=None, contains=None) -> int:
@@ -784,7 +840,15 @@ class _Collection(Generic[_T]):
 
     @contextmanager
     def _matching(
-        self, where, between, contains, boundary=None, oldest_first=False, count=-1
+        self,
+        where,
+        between,
+        contains,
+        boundary=None,
+        oldest_first=False,
+        count=-1,
+        *,
+        after=None,
     ):
         where = {} if where is None else dict(where)
         between = {} if between is None else dict(between)
@@ -837,7 +901,24 @@ class _Collection(Generic[_T]):
                 oldest_first,
                 -1 if where or between or contains else count,
             )
-            yield matches(rows)
+            if after is None:
+                yield matches(rows)
+                return
+            from operator import gt, lt
+
+            (identifier, expected), key, ascending = after
+            try:
+                revision, payload = self._database._lookup(
+                    db, self._name, self._schema, identifier
+                )
+            except Conflict:
+                raise ValueError(_BAD_CURSOR) from None
+            first = next(matches([(identifier, revision, payload)]), None)
+            if first is None or revision != expected:
+                raise ValueError(_BAD_CURSOR)
+            boundary_key = key(first)
+            later = gt if ascending else lt
+            yield (row for row in matches(rows) if later(key(row), boundary_key))
 
 
 def _task():
