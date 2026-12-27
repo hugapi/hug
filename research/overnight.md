@@ -23,8 +23,29 @@ No owner usability observations have been collected.
 | 11 | Pass | Installed Flutter web and [Android emulator](overnight-android.md) submitted to the same prepared Hug actions and read the corrected row. |
 | 12 | Pass in automation | 360 CSS px HTML, 390 and 360 px Flutter web and 360 × 720 logical Android. Human accessibility, physical phones and [iOS](overnight-ios.md) remain unverified. |
 | 13 | Partial | Projection omits private fields. Unknown, ambiguous, expired and revoked membership cannot write in the tested demo. No external transport, device security or encrypted storage claim. |
-| 14 | Pass | [Journal](../examples/workshop/journal/file.py) is 70 nonblank lines. [Counts and diffs](../examples/workshop/README.md) separate the optional report and the distinct sharing exercise. |
+| 14 | Pass | [Journal](../examples/workshop/journal/file.py) had 70 nonblank lines in this trial. [Counts and diffs](../examples/workshop/README.md) separate the optional report and the distinct sharing exercise. |
 | 15 | Pass on installed beta | Blank folder, installed offline manual and terminal guide available. Verified layout advice and a typed ticket returning Workshop · 007 outside the checkout. |
+
+## Follow-up on snapshot rows · 27 December 2026
+
+Against `ac5a5e26`, replacing repeated field copies with
+[`Snapshot.row`](../docs/related-records.md#display-selected-fields-from-a-snapshot)
+reduced nonblank lines in the shared reader example from 84 to 74, the
+journal from 69 to 66 and the team app from 129 to 128. The shared reader
+no longer constructs a page by hand. The team reader keeps project access
+and status decisions visible and formats both timestamps with one function.
+Each table still declares its own visible column order.
+
+Using the Linux core and Flutter wheels from that revision, all three
+edited files passed `hug check --strict`. For each app, six fictional SQLite
+entries including one correction gave equal projected keys, values, record
+order and cursors over two pages before and after. Raw dictionary key order
+changed in the journal and team app. The configured table order held in
+the [Chromium journal](../flutter/test_journal.py) and
+[team exercise](../flutter/test_workshop_team_live.py) with `--watch`.
+The installed [shared exercise](../tests/test_workshop_shared.py) checked
+two local clients, expiry, revocation and restart. These checks did not
+rerun the mobile builds.
 
 ## Decisions and boundaries
 

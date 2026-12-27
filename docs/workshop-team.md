@@ -298,10 +298,11 @@ project titles before resuming work.
 - `hug.required_if` requires a handoff note when the status becomes Done. `check_time` checks
   the transition against the previous record inside the update. Supplying
   the observed revision to `sessions.update` prevents a lost change.
-- `_row` picks display values. The table lists the public columns, maps
-  editable fields and connects the two successful actions to Recent.
-  The Python file has 129 nonblank lines. Explicit time formatting, project
-  title lookup and repeated column names account for much of the display code.
+- `_row` selects four stored fields and asks for the observed ID and revision
+  with `with_revision=True`. It supplies the project title, status and local
+  times separately. See [displaying selected fields](related-records.md#display-selected-fields-from-a-snapshot).
+  The table chooses the column order, maps editable fields and connects
+  both successful actions to Recent. The app has 128 nonblank Python lines.
 
 ## Save a project and its first task together
 

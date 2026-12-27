@@ -19,7 +19,7 @@ def recent(
 ```
 
 In `_row(item, related)`, use
-`"project": related[session.project].record.title` for the title.
+`project=related[session.project].record.title` for the title.
 The page keeps its existing cursor. Repeated sessions stay in their original
 order and use the same title for a given project. For five sessions, the
 installed SQLite test measured one project payload query versus five
@@ -79,18 +79,22 @@ already authorized project lookup above and choose its status label in
 ordinary Python.
 
 ```python
+def _local_time(value):
+    return value.astimezone().strftime("%b %d %H:%M %Z") if value else "—"
+
+
 def _row(item, related):
     session = item.record
     return item.row(
-        "task", "started_by", "edited_by", "note",
+        "task",
+        "started_by",
+        "edited_by",
+        "note",
         with_revision=True,
         project=related[session.project].record.title,
         status="Done" if session.completed else "Running",
-        started=session.started.astimezone().strftime("%b %d %H:%M %Z"),
-        completed=(
-            session.completed.astimezone().strftime("%b %d %H:%M %Z")
-            if session.completed else "—"
-        ),
+        started=_local_time(session.started),
+        completed=_local_time(session.completed),
     )
 ```
 

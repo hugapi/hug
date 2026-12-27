@@ -86,22 +86,23 @@ def revise(
     return "Changes saved."
 
 
+def _local_time(value):
+    return value.astimezone().strftime("%b %d %H:%M %Z") if value else "—"
+
+
 def _row(item, related):
     session = item.record
-    return {
-        "entry": item.id,
-        "revision": item.revision,
-        "project": related[session.project].record.title,
-        "task": session.task,
-        "status": "Done" if session.completed else "Running",
-        "started": session.started.astimezone().strftime("%b %d %H:%M %Z"),
-        "completed": session.completed.astimezone().strftime("%b %d %H:%M %Z")
-        if session.completed
-        else "—",
-        "started_by": session.started_by,
-        "edited_by": session.edited_by,
-        "note": session.note,
-    }
+    return item.row(
+        "task",
+        "started_by",
+        "edited_by",
+        "note",
+        with_revision=True,
+        project=related[session.project].record.title,
+        status="Done" if session.completed else "Running",
+        started=_local_time(session.started),
+        completed=_local_time(session.completed),
+    )
 
 
 def recent(

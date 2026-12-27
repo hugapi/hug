@@ -71,18 +71,8 @@ def correct(
 
 def recent(cursor=None, limit=10, *, _actor):
     page = jobs.snapshots(cursor=cursor, limit=limit)
-    return hug.Page(
-        [
-            {
-                "entry": row.id,
-                "revision": row.revision,
-                "note": row.record.note,
-                "created_by": row.record.created_by,
-                "updated_by": row.record.updated_by,
-            }
-            for row in page.items
-        ],
-        page.next_cursor,
+    return page.map(
+        lambda item: item.row("note", "created_by", "updated_by", with_revision=True)
     )
 
 

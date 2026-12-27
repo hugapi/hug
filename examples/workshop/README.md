@@ -45,8 +45,14 @@ counts the optional second file by itself.
 | bounded | 1 | 0 | 6 | Require a positive quantity and specify an expected result |
 | remember | 1 | 1 | 24 | Replace the ticket with a dataclass, timestamps, optional note and explicit SQLite insert |
 | history | 3 | 1 | 38 | Compose a page, choose visible columns, page size and refresh after saving |
-| journal | 4 | 1 | 69 | Show IDs and revisions, format local time, limit edits to quantity and refresh after either action |
+| journal | 5 | 1 | 66 | Show IDs and revisions, format local time, limit edits to quantity and refresh after either action |
 | journal/review.py | 1 | 0 | 29 | Reuse the collection, filter a day and sum across pages |
+
+In the journal, `item.row("task", "quantity", "note", with_revision=True,
+local_time=local_time)` selects three stored fields, the observed entry ID
+and revision, and a formatted time. The table omits the raw recording timestamp.
+The shared example below uses the same pattern with `page.map` to keep
+the cursor without rebuilding a page by hand.
 
 Try **007** in the first form. Inspect the next layout without imports.
 Read the Birch example, then run it.
