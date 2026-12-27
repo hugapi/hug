@@ -533,7 +533,8 @@ fn describe_design(
     scope: &str,
     design: Design,
 ) -> Result<Description, String> {
-    let model = settings::module_with_settings(symbols, text, scope)?;
+    let (model, _) =
+        settings::resolve_design(super::project(symbols), text, scope, true, Some(&design))?;
     let mut eligible = BTreeSet::new();
     let mut names = BTreeSet::new();
     for entry in &model.entries {

@@ -386,3 +386,30 @@ fn result_repair_preserves_other_connections_and_refuses_to_orphan_one() {
     assert!(describe(&symbols, &broken, SCOPE).is_err());
     assert!(propose_result_reset(&symbols, &broken, SCOPE).is_none());
 }
+
+#[test]
+fn curated_layout_ignores_new_tools_but_keeps_them_for_restore() {
+    use hug_source::adaptive::{project, settings::resolve_model};
+    let text = r#"[visual."activities.py"]
+version=1
+members=["activities.py:create_activity","activities.py:activities","activities.py:export_activity"]
+blocks=[{ id="head", kind="heading", text="Members only" }]
+"#;
+    let source = format!("{}\ndef notify_members(message: str) -> str: return message\ndef make_badge(name: str) -> str: return name.upper()\n", include_str!("fixtures/activities.py"));
+    let symbols = symbols_from_text(Path::new(SCOPE), &source).unwrap();
+    let resolve =
+        |settings: &str, file| resolve_model(project(&symbols), settings, SCOPE, file).unwrap();
+    assert_eq!(resolve("", true).0.layout, "sidebar");
+    for file in [true, false] {
+        let (model, origins) = resolve(text, file);
+        assert_eq!(model.layout, "grid");
+        assert!(origins.layout_reason.starts_with("Grid."));
+        assert_eq!(model.entries.iter().filter(|tool| tool.eligible).count(), 5);
+        let explicit = format!("{text}[project]\nlayout='sidebar'\n");
+        let (model, origins) = resolve(&explicit, file);
+        assert_eq!(model.layout, "sidebar");
+        assert!(origins.layout_reason.contains("Set by"));
+        let hidden = format!("{text}[modules.'activities.py']\nhidden=['activities.py:export_activity','activities.py:activities']\n");
+        assert_eq!(resolve(&hidden, file).0.layout, "single");
+    }
+}

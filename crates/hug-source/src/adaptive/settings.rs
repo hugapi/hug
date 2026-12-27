@@ -48,6 +48,14 @@ struct Document {
     modules: BTreeMap<String, Spanned<Settings>>,
     #[serde(default)]
     packages: BTreeMap<String, Spanned<Settings>>,
+    #[serde(default)]
+    visual: BTreeMap<String, Membership>,
+}
+
+// Project only membership here. Full validation belongs to visual::describe.
+#[derive(Deserialize)]
+struct Membership {
+    members: Option<Vec<String>>,
 }
 
 #[derive(Default, Deserialize)]
@@ -262,10 +270,20 @@ pub fn explain(symbols: &[Symbol], text: &str, scope: &str) -> Result<Origins, S
 /// Apply preferences to a supplied source projection in discovery order.
 /// Only set module_only for one explicitly selected file without its siblings.
 pub fn resolve_model(
+    model: Model,
+    text: &str,
+    scope: &str,
+    module_only: bool,
+) -> Result<(Model, Origins), String> {
+    resolve_design(model, text, scope, module_only, None)
+}
+
+pub(super) fn resolve_design(
     mut model: Model,
     text: &str,
     scope: &str,
     module_only: bool,
+    draft: Option<&super::visual::Design>,
 ) -> Result<(Model, Origins), String> {
     check_scope(scope)?;
     if module_only && !scope.ends_with(".py") {
@@ -355,10 +373,22 @@ pub fn resolve_model(
         .iter()
         .filter_map(|id| eligible.get(id))
         .collect::<BTreeSet<_>>();
+    // A draft may also remove curation. Keep excluded entries for restoration.
+    let members = match draft {
+        Some(design) => design.members.as_ref(),
+        None => document.visual.get(scope).and_then(|v| v.members.as_ref()),
+    };
+    let included = members.map(|ids| {
+        ids.iter()
+            .filter_map(|id| eligible.get(id))
+            .collect::<BTreeSet<_>>()
+    });
     let (automatic, visible) = automatic_layout(
         entries
             .iter()
-            .filter(|(i, _)| !hidden.contains(i))
+            .filter(|(i, _)| {
+                !hidden.contains(i) && included.as_ref().is_none_or(|ids| ids.contains(i))
+            })
             .map(|(_, entry)| entry),
     );
     model.entries = entries.into_iter().map(|(_, entry)| entry).collect();
