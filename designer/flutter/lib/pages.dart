@@ -436,6 +436,12 @@ class _PagesState extends State<_Pages> {
   @override
   Widget build(BuildContext context) {
     final edit = draft, doc = opened;
+    final launchDoc = doc == null ? null : {
+      ...doc,
+      'file': pages
+          .where((p) => p['target'] == selected && p['removed'] != true)
+          .firstOrNull?['file'],
+    };
     final title = edit?.title ?? doc?['name'] ?? 'Pages';
     return PopScope<bool>(
       canPop: false,
@@ -559,7 +565,7 @@ class _PagesState extends State<_Pages> {
                                   run: (path) => LaunchActions(
                                     call: widget.request,
                                     target: selected,
-                                    document: doc,
+                                    document: launchDoc,
                                     busy: busy,
                                     focusNode: path,
                                   ),
