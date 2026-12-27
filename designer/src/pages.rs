@@ -9,6 +9,7 @@ use sha2::{Digest, Sha256};
 use similar::TextDiff;
 use std::path::{Path, PathBuf};
 
+mod incoming;
 mod watch;
 pub(crate) use watch::Watch;
 
@@ -200,7 +201,7 @@ pub fn describe(path: &Path, name: &str, snapshot: &Snapshot) -> Result<Option<V
     {
         return Ok(Some(json!({
             "revision": inputs.revision, "name":page.name,"line":page.line,
-            "surfaces":["page"], "overrides":{},
+            "surfaces":["page"], "overrides":{}, "incoming_navigation":[],
             "source_only":"This page needs a concrete address. Review the route parameters in Python and use hug dev with a trusted project."
         })));
     }
@@ -321,7 +322,11 @@ fn include_site(
                 style = Some(site);
             }
             match crate::editor::site_routes(&files, name) {
-                Ok(routes) => result["site_routes"] = json!(routes),
+                Ok(routes) => {
+                    result["incoming_navigation"] =
+                        incoming::navigation(name, source, page, catalog, &routes);
+                    result["site_routes"] = json!(routes);
+                }
                 Err(reason) => result["site_error"] = json!(reason),
             }
         }
@@ -554,7 +559,7 @@ fn document(path: &Path, revision: &str, page: &PageLayout, readonly: Option<Str
     let mut filters = json!({});
     choices(&page.root, "0", &mut fields, &mut filters);
     json!({
-        "success_inputs":fields,"available_filters":filters,
+        "success_inputs":fields,"available_filters":filters,"incoming_navigation":[],
         "revision":revision, "name":page.name, "line":page.line,
         "settings":path.file_name().unwrap_or_default().to_string_lossy(),
         "html": preview::page(page), "page":page_model(page), "readonly":readonly,

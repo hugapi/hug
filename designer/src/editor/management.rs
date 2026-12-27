@@ -526,12 +526,20 @@ impl Project {
         {
             let visible = self.visible_pages(&target)?;
             let all = routes.len();
-            routes.retain(|row| {
+            let in_scope = |row: &Value| {
                 row["name"]
                     .as_str()
                     .is_some_and(|name| visible.contains(name))
-            });
-            if routes.len() != all && document.get("website").is_some() {
+            };
+            routes.retain(in_scope);
+            let restricted = routes.len() != all;
+            if let Some(incoming) = document
+                .get_mut("incoming_navigation")
+                .and_then(Value::as_array_mut)
+            {
+                incoming.retain(in_scope);
+            }
+            if restricted && document.get("website").is_some() {
                 document.as_object_mut().unwrap().remove("website");
                 document["website_error"] = json!(super::website::SCOPE);
             }
