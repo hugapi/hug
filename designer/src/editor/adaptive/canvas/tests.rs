@@ -721,3 +721,145 @@ fn refresh_is_reviewed_python_with_fresh_inputs_and_byte_exact_history() {
         assert!(!root.join("file.imported").exists());
     }
 }
+
+fn shared_fields_edit(session: &Project, canvas: &Value) -> Value {
+    assert_eq!(canvas["shared_fields"], true);
+    let target = &canvas["tools"]["file.py:create_activity"]["target"];
+    let opened = api(session, json!({"op":"open","target":target})).unwrap();
+    let mut edit = change(canvas);
+    edit["shared_fields"] = json!([
+        {"target":target,"revision":opened["revision"],"name":"activity.title","control":"text","values":{"label":"Task","rows":4}},
+        {"target":target,"revision":opened["revision"],"name":"activity.author","control":"text","values":{"hint":"Team name"}}
+    ]);
+    edit
+}
+
+#[test]
+fn shared_fields_group_review_inverse_and_redo_restore_exact_bytes() {
+    for file in [false, true] {
+        for existing in [false, true] {
+            let (_temp, root) = project();
+            let companion = root.join("file.hug.toml");
+            let layout = root.join("hug.layout.toml");
+            let original =
+                format!("# keep\n{COMPANION}\n[export_activity]\ntitle = 'sibling-canary'\n")
+                    .replace('\n', "\r\n");
+            if existing {
+                fs::write(&companion, &original).unwrap();
+            } else {
+                fs::remove_file(&companion).unwrap();
+            }
+            let session = open(&root, file);
+            let mut edit = shared_fields_edit(&session, &canvas(&session));
+            let review = api(&session, edit.clone()).unwrap();
+            let diff = review["diff"].as_str().unwrap();
+            assert!(
+                diff.contains("file.hug.toml")
+                    && diff.contains("hug.layout.toml")
+                    && !diff.contains("sibling-canary"),
+                "{diff}"
+            );
+            assert_eq!(review["shared_fields"], true);
+            let fields =
+                &review["adaptive"]["visual"]["tools"]["file.py:create_activity"]["fields"];
+            assert_eq!(fields[0]["label"], "Task");
+            assert_eq!(fields[0]["rows"], 4);
+            assert_eq!(fields[1]["hint"], "Team name");
+            assert!(!layout.exists());
+            edit["digest"] = review["digest"].clone();
+            assert_eq!(api(&session, edit).unwrap()["saved"], true);
+            let saved = fs::read_to_string(&companion).unwrap();
+            let saved_layout = fs::read(&layout).unwrap();
+            if existing {
+                assert!(saved.starts_with("# keep\r\n[create_activity]\r\ntitle = \"Record an activity\"\r\nbutton = \"Add\"\r\n"));
+                assert!(saved.ends_with("[export_activity]\r\ntitle = 'sibling-canary'\r\n"));
+                assert!(!saved.contains("Use a short title"));
+            }
+            for expected in ["redo", "undo"] {
+                let check = api(&session, json!({"op":"adaptive_undo"})).unwrap();
+                assert_eq!(check["shared_fields"], true);
+                assert!(!check["diff"].as_str().unwrap().contains("sibling-canary"));
+                let response = api(
+                    &session,
+                    json!({"op":"adaptive_undo","digest":check["digest"]}),
+                )
+                .unwrap();
+                assert_eq!(response["history"], expected);
+                if expected == "redo" {
+                    assert!(!layout.exists());
+                    assert_eq!(
+                        fs::read_to_string(&companion).ok(),
+                        existing.then(|| original.clone())
+                    );
+                } else {
+                    assert_eq!(fs::read_to_string(&companion).unwrap(), saved);
+                    assert_eq!(fs::read(&layout).unwrap(), saved_layout);
+                }
+            }
+            assert_eq!(fs::read_to_string(root.join("file.py")).unwrap(), SOURCE);
+            assert!(!root.join("file.imported").exists());
+        }
+    }
+}
+
+#[test]
+fn shared_fields_reject_invalid_and_stale_patches() {
+    let (_temp, root) = project();
+    let session = open(&root, false);
+    let view = canvas(&session);
+    let request = shared_fields_edit(&session, &view);
+    for (key, value) in [
+        ("name", json!("activity._internal")),
+        ("name", json!("activity.author")),
+        ("revision", json!("old")),
+        ("control", json!("number")),
+        ("values", json!({"rows":1})),
+        ("values", json!({"button":"Write"})),
+        ("target", json!(999)),
+    ] {
+        let mut bad = request.clone();
+        bad["shared_fields"][0][key] = value;
+        assert!(api(&session, bad).is_err(), "{key}");
+    }
+    let mut hidden = request.clone();
+    hidden["organization"]["hidden"] = json!(["file.py:create_activity"]);
+    assert!(api(&session, hidden).is_err());
+    let mut approved = save(&session, &request);
+    approved["shared_fields"][0]["values"]["label"] = json!("Not reviewed");
+    assert!(api(&session, approved).is_err());
+    let approved = save(&session, &request);
+    fs::write(root.join("file.hug.toml"), "# external").unwrap();
+    assert!(api(&session, approved).is_err());
+    assert!(!root.join("hug.layout.toml").exists());
+    assert_eq!(
+        fs::read_to_string(root.join("file.hug.toml")).unwrap(),
+        "# external"
+    );
+}
+
+#[test]
+fn shared_fields_only_does_not_create_layout_and_pins_absence_for_inverse() {
+    let (_temp, root) = project();
+    let session = open(&root, false);
+    let view = canvas(&session);
+    let mut request = shared_fields_edit(&session, &view);
+    request["organization"] = view["organization"].clone();
+    request["visual"] = view["design"].clone();
+    request["shared_fields"][0]["values"] = json!({});
+    let save = save(&session, &request);
+    assert_eq!(api(&session, save).unwrap()["saved"], true);
+    let layout = root.join("hug.layout.toml");
+    assert!(!layout.exists());
+    let companion = root.join("file.hug.toml");
+    let revised = fs::read_to_string(&companion).unwrap();
+    assert!(!revised.contains("activity.title"));
+    assert!(revised.contains("activity.author"));
+    let check = api(&session, json!({"op":"adaptive_undo"})).unwrap();
+    fs::write(layout, "# unrelated").unwrap();
+    assert!(api(
+        &session,
+        json!({"op":"adaptive_undo","digest":check["digest"]})
+    )
+    .is_err());
+    assert_eq!(fs::read_to_string(companion).unwrap(), revised);
+}

@@ -509,6 +509,55 @@ impl Transaction {
         Ok(transaction)
     }
 
+    /// Only a sibling presentation and the root layout can participate.
+    /// The written companion belongs in the change set, never in the
+    /// immutable project inventory (which is rechecked after publication).
+    pub(crate) fn layout_fields(
+        root: &Path,
+        module: &Path,
+        before: Option<Vec<u8>>,
+        after: Option<Vec<u8>>,
+        companion: (Option<Vec<u8>>, Vec<u8>),
+        sources: Vec<Dependency>,
+        recursive: bool,
+    ) -> Result<Self, String> {
+        name(module, true)?;
+        if !sources
+            .iter()
+            .any(|(path, data)| path == module && data.is_some())
+            || sources
+                .iter()
+                .any(|(path, _)| !path.extension().is_some_and(|ext| ext == "py"))
+            || (!recursive && sources.len() != 1)
+        {
+            return Err(INVALID.into());
+        }
+        let (original, candidate) = companion;
+        if original.as_deref().unwrap_or_default() == candidate {
+            return Err("No shared field settings changed. Check the selected inputs.".into());
+        }
+        let mut changes = vec![Change {
+            path: module.with_extension("hug.toml"),
+            before: original,
+            after: Some(candidate),
+        }];
+        let mut dependencies = Vec::new();
+        if before == after {
+            dependencies.push((LAYOUT.into(), before));
+        } else {
+            changes.push(Self::layout_change(before, after)?);
+        }
+        if !recursive {
+            dependencies.extend(sources);
+            return Self::review(root, changes, dependencies);
+        }
+        let mut transaction = Self::review(root, changes, dependencies)?;
+        transaction.layout = Some(LayoutInputs::capture(root, sources)?);
+        let dir = Directory::open(root).map_err(|_| UNSAFE)?;
+        transaction.digest = transaction.seal(&dir)?;
+        Ok(transaction)
+    }
+
     /// An explicit FILE.py launch never scans a directory. Bind a module-only
     /// design to exactly the chosen source, its settings and the root layout.
     pub(crate) fn module_layout(
@@ -1671,6 +1720,51 @@ mod tests {
         inverse.verify_current().unwrap();
         inverse.commit_in_place().unwrap();
         assert_eq!(read_layout(&root).unwrap(), None);
+    }
+
+    #[test]
+    fn shared_fields_roll_back_after_each_publication_and_retain_external_changes() {
+        for (index, outside) in [(0, false), (1, false), (2, false), (1, true)] {
+            let (_dir, root) = project();
+            let file = root.join("quote.hug.toml");
+            fs::write(&file, b"# saved").unwrap();
+            fs::write(root.join(LAYOUT), FIRST_LAYOUT).unwrap();
+            let mut tx = Transaction::layout_fields(
+                &root,
+                Path::new("quote.py"),
+                Some(FIRST_LAYOUT.to_vec()),
+                Some(NEXT_LAYOUT.to_vec()),
+                (Some(b"# saved".to_vec()), b"# reviewed".to_vec()),
+                layout_sources(&root).unwrap(),
+                true,
+            )
+            .unwrap();
+            assert!(tx
+                .commit_with(|step| {
+                    if step == index {
+                        if outside {
+                            fs::write(&file, b"# external").unwrap();
+                        }
+                        return Err("interrupted".into());
+                    }
+                    Ok(())
+                })
+                .is_err());
+            assert_eq!(read_layout(&root).unwrap().unwrap(), FIRST_LAYOUT);
+            assert_eq!(fs::read(root.join("quote.py")).unwrap(), OLD);
+            let markers = pending(&root, true).unwrap();
+            if outside {
+                assert_eq!(markers.len(), 1);
+                let folder = root.join(&markers[0]);
+                let manifest = fs::read_to_string(folder.join(MANIFEST)).unwrap();
+                assert!(manifest.contains("quote.hug.toml") && manifest.contains(LAYOUT));
+                assert_eq!(fs::read(folder.join("0.old")).unwrap(), b"# saved");
+                assert_eq!(fs::read(&file).unwrap(), b"# external");
+            } else {
+                assert!(markers.is_empty());
+                assert_eq!(fs::read(&file).unwrap(), b"# saved");
+            }
+        }
     }
 
     #[test]

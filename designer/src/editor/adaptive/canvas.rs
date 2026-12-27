@@ -37,7 +37,7 @@ pub(super) fn verify(root: &Path, scope: &str, revision: &str) -> Result<(), Str
 
 // Build an allowlist, never a serialized Symbol with examples, raw signatures,
 // defaults, Python expressions, selected values or implementation details.
-fn tool(symbol: &Symbol, target: usize, settings: &str) -> Result<Value, String> {
+pub(super) fn tool(symbol: &Symbol, target: usize, settings: &str) -> Result<Value, String> {
     let saved = if settings.is_empty() {
         Presentation::default()
     } else {
@@ -199,6 +199,13 @@ pub(super) fn describe(
                 result["refresh"] = json!(choices);
             }
         }
+    }
+    if !file.contains('/')
+        && generated.is_none()
+        && result.get("unfinished").is_none()
+        && result.get("result_reset").is_none()
+    {
+        result["shared_fields"] = json!(true);
     }
     storage(&mut result, file, source);
     verify(root, file, &selected.revision)?;

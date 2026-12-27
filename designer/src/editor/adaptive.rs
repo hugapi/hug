@@ -1,6 +1,7 @@
 //! Bind hug's static layout model to the editor's stable target IDs.
 //! A scope is an identity from the scan, never a client-supplied file to open.
 mod canvas;
+mod fields;
 mod refresh_edit;
 pub use refresh_edit::RefreshEdit;
 mod sketch;
@@ -428,6 +429,8 @@ pub struct Edit {
     visual: Option<visual::Design>,
     visual_revision: Option<String>,
     #[serde(default)]
+    shared_fields: Vec<fields::Patch>,
+    #[serde(default)]
     appearance: BTreeMap<String, appearance::Rules>,
     digest: Option<String>,
 }
@@ -628,11 +631,11 @@ impl Project {
             }
             apply_styles(&candidate, scope, &edit.appearance)?
         };
-        if candidate == text {
+        if candidate == text && edit.shared_fields.is_empty() {
             return Err("There are no project layout changes to save.".into());
         }
         let module = (!self.scope.recursive()).then(|| scope.to_owned());
-        let adaptive = Overview::relative(&symbols, Ok(candidate.clone()), module).view(
+        let mut adaptive = Overview::relative(&symbols, Ok(candidate.clone()), module).view(
             &self.root,
             &targets,
             scope,
@@ -655,8 +658,31 @@ impl Project {
         } else if adaptive["editable"] != true {
             return Err("Choose a project with at least two eligible forms.".into());
         }
-        let after = Some(candidate.into_bytes());
-        let tx = if self.scope.recursive() {
+        let after = if candidate == text {
+            before.clone()
+        } else {
+            Some(candidate.into_bytes())
+        };
+        let tx = if !edit.shared_fields.is_empty() {
+            let snapshot = selected.ok_or(STALE)?;
+            let companion = fields::plan(
+                &edit.shared_fields,
+                &targets,
+                &symbols,
+                &snapshot,
+                scope,
+                &mut adaptive["visual"],
+            )?;
+            Transaction::layout_fields(
+                &self.root,
+                Path::new(scope),
+                before,
+                after,
+                (snapshot.companion_bytes(), companion),
+                files,
+                self.scope.recursive(),
+            )?
+        } else if self.scope.recursive() {
             if let Some(snapshot) = selected {
                 files.push((
                     Path::new(scope).with_extension("hug.toml"),
@@ -676,7 +702,8 @@ impl Project {
             )?
         };
         let token = nonce()?;
-        let response = json!({"adaptive":adaptive,"diff":diff(&tx)?,"digest":token});
+        let mut response = json!({"adaptive":adaptive,"digest":token});
+        fields::review(&tx, &mut response)?;
         state.pending = Some(Review { token, edit, tx });
         Ok(response)
     }
@@ -736,7 +763,9 @@ impl Project {
             json!({"diff":super::creation::diff_with_context(tx,0)?, "digest":token,
                 "refresh_history":true, "scope":slash(&change.path).ok_or(STALE)?, "review":review})
         } else {
-            json!({"diff":diff(tx)?,"digest":token})
+            let mut response = json!({"digest":token});
+            fields::review(tx, &mut response)?;
+            response
         };
         state.reviewed = Some(token);
         Ok(response)

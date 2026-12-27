@@ -130,6 +130,35 @@ impl Snapshot {
 
     /// Apply a complete sparse set of overrides for just the selected function.
     pub fn edit(&self, function: &str, overrides: &Json) -> Result<String, String> {
+        self.edit_document(|root| update(root, function, overrides, 0))
+    }
+
+    /// Merge only the reviewed field tables. Leave other settings, including
+    /// defaults from unrelated functions, out of the request and untouched.
+    pub(crate) fn edit_fields(
+        &self,
+        changes: &std::collections::BTreeMap<(&str, &str), Json>,
+    ) -> Result<String, String> {
+        self.edit_document(|root| {
+            for (&(function, name), values) in changes {
+                let section = child_table(root, function)?;
+                let fields = child_table(section, "fields")?;
+                update(fields, name, values, 2)?;
+                if fields.is_empty() {
+                    section.remove("fields");
+                }
+                if section.is_empty() {
+                    root.remove(function);
+                }
+            }
+            Ok(())
+        })
+    }
+
+    fn edit_document(
+        &self,
+        apply: impl FnOnce(&mut dyn TableLike) -> Result<(), String>,
+    ) -> Result<String, String> {
         let original = self.toml();
         let mut doc = original.parse::<DocumentMut>().map_err(|_| INVALID)?;
         let render = |mut text: String| {
@@ -146,7 +175,7 @@ impl Snapshot {
         if render(doc.to_string()) != original {
             return Err(FORMAT.into());
         }
-        update(doc.as_table_mut(), function, overrides, 0)?;
+        apply(doc.as_table_mut())?;
         let mut next = doc.to_string();
         keep_comments(original, &mut next);
         let text = render(next);
@@ -331,17 +360,24 @@ impl Snapshot {
     }
 }
 
-fn update(parent: &mut dyn TableLike, name: &str, data: &Json, depth: usize) -> Result<(), String> {
-    let entries = data.as_object().filter(|_| depth <= 2).ok_or(INVALID)?;
+fn child_table<'a>(
+    parent: &'a mut dyn TableLike,
+    name: &str,
+) -> Result<&'a mut dyn TableLike, String> {
     if !parent.contains_key(name) {
         let mut table = Table::new();
         table.set_implicit(true);
         parent.insert(name, Item::Table(table));
     }
-    let table = parent
+    parent
         .get_mut(name)
         .and_then(Item::as_table_like_mut)
-        .ok_or(INVALID)?;
+        .ok_or_else(|| INVALID.into())
+}
+
+fn update(parent: &mut dyn TableLike, name: &str, data: &Json, depth: usize) -> Result<(), String> {
+    let entries = data.as_object().filter(|_| depth <= 2).ok_or(INVALID)?;
+    let table = child_table(parent, name)?;
     let had_values = !table.get_values().is_empty();
     let removed = table
         .iter()
