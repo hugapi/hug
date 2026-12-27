@@ -74,3 +74,30 @@ field exposure and permissions independently before any beta update.
   to a shared table, responsive reuse and navigation, followed by installed
   pair trials, offline progression, proposal review and rollback rehearsal.
   The existing owner slot remains untouched.
+
+## Third integration checkpoint
+
+- Scratch install 7485ea6f with studio 985d4cb9 passed the Chromium
+  activities edit and standalone app replay. A valid submission wrote once
+  and refreshed once. The editor team also exercised guarded row correction,
+  inert PNGs, scoped website CSS and success navigation. The browser and
+  native applications share the same reviewed Python and settings.
+- The next installed core fc9638e8 ran 1,581 tests. 1,271 passed and 310
+  skipped. 53b85770 groups synchronous writes under one transaction.
+  843ed8ac rejects archived choices and keeps historical links. fc9638e8
+  orders by occurrence and checks the cursor revision. 73 store tests
+  passed including two writers, migration and repeated wall times.
+- 97ee3505 checks output promises after the writer and withholds a broken
+  result. 1e39d65e pauses an interrupted signed-in web session until
+  rechecked. 98a630cd and 7bb67719 cover picker refresh, draft retention,
+  archival and revocation on narrow and wide clients in a development build.
+- d8c82ff9 records a real Android 35 x86-64 emulator trial, offline app
+  upgrade and separate dataclass workshop restart. No device, iOS,
+  shared network or notification delivery was tested in that trial.
+- 99184215 adds explicit local time resolution, calendar windows and
+  interval arithmetic. 6cbc4723 explains data contracts without imports.
+  b58974ba projects the warning on a literal destructive action.
+- Next gates are installed studio pairing, computed records, local private
+  proxy rehearsal, invalidation and mobile-width browser checks, a verified
+  progression through a schema change, then a single reversible beta update.
+  Owner sessions remain pinned.

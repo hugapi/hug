@@ -434,7 +434,8 @@ class _RecentState extends State<_Recent> {
   String? _page;
   String? _next;
   int _generation = 0;
-  bool _visible = true;
+  bool _visible = false;
+  bool _stale = false;
   late final StreamSubscription<String> _subscription;
   Timer? _poll;
   AppLifecycleListener? _lifecycle;
@@ -443,11 +444,21 @@ class _RecentState extends State<_Recent> {
   void initState() {
     super.initState();
     if (widget.refreshOnResume) {
-      _lifecycle = AppLifecycleListener(onResume: _load);
+      _lifecycle = AppLifecycleListener(onResume: _automatic);
     }
     final writers =
         (widget.node['refresh'] as String?)?.split(' ') ?? const <String>[];
-    _subscription = widget.events.where(writers.contains).listen((_) {
+    _subscription = widget.events.listen((writer) {
+      if (writer == widget.node['invalidate']) {
+        // Keep the last snapshot. A reply already in flight predates the
+        // write and cannot clear this notice, even if it arrives later.
+        setState(() {
+          _generation++;
+          _stale = true;
+        });
+        return;
+      }
+      if (!writers.contains(writer)) return;
       // Generated history puts new entries first. Authored tables keep their page.
       if (widget.node['automatic'] == true) {
         _go(null);
@@ -457,9 +468,12 @@ class _RecentState extends State<_Recent> {
     });
     final seconds = widget.node['every'] as int?;
     if (seconds != null) {
-      _poll = Timer.periodic(Duration(seconds: seconds), (_) => _load());
+      _poll = Timer.periodic(Duration(seconds: seconds), (_) => _automatic());
     }
-    _load();
+  }
+
+  void _automatic() {
+    if (!_stale) _load();
   }
 
   void _go(String? page) {
@@ -476,7 +490,7 @@ class _RecentState extends State<_Recent> {
     setState(() {
       _lifecycle?.dispose();
       _lifecycle = enabled == true
-          ? AppLifecycleListener(onResume: _load)
+          ? AppLifecycleListener(onResume: _automatic)
           : null;
     });
   }
@@ -487,7 +501,7 @@ class _RecentState extends State<_Recent> {
     final visible = TickerMode.valuesOf(context).enabled;
     if (visible == _visible) return;
     _visible = visible;
-    if (_visible) _load();
+    if (_visible) _automatic();
   }
 
   Future<void> _load() async {
@@ -512,6 +526,7 @@ class _RecentState extends State<_Recent> {
         _rows = rows;
         _next = next;
         _error = rows == null;
+        if (!_error) _stale = false;
       });
     }
   }
@@ -541,6 +556,11 @@ class _RecentState extends State<_Recent> {
             TextButton(onPressed: _load, child: const Text('Refresh')),
           ],
         ),
+        if (_stale)
+          Semantics(
+            liveRegion: true,
+            child: const Text('New data available. Refresh to update.'),
+          ),
         if (widget.offerRefreshOnReturn)
           CheckboxListTile(
             contentPadding: EdgeInsets.zero,
@@ -617,7 +637,7 @@ class _RecentState extends State<_Recent> {
                 : 'Could not read this page. Refresh or return to Newest.',
           )
         else if (_rows == null)
-          const LinearProgressIndicator()
+          _stale ? const SizedBox.shrink() : const LinearProgressIndicator()
         else if (widget.node['automatic'] == true)
           Padding(
             padding: const EdgeInsets.only(top: 8),
@@ -654,7 +674,9 @@ class _RecentState extends State<_Recent> {
             if (edit != null)
               OutlinedButton.icon(
                 icon: const Icon(Icons.edit_outlined),
-                onPressed: () => widget.editor?.currentState?.select(edit, row),
+                onPressed: _stale
+                    ? null
+                    : () => widget.editor?.currentState?.select(edit, row),
                 label: Text(
                   'Edit ${edit['identity']} ${row[edit['fields'][edit['identity']]]}',
                 ),

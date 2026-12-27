@@ -324,7 +324,7 @@ class Session:
                 filters,
                 *edits,
             ) = node
-            if columns and not invalidate:
+            if columns:
                 edit = edits[0] if edits else None
                 defaults = {name: default for name, _, default in filters}
                 self.tables[key] = read, columns, limit, edit, defaults
@@ -334,6 +334,7 @@ class Session:
                     "title": title(key),
                     "columns": list(map(title, columns)),
                     "refresh": refresh,
+                    **({"invalidate": invalidate} if invalidate else {}),
                     "every": every,
                     "filters": [
                         {
@@ -347,7 +348,7 @@ class Session:
                     **({"edit": edit} if edit else {}),
                 }
             raise Unsupported(
-                "Flutter tables need explicit columns and refresh_on rather than invalidate_on. "
+                "Flutter tables need explicit public columns. "
                 "Use hug dev for a semantic HTML page."
             )
         raise Unsupported("Choose a supported hug page component for Flutter.")
