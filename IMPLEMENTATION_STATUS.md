@@ -1,5 +1,13 @@
 # Implementation status
 
+**27 December 2026 · [Personal application platform](PERSONAL_PLATFORM.md).**
+In scratch installations, core d8f4bcd6 and studio 5308a576 passed paired
+acceptance and standalone activity replay. See the
+[private proxy rehearsal](research/flutter-private-proxy.md),
+[reviewed page launch checks](research/flutter-reviewed-launch.md) and
+[restore guide](docs/workshop-backup.md) for separate checks on development
+revisions. The running beta remains pinned during integration.
+
 The [Flutter-first checkpoint](FLUTTER_FIRST.md) uses core be2eac09 and
 studio 81f678de. New beta terminals use Flutter for apps and studio.
 The installed environment is Qt-free. Source retirement remains open.
@@ -35,7 +43,7 @@ experimental boundary rules. Android emulator and on-device interpreter
 checks are separate. iOS remains unbuilt. Earlier dated notes describe
 their respective revisions.
 
-Source of truth for the specifications is [HOPE at 4e39262](https://github.com/hugapi/HOPE/tree/4e39262701be933871932fb598d8f0658788728e/all).
+Source of truth for the specifications is [HOPE at 3b923e5](https://github.com/hugapi/HOPE/tree/3b923e53bf6c82d91608b4685cf368fe9fcf6aca/all).
 Read each numbered document for its complete contract. This table maps intended
 owners to remaining gates. A path is a plan until evidence is recorded below.
 The [owner walkthrough](research/usability/owner.md) supersedes earlier

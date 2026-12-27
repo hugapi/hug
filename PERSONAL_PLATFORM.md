@@ -101,3 +101,28 @@ field exposure and permissions independently before any beta update.
   proxy rehearsal, invalidation and mobile-width browser checks, a verified
   progression through a schema change, then a single reversible beta update.
   Owner sessions remain pinned.
+
+## Fourth integration checkpoint
+
+- Scratch pairs 99184215 and b1efff60, then d8f4bcd6 and 5308a576 passed
+  candidate verification and editor-to-app activity replay. Field-level
+  target overrides can change labels without changing the Python contract.
+  The beta launcher now has a reversible refresh and a scratch rollback
+  rehearsal. No owner activation yet.
+- 82733782 exercised private TLS in an isolated network namespace. Two
+  independent sign-ins, stale revision refusal, lost acknowledgement,
+  revocation and bad origin checks passed. This stays local. No external
+  service, household network or real phones participated.
+- ca7cc2a9 covers computed fields. f68ca5c3 covers invalidated results.
+  183a96a9 checks one refresh with the applied filter, no read after a
+  rejected save and retention of the pending choice in Chromium and Linux.
+  5dce2f79 reduced the member check from 17 lines to six. The
+  [progression](docs/workshop-progression.md) starts from 23 nonblank lines
+  and finishes with 40 plus six for member identification.
+- 83ebd5cd adds snapshot verification. fbf45eb2 checks reviewed page
+  launches, including changes to direct local imports before startup.
+  HOPE revision 3b923e5 records three draft proposals alongside the accepted
+  specification changes. The initial visual contract was at 4e39262.
+- Next work covers installed signed-in editor replay, reducing linked lookups,
+  time control usability, mobile access, regression checks and one paired
+  beta activation with rollback evidence.
