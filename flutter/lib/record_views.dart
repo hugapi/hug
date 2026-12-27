@@ -55,36 +55,39 @@ class _PageSearchState extends State<_PageSearch> {
       crossAxisAlignment: CrossAxisAlignment.stretch,
       spacing: 8,
       children: [
-        TextField(
-          controller: input,
-          focusNode: focus,
-          enabled: !widget.inert,
-          autocorrect: false,
-          enableSuggestions: false,
-          autofillHints: null,
-          textInputAction: TextInputAction.search,
-          maxLength: 128,
-          decoration: InputDecoration(
-            label: Text(
-              label == null || label.isEmpty
-                  ? 'Search this page'
-                  : 'Search this page · $label',
-              overflow: TextOverflow.ellipsis,
+        Semantics(
+          container: true,
+          child: TextField(
+            controller: input,
+            focusNode: focus,
+            enabled: !widget.inert,
+            autocorrect: false,
+            enableSuggestions: false,
+            autofillHints: null,
+            textInputAction: TextInputAction.search,
+            maxLength: 128,
+            decoration: InputDecoration(
+              label: Text(
+                label == null || label.isEmpty
+                    ? 'Search this page'
+                    : 'Search this page · $label',
+                overflow: TextOverflow.ellipsis,
+              ),
+              prefixIcon: const Icon(Icons.search),
+              counterText: '',
+              suffixIcon: input.text.isEmpty
+                  ? null
+                  : IconButton(
+                      tooltip: 'Clear search',
+                      icon: const Icon(Icons.clear),
+                      onPressed: () {
+                        setState(input.clear);
+                        focus.requestFocus();
+                      },
+                    ),
             ),
-            prefixIcon: const Icon(Icons.search),
-            counterText: '',
-            suffixIcon: input.text.isEmpty
-                ? null
-                : IconButton(
-                    tooltip: 'Clear search',
-                    icon: const Icon(Icons.clear),
-                    onPressed: () {
-                      setState(input.clear);
-                      focus.requestFocus();
-                    },
-                  ),
+            onChanged: (_) => setState(() {}),
           ),
-          onChanged: (_) => setState(() {}),
         ),
         if (query.isNotEmpty)
           Semantics(
