@@ -838,6 +838,17 @@ def _records(session, module, forms, functions):
 
     for index, (fn, signature) in enumerate(functions):
         hint = signature.return_annotation
+        declared = vars(fn).get("__hug_refresh__")
+        if declared is not None and (
+            signature.parameters
+            or get_origin(hint) is not list
+            or len(get_args(hint)) != 1
+            or not is_dataclass(get_args(hint)[0])
+            or any(hasattr(writer, "__hug_refresh__") for writer in declared)
+        ):
+            raise Unsupported(
+                f"{fn.__name__} — use hug.refresh on a parameterless list[Record] reader with distinct writers."
+            )
         if get_origin(hint) is not list or len(get_args(hint)) != 1:
             continue
         (record,) = get_args(hint)
@@ -859,31 +870,32 @@ def _records(session, module, forms, functions):
             for i, (_, other) in enumerate(functions)
             if any(p.annotation is record for p in other.parameters.values())
         ]
-        source = None
-        if (
+        if declared:
+            writers = [
+                forms[i]["id"]
+                for i, (writer, _) in enumerate(functions)
+                if writer in declared
+            ]
+        safe = (
             writers
             and not signature.parameters
             and not any(map(_hide_default, columns))
-        ):
-            source = _direct_list(module, fn)
-        if source is None:
-            # Arbitrary readers may have effects. Format only an explicit submission.
-            session.record_columns[key] = columns, timestamps
-            continue
-
-        session.tables[key] = (
-            _snapshot(
+        )
+        if safe and declared:
+            read = _declared_reader(session.forms[key][0], columns, timestamps)
+        elif safe and (source := _direct_list(module, fn)) is not None:
+            read = _snapshot(
                 module,
                 source,
                 compile_result(hint, local_datetime=True),
                 columns,
                 timestamps,
-            ),
-            columns,
-            10,
-            None,
-            {},
-        )
+            )
+        else:
+            # No reviewed read edge. Format only an explicit submission.
+            session.record_columns[key] = columns, timestamps
+            continue
+        session.tables[key] = read, columns, 10, None, {}
         del session.forms[key]
         forms[index] = {
             "id": key,
@@ -895,6 +907,23 @@ def _records(session, module, forms, functions):
             "refresh": " ".join(writers),
             "filters": [],
         }
+
+
+def _declared_reader(prepared, columns, timestamps):
+    """One explicit read through the reviewed handler and public projection."""
+
+    def read(cursor, limit, filters):
+        reply = prepared.submit({})
+        if reply["status"] != "ok" or len(reply["value"]) > 100:
+            raise ValueError
+        return {
+            "items": [
+                {key: _cell(row[key], key in timestamps) for key in columns}
+                for row in reply["value"]
+            ]
+        }
+
+    return read
 
 
 def _snapshot(module, source, project, columns, timestamps):

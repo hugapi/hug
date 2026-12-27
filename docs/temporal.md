@@ -12,9 +12,8 @@ def pickup(day: date, /, *, at: time = time(9, 30)) -> str:
 
 Run `hug run pickup 2028-02-29` for the usual slot. It prints
 `2028-02-29T09:30:00.000`. Try `hug run pickup 2028-02-29 --at 14:15` to
-change the time. Run `hug web pickup` for the browser's date and
-time pickers. With the native extra, `hug ui pickup` opens a desktop
-window where you type the date and time using the same formats as the CLI.
+change the time. Use `hug web pickup` in a browser or `hug ui pickup` on the desktop.
+Both Flutter hosts support typed input and picker buttons.
 
 For JSON, run `hug serve pickup` and POST the following to `/pickup`.
 
@@ -24,13 +23,13 @@ For JSON, run `hug serve pickup` and POST the following to `/pickup`.
 
 The handler receives Python objects. The result is the string
 `"2028-02-29T14:15:03.125"` because the function explicitly calls
-`isoformat`. Return a string when you want to publish a date or time.
-Input conversion does not add automatic result serialization.
+`isoformat`. A declared `date` or local `time` return value also serializes as ISO text.
+Use an aware `datetime` to publish a specific instant.
 
 ## Input rules
 
 Use the exact classes from Python's `datetime` module. CLI arguments and
-JSON strings use the same spelling. The form uses native browser controls.
+JSON strings use the same spelling. Semantic HTML forms use browser controls.
 
 | Annotation | Accepted examples | HTML input | Error code |
 | --- | --- | --- | --- |
@@ -56,3 +55,38 @@ string or JSON `null` is invalid. OpenAPI uses the `date` format for dates
 and patterns for local times and datetimes. Hug checks calendar validity
 before calling the handler. For example, `2027-02-29` fails with
 `invalid_date` even though its spelling matches the expected date shape.
+
+## Describe a duration once
+
+```python
+from dataclasses import dataclass
+from typing import Annotated
+
+import hug
+
+Minutes = Annotated[int, hug.Duration("minutes")]
+
+
+@hug.requires_positive("minutes", field="alarm", message="Set a duration first.")
+@dataclass
+class Timer:
+    minutes: Minutes = 0
+    alarm: bool = False
+
+
+def describe(timer: Timer) -> str:
+    return f"{timer.minutes} minutes, alarm requested = {timer.alarm}"
+```
+
+Try `hug ui describe`. Use a whole count of minutes or declare
+`hug.Duration("seconds")` for seconds. Zero is valid. Python receives an
+integer in the declared unit. Flutter offers an optional duration editor.
+The switch becomes available with a positive count. If you set it and then
+change the count to zero, you can turn the switch off or adjust the count.
+The worker checks the rule independently before constructing the record.
+Direct Python construction stays unchanged. No reminder is scheduled.
+
+For generated instants use `field(init=False, default_factory=lambda:
+datetime.now(UTC))` with `from datetime import UTC, datetime`. When the
+offset matters, store the aware instant and choose the display zone in
+application code. See [dataclass records](records.md).

@@ -526,3 +526,31 @@ def flatten_with_events(tree) -> tuple:
         if isinstance(event, tuple):
             events[event] = " ".join(events[source] for source in sources)
     return result, events
+
+
+def refresh(reader: Callable, *, after: Callable | tuple[Callable, ...]) -> None:
+    """Opt a local list reader into automatic reads alongside selected writers.
+
+    Call hug.refresh(recent, after=(create, correct)) once at module level.
+    Choose a read-only function with no arguments returning list[Record].
+    Its result should be bounded, for example the latest 20 records. Flutter
+    can call it on opening, after success and on explicit refresh. Nothing
+    is called by this declaration. Direct calls to the writers are unchanged.
+    """
+    writers = after if isinstance(after, tuple) else (after,)
+    if not writers or any(
+        not stable_function(fn)
+        or fn.__name__.startswith("_")
+        or fn.__globals__ is not reader.__globals__
+        for fn in (reader, *writers)
+    ):
+        raise ValueError("Choose public functions defined together in this module.")
+    if shape(reader).parameters or len({reader, *writers}) != len(writers) + 1:
+        raise ValueError("Choose a reader without parameters and distinct writers.")
+    if hasattr(reader, "__hug_refresh__") or any(
+        hasattr(fn, "__hug_refresh__") for fn in writers
+    ):
+        raise ValueError(
+            "Declare each reader once and keep readers separate from writers."
+        )
+    reader.__hug_refresh__ = writers
