@@ -153,10 +153,62 @@ const view = {
 };
 
 void main() {
+  testWidgets(
+    'Design resolves the exact module even with duplicate function names',
+    (t) async {
+      size(t, width: 1480, height: 1080);
+      final ops = <Data>[];
+      var target = 3;
+      await start(t, catalog(), (action) async {
+        ops.add(action);
+        switch (action['op']) {
+          case 'open':
+            return model(action['target']);
+          case 'adaptive_scope':
+            expect(action['scope'], prices);
+            expect(action['scope_revision'], 'private');
+            return {
+              'adaptive': {
+                ...plan(scope: prices),
+                'visual': {
+                  'scope': prices,
+                  'editable': true,
+                  'version': 1,
+                  'revision': 'abc',
+                  'layout': 'stack',
+                  'tools': {
+                    '$prices:quote': {
+                      'target': target,
+                      'name': 'quote',
+                      'title': 'Quote',
+                      'button': 'Calculate',
+                      'fields': <Data>[],
+                    },
+                  },
+                  'design': {
+                    'blocks': <Data>[],
+                    'results': <String, dynamic>{},
+                  },
+                },
+              },
+            };
+          default:
+            throw StateError('Unexpected operation');
+        }
+      });
+      await click(t, 'Design quote in app');
+      expect(find.textContaining('No matching module canvas'), findsOneWidget);
+      target = 17;
+      await click(t, 'Design quote in app');
+      expect(find.text('Run from tool quote'), findsOneWidget);
+      expect(ops.where((a) => a['op'].toString().contains('run')), isEmpty);
+    },
+  );
+
   testWidgets('Grid previews are inert, wrap on resize and keep target IDs', (
     t,
   ) async {
-    size(t);
+    size(t, height: 1100);
     final ops = <String>[];
     final chosen = await start(t, catalog(), (action) async {
       ops.add(action['op']);

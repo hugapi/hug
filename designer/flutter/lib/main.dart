@@ -209,7 +209,7 @@ class _EditorState extends State<Editor> {
     if (mounted && pageDoc != null && !refresh) await pages(selected);
   });
 
-  Future<void> browse() async {
+  Future<void> browse({bool enterPage = true}) async {
     final pick = await explore(context, call, project);
     if (!mounted) return;
     if (pick == null && project['deferred'] == true) {
@@ -221,7 +221,8 @@ class _EditorState extends State<Editor> {
     }
     if (pick != null) selected = pick;
     await open();
-    if (mounted && pick != null && pageDoc != null) await pages(selected);
+    if (enterPage && mounted && pick != null && pageDoc != null)
+      await pages(selected);
   }
 
   Future<void> startBlank() async {
@@ -280,9 +281,12 @@ class _EditorState extends State<Editor> {
           !refresh &&
           project['adaptive'] != null &&
           targets.length > 1 &&
-          !targets.any((t) => (t['surfaces'] as List).contains('page')) &&
+          targets
+                  .where((t) => (t['surfaces'] as List).contains('page'))
+                  .length !=
+              1 &&
           mounted) {
-        await browse();
+        await browse(enterPage: false);
         return;
       }
       if (!targets.any((t) => t['target'] == selected)) {

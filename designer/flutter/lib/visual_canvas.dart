@@ -5,16 +5,21 @@ bool canDesign(Data? plan) {
   return v?['version'] == 1 && v['editable'] == true && v['revision'] is String;
 }
 
-Future<int?> designModule(BuildContext context, Request request, Data plan) =>
-    Navigator.of(context).push<int>(
-      MaterialPageRoute<int>(
-        builder: (_) => _Canvas(request, plan),
-        fullscreenDialog: true,
-      ),
-    );
+Future<int?> designModule(
+  BuildContext context,
+  Request request,
+  Data plan, {
+  String? tool,
+}) => Navigator.of(context).push<int>(
+  MaterialPageRoute<int>(
+    builder: (_) => _Canvas(request, plan, tool),
+    fullscreenDialog: true,
+  ),
+);
 
 class _Canvas extends StatefulWidget {
-  const _Canvas(this.request, this.plan);
+  const _Canvas(this.request, this.plan, this.tool);
+  final String? tool;
   final Request request;
   final Data plan;
   @override
@@ -33,6 +38,19 @@ class _CanvasState extends State<_Canvas> {
   // retain the active result width, both device settings and editor focus.
   final previewKey = GlobalKey<VisualPreviewState>();
   final inspectorKey = GlobalKey(), layersKey = GlobalKey();
+
+  @override
+  void initState() {
+    super.initState();
+    final tool = widget.tool;
+    if (tool == null) return;
+    selection = VisualDesign.flatten(model.visible)
+        .where((b) => b['kind'] == 'tool' && b['target'] == tool)
+        .firstOrNull?['id'];
+    if (selection == null) {
+      problem = 'This tool is excluded from this application. Check membership to restore it.';
+    }
+  }
 
   bool get pinned => MediaQuery.sizeOf(context).width >= 1120;
 

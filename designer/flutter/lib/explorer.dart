@@ -413,6 +413,42 @@ class _ProjectState extends State<_Project> {
     if (mounted && written) await refresh(saved: true);
   }
 
+  Future<void> designEntry(Data entry) async {
+    if (busy) return;
+    setState(() {
+      busy = true;
+      problem = null;
+    });
+    int? chosen;
+    try {
+      final file = _file(entry);
+      final key = _key(entry);
+      final next = plan?['visual']?['scope'] == file
+          ? plan!
+          : await scope(project, file);
+      if (!mounted) return;
+      if (!canDesign(next) ||
+          next['visual']['scope'] != file ||
+          next['visual']['tools']?[key]?['target'] != entry['target']) {
+        throw FormatException(
+          next['visual_warning'] ?? 'No matching module canvas. Refresh the project and check its registrations.',
+        );
+      }
+      chosen = await designModule(context, widget.request, next, tool: key);
+    } catch (e) {
+      problem = _failure(e);
+      return;
+    } finally {
+      if (mounted) setState(() => busy = false);
+    }
+    if (!mounted) return;
+    if (chosen == null) {
+      await refresh();
+    } else {
+      Navigator.pop(context, chosen);
+    }
+  }
+
   void choose(Data entry) {
     if (!busy) Navigator.pop(context, entry['target'] as int);
   }
@@ -455,6 +491,14 @@ class _ProjectState extends State<_Project> {
         : _items(plan!['entries']);
     final current = plan?['scope'] as String? ?? 'project';
     final scopes = _items(project['adaptive']?['scopes']);
+    final canvases = <String>{
+      if (canDesign(plan)) plan!['visual']['scope'],
+      for (final s in scopes)
+        if (s['kind'] == 'module') s['scope'],
+    };
+    for (final t in targets.values) {
+      if (_strings(t['surfaces']).isNotEmpty) canvases.remove(_file(t));
+    }
     final stale = entries.any((item) {
       final target = targets[item['target']];
       return target == null || _key(target) != _key(item);
@@ -657,6 +701,9 @@ class _ProjectState extends State<_Project> {
                 key: ValueKey(_key(entry)),
                 entry: entry,
                 open: () => choose(entry),
+                design: !locked && canvases.contains(_file(entry))
+                    ? () => designEntry(entry)
+                    : null,
                 model: preview(entry['target']),
               );
               Widget row(Data item) {
@@ -816,10 +863,12 @@ class _Preview extends StatelessWidget {
     super.key,
     required this.entry,
     required this.open,
+    required this.design,
     required this.model,
   });
   final Data entry;
   final VoidCallback open;
+  final VoidCallback? design;
   final Future<Data> model;
   @override
   Widget build(BuildContext context) => Card(
@@ -857,13 +906,17 @@ class _Preview extends StatelessWidget {
               }
             },
           ),
-          Align(
-            alignment: Alignment.centerLeft,
-            child: FilledButton.tonalIcon(
-              onPressed: open,
-              icon: const Icon(Icons.edit_outlined),
-              label: Text("Edit ${entry['name']}"),
-            ),
+          Wrap(
+            spacing: 8,
+            children: [
+              if (design != null)
+                FilledButton.tonalIcon(
+                  onPressed: design,
+                  icon: const Icon(Icons.dashboard_outlined),
+                  label: Text("Design ${entry['name']} in app"),
+                ),
+              TextButton(onPressed: open, child: Text("Edit ${entry['name']}")),
+            ],
           ),
         ],
       ),
