@@ -1795,7 +1795,15 @@ def main():
                     ) from None
                 stack.enter_context(_worker.resources(_worker.registered(module), aw))
                 session = Session()
-                prepare(session, module, path, names, aw, text_review, presentation)
+                try:
+                    prepare(session, module, path, names, aw, text_review, presentation)
+                except (NameError, TypeError, ValueError) as exc:
+                    # A clock method is a valid Python value, and newer Python
+                    # versions may evaluate annotations only at this point.
+                    if path.parent == Path.cwd() and (hint := record_hint(path.name)):
+                        reason = f"{exc} " if isinstance(exc, Unsupported) else ""
+                        raise Unsupported(reason + hint) from None
+                    raise
                 if focus:
                     if session.protected is not None:
                         session.focus = focus
