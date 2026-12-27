@@ -7,6 +7,66 @@ import 'package:hug_flutter/controls.dart';
 import 'package:material_ui/material_ui.dart';
 
 void main() {
+  for (final (spacing, expected) in [
+    (null, 37.0),
+    ('compact', 10.0),
+    ('comfortable', 18.0),
+    ('spacious', 28.0),
+  ]) {
+    testWidgets('site accent preserves scale and spacing $spacing', (t) async {
+      await t.pumpWidget(
+        Application(
+          request: (_) async => {
+            'navigation': {
+              'route': '/',
+              'view': 'first',
+              'back': false,
+              'menu': [],
+              'theme': {'accent': '#245c90', 'spacing': spacing},
+            },
+            'root': {
+              'kind': 'column',
+              'appearance': [
+                {
+                  'rules': {
+                    'shared': {
+                      'scale': 150,
+                      'spacing': 37,
+                      'accent': '#203040',
+                      'density': 'compact',
+                    },
+                  },
+                },
+              ],
+              'children': [
+                {'kind': 'heading', 'text': 'Workspace', 'level': 1},
+                {'kind': 'text', 'text': 'Details'},
+              ],
+            },
+          },
+        ),
+      );
+      await t.pumpAndSettle();
+      final heading = find.text('Workspace');
+      final theme = Theme.of(t.element(heading));
+      final base = hugTheme(theme.brightness, accent: const Color(0xff245c90));
+      expect(theme.colorScheme, base.colorScheme);
+      expect(
+        t.widget<Text>(heading).style!.fontSize,
+        Theme.of(t.element(find.byType(Scaffold).first))
+                .textTheme
+                .headlineMedium!
+                .fontSize! *
+            1.5,
+      );
+      expect(theme.visualDensity, VisualDensity.compact);
+      expect(
+        t.getTopLeft(find.text('Details')).dy - t.getBottomLeft(heading).dy,
+        closeTo(expected, 0.01),
+      );
+    });
+  }
+
   testWidgets(
     'site previews inherit contrast and keep body and heading roles',
     (tester) async {

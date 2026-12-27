@@ -304,7 +304,7 @@ class _PageState extends State<ApplicationPage> {
 
   Widget _node(Data node, double width) => HugVisualBlock(
     node: node,
-    spacing: context.findAncestorStateOfType<_SiteState>()?.spacing ?? 18,
+    spacing: context.findAncestorStateOfType<_SiteState>()?.spacing,
     render: _control,
     parkManual: _manual.isEmpty
         ? null

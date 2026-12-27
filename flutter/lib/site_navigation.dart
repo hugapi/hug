@@ -25,7 +25,8 @@ class _SiteState extends State<_Site> {
   String? _error;
 
   Data get _style => (_nav['theme'] as Map).cast<String, dynamic>();
-  double get spacing => hugSiteSpacing(_style);
+  double? get spacing =>
+      _style['spacing'] == null ? null : hugSiteSpacing(_style);
 
   Future<Data> _request(String page, Data message) async {
     if (message['action'] == 'open') return {'root': _pages[page]};

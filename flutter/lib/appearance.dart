@@ -83,6 +83,35 @@ class HugAppearance extends StatelessWidget {
       ...?outer?.tokens,
       ...resolveAppearance((layers ?? const []).cast<_Data>(), axes),
     };
+    final resolved = _resolveTheme(context, base, tokens);
+    return _Resolved(
+      base,
+      axes,
+      tokens,
+      child: Theme(
+        data: resolved,
+        child: DefaultTextStyle.merge(
+          style: resolved.textTheme.bodyMedium,
+          child: child,
+        ),
+      ),
+    );
+  }
+
+  /// Rebuild from the unscaled base so the site replaces only the accent.
+  static ThemeData siteAccent(BuildContext context, String accent) {
+    final outer = context.dependOnInheritedWidgetOfExactType<_Resolved>();
+    return _resolveTheme(context, outer?.base ?? Theme.of(context), {
+      ...?outer?.tokens,
+      'accent': accent,
+    });
+  }
+
+  static ThemeData _resolveTheme(
+    BuildContext context,
+    ThemeData base,
+    _Data tokens,
+  ) {
     final hex = tokens['accent'] as String?;
     final theme = hex == null || MediaQuery.highContrastOf(context)
         ? base
@@ -102,7 +131,17 @@ class HugAppearance extends StatelessWidget {
       _ => theme.visualDensity,
     };
     final factor = (tokens['scale'] ?? 100) / 100.0;
-    var text = theme.textTheme.apply(
+    // A fresh accent theme has colors but no localized font sizes yet.
+    // Use the unscaled geometry, including when a site replaces a layer's accent.
+    final category =
+        Localizations.of<MaterialLocalizations>(
+          context,
+          MaterialLocalizations,
+        )?.scriptCategory ??
+        ScriptCategory.englishLike;
+    final geometry = theme.typography.geometryThemeFor(category);
+    final sized = factor == 1.0 ? theme : ThemeData.localize(theme, geometry);
+    var text = sized.textTheme.apply(
       fontFamily: family,
       fontSizeFactor: factor,
     );
@@ -134,7 +173,7 @@ class HugAppearance extends StatelessWidget {
     final shape = border == null
         ? null
         : RoundedRectangleBorder(borderRadius: border);
-    final resolved = tokens.isEmpty
+    return tokens.isEmpty
         ? base
         : theme.copyWith(
             textTheme: text,
@@ -158,17 +197,5 @@ class HugAppearance extends StatelessWidget {
                     border: OutlineInputBorder(borderRadius: border),
                   ),
           );
-    return _Resolved(
-      base,
-      axes,
-      tokens,
-      child: Theme(
-        data: resolved,
-        child: DefaultTextStyle.merge(
-          style: resolved.textTheme.bodyMedium,
-          child: child,
-        ),
-      ),
-    );
   }
 }
