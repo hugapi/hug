@@ -350,6 +350,39 @@ class WebHost(unittest.TestCase):
         self.assertIn("scalar", self.api("open", target=saved["target"], expected=409))
         self.api("review", target=saved["target"], expected=409)
 
+    def test_project_approval_recovery_and_deferred_discovery(self):
+        forms = Forms(self.pipe, directory=True)
+        self.server.session = forms
+        self.pipe.request.return_value = {"deferred": True, "module": ""}
+        self.assertTrue(self.api("project")["deferred"])
+        self.pipe.request.assert_called_once_with("project_tree", module="")
+        self.pipe.request.return_value = {
+            "targets": [{"removed": True}, {"name": "fee", "file": "rates.py"}],
+            "recovery": [".guibuilder-a.recovery"],
+        }
+        state = self.api("project")
+        self.assertEqual(state["targets"][0]["target"], 1)
+        self.assertFalse(state["can_create"])
+        self.pipe.request.reset_mock()
+        for op in ("open", "stub", "create", "exampletest"):
+            self.api(op, expected=409)
+        self.api("library", expected=403)
+        self.pipe.request.assert_not_called()
+        self.pipe.request.return_value = {"targets": []}
+        self.assertTrue(self.api("rescan")["can_create"])
+        self.api("adaptive_run", trust=True, expected=409)
+        self.api("adaptive_run_review", surface="web", expected=409)
+
+    def test_library_is_a_separate_scope(self):
+        self.server.session = Forms(self.pipe, library=True)
+        self.assertTrue(self.api("project")["library"])
+        self.api("stub", expected=403)
+        self.api("libraryrun", approval="stale", expected=409)
+        self.api("libraryinspect", trust=True, expected=409)
+        self.pipe.request.assert_not_called()
+        self.api("library", module="calendar")
+        self.pipe.request.assert_called_once_with("library", module="calendar")
+
     def test_real_forms_review_conflict_save_and_reopen_without_import(self):
         project = self.root / "project"
         project.mkdir()
