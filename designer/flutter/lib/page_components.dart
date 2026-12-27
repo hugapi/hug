@@ -88,7 +88,9 @@ int _headingLevel(Data node) =>
     int.tryParse(_property(node, 'level') ?? '') ?? 1;
 
 // Mirror the runtime's title(name) for public ASCII identifiers.
-String _defaultCaption(Data node) => (node['target'] as String? ?? 'Form')
+String _defaultCaption(Data node) =>
+    _humanize(node['target'] as String? ?? 'Form');
+String _humanize(String raw) => raw
     .replaceAll('_', ' ')
     .toLowerCase()
     .replaceAllMapped(RegExp(r'[a-z]+'), (match) {

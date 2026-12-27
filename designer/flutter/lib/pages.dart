@@ -1,3 +1,5 @@
+import 'package:flutter/foundation.dart' show kIsWeb;
+
 import 'dart:convert' show base64Decode;
 import 'dart:ui' as ui;
 
@@ -6,13 +8,15 @@ import 'package:material_ui/material_ui.dart';
 
 import 'app_link.dart' if (dart.library.js_interop) 'app_link_web.dart';
 import 'controls.dart';
-import 'visual_block.dart' show HugHeading;
+import 'visual_block.dart' show HugHeading, HugVisualBlock;
+import 'visual_preview.dart' show VisualPreview;
 import 'explorer.dart' show explore;
 import 'launch_actions.dart';
 import 'projection.dart';
 import 'storage_inspector.dart';
 
 part 'page_canvas.dart';
+part 'page_comparison.dart';
 part 'page_components.dart';
 part 'page_connections.dart';
 part 'page_events.dart';

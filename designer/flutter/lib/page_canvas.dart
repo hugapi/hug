@@ -188,6 +188,7 @@ class _Canvas extends StatelessWidget {
                   collections: _items(doc['storage']),
                   guarded: doc['actor'] != null,
                 ),
+              _ComparePage(doc),
               if (editable) ...[
                 TextButton(
                   onPressed: () => edit!('route', base),
@@ -542,28 +543,8 @@ class _Canvas extends StatelessWidget {
     }
 
     final uses = _items(definition['uses']);
-    // Resolve literal public arguments only. Never route a child edit
-    // or Run to the definition using a placement-relative address.
-    Data project(Data node) {
-      final parameter = _property(node, 'parameter');
-      final value = parameter == null
-          ? null
-          : _property(call, 'arg.$parameter');
-      return {
-        ...node,
-        if (value != null)
-          'properties': {
-            ...?node['properties'] as Data?,
-            'text': {'value': value},
-          },
-        'children': [
-          for (final child in _items(node['children'])) project(child),
-        ],
-      };
-    }
-
     final projected = definition['root'] is Data
-        ? project(definition['root'])
+        ? _projectSection(call, definition['root'])
         : null;
     return Column(
       crossAxisAlignment: CrossAxisAlignment.start,
@@ -663,4 +644,26 @@ class _Canvas extends StatelessWidget {
       submit: (_) => throw StateError('Disabled editor preview'),
     );
   }
+}
+
+Data _projectSection(Data call, Data root) {
+  // Resolve literal public arguments only. Never route a child edit
+  // or Run to the definition using a placement-relative address.
+  Data project(Data node) {
+    final parameter = _property(node, 'parameter');
+    final value = parameter == null ? null : _property(call, 'arg.$parameter');
+    return {
+      ...node,
+      if (value != null)
+        'properties': {
+          ...?node['properties'] as Data?,
+          'text': {'value': value},
+        },
+      'children': [
+        for (final child in _items(node['children'])) project(child),
+      ],
+    };
+  }
+
+  return project(root);
 }

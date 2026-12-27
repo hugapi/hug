@@ -45,8 +45,12 @@ class VisualPreview extends StatefulWidget {
     this.onResize,
     this.canMove,
     this.layers = const [],
+    this.pageBuilder,
   });
 
+  /// An authored page shares pane sizing and sample controls with the
+  /// inferred canvas. Its Python structure is edited in the page inspector.
+  final Widget Function(BuildContext context, String scene)? pageBuilder;
   final List<Data> blocks;
   final List<Data> layers;
   final String layout;
@@ -488,7 +492,10 @@ class _Pane extends StatelessWidget {
                 ),
                 PopupMenuButton<_Scene>(
                   tooltip: '$label sample state',
-                  icon: const Icon(Icons.view_carousel_outlined),
+                  icon: Icon(
+                    Icons.view_carousel_outlined,
+                    semanticLabel: kIsWeb ? null : '$label sample state',
+                  ),
                   itemBuilder: (_) => [
                     for (final scene in _Scene.values)
                       CheckedPopupMenuItem(
@@ -507,10 +514,11 @@ class _Pane extends StatelessWidget {
                     semanticLabel: kIsWeb ? null : '$label display options',
                   ),
                   itemBuilder: (_) => [
-                    const PopupMenuItem(
-                      value: _Action.inspect,
-                      child: Text('Reading order & overflow'),
-                    ),
+                    if (canvas.pageBuilder == null)
+                      const PopupMenuItem(
+                        value: _Action.inspect,
+                        child: Text('Reading order & overflow'),
+                      ),
                     CheckedPopupMenuItem(
                       value: _Action.dark,
                       checked: options.dark,
@@ -543,27 +551,28 @@ class _Pane extends StatelessWidget {
               ],
             ),
           ),
-          Row(
-            children: [
-              axis(
-                'renderer',
-                _renderers,
-                options.renderer,
-                (value) => options.renderer = value,
-              ),
-              axis(
-                'platform',
-                _platforms,
-                options.platform,
-                (value) => options.platform = value,
-              ),
-              IconButton(
-                tooltip: '$label style sources',
-                onPressed: () => sources(context),
-                icon: const Icon(Icons.info_outline, size: 20),
-              ),
-            ],
-          ),
+          if (canvas.pageBuilder == null)
+            Row(
+              children: [
+                axis(
+                  'renderer',
+                  _renderers,
+                  options.renderer,
+                  (value) => options.renderer = value,
+                ),
+                axis(
+                  'platform',
+                  _platforms,
+                  options.platform,
+                  (value) => options.platform = value,
+                ),
+                IconButton(
+                  tooltip: '$label style sources',
+                  onPressed: () => sources(context),
+                  icon: const Icon(Icons.info_outline, size: 20),
+                ),
+              ],
+            ),
           Expanded(
             child: ColoredBox(
               color: colors.surfaceContainer,
@@ -605,18 +614,26 @@ class _Pane extends StatelessWidget {
                                 data: theme,
                                 child: Material(
                                   color: theme.scaffoldBackgroundColor,
-                                  child: HugAppearance(
-                                    layers: canvas.layers,
-                                    renderer: options.renderer,
-                                    platform: options.platformName,
-                                    child: _Screen(
-                                      canvas,
-                                      options.scene,
-                                      resizing,
-                                      index,
-                                      zoom,
-                                    ),
-                                  ),
+                                  child: canvas.pageBuilder != null
+                                      ? Builder(
+                                          builder: (context) =>
+                                              canvas.pageBuilder!(
+                                                context,
+                                                options.scene.name,
+                                              ),
+                                        )
+                                      : HugAppearance(
+                                          layers: canvas.layers,
+                                          renderer: options.renderer,
+                                          platform: options.platformName,
+                                          child: _Screen(
+                                            canvas,
+                                            options.scene,
+                                            resizing,
+                                            index,
+                                            zoom,
+                                          ),
+                                        ),
                                 ),
                               ),
                             ),

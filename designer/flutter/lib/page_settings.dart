@@ -5,6 +5,8 @@ extension _Settings on _EditorState {
     final node = d.layer!.node;
     return [
       _heading(_describe(node)),
+      if (const {'text', 'level', 'button', 'site'}.contains(d.kind))
+        _ComparePage(d.doc!, draft: d),
       ...switch (d.kind) {
         'site' => site(),
         'set_link' => linkSettings(),

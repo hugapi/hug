@@ -155,6 +155,52 @@ Future<void> _save(WidgetTester t) async {
 }
 
 void main() {
+  testWidgets(
+    'Compare an unsaved page on two screens without running a reader or losing the draft',
+    (t) async {
+      t.view.devicePixelRatio = 1;
+      t.view.physicalSize = const Size(1510, 1030);
+      addTearDown(t.view.reset);
+      final calls = <String>[];
+      await _open(t, (message) async {
+        calls.add(message['op']);
+        if (message['op'] == 'actors') return _project;
+        return {
+          ..._doc,
+          'site': {
+            'font': 'serif-headings',
+            'spacing': 'spacious',
+            'navigation': [
+              ['Home', '/'],
+            ],
+          },
+        };
+      });
+      await _click(t, 'Edit button');
+      await t.enterText(_control('Button caption'), 'Draft only');
+      await _click(t, 'Compare page sizes');
+      expect(find.text('Community board'), findsNWidgets(2));
+      expect(find.text('Draft only'), findsNWidgets(2));
+      expect(find.text('Home'), findsNWidgets(2));
+      expect(find.text('Example 1'), findsNWidgets(4));
+      final titles = t.widgetList<Text>(find.text('Community board'));
+      expect(
+        titles.every((title) => title.style?.fontFamily == 'serif'),
+        isTrue,
+      );
+      expect(
+        t.widgetList<HugForm>(find.byType(HugForm)).every((form) => form.inert),
+        isTrue,
+      );
+      await _tap(t, find.byTooltip('Close page preview'));
+      expect(
+        t.widget<TextField>(_control('Button caption')).controller!.text,
+        'Draft only',
+      );
+      expect(calls, ['actors', 'open']);
+    },
+  );
+
   for (final level in [false, true]) {
     for (final reset in [false, true]) {
       testWidgets('Set display level=$level reset=$reset', (t) async {

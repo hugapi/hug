@@ -1,0 +1,250 @@
+part of 'pages.dart';
+
+/// Only inspected content and unsaved display choices enter the simulator.
+class _ComparePage extends StatelessWidget {
+  const _ComparePage(this.doc, {this.draft});
+  final Data doc;
+  final _Draft? draft;
+
+  Data _site() {
+    final edit = draft;
+    if (edit == null || edit.kind != 'site')
+      return doc['site'] ?? <String, dynamic>{};
+    if (edit.resetSite) return {};
+    return {
+      'accent': edit.accent.isEmpty ? null : edit.accent,
+      'font': edit.font,
+      'spacing': edit.spacing,
+      'navigation': [
+        for (final entry in edit.navigation.entries) [entry.value, entry.key],
+      ],
+    };
+  }
+
+  Data _project(Data node, List<int> path) {
+    final kind = node['kind'];
+    if (const {'section', 'form_section', 'table_section'}.contains(kind)) {
+      final name = _property(node, 'section');
+      final section = _items(doc['sections'])
+          .where((s) => s['name'] == name)
+          .firstOrNull;
+      if (section?['root'] is Data)
+        return _project(_projectSection(node, section!['root']), path);
+    }
+    final edit = draft;
+    final here =
+        edit != null &&
+        edit.kind != 'site' &&
+        _address(path) == _address(edit.path);
+    final children = _items(node['children']);
+    return {
+      ...node,
+      '_path': path,
+      if (kind == 'heading')
+        'level': here && edit.kind == 'level'
+            ? (edit.resetDisplay ? 1 : edit.level)
+            : _headingLevel(node),
+      if (kind == 'heading' || kind == 'text')
+        'text': here && edit.kind == 'text'
+            ? edit.text
+            : _property(node, 'text') ?? 'Dynamic text',
+      if (here && edit.kind == 'button')
+        'properties': {
+          ...?node['properties'] as Data?,
+          'button': {'value': edit.resetDisplay ? null : edit.text},
+        },
+      if (children.isNotEmpty)
+        'children': [
+          for (final (index, child) in children.indexed)
+            _project(child, [...path, index]),
+        ],
+    };
+  }
+
+  void _open(BuildContext context) {
+    final style = _site();
+    final accent = style['accent'];
+    if (accent != null && !RegExp(r'^#[a-fA-F0-9]{6}$').hasMatch(accent)) {
+      ScaffoldMessenger.of(context).showSnackBar(
+        const SnackBar(
+          content: Text(
+            'Enter a six-digit accent such as #225e98, or leave it blank.',
+          ),
+        ),
+      );
+      return;
+    }
+    final root = _project(doc['page']['root'], []);
+    Navigator.push(
+      context,
+      MaterialPageRoute<void>(
+        fullscreenDialog: true,
+        builder: (context) => Scaffold(
+          appBar: AppBar(
+            leading: IconButton(
+              tooltip: 'Close page preview',
+              icon: const Icon(
+                Icons.close,
+                semanticLabel: kIsWeb ? null : 'Close page preview',
+              ),
+              onPressed: () => Navigator.pop(context),
+            ),
+            title: const Text('Page preview'),
+          ),
+          body: SafeArea(
+            child: VisualPreview(
+              layout: 'single',
+              blocks: const [],
+              selected: null,
+              onSelect: (_) => throw StateError('Page preview is inert'),
+              onMove: (_, _) => throw StateError('Page preview is inert'),
+              pageBuilder: (context, scene) {
+                final theme = hugSiteTheme(context, style);
+                return Theme(
+                  data: theme,
+                  child: Material(
+                    color: theme.scaffoldBackgroundColor,
+                    child: _PageScreen(root, style, scene),
+                  ),
+                );
+              },
+            ),
+          ),
+        ),
+      ),
+    );
+  }
+
+  @override
+  Widget build(BuildContext context) => TextButton.icon(
+    onPressed: () => _open(context),
+    icon: const Icon(Icons.devices),
+    label: const Text('Compare page sizes'),
+  );
+}
+
+class _PageScreen extends StatelessWidget {
+  const _PageScreen(this.root, this.site, this.scene);
+  final Data root, site;
+  final String scene;
+
+  @override
+  Widget build(BuildContext context) {
+    final links = site['navigation'] as List? ?? [];
+    return SingleChildScrollView(
+      primary: false,
+      child: Column(
+        children: [
+          if (links.isNotEmpty)
+            Wrap(
+              spacing: 8,
+              children: [
+                for (final link in links)
+                  TextButton(onPressed: null, child: Text(link[0])),
+              ],
+            ),
+          Padding(
+            padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 24),
+            child: ConstrainedBox(
+              constraints: BoxConstraints(
+                maxWidth: root['kind'] == 'form' ? 600 : 1040,
+              ),
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.stretch,
+                children: [
+                  if (scene == 'denied')
+                    const Text('You do not have access to this example.')
+                  else ...[
+                    if (scene == 'offline')
+                      const Text('Offline · Showing example content'),
+                    if (scene == 'invalid')
+                      const Text(
+                        'Invalid input · Check the values before submitting.',
+                      ),
+                    if (scene == 'failed')
+                      const Text('Unable to load this example.'),
+                    if (scene == 'stale')
+                      const Text(
+                        'Saved. Refresh failed. Showing previous examples.',
+                      ),
+                    HugVisualBlock(
+                      node: root,
+                      spacing: hugSiteSpacing(site),
+                      render: (node) => _control(context, node),
+                    ),
+                  ],
+                ],
+              ),
+            ),
+          ),
+        ],
+      ),
+    );
+  }
+
+  Widget _control(BuildContext context, Data node) {
+    switch (node['kind']) {
+      case 'form':
+        return const _Canvas({})
+            ._form((node: node, path: node['_path'] as List<int>));
+      case 'link':
+        return TextButton(
+          onPressed: null,
+          child: Text(_property(node, 'label') ?? 'Link'),
+        );
+      case 'image':
+        final alt = _property(node, 'alt');
+        return Text(
+          'Image · ${alt == null || alt.isEmpty ? 'Decorative' : alt} · Not loaded',
+        );
+      case 'actor_text':
+        return const Text('Personalized text · Hidden in preview');
+      case 'table':
+        final columns = _names(node['fields']).map(_humanize).toList();
+        final key = _property(node, 'key') ?? node['target'] ?? 'Table';
+        final count = scene == 'single' ? 1 : 3;
+        final limit = int.tryParse(_property(node, 'page_size') ?? '') ?? 20;
+        return Column(
+          crossAxisAlignment: CrossAxisAlignment.stretch,
+          children: [
+            Row(
+              children: [
+                Expanded(
+                  child: Text(
+                    _humanize(key),
+                    style: Theme.of(context).textTheme.titleLarge,
+                  ),
+                ),
+                TextButton(onPressed: null, child: const Text('Refresh')),
+              ],
+            ),
+            for (final filter in _items(node['preview_filters']))
+              Text("${_humanize(filter['name'])} · ${filter['default']}"),
+            if (scene == 'empty')
+              const Text('No entries yet.')
+            else if (scene == 'loading')
+              const Text('Loading examples…')
+            else if (scene != 'failed')
+              for (int i = 1; i <= count && i <= limit; i++) ...[
+                HugRecordFields(
+                  columns: columns,
+                  row: [
+                    for (final column in columns)
+                      scene == 'long'
+                          ? 'Example $i · Long sample for $column showing how the value wraps on a smaller screen.'
+                          : 'Example $i',
+                  ],
+                ),
+                if (node['row_edit'] != null)
+                  OutlinedButton(
+                    onPressed: null,
+                    child: Text('Edit example $i'),
+                  ),
+              ],
+          ],
+        );
+      default:
+        return const Text('Dynamic content · Inspect in Python');
+    }
+  }
+}
