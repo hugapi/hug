@@ -641,6 +641,10 @@ def select(target, *, reviewed=None):
         available = set(names)
         names = [n for s in sections for n in s["names"] if n in available]
         presentation = {"layout": review["module_layout"], "sections": sections}
+        if (visual := review.get("visual")) is not None:
+            if visual.get("version") != 1:
+                raise Unsupported("Update hug and hug-flutter to open this design.")
+            presentation.update(scope=filename, visual=visual)
         if not names:
             raise Unsupported(
                 "No supported visible tools. Review the module in hug studio."
@@ -866,6 +870,65 @@ def _local_plan(fn, path, aw, text_review):
         ) from None
 
 
+def _visual_nodes(session, forms, presentation):
+    """Place already approved controls. The design must never resolve a callable."""
+    visual = presentation["visual"]
+    design = visual["design"]
+    tools = {f"{presentation['scope']}:{form['id']}": form for form in forms}
+    for target, view in design.get("results", {}).items():
+        if target not in tools:  # Retain settings for omitted tools only on disk.
+            continue
+        tool = tools[target]
+        key = tool["id"]
+        columns = None
+        if key in session.record_columns:
+            columns = session.record_columns[key][0]
+        elif tool.get("automatic"):
+            columns = session.tables[key][1]
+        if not columns or columns != visual["results"][target]["columns"]:
+            raise Unsupported(
+                f"{target} — result fields changed. Review the mapping in hug studio."
+            )
+        tool.update(field_names=columns, presentation=view)
+
+    if not design.get("blocks"):
+        return forms
+    children = []
+    for block in design["blocks"]:
+        if block["kind"] == "tool":
+            if tool := tools.pop(block["target"], None):
+                children.append(tool)
+        elif block["kind"] in ("heading", "text", "spacer"):
+            children.append(block)
+        else:
+            raise Unsupported("Update hug-flutter to render this layout block.")
+    # Unplaced tools keep the inherited order from the reviewed module sections.
+    children.extend(tools.values())
+    if presentation["layout"] != "sidebar":
+        return children
+
+    # Keep content beside its tool. Only tools are selectable sidebar destinations.
+    pages = []
+    pending = []
+    for node in children:
+        if node["kind"] not in ("form", "table"):
+            pending.append(node)
+            continue
+        page = {
+            k: node[k]
+            for k in ("id", "title", "description", "group", "columns")
+            if k in node
+        }
+        if "fields" in node:
+            page["fields"] = [{"label": field["label"]} for field in node["fields"]]
+        pages.append({**page, "kind": "column", "children": [*pending, node]})
+        pending = []
+    if not pages:
+        return [{"kind": "column", "children": pending}]
+    pages[-1]["children"].extend(pending)
+    return pages
+
+
 def prepare(session, module, path, names, aw, text_review, presentation=None):
     if names is None:
         route = (presentation or {}).get("page") or "/"
@@ -923,9 +986,6 @@ def prepare(session, module, path, names, aw, text_review, presentation=None):
                 form["examples"] = drafts
             forms.append(form)
         _records(session, module, forms, functions)
-    if len(forms) == 1:
-        session.root = forms[0]
-        return
     presentation = presentation or {}
     groups = {
         name: s.get("label")
@@ -935,6 +995,11 @@ def prepare(session, module, path, names, aw, text_review, presentation=None):
     for form in forms:
         if group := groups.get(form["id"]):
             form["group"] = group
+    if "visual" in presentation:
+        forms = _visual_nodes(session, forms, presentation)
+    if len(forms) == 1:
+        session.root = forms[0]
+        return
     layout = presentation.get("layout", "grid")
     session.root = {
         "kind": {"stack": "column", "sidebar": "sidebar"}.get(layout, "grid"),
