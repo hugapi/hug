@@ -276,23 +276,18 @@ class _Pane extends StatelessWidget {
   // Resolve property and origin together with the renderer's cascade.
   void sources(BuildContext context) {
     final selected = canvas.selected?.split('/').first;
-    List<Data>? path(List<Data> nodes) {
-      for (final node in nodes) {
-        if (node['id'] == selected) return [node];
-        final child = path(VisualDesign.children(node));
-        if (child != null) return [node, ...child];
-      }
-      return null;
-    }
-
     final chain = selected == null
-        ? <Data>[]
-        : path(VisualGroups(canvas.blocks).display()) ?? <Data>[];
+        ? null
+        : VisualDesign.path(VisualGroups(canvas.blocks).display(), selected);
     final layers = <Data>[
       ...canvas.layers,
-      for (final block in chain)
-        if (block['style'] != null)
-          {'scope': block['label'] ?? block['id'], 'rules': block['style']},
+      if (chain != null)
+        for (final step in chain)
+          if (step.node['style'] != null)
+            {
+              'scope': step.node['label'] ?? step.node['id'],
+              'rules': step.node['style'],
+            },
     ];
     final values = resolveAppearance([
       for (final layer in layers)
@@ -342,9 +337,9 @@ class _Pane extends StatelessWidget {
               ),
               const Divider(),
               Text(
-                chain.isEmpty
+                chain == null
                     ? 'Application'
-                    : 'Selected layer · ${chain.last['label'] ?? chain.last['id']}',
+                    : 'Selected layer · ${chain.last.node['label'] ?? chain.last.node['id']}',
                 style: Theme.of(context).textTheme.titleMedium,
               ),
               if (values.isEmpty)

@@ -43,21 +43,28 @@ class VisualDesign {
         'rules': draft['appearance']?[layer['scope']] ?? layer['rules'],
       },
   ];
-  List<Data> ancestors(String id) {
-    List<Data>? visit(List<Data> items, List<Data> path) {
-      for (final b in items) {
-        if (b['id'] == id) return path;
-        final found = visit(children(b), [
-          ...path,
-          if (b['style'] != null)
-            {'scope': b['label'] ?? b['id'], 'rules': b['style']},
-        ]);
-        if (found != null) return found;
-      }
-      return null;
+  static List<({Data node, int index})>? path(List<Data> nodes, String id) {
+    for (final (index, node) in nodes.indexed) {
+      final step = (node: node, index: index);
+      if (node['id'] == id) return [step];
+      final child = path(children(node), id);
+      if (child != null) return [step, ...child];
     }
+    return null;
+  }
 
-    return visit(complete, layers) ?? layers;
+  List<Data> ancestors(String id) {
+    final trail = path(complete, id);
+    return [
+      ...layers,
+      if (trail != null)
+        for (final step in trail.take(trail.length - 1))
+          if (step.node['style'] != null)
+            {
+              'scope': step.node['label'] ?? step.node['id'],
+              'rules': step.node['style'],
+            },
+    ];
   }
 
   void style(String name, Data values) => edit(() {

@@ -55,6 +55,48 @@ const second = {
 
 void main() {
   for (final width in [390.0, 1450.0]) {
+    testWidgets(
+      'Selection path distinguishes sibling labels without changing the design at $width',
+      (t) async {
+        await open(t, width, [
+          {
+            ...group,
+            'label': 'Book',
+            'children': <Data>[
+              {...second, 'id': 'west', 'label': 'Room'},
+              {
+                ...second,
+                'id': 'east',
+                'label': 'Room',
+                'children': <Data>[intro],
+              },
+            ],
+          },
+        ]);
+        if (width < 1120) await click(t, find.text('Layers').last);
+        await click(t, find.widgetWithText(ListTile, 'Intro'));
+        expect(
+          find.text('activities.py › Book › Room › Intro'),
+          findsOneWidget,
+        );
+        expect(find.text('Run from block intro'), findsOneWidget);
+        await click(t, find.byTooltip('Selection path'));
+        expect(find.text('card · east'), findsOneWidget);
+        expect(find.text('card · west'), findsNothing);
+        await click(t, find.text('2. Room'));
+        expect(preview(t).selected, 'east');
+        expect(find.text('Run from block east'), findsOneWidget);
+        await click(t, find.byTooltip('Selection path'));
+        await click(t, find.text('activities.py').last);
+        expect(preview(t).selected, isNull);
+        expect(find.text('Saved'), findsOneWidget);
+        expect(find.textContaining('Run from block'), findsNothing);
+        expect(t.takeException(), isNull);
+      },
+    );
+  }
+
+  for (final width in [390.0, 1450.0]) {
     testWidgets('Move a hidden heading directly into a tab column at $width', (
       t,
     ) async {

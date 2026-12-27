@@ -450,6 +450,7 @@ class _CanvasState extends State<_Canvas> {
 
   Future<void> guard(Future<void> Function() task) async {
     if (busy) return;
+    final origin = FocusManager.instance.primaryFocus;
     setState(() {
       busy = true;
       problem = null;
@@ -459,7 +460,22 @@ class _CanvasState extends State<_Canvas> {
     } catch (e) {
       problem = _failure(e);
     } finally {
-      if (mounted) setState(() => busy = false);
+      if (mounted) {
+        setState(() => busy = false);
+        // ExcludeFocus prevents mutations while the reviewed draft is in
+        // flight. Once unlocked, return keyboard users to the same control.
+        WidgetsBinding.instance.addPostFrameCallback((_) {
+          final anchor = origin?.context;
+          if (!mounted ||
+              busy ||
+              anchor == null ||
+              !anchor.mounted ||
+              ModalRoute.of(context)?.isCurrent != true ||
+              ModalRoute.of(anchor) != ModalRoute.of(context))
+            return;
+          if (origin!.canRequestFocus) origin.requestFocus();
+        });
+      }
     }
   }
 
@@ -646,7 +662,104 @@ class _CanvasState extends State<_Canvas> {
     }
   }
 
-  Widget toolbar() => Material(
+  // The trail follows the selected placement, including a linked copy.
+  // Never navigate by title: siblings may intentionally have the same one.
+  Widget selectionPath(List<Data> tree) {
+    final style = Theme.of(context).textTheme.titleSmall;
+    final selected = id;
+    final path = selected == null ? null : VisualDesign.path(tree, selected);
+    if (path == null)
+      return Text(
+        model.scope,
+        style: style,
+        maxLines: 1,
+        overflow: TextOverflow.ellipsis,
+      );
+    String title(Data node) {
+      final value = label(node).replaceAll(RegExp(r'\s+'), ' ').trim();
+      return value.characters.length <= 48
+          ? value
+          : '${value.characters.take(47)}…';
+    }
+
+    final suffix = selectedResult
+        ? 'Result'
+        : selection!.contains('/')
+        ? selection!.split('/').last
+        : null;
+    final names = [model.scope, for (final step in path) title(step.node)];
+    return PopupMenuButton<String>(
+      tooltip: 'Selection path',
+      onSelected: (key) {
+        if (key.isNotEmpty) {
+          select(key);
+        } else {
+          setState(() {
+            model.editing = null;
+            selection = null;
+            tab = 2;
+          });
+        }
+      },
+      itemBuilder: (_) => [
+        PopupMenuItem(value: '', child: Text(model.scope)),
+        for (final step in path)
+          PopupMenuItem(
+            value: step.node['id'],
+            child: Padding(
+              padding: const EdgeInsets.symmetric(vertical: 6),
+              child: Column(
+                mainAxisSize: MainAxisSize.min,
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  Text('${step.index + 1}. ${title(step.node)}'),
+                  Text(
+                    '${step.node['kind']} · ${step.node['id']}',
+                    style: Theme.of(context).textTheme.bodySmall,
+                  ),
+                ],
+              ),
+            ),
+          ),
+        if (suffix != null) PopupMenuItem(enabled: false, child: Text(suffix)),
+      ],
+      child: ConstrainedBox(
+        constraints: BoxConstraints(
+          maxWidth: (MediaQuery.sizeOf(context).width * .41).clamp(
+            190.0,
+            420.0,
+          ),
+        ),
+        child: Padding(
+          padding: const EdgeInsets.symmetric(vertical: 7),
+          child: Row(
+            mainAxisSize: MainAxisSize.min,
+            children: [
+              Flexible(
+                child: Text(
+                  names.join(' › '),
+                  style: style,
+                  maxLines: 1,
+                  overflow: TextOverflow.ellipsis,
+                ),
+              ),
+              if (suffix != null)
+                Flexible(
+                  child: Text(
+                    ' / $suffix',
+                    maxLines: 1,
+                    overflow: TextOverflow.ellipsis,
+                  ),
+                ),
+              const Icon(Icons.arrow_drop_down, size: 18),
+            ],
+          ),
+        ),
+      ),
+    );
+  }
+
+  Widget toolbar(List<Data> tree) => Material(
     color: Colors.white,
     child: Padding(
       padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 6),
@@ -691,11 +804,7 @@ class _CanvasState extends State<_Canvas> {
             spacing: 10,
             crossAxisAlignment: WrapCrossAlignment.center,
             children: [
-              Text(model.scope, style: Theme.of(context).textTheme.titleSmall),
-              if (selectedResult)
-                const Text(' / Result')
-              else if (selection?.contains('/') == true)
-                Text(' / ${selection!.split('/').last}'),
+              selectionPath(tree),
               DecoratedBox(
                 decoration: BoxDecoration(
                   borderRadius: BorderRadius.circular(14),
@@ -1744,7 +1853,7 @@ class _CanvasState extends State<_Canvas> {
                 absorbing: busy,
                 child: Column(
                   children: [
-                    SizedBox(width: double.infinity, child: toolbar()),
+                    SizedBox(width: double.infinity, child: toolbar(blocks)),
                     const Divider(height: 1),
                     if (busy) const LinearProgressIndicator(),
                     if (problem ?? model.rejection ?? repairNotice
