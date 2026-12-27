@@ -1,5 +1,15 @@
 # Hug 3 delivery plan
 
+## Priority · portable persistence and synchronization
+
+[HOPE 334](https://github.com/hugapi/HOPE/blob/bed5b7a5cce0add9b7b1b3bd854322b3701b1018/all/HOPE-334--Portable-Persistence-and-Synchronization.md)
+is foundational. Start with the [joint acceptance checklist](docs/portable-persistence.md#joint-acceptance-checklist).
+Keep a local journal useful independently. Verify the bounded authority
+on SQLite and emulated DynamoDB, then both studio hosts, recovery and
+real authenticated transport before any personal-data or phone rollout.
+
+## Existing delivery checkpoints
+
 [Personal application platform](PERSONAL_PLATFORM.md) builds on the
 [Flutter-first acceptance ledger](FLUTTER_FIRST.md). Start with
 [the workshop progression](docs/workshop-progression.md). Before switching the

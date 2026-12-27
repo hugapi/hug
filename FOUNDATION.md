@@ -1,5 +1,8 @@
 # Start work on hug 3
 
+For the [portable persistence experiment](docs/portable-persistence.md)
+keep the development wheel separate from the installed responsive trial.
+
 The [personal application trial](PERSONAL_PLATFORM.md#responsive-linux-update)
 uses core eee5a44b, renderer eb76f079 and studio 84c2656f.
 Core d5181998 and studio 59d9bef1 remain available for rollback.
