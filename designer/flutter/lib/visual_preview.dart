@@ -1017,7 +1017,7 @@ class _Screen extends StatelessWidget {
             const LinearProgressIndicator(value: .45),
           Semantics(liveRegion: true, child: Text(message)),
         ] else if (result != null)
-          _records(result, scene),
+          _records(result, scene, _label(b)),
       ],
     );
   }
@@ -1197,7 +1197,7 @@ Widget _filter(Data input, String title) {
   );
 }
 
-Widget _records(Data result, _Scene scene) {
+Widget _records(Data result, _Scene scene, String title) {
   // Never consume rows, examples or Python defaults, even if supplied.
   final columns = result['columns'] as List?;
   if (columns == null || columns.isEmpty || !columns.every(_public)) {
@@ -1244,6 +1244,8 @@ Widget _records(Data result, _Scene scene) {
   }
 
   return HugRecords(
+    inert: true,
+    searchTitle: title,
     fieldNames: columns,
     columns: [
       for (final name in columns.cast<String>())

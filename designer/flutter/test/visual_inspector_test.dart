@@ -84,6 +84,22 @@ Future<void> tap(WidgetTester tester, Finder where) async {
 Future<void> click(WidgetTester t, String what) => tap(t, find.text(what));
 
 void main() {
+  testWidgets('Search inherits until disabled for one width and reset', (
+    t,
+  ) async {
+    final draft = Draft(activity());
+    await draft.show(t);
+    await click(t, 'Search this page');
+    expect(draft.views['shared']['search'], true);
+    await click(t, 'Narrow');
+    await click(t, 'Search this page');
+    expect(draft.views['narrow']['search'], false);
+    expect(draft.views['shared']['search'], true);
+    await tap(t, find.byTooltip('Reset search'));
+    expect(draft.views['narrow']?['search'], isNull);
+    expect(draft.views['shared']['search'], true);
+  });
+
   testWidgets('Table releases local Card roles while List retains them', (
     t,
   ) async {

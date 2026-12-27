@@ -467,6 +467,7 @@ class _ResultState extends State<_Result> {
   }
 
   void cleanRoles(Data next, String type) {
+    if (type == 'summary') next.remove('search');
     // Drop unused roles only if removing them cannot resurrect a
     // conflicting inherited mapping.
     if (const {'table', 'summary', 'json'}.contains(type) &&
@@ -552,7 +553,7 @@ class _ResultState extends State<_Result> {
     final source = view;
     final copy = <String, dynamic>{
       'kind': 'custom',
-      for (final key in ['title', 'subtitle', ..._custom.keys])
+      for (final key in ['title', 'subtitle', 'search', ..._custom.keys])
         if (source[key] != null) key: source[key],
       if (source['fields'] != null)
         'fields': List<String>.from(source['fields']),
@@ -832,6 +833,10 @@ class _ResultState extends State<_Result> {
       };
       final fallback = switch (key) {
         'kind' => inherit,
+        'search' =>
+          value == null
+              ? 'Off by default'
+              : '${owner(key)} · ${value == true ? 'On' : 'Off'}',
         'clock' =>
           value == null
               ? 'Absolute'
@@ -970,6 +975,20 @@ class _ResultState extends State<_Result> {
                     Text(
                       'The app chooses how to show the ${columns.length} public ${columns.length == 1 ? 'field' : 'fields'}.',
                     ),
+                  if (!stale && kind != 'summary') ...[
+                    SwitchListTile(
+                      contentPadding: EdgeInsets.zero,
+                      title: const Text('Search this page'),
+                      subtitle: Text(
+                        kind == 'chart'
+                            ? 'Match chart labels and values on this page only.'
+                            : 'Search displayed fields in loaded records without another request.',
+                      ),
+                      value: choice['search'] == true,
+                      onChanged: (v) => change('search', v),
+                    ),
+                    origin('search', 'Page search'),
+                  ],
                   if (!stale && supportsClock && instants.isNotEmpty) ...[
                     InputDecorator(
                       decoration: const InputDecoration(

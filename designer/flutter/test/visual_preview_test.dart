@@ -451,6 +451,28 @@ void main() {
     },
   );
 
+  testWidgets('One simulated page search follows the width override', (
+    t,
+  ) async {
+    final host = _Host();
+    final result = host.blocks.last['result'];
+    result['presentation'] = {
+      'shared': <String, dynamic>{
+        ...result['presentation']['shared'],
+        'search': true,
+      },
+      'wide': {'kind': 'table'},
+      'narrow': {'kind': 'cards', 'search': false},
+    };
+    await host.show(t);
+    final search = find.descendant(
+      of: find.byType(HugRecords),
+      matching: find.byType(TextField),
+    );
+    expect(search, findsOneWidget);
+    expect(t.widget<TextField>(search).enabled, isFalse);
+  });
+
   testWidgets('Invalid mappings never reveal hidden or private columns', (
     t,
   ) async {
