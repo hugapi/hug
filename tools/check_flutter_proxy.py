@@ -307,6 +307,23 @@ def run(venv, chromium):
                         ],
                     ) as browser,
                 ):
+                    shell = runpy.run_path(str(PROJECT / "flutter/test_web_shell.py"))
+                    shell["readiness"](
+                        driver,
+                        root / "profile",
+                        chromium,
+                        pin,
+                        f"https://{HOST}:{port}/",
+                        trial,
+                    )
+                    shell["exercise"](
+                        browser,
+                        f"https://{HOST}:{port}/",
+                        worker_port,
+                        trial,
+                        session,
+                        codes["Kim"],
+                    )
                     exercise(
                         browser,
                         f"https://{HOST}:{port}/#{session}",
