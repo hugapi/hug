@@ -855,14 +855,19 @@ def _form_examples(form, cases):
 
 
 def _cell(value, generated_time):
+    if value is None:
+        return "—"
     if generated_time:
         # The result contract supplies ISO text. Only format generated
         # timestamps for display. Keep the stored precision and UTC offset.
         from datetime import datetime
 
-        return datetime.fromisoformat(value).isoformat(sep=" ", timespec="seconds")
-    if value is None:
-        return "—"
+        instant = datetime.fromisoformat(value)
+        # Elapsed clocks compare instants down to the microsecond. Naive
+        # wall times remain compact display text and never start a clock.
+        return instant.isoformat(
+            sep=" ", timespec="auto" if instant.utcoffset() is not None else "seconds"
+        )
     if type(value) is bool:
         return "Yes" if value else "No"
     if isinstance(value, (list, dict)):
@@ -919,7 +924,7 @@ def _records(session, module, forms, functions):
         timestamps = {
             name
             for name, kind in _public_hints(record, "result[]", generated)
-            if kind is datetime
+            if kind is datetime or kind == (datetime | None)
         }
         form = forms[index]
         key = form["id"]
