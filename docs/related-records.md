@@ -54,6 +54,75 @@ refresh or access message. Never retry without the filter.
 - A correction still needs the observed revision and a new authorization
   check. Reading a title grants no permission to edit the project.
 
+## Keep private projects separate
+
+Suppose Kim and Jo each have a project named Desk. Keep the stable ID in
+each session and display the title. Make the owner scope explicit on the
+choice and on the stored link. Here `projects` is a collection on `db`
+whose records have a public title, a private string `_owner` and a boolean
+`archived` flag.
+
+```python
+ProjectID = Annotated[int, hug.Reference(
+    projects, label="title", owner="_owner", archived="archived"
+)]
+
+
+@dataclass
+class Session:
+    project: ProjectID
+    _author: str
+    note: str
+
+
+sessions = db.collection("sessions", Session, reference_owner="_author")
+
+
+def start(project: ProjectID, *, _actor):
+    sessions.add(Session(project, _actor, "First draft"))
+```
+
+Bind `_actor` to the approved identity in the page provider. The picker
+offers that person's active projects and checks the submitted ID again
+before calling `start`. The same correction message covers
+archived projects, missing IDs and projects belonging to someone else. Direct Python calls skip form validation.
+The store checks the link and owner equality during the write. It trusts
+the author supplied by the caller, so always derive that field from
+the approved identity.
+
+Filter sessions with `where={"_author": _actor}` and their titles with
+`where={"_owner": _actor}` as above. To correct an existing row, check
+its current owner and apply the revision the person actually saw in one
+transaction. Handle conflicts outside the block.
+
+```python
+def revise(entry: int, revision: int, note: str, *, _actor):
+    try:
+        with db.transaction():
+            sessions.get_many([entry], where={"_author": _actor})
+            sessions.update(entry, revision, note=note)
+    except hug.store.Conflict:
+        raise hug.InputError("revision", "Review your latest sessions.") from None
+```
+
+A shared `notify_peers` audience can reveal that someone saved a change,
+even when readers filter out each other's rows. Omit it or use a stable
+audience specific to the authorized group. The fixture uses `_actor` because
+Kim and Jo are distinct, fixed audience names. Shared database IDs can
+have gaps that reveal other activity. Use separate stores if even that
+information needs to stay private.
+
+The installed private project trial uses three local Chromium sessions.
+Two sign in as Kim and one as Jo.
+It checks duplicate titles, archiving after selection, scoped notifications,
+stale corrections, cross-owner writes and revocation. With the core and
+Flutter wheels installed in a disposable virtual environment, run the
+following from a checkout with Playwright and Chromium available.
+
+```sh
+python -IB flutter/test_private_projects_live.py --venv /path/to/venv
+```
+
 ## Display selected fields from a snapshot
 
 A simple correction table often needs a few stored fields plus the revision
