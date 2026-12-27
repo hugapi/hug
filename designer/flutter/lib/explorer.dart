@@ -559,7 +559,9 @@ class _ProjectState extends State<_Project> {
                                   if (e['eligible'] == true)
                                     e['name'] as String,
                               ],
-                            ),
+                            )
+                          else
+                            LaunchActions.status(call: widget.request),
                         ],
                       ),
                     if (children.isNotEmpty)

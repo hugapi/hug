@@ -1,5 +1,5 @@
 //! A library selection binds a single form to a reviewed source origin.
-use super::{child_command, installation, nonce, Runner, Running, Surface, TTL};
+use super::{installation, nonce, Runner, Running, Surface, TTL};
 use crate::library::{Library, Plan};
 use serde_json::{json, Value};
 use std::{collections::BTreeMap, time::Instant};
@@ -12,7 +12,7 @@ pub(super) struct Approval {
     module: String,
     name: String,
     revision: String,
-    kind: &'static str,
+    surface: Surface,
     types: BTreeMap<String, String>,
     token: String,
     issued: Instant,
@@ -33,26 +33,19 @@ impl Runner {
         if self.running.is_some() {
             return Err("Stop the current application before starting another.".into());
         }
-        let kind = match surface {
-            Surface::Native => "native",
-            Surface::Web => "web",
-            Surface::FlutterNative | Surface::FlutterWeb => {
-                return Err(super::flutter::UNSUPPORTED.into())
-            }
-            Surface::Dev => {
-                return Err("Choose desktop or web for a single library function.".into())
-            }
-        };
+        if surface == Surface::Dev {
+            return Err("Choose desktop or web for a single library function.".into());
+        }
         installation(&self.hug)?;
         let plan = lib.plan(&module, &name, &revision, &types)?;
         let token = nonce()?;
-        let response = json!({"approval":token,"review":REVIEW,"kind":kind,"source":plan.kind,"target":plan.target,"origin":plan.origin,"types":types});
+        let response = json!({"approval":token,"review":REVIEW,"kind":surface.kind(),"source":plan.kind,"target":plan.target,"origin":plan.origin,"types":types});
         self.library = Some(Box::new(Approval {
             plan,
             module,
             name,
             revision,
-            kind,
+            surface,
             types,
             token,
             issued: Instant::now(),
@@ -74,17 +67,9 @@ impl Runner {
         if plan != a.plan {
             return Err(STALE.into());
         }
-        let native = a.kind == "native";
-        let mut cmd = child_command(
-            &self.hug,
-            &std::env::current_dir().map_err(|_| STALE)?,
-            native,
-        )?;
-        if native {
-            cmd.arg("ui");
-        } else {
-            cmd.args(["web", "--no-open"]);
-        }
+        let mut cmd = a
+            .surface
+            .form_command(&self.hug, &std::env::current_dir().map_err(|_| STALE)?)?;
         cmd.arg("--library-root").arg(&plan.root).args([
             "--trust-library",
             "--library-review",
@@ -94,8 +79,8 @@ impl Runner {
         for (name, ty) in &a.types {
             cmd.arg("--type").arg(format!("{name}={ty}"));
         }
-        let details = json!({"kind":a.kind,"target":plan.target,"origin":plan.origin});
-        let run = Running::spawn(cmd, details, a.kind, None)?;
+        let details = json!({"kind":a.surface.kind(),"target":plan.target,"origin":plan.origin});
+        let run = Running::spawn(cmd, details, a.surface.kind(), None)?;
         let result = run.details.clone();
         self.running = Some(run);
         Ok(result)

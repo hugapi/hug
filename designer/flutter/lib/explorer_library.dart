@@ -229,10 +229,9 @@ class _LibraryState extends State<LibraryExplorer> {
     return !busy &&
         item == selection &&
         item['evidence'] != 'stub' &&
-        (item['evidence'] != 'unverified' || observed != null) &&
         fields.isNotEmpty &&
         fields.length <= 32 &&
-        fields.every((field) => types.containsKey(field['name']));
+        canRun(item);
   }
 
   Widget listing(Data view) {
@@ -327,19 +326,25 @@ class _LibraryState extends State<LibraryExplorer> {
     );
   }
 
+  bool supported(List<Data> fields) => !fields.any(
+    (f) =>
+        ((f['type'] ?? f['annotation']) != null &&
+            !_scalars.contains(f['type'] ?? f['annotation'])) ||
+        ['var_keyword', 'var_positional'].contains(f['binding']),
+  );
+  bool canRun(Data? item) {
+    if (item == null || item['evidence'] == 'unverified' && observed == null)
+      return false;
+    final fields = _items((observed ?? item)['fields']);
+    return supported(fields) &&
+        fields.every((f) => types.containsKey(f['name']));
+  }
+
   Widget detail(Data call, bool compact) {
     final fields = _items((observed ?? call)['fields']);
     final unknown = call['evidence'] == 'unverified' && observed == null;
-    final unsupported = fields.any(
-      (f) =>
-          ((f['type'] ?? f['annotation']) != null &&
-              !_scalars.contains(f['type'] ?? f['annotation'])) ||
-          ['var_keyword', 'var_positional'].contains(f['binding']),
-    );
-    final ready =
-        !unknown &&
-        !unsupported &&
-        fields.every((f) => types.containsKey(f['name']));
+    final unsupported = !supported(fields);
+    final ready = canRun(call);
     final canSave = ready && canAdd(call);
     final revision = catalog!['revision'];
     return ListView(
@@ -444,14 +449,17 @@ class _LibraryState extends State<LibraryExplorer> {
             spacing: 12,
             runSpacing: 6,
             children: [
-              LaunchActions.library(
-                call: widget.request,
-                module: catalog!['module'],
-                name: call['name'],
-                revision: revision,
-                types: types,
-                busy: busy || !ready,
-              ),
+              if (ready)
+                LaunchActions.library(
+                  call: widget.request,
+                  module: catalog!['module'],
+                  name: call['name'],
+                  revision: revision,
+                  source: catalog!['kind'],
+                  origin: call['origin'],
+                  types: types,
+                  busy: busy,
+                ),
               DragTarget<_LibraryChoice>(
                 onWillAcceptWithDetails: (drag) =>
                     canSave && drag.data == (item: call, types: types),
@@ -485,6 +493,8 @@ class _LibraryState extends State<LibraryExplorer> {
         appBar: AppBar(
           title: const Text('Library explorer'),
           actions: [
+            if (!canRun(selection))
+              LaunchActions.status(call: widget.request, busy: busy),
             if (receipt != null)
               IconButton(
                 tooltip: redo ? 'Redo page change' : 'Undo page change',

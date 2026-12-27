@@ -38,9 +38,11 @@ class Session {
         review ??= {...form, 'kind': m['surface'], 'approval': 'once'};
         return review!;
       case 'run':
+      case 'adaptive_run':
+      case 'libraryrun':
         final kind = review!['kind'];
         status = {
-          ...form,
+          if (m['op'] == 'libraryrun') 'target': review!['target'] else ...form,
           'id': 'current',
           'kind': kind,
           'running': true,
@@ -264,6 +266,148 @@ void main() {
       await tester.pumpAndSettle();
       expect(s.operations, ['runstatus', 'runstatus', 'stop']);
       expect(find.text('App stopped.'), findsOneWidget);
+      await tap(tester, 'Close');
+    },
+  );
+
+  testWidgets(
+    'review binds every visible module tool and the exact nested scope',
+    (tester) async {
+      const review = {
+        'kind': 'flutter_web',
+        'approval': 'once',
+        'file': 'shop/pricing.py',
+        'name': 'shop.pricing',
+        'functions': ['quote', 'discount'],
+        'route': '/',
+      };
+      for (final mismatch in <Data>[
+        {
+          'functions': ['quote', 'hidden'],
+        },
+        {
+          'functions': ['quote', 'quote'],
+        },
+        {'name': 'pricing'},
+        {'file': 'pricing.py'},
+        {},
+      ]) {
+        final s = Session()..review = {...review, ...mismatch};
+        await mount(
+          tester,
+          s,
+          actions: LaunchActions.module(
+            call: s.call,
+            scope: 'shop/pricing.py',
+            functions: const ['discount', 'quote'],
+          ),
+        );
+        await run(tester, 'Browser');
+        expect(s.calls.last, {
+          'op': 'adaptive_run_review',
+          'scope': 'shop/pricing.py',
+          'surface': 'flutter_web',
+        });
+        if (mismatch.isNotEmpty) {
+          expect(find.text('Trust and run'), findsNothing);
+          await tap(tester, 'Close');
+          continue;
+        }
+        expect(find.text('Opens quote, discount.'), findsOneWidget);
+        expect(find.text('Page /'), findsNothing);
+        await tap(tester, 'Trust and run');
+        expect(s.calls.last, {
+          'op': 'adaptive_run',
+          'scope': 'shop/pricing.py',
+          ...approval,
+        });
+        await tap(tester, 'Stop app');
+        await tap(tester, 'Close');
+      }
+    },
+  );
+
+  testWidgets(
+    'library origin, source and scalar choices stay bound to the approval',
+    (tester) async {
+      const types = {'weight': 'float'};
+      const review = {
+        'kind': 'flutter_native',
+        'approval': 'once',
+        'target': 'parcel.price',
+        'origin': 'parcel.rates.quote',
+        'types': types,
+        'review': 'Imports this library.',
+        'source': 'project',
+      };
+      for (final mismatch in <Data>[
+        {'origin': 'another.quote'},
+        {'source': 'installed'},
+        {
+          'types': {'weight': 'str'},
+        },
+        {'target': 'parcel.rates.quote'},
+        {},
+      ]) {
+        final s = Session()..review = {...review, ...mismatch};
+        await mount(
+          tester,
+          s,
+          width: 330,
+          actions: LaunchActions.library(
+            call: s.call,
+            module: 'parcel',
+            name: 'price',
+            revision: 'current',
+            origin: 'parcel.rates.quote',
+            source: 'project',
+            types: types,
+          ),
+        );
+        await run(tester, 'Desktop');
+        expect(s.calls.last, {
+          'op': 'libraryreview',
+          'surface': 'flutter_native',
+          'module': 'parcel',
+          'name': 'price',
+          'types': types,
+          'revision': 'current',
+        });
+        if (mismatch.isNotEmpty) {
+          expect(find.text('Trust and run'), findsNothing);
+          await tap(tester, 'Close');
+          continue;
+        }
+        expect(
+          find.text('Defined by parcel.rates.quote (project)'),
+          findsOneWidget,
+        );
+        expect(find.text('weight as float'), findsOneWidget);
+        await tap(tester, 'Trust and run');
+        expect(s.calls.last, {'op': 'libraryrun', ...approval});
+        await tap(tester, 'Stop app');
+        await tap(tester, 'Close');
+      }
+    },
+  );
+
+  testWidgets(
+    'status without a selection can stop an existing app, never start one',
+    (tester) async {
+      final s = Session()
+        ..status = {
+          'running': true,
+          'id': 'current',
+          'target': 'parcel.price',
+          'kind': 'flutter_native',
+        };
+      await mount(tester, s, actions: LaunchActions.status(call: s.call));
+      await tap(tester, 'App status');
+      expect(find.text('parcel.price'), findsOneWidget);
+      await tap(tester, 'Stop app');
+      expect(find.text('Desktop'), findsNothing);
+      expect(find.text('Browser'), findsNothing);
+      expect(s.operations, ['runstatus', 'stop']);
       await tap(tester, 'Close');
     },
   );

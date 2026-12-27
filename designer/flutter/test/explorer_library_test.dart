@@ -390,4 +390,74 @@ void main() {
       expect(calls.length, 3);
     },
   );
+
+  testWidgets(
+    'A checked origin can run once, then stop after changing selection',
+    (t) async {
+      size(t);
+      final calls = <Data>[];
+      Data status = {'running': false};
+      await library(t, (action) async {
+        calls.add(action);
+        switch (action['op']) {
+          case 'library':
+            return catalog;
+          case 'runstatus':
+            return status;
+          case 'libraryreview':
+            return {
+              'source': 'project',
+              'origin': 'parcel.prices.calculate',
+              'target': 'parcel.quote',
+              'types': {'weight': 'float'},
+              'kind': 'flutter_native',
+              'approval': 'once',
+              'review': 'Check imports.',
+            };
+          case 'libraryrun':
+            return status = {
+              'id': 'app',
+              'kind': 'flutter_native',
+              'target': 'parcel.quote',
+              'running': true,
+            };
+          case 'stop':
+            return status = {'running': false};
+          default:
+            throw StateError('Unexpected operation');
+        }
+      });
+      await click(t, 'quote');
+      await pick(t, 'Type for weight', 'float');
+      expect(find.text('App status'), findsNothing);
+      await click(t, 'Run app');
+      await click(t, 'Desktop');
+      expect(calls.last, {
+        'op': 'libraryreview',
+        'module': 'parcel',
+        'name': 'quote',
+        'revision': 'r',
+        'surface': 'flutter_native',
+        'types': {'weight': 'float'},
+      });
+      expect(
+        find.textContaining('Defined by parcel.prices.calculate'),
+        findsOneWidget,
+      );
+      await click(t, 'Trust and run');
+      expect(calls.last, {
+        'op': 'libraryrun',
+        'approval': 'once',
+        'trust': true,
+      });
+      await click(t, 'Close');
+      await tap(t, find.byTooltip('Refresh module'));
+      expect(find.text('Run app'), findsNothing);
+      await click(t, 'App status');
+      await click(t, 'Stop app');
+      expect(calls.last, {'op': 'stop', 'id': 'app'});
+      expect(calls.where((m) => m['op'] == 'libraryrun'), hasLength(1));
+      await click(t, 'Close');
+    },
+  );
 }

@@ -20,7 +20,8 @@ class LaunchActions extends StatefulWidget {
     this.enableRun = true,
     this.busy = false,
     this.dirty = false,
-  }) : _selection = target == null || document == null
+  }) : statusOnly = false,
+       _selection = target == null || document == null
            ? null
            : _Selection(
                'runreview',
@@ -35,10 +36,11 @@ class LaunchActions extends StatefulWidget {
     required this.call,
     required String scope,
     required List<String> functions,
-    this.enableRun = false,
+    this.enableRun = true,
     this.busy = false,
     this.dirty = false,
-  }) : _selection = _Selection(
+  }) : statusOnly = false,
+       _selection = _Selection(
          'adaptive_run_review',
          'adaptive_run',
          {'scope': scope},
@@ -53,18 +55,35 @@ class LaunchActions extends StatefulWidget {
     required String name,
     required String revision,
     required Map<String, String> types,
-    this.enableRun = false,
+    String? origin,
+    String? source,
+    this.enableRun = true,
     this.busy = false,
     this.dirty = false,
-  }) : _selection = _Selection('libraryreview', 'libraryrun', {
-         'module': module,
-         'name': name,
-         'revision': revision,
-         'types': Map.of(types),
-       }, '$module.$name');
+  }) : statusOnly = false,
+       _selection = _Selection(
+         'libraryreview',
+         'libraryrun',
+         {
+           'module': module,
+           'name': name,
+           'revision': revision,
+           'types': Map.of(types),
+         },
+         '$module.$name',
+         origin: origin,
+         librarySource: source,
+       );
+
+  /// Lets the explorer stop a running app even after changing selections.
+  const LaunchActions.status({super.key, required this.call, this.busy = false})
+    : _selection = null,
+      enableRun = true,
+      dirty = false,
+      statusOnly = true;
 
   final Request call;
-  final bool enableRun;
+  final bool enableRun, statusOnly;
   final bool busy;
   final bool dirty;
   final _Selection? _selection;
@@ -81,11 +100,13 @@ class _Selection {
     this.name, {
     this.functions,
     this.file,
+    this.origin,
+    this.librarySource,
   });
   final String review, launch, name;
   final Data fields;
   final List<String>? functions;
-  final String? file;
+  final String? file, origin, librarySource;
 
   bool get source => launch == 'run';
 
@@ -107,7 +128,11 @@ class _Selection {
           setEquals(names.toSet(), listed.toSet());
     }
     return result['target'] == name &&
-        result['origin'] is String &&
+        origin != null &&
+        origin!.isNotEmpty &&
+        result['origin'] == origin &&
+        const {'project', 'installed', 'stdlib'}.contains(librarySource) &&
+        result['source'] == librarySource &&
         result['review'] is String &&
         mapEquals(fields['types'] as Map, result['types'] as Map);
   }
@@ -140,10 +165,21 @@ class _LaunchActionsState extends State<LaunchActions> {
                     builder: (_) => _SourceDialog(widget.call, selected.fields),
                   ),
           ),
-        if (widget.enableRun && (selected != null || active))
+        if (widget.enableRun &&
+            (selected != null || active || widget.statusOnly))
           TextButton.icon(
-            icon: Icon(active ? Icons.stop_circle_outlined : Icons.play_arrow),
-            label: Text(active ? 'Running app' : 'Run app'),
+            icon: Icon(
+              active || widget.statusOnly
+                  ? Icons.stop_circle_outlined
+                  : Icons.play_arrow,
+            ),
+            label: Text(
+              widget.statusOnly
+                  ? 'App status'
+                  : active
+                  ? 'Running app'
+                  : 'Run app',
+            ),
             onPressed: widget.busy
                 ? null
                 : () => showDialog<void>(
@@ -424,10 +460,12 @@ class _RunState extends State<_RunDialog> {
     ),
     if (info['functions'] case final List names)
       Text('Opens ${names.join(', ')}.'),
-    if (info['route'] case final String route) Text('Page $route'),
+    if (info['functions'] == null && info['route'] is String)
+      Text("Page ${info['route']}"),
     if (info['libraries'] case final List libraries)
       Text('Imports ${libraries.join(', ')}.'),
-    if (info['origin'] case final String origin) Text('Defined by $origin'),
+    if (info['origin'] case final String origin)
+      Text("Defined by $origin (${info['source']})"),
     if (info['types'] case final Map types when types.isNotEmpty)
       Text(types.entries.map((e) => '${e.key} as ${e.value}').join(', ')),
     if (info['unfinished'] case final String warning) _notice(warning),
@@ -488,6 +526,8 @@ class _RunState extends State<_RunDialog> {
               ? 'Running app'
               : review != null
               ? 'Trust this app?'
+              : selected == null
+              ? 'App status'
               : 'Run app',
         ),
         content: SizedBox(
@@ -506,7 +546,7 @@ class _RunState extends State<_RunDialog> {
                 ...consent(review!)
               else if (!retry)
                 if (selected == null)
-                  const Text('Open a saved function or page first.')
+                  const Text('No app is running.')
                 else if (widget.dirty)
                   const Text(
                     'Review and save your changes or undo them before running the saved app.',

@@ -1,7 +1,7 @@
 //! Explicitly trusted local module launches from an adaptive overview.
 //! A saved file may contain several tools. Review the visible forms
 //! and bind it to the same source and package revision as the CLI.
-use super::{child_command, installation, nonce, Runner, Running, Surface, STALE, TTL};
+use super::{installation, nonce, Runner, Running, Surface, STALE, TTL};
 use hug_source::adaptive;
 use serde_json::{json, Value};
 use std::{
@@ -15,7 +15,7 @@ pub(super) struct Approval {
     file: String,
     root: PathBuf,
     module: adaptive::ReviewedModule,
-    kind: &'static str,
+    surface: Surface,
     functions: Vec<String>,
     directory: bool,
 }
@@ -34,7 +34,7 @@ fn check_directory(root: &Path) -> Result<(), String> {
 
 impl Approval {
     fn describe(&self) -> Value {
-        json!({"file":self.file,"name":self.module.module,"kind":self.kind,"functions":self.functions,"route":"/"})
+        json!({"file":self.file,"name":self.module.module,"kind":self.surface.kind(),"functions":self.functions,"route":"/"})
     }
 }
 
@@ -56,14 +56,9 @@ impl Runner {
             return Err("Stop the current application before starting another.".into());
         }
         installation(&self.hug)?;
-        let kind = match surface {
-            Surface::Native => "native",
-            Surface::Web => "web",
-            Surface::FlutterNative | Surface::FlutterWeb => {
-                return Err(super::flutter::UNSUPPORTED.into())
-            }
-            Surface::Dev => return Err("Choose a desktop or browser application.".into()),
-        };
+        if surface == Surface::Dev {
+            return Err("Choose a desktop or browser application.".into());
+        }
         let stem = file
             .strip_suffix(".py")
             .filter(|s| !s.contains('.'))
@@ -103,7 +98,7 @@ impl Runner {
             root: root.into(),
             file: file.into(),
             module,
-            kind,
+            surface,
             functions,
             directory,
         };
@@ -136,15 +131,9 @@ impl Runner {
         if verified.revision != a.module.revision || verified.path != a.module.path {
             return Err(STALE.into());
         }
-        let desktop = a.kind == "native";
-        let mut cmd = child_command(&self.hug, &a.root, desktop)?;
-        if desktop {
-            cmd.arg("ui");
-        } else {
-            cmd.args(["web", "--no-open"]);
-        }
+        let mut cmd = a.surface.form_command(&self.hug, &a.root)?;
         cmd.args(["--project-review", &verified.revision, &a.file]);
-        let run = Running::spawn(cmd, a.describe(), a.kind, None)?;
+        let run = Running::spawn(cmd, a.describe(), a.surface.kind(), None)?;
         let details = run.details.clone();
         self.running = Some(run);
         Ok(details)

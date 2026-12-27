@@ -170,6 +170,8 @@ void main() {
     t.view.physicalSize = const Size(360, 900);
     await t.pumpAndSettle();
     expect(t.takeException(), isNull);
+    await t.drag(find.byType(CustomScrollView), const Offset(0, -235));
+    await t.pumpAndSettle();
     expect(
       t.getTopLeft(cards.first).dy,
       lessThan(t.getTopLeft(cards.at(1)).dy),
@@ -491,4 +493,54 @@ void main() {
       'organization': {'hidden': <String>[], 'groups': <String, String>{}},
     });
   });
+
+  testWidgets(
+    'Filtering the overview never changes the set to review for module Run',
+    (t) async {
+      size(t);
+      final current = plan(scope: prices)
+        ..addAll({
+          'run_scope': prices,
+          'origins': <String, dynamic>{
+            'organization': <String, dynamic>{
+              'hidden': ['$prices:collect'],
+            },
+          },
+        });
+      final ops = <Data>[];
+      await start(t, {'targets': targets, 'adaptive': current}, (action) async {
+        ops.add(action);
+        switch (action['op']) {
+          case 'open':
+            return model(action['target']);
+          case 'runstatus':
+            return {'running': false};
+          case 'adaptive_run_review':
+            return {
+              'file': prices,
+              'kind': 'flutter_web',
+              'name': 'parcel.prices',
+              'functions': ['discount', 'quote'],
+              'approval': 'one',
+            };
+          default:
+            throw StateError('Unexpected operation');
+        }
+      });
+      await t.enterText(find.byType(TextField).first, 'quote');
+      await t.pumpAndSettle();
+      expect(find.text('Edit discount'), findsNothing);
+      expect(find.text('App status'), findsNothing);
+      await click(t, 'Run app');
+      await click(t, 'Browser');
+      expect(ops.last, {
+        'op': 'adaptive_run_review',
+        'scope': prices,
+        'surface': 'flutter_web',
+      });
+      expect(find.text('Opens discount, quote.'), findsOneWidget);
+      await click(t, 'Cancel');
+      expect(ops.any((m) => m['op'] == 'adaptive_run'), isFalse);
+    },
+  );
 }

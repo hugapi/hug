@@ -3,7 +3,6 @@ use super::{address, STALE};
 use std::process::{Command, Stdio};
 
 pub(super) const FAILED: &str = "Flutter could not run this app. Check the matching hug-flutter installation, display, imports and supported controls. Review any effects before trying again.";
-pub(super) const UNSUPPORTED: &str = "Flutter cannot yet verify this module or library review. Open a saved project function instead.";
 
 pub(super) fn command(
     cmd: &mut Command,
@@ -16,16 +15,21 @@ pub(super) fn command(
     if !valid_file(file) {
         return Err(STALE.into());
     }
+    prefix(cmd, desktop)?;
+    if let Some(name) = function {
+        cmd.arg(format!("{file}:{name}"));
+    } else {
+        cmd.arg(file);
+    }
+    Ok(())
+}
+
+pub(super) fn prefix(cmd: &mut Command, desktop: bool) -> Result<(), String> {
     if desktop {
         display(cmd)?;
         cmd.args(["ui", "--flutter"]).stdout(Stdio::null());
     } else {
         cmd.args(["web", "--flutter", "--no-open"]);
-    }
-    if let Some(name) = function {
-        cmd.arg(format!("{file}:{name}"));
-    } else {
-        cmd.arg(file);
     }
     Ok(())
 }

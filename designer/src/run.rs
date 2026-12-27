@@ -433,6 +433,30 @@ pub enum Surface {
 }
 
 impl Surface {
+    // Module and library runs attach different receipts to the same local
+    // application launcher. Only the stored, reviewed surface selects it.
+    fn form_command(self, hug: &Path, root: &Path) -> Result<Command, String> {
+        let mut cmd = child_command(hug, root, self == Self::Native)?;
+        self.form_args(&mut cmd)?;
+        Ok(cmd)
+    }
+
+    fn form_args(self, cmd: &mut Command) -> Result<(), String> {
+        match self {
+            Self::Native => {
+                cmd.arg("ui");
+            }
+            Self::Web => {
+                cmd.args(["web", "--no-open"]);
+            }
+            Self::FlutterWeb | Self::FlutterNative => {
+                flutter::prefix(cmd, self == Self::FlutterNative)?
+            }
+            Self::Dev => return Err(STALE.into()),
+        }
+        Ok(())
+    }
+
     fn kind(self) -> &'static str {
         match self {
             Self::Native => "native",
@@ -715,6 +739,20 @@ impl Runner {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn reviewed_forms_keep_the_renderer_and_disallow_live_reload() {
+        for (surface, expected) in [
+            (Surface::FlutterWeb, vec!["web", "--flutter", "--no-open"]),
+            (Surface::Web, vec!["web", "--no-open"]),
+            (Surface::Native, vec!["ui"]),
+        ] {
+            let mut cmd = Command::new("hug");
+            surface.form_args(&mut cmd).unwrap();
+            assert!(cmd.get_args().eq(expected));
+        }
+        assert!(Surface::Dev.form_args(&mut Command::new("hug")).is_err());
+    }
 
     #[test]
     fn accept_only_explicit_loopback_addresses() {

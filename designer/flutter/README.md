@@ -61,9 +61,14 @@ and origin checks. Both hosts use the same Rust session, Flutter controls,
 bundled fonts and local assets. App previews stay inert and unbranded.
 The studio icon and web favicon use the supplied koala PNG.
 
-Managed Flutter runs initially support ordinary functions and public root
-pages. Unsupported registrations, library and module launches, unknown
-controls and opaque Python require review outside that flow. Page previews
+Managed Flutter runs support ordinary functions and public root pages.
+The [packaged trial](../research/acceptance/flutter-studio.md) predates
+module and library Run. Those require a matching launcher with project
+and library review support. Choose the visible module or a specific
+library function, check its origin, types and effects, then confirm a
+single launch. Use App status to stop it after changing the selection.
+Unsupported registrations, controls and opaque Python require review
+outside that flow. Page previews
 show layout and site facts without fetching data. Page reversal covers the
 last supported operation in this editing session. Keep version history.
 The standalone Linux wheel is independent of Qt. The original distribution
