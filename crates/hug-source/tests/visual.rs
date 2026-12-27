@@ -217,3 +217,28 @@ fn elapsed_accepts_an_optional_end_and_respects_local_fields() {
         }
     }
 }
+
+#[test]
+fn field_targets_are_public_presentation_only() {
+    let symbols = tools();
+    let candidate = |inputs| {
+        serde_json::from_value::<Design>(
+            json!({"blocks":[{"id":"compose","kind":"tool","target":"activities.py:create_activity","inputs":inputs}]}),
+        )
+    };
+    let design=candidate(json!({"activity.title":{"narrow":{"label":"Task","rows":3},"native+narrow":{"hint":"Short title"}}})).unwrap();
+    let saved = plan(&symbols, BASE, SCOPE, &design).unwrap();
+    assert!(saved.starts_with(BASE));
+    assert_eq!(describe(&symbols, &saved, SCOPE).unwrap().design, design);
+    assert!(candidate(json!({"activity.title":{"web":{"default":"sample"}}})).is_err());
+    for input in [
+        json!({"activity._internal":{"wide":{"label":"Private"}}}),
+        json!({"activity.timestamp":{"wide":{"label":"Generated"}}}),
+        json!({"activity.title":{"shared":{"label":"All"}}}),
+        json!({"activity.title":{"narrow":{"rows":41}}}),
+        json!({"activity.title":{"narrow":{"label":"   "}}}),
+        json!({"activity.title":{"web":{"label":"A"},"wide":{"label":"B"}}}),
+    ] {
+        assert!(plan(&symbols, BASE, SCOPE, &candidate(input).unwrap()).is_err());
+    }
+}
