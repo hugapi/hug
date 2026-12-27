@@ -2,6 +2,8 @@ import 'dart:math' as math;
 
 import 'package:material_ui/material_ui.dart';
 
+import 'appearance.dart';
+
 typedef VisualNode = Map<String, dynamic>;
 
 const _symbols = <String, IconData>{
@@ -75,6 +77,19 @@ class HugVisualBlock extends StatelessWidget {
   Widget build(BuildContext context) => _build(context, node);
 
   Widget _build(BuildContext context, VisualNode item) {
+    final style = item['style'];
+    if (style is Map && style.isNotEmpty) {
+      return HugAppearance(
+        layers: [
+          <String, dynamic>{'rules': style},
+        ],
+        child: Builder(builder: (context) => _content(context, item)),
+      );
+    }
+    return _content(context, item);
+  }
+
+  Widget _content(BuildContext context, VisualNode item) {
     final text = Theme.of(context).textTheme;
     final String content = item['text'] ?? item['label'] ?? '';
     final children = _children(item);
@@ -115,7 +130,11 @@ class HugVisualBlock extends StatelessWidget {
         if ((kind == 'card' || kind == 'group') && content.isNotEmpty) {
           body = Column(
             crossAxisAlignment: CrossAxisAlignment.stretch,
-            spacing: _number(item, 'gap', spacing),
+            spacing: _number(
+              item,
+              'gap',
+              HugAppearance.spacing(context, spacing),
+            ),
             children: [
               Semantics(
                 header: true,
@@ -142,7 +161,11 @@ class HugVisualBlock extends StatelessWidget {
                 nodes: children,
                 selected: selected,
                 onSelect: onSelect,
-                spacing: _number(item, 'gap', spacing),
+                spacing: _number(
+                  item,
+                  'gap',
+                  HugAppearance.spacing(context, spacing),
+                ),
                 render: (index) => _slot(context, item, index, false),
               );
       default:
@@ -263,8 +286,12 @@ class HugVisualBlock extends StatelessWidget {
     final grid = parent['kind'] == 'grid';
     final row = parent['kind'] == 'row';
     final nowrap = parent['wrap'] == false && (row || grid);
-    final gapX = _number(parent, 'gap', 20);
-    final gapY = _number(parent, 'gap', spacing);
+    final gapX = _number(parent, 'gap', HugAppearance.spacing(context, 20));
+    final gapY = _number(
+      parent,
+      'gap',
+      HugAppearance.spacing(context, spacing),
+    );
     return LayoutBuilder(
       builder: (context, box) {
         final width = box.maxWidth;
