@@ -111,6 +111,17 @@ class _Canvas extends StatelessWidget {
           doc['actor'] != null ||
           doc['edit_display'] == true);
   Data get root => doc['page']['root'];
+  bool get canWire =>
+      editable &&
+      !_layers(root).any(
+        (layer) =>
+            const {
+              'opaque',
+              'table_section',
+              'form_section',
+            }.contains(layer.node['kind']) ||
+            doc['actor'] != null && layer.node['kind'] == 'section',
+      );
   bool get display =>
       editable && (doc['readonly'] == null || doc['edit_display'] == true);
 
@@ -144,6 +155,12 @@ class _Canvas extends StatelessWidget {
           Text('${doc['settings']} · ${page['route'] ?? 'Route unavailable'}'),
           if (doc['readonly'] != null) _banner(doc['readonly']),
           if (doc['actor'] != null) _identity(doc),
+          if (editable &&
+              !canWire &&
+              _layers(root).any((l) => l.node['kind'] == 'table'))
+            const Text(
+              'This page includes shared components or dynamic content. Edit table connections in Python.',
+            ),
           for (final c in _items(doc['controls']))
             Text(
               "${c['kind']} · ${c['target']} in ${c['path']} · ${c['receives_actor'] == true ? 'receives identity' : 'no identity parameter'}",
@@ -225,14 +242,14 @@ class _Canvas extends StatelessWidget {
         yield Text(
           'Edit a row in $id to fill this form. Saving requires a separate submission.',
         );
-        if (editable)
+        if (canWire)
           yield TextButton(
             onPressed: () => edit!('set_row_edit', table),
             child: Text('Edit mapping from $id'),
           );
       }
-      if (editable && _canConnect(node) && event == null) available[id] = table;
-      if (editable && _canConnect(node) && refresh) {
+      if (canWire && _canConnect(node) && event == null) available[id] = table;
+      if (canWire && _canConnect(node) && refresh) {
         yield TextButton.icon(
           icon: const Icon(Icons.sync, size: 18),
           onPressed: () => edit!('connect', table, sourceForm: form),
@@ -340,12 +357,14 @@ class _Canvas extends StatelessWidget {
           columns.isNotEmpty &&
           columns.toSet().length == columns.length) {
         action('set_table_options', 'Table settings');
-        if (node['row_edit'] != null ||
-            (columns.length >= 3 &&
-                _RowCorrection(root, node).forms.isNotEmpty)) {
+        if (canWire &&
+            (node['row_edit'] != null ||
+                (columns.length >= 3 &&
+                    _RowCorrection(root, node).forms.isNotEmpty))) {
           action('set_row_edit', 'Row editing');
         }
-        if (_canConnect(node) &&
+        if (canWire &&
+            _canConnect(node) &&
             connections.isNotEmpty &&
             (binding == null || connections.contains(binding))) {
           action('connect', 'Connect form');

@@ -367,6 +367,36 @@ void main() {
     );
   }
 
+  testWidgets('Guarded section keeps event text without unverifiable actions', (
+    t,
+  ) async {
+    final root = (_doc['page'] as Data)['root'] as Data;
+    final doc = {
+      ..._doc,
+      'actor': {'name': 'identify', 'path': 'auth.py', 'line': 2},
+      'page': {
+        ..._doc['page'] as Data,
+        'root': {
+          ...root,
+          'children': [
+            ...root['children'],
+            {'kind': 'section'},
+          ],
+        },
+      },
+    };
+    await _open(t, (msg) async => msg['op'] == 'actors' ? _project : doc);
+    expect(find.text('Connect form'), findsNothing);
+    expect(find.text('Edit refresh of recent_posts · 0.2'), findsNothing);
+    expect(
+      find.text('On success · Read recent_posts · 0.2 again'),
+      findsOneWidget,
+    );
+    expect(
+      find.textContaining('Edit table connections in Python'),
+      findsOneWidget,
+    );
+  });
   testWidgets('Connection review survives conflict and keeps fresh consent', (
     t,
   ) async {
