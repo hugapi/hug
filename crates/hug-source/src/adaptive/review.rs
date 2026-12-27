@@ -28,15 +28,9 @@ fn present(path: &Path) -> Result<Option<fs::Metadata>, String> {
     }
 }
 
-// Include absence so that creating even an empty package initializer
-// invalidates an earlier review of a namespace module.
-fn digest(path: &Path, limit: u64, required: bool) -> Result<String, String> {
+fn read(path: &Path, limit: u64) -> Result<Option<Vec<u8>>, String> {
     let Some(meta) = present(path)? else {
-        return if required {
-            Err(CHANGED.into())
-        } else {
-            Ok("absent".into())
-        };
+        return Ok(None);
     };
     if !meta.is_file() {
         return Err(SELECT.into());
@@ -58,7 +52,46 @@ fn digest(path: &Path, limit: u64, required: bool) -> Result<String, String> {
     {
         return Err(CHANGED.into());
     }
-    Ok(fingerprint(&[&bytes]))
+    Ok(Some(bytes))
+}
+
+// Include absence so that creating even an empty package initializer
+// invalidates an earlier review of a namespace module.
+fn digest(path: &Path, limit: u64) -> Result<String, String> {
+    Ok(read(path, limit)?.map_or_else(|| "absent".into(), |bytes| fingerprint(&[&bytes])))
+}
+
+// A page can import its actor provider and controls. Cover top-level local
+// import candidates without executing Python or following arbitrary imports.
+// A previously absent local file must also invalidate a prior receipt.
+fn page_revision(base: &Path, path: &Path, text: &str, prior: &str) -> Result<String, String> {
+    let mut revision = fingerprint(&[b"hug-project-page-v2", prior.as_bytes()]);
+    let mut budget = 8 * 1024 * 1024;
+    let relative = path.strip_prefix(base).map_err(|_| SELECT)?;
+    'candidate: for local in crate::local_imports(text, relative)? {
+        let mut parent = base.to_path_buf();
+        for part in local.parent().ok_or(SELECT)?.iter() {
+            parent.push(part);
+            if !present(&parent)?.is_some_and(|m| m.is_dir()) {
+                continue 'candidate;
+            }
+            if matches!(part.to_str(), Some("node_modules" | "build" | "dist"))
+                || present(&parent.join("pyvenv.cfg"))?.is_some()
+            {
+                return Err(SELECT.into());
+            }
+        }
+        let Some(bytes) = read(&base.join(&local), SOURCE.min(budget))? else {
+            continue;
+        };
+        budget -= bytes.len() as u64;
+        revision = fingerprint(&[
+            revision.as_bytes(),
+            local.as_os_str().as_encoded_bytes(),
+            &bytes,
+        ]);
+    }
+    Ok(revision)
 }
 
 /// Match the browser's dotted public export path, including namespace
@@ -83,6 +116,7 @@ pub fn review(root: &Path, module: &str) -> Result<ReviewedModule, String> {
         module.as_bytes(),
     ]);
     let mut parent = root.clone();
+    let mut base = root.clone();
     if let Some((package, _)) = module.rsplit_once('.') {
         for part in package.split('.') {
             parent.push(part);
@@ -92,19 +126,114 @@ pub fn review(root: &Path, module: &str) -> Result<ReviewedModule, String> {
             {
                 return Err(SELECT.into());
             }
-            let init = digest(&parent.join("__init__.py"), SOURCE, false)?;
+            let init = digest(&parent.join("__init__.py"), SOURCE)?;
+            // Match _worker._load: a namespace directory becomes the search
+            // base for its innermost regular package or standalone file.
+            if init == "absent" {
+                base.clone_from(&parent);
+            }
             revision = fingerprint(&[revision.as_bytes(), init.as_bytes()]);
         }
     }
-    let revision = fingerprint(&[
+    let bytes = read(&path, SOURCE)?.ok_or(CHANGED)?;
+    revision = fingerprint(&[
         revision.as_bytes(),
-        digest(&path, SOURCE, true)?.as_bytes(),
-        digest(&path.with_extension("hug.toml"), SETTINGS, false)?.as_bytes(),
-        digest(&root.join("hug.layout.toml"), SETTINGS, false)?.as_bytes(),
+        fingerprint(&[&bytes]).as_bytes(),
+        digest(&path.with_extension("hug.toml"), SETTINGS)?.as_bytes(),
+        digest(&root.join("hug.layout.toml"), SETTINGS)?.as_bytes(),
     ]);
+    let text = crate::source::decode(&path, bytes)?;
+    if crate::has_page_declaration_from_text(&path, &text)? {
+        revision = page_revision(&base, &path, &text, &revision)?;
+    }
     Ok(ReviewedModule {
         path,
         module: module.to_owned(),
         revision,
     })
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn page() -> &'static str {
+        "import hug\nfrom .accounts import identify as provider\n@hug.page('/', provide={'_actor': provider})\ndef desk(*, _actor): return hug.text(_actor)\n"
+    }
+
+    #[test]
+    fn reviewed_page_tracks_local_authority_and_package_changes() {
+        let dir = tempfile::tempdir().unwrap();
+        let root = dir.path();
+        let package = root.join("app");
+        fs::create_dir(&package).unwrap();
+        fs::write(package.join("__init__.py"), "").unwrap();
+        fs::write(package.join("desk.py"), page()).unwrap();
+        let version = || review(root, "app.desk").unwrap().revision;
+        let missing = version();
+        let provider = package.join("accounts.py");
+        fs::write(&provider, "def identify(request): return 'member'").unwrap();
+        let first = version();
+        assert_ne!(missing, first);
+        fs::write(&provider, "def identify(request): raise PermissionError").unwrap();
+        let changed = version();
+        assert_ne!(first, changed);
+        fs::write(package.join("unrelated.py"), "raise AssertionError").unwrap();
+        assert_eq!(changed, version());
+        fs::write(package.join("__init__.py"), "# changed").unwrap();
+        assert_ne!(changed, version());
+    }
+
+    #[test]
+    fn namespace_file_tracks_its_own_import_base() {
+        let dir = tempfile::tempdir().unwrap();
+        let root = dir.path();
+        let folder = root.join("examples");
+        fs::create_dir(&folder).unwrap();
+        fs::write(
+            folder.join("desk.py"),
+            page().replace(".accounts", "accounts"),
+        )
+        .unwrap();
+        let version = || review(root, "examples.desk").unwrap().revision;
+        let first = version();
+        fs::write(
+            folder.join("accounts.py"),
+            "def identify(request): return 'member'",
+        )
+        .unwrap();
+        assert_ne!(first, version());
+    }
+
+    #[test]
+    fn ordinary_form_receipt_is_stable_but_page_rejects_an_old_receipt() {
+        let dir = tempfile::tempdir().unwrap();
+        let root = dir.path().canonicalize().unwrap();
+        let path = root.join("app.py");
+        for (source, is_page) in [("def greet(name: str): return name", false), (page(), true)] {
+            fs::write(&path, source).unwrap();
+            let old = fingerprint(&[
+                b"hug-project-v1",
+                root.as_os_str().as_encoded_bytes(),
+                b"app",
+            ]);
+            let old = fingerprint(&[
+                old.as_bytes(),
+                fingerprint(&[source.as_bytes()]).as_bytes(),
+                b"absent",
+                b"absent",
+            ]);
+            assert_eq!(review(&root, "app").unwrap().revision != old, is_page);
+        }
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn refuse_linked_provider_directory() {
+        let dir = tempfile::tempdir().unwrap();
+        let root = dir.path();
+        fs::write(root.join("app.py"), page().replace(".accounts", "accounts")).unwrap();
+        std::os::unix::fs::symlink(root, root.join("accounts")).unwrap();
+        assert!(review(root, "app").is_err());
+    }
 }
