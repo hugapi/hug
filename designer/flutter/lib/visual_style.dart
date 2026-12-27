@@ -87,11 +87,13 @@ class VisualStyle extends StatefulWidget {
     this.block,
     this.input,
     this.tab = false,
+    this.initiallyExpanded = false,
     this.onBlock,
   });
   final Data rules;
   final Data? block, input;
   final bool tab;
+  final bool initiallyExpanded;
   final ValueChanged<Data>? onBlock;
   final ValueChanged<Data> onChange;
   final List<Data> ancestors;
@@ -400,6 +402,7 @@ class _VisualStyleState extends State<VisualStyle> {
       if (scoped) ...variants.keys,
     };
     return ExpansionTile(
+      initiallyExpanded: widget.initiallyExpanded,
       title: Text(widget.input == null ? 'Style' : 'Field style'),
       subtitle: Text('${widget.scope} · ${_name(target)}'),
       tilePadding: EdgeInsets.zero,

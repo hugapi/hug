@@ -2,6 +2,12 @@ part of 'pages.dart';
 
 extension _Settings on _EditorState {
   List<Widget> settings() {
+    if (d.kind == 'page_style') {
+      return d.styles.controls(
+        d.doc!,
+        (rules) => update(() => d.styles.rules = rules),
+      );
+    }
     final node = d.layer!.node;
     return [
       _heading(_describe(node)),

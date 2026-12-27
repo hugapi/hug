@@ -189,6 +189,11 @@ class _Canvas extends StatelessWidget {
                   guarded: doc['actor'] != null,
                 ),
               _ComparePage(doc),
+              if (_PageStyles.from(doc) != null)
+                TextButton(
+                  onPressed: () => edit!('page_style', base),
+                  child: const Text('Page styles'),
+                ),
               if (editable) ...[
                 TextButton(
                   onPressed: () => edit!('route', base),

@@ -10,6 +10,7 @@ import 'app_link.dart' if (dart.library.js_interop) 'app_link_web.dart';
 import 'controls.dart';
 import 'visual_block.dart' show HugHeading, HugVisualBlock;
 import 'visual_preview.dart' show VisualPreview;
+import 'visual_style.dart' show VisualStyle;
 import 'explorer.dart' show explore;
 import 'launch_actions.dart';
 import 'projection.dart';
@@ -26,6 +27,7 @@ part 'page_row.dart';
 part 'page_settings.dart';
 part 'page_sketch_links.dart';
 part 'page_section.dart';
+part 'page_styles.dart';
 part 'page_website.dart';
 
 /// Requests use the same unwrapped Rust replies as the form editor.
@@ -395,7 +397,10 @@ class _PagesState extends State<_Pages> {
       });
       if (!mounted) return;
       wrote = true;
-      final target = result['target'];
+      final styles = op == 'page_style' || op == 'page_style_undo';
+      final target = styles
+          ? (result['saved'] == true ? selected : null)
+          : result['target'];
       inverse = null;
       if (target is! int || target < 0) {
         throw const FormatException(
@@ -403,7 +408,9 @@ class _PagesState extends State<_Pages> {
         );
       }
       redo = reversing && !redo;
-      if (op == 'create' || op == 'history') {
+      if (styles) {
+        inverse = {'op': 'page_style_undo', 'target': target};
+      } else if (op == 'create' || op == 'history') {
         inverse = {'op': 'history', 'target': target};
       } else if ((op == 'website' || op == 'websiteundo') &&
           result['reverse'] is String) {
@@ -436,12 +443,14 @@ class _PagesState extends State<_Pages> {
   @override
   Widget build(BuildContext context) {
     final edit = draft, doc = opened;
-    final launchDoc = doc == null ? null : {
-      ...doc,
-      'file': pages
-          .where((p) => p['target'] == selected && p['removed'] != true)
-          .firstOrNull?['file'],
-    };
+    final launchDoc = doc == null
+        ? null
+        : {
+            ...doc,
+            'file': pages
+                .where((p) => p['target'] == selected && p['removed'] != true)
+                .firstOrNull?['file'],
+          };
     final title = edit?.title ?? doc?['name'] ?? 'Pages';
     return PopScope<bool>(
       canPop: false,
@@ -495,9 +504,11 @@ class _PagesState extends State<_Pages> {
                     FilledButton.icon(
                       onPressed: busy ? null : () => _submit(),
                       icon: const Icon(Icons.difference_outlined),
-                      label: Text(
-                        edit.kind == 'website' ? 'Review CSS' : 'Review Python',
-                      ),
+                      label: Text(switch (edit.kind) {
+                        'page_style' => 'Review styles',
+                        'website' => 'Review CSS',
+                        _ => 'Review Python',
+                      }),
                     ),
                   ],
                 ),
@@ -607,11 +618,20 @@ class _ReviewState extends State<_Review> {
   Widget build(BuildContext context) {
     final data = widget.review;
     final website = widget.op == 'website' || widget.op == 'websiteundo';
-    final settings = data['settings'] ?? widget.current?['settings'];
+    final styles = widget.op == 'page_style' || widget.op == 'page_style_undo';
+    final settings = styles
+        ? 'hug.layout.toml'
+        : data['settings'] ?? widget.current?['settings'];
     return Dialog.fullscreen(
       child: Scaffold(
         appBar: AppBar(
-          title: Text(website ? 'Review website CSS' : 'Review Python'),
+          title: Text(
+            styles
+                ? 'Review page styles'
+                : website
+                ? 'Review website CSS'
+                : 'Review Python',
+          ),
           leading: IconButton(
             tooltip: 'Back to choices',
             icon: const Icon(Icons.arrow_back),
@@ -694,7 +714,9 @@ class _ReviewState extends State<_Review> {
                     CheckboxListTile(
                       controlAffinity: ListTileControlAffinity.leading,
                       title: Text(
-                        website
+                        styles
+                            ? 'I reviewed the page styles and affected previews.'
+                            : website
                             ? 'I reviewed the CSS, affected pages and resource loads.'
                             : 'I reviewed the Python, access and effects.',
                       ),

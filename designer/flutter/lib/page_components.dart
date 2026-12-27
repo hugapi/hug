@@ -160,6 +160,7 @@ class _Draft {
     if (kind == 'connect') {
       events = _TableEvents(node, sourceForm);
     }
+    if (kind == 'page_style') styles = _PageStyles.from(doc!)!;
     if (kind == 'website') text = doc!['website']?['css'] ?? '';
     if (kind == 'site') {
       final site = doc!['site'];
@@ -182,6 +183,7 @@ class _Draft {
   final links = _NavigationSketch();
   final _Layer? layer;
   bool changed = false;
+  late final _PageStyles styles;
   String heading = 'Welcome',
       text = '',
       route = '/',
@@ -265,6 +267,7 @@ class _Draft {
     'remove_component' => 'Remove component',
     'site' => 'Appearance and navigation',
     'website' => 'Website CSS',
+    'page_style' => 'Page styles',
     'route' => 'Change route',
     _ => throw StateError('Unknown page operation'),
   };
@@ -372,6 +375,14 @@ class _Draft {
       return {'op': 'create', ..._creation()};
     }
     final base = {'target': target, 'revision': doc!['revision']};
+    if (kind == 'page_style') {
+      return {
+        'op': 'page_style',
+        ...base,
+        'layout_revision': doc!['layout_revision'],
+        'rules': styles.rules,
+      };
+    }
     if (kind == 'website') {
       return {
         'op': 'website',
