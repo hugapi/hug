@@ -10,6 +10,33 @@ import 'projection.dart' show Data, Request;
 const _desktop = 'flutter_native';
 const _web = 'flutter_web';
 
+/// The studio session has at most one running child. Share only this flag.
+/// Each dialog fetches current status before offering Stop or a fresh review.
+class LaunchStatus extends StatefulWidget {
+  const LaunchStatus({super.key, required this.child});
+  final Widget child;
+  @override
+  State<LaunchStatus> createState() => _LaunchStatusState();
+}
+
+class _LaunchStatusState extends State<LaunchStatus> {
+  final running = ValueNotifier(false);
+
+  @override
+  void dispose() {
+    running.dispose();
+    super.dispose();
+  }
+
+  @override
+  Widget build(BuildContext context) =>
+      _Running(notifier: running, child: widget.child);
+}
+
+class _Running extends InheritedNotifier<ValueNotifier<bool>> {
+  const _Running({required super.notifier, required super.child});
+}
+
 /// Keep one pair of controls in the toolbar. Nothing opens or runs at startup.
 class LaunchActions extends StatefulWidget {
   LaunchActions({
@@ -176,11 +203,19 @@ class _Selection {
 }
 
 class _LaunchActionsState extends State<LaunchActions> {
-  bool active = false;
+  bool local = false;
 
   @override
   Widget build(BuildContext context) {
     final selected = widget._selection;
+    final shared = context
+        .dependOnInheritedWidgetOfExactType<_Running>()
+        ?.notifier;
+    final active = shared?.value ?? local;
+    // Leave a single status button in the toolbar or at the page root.
+    if (shared != null && active && selected?.location != null) {
+      return const SizedBox.shrink();
+    }
     return Wrap(
       crossAxisAlignment: WrapCrossAlignment.center,
       children: [
@@ -221,8 +256,12 @@ class _LaunchActionsState extends State<LaunchActions> {
                       selected,
                       widget.dirty,
                       (value) {
-                        if (mounted && value != active)
-                          setState(() => active = value);
+                        if (!mounted) return;
+                        if (shared != null) {
+                          shared.value = value;
+                        } else if (value != local) {
+                          setState(() => local = value);
+                        }
                       },
                     ),
                   ),

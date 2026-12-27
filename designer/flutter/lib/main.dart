@@ -48,6 +48,7 @@ class Studio extends StatelessWidget {
         fillColor: Colors.white,
       ),
     ),
+    builder: (_, child) => LaunchStatus(child: child!),
     home: Editor(request: request),
   );
 }

@@ -101,6 +101,104 @@ Future<void> run(WidgetTester tester, String surface) async {
 }
 
 void main() {
+  testWidgets(
+    'A contextual app stops from the primary button without leaking approval',
+    (t) async {
+      const focus = {'kind': 'action', 'name': 'quote'};
+      const command = 'Run from action quote';
+      const primary = ValueKey('primary');
+      final session = Session();
+      Data review(String approval, {bool contextual = false}) => {
+        'kind': 'flutter_web',
+        'approval': approval,
+        'file': 'shop.py',
+        'name': 'shop',
+        'functions': ['quote'],
+        if (contextual) 'focus': focus,
+        'visual_revision': 'v1',
+      };
+      bool dirty = false;
+      late StateSetter redraw;
+      await mount(
+        t,
+        session,
+        actions: LaunchStatus(
+          child: StatefulBuilder(
+            builder: (context, update) {
+              redraw = update;
+              return Wrap(
+                children: [
+                  for (final selected in [false, true])
+                    LaunchActions.module(
+                      key: selected ? const ValueKey('action') : primary,
+                      call: session.call,
+                      scope: 'shop.py',
+                      functions: ['quote'],
+                      visualRevision: 'v1',
+                      focus: selected ? focus : null,
+                      dirty: dirty,
+                    ),
+                ],
+              );
+            },
+          ),
+        ),
+      );
+      session.review = review('focused', contextual: true);
+      await tap(t, command);
+      await tap(t, 'Browser');
+      expect(session.calls.last['focus'], focus);
+      await tap(t, 'Trust and run');
+      await tap(t, 'Close');
+      expect(find.text(command), findsNothing);
+      expect(find.text('Running app'), findsOneWidget);
+      expect(
+        find.descendant(
+          of: find.byKey(primary),
+          matching: find.text('Running app'),
+        ),
+        findsOneWidget,
+      );
+      redraw(() => dirty = true);
+      await t.pumpAndSettle();
+      await tap(t, 'Running app');
+      expect(session.calls.last['op'], 'runstatus');
+      expect(find.text('Trust and run'), findsNothing);
+      await tap(t, 'Stop app');
+      expect(find.textContaining('save your changes'), findsOneWidget);
+      await tap(t, 'Close');
+      expect(find.text('Running app'), findsNothing);
+      expect(find.text(command), findsOneWidget);
+      redraw(() => dirty = false);
+      await t.pumpAndSettle();
+      session.review = review('primary');
+      await run(t, 'Browser');
+      expect(session.calls.last['op'], 'adaptive_run_review');
+      expect(session.calls.last.containsKey('focus'), isFalse);
+      await tap(t, 'Trust and run');
+      expect(session.calls.last, {
+        'op': 'adaptive_run',
+        'scope': 'shop.py',
+        'approval': 'primary',
+        'trust': true,
+      });
+      await tap(t, 'Close');
+      // The child exited while the dialog was closed. Reopening asks again.
+      session.status = {'running': false};
+      await tap(t, 'Running app');
+      expect(find.text('Trust and run'), findsNothing);
+      expect(find.text('Stop app'), findsNothing);
+      await tap(t, 'Close');
+      expect(find.text(command), findsOneWidget);
+      expect(find.text('Running app'), findsNothing);
+      expect(
+        session.operations.where((op) => op == 'adaptive_run'),
+        hasLength(2),
+      );
+      expect(session.operations.where((op) => op == 'stop'), hasLength(1));
+    },
+  );
+
   testWidgets('Run from a field binds the saved location once', (tester) async {
     const focus = {'kind': 'field', 'name': 'quote', 'field': 'parcel.weight'};
     for (final reply in [
