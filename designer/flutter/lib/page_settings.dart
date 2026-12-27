@@ -88,9 +88,10 @@ extension _Settings on _EditorState {
     input(
       'PNG path',
       d.filenamePng,
-      (text) => d.filenamePng = text,
+      (text) => update(() => d.filenamePng = text),
       hint: 'Relative to the chosen mount, for example photos/desk.png',
     ),
+    if (d.kind == 'set_image') ..._localPreview(),
     check('Decorative image', d.decorative, (v) => d.decorative = v),
     if (d.decorative)
       const Text('Screen readers skip decorative images.')
@@ -102,9 +103,49 @@ extension _Settings on _EditorState {
         hint: 'Describe what the image conveys in this context.',
       ),
     _banner(
-      'Page access rules do not protect the asset mount. Verify public access and the file before running. Preview does not read the image.',
+      'Page access rules do not protect the asset mount. Verify public access and the file before running. The page canvas uses a placeholder.',
     ),
   ];
+
+  List<Widget> _localPreview() {
+    final node = d.layer!.node;
+    final saved = _property(node, 'path')!;
+    final load = widget.previewImage;
+    if (load == null) {
+      return [
+        const Text(
+          'Local PNG previews need a compatible Linux or macOS studio host.',
+        ),
+      ];
+    }
+    if (d.mount == null ||
+        '${d.mount}/${d.filenamePng}' != saved ||
+        !saved.toLowerCase().endsWith('.png')) {
+      return [
+        const Text('Save a PNG under a declared mount to preview that file.'),
+      ];
+    }
+    return [
+      Text(
+        'Preview reads $saved once from this project. Only a thumbnail is shown here.',
+      ),
+      Align(
+        alignment: AlignmentDirectional.centerStart,
+        child: OutlinedButton.icon(
+          icon: const Icon(Icons.image_outlined),
+          label: const Text('Preview saved PNG'),
+          onPressed: () => showDialog<void>(
+            context: context,
+            builder: (_) => _SavedImage(
+              load: load,
+              path: saved,
+              alt: _property(node, 'alt') ?? '',
+            ),
+          ),
+        ),
+      ),
+    ];
+  }
 
   List<Widget> destinations() {
     final choices = <_Place, String>{};

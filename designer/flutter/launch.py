@@ -62,6 +62,7 @@ PROJECT = frozenset(
         "create",
         "suggest",
         "manage",
+        "image_preview",
         "website",
         "websiteundo",
         "layout",
@@ -222,6 +223,7 @@ class Forms:
             }
         if op not in (
             "open",
+            "image_preview",
             "website",
             "websiteundo",
             "preview",
@@ -260,6 +262,8 @@ class Forms:
             if result.get("source_only"):
                 raise StudioError(result["source_only"])
             if result.get("page") is not None:
+                if result.get("asset_prefixes"):
+                    result["local_png_preview"] = os.name == "posix"
                 self.opened.add(target)
                 return result
             if result.get("repair"):

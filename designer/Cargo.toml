@@ -23,6 +23,8 @@ toml_parser = "1.1"
 toml_edit = "0.25"
 
 [target.'cfg(unix)'.dependencies]
+base64 = "0.22.1"
+png = "0.18.1"
 rustix = { version = "1", features = ["fs", "process"] }
 
 [profile.release]

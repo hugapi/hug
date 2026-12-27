@@ -436,7 +436,8 @@ class _Draft {
 }
 
 class _Editor extends StatefulWidget {
-  const _Editor({super.key, required this.draft});
+  const _Editor({super.key, required this.draft, this.previewImage});
+  final Future<Data> Function()? previewImage;
   final _Draft draft;
   @override
   State<_Editor> createState() => _EditorState();

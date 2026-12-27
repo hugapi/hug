@@ -12,6 +12,8 @@ mod adaptive;
 mod creation;
 mod examples;
 mod filters;
+#[cfg(unix)]
+mod image;
 mod management;
 pub(crate) use management::{check_imports, preview_page, provider, workspace_inputs};
 mod rescan;
@@ -126,6 +128,13 @@ pub enum Action {
         digest: Option<String>,
         #[serde(default)]
         acknowledged: bool,
+    },
+    #[cfg(unix)]
+    #[serde(rename = "image_preview")]
+    ImagePreview {
+        target: usize,
+        revision: String,
+        path: Vec<usize>,
     },
     Manage {
         target: usize,
@@ -573,6 +582,17 @@ impl Project {
                     None
                 };
                 return self.reverse_website(edit);
+            }
+            #[cfg(unix)]
+            Action::ImagePreview {
+                target,
+                revision,
+                path,
+            } => {
+                require_clear()?;
+                let thumbnail = self.image_preview(target, &revision, &path)?;
+                require_clear()?;
+                return Ok(thumbnail);
             }
             Action::Manage {
                 target,

@@ -1,3 +1,6 @@
+import 'dart:convert' show base64Decode;
+import 'dart:ui' as ui;
+
 import 'package:flutter/services.dart' show Clipboard, ClipboardData;
 import 'package:material_ui/material_ui.dart';
 
@@ -9,6 +12,7 @@ import 'projection.dart';
 
 part 'page_canvas.dart';
 part 'page_components.dart';
+part 'page_image.dart';
 part 'page_row.dart';
 part 'page_settings.dart';
 part 'page_website.dart';
@@ -504,7 +508,20 @@ class _PagesState extends State<_Pages> {
                                   ),
                               ],
                               if (edit != null)
-                                _Editor(key: ObjectKey(edit), draft: edit)
+                                _Editor(
+                                  key: ObjectKey(edit),
+                                  draft: edit,
+                                  previewImage:
+                                      edit.kind == 'set_image' &&
+                                          doc?['local_png_preview'] == true
+                                      ? () => widget.request({
+                                          'op': 'image_preview',
+                                          'target': selected,
+                                          'revision': doc!['revision'],
+                                          'path': edit.path,
+                                        })
+                                      : null,
+                                )
                               else if (doc != null) ...[
                                 if (inverse?['op'] == 'layout')
                                   const Text(
