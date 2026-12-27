@@ -69,6 +69,7 @@ class _PageState extends State<ApplicationPage> {
       'authorization': value,
     });
     if (!mounted) return;
+    if (result['full'] == true) throw const SignInFull();
     if (result['access'] is! String || result['root'] is! Data) {
       throw StateError('Denied');
     }

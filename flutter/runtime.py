@@ -230,7 +230,7 @@ class Session:
             f"Unsupported {kind} configuration. Use the existing renderer without --flutter."
         )
 
-    def _authorize(self, message):
+    def _authorize(self, message, *, full=False):
         from hug._page_guard import PageAccount
 
         route, binding, aw = self.protected
@@ -251,6 +251,17 @@ class Session:
             or not value.isprintable()
         ):
             return {"denied": True}
+
+        if full:
+            # Only an identified member may learn that the app has no free
+            # places. Do not build a page or displace an existing session.
+            from hug._providers import identify
+
+            try:
+                identify(binding.provide["_actor"], value)
+            except (PermissionError, RuntimeError):
+                return {"denied": True}
+            return {"denied": True, "full": True}
 
         reply_pipe = self.reply_pipe
 
@@ -1157,21 +1168,23 @@ class _WebAccounts:
 
     MAX_CLIENTS = 8
     IDLE_SECONDS = 30 * 60
+    MAX_SECONDS = 8 * 60 * 60  # Polling is activity, never a permanent lease.
 
     def __init__(self, template):
         self.template = template
         self.clients = {}
+        self.closed = False
         # Preserve the launcher's serialized access to application resources.
         self.lock = threading.Lock()
 
     def _drop(self, key):
-        session, _ = self.clients.pop(key)
+        session, _, _ = self.clients.pop(key)
         session.account.close()
 
     def _expire(self):
-        cutoff = time.monotonic() - self.IDLE_SECONDS
-        for key, (_, last) in list(self.clients.items()):
-            if last <= cutoff:
+        now = time.monotonic()
+        for key, (_, joined, last) in list(self.clients.items()):
+            if now - last >= self.IDLE_SECONDS or now - joined >= self.MAX_SECONDS:
                 self._drop(key)
 
     def expire(self):
@@ -1184,11 +1197,14 @@ class _WebAccounts:
 
     def close(self):
         with self.lock:
+            self.closed = True
             for key in list(self.clients):
                 self._drop(key)
 
     def respond(self, message):
         with self.lock:
+            if self.closed:
+                return {"denied": True}
             self._expire()
             if message == {"action": "open"}:
                 return self.template.respond(message)
@@ -1196,13 +1212,14 @@ class _WebAccounts:
                 return {"denied": True}
             if message.get("action") == "sign_in":
                 if len(self.clients) >= self.MAX_CLIENTS:
-                    return {"denied": True}
+                    return self.template._authorize(message, full=True)
                 session = Session()
                 session.protected = self.template.protected
                 session.destinations = self.template.destinations
                 result = session.respond(message)
                 if session.access is not None:
-                    self.clients[session.access] = session, time.monotonic()
+                    now = time.monotonic()
+                    self.clients[session.access] = session, now, now
                     result["can_sign_out"] = True
                 return result
 
@@ -1212,12 +1229,12 @@ class _WebAccounts:
             if message == {"action": "sign_out", "access": key}:
                 self._drop(key)
                 return {"signed_out": True}
-            session, _ = self.clients[key]
+            session, joined, _ = self.clients[key]
             result = session.respond(message)
             if session.account.expired_or_closed:
                 self._drop(key)
-            else:
-                self.clients[key] = session, time.monotonic()
+            elif result.keys() & {"rows", "items", "result", "errors"}:
+                self.clients[key] = session, joined, time.monotonic()
             return result
 
 
@@ -1297,6 +1314,26 @@ def web(session, no_open):
         session = accounts
 
     class Server(ThreadingHTTPServer):
+        # A paused local tab or stalled handler must not build an unbounded
+        # queue of credentials and pending actions. Never replay a rejected POST.
+        slots = threading.BoundedSemaphore(32)
+
+        def process_request(self, request, client_address):
+            if not self.slots.acquire(blocking=False):
+                self.shutdown_request(request)
+                return
+            try:
+                super().process_request(request, client_address)
+            except (OSError, RuntimeError):
+                self.slots.release()
+                raise
+
+        def process_request_thread(self, request, client_address):
+            try:
+                super().process_request_thread(request, client_address)
+            finally:
+                self.slots.release()
+
         def service_actions(self):
             if accounts is not None:
                 accounts.expire()

@@ -83,6 +83,47 @@ class Workshop(unittest.TestCase):
             "result", self.submit(self.jo, "start", project=item["id"], task="Cut")
         )
 
+    def test_occupied_sessions_require_identity_before_admission_advice(self):
+        self.clients.MAX_CLIENTS = 2
+        self.assertEqual(self.login("unknown"), {"denied": True})
+        with patch.object(self.app.sessions, "snapshots", side_effect=AssertionError):
+            self.assertEqual(
+                self.login(os.environ["WORKSHOP_JO"]), {"denied": True, "full": True}
+            )
+        self.assertEqual(list(self.clients.clients), [self.kim, self.jo])
+        self.assertEqual(self.read(self.kim)["rows"], [])
+        self.clients.close()
+        self.assertEqual(self.clients.clients, {})
+        self.assertEqual(self.login(os.environ["WORKSHOP_JO"]), {"denied": True})
+
+    def test_idle_and_absolute_expiry_never_replay_or_reuse_a_client(self):
+        self.clients.close()
+        with patch.object(RUNTIME["time"], "monotonic", return_value=10) as now:
+            self.open()
+            self.clients.IDLE_SECONDS = 10
+            self.clients.MAX_SECONDS = 20
+            original = self.clients.clients[self.jo][0].account
+            now.return_value = 18
+            self.assertIn("rows", self.read(self.jo))
+            self.assertTrue(
+                self.clients.respond({"action": "bad", "access": self.kim})["denied"]
+            )
+            now.return_value = 20
+            self.clients.expire()
+            self.assertTrue(self.read(self.kim)["denied"])
+            now.return_value = 26
+            self.assertIn("rows", self.read(self.jo))
+            self.assertFalse(original.expired_or_closed)
+            now.return_value = 30
+            self.assertTrue(
+                self.submit(self.jo, "create_project", title="Cabinet")["denied"]
+            )
+            self.assertTrue(original.expired_or_closed)
+            fresh = self.login(os.environ["WORKSHOP_JO"])["access"]
+            self.assertNotEqual(fresh, self.jo)
+            self.assertTrue(self.lookup(self.jo)["denied"])
+            self.assertFalse(self.lookup(fresh)["items"])
+
     def test_shared_correction_and_rule_change_after_restart(self):
         self.start()
         (row,) = self.read(self.jo)["rows"]
