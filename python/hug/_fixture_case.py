@@ -42,8 +42,9 @@ def run(path, name, cli, number, adapter, revision, metadata):
             )
             return 2
     if adapter in ("native", "browser") and not _ready(adapter):
+        extra = "app" if adapter == "native" else "browser"
         print(
-            f"Check the installed hug[{adapter}] runtime before retrying.",
+            f"Check the installed hug[{extra}] runtime before retrying.",
             file=sys.stderr,
         )
         return 2

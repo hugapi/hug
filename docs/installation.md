@@ -52,10 +52,10 @@ Run the install command again with the corresponding package selection.
 | Visual authoring | `hug[studio]==3.0.0a2` | Use the matching hug-studio wheel. Include `app` to run apps from either editor. |
 | Script requirement checks | `hug[scripts]==3.0.0a2` | The extra supplies packaging. Install the script's own dependencies separately, such as Pillow for the image example. |
 | Authored Jinja templates | `hug[templates]==3.0.0a2` | The extra supplies Jinja2. The journal example also needs its templates and assets. |
-| [Keyboard fixtures](fixtures.md) | `hug[native,browser]==3.0.0a2` | Use just `native` for offscreen Qt or `browser` for Playwright. Prepare its matching browser and system libraries separately. |
+| [Interface fixtures](fixtures.md) | `hug[app,browser]==3.0.0a2` | Use `app` for Flutter bridge checks or `browser` for Playwright. Prepare its matching browser and system libraries separately. |
 
-The offscreen Qt fixture adapter remains a migration test dependency.
-The private application installation omits that extra.
+The native fixture checks the desktop protocol without opening a window.
+Use a running app to check keyboard navigation, visual feedback and focus.
 
 For example, run the following from the parent of `wheelhouse` to add
 template support.

@@ -60,6 +60,16 @@ class PageReview(unittest.TestCase):
                 }
             ],
         )
+        self.assertEqual(
+            plan["native_contract"],
+            {
+                "transport": "flutter_session",
+                "reset": "intent_only",
+                "focus": "intent_only",
+                "refresh": "explicit_linked_read",
+                "widget_checks": False,
+            },
+        )
         options = ("--review", plan["revision"], "--json")
         self.invoke("--case", "1", "--adapter", "python", *options)
         for path in (self.source, self.fixture):

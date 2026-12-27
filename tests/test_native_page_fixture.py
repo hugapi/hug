@@ -1,4 +1,4 @@
-"""Check installed page fixtures through the real native interface."""
+"""Check installed page fixtures through the installed Flutter session bridge."""
 
 import importlib.util
 import json
@@ -17,7 +17,7 @@ SAMPLE = json.loads(BOARD.with_suffix(".home.hug.json").read_text(encoding="utf-
 CASE = dict(SAMPLE["cases"][0], adapters=["native"])
 
 
-@unittest.skipUnless(importlib.util.find_spec("PySide6"), "requires hug[native]")
+@unittest.skipUnless(importlib.util.find_spec("hug_flutter"), "requires hug[app]")
 class NativePageFixtures(unittest.TestCase):
     def setUp(self):
         self.root = Path(self.enterContext(tempfile.TemporaryDirectory()))
@@ -108,6 +108,24 @@ class NativePageFixtures(unittest.TestCase):
         result = self.exercise(*cases, status=1)
         for number in range(1, len(cases) + 1):
             self.assertIn(f"case {number} native: FAIL", result.stderr)
+
+    def test_protected_page_never_identifies_reads_or_writes(self):
+        marker = self.root / "denied"
+        self.source = f"""
+import hug
+from pathlib import Path
+
+def identify(request):
+    Path({str(marker)!r}).touch()
+    return "someone"
+
+@hug.page("/", provide={{"_actor": identify}})
+def home(*, _actor):
+    Path({str(marker)!r}).touch()
+    raise AssertionError
+"""
+        self.exercise(CASE, status=1)
+        self.assertFalse(marker.exists())
 
     def test_failed_refresh_cannot_pass_from_an_initially_matching_row(self):
         marker = self.root / "calls"

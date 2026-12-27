@@ -183,7 +183,7 @@ def validate_tree(root, case):
     return form, table
 
 
-def run(module, name, adapter, case, app):
+def run(module, name, adapter, case, runtime):
     from . import _native, _worker
     from ._registry import bindings
 
@@ -204,7 +204,7 @@ def run(module, name, adapter, case, app):
             if adapter == "native":
                 from . import _native_page_fixture
 
-                return _native_page_fixture.run(app, function, await_result, case)
+                return _native_page_fixture.run(runtime, function, await_result, case)
             if adapter != "browser":
                 return False
             from . import _browser_page_fixture

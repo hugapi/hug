@@ -1,217 +1,126 @@
-"""Exercise one explicitly selected fixture through the live offscreen form."""
+"""Exercise one installed Flutter session in a disposable child, without a GUI."""
 
 import json
-import os
-import time
 
-from PySide6.QtCore import QEvent, Qt
-from PySide6.QtGui import QAccessible, QKeyEvent, QKeySequence, QTextDocument
-from PySide6.QtTest import QTest
-from PySide6.QtWidgets import (
-    QApplication,
-    QCheckBox,
-    QComboBox,
-    QLabel,
-    QLineEdit,
-    QPlainTextEdit,
-    QPushButton,
-)
-
-from . import _desktop, _worker
+from . import _native, _worker
 from ._fixtures import _equal, _public_path
 
 
-def _named(control, name):
-    if control is None or not control.isVisible() or not control.hasFocus():
-        return False
-    interface = QAccessible.queryAccessibleInterface(control)
-    if not interface or not name:
-        return False
-    if isinstance(control, QComboBox):
-        # Qt can report the selected text as the accessible name here.
-        return (
-            control.accessibleName() == name
-            and interface.role() == QAccessible.Role.ComboBox
-        )
-    return interface.text(QAccessible.Text.Name) == name
+def send(session, **message):
+    """Round-trip the desktop JSON frames without a window or another dispatch."""
+    request = json.dumps(
+        message, ensure_ascii=False, separators=(",", ":"), allow_nan=False
+    ).encode()
+    if len(b"hug:1 " + request + b"\n") > session.request_limit:
+        raise ValueError("Native fixture request exceeds the desktop frame limit.")
+    return json.loads(json.dumps(session.respond(json.loads(request)), allow_nan=False))
 
 
-def _enter(control, value, field):
-    if isinstance(control, QCheckBox):
-        if type(value) is not bool:
-            return False
-        if control.isChecked() != value:
-            QTest.keyClick(control, Qt.Key.Key_Space)
-    elif isinstance(control, QComboBox):
-        if field.get("boolean"):
-            if type(value) is not bool:
-                return False
-            value = str(value).lower()
-        if value not in field["choices"]:
-            return False
-        QTest.keyClick(control, Qt.Key.Key_Home)
-        for _ in range(field["choices"].index(value)):
-            QTest.keyClick(control, Qt.Key.Key_Down)
-    elif isinstance(control, (QLineEdit, QPlainTextEdit)):
-        if not isinstance(value, str):
-            return False
-        if isinstance(control, QPlainTextEdit):
-            # Qt represents each paragraph break as one LF on submission.
-            value = value.replace("\r\n", "\n").replace("\r", "\n")
-            text = value.replace("\n", "").replace("\t", "")
-        else:
-            text = value
-        if any(ord(char) < 32 or 127 <= ord(char) <= 159 for char in text):
-            return False
-        QTest.keySequence(control, QKeySequence.StandardKey.SelectAll)
-        QTest.keyClick(control, Qt.Key.Key_Backspace)
-        for i, line in enumerate(value.split("\n")):
-            if i:
-                QTest.keyClick(control, Qt.Key.Key_Return)
-            if line:
-                # QTest.keyClicks accepts ASCII only. Deliver Unicode via Qt's
-                # key event text, without the clipboard or system input.
-                event = QKeyEvent(
-                    QEvent.Type.KeyPress,
-                    Qt.Key.Key_unknown,
-                    Qt.KeyboardModifier.NoModifier,
-                    line,
-                )
-                QApplication.sendEvent(control, event)
-    else:
-        return False
-    return _desktop._value(control) == (
-        str(value).lower() if type(value) is bool else value
-    )
+def probe():
+    """Check the installed bridge before importing even the disposable project."""
+    try:
+        from hug_flutter import PROTOCOL_TAG, runtime
+
+        _worker._handshake(PROTOCOL_TAG)
+        session = runtime.Session()
+        session.root = session.component(("text", "Ready"))
+        if send(session, action="open") != {"root": {"kind": "text", "text": "Ready"}}:
+            raise ValueError
+        return runtime
+    except (ImportError, AttributeError, TypeError, ValueError, SystemExit):
+        raise SystemExit(2) from None
 
 
-def _fill(fields, values):
-    if not values.keys() <= {field["name"] for field in fields}:
-        return False
+def draft(form, values, booleans):
+    """Model scalar wire values from the returned controls, including omitted defaults."""
+    fields = form["fields"]
+    if not form["button"] or not values.keys() <= {f["name"] for f in fields}:
+        raise ValueError
+    result = {}
     for field in fields:
-        key, name = field["name"], field["label"]
-        if not _public_path(key):
-            return False
-        focus = QApplication.focusWidget()
-        if not focus:
-            return False
-        if field["nullable"] and focus.objectName() != key:
-            if not _named(focus, "Use null for " + name) or not focus.isChecked():
-                return False
-            if key not in values:
-                QTest.keyClick(focus, Qt.Key.Key_Tab)
+        name, kind = field["name"], field["kind"]
+        if not _public_path(name) or not field["label"] or kind in ("file", "strings"):
+            raise ValueError
+        value = values.get(name, field["default"])
+        if name not in values and value is None:
+            if field["nullable"] and not field["required"]:
+                result[name] = None
                 continue
-            QTest.keyClick(focus, Qt.Key.Key_Space)
-            QTest.keyClick(focus, Qt.Key.Key_Backtab)
-            focus = QApplication.focusWidget()
-        if not _named(focus, name) or focus.objectName() != key:
-            return False
-        if key in values and not _enter(focus, values[key], field):
-            return False
-        QTest.keyClick(focus, Qt.Key.Key_Tab)
-        if field["nullable"]:
-            toggle = QApplication.focusWidget()
-            if not _named(toggle, "Use null for " + name) or toggle.isChecked():
-                return False
-            QTest.keyClick(toggle, Qt.Key.Key_Tab)
-    return True
+            if kind == "choice":
+                continue
+            value = False if kind == "bool" else ""
+        if name in booleans:
+            if type(value) is not bool:
+                raise ValueError
+            if kind == "choice":
+                value = str(value).lower()
+        elif name not in values:
+            value = str(value)
+        if kind == "choice":
+            if value not in field["choices"]:
+                raise ValueError
+        elif kind != "bool":
+            if not isinstance(value, str):
+                raise ValueError
+            text = value
+            if field["rows"]:
+                value = value.replace("\r\n", "\n").replace("\r", "\n")
+                text = value.replace("\n", "").replace("\t", "")
+            if any(ord(c) < 32 or 127 <= ord(c) <= 159 for c in text):
+                raise ValueError
+        result[name] = value
+    return result
 
 
-def _matches(form, reply, case, description):
-    focus = QApplication.focusWidget()
-    result = form.findChild(_desktop.Result, "result")
+def _matches(reply, wire, case):
     if "error" in case:
         error = case["error"]
         key = error["field"]
-        message = reply.get("errors", {}).get(key)
-        visible = expected = message
-        if message and error["code"] == "invalid_float":
-            field = next(f for f in description["fields"] if f["name"] == key)
-            hint = field.get("hint")
-            guidance = hint or "Use a decimal point, for example 1.25."
-            expected = f"{message} {guidance}"
-            if not hint:
-                visible = expected
         return bool(
             reply["status"] == "invalid"
             and reply.get("codes", {}).get(key) == error["code"]
-            and message
-            and focus
-            and focus.objectName() == key
-            and focus.accessibleDescription() == expected
-            and any(
-                label.isVisible() and label.text() == visible
-                for label in focus.parentWidget().findChildren(QLabel)
-            )
-            and not result.isVisible()
+            and wire.get("error")
+            and wire.get("errors", {}).get(key)
+            and wire["errors"] == reply["errors"]
+            and "result" not in wire
         )
-    expected = case["expect"]
-    if reply["status"] != "ok" or not _equal(reply["value"], expected):
+    if reply["status"] != "ok" or not _equal(reply["value"], case["expect"]):
         return False
-    if form.findChild(QLabel, "status").text() != "Done.":
-        return False
-    if expected is None:
-        return not result.isVisible() and focus is form.findChild(QPushButton, "submit")
-    if not _named(result, description.get("result_label") or "Result"):
-        return False
-    # Qt normalizes paragraph breaks and nonbreaking spaces for display.
-    # Select All must still offer the exact original without using a clipboard.
-    text = expected if isinstance(expected, str) else json.dumps(reply["value"])
-    display = QTextDocument()
-    display.setPlainText(text)
-    result.selectAll()
-    return (
-        result.toPlainText() == display.toPlainText()
-        and result.createMimeDataFromSelection().text() == text
+    value = reply["value"]
+    text = (
+        "Saved."
+        if value is None
+        else value
+        if isinstance(value, str)
+        else json.dumps(value)
     )
+    return wire == {"result": text}
 
 
-def offscreen_app():
-    """Check the actual platform in both the probe and each fresh fixture child."""
-    if os.environ.get("QT_QPA_PLATFORM") != "offscreen":
-        raise SystemExit(2)
-    app = _desktop.initialize("Native fixtures require the Qt offscreen plugin.")
-    if app.platformName() != "offscreen":
-        raise SystemExit(2)
-    return app
+def run(runtime, function, case, source=None) -> bool:
+    def check(plan):
+        _, name, doc, fields = plan
+        settings = json.loads(_worker._fixture_settings(source, plan))
+        prepared = _native.desktop_form(plan)
 
+        class Submission:
+            # The public response contains presentation text only. Observe
+            # the same binding once to distinguish e.g. 1 from "1" and True.
+            reply = None
 
-def run(app, function, case, source=None) -> bool:
-    """The fixture runner starts a separate process for each native case."""
+            def submit(self, inputs):
+                if self.reply is not None:
+                    raise ValueError
+                self.reply = prepared.submit(inputs)
+                return self.reply
 
-    def exercise(description, submit):
-        replies = []
+        submission = Submission()
+        session = runtime.Session()
+        session.root = session.form(name, (submission, name, doc, fields), settings)
+        form = send(session, action="open")["root"]
+        booleans = {key for key, kind, *_ in fields if kind == "bool"}
+        values = draft(form, case["native"], booleans)
+        wire = send(session, action="submit", id=form["id"], values=values)
+        return submission.reply is not None and _matches(submission.reply, wire, case)
 
-        def record(values):
-            reply = submit(values)
-            replies.append(reply)
-            return reply
-
-        if any(
-            field["control"]
-            in ("file", "strings", "repeatable_text", "nullable_repeatable_text")
-            for field in description["fields"]
-        ):
-            return False
-        form = _desktop.form_widget(description, submit=record)
-        try:
-            form.show()
-            form.activateWindow()
-            app.processEvents()
-            if not _fill(description["fields"], case["native"]):
-                return False
-            button = form.findChild(QPushButton, "submit")
-            if not _named(button, description["button"]):
-                return False
-            QTest.keyClick(button, Qt.Key.Key_Space)
-            while form.property("hugPending"):
-                # Yield the GIL to the submit thread and its asyncio loop.
-                # The parent process bounds the entire fixture's run time.
-                time.sleep(0.005)
-                app.processEvents()
-            app.processEvents()
-            return len(replies) == 1 and _matches(form, replies[0], case, description)
-        finally:
-            form.close()
-
-    return _worker.fixture_native(function, exercise, source)
+    return _worker._fixture_plan(function, "ui", check)

@@ -59,6 +59,14 @@ def plan(path: Path, name: str, cli: Path) -> int:
             for index, case in enumerate(fixture["cases"], 1)
         ],
     }
+    if page and any("native" in case for case in fixture["cases"]):
+        report["native_contract"] = {
+            "transport": "flutter_session",
+            "reset": "intent_only",
+            "focus": "intent_only",
+            "refresh": "explicit_linked_read",
+            "widget_checks": False,
+        }
     print(json.dumps(report))
     return 0
 

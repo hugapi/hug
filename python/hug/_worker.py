@@ -1218,19 +1218,6 @@ def fixture_ui(function, exercise, source=None):
     return _fixture_plan(function, "fixture", check)
 
 
-def fixture_native(function, exercise, source=None):
-    import json
-
-    from . import _desktop
-
-    def check(plan):
-        form = _native.desktop_form(plan)
-        settings = json.loads(_fixture_settings(source, plan))
-        return exercise(_desktop._describe(*plan[1:], settings), form.submit)
-
-    return _fixture_plan(function, "ui", check)
-
-
 def fixture_http(function, body: str) -> tuple[int, str, str]:
     return _fixture_plan(
         function, "serve", lambda plan: _native.fixture_http(plan, body)
