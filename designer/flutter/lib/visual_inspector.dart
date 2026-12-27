@@ -467,6 +467,16 @@ class _ResultState extends State<_Result> {
   }
 
   void cleanRoles(Data next, String type) {
+    // Drop unused roles only if removing them cannot resurrect a
+    // conflicting inherited mapping.
+    if (const {'table', 'summary', 'json'}.contains(type) &&
+        base['title'] == null) {
+      next.remove('title');
+    }
+    if (const {'table', 'summary', 'json', 'chart'}.contains(type) &&
+        base['subtitle'] == null) {
+      next.remove('subtitle');
+    }
     if (type != 'custom')
       next.removeWhere((key, _) => _custom.containsKey(key));
     if (!_clockKinds.contains(type)) {
@@ -1065,6 +1075,17 @@ class _ResultState extends State<_Result> {
                     const Text(
                       'Selecting a record shows its details locally. No action runs.',
                     ),
+                  if (mapped)
+                    for (final role in [
+                      if (!mappedRows) 'title',
+                      if (!mappedRows || kind == 'chart') 'subtitle',
+                    ])
+                      if (choice[role] != null)
+                        Text(
+                          local.containsKey(role)
+                              ? 'The $role field ${choice[role]} is still mapped. Switch to Cards to edit it.'
+                              : 'The $role field ${choice[role]} comes from ${owner(role)}. Change it there before hiding the field.',
+                        ),
                   if (mapped && mappedRows) ...[
                     for (final role in [
                       'title',

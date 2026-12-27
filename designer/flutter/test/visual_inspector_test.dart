@@ -84,6 +84,45 @@ Future<void> tap(WidgetTester tester, Finder where) async {
 Future<void> click(WidgetTester t, String what) => tap(t, find.text(what));
 
 void main() {
+  testWidgets('Table releases local Card roles while List retains them', (
+    t,
+  ) async {
+    final draft = Draft(
+      activity(
+        presentation: {
+          'shared': {'kind': 'cards', 'title': 'title', 'subtitle': 'author'},
+        },
+      ),
+    );
+    await draft.show(t);
+    await click(t, 'List');
+    expect(draft.views['shared']['subtitle'], 'author');
+    await click(t, 'Table');
+    expect(draft.views['shared'], {'kind': 'table'});
+    await tap(t, find.byTooltip('Hide author'));
+    expect(draft.views['shared']['fields'], ['title', 'timestamp']);
+  });
+  testWidgets('Inherited card roles remain visible as constraints on a table', (
+    t,
+  ) async {
+    final draft = Draft(
+      activity(
+        presentation: {
+          'shared': {'kind': 'cards', 'title': 'title', 'subtitle': 'author'},
+        },
+      ),
+    );
+    await draft.show(t);
+    await click(t, 'Wide');
+    await click(t, 'Table');
+    expect(
+      find.textContaining('subtitle field author comes from Shared'),
+      findsOneWidget,
+    );
+    expect(find.byTooltip('Hide author'), findsNothing);
+    expect(draft.views['shared']['subtitle'], 'author');
+  });
+
   testWidgets('Renderer and width overlay only their own result mapping', (
     t,
   ) async {
