@@ -214,13 +214,13 @@ void main() {
       expect(find.text('Add a note to this log.'), findsNWidgets(2));
       expect(find.byType(HugRecords), findsNWidgets(2));
       expect(find.byType(Table), findsOneWidget);
-      expect(find.text('title'), findsOneWidget);
+      expect(find.text('Title'), findsOneWidget);
       expect(find.text('Morning walk'), findsNWidgets(2));
       expect(find.text('Robin Lee'), findsNWidgets(2));
-      expect(find.text('created'), findsNWidgets(5));
-      expect(find.text('code'), findsNothing);
+      expect(find.text('Created'), findsNWidgets(5));
+      expect(find.text('Code'), findsNothing);
       expect(find.text('Actual author'), findsNothing);
-      expect(find.text('2026-03-01 09:30 UTC'), findsNWidgets(2));
+      expect(find.text('2026-03-01 09:30:00+00:00'), findsNWidgets(2));
       final left = t.getTopLeft(_select(0, 'writer'));
       final right = t.getTopLeft(_select(0, 'reader'));
       expect(left.dy, right.dy);
@@ -361,7 +361,7 @@ void main() {
       find.text('Check the result view and its fields in studio.'),
       findsOneWidget,
     );
-    expect(find.text('code'), findsNothing);
+    expect(find.text('Code'), findsNothing);
     expect(find.byType(Table), findsNothing);
     host.update(() {
       result['columns'] = ['record._password'];
@@ -471,7 +471,7 @@ void main() {
       wide.addAll({'kind': 'timeline', 'time': 'created', 'title': 'title'});
       await host.show(t);
       expect(find.text('2026-03-01'), findsOneWidget);
-      expect(find.text('2026-03-01 09:30 UTC'), findsOneWidget);
+      expect(find.text('2026-03-01 09:30:00+00:00'), findsOneWidget);
       for (final kind in ['grid', 'list']) {
         host.update(() {
           wide.remove('time');
@@ -480,7 +480,7 @@ void main() {
         await t.pumpAndSettle();
         expect(find.text('Morning walk'), findsNWidgets(2));
         expect(find.text('Robin Lee'), findsNWidgets(2));
-        expect(find.text('code'), findsNothing);
+        expect(find.text('Code'), findsNothing);
       }
       host.update(() => wide.addAll({'kind': 'timeline', 'time': 'title'}));
       await t.pumpAndSettle();

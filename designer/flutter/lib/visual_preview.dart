@@ -1174,14 +1174,14 @@ Widget _records(Data result, _Scene scene) {
   };
   String sample(int i, String key) {
     return switch (kinds[key]) {
-      'bool' => i.isEven ? 'True' : 'False',
+      'bool' => i.isEven ? 'Yes' : 'No',
       'int' => '${i + 1}',
       'float' => '${i + 1}.25',
       'date' => '2026-03-0${i + 1}',
-      'datetime' => '2026-03-0${i + 1} 09:30 UTC',
+      'datetime' => '2026-03-0${i + 1} 09:30:00+00:00',
       'time' => '09:${30 + i}',
       null when key == 'timestamp' || key == 'created' =>
-        '2026-03-0${i + 1} 09:30 UTC',
+        '2026-03-0${i + 1} 09:30:00+00:00',
       'str' || 'string' || null =>
         scene == _Scene.long
             ? 'A long example that wraps across multiple lines to show how this value fits the available space.'
@@ -1205,7 +1205,18 @@ Widget _records(Data result, _Scene scene) {
   }
 
   return HugRecords(
-    columns: columns,
+    fieldNames: columns,
+    columns: [
+      for (final name in columns.cast<String>())
+        name
+            .replaceAll('_', ' ')
+            .toLowerCase()
+            .replaceAllMapped(
+              RegExp(r'(^|[^a-z])([a-z])'),
+              (m) => m[0]!.toUpperCase(),
+            ),
+    ],
+    now: () => DateTime.utc(2026, 3, 5, 10),
     rows: [
       for (var i = 0; i < count; i++)
         [for (final name in columns) sample(i, name)],
