@@ -34,6 +34,27 @@ List<VisualNode> _children(VisualNode node) =>
 double _number(VisualNode node, String key, double fallback) =>
     (node[key] as num?)?.toDouble() ?? fallback;
 
+bool _varies(VisualNode node, String key) =>
+    (node['variants'] as Map?)?.values.any(
+      (v) => (v as Map).containsKey(key),
+    ) ??
+    false;
+
+// A target replaces the whole axis. A lone maximum must never inherit a
+// larger minimum. The explicit automatic choice removes both shared limits.
+void _targetSize(VisualNode node, String axis, Object? value) {
+  if (value == null) return;
+  for (final side in ['min', 'max']) {
+    final key = '${side}_$axis';
+    final limit = value is Map ? value[side] : value;
+    if (limit is int) {
+      node[key] = limit;
+    } else {
+      node.remove(key);
+    }
+  }
+}
+
 // Child slots may be much narrower than a submit or refresh control. Scroll
 // the owning view instead of clipping the control or mounting it twice.
 double _naturalWidth(VisualNode node, {double content = 0}) {
@@ -157,7 +178,7 @@ class HugVisualBlock extends StatelessWidget {
         if (gap != null) positions.add(index);
         children.add(rendered);
       }
-      return {
+      final projected = <String, dynamic>{
         ...item,
         for (final key in const [
           'text',
@@ -174,6 +195,9 @@ class HugVisualBlock extends StatelessWidget {
         if (gap != null && children.length != _children(item).length)
           '_positions': <int>[...positions, _children(item).length],
       };
+      _targetSize(projected, 'width', values['width']);
+      _targetSize(projected, 'height', values['height']);
+      return projected;
     }
 
     final root = project(node);
@@ -293,7 +317,11 @@ class HugVisualBlock extends StatelessWidget {
         body = render(item);
     }
     final inset = _number(item, 'padding', kind == 'card' ? 16 : 0);
-    if (inset > 0) body = Padding(padding: EdgeInsets.all(inset), child: body);
+    // Keep the same ancestors when crossing a breakpoint. Replacing a
+    // wrapper can discard a form or mount a second reader.
+    if (inset > 0 || _varies(item, 'padding')) {
+      body = Padding(padding: EdgeInsets.all(inset), child: body);
+    }
     if (kind == 'card') body = Card(margin: EdgeInsets.zero, child: body);
     body = _size(item, body);
     if (decorate == null &&
@@ -308,10 +336,11 @@ class HugVisualBlock extends StatelessWidget {
   Widget _size(VisualNode item, Widget body) {
     final minH = _number(item, 'min_height', 0);
     final maxH = _number(item, 'max_height', double.infinity);
-    if (maxH.isFinite) {
+    final boundedHeight = maxH.isFinite || _varies(item, 'height');
+    if (boundedHeight) {
       body = SingleChildScrollView(primary: false, child: body);
     }
-    if (minH > 0 || maxH.isFinite) {
+    if (minH > 0 || boundedHeight) {
       body = ConstrainedBox(
         constraints: BoxConstraints(
           minHeight: math.min(minH, maxH),
@@ -322,7 +351,10 @@ class HugVisualBlock extends StatelessWidget {
     }
     final maxW = _number(item, 'max_width', double.infinity);
     final minW = math.max(_naturalWidth(item), _number(item, 'min_width', 0));
-    if (minW > 0 || maxW.isFinite) {
+    if (minW > 0 ||
+        maxW.isFinite ||
+        _varies(item, 'width') ||
+        _varies(item, 'padding')) {
       final inner = body;
       body = LayoutBuilder(
         builder: (context, box) {
@@ -341,7 +373,8 @@ class HugVisualBlock extends StatelessWidget {
           );
         },
       );
-    } else if (item['align'] != null && item['align'] != 'stretch') {
+    } else if (_varies(item, 'align') ||
+        item['align'] != null && item['align'] != 'stretch') {
       body = Align(heightFactor: 1, alignment: _alignment(item), child: body);
     }
     return body;
@@ -508,7 +541,7 @@ class HugVisualBlock extends StatelessWidget {
               ),
           ],
         );
-        if (nowrap) {
+        if (nowrap || _varies(parent, 'wrap')) {
           content = SingleChildScrollView(
             primary: false,
             scrollDirection: Axis.horizontal,
