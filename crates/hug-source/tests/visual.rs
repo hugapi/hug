@@ -346,3 +346,43 @@ fn only_explicit_visible_selection_fills_current_public_text_inputs() {
         Some(serde_json::from_value(json!({"kind":"cards"})).unwrap());
     assert!(plan(&symbols, &saved, SCOPE, &bad).is_err());
 }
+
+#[test]
+fn result_repair_preserves_other_connections_and_refuses_to_orphan_one() {
+    use hug_source::adaptive::visual::propose_result_reset;
+    let source = format!(
+        "{}\ndef history() -> list[Activity]:\n    return _activities\n",
+        include_str!("fixtures/activities.py")
+    );
+    let symbols = symbols_from_text(Path::new(SCOPE), &source).unwrap();
+    let mut design = sample();
+    let reader = "activities.py:history";
+    design.results.insert(
+        reader.into(),
+        serde_json::from_value(json!({"shared":{"kind":"selection","title":"author"}})).unwrap(),
+    );
+    design.prefills.insert(
+        reader.into(),
+        serde_json::from_value(
+            json!({"target":"activities.py:create_activity","fields":{"activity.title":"title"}}),
+        )
+        .unwrap(),
+    );
+    let saved = plan(&symbols, BASE, SCOPE, &design).unwrap();
+    let stale = saved.replace("\"timestamp\"", "\"former_time\"");
+    let (proposal, _, width) = propose_result_reset(&symbols, &stale, SCOPE).unwrap();
+    assert_eq!(width, "wide");
+    assert_eq!(
+        describe(&symbols, &proposal, SCOPE)
+            .unwrap()
+            .design
+            .prefills,
+        design.prefills
+    );
+    design.results.remove("activities.py:activities");
+    let broken = plan(&symbols, BASE, SCOPE, &design)
+        .unwrap()
+        .replace("\"author\"", "\"old_name\"");
+    assert!(describe(&symbols, &broken, SCOPE).is_err());
+    assert!(propose_result_reset(&symbols, &broken, SCOPE).is_none());
+}
