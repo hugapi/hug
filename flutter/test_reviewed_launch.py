@@ -37,6 +37,18 @@ def home():
     return hug.text("Public")
 """
 
+BOOKS = r"""from pathlib import Path
+import hug
+Path("imported").touch()
+
+@hug.page('/books/{book_id}')
+def details(book_id: int):
+    assert type(book_id) is int
+    with Path("calls").open("a") as log:
+        print(book_id,file=log)
+    return hug.column(hug.heading("Book details"), hug.text(str(book_id)))
+"""
+
 MEMBERS = """from pathlib import Path
 Path("provider").touch()
 
@@ -92,6 +104,67 @@ class ReviewedLaunch(unittest.TestCase):
     def untouched(self):
         for name in ("imported", "provider", "opened", "home", "calls", "reads"):
             self.assertFalse((self.root / name).exists(), name)
+
+    def numeric(self, raw="book_id=7", source=BOOKS):
+        self.layout.unlink()
+        self.source.write_text(source)
+        self.pin("--page", "/books/{book_id}", "--page-param", raw)
+        self.untouched()
+
+    def test_numeric_page(self):
+        self.numeric()
+        self.start("file.py")
+        for _ in range(2):
+            children = self.send(OPEN)["root"]["children"]
+            self.assertEqual(children[0]["text"], "Book details")
+            self.assertEqual(children[1]["text"], "7")
+        self.assertEqual(self.calls.read_text(), "7\n")
+        self.assertFalse((self.root / "home").exists())
+
+    def test_numeric_zero_is_not_missing(self):
+        self.numeric("book_id=0")
+        self.start("file.py")
+        self.assertEqual(self.send(OPEN)["root"]["children"][1]["text"], "0")
+        self.assertEqual(self.calls.read_text(), "0\n")
+
+    def test_stale_numeric_receipt_before_import(self):
+        self.numeric()
+        self.refuse("file.py", BOOKS.replace("book_id: int", "book_id: str"))
+        self.assertIn("changed", self.refusal)
+        self.untouched()
+
+    def test_numeric_id_rejections_before_import(self):
+        self.numeric()
+        base = self.command[:-1]
+        for args in [
+            ["book_id=7", "--sign-in"],
+            ["book_id=7", "--page-param", "book_id=0"],
+            ["book_id=-1"],
+            ["book_id=07"],
+            ["book_id=2147483648"],
+            ["wrong=7"],
+        ]:
+            with self.subTest(args=args):
+                self.command = [*base, *args]
+                self.refuse("file.py", BOOKS)
+                self.untouched()
+
+    def test_protected_numeric_page_is_not_a_public_destination(self):
+        guarded = (
+            BOOKS.replace("import hug", "import hug\nfrom members import identify")
+            .replace("book_id}')", "book_id}', provide={'_actor': identify})")
+            .replace("book_id: int)", "book_id: int, *, _actor)")
+        )
+        (self.root / "members.py").write_text(MEMBERS)
+        self.numeric(source=guarded)
+        self.refuse("file.py", guarded)
+        self.untouched()
+
+    def test_replaced_live_binding_cannot_dispatch(self):
+        changed = BOOKS + "\ndetails = lambda book_id: None\n"
+        self.numeric(source=changed)
+        self.refuse("file.py", changed)
+        self.assertFalse(self.calls.exists())
 
     def test_page_control_needs_review_before_import(self):
         self.command.extend(["--page", "/", "--focus-node", "0", "--focus-action"])

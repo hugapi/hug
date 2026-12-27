@@ -58,3 +58,40 @@ Use `hug web --html app.py` for website routing and semantic HTML.
 For maintainer checks, run `python -IB flutter/test_navigation.py` with
 the matching installed core. In `flutter/`, run
 `flutter --no-version-check test --no-pub test/site_navigation_test.dart`.
+
+## Reviewed numeric page trial
+
+The development launcher can open one public component page directly.
+For example, save this in a disposable `books.py` file.
+
+```python
+import hug
+
+
+@hug.page("/books/{book_id}")
+def details(book_id: int):
+    return hug.column(hug.heading("Book details"), hug.text(str(book_id)))
+```
+
+Run `hug library books --root . --json` for import-free inspection. Check
+`numeric_pages` and review the source before using its `module_review`
+value in place of `REV`. Choose one command for a trusted launch.
+
+```sh
+hug ui --project-review REV --page '/books/{book_id}' --page-param book_id=7 books.py
+hug web --project-review REV --page '/books/{book_id}' --page-param book_id=7 books.py
+```
+
+The receipt checks source freshness. It grants no access and does not bind
+the ID. Studio must review the file, route and exact value together each
+time. Use public IDs only because command arguments may be visible locally.
+The page receives an integer. This trial accepts a single final placeholder,
+a synchronous factory with one required plain `int` argument and decimal
+IDs from 0 through 2147483647 without signs or leading zeros.
+
+The selected page opens alone. It does not add a navigation destination or
+expose a new HTTP route. Provider-backed pages, HTML templates and computed
+routes are outside this trial. Static inspection keeps computed text opaque.
+Installed Linux and Chromium trials displayed 0 and 7 with one factory call
+per launch. `test_reviewed_launch.py` covers invalid IDs, altered source,
+protected bindings and repeated opens.
