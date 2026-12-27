@@ -9,7 +9,8 @@ Anyone with file access can read the database directly.
 
 In the Flutter beta shell, start at the root of a matching hug checkout.
 Copy just the example into a new folder. If you already have a disposable
-copy, start in its folder and skip the first three commands.
+copy of this version, start in its folder and skip the first three commands.
+For an older integer-only database, see [Link an older workshop](#link-an-older-workshop).
 
 ```sh
 trial="$(mktemp -d)"
@@ -180,12 +181,58 @@ before allowing anyone in. Keep one writable history and discard clients'
 old drafts before switching. A restored copy lacks later edits and cannot
 detect every stale draft from a different history.
 
+## Link an older workshop
+
+Skip this section for a new workshop or one with no stored sessions yet.
+Earlier copies declared `Session.project` as a plain `int`. The new version
+uses the same `ProjectID` for the form and stored field. Keep the original
+folder intact. Stop all clients and rehearse in a private disposable copy
+with the new `app.py` and a SQLite backup of the original database. These
+commands bypass sign-in. Run them only as the database operator after
+reviewing the code.
+
+Check that the IDs really refer to this workshop's projects. Matching
+numbers alone cannot tell you what a historical ID meant. This example
+allows **both** members to refer to each other's projects. For member-only
+data, review the [owner fields](2.-message-board.md#keep-a-saved-choice-valid)
+before proceeding.
+
+```sh
+python -c 'from app import sessions; print(sessions.plan_migration(link="project"))'
+```
+
+Expect only `project` and the existing session count. A missing project
+or an owner mismatch raises `hug.store.Conflict`. No records are repaired
+or dropped. Use the old code to investigate and correct the source data,
+then make a new trial copy. Keep the same field name and nullability.
+Apply unrelated schema changes separately.
+
+After reviewing the plan, choose a new private backup path.
+
+```sh
+python - <<'PY'
+from app import sessions
+
+print(sessions.migrate(link="project", backup="before-link.sqlite3"))
+print(sessions.count())
+PY
+```
+
+The migration backs up the whole database and rechecks the links under
+the writer lock. It changes only the collection definition. IDs, values,
+revisions and operation keys stay intact. A failed transaction leaves
+the previous definition in place. Keep any backup created during a failed
+attempt. Reopen with the new code and confirm both members see the same
+project titles before resuming work.
+
 ## Read the application in small steps
 
 - Start with [one function and a practice journal](offline-trial.md).
   In the team example, `Project` and `Session` each have one collection.
   A session stores a project ID. `hug.Reference(projects, label="title")`
   gives the input a searchable title and rechecks the ID on submission.
+  Reusing `ProjectID` in `Session` also checks it inside the transaction
+  and prevents removing a project while a session refers to it.
 - `identify` chooses the member. The page requests `_actor` from this
   provider. There is no editable member field. These two disposable
   codes are intended only for local testing.
