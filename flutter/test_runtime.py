@@ -177,6 +177,48 @@ class InstalledBridge(unittest.TestCase):
         finally:
             conn.close()
 
+    def test_appearance_reaches_only_the_current_public_scope(self):
+        self.source.write_text("""import hug
+@hug.page("/")
+def home():
+    return hug.column(hug.heading("Home"),hug.link("Browse", "/tools"))
+@hug.page("/tools")
+def tools():
+    return hug.heading("Tools")
+""")
+        (self.root / "hug.layout.toml").write_text("""[appearance.project]
+version = 1
+rules = { shared = { accent="#123456" } }
+[appearance."file.py:home"]
+version = 1
+rules = { narrow = { scale=120 } }
+[appearance."file.py:tools"]
+version = 1
+rules = { web = { radius=4 } }
+""")
+        self.start("file.py")
+        opened = self.send(OPEN)
+        self.assertEqual(
+            [l["scope"] for l in opened["root"]["appearance"]],
+            ["project", "file.py:home"],
+        )
+        self.assertNotIn("file.py:tools", str(opened))
+
+    def test_form_appearance_and_prompt(self):
+        (self.root / "hug.layout.toml").write_text("""[appearance."file.py"]
+version = 1
+rules = { "web+narrow" = { scale=140 } }
+[visual."file.py"]
+version = 1
+forms = { "file.py:quote" = {confirmation="Get quote?",focus_on_success="weight",clear_on_success=["weight"]} }
+""")
+        self.start(".")
+        root = self.send(OPEN)["root"]
+        self.assertEqual(root["appearance"][0]["rules"]["web+narrow"]["scale"], 140)
+        self.assertEqual(root["children"][0]["confirmation"], "Get quote?")
+        self.assertEqual(root["children"][0]["focus_on_success"], "weight")
+        self.assertFalse(self.calls.exists())
+
     def test_declared_reader_is_separate_from_saving_and_never_replays(self):
         self.source.write_text("""from dataclasses import dataclass
 from pathlib import Path

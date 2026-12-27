@@ -7,7 +7,8 @@ from . import _native, _pages, _worker
 
 
 class Navigation:
-    def __init__(self, session_type, entries, site, aw):
+    def __init__(self, session_type, entries, site, aw, *, style=None):
+        self.style = style
         self.session_type = session_type
         self.entries = entries
         self.aw = aw
@@ -53,6 +54,8 @@ class Navigation:
             row_edits=True,
         )
         page.root = page.component(build())
+        if self.style:
+            self.style(page.root, self.routes[route].function.__name__)
         return page
 
     def open(self, route):
