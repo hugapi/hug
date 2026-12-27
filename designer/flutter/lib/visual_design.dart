@@ -760,7 +760,23 @@ class VisualDesign {
 
   /// Lower only the literal subset supported by the ordinary page planner.
   /// The canvas stays intact until the author approves the generated Python.
-  Data pageSketch() {
+  Data pageSketch({String? group}) {
+    if (group != null) {
+      final selected = flatten(blocks)
+          .where((b) => b['id'] == group)
+          .firstOrNull;
+      if (selected == null ||
+          !const {'row', 'column'}.contains(selected['kind'])) {
+        throw const FormatException(
+          'Choose a row or column from the current layout.',
+        );
+      }
+      // Work from the full layer so we cannot silently publish hidden tools.
+      return {
+        'kind': 'column',
+        'children': [_literalSection(selected)],
+      };
+    }
     if (source['blank'] != true || blocks.isEmpty) {
       throw const FormatException(
         'Start with a heading or paragraph on a blank canvas.',
@@ -772,41 +788,41 @@ class VisualDesign {
         'Use inherited or stacked layout and reset appearance before creating a Python page.',
       );
     }
-    Data convert(Data b) {
-      final kind = b['kind'];
-      final group = kind == 'row' || kind == 'column';
-      if (!group && kind != 'heading' && kind != 'text') {
-        throw FormatException(
-          'A $kind layer needs a visual layout. Use a collection to keep it, or use only headings, paragraphs, rows and columns.',
-        );
-      }
-      final allowed = {'id', 'kind', if (group) 'children' else 'text'};
-      if (b.keys.any((k) => !allowed.contains(k))) {
-        throw FormatException(
-          'Reset additional properties on ${b["id"]} to avoid losing presentation choices.',
-        );
-      }
-      if (group && children(b).isEmpty) {
-        throw FormatException(
-          'Add content to the empty $kind before creating the page.',
-        );
-      }
-      if (!group && (b['text'] as String).trim().isEmpty) {
-        throw const FormatException(
-          'Fill in each heading and paragraph before creating the page.',
-        );
-      }
-      return {
-        'kind': kind,
-        if (group)
-          'children': children(b).map(convert).toList()
-        else
-          'text': b['text'],
-        if (kind == 'heading') 'level': 1,
-      };
-    }
+    return {'kind': 'column', 'children': blocks.map(_literalSection).toList()};
+  }
 
-    return {'kind': 'column', 'children': blocks.map(convert).toList()};
+  static Data _literalSection(Data b) {
+    final kind = b['kind'];
+    final group = kind == 'row' || kind == 'column';
+    if (!group && kind != 'heading' && kind != 'text') {
+      throw FormatException(
+        'A $kind layer needs a visual layout. Choose a section with only headings, paragraphs, rows and columns.',
+      );
+    }
+    final allowed = {'id', 'kind', if (group) 'children' else 'text'};
+    if (b.keys.any((k) => !allowed.contains(k))) {
+      throw FormatException(
+        'Reset additional properties on ${b["id"]} to avoid losing presentation choices.',
+      );
+    }
+    if (group && children(b).isEmpty) {
+      throw FormatException(
+        'Add content to the empty $kind before creating the page.',
+      );
+    }
+    if (!group && (b['text'] as String).trim().isEmpty) {
+      throw const FormatException(
+        'Fill in each heading and paragraph before creating the page.',
+      );
+    }
+    return {
+      'kind': kind,
+      if (group)
+        'children': children(b).map(_literalSection).toList()
+      else
+        'text': b['text'],
+      if (kind == 'heading') 'level': 1,
+    };
   }
 
   Data proposal() => {

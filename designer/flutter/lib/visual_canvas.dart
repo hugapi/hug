@@ -220,15 +220,47 @@ class _CanvasState extends State<_Canvas> {
     });
   }
 
-  Future<void> createPage() => guard(() async {
-    final root = model.pageSketch();
+  Future<void> createPage({String? group}) => guard(() async {
+    final root = model.pageSketch(group: group);
+    if (group != null && model.dirty) {
+      throw const FormatException(
+        'Review and save this layout before copying a group.',
+      );
+    }
     final project = await widget.request({'op': 'rescan'});
     if (project['can_create'] != true ||
-        (project['targets'] as List).isNotEmpty ||
+        (group == null && (project['targets'] as List).isNotEmpty) ||
         (project['recovery'] as List? ?? []).isNotEmpty) {
-      throw const FormatException(
-        'The blank project changed. Check the folder before creating a page.',
+      throw FormatException(
+        group == null
+            ? 'The blank project changed. Check the folder before creating a page.'
+            : 'Open the project folder and resolve interrupted saves before creating a page.',
       );
+    }
+    if (group != null) {
+      final current = project['adaptive'] as Data?;
+      final scope = current?['visual']?['scope'] == model.scope
+          ? current
+          : (await widget.request({
+                  'op': 'adaptive_scope',
+                  'scope': model.scope,
+                  if (current?['scope_revision'] != null)
+                    'scope_revision': current!['scope_revision'],
+                }))['adaptive']
+                as Data?;
+      if (scope?['visual']?['revision'] != model.source['revision']) {
+        throw const FormatException(
+          'The source or layout changed. Reopen it before copying.',
+        );
+      }
+      if (!mounted ||
+          !await _confirm(
+            context,
+            title: 'Copy group to a new Python page?',
+            message: 'Copy the text and nesting into an independent page. The original layout stays in place. The new page has its own route, access rules and styles. Later changes will not sync.',
+            accept: 'Set up page',
+          ))
+        return;
     }
     if (!mounted) return;
     final wrote = await editPages(
@@ -1276,7 +1308,17 @@ class _CanvasState extends State<_Canvas> {
     final panel = VisualInspector(
       initialResultTarget: _resultTargets[resultKey] ?? 'shared',
       onResultTarget: (value) => _resultTargets[resultKey] = value,
-      connections: block['kind'] == 'draft'
+      connections:
+          !blank &&
+              !creating &&
+              unfinished == null &&
+              const {'row', 'column'}.contains(block['kind'])
+          ? OutlinedButton.icon(
+              icon: const Icon(Icons.article_outlined),
+              label: const Text('Copy group to page'),
+              onPressed: () => createPage(group: block['id']),
+            )
+          : block['kind'] == 'draft'
           ? Column(
               crossAxisAlignment: CrossAxisAlignment.start,
               children: [
