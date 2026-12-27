@@ -88,6 +88,7 @@ class HugForm extends StatefulWidget {
     required this.form,
     required this.submit,
     this.inert = false,
+    this.fieldBuilder,
     this.autofocusFirst = false,
     this.chooseFile,
   });
@@ -96,6 +97,9 @@ class HugForm extends StatefulWidget {
   final Future<Map<String, dynamic>> Function(Map<String, dynamic> values)
   submit;
   final bool inert;
+
+  /// Wrap disabled controls in studio selection affordances only.
+  final Widget Function(String name, Widget input)? fieldBuilder;
   final bool autofocusFirst;
   final Future<Uint8List?> Function(int, String?)? chooseFile;
 
@@ -886,7 +890,9 @@ class _HugFormState extends State<HugForm> {
           for (final field in _fields)
             KeyedSubtree(
               key: ObjectKey(_focus[field['name']]),
-              child: _control(field),
+              child: widget.inert && widget.fieldBuilder != null
+                  ? widget.fieldBuilder!(field['name'], _control(field))
+                  : _control(field),
             ),
           FilledButton(
             focusNode: _button,
@@ -934,7 +940,12 @@ class _HugFormState extends State<HugForm> {
               if (hint != null) Text(hint, style: body),
               if (_records case final Map<String, dynamic> records) ...[
                 Text(_result!, style: body),
-                HugRecords(columns: records['columns'], rows: records['rows']),
+                HugRecords(
+                  columns: records['columns'],
+                  rows: records['rows'],
+                  fieldNames: widget.form['field_names'],
+                  presentation: widget.form['presentation'],
+                ),
               ] else if (unwrapped)
                 SingleChildScrollView(
                   scrollDirection: Axis.horizontal,
@@ -956,7 +967,17 @@ class _HugFormState extends State<HugForm> {
 /// A page of public display values in the order supplied by the adapter.
 /// Rendering records never requests data or invokes the source function.
 class HugRecords extends StatelessWidget {
-  const HugRecords({super.key, required this.columns, required this.rows});
+  const HugRecords({
+    super.key,
+    required this.columns,
+    required this.rows,
+    this.fieldNames,
+    this.presentation,
+  });
+
+  /// Stable field names, supplied separately when columns are display labels.
+  final List<dynamic>? fieldNames;
+  final Map<String, dynamic>? presentation;
 
   final List<dynamic> columns;
   final List<dynamic> rows;
@@ -973,6 +994,78 @@ class HugRecords extends StatelessWidget {
         )) {
       return const Text('Cannot display these entries.');
     }
+    final view = _RecordView.resolve(this, MediaQuery.sizeOf(context).width);
+    if (view == null) {
+      // Never fall back to displaying every column after a stale field edit.
+      return const Text('Check the result view and its fields in studio.');
+    }
+    return view;
+  }
+}
+
+/// Render the current page, without a client-side copy of application state.
+class _RecordView extends StatelessWidget {
+  const _RecordView(
+    this.kind,
+    this.columns,
+    this.rows,
+    this.title,
+    this.subtitle,
+  );
+
+  final String kind;
+  final List<String> columns;
+  final List<List<String>> rows;
+  final int? title;
+  final int? subtitle;
+
+  static _RecordView? resolve(HugRecords source, double width) {
+    final names = source.fieldNames ?? source.columns;
+    if (names.length != source.columns.length ||
+        names.any((c) => c is! String) ||
+        (source.presentation != null && names.toSet().length != names.length)) {
+      return null;
+    }
+    final shared = source.presentation?['shared'];
+    final target = source.presentation?[width < 600 ? 'narrow' : 'wide'];
+    if (shared != null && shared is! Map || target != null && target is! Map) {
+      return null;
+    }
+    final props = {if (shared is Map) ...shared, if (target is Map) ...target};
+    final kind = props['kind'] ?? 'auto';
+    if (!const {'auto', 'cards', 'table', 'grid', 'list'}.contains(kind)) {
+      return null;
+    }
+    final fields = props['fields'] ?? names;
+    if (fields is! List ||
+        fields.isEmpty ||
+        fields.toSet().length != fields.length && props['fields'] != null) {
+      return null;
+    }
+    final title = props['title'];
+    final subtitle = props['subtitle'];
+    if ((title != null && (title == subtitle || !fields.contains(title))) ||
+        (subtitle != null && !fields.contains(subtitle))) {
+      return null;
+    }
+
+    final indexes = props['fields'] == null
+        ? List.generate(names.length, (i) => i)
+        : [for (final field in fields) names.indexOf(field)];
+    if (indexes.contains(-1)) return null;
+    return _RecordView(
+      kind,
+      [for (final i in indexes) source.columns[i]],
+      [
+        for (final row in source.rows) [for (final i in indexes) row[i]],
+      ],
+      title == null ? null : fields.indexOf(title),
+      subtitle == null ? null : fields.indexOf(subtitle),
+    );
+  }
+
+  @override
+  Widget build(BuildContext context) {
     final colors = Theme.of(context).colorScheme;
     final text = Theme.of(context).textTheme;
     final border = Border.all(color: colors.outlineVariant);
@@ -990,46 +1083,84 @@ class HugRecords extends StatelessWidget {
         child: const Text('No entries yet.'),
       );
     }
-    return LayoutBuilder(
-      builder: (context, box) {
-        if (box.maxWidth < 400) {
-          return Column(
-            spacing: 10,
-            children: [
-              for (final row in rows)
-                Container(
-                  padding: const EdgeInsets.symmetric(
-                    horizontal: 14,
-                    vertical: 12,
-                  ),
-                  decoration: BoxDecoration(
-                    color: colors.surface,
-                    borderRadius: radius,
-                    border: border,
-                  ),
-                  child: Column(
-                    spacing: 6,
+
+    Widget entry(List<String> row) {
+      Widget primary(int field, TextStyle? style) => Text(
+        row[field],
+        style: style,
+        semanticsLabel: '${columns[field]}, ${row[field]}',
+      );
+      return Container(
+        padding: EdgeInsets.symmetric(
+          horizontal: kind == 'list' ? 0 : 14,
+          vertical: kind == 'list' ? 6 : 12,
+        ),
+        decoration: kind == 'list'
+            ? null
+            : BoxDecoration(
+                color: colors.surface,
+                borderRadius: radius,
+                border: border,
+              ),
+        child: Column(
+          crossAxisAlignment: CrossAxisAlignment.stretch,
+          spacing: 6,
+          children: [
+            if (title case final index?)
+              primary(
+                index,
+                text.titleMedium?.copyWith(
+                  fontWeight: FontWeight.w700,
+                  color: colors.onSurface,
+                ),
+              ),
+            if (subtitle case final index?)
+              primary(
+                index,
+                text.bodyMedium?.copyWith(color: colors.onSurfaceVariant),
+              ),
+            for (int i = 0; i < columns.length; i++)
+              if (i != title && i != subtitle)
+                MergeSemantics(
+                  child: Row(
+                    crossAxisAlignment: CrossAxisAlignment.start,
                     children: [
-                      for (int i = 0; i < columns.length; i++)
-                        MergeSemantics(
-                          child: Row(
-                            crossAxisAlignment: CrossAxisAlignment.start,
-                            children: [
-                              Expanded(
-                                flex: 2,
-                                child: Text(columns[i], style: label),
-                              ),
-                              const SizedBox(width: 12),
-                              Expanded(
-                                flex: 3,
-                                child: Text(row[i], style: value),
-                              ),
-                            ],
-                          ),
-                        ),
+                      Expanded(flex: 2, child: Text(columns[i], style: label)),
+                      const SizedBox(width: 12),
+                      Expanded(flex: 3, child: Text(row[i], style: value)),
                     ],
                   ),
                 ),
+          ],
+        ),
+      );
+    }
+
+    return LayoutBuilder(
+      builder: (context, box) {
+        if (kind == 'grid') {
+          const gap = 10.0;
+          final width = box.hasBoundedWidth ? box.maxWidth : 280.0;
+          final count = ((width + gap) / (260 + gap)).floor().clamp(1, 4);
+          return Wrap(
+            spacing: gap,
+            runSpacing: gap,
+            children: [
+              for (final row in rows)
+                SizedBox(width: (width + gap) / count - gap, child: entry(row)),
+            ],
+          );
+        }
+        if (kind == 'list' ||
+            kind == 'cards' ||
+            kind == 'auto' && box.maxWidth < 400) {
+          return Column(
+            spacing: kind == 'list' ? 0 : 10,
+            children: [
+              for (final (i, row) in rows.indexed) ...[
+                if (kind == 'list' && i > 0) const Divider(),
+                entry(row),
+              ],
             ],
           );
         }
