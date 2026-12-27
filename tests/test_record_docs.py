@@ -19,7 +19,11 @@ GUIDE = (Path(__file__).resolve().parents[1] / "docs/records.md").read_text(
 
 
 def example(language):
-    (block,) = re.findall(rf"```{language}\n(.*?)```", GUIDE, re.DOTALL)
+    (block,) = re.findall(
+        rf"```{language}\n(.*?)```",
+        GUIDE.split("## What source inspection can infer")[0],
+        re.DOTALL,
+    )
     return block
 
 

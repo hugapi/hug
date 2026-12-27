@@ -267,7 +267,7 @@ decorator assertions.
 - `http` supplies a JSON object to the temporary POST route. The test runs
   the HTTP router inside the worker, checks the status, JSON content type
   and response, and never selects a running server or opens a listener.
-- `native` supplies controls for an offscreen desktop form.
+- `native` sends a draft to the installed Flutter session bridge without a window.
 - `browser` supplies controls for a browser form in a fresh headless session.
 - Optional top-level `docs` matches one exact line of `hug docs` output.
 
@@ -399,9 +399,9 @@ field paths. Neither form accepts `parcel.origin._note`. The correction
 must lead to the destination, even though both addresses have a zone.
 Omit an adapter when you don't want to run it.
 
-## Test the desktop form
+## Test the native form contract
 
-Install `hug[native]` to test the desktop form offscreen. In a disposable
+Install `hug[app]` for the Flutter session bridge. In a disposable
 copy of the shipping example, append this case to the `cases` array.
 
 ```json
@@ -411,25 +411,29 @@ copy of the shipping example, append this case to the `cases` array.
 }
 ```
 
-Run `hug test calculate_shipping --interfaces`. The native check tabs
-through the real Qt widgets, checks their labels, enters values and
-activates the submit button. It verifies the returned value and visible
-result. For a correction, use the exact field name and code. For example,
+Run `hug test calculate_shipping --interfaces`. The native adapter opens
+the form through the installed Flutter bridge, prepares its draft from the
+returned controls and submits one JSON request. It checks both the typed
+binding result and the result text returned to Flutter from that submission.
+For a correction, use the exact field name and code. For example,
 `"native": {"weight": "bad"}` goes with
 `"error": {"field": "weight", "code": "invalid_float"}`.
-The named field must receive focus with a visible error and an accessible
-description. No desktop session, browser or server is required.
+The error code must match the binding and the bridge must return a message
+for that field. This check runs without Dart, a display, a browser or a server.
+Use separate Flutter tests for rendering, keyboard actions, focus, accessibility
+and clipboard behavior.
 
 Use public field names and text for ordinary inputs and choices. Use
 JSON booleans for boolean fields, including a required boolean displayed
 as a dropdown. A file picker or repeated input needs a separate test.
 The default desktop launch does not select a test adapter. Without a
-`native` case, this command does not need Qt. When requested, Hug checks
-Qt offscreen support before importing any disposable project copy.
+`native` case, this command does not need Flutter. When requested, hug checks
+the bridge protocol and opens an inert component before importing any
+disposable project copy.
 
 ## Check the same case across interfaces
 
-Install both extras with `hug[native,browser]` and prepare the Playwright
+Install both extras with `hug[app,browser]` and prepare the Playwright
 browser. Replace the shipping fixture in a disposable copy with this file.
 
 ```json
@@ -574,7 +578,7 @@ hug test board.py:home --interfaces --plan --json
 hug test board.py:home --interfaces
 ```
 
-The native adapter needs Qt and the browser adapter needs Playwright with
+The native adapter needs `hug[app]` and the browser adapter needs Playwright with
 a browser installed. To run only the native check, use the revision from
 the plan.
 
@@ -599,7 +603,17 @@ Hug checks one public, parameterless `@hug.page("/")` with one ordinary
 form and one unfiltered table refreshed by that form's success. Surrounding
 headings, text, rows and columns are fine. Layout and control checks need
 the running app. The plan validates the fixture shape without claiming that
-the page matches it. Qt exercises the linked refresh with polling stopped.
+the page matches it.
+
+For version 2 cases with a native adapter, the plan labels reset and focus
+as `intent_only` in `native_contract`. The native adapter checks the form
+and table identities, public columns and success connection in the Flutter
+session. It reads once, submits once
+and reads again only on success. It never polls or retries a write. It
+compares the second response with the expected rows, projects the draft
+using the declared resets and checks the requested focus target. Only a
+running Flutter client can verify actual focus and automatic refresh.
+
 The script-free browser exercises the form submit, redirect and fresh page
 through the local router. This does not exercise JavaScript updates or a
 second browser. Use separate application tests for those interactions,

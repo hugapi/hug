@@ -71,6 +71,10 @@ class ReviewedLibrary(unittest.TestCase):
         )
         return reply["result"]
 
+    def test_dotted_name_is_never_a_shortcut_to_a_local_import(self):
+        self.source.rename(self.root / "calendar.py")
+        self.assertIn(b"FILE.py:FUNCTION", self.reject("calendar.quote", []))
+
     def test_explicit_review_and_current_origin_for_alias(self):
         target = "file.shipping"
         flags = self.flags(target, self.root)

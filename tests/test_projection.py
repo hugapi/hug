@@ -5,10 +5,13 @@ from __future__ import annotations
 import inspect
 import math
 import unittest
-from dataclasses import InitVar, dataclass, field
-from typing import Any, ClassVar
+from dataclasses import InitVar, dataclass, field, replace
+from datetime import UTC, datetime
+from typing import Annotated, Any, ClassVar, Literal
 
-from hug._projection import compile_result
+import hug
+from hug import _native, _worker
+from hug._projection import ProjectionError, compile_result
 
 SECRET = "canary-9a2f"
 
@@ -43,6 +46,24 @@ class Category:
     children: list[Category] = field(default_factory=list)
 
 
+@dataclass(frozen=True, slots=True)
+class Activity:
+    task: Literal["Sand", "Polish"]
+    quantity: Annotated[int, hug.Range(ge=0)]
+    recorded: datetime
+    _private: str = SECRET
+
+
+@dataclass
+class TimedActivity:
+    name: str
+    added_time: datetime = field(init=False)
+    _private: str = field(init=False, default=SECRET)
+
+    def __post_init__(self):
+        self.added_time = datetime.now()
+
+
 class ProjectionTests(unittest.TestCase):
     def setUp(self):
         self.employee = Employee("Ada", SECRET, 150)
@@ -68,6 +89,90 @@ class ProjectionTests(unittest.TestCase):
         )
         with self.assertRaisesRegex(ValueError, r"result\[0\]\[0\]"):
             project({"page": [{"name": "Ada", "salary": 150}]})
+
+    def test_activity_rows_enforce_public_choices_bounds_and_aware_timestamps(self):
+        row = Activity("Sand", 0, datetime(2026, 1, 1, tzinfo=UTC))
+        expected = {
+            "task": "Sand",
+            "quantity": 0,
+            "recorded": "2026-01-01T00:00:00+00:00",
+        }
+        for project in (compile_result(list[Activity]), self.dynamic):
+            self.assertEqual(project([row]), [expected])
+            for change, reason in (
+                ({"task": SECRET}, "task: expected a declared text choice"),
+                ({"task": "sand"}, "task: expected a declared text choice"),
+                ({"quantity": -1}, "quantity: output guarantee failed"),
+                ({"quantity": False}, "quantity: expected int"),
+                ({"quantity": 2**63}, "quantity: expected a signed 64-bit integer"),
+                (
+                    {"recorded": row.recorded.replace(tzinfo=None)},
+                    "recorded: expected an aware datetime",
+                ),
+            ):
+                with self.assertRaisesRegex(
+                    ProjectionError, r"result\[1\]\." + reason
+                ) as error:
+                    project([row, replace(row, **change)])
+                self.assertNotIn(SECRET, str(error.exception))
+            self.assertEqual(
+                project([replace(row, task="Polish")])[0]["task"], "Polish"
+            )
+
+    def test_generated_timestamp_is_output_only_and_local_to_flutter(self):
+        records = []
+
+        def create(activity: TimedActivity):
+            records.append(activity)
+
+        def recent() -> list[TimedActivity]:
+            return records
+
+        def plan(fn, local=True):
+            return _worker._handler(
+                fn,
+                _worker.resolved_signature(fn),
+                "ui" if local else "serve",
+                None,
+                lambda v: v,
+                local_form=local,
+            )
+
+        with _worker.planning():
+            create_plan = plan(create)
+            self.assertEqual([f[0] for f in create_plan[3]], ["activity.name"])
+            read = _native.desktop_form(plan(recent))
+            http = plan(recent, local=False)[0]
+            self.assertEqual(read.submit({})["value"], [])
+            result = _native.desktop_form(create_plan).submit({"activity.name": "Sand"})
+            self.assertEqual(result["status"], "ok")
+            (record,) = records
+            expected = {"name": "Sand", "added_time": record.added_time.isoformat()}
+            self.assertEqual(read.submit({})["value"], [expected])
+            with self.assertRaisesRegex(
+                ProjectionError, r"result\[0\]\.added_time: expected an aware datetime"
+            ):
+                http()
+            record.added_time = datetime(2026, 1, 1, tzinfo=UTC)
+            self.assertEqual(
+                http(), [expected | {"added_time": "2026-01-01T00:00:00+00:00"}]
+            )
+
+    def test_choice_contract_refuses_unsafe_annotations_and_never_coerces(self):
+        class Impostor(str):
+            def __hash__(self):
+                raise AssertionError("Must check type before looking up the value")
+
+        for hint in (Literal[1], Literal[SECRET, False], Literal["\ud800"]):
+            with self.assertRaises(ProjectionError) as error:
+                compile_result(hint)
+            self.assertNotIn(SECRET, str(error.exception))
+        project = compile_result(Literal["", "Café"] | None)
+        for value in ("", "Café", None):
+            self.assertEqual(project(value), value)
+        for value in (Impostor("Café"), True, ["Café"], b""):
+            with self.assertRaises(ProjectionError):
+                project(value)
 
     def test_private_annotations_are_not_needed_at_runtime(self):
         @dataclass

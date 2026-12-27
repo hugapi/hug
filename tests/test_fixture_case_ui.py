@@ -11,7 +11,7 @@ from pathlib import Path
 
 from test_runtime import HUG
 
-HAS_QT = importlib.util.find_spec("PySide6") is not None
+HAS_FLUTTER = importlib.util.find_spec("hug_flutter") is not None
 
 
 class SelectedForm(unittest.TestCase):
@@ -100,11 +100,11 @@ def quote(weight: float):
 
     def test_unavailable_ui_is_checked_only_when_selected(self):
         self.assertIn("hug[browser]", self.select("browser", status=2))
-        if not HAS_QT:
-            self.assertIn("hug[native]", self.select("native", status=2))
+        if not HAS_FLUTTER:
+            self.assertIn("hug[app]", self.select("native", status=2))
         self.check_single_submission("python")
 
-    @unittest.skipUnless(HAS_QT, "requires hug[native]")
+    @unittest.skipUnless(HAS_FLUTTER, "requires hug[app]")
     def test_native_does_not_require_a_working_browser(self):
         self.check_single_submission("native")
 

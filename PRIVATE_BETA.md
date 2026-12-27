@@ -1,7 +1,7 @@
 # hug 3 private beta 1
 
-The [Flutter-first checkpoint](FLUTTER_FIRST.md) uses core 60c42d84 and
-studio 541bdde6. New beta terminals use Flutter for apps and studio.
+The [Flutter-first checkpoint](FLUTTER_FIRST.md) uses core be2eac09 and
+studio 81f678de. New beta terminals use Flutter for apps and studio.
 The installed environment is Qt-free. Source retirement remains open.
 
 For [independent execution](MORNING.md), open a fresh beta terminal and

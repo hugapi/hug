@@ -11,7 +11,6 @@ import tempfile
 import unittest
 from pathlib import Path
 from typing import Annotated
-from unittest.mock import patch
 
 import hug
 from hug import _native, _worker
@@ -262,14 +261,11 @@ def span(start: Reading, end: Reading) -> Reading:
         self.assertEqual(report.count(": FAIL"), 3)
         self.assertFalse(self.calls.exists())
 
-    @unittest.skipUnless(importlib.util.find_spec("PySide6"), "requires hug[native]")
+    @unittest.skipUnless(importlib.util.find_spec("hug_flutter"), "requires hug[app]")
     def test_clear_after_success_restores_numeric_defaults_for_next_submission(self):
-        from PySide6.QtWidgets import QApplication, QLineEdit, QPushButton
+        from hug import _native_fixture, _native_page_fixture
 
-        from hug import _desktop
-
-        with patch.dict(os.environ, QT_QPA_PLATFORM="offscreen"):
-            app = QApplication.instance() or QApplication([])
+        runtime = _native_fixture.probe()
         records = []
 
         def record(
@@ -280,39 +276,42 @@ def span(start: Reading, end: Reading) -> Reading:
         ):
             records.append((minutes, amount, text, retained))
 
-        def exercise(description, submit):
-            form = _desktop.form_widget(
-                description,
-                submit=submit,
-                clear_on_success=["minutes", "amount", "text"],
+        def exercise(plan):
+            session = runtime.Session()
+            session.root = session.form(
+                "record",
+                (_native.desktop_form(plan), *plan[1:]),
+                {},
+                clear=["minutes", "amount", "text"],
             )
-            self.addCleanup(form.deleteLater)
-            self.addCleanup(form.close)
-            form.show()
-            app.processEvents()
-            inputs = [
-                form.findChild(QLineEdit, name)
-                for name in ("minutes", "amount", "text", "retained")
-            ]
-            submit_button = form.findChild(QPushButton, "submit")
-            for field, value in zip(inputs, ("-1", "2.5", "draft", "4"), strict=True):
-                field.setText(value)
-            submit_button.click()
+            form = _native_fixture.send(session, action="open")["root"]
+            values = {
+                "minutes": "-1",
+                "amount": "2.5",
+                "text": "draft",
+                "retained": "4",
+            }
+
+            def submit():
+                return _native_fixture.send(
+                    session, action="submit", id=form["id"], values=values
+                )
+
+            self.assertIn("minutes", submit()["errors"])
             self.assertEqual(records, [])
+            values["minutes"] = "30"
+            self.assertIn("result", submit())
+            values = _native_page_fixture.after_success(form, values)
             self.assertEqual(
-                [field.text() for field in inputs], ["-1", "2.5", "draft", "4"]
+                values, {"minutes": "0", "amount": "1.5", "text": "", "retained": "4"}
             )
-            inputs[0].setText("30")
-            submit_button.click()
-            self.assertEqual([field.text() for field in inputs], ["0", "1.5", "", "4"])
-            submit_button.click()
+            self.assertIn("result", submit())
             self.assertEqual(records, [(30, 2.5, "draft", 4), (0, 1.5, "", 4)])
 
-        with patch.object(_desktop, "run_task", lambda _, work, done: done(work())):
-            _worker.fixture_native(record, exercise)
+        _worker._fixture_plan(record, "ui", exercise)
 
-    @unittest.skipUnless(importlib.util.find_spec("PySide6"), "requires hug[native]")
-    def test_keyboard_examples_in_native_forms(self):
+    @unittest.skipUnless(importlib.util.find_spec("hug_flutter"), "requires hug[app]")
+    def test_examples_in_native_bridge(self):
         sidecar = self.root / "file.quote_shipping.hug.json"
         fixture = json.loads(sidecar.read_text())
         for case in fixture["cases"]:

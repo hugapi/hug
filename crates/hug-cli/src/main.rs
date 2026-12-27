@@ -389,8 +389,56 @@ fn dispatch() -> Result<u8, String> {
                 if project_review.is_none() && !source::library::public_identifier(module) {
                     return Err("Choose a public module such as file.py. Open an app with hug web FILE.py or a website with hug web --html FILE.py.".into());
                 }
-            } else if target != "." && !trust_library && !target.contains('.') {
-                source::resolve(Path::new("."), &target)?;
+            } else if target != "." {
+                // Local functions win for plain names. A dotted library target
+                // must never become implicit permission to import a Python file.
+                let root = env::current_dir().map_err(|e| e.to_string())?;
+                let explicit_library = library_root.is_some() || trust_library || builtin;
+                let local = !explicit_library && (!target.contains('.') || target.contains(':'));
+                let library = if local {
+                    match source::resolve(&root, &target) {
+                        Ok(_) => false,
+                        Err(error)
+                            if source::library::public_identifier(&target)
+                                && error.starts_with("No matching function") =>
+                        {
+                            true
+                        }
+                        Err(error) => return Err(error),
+                    }
+                } else {
+                    true
+                };
+                if library {
+                    let selected = library::select(&root, &target, library_root.as_deref())?;
+                    if trust_library {
+                        if let Some(expected) = &review {
+                            selected.verify(expected)?;
+                        }
+                    } else {
+                        if builtin
+                            || review.is_some()
+                            || project_review.is_some()
+                            || !types.is_empty()
+                        {
+                            return Err("Browse without trust or binding flags. Review a callable before choosing its input types.".into());
+                        }
+                        let mut options = vec![
+                            target,
+                            "--browse-library".to_owned(),
+                            selected
+                                .root
+                                .path
+                                .into_os_string()
+                                .into_string()
+                                .map_err(|_| "Choose a UTF-8 library root.")?,
+                        ];
+                        if no_open {
+                            options.push("--no-open".into());
+                        }
+                        return flutter::launch(action == "web", options.into_iter());
+                    }
+                }
             }
             let options = env::args().skip(2).filter(|s| s != "--native");
             return flutter::launch(action == "web", options);

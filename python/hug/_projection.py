@@ -7,8 +7,14 @@ from contextlib import contextmanager
 from contextvars import ContextVar
 from dataclasses import fields, is_dataclass
 from datetime import datetime
-from types import MemberDescriptorType, NoneType, SimpleNamespace, UnionType
-from typing import Annotated, Any, Union, get_args, get_origin, get_type_hints
+from types import (
+    BuiltinMethodType,
+    MemberDescriptorType,
+    NoneType,
+    SimpleNamespace,
+    UnionType,
+)
+from typing import Annotated, Any, Literal, Union, get_args, get_origin, get_type_hints
 
 from ._components import Page
 
@@ -125,7 +131,7 @@ def _selection(annotation, include):
     return selected
 
 
-def compile_result(annotation, include=None):
+def compile_result(annotation, include=None, *, local_datetime=False):
     """Compile one trusted runtime annotation into a reusable result filter.
 
     The return value accepts one result. Each invocation owns its cycle
@@ -200,7 +206,10 @@ def compile_result(annotation, include=None):
         raise ProjectionError(f"{path}: convert unsupported result to plain data")
 
     def timestamp(value, path, active):
-        if type(value) is not datetime or value.utcoffset() is None:
+        # Preserve local form times without inventing a timezone.
+        if type(value) is not datetime or (
+            not local_datetime and value.utcoffset() is None
+        ):
             raise ProjectionError(f"{path}: expected an aware datetime")
         return value.isoformat()
 
@@ -218,6 +227,19 @@ def compile_result(annotation, include=None):
             hint = NoneType
         origin = get_origin(hint)
         args = get_args(hint)
+        if origin is Literal:
+            if not args or not all(type(option) is str for option in args):
+                raise ProjectionError(f"{path}: use string Literal choices")
+            choices = frozenset(_scalar(option, str, path) for option in args)
+
+            def choice(value, location, active):
+                if type(value) is not str or value not in choices:
+                    raise ProjectionError(
+                        f"{location}: expected a declared text choice"
+                    )
+                return value
+
+            return choice
         if origin is Annotated:
             from ._invariants import bounds
 
@@ -327,6 +349,14 @@ def compile_result(annotation, include=None):
             return sequence
         if isinstance(hint, type) and is_dataclass(hint):
             return record_plan(hint, path, records, selection)
+        if (
+            hint is sys.modules["datetime"]
+            or type(hint) is datetime
+            or (type(hint) is BuiltinMethodType and hint.__self__ is datetime)
+        ):
+            raise ProjectionError(
+                f"{path}: annotate with the datetime class and assign the timestamp separately"
+            )
         raise ProjectionError(f"{path}: use a plain dataclass, list, dict or scalar")
 
     containers = {kind: build(kind, "result", {}) for kind in (list, tuple, dict)}

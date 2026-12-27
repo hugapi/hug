@@ -123,7 +123,7 @@ def calculate_shipping(parcel: Parcel):
         for index in range(1, 5):
             self.assertIn(f"case {index} browser: PASS", result.stdout)
 
-    @unittest.skipUnless(importlib.util.find_spec("PySide6"), "requires hug[native]")
+    @unittest.skipUnless(importlib.util.find_spec("hug_flutter"), "requires hug[app]")
     def test_documented_record_paths_distinguish_two_zone_controls(self):
         guide = (SHIPPING.parents[2] / "docs/fixtures.md").read_text(encoding="utf-8")
         section = guide.split("## Test a field inside a record")[1]
@@ -150,7 +150,7 @@ def calculate_shipping(parcel: Parcel):
             self.assertIn(f"case 1 {adapter}: PASS", result.stdout)
             self.assertIn(f"case 2 {adapter}: FAIL", result.stderr)
 
-    @unittest.skipUnless(importlib.util.find_spec("PySide6"), "requires hug[native]")
+    @unittest.skipUnless(importlib.util.find_spec("hug_flutter"), "requires hug[app]")
     def test_documented_cases_across_five_interfaces(self):
         guide = (SHIPPING.parents[2] / "docs/fixtures.md").read_text(encoding="utf-8")
         section = guide.split("## Check the same case across interfaces")[1]
@@ -174,7 +174,7 @@ def calculate_shipping(parcel: Parcel):
     return weight * base + rush
 '''
         adapters = ["browser"]
-        if importlib.util.find_spec("PySide6"):
+        if importlib.util.find_spec("hug_flutter"):
             adapters.append("native")
         result = self.interfaces(
             source, [{"example": "doctest:3", "adapters": adapters}]

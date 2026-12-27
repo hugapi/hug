@@ -620,20 +620,20 @@ def check(wheel: Path, *, forms: bool = False, receipt: Path | None = None):
             raise ValueError("A receipt requires an embedded manual.")
         if forms:
             # Load Hug from the fresh environment before exposing the test
-            # helpers. Require absence so a skipped Qt check or an installed
+            # helpers. Require absence so a skipped Flutter check or an installed
             # Playwright with no Firefox binary cannot mask a dependency leak.
             run(
                 python,
                 "-IB",
                 "-c",
                 "import hug, importlib.util, sys, unittest\n"
-                "for name in ('PySide6', 'playwright'):\n"
+                "for name in ('hug_flutter', 'PySide6', 'playwright'):\n"
                 "    if importlib.util.find_spec(name) is not None:\n"
                 "        raise SystemExit(f'Unexpected {name} in base installation')\n"
                 "sys.path.append(sys.argv.pop(1))\n"
                 "unittest.main(module=None, verbosity=2)",
                 ROOT / "tests",
-                "test_native_fixtures.NativeFixtures.test_missing_qt_stops_before_doctest_or_other_adapters",
+                "test_native_fixtures.NativeFixtures.test_missing_renderer_stops_before_doctest_or_other_adapters",
                 "test_browser_availability.BrowserAvailability.test_missing_browser_stops_before_doctest_and_other_adapters",
                 "test_runtime.RuntimeTests.test_session_and_validation",
                 "test_store.CollectionTests.test_stored_bytes_preserve_encoding_detection_and_duplicate_checks",

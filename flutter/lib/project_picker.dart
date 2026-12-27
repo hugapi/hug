@@ -1,5 +1,7 @@
 import 'package:material_ui/material_ui.dart';
 
+part 'library_review.dart';
+
 typedef ProjectData = Map<String, dynamic>;
 
 /// Navigation reads source. Only explicit review can transition to a live app.
@@ -25,6 +27,8 @@ class _PickerState extends State<ProjectPicker> {
   String? _error;
   String get _module => _view['module'] ?? '';
   bool get _results => _view.containsKey('query');
+  bool get _library => _view.containsKey('library');
+  bool get _compiled => _library && _view['compiled'] == true;
 
   @override
   void dispose() {
@@ -57,6 +61,13 @@ class _PickerState extends State<ProjectPicker> {
   void _browse(String module) => _send({'action': 'browse', 'module': module});
 
   void _find(String text) {
+    if (_library) {
+      final member = text.trim();
+      if (member.isNotEmpty) {
+        _browse(member.startsWith('$_module.') ? member : '$_module.$member');
+      }
+      return;
+    }
     if (text.trim().isNotEmpty) {
       _send({'action': 'search', 'query': text.trim()});
     }
@@ -119,11 +130,12 @@ class _PickerState extends State<ProjectPicker> {
             {
               'title': item['name'],
               'detail': item['kind'],
-              if (const [
-                'source',
-                'package',
-                'namespace',
-              ].contains(item['kind']))
+              if ((_library && item['kind'] == 'compiled') ||
+                  const [
+                    'source',
+                    'package',
+                    'namespace',
+                  ].contains(item['kind']))
                 'module': item['name'],
             },
           for (final item in _view['matches'] ?? const [])
@@ -136,6 +148,7 @@ class _PickerState extends State<ProjectPicker> {
           for (final item in _view['callables'] ?? const [])
             {
               'title': "${item['name']}${item['signature'] ?? ''}",
+              if (_library) 'module': "$_module.${item['name']}",
               'detail': [
                 if (item['evidence'] != 'source')
                   "${item['evidence']} · ${item['origin']}",
@@ -150,7 +163,13 @@ class _PickerState extends State<ProjectPicker> {
               .contains(query),
         );
     if (entries.isEmpty) {
-      return const Center(child: Text('No matching public declarations.'));
+      return Center(
+        child: Text(
+          _compiled
+              ? 'Compiled module. Enter a public function name above to review it, for example sqrt in math.'
+              : 'No matching public declarations.',
+        ),
+      );
     }
     return ListView.builder(
       key: ValueKey((_module, _view['query'])),
@@ -189,7 +208,8 @@ class _PickerState extends State<ProjectPicker> {
             children: [
               Row(
                 children: [
-                  if (_results || _module.isNotEmpty)
+                  if (_results ||
+                      (_library ? up.isNotEmpty : _module.isNotEmpty))
                     IconButton(
                       onPressed: _busy ? null : () => _browse(up.join('.')),
                       tooltip: 'Up to parent',
@@ -217,24 +237,29 @@ class _PickerState extends State<ProjectPicker> {
                   ),
                 ],
               ),
-              const Text('Browse source without running Python.'),
-              TextField(
-                controller: _search,
-                enabled: !_busy,
-                textInputAction: TextInputAction.search,
-                onChanged: (_) => setState(() {}),
-                onSubmitted: _find,
-                decoration: InputDecoration(
-                  labelText: 'Filter this list',
-                  suffixIcon: IconButton(
-                    tooltip: 'Search whole project',
-                    icon: const Icon(Icons.search),
-                    onPressed: _busy || _search.text.trim().isEmpty
-                        ? null
-                        : () => _find(_search.text),
+              if (_library) Text(_origin(_view['library'])),
+              if (_view['function'] == null) ...[
+                const Text('Browse without importing modules.'),
+                TextField(
+                  controller: _search,
+                  enabled: !_busy,
+                  textInputAction: TextInputAction.search,
+                  onChanged: (_) => setState(() {}),
+                  onSubmitted: _find,
+                  decoration: InputDecoration(
+                    labelText: _compiled ? 'Function name' : 'Filter this list',
+                    suffixIcon: IconButton(
+                      tooltip: _library
+                          ? 'Review by name'
+                          : 'Search whole project',
+                      icon: const Icon(Icons.search),
+                      onPressed: _busy || _search.text.trim().isEmpty
+                          ? null
+                          : () => _find(_search.text),
+                    ),
                   ),
                 ),
-              ),
+              ],
               if (_busy) const LinearProgressIndicator(),
               if (_error != null)
                 Semantics(
@@ -256,13 +281,26 @@ class _PickerState extends State<ProjectPicker> {
                   maxLines: 3,
                   overflow: TextOverflow.ellipsis,
                 ),
-              Expanded(child: _entries()),
+              if (_view['function'] case final ProjectData details)
+                Expanded(
+                  child: _LibraryReview(
+                    key: ObjectKey(details),
+                    details: details,
+                    module: _module,
+                    origin: _origin(_view['library']),
+                    enabled: !_busy && _error == null,
+                    send: _send,
+                  ),
+                )
+              else
+                Expanded(child: _entries()),
               if (_view['review'] != null)
                 FilledButton(
                   onPressed: _busy || _error != null ? null : _confirm,
                   child: Text('Review ${_view['file']}'),
                 )
-              else if (!_results &&
+              else if (!_library &&
+                  !_results &&
                   _module.isNotEmpty &&
                   (_view['modules'] as List).isEmpty)
                 const Text(

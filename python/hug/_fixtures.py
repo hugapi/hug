@@ -314,13 +314,17 @@ def _exercise(adapter, name, case):
     if adapter == "native":
         from . import _native_fixture
 
-        app = _native_fixture.offscreen_app()
+        runtime = _native_fixture.probe()
     module = _worker._load(Path("case.py").resolve())
     if "_page" in case:
         from . import _page_case
 
         return _page_case.run(
-            module, name, adapter, case["_page"], app if adapter == "native" else None
+            module,
+            name,
+            adapter,
+            case["_page"],
+            runtime if adapter == "native" else None,
         )
     function, _ = _worker._select(module, "serve", name)[0]
     if adapter == "browser":
@@ -328,7 +332,7 @@ def _exercise(adapter, name, case):
 
         return run(function, case, Path("case.py"))
     if adapter == "native":
-        return _native_fixture.run(app, function, case, Path("case.py"))
+        return _native_fixture.run(runtime, function, case, Path("case.py"))
     if adapter == "python":
         inputs = case["python"]
         positional = ()
@@ -398,12 +402,6 @@ def _process(
         env = {k: os.environ[k] for k in keys if k in os.environ}
         if adapter == "test":
             env["HUG_INTERNAL_DOCTESTS_ONLY"] = "1"
-        if adapter == "native":
-            env["QT_QPA_PLATFORM"] = "offscreen"
-            if sys.platform == "win32" and "SYSTEMROOT" in env:
-                # PySide6 prepends its DLL directory to os.environ["PATH"].
-                # Supply a system-only path, never the caller's search path.
-                env["PATH"] = str(Path(env["SYSTEMROOT"]) / "System32")
         if adapter == "browser":
             from ._browser_fixture import browser_name
 
@@ -443,9 +441,9 @@ def _process(
 
 def _ready(adapter):
     # Test the platform in a clean child, before copying any project files.
-    # Import checks alone miss missing browser binaries and Qt plugins.
+    # Import checks alone miss missing browser binaries and incompatible Flutter bridges.
     probe = (
-        "from hug._native_fixture import offscreen_app; app = offscreen_app()"
+        "from hug._native_fixture import probe; probe()"
         if adapter == "native"
         else "from hug._browser_fixture import probe; probe()"
     )
@@ -571,7 +569,7 @@ def run(path: Path, name: str, cli: Path) -> int:
             return 2
     if "native" in selected and not _ready("native"):
         print(
-            "Native fixtures need hug[native] and the Qt offscreen plugin. No examples ran.",
+            "Native fixtures need hug[app] with a matching Flutter bridge. No examples ran.",
             file=sys.stderr,
         )
         return 2

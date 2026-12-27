@@ -1,7 +1,7 @@
 # Start work on hug 3
 
-The [Flutter-first checkpoint](FLUTTER_FIRST.md) uses core 60c42d84 and
-studio 541bdde6. New beta terminals use Flutter for apps and studio.
+The [Flutter-first checkpoint](FLUTTER_FIRST.md) uses core be2eac09 and
+studio 81f678de. New beta terminals use Flutter for apps and studio.
 The installed environment is Qt-free. Source retirement remains open.
 
 Use **codex/hug-3**. Run `git log -1 --oneline` for the checkout and

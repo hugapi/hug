@@ -60,7 +60,7 @@ class Fixtures(unittest.TestCase):
         )
         self.assertNotIn("private", errors.getvalue() + output.getvalue())
 
-    def test_windows_qt_has_only_the_system_search_path(self):
+    def test_native_fixture_does_not_inherit_search_path_or_display(self):
         with (
             patch.object(sys, "platform", "win32"),
             patch.dict(os.environ, SYSTEMROOT=str(self.root), PATH="private-tools"),
@@ -69,8 +69,8 @@ class Fixtures(unittest.TestCase):
             for source in (None, b"def quote(): pass"):
                 _fixtures._process([sys.executable], "native", source)
                 env = run.call_args.kwargs["env"]
-                self.assertEqual(env["PATH"], str(self.root / "System32"))
-                self.assertEqual(env["QT_QPA_PLATFORM"], "offscreen")
+                self.assertNotIn("PATH", env)
+                self.assertNotIn("QT_QPA_PLATFORM", env)
             _fixtures._process([sys.executable], "python")
             self.assertNotIn("PATH", run.call_args.kwargs["env"])
 

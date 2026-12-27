@@ -323,13 +323,13 @@ run trusted tests. A disposable copy does not isolate external effects.
 ## hug ui
 
 Run `hug ui calculate_shipping` to open a native window. This requires
-`hug[native]`. For an interactive selection, try `hug ui file.py` or
+`hug[app]`. For an interactive selection, try `hug ui file.py` or
 `hug ui .`. A script should supply one unambiguous function.
 
 ## hug web
 
-Run `hug web calculate_shipping` to open a local browser form with the
-base package. To choose your own browser, run
+Run `hug web calculate_shipping` to open a local browser form with
+`hug[app]`. Use `hug web --html calculate_shipping` for a semantic HTML form. To choose your own browser, run
 `hug web --no-open calculate_shipping` and visit the printed address.
 Enter 10, check International and submit to get 45.0. Stop the server
 with Ctrl+C before trying the next command.
@@ -480,44 +480,25 @@ to select one plain function explicitly.
 
 ### Use a desktop window
 
-With the [native extra](installation.md#add-just-the-features-you-use),
-run `hug ui calculate_shipping`. Enter 10 and press Return.
-The desktop window uses Qt Widgets and the same Rust input checks as
-the browser. It starts no HTTP server. Use `hug web calculate_shipping`
-to choose the browser explicitly. A missing desktop runtime never starts a web server.
+With the [app extra](installation.md#add-just-the-features-you-use),
+run `hug ui calculate_shipping`. Enter 10 and submit. Flutter uses a
+private pipe on Linux and a loopback session with `hug web`. Both use
+the same Rust input checks. If a display is unavailable, choose the
+browser explicitly.
 
-Hug starts Qt before importing your application. A missing or unusable
-display can therefore stop the launch before your module runs. Set
-platform options in the environment before launch. If your module uses
-Qt directly, share `QApplication.instance()`. Creating a second application
-in the same process fails.
+From a copy of the board example, run `hug ui board.py` to open its public
+root page. This imports trusted code and can write to the same database as
+`hug dev board.py`. A forced stop can interrupt a write. Check its outcome
+before submitting again.
 
-From a copy of the board example, run `hug ui --native board.py` to
-open its public root page. This imports trusted code and can write to
-the same database as `hug dev board.py`. Close the window to exit.
-On Unix, Ctrl+C with Python's default interrupt handler dismisses a sign-in
-dialog or waits for pending submissions before closing. A forced stop can
-interrupt a write. Check its outcome before submitting again.
+Run `hug ui app.py` in the shipping example. Type a weight, visit
+**Packing guide** and choose **Back** to see your draft. Flutter links
+support public component pages at fixed paths. App navigation keeps
+its own history. For templates, [local images](routes.md#show-a-local-image)
+and [typed links](routes.md#link-to-a-particular-book), use
+`hug web --html app.py`. Mounted assets are public even on a protected page.
 
-For a public page the root factory takes no arguments.
-Run `hug ui --native app.py` in the shipping example to visit a second
-page. The packing guide and Back button keep the draft weight. Public
-navigation opens registered component pages at fixed addresses or
-through [typed links](routes.md#link-to-a-particular-book).
-Tables with `invalidate_on` offer Refresh after a save while `refresh_on`
-updates immediately. Use the web interface for templates.
-
-For [local images](routes.md#show-a-local-image), both interfaces use the
-same explicit `hug.assets` mounts and 8 MiB file limit. A protected page
-does not make mounted files private. Desktop reads the file when the
-image is first shown, without opening a URL. It displays the first frame
-of a PNG, JPEG, GIF or WebP supported by the installed Qt decoders, scaled
-down to fit 480 × 320. Keep the original within 8,192 pixels on either
-axis and 4,194,304 pixels in total. A missing, oversized or unreadable
-image shows **Image unavailable** with its alternative text. Decorative
-images (`alt=""`) fail silently. Images do not take keyboard focus.
-
-For a protected root page, use `hug ui --native --sign-in tracker.py`
+For a protected root page, use `hug ui --sign-in tracker.py`
 with the [issue tracker](https://github.com/hugapi/hug/tree/codex/hug-3/examples/issues).
 The page must declare a provider for its required `_actor` argument.
 Only enter an Authorization value in the masked prompt for an application
@@ -527,7 +508,7 @@ or earlier window grants access.
 
 To start elsewhere, select a fixed component route. For example, if
 `desk.py` registers a protected `@hug.page("/review", ...)`, open it with
-`hug ui --native --page /review --sign-in desk.py`. Check the destination
+`hug ui --page /review --sign-in desk.py`. Check the destination
 in the prompt before entering a value. A public page omits `--sign-in`.
 The path must match a registration exactly. Templates, route parameters,
 query strings and fragments cannot be starting pages. The app need not
@@ -535,9 +516,8 @@ register `/` when you choose a different page. If the route is missing,
 Hug stops. Use a separate window to sign in with a different provider.
 
 The provider runs before reads and writes and again before returning their
-results. [Navigation](routes.md#link-to-a-particular-book) stays within
-pages that use the same provider. Back checks authorization before showing
-a saved draft. A changed account, revoked access or changed page bindings retire
+results. Signed-in pages stay isolated. Open a separate session for
+another destination. A changed account, revoked access or changed page bindings retire
 the session at the next check. Check whether an in-flight change took effect
 before submitting again. Closing a window during a submission keeps it open
 until a result arrives. Close it again after reviewing the outcome.
@@ -673,7 +653,7 @@ does not change your shell startup files.
 
 With the shipping example in the current directory, type `hug ui calc`
 and press Tab. Try `hug web calc` or `hug design --web calc` for
-the browser. Completing `hug ui --native --` suggests only compatible
+the browser. Completing `hug ui --` suggests only compatible
 options. Type the path after `--page` yourself. Completion does not
 enumerate routes.
 

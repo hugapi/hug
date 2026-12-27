@@ -1,45 +1,31 @@
-"""Only the offscreen event loop can release a slow provider or root factory."""
+"""Observe slow page opening, explicit sign-in and cleanup on the Flutter pipe."""
 
-import importlib.util
-import os
-import subprocess
-import sys
+import signal
 import tempfile
+import time
 import unittest
 from pathlib import Path
 
-from test_runtime import HUG
+from flutter_client import client, native
+from test_runtime import HUG, server_process
 
-APP = r"""
-import signal
-import traceback
+APP = """
+import time
 from pathlib import Path
-from threading import Event
-
 import hug
-from PySide6.QtCore import Qt, QTimer
-from PySide6.QtTest import QTest
-from PySide6.QtWidgets import QApplication, QLabel, QLineEdit, QPushButton
-
-case = Path("case").read_text()
-public = Path("public").exists()
-app = QApplication.instance() or QApplication([])
-entered = Event()
-release = Event()
-
 
 def record(event):
     with Path("events").open("a") as log:
         print(event, file=log)
 
-
 def hold():
-    entered.set()
-    if not release.wait(5):
-        record("stalled")
-        raise TimeoutError
+    Path("entered").touch()
+    until = time.monotonic() + 6
+    while not Path("release").exists():
+        if time.monotonic() > until:
+            raise TimeoutError
+        time.sleep(.01)
     record("drained")
-
 
 @hug.lifespan
 def resources():
@@ -48,178 +34,134 @@ def resources():
     finally:
         record("cleanup")
 
-
 def identify(request):
     record("provider")
-    if case != "factory":
+    if not Path("entered").exists() and CASE not in ("factory","close-factory"):
         hold()
-    if case in ("invalid", "escape"):
+    if CASE in ("invalid","close-invalid"):
         raise PermissionError(request.authorization)
     return "actor-canary"
 
-
 @hug.page("/", provide={"_actor": identify})
 def home(*, _actor):
+    assert _actor == "actor-canary"
     record("factory")
-    if case == "factory":
+    if CASE in ("factory","close-factory"):
         hold()
-    return hug.heading("Private " + _actor)
-
+    return hug.heading("Private")
 
 @hug.page("/review")
 def review():
     record("public")
     hold()
-    if case == "invalid":
-        raise ValueError("Check the review layout.")
-    if case == "denied":
+    if CASE in ("invalid","close-invalid"):
+        raise ValueError("private-canary")
+    if CASE == "denied":
         raise PermissionError("permission-canary")
     return hug.heading("Review queue")
+"""
 
+PEER = """
+import os
+import time
 
-timer = QTimer()
-
-
-def drive():
-    try:
-        modal = app.activeModalWidget()
-        if modal:
-            entry = modal.findChild(QLineEdit, "authorization")
-            if entry:
-                assert not Path("events").exists()
-                record("submitted")
-                QTest.keyClicks(entry, "Demo permission-canary")
-                QTest.keyClick(entry, Qt.Key.Key_Return)
-                return
-            if not entered.is_set():
-                return
-            expected = "Opening page" if public else "Opening protected page"
-            assert modal.windowTitle() == expected
-            assert not any("canary" in w.text() for w in modal.findChildren(QLabel))
-            (cancel,) = modal.findChildren(QPushButton)
-            if not cancel.isEnabled():
-                # Observe this on a later event tick, while Python is still blocked.
-                assert modal.isVisible()
-                assert any("Cancelling" in w.text() for w in modal.findChildren(QLabel))
-                record("cancelled")
-                timer.stop()
-                release.set()
-            elif not Path("handled").exists():
-                Path("handled").touch()
-                record("waiting")
-                if case in ("allow", "invalid", "denied"):
-                    release.set()
-                elif case == "quit":
-                    timer.stop()
-                    app.exit(0)
-                    release.set()
-                elif case == "close":
-                    modal.close()
-                elif case == "interrupt":
-                    signal.raise_signal(signal.SIGINT)
-                elif case == "escape":
-                    QTest.keyClick(cancel, Qt.Key.Key_Escape)
-                else:
-                    cancel.click()
-            return
-        for window in app.topLevelWidgets():
-            if window.isVisible() and window.inherits("QScrollArea"):
-                record("opened")
-                assert window.windowTitle() == ("Review queue" if public else "Protected page")
-                timer.stop()
-                window.close()
-    except Exception:
-        traceback.print_exc()
-        release.set()
-        app.exit(1)
-
-
-timer.timeout.connect(drive)
-timer.start(10)
+project = Path(os.environ['TEST_PROJECT'])
+opened = send('open')
+if opened.get('sign_in'):
+    assert opened == {'sign_in': '/'}
+    assert not (project / 'events').exists()
+    if CASE == 'cancel':
+        sys.exit(0)
+    message = {'action': 'sign_in', 'authorization': 'Demo permission-canary'}
+    if CASE.startswith('close'):
+        print('hug:1 ' + json.dumps(message), flush=True)
+        while not (project / 'entered').exists():
+            time.sleep(.01)
+        os.close(sys.stdin.fileno())
+        (project / 'closing').touch()
+        sys.exit(0)
+    reply = send(**message)
+    if CASE == 'invalid':
+        assert reply == {'denied': True}
+        sys.exit(0)
+    assert reply['root']['text'] == 'Private'
+    assert reply['access']
+else:
+    assert opened['root']['text'] == 'Review queue'
+(project / 'opened').touch()
 """
 
 
-@unittest.skipUnless(importlib.util.find_spec("PySide6"), "requires hug[native]")
+@native
 class DesktopOpen(unittest.TestCase):
     def exercise(self, case, *, public=False):
         root = Path(self.enterContext(tempfile.TemporaryDirectory()))
-        (root / "app.py").write_text(APP, encoding="utf-8")
-        (root / "case").write_text(case)
-        options = ["--sign-in"]
-        if public:
-            (root / "public").touch()
-            options = ["--page", "/review"]
-        result = subprocess.run(
-            [HUG, "ui", "--native", *options, "app.py"],
-            cwd=root,
-            env=dict(
-                os.environ, HUG_PYTHON=sys.executable, QT_QPA_PLATFORM="offscreen"
-            ),
-            timeout=12,
-            capture_output=True,
-            check=False,
-            text=True,
-        )
-        output = result.stdout + result.stderr
+        selection = ["--page", "/review"] if public else ["--sign-in"]
+        setup = f"CASE = {case!r}\n"
+        (root / "app.py").write_text(setup + APP, encoding="utf-8")
+        env = self.enterContext(client(setup + PEER))
+        env["TEST_PROJECT"] = str(root)
+        out, err = root / "out", root / "err"
+        with server_process(
+            [HUG, "ui", *selection, "app.py"], env=env, cwd=root, output=out, errors=err
+        ) as process:
+            if case != "cancel":
+                waiting = root / ("closing" if case.startswith("close") else "entered")
+                deadline = time.monotonic() + 5
+                while (
+                    not waiting.exists()
+                    and process.poll() is None
+                    and time.monotonic() < deadline
+                ):
+                    time.sleep(0.01)
+                self.assertTrue(waiting.exists(), err.read_text())
+                self.assertFalse((root / "opened").exists())
+                if case == "interrupt":
+                    process.send_signal(signal.SIGINT)
+                else:
+                    (root / "release").touch()
+            code = process.wait(timeout=8)
+        output = out.read_text() + err.read_text()
         self.assertNotIn("canary", output)
         self.assertNotIn("Traceback", output)
-        self.assertEqual(
-            result.returncode, 2 if case in ("invalid", "denied") else 0, output
-        )
-        if case in ("invalid", "denied"):
-            message = (
-                "Check the review layout."
-                if public and case == "invalid"
-                else "Access required."
-            )
-            self.assertIn(message, result.stderr)
+        self.assertNotIn("http://", output)
+        expected = 0
+        if case == "interrupt":
+            expected = 130
+        elif public and case in ("invalid", "denied"):
+            expected = 2
+        self.assertEqual(code, expected, output)
+        self.assertEqual((root / "opened").exists(), case in ("allow", "factory"))
         events = (root / "events").read_text().splitlines()
-        prefix = ["public"] if public else ["submitted", "provider"]
-        self.assertEqual(events[: len(prefix)], prefix)
         self.assertEqual(events[-1], "cleanup")
-        return events[len(prefix) : -1]
+        return events[:-1]
 
     def test_public_start_drains_before_display_or_reporting_failure(self):
-        self.assertEqual(
-            self.exercise("allow", public=True), ["waiting", "drained", "opened"]
-        )
-        for case in ("invalid", "denied", "quit"):
+        for case in ("allow", "invalid", "denied"):
             with self.subTest(case=case):
                 self.assertEqual(
-                    self.exercise(case, public=True), ["waiting", "drained"]
+                    self.exercise(case, public=True), ["public", "drained"]
                 )
 
-    def test_cancel_or_close_discards_pending_public_page(self):
-        for case in ("button", "close", "escape"):
-            with self.subTest(case=case):
-                self.assertEqual(
-                    self.exercise(case, public=True),
-                    ["waiting", "cancelled", "drained"],
-                )
-
-    def test_waiting_for_initial_access_runs_provider_and_page_once(self):
+    def test_sign_in_checks_identity_before_and_after_the_factory(self):
         self.assertEqual(
-            self.exercise("allow"), ["waiting", "drained", "factory", "opened"]
+            self.exercise("allow"), ["provider", "drained", "factory", "provider"]
         )
-        self.assertEqual(self.exercise("invalid"), ["waiting", "drained"])
-
-    def test_cancel_during_provider_skips_factory_and_discards_late_denial(self):
-        for case in ("button", "escape", "close"):
-            with self.subTest(case=case):
-                self.assertEqual(
-                    self.exercise(case), ["waiting", "cancelled", "drained"]
-                )
-
-    def test_cancel_during_factory_discards_the_late_page_before_cleanup(self):
         self.assertEqual(
-            self.exercise("factory"), ["factory", "waiting", "cancelled", "drained"]
+            self.exercise("factory"), ["provider", "factory", "drained", "provider"]
+        )
+        self.assertEqual(self.exercise("invalid"), ["provider", "drained"])
+
+    def test_cancel_before_submission_never_identifies(self):
+        self.assertEqual(self.exercise("cancel"), [])
+
+    def test_close_during_sign_in_discards_reply_and_cleans_up(self):
+        self.assertEqual(self.exercise("close"), ["provider", "drained"])
+        self.assertEqual(self.exercise("close-invalid"), ["provider", "drained"])
+        self.assertEqual(
+            self.exercise("close-factory"), ["provider", "factory", "drained"]
         )
 
-    @unittest.skipUnless(os.name == "posix", "requires Unix SIGINT")
-    def test_ctrl_c_cancels_and_drains(self):
-        for public in (True, False):
-            with self.subTest(public=public):
-                self.assertEqual(
-                    self.exercise("interrupt", public=public),
-                    ["waiting", "cancelled", "drained"],
-                )
+    def test_interrupt_during_opening_cleans_up(self):
+        self.assertEqual(self.exercise("interrupt", public=True), ["public"])
+        self.assertEqual(self.exercise("interrupt"), ["provider"])

@@ -6,7 +6,7 @@ Start with the [integrated baseline and next three tasks](FOUNDATION.md).
 
 The current priority is [private beta 1](PRIVATE_BETA.md). Production gates remain open.
 
-[Accepted HOPEs at 91f2d53](https://github.com/hugapi/HOPE/tree/91f2d53359981499ec94f373adb420fbaa75c125/all)
+[Accepted HOPEs at 4e39262](https://github.com/hugapi/HOPE/tree/4e39262701be933871932fb598d8f0658788728e/all)
 define the scope. [Implementation status](IMPLEMENTATION_STATUS.md) tracks evidence.
 The [engineering queue](BACKLOG.md) records parallel ownership and next work.
 The roadmap is an ordered set of gates. Advance independent work in parallel.
@@ -25,8 +25,8 @@ Never infer a passing gate from an API name, a build or an accepted design.
 
 ## Review each increment
 
-[Progressive Complexity](https://github.com/hugapi/HOPE/blob/91f2d53359981499ec94f373adb420fbaa75c125/all/HOPE-331--Progressive-Complexity.md)
-and [First-Class Invariants](https://github.com/hugapi/HOPE/blob/91f2d53359981499ec94f373adb420fbaa75c125/all/HOPE-332--First-Class-Invariants.md)
+[Progressive Complexity](https://github.com/hugapi/HOPE/blob/4e39262701be933871932fb598d8f0658788728e/all/HOPE-331--Progressive-Complexity.md)
+and [First-Class Invariants](https://github.com/hugapi/HOPE/blob/4e39262701be933871932fb598d8f0658788728e/all/HOPE-332--First-Class-Invariants.md)
 apply across the gates. Record the visible benefit, concepts introduced,
 duplicate declarations and cost of undoing each change.
 
@@ -87,9 +87,9 @@ Keep provider setup, explicit publication and verification separately timed.
 
 ## Native and web interfaces
 
-[HOPE 326](https://github.com/hugapi/HOPE/blob/91f2d53359981499ec94f373adb420fbaa75c125/all/HOPE-326--Native-and-Web-Interfaces.md)
+[HOPE 326](https://github.com/hugapi/HOPE/blob/4e39262701be933871932fb598d8f0658788728e/all/HOPE-326--Native-and-Web-Interfaces.md)
 requires independent desktop and browser hosts for applications and hug studio.
-[HOPE 330](https://github.com/hugapi/HOPE/blob/91f2d53359981499ec94f373adb420fbaa75c125/all/HOPE-330--Flutter-Application-Rendering.md)
+[HOPE 330](https://github.com/hugapi/HOPE/blob/4e39262701be933871932fb598d8f0658788728e/all/HOPE-330--Flutter-Application-Rendering.md)
 selects Flutter for desktop, mobile and web applications, including studio.
 Retain semantic HTML for websites, progressive enhancement and documentation.
 The first gate is a [local Flutter trial](PRIVATE_BETA.md#flutter-preview)
@@ -132,7 +132,7 @@ presentation in TOML. A draft is an intermediate result.
 
 ## First-class examples
 
-[HOPE 327](https://github.com/hugapi/HOPE/blob/91f2d53359981499ec94f373adb420fbaa75c125/all/HOPE-327--First-Class-Examples.md)
+[HOPE 327](https://github.com/hugapi/HOPE/blob/4e39262701be933871932fb598d8f0658788728e/all/HOPE-327--First-Class-Examples.md)
 uses one reviewed example across inspection, documentation, forms and
 explicit tests. Keep private inputs, authority and real results out of
 inert previews. Require independent failure, stale signature repair and
@@ -140,14 +140,23 @@ disposable adapter runs before closing this gate.
 
 ## Existing libraries
 
-[HOPE 328](https://github.com/hugapi/HOPE/blob/91f2d53359981499ec94f373adb420fbaa75c125/all/HOPE-328--Using-Existing-Python-Libraries.md)
+[HOPE 328](https://github.com/hugapi/HOPE/blob/4e39262701be933871932fb598d8f0658788728e/all/HOPE-328--Using-Existing-Python-Libraries.md)
 extends M1 and M3 discovery to existing libraries. Separate source browsing,
 trusted inspection and invocation. Test module navigation, corrections and
 reviewed reuse across both renderers and both studio hosts.
 
 ## Adaptive project milestone
 
-[HOPE 329](https://github.com/hugapi/HOPE/blob/91f2d53359981499ec94f373adb420fbaa75c125/all/HOPE-329--Adaptive-Application-Discovery-and-Layout.md)
+[HOPE 329](https://github.com/hugapi/HOPE/blob/4e39262701be933871932fb598d8f0658788728e/all/HOPE-329--Adaptive-Application-Discovery-and-Layout.md)
 is foundational to M1, M4 and M5. Private beta 1 starts with independent
 shipping and addition forms in one window. Next verify lazy project
 navigation, duplicate names, inherited overrides and paired editor saves.
+
+## Visual application authoring
+
+[HOPE 333](https://github.com/hugapi/HOPE/blob/4e39262701be933871932fb598d8f0658788728e/all/HOPE-333--Visual-Application-Authoring.md)
+is foundational across discovery, composition, rendering and studio.
+Follow the [studio implementation goal](STUDIO_GOAL.md). First prove a
+module can gain a responsive result view and custom content with no Python
+change. Then demonstrate the reverse journey from a blank canvas and
+design and Run at each scope. Verify independent apps after studio closes.

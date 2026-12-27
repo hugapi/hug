@@ -280,9 +280,14 @@ class _RecentState extends State<_Recent> {
     }
     final writers =
         (widget.node['refresh'] as String?)?.split(' ') ?? const <String>[];
-    _subscription = widget.events
-        .where(writers.contains)
-        .listen((_) => _load());
+    _subscription = widget.events.where(writers.contains).listen((_) {
+      // Generated history puts new entries first. Authored tables keep their page.
+      if (widget.node['automatic'] == true) {
+        _go(null);
+      } else {
+        _load();
+      }
+    });
     final seconds = widget.node['every'] as int?;
     if (seconds != null) {
       _poll = Timer.periodic(Duration(seconds: seconds), (_) => _load());
@@ -422,6 +427,11 @@ class _RecentState extends State<_Recent> {
           )
         else if (_rows == null)
           const LinearProgressIndicator()
+        else if (widget.node['automatic'] == true)
+          Padding(
+            padding: const EdgeInsets.only(top: 8),
+            child: HugRecords(columns: columns, rows: _rows!),
+          )
         else if (_rows!.isEmpty)
           const Text('No entries yet.')
         else

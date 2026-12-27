@@ -12,6 +12,44 @@ from zipfile import ZipFile
 HERE = Path(__file__).resolve().parent
 build = runpy.run_path(str(HERE / "build_offline.py"))
 check = runpy.run_path(str(HERE / "check.py"))
+correction = runpy.run_path(str(HERE / "check_correction.py"))
+
+
+class Correction(unittest.TestCase):
+    def test_no_device_contact_outside_sandbox(self):
+        with (
+            patch.object(Path, "read_text", return_value="a\nb\nlo: 0\neth0: 0"),
+            patch("subprocess.check_output") as command,
+            self.assertRaisesRegex(RuntimeError, "loopback"),
+        ):
+            correction["check"]()
+        command.assert_not_called()
+
+    def test_unrelated_avd_refused_before_app_launch(self):
+        with (
+            patch.object(Path, "read_text", return_value="a\nb\nlo: 0"),
+            patch.object(Path, "exists", return_value=False),
+            patch(
+                "subprocess.check_output",
+                side_effect=[
+                    "List of devices attached\nemulator-5554\tdevice",
+                    "1",
+                    "other",
+                ],
+            ) as command,
+            self.assertRaisesRegex(RuntimeError, "offline_35"),
+        ):
+            correction["check"]()
+        self.assertEqual(command.call_count, 3)
+        self.assertEqual(command.call_args.args[0][-1], "ro.boot.qemu.avd_name")
+
+    def test_only_synthetic_single_row(self):
+        sample = "Recent\nEntry\n1\nRevision\n2\nLocal Time\n12:00\nTask\nSand\nQuantity\n4\nNote\nBirch"
+        row = correction["row"]
+        self.assertEqual(row([{"content-desc": sample}]), (2, "12:00", 4))
+        for other in [sample.replace("Birch", "Other"), sample + "\n" + sample]:
+            with self.assertRaisesRegex(RuntimeError, "synthetic"):
+                row([{"content-desc": other}])
 
 
 class Build(unittest.TestCase):

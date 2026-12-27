@@ -1,7 +1,5 @@
-"""Exercise a private operation from a separate installed Qt client."""
+"""Exercise a private operation from a separate installed Flutter bridge."""
 
-import importlib.util
-import inspect
 import os
 import subprocess
 import sys
@@ -11,6 +9,8 @@ import unittest
 from contextlib import contextmanager
 from pathlib import Path
 
+from flutter_client import client as flutter_client
+from flutter_client import native
 from test_runtime import HUG, server_process
 
 
@@ -70,89 +70,39 @@ def destination(operation):
         assert not (client / "calls").exists()
 
 
-def _schedule():
-    """Drive Qt from the test interpreter, independent of either project."""
-    import traceback
-
-    from PySide6.QtCore import Qt, QTimer
-    from PySide6.QtTest import QTest
-    from PySide6.QtWidgets import (
-        QApplication,
-        QCheckBox,
-        QLabel,
-        QLineEdit,
-        QPlainTextEdit,
-        QPushButton,
-    )
-
-    app = QApplication.instance() or QApplication([])
-
-    def drive():
-        try:
-            assert app.platformName() == "offscreen"
-            (window,) = [w for w in app.topLevelWidgets() if w.isVisible()]
-            submit = window.findChild(QPushButton, "submit")
-            result = window.findChild(QPlainTextEdit, "result")
-            status = window.findChild(QLabel, "status")
-            assert not result.isVisible()
-
-            def enter(field, value):
-                field.setFocus()
-                field.clear()
-                QTest.keyClicks(field, value)
-                QTest.keyClick(field, Qt.Key.Key_Return)
-                deadline = time.monotonic() + 5
-                while not submit.isEnabled() and time.monotonic() < deadline:
-                    QTest.qWait(10)
-                assert submit.isEnabled()
-
-            if name := window.findChild(QLineEdit, "name"):
-                enter(name, "007")
-                assert result.toPlainText() == "Hello 007", status.text()
-            else:
-                weight = window.findChild(QLineEdit, "weight")
-                enter(weight, "-1")
-                assert weight.text() == "-1" and weight.hasFocus(), status.text()
-                assert not result.isVisible()
-                enter(weight, "0")
-                assert result.toPlainText() == "0.0", status.text()
-                window.findChild(QCheckBox, "international").setChecked(True)
-                enter(weight, "10")
-                assert result.toPlainText() == "45.0", status.text()
-            assert result.isVisible()
-            window.close()
-            print("Qt completed")
-            app.quit()
-        except Exception:  # noqa: BLE001 - surface callback failures in child stderr
-            traceback.print_exc()
-            app.exit(1)
-
-    QTimer.singleShot(0, drive)
-    return app
-
-
-@unittest.skipUnless(os.name == "posix", "Unix socket trial")
-@unittest.skipUnless(importlib.util.find_spec("PySide6"), "Requires hug[native]")
+@native
 class DesktopDestination(unittest.TestCase):
     def exercise(self, operation, expected):
-        with destination(operation) as (client, args, calls):
-            # A remote client must work without importing either application.
-            bootstrap = (
-                "import sys, time\nfrom hug import _execution\n"
-                + inspect.getsource(_schedule)
-                + "\napp = _schedule()\nraise SystemExit(_execution.main(sys.argv[1:]))\n"
-            )
+        peer = """
+form = send('open')['root']
+assert 'result' not in form
+def submit(**values):
+    return send('submit', id=form['id'], values=values)
+if form['id'] == 'greeting':
+    assert submit(name='007') == {'result': 'Hello 007'}
+else:
+    assert form['id'] == 'quote_shipping'
+    invalid = submit(weight='-1', international=False)
+    assert 'weight' in invalid['errors'] and 'result' not in invalid
+    assert submit(weight='0', international=False) == {'result': '0.0'}
+    assert submit(weight='10', international=True) == {'result': '45.0'}
+print('Flutter completed', file=sys.stderr)
+"""
+        with (
+            destination(operation) as (client, args, calls),
+            flutter_client(peer) as env,
+        ):
             result = subprocess.run(
-                [sys.executable, "-IB", "-c", bootstrap, "ui", *args],
+                [HUG, "ui", *args],
                 cwd=client,
-                env=dict(os.environ, QT_QPA_PLATFORM="offscreen"),
+                env=env,
                 capture_output=True,
                 text=True,
                 timeout=20,
                 check=False,
             )
             self.assertEqual(result.returncode, 0, result.stderr)
-            self.assertIn("Qt completed", result.stdout, result.stderr)
+            self.assertIn("Flutter completed", result.stderr)
             self.assertNotIn("http://", result.stdout + result.stderr)
             self.assertEqual(calls.read_text().splitlines(), ["called"] * expected)
 

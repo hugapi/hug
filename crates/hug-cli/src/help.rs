@@ -118,7 +118,7 @@ Use --example to verify one trusted example without printing its values.
 Use --json for a redacted report. Add --show-result only for reviewed public results.
 Run doctests and @hug.example assertions for the selected function. --interfaces runs only
 explicit adapter fixtures. Use trusted code and disposable data.
-Choose native for an offscreen Qt form or browser for Playwright.
+Choose native for the Flutter session bridge (no window) or browser for Playwright.
 See the interface fixture guide in hug docs --manual.
 Exit 0 on success, 1 on failure and 2 for missing examples or usage errors."
         }

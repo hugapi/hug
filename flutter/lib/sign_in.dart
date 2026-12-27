@@ -70,21 +70,23 @@ class _SignInState extends State<SignIn> {
               'Continue only if you trust this local application. Its provider receives the full Authorization value for this session. Include the scheme if required.',
             ),
             const SizedBox(height: 20),
-            TextField(
-              controller: _value,
-              focusNode: _focus,
-              autofocus: true,
-              readOnly: _busy,
-              obscureText: true,
-              enableSuggestions: false,
-              autocorrect: false,
-              decoration: InputDecoration(
-                labelText: 'Authorization',
-                errorText: _error,
-                errorMaxLines: 3,
+            // Flutter web can leave a focused password field read-only after
+            // a denial. Remove the editing client while checking access.
+            if (!_busy)
+              TextField(
+                controller: _value,
+                focusNode: _focus,
+                autofocus: true,
+                obscureText: true,
+                enableSuggestions: false,
+                autocorrect: false,
+                decoration: InputDecoration(
+                  labelText: 'Authorization',
+                  errorText: _error,
+                  errorMaxLines: 3,
+                ),
+                onSubmitted: (_) => _submit(),
               ),
-              onSubmitted: (_) => _submit(),
-            ),
             const SizedBox(height: 16),
             FilledButton(
               onPressed: _busy ? null : _submit,

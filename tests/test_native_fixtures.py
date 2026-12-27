@@ -1,4 +1,4 @@
-"""Run explicitly selected desktop cases through the installed CLI, including without Qt."""
+"""Run explicitly selected desktop cases through the installed CLI, including without Flutter."""
 
 import importlib.util
 import json
@@ -12,7 +12,7 @@ from unittest.mock import patch
 
 from test_runtime import FIXTURE, HUG
 
-HAS_QT = importlib.util.find_spec("PySide6") is not None
+HAS_FLUTTER = importlib.util.find_spec("hug_flutter") is not None
 
 
 class NativeFixtures(unittest.TestCase):
@@ -65,28 +65,30 @@ def calculate_shipping(weight: float):
                 self.assertIn("case 2", result.stderr)
                 self.assertFalse(self.marker.exists())
 
-    @unittest.skipIf(HAS_QT, "requires the base installation without Qt")
-    def test_missing_qt_stops_before_doctest_or_other_adapters(self):
+    @unittest.skipIf(HAS_FLUTTER, "requires the base installation without Flutter")
+    def test_missing_renderer_stops_before_doctest_or_other_adapters(self):
         result = self.exercise(
             self.probe,
             {"python": {"weight": 10}, "expect": 12.5},
             {"native": {"weight": "10"}, "expect": 12.5},
             status=2,
         )
-        self.assertIn("hug[native]", result.stderr)
+        self.assertIn("hug[app]", result.stderr)
         self.assertNotIn(": PASS", result.stdout)
         self.assertFalse(self.marker.exists())
 
-    @unittest.skipUnless(HAS_QT, "requires hug[native]")
-    def test_offscreen_platform_ready_before_module_import(self):
-        source = (
-            """import os
-if os.environ.get("QT_QPA_PLATFORM") == "offscreen":
-    from PySide6.QtWidgets import QApplication
-    assert QApplication.instance().platformName() == "offscreen"
+    @unittest.skipUnless(HAS_FLUTTER, "requires hug[app]")
+    def test_bridge_ready_before_module_import(self):
+        source = """import os
+import sys
+assert "hug_flutter.runtime" in sys.modules and "PySide6" not in sys.modules
+assert not {"DISPLAY", "WAYLAND_DISPLAY", "QT_QPA_PLATFORM"} & os.environ.keys()
+
+def calculate_shipping(weight: float):
+    return 1.25 * weight
 """
-            + self.probe
-        )
+        from hug import _fixtures
+
         with patch.dict(
             os.environ,
             DISPLAY=":99999",
@@ -94,23 +96,37 @@ if os.environ.get("QT_QPA_PLATFORM") == "offscreen":
             QT_QPA_PLATFORM="private-missing-platform",
             QT_FATAL_WARNINGS="1",
         ):
-            self.exercise(source, {"native": {"weight": "10"}, "expect": 12.5})
+            child = _fixtures._process(
+                [
+                    sys.executable,
+                    "-I",
+                    "-B",
+                    "-m",
+                    "hug._fixtures",
+                    "native",
+                    "calculate_shipping",
+                ],
+                "native",
+                source.encode(),
+                json.dumps({"native": {"weight": "10"}, "expect": 12.5}),
+            )
+            self.assertEqual(child.returncode, 0, child)
 
-    @unittest.skipUnless(HAS_QT, "requires hug[native]")
-    def test_missing_platform_exits_cleanly_in_probe_and_case_before_import(self):
+    @unittest.skipUnless(HAS_FLUTTER, "requires hug[app]")
+    def test_mismatched_bridge_exits_cleanly_in_probe_and_case_before_import(self):
         from hug import _fixtures
 
-        # Restrict plugin discovery in disposable children only.
-        disable = "from PySide6.QtCore import QCoreApplication; QCoreApplication.setLibraryPaths([]); "
+        # Simulate a protocol mismatch in disposable children only.
+        disable = "import hug_flutter; hug_flutter.PROTOCOL_TAG = 'stale'; "
         process = _fixtures._process
         statuses = []
 
-        def without_plugins(cmd, adapter):
+        def with_stale_bridge(cmd, adapter):
             child = process([*cmd[:-1], disable + cmd[-1]], adapter)
             statuses.append(child.returncode)
             return child
 
-        with patch.object(_fixtures, "_process", without_plugins):
+        with patch.object(_fixtures, "_process", with_stale_bridge):
             self.assertFalse(_fixtures._ready("native"))
         self.assertEqual(statuses, [2])
         exercise = (
@@ -125,7 +141,7 @@ if os.environ.get("QT_QPA_PLATFORM") == "offscreen":
         self.assertEqual(child.returncode, 2, child)
         self.assertFalse(self.marker.exists())
 
-    @unittest.skipUnless(HAS_QT, "requires hug[native]")
+    @unittest.skipUnless(HAS_FLUTTER, "requires hug[app]")
     def test_shipping_checkbox_and_express_choice(self):
         domestic = {"native": {"weight": "10"}, "expect": 12.5}
         abroad = {"weight": "10", "international": True}
@@ -145,8 +161,8 @@ if os.environ.get("QT_QPA_PLATFORM") == "offscreen":
         self.assertIn("case 1 native: PASS", result.stdout)
         self.assertIn("case 2 native: PASS", result.stdout)
 
-    @unittest.skipUnless(HAS_QT, "requires hug[native]")
-    def test_replace_and_clear_nonempty_defaults_after_tabbing(self):
+    @unittest.skipUnless(HAS_FLUTTER, "requires hug[app]")
+    def test_replace_and_clear_nonempty_defaults_after_load(self):
         source = r"""def calculate_shipping(international: bool = False,
                        city: str = "Paris", notes: str = "Fragile\nKeep dry"):
     return city + "|" + notes
@@ -166,7 +182,7 @@ if os.environ.get("QT_QPA_PLATFORM") == "offscreen":
         for index in range(1, 4):
             self.assertIn(f"case {index} native: PASS", result.stdout)
 
-    @unittest.skipUnless(HAS_QT, "requires hug[native]")
+    @unittest.skipUnless(HAS_FLUTTER, "requires hug[app]")
     def test_reordered_text_area_preserves_tsv_and_exact_result(self):
         source = r"""def calculate_shipping(rows: str, header: bool = False):
     prefix = "Package\tCost\r\n" if header else ""
@@ -199,7 +215,7 @@ rows = 5
         self.assertIn("case 2 native: FAIL", result.stderr)
         self.assertIn("case 3 native: FAIL", result.stderr)
 
-    @unittest.skipUnless(HAS_QT, "requires hug[native]")
+    @unittest.skipUnless(HAS_FLUTTER, "requires hug[app]")
     def test_stale_presentation_refuses_before_submission(self):
         source = f"""from pathlib import Path
 
@@ -217,7 +233,7 @@ def calculate_shipping(weight: float):
         self.assertIn("case 1 native: FAIL", result.stderr)
         self.assertFalse(self.marker.exists())
 
-    @unittest.skipUnless(HAS_QT, "requires hug[native]")
+    @unittest.skipUnless(HAS_FLUTTER, "requires hug[app]")
     def test_nullable_input_and_result_are_distinct_from_empty_text(self):
         source = "def calculate_shipping(result: str | None = None): return result\n"
         result = self.exercise(
@@ -229,7 +245,7 @@ def calculate_shipping(weight: float):
         for index in range(1, 4):
             self.assertIn(f"case {index} native: PASS", result.stdout)
 
-    @unittest.skipUnless(HAS_QT, "requires hug[native]")
+    @unittest.skipUnless(HAS_FLUTTER, "requires hug[app]")
     def test_binding_errors_never_invoke_and_app_correction_runs_once(self):
         calls = self.root / "calls"
         source = f"""from pathlib import Path
@@ -257,7 +273,7 @@ def calculate_shipping(weight: float):
             self.assertIn(f"case {index} native: PASS", result.stdout)
         self.assertEqual(calls.read_text().splitlines(), ["-1.0"])
 
-    @unittest.skipUnless(HAS_QT, "requires hug[native]")
+    @unittest.skipUnless(HAS_FLUTTER, "requires hug[app]")
     def test_match_exact_error_and_scalar_type(self):
         source = "def calculate_shipping(weight: float): return weight > 0\n"
         invalid = {"weight": "private-input"}
@@ -274,7 +290,7 @@ def calculate_shipping(weight: float):
             self.assertIn(f"case {index} native: FAIL", result.stderr)
         self.assertIn("case 4 native: PASS", result.stdout)
 
-    @unittest.skipUnless(HAS_QT, "requires hug[native]")
+    @unittest.skipUnless(HAS_FLUTTER, "requires hug[app]")
     def test_missing_choice_and_unknown_control_never_submit(self):
         source = f"""from pathlib import Path
 from typing import Literal
@@ -294,12 +310,12 @@ def calculate_shipping(speed: Literal["standard", "express"]):
         for index in range(1, 4):
             self.assertIn(f"case {index} native: FAIL", result.stderr)
 
-    @unittest.skipUnless(HAS_QT, "requires hug[native]")
+    @unittest.skipUnless(HAS_FLUTTER, "requires hug[app]")
     def test_async_submission_yields_to_the_worker(self):
         source = """import asyncio
 import sys
 
-# The GUI must let the worker progress even with infrequent GIL switches.
+# The async bridge must finish submission even with infrequent GIL switches.
 sys.setswitchinterval(0.05)
 
 async def calculate_shipping(weight: float):
@@ -308,7 +324,7 @@ async def calculate_shipping(weight: float):
 """
         self.exercise(source, {"native": {"weight": "10"}, "expect": 12.5})
 
-    @unittest.skipUnless(HAS_QT, "requires hug[native]")
+    @unittest.skipUnless(HAS_FLUTTER, "requires hug[app]")
     def test_fresh_workspaces_and_private_mismatch(self):
         source = """import os
 from pathlib import Path

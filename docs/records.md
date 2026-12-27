@@ -145,7 +145,79 @@ before its first use in the same module. Keep any explicit `__all__`
 consistent with those public names. The initial subset covers plain
 `@dataclass` definitions with optional literal `frozen` and `slots` settings,
 required nested records and fields of type `str`, `int`, `float` or `bool`,
-including `| None`. Private fields need defaults and stay out of the paths.
+including `| None`. A direct `from datetime import datetime`, string
+`Literal` choices and supported numeric `Annotated` bounds also work.
+Declare simple type aliases above the class. Private fields need
+defaults and stay out of the paths.
+
+For example, put these two functions and their shared type in a new
+module and run `hug ui .` or `hug web .`.
+
+```python
+from dataclasses import dataclass
+from datetime import datetime
+from typing import Annotated, Literal
+
+import hug
+
+Member = Literal["Alex", "Sam"]
+Minutes = Annotated[int, hug.Range(ge=0)]
+
+
+@dataclass
+class Activity:
+    name: str
+    added_by: Member
+    added_on: datetime
+    minutes: Minutes = 0
+
+
+_entries: list[Activity] = []
+
+
+def create_activity(activity: Activity):
+    _entries.append(activity)
+
+
+def activities() -> list[Activity]:
+    return _entries
+```
+
+Submit **Create Activity**. The **Activities** table shows the new row
+first. It follows dataclass field order, omits private fields and shows
+ten records at a time. On narrow screens each row becomes a card.
+Closing the process discards this in-memory collection.
+
+For an automatic timestamp, import `field` from `dataclasses` and
+replace `added_on: datetime` with the following line.
+
+```python
+    added_on: datetime = field(init=False, default_factory=datetime.now)
+```
+
+Python assigns the time when constructing the record. It appears only
+in the table. The same behavior works with `field(init=False)` and a
+final `__post_init__(self)` method containing the single assignment
+`self.added_on = datetime.now()`. Use the class from
+`from datetime import datetime` for the annotation.
+
+## When tables refresh
+
+In a plain local Flutter app, a parameterless function returning a
+module list directly can be displayed alongside a form taking that same
+record type. The app reads a snapshot of the list on opening, on manual
+refresh and after a matching form succeeds. It does not call the function
+to read the list. The app applies the declared public result checks.
+A failed read never resubmits the form.
+
+A function that filters, calls a database, runs other code or takes
+parameters stays an explicit action. Its `list[Activity]` result still
+uses a table after submission. Use an authored [reactive
+page](2.-message-board.md) to connect more complex reads and writes.
+
+Plain local Flutter forms preserve
+wall-clock times without adding an offset. Use a timezone-aware datetime
+when storing or publishing a timestamp.
 
 The live worker supports additional Python shapes. With imported classes,
 inheritance, custom methods, computed defaults, ambiguous bindings or an

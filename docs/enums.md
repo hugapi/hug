@@ -21,7 +21,7 @@ Run `hug run quote --speed next-day` to get `950`. Omit the option to get
 you call `quote(Speed.EXPRESS)` directly.
 
 - `hug web quote` opens a browser form with `ground` selected.
-  For the same choice on the desktop, install `hug[native]` and run `hug ui quote`.
+  For the same choice on the desktop, install `hug[app]` and run `hug ui quote`.
 - `hug serve quote` accepts `POST /quote` with `{"speed":"next-day"}`.
   The OpenAPI request schema lists the values in declaration order.
 - `hug run quote --speed EXPRESS` fails before calling `quote`. All three

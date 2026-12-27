@@ -1,117 +1,69 @@
-"""Exercise a single linked form and table in the disposable offscreen child."""
+"""Check a linked Flutter form/table contract in one isolated session."""
 
-import time
-
-from PySide6.QtCore import Qt
-from PySide6.QtTest import QTest
-from PySide6.QtWidgets import (
-    QCheckBox,
-    QLabel,
-    QLineEdit,
-    QPlainTextEdit,
-    QPushButton,
-)
-
-from . import _desktop, _desktop_page, _page_case
-from ._native_fixture import _fill, _named
+from . import _page_case, _pages, _worker
+from ._native_fixture import draft, send
 
 
-def _observed(table, controls, focus):
-    rows = table.rows
-    columns = list(table.columns)
-    if rows.columnCount() != len(columns) or any(
-        rows.horizontalHeaderItem(i).text() != name.replace("_", " ").title()
-        or rows.isColumnHidden(i)
-        for i, name in enumerate(columns)
-    ):
-        return None
-    return {
-        "fields": {
-            name: widget.isChecked()
-            if isinstance(widget, QCheckBox)
-            else _desktop._value(widget)
-            for name, widget in controls.items()
-        },
-        "focus": next((k for k, widget in controls.items() if focus is widget), None),
-        "table": rows.objectName(),
-        "columns": columns,
-        "rows": [
-            {key: rows.item(i, j).text() for j, key in enumerate(columns)}
-            for i in range(rows.rowCount())
-        ],
-    }
+def _leaves(node):
+    if node["kind"] in ("row", "column"):
+        for child in node["children"]:
+            yield from _leaves(child)
+    else:
+        yield node
 
 
-def run(app, factory, await_result, case) -> bool:
-    root = _desktop_page.prepare_page(factory, await_result)
-    action, _ = _page_case.validate_tree(root, case)
-    _, name, doc, fields = action[2]
-    description = _desktop._describe(name, doc, fields, {})
-    fields = description["fields"]
-    types = {
-        "checkbox": QCheckBox,
-        "text": QLineEdit,
-        "email": QLineEdit,
-        "textarea": QPlainTextEdit,
-        "integer": QLineEdit,
-        "number": QLineEdit,
-    }
-    if case["draft"].keys() != {f["name"] for f in fields} or any(
-        f["nullable"]
-        or f["control"] not in types
-        or (f["control"] == "checkbox") != (type(case["draft"][f["name"]]) is bool)
-        for f in fields
+def after_success(form, values):
+    """Project the requested resets. Actual focus and text require a widget test."""
+    updated = values.copy()
+    for field in form["fields"]:
+        name = field["name"]
+        if name in form["clear_on_success"]:
+            if field["kind"] in ("int", "float") and field["default"] is not None:
+                updated[name] = str(field["default"])
+            else:
+                updated[name] = False if field["kind"] == "bool" else ""
+    return updated
+
+
+def run(runtime, factory, await_result, case) -> bool:
+    root = _pages.describe(factory, await_result, _worker._handler, desktop=True)()
+    action, reader = _page_case.validate_tree(root, case)
+    session = runtime.Session()
+    session.root = session.component(root)
+    nodes = list(_leaves(send(session, action="open")["root"]))
+    (form,) = (node for node in nodes if node["kind"] == "form")
+    (table,) = (node for node in nodes if node["kind"] == "table")
+    columns = list(reader[3])
+    fields = form["fields"]
+    if (
+        form["id"] != action[1]
+        or table["id"] != reader[1]
+        or form["id"] not in (table["refresh"] or "").split()
+        or table["columns"] != [name.replace("_", " ").title() for name in columns]
+        or case["draft"].keys() != {f["name"] for f in fields}
+        or any(
+            f["nullable"]
+            or f["kind"] not in ("str", "nonempty", "email", "int", "float", "bool")
+            for f in fields
+        )
     ):
         return False
-    page = _desktop_page.render_page(root)
-    try:
-        button = page.findChild(QPushButton, "submit")
-        form = button.parentWidget()
-        table = page.findChild(_desktop_page._Table)
-        read = table.read
-        reads = 0
-
-        def observe(*args):
-            nonlocal reads
-            reads += 1
-            return read(*args)
-
-        def settled():
-            # The fixture parent bounds the process. Yield to the action and
-            # reader threads while Qt delivers their completions.
-            app.processEvents()
-            while form.property("hugPending") or table.loading:
-                time.sleep(0.005)
-                app.processEvents()
-            table.timer.stop()  # A periodic poll must never count as a linked refresh.
-            return not (table.denied or table.failures or table.stale)
-
-        table.read = observe
-        page.show()
-        page.activateWindow()
-        if not settled() or reads != 1:
-            return False
-        controls = {}
-        for field in fields:
-            key = field["name"]
-            widget = form.findChild(types[field["control"]], key)
-            if not widget or not widget.isEnabled() or not widget.isVisible():
-                return False
-            controls[key] = widget
-        controls[fields[0]["name"]].setFocus()
-        if not _fill(fields, case["draft"]) or not _named(
-            button, action[3] or description["button"]
-        ):
-            return False
-        QTest.keyClick(button, Qt.Key.Key_Space)
-        if (
-            not settled()
-            or reads != 2
-            or form.findChild(QLabel, "status").text() not in ("Saved.", "Done.")
-        ):
-            return False
-        return _page_case.check(
-            _observed(table, controls, app.focusWidget()), case["expect"]
-        )
-    finally:
-        page.close()
+    values = draft(
+        form, case["draft"], {f["name"] for f in fields if f["kind"] == "bool"}
+    )
+    if "rows" not in send(session, action="read", id=table["id"]):
+        return False
+    if "result" not in send(session, action="submit", id=form["id"], values=values):
+        return False
+    # Follow only the verified success edge. No polling or retries.
+    rows = send(session, action="read", id=table["id"])["rows"]
+    return _page_case.check(
+        {
+            "fields": after_success(form, values),
+            "focus": form["focus_on_success"],
+            "table": table["id"],
+            "columns": columns,
+            "rows": [dict(zip(columns, row, strict=True)) for row in rows],
+        },
+        case["expect"],
+    )

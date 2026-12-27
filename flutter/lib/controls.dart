@@ -128,6 +128,7 @@ class _HugFormState extends State<HugForm> {
   Map<String, dynamic> _errors = {};
   String? _error;
   String? _result;
+  Map<String, dynamic>? _records;
   int? _pending;
   bool get _busy => _pending != null;
   int _generation = 0;
@@ -206,7 +207,7 @@ class _HugFormState extends State<HugForm> {
     _generation++;
     _edited = false;
     _loaded = null;
-    _error = _result = null;
+    _clearOutcome();
   }
 
   void _initialize(Map<String, dynamic> field) {
@@ -330,7 +331,7 @@ class _HugFormState extends State<HugForm> {
       }
       _generation++;
       _edited = false;
-      _error = _result = null;
+      _clearOutcome();
       _errors = {};
       _loaded = selected['name'];
     });
@@ -361,8 +362,13 @@ class _HugFormState extends State<HugForm> {
         _values[name] = value;
       }
       _errors.remove(name);
-      _error = _result = null;
+      _clearOutcome();
     });
+  }
+
+  void _clearOutcome() {
+    _error = _result = null;
+    _records = null;
   }
 
   Future<void> _submit() async {
@@ -386,7 +392,7 @@ class _HugFormState extends State<HugForm> {
       _files.clear();
       _pending = generation;
       _errors = {};
-      _error = _result = null;
+      _clearOutcome();
     });
     Map<String, dynamic> reply;
     try {
@@ -421,6 +427,7 @@ class _HugFormState extends State<HugForm> {
         if (focus == null) _error ??= 'Check your submission.';
       } else if (reply['result'] is String) {
         _result = reply['result'];
+        _records = reply['records'];
         for (final name in widget.form['clear_on_success'] ?? const []) {
           final field = _fields.firstWhere((field) => field['name'] == name);
           final numeric = field['kind'] == 'int' || field['kind'] == 'float';
@@ -649,7 +656,7 @@ class _HugFormState extends State<HugForm> {
     setState(() {
       _files.remove(name);
       _errors.remove(name);
-      _error = _result = null;
+      _clearOutcome();
       _selecting = true;
     });
     try {
@@ -925,7 +932,10 @@ class _HugFormState extends State<HugForm> {
               if (label != null)
                 Text(label, style: body.copyWith(fontWeight: FontWeight.w700)),
               if (hint != null) Text(hint, style: body),
-              if (unwrapped)
+              if (_records case final Map<String, dynamic> records) ...[
+                Text(_result!, style: body),
+                HugRecords(columns: records['columns'], rows: records['rows']),
+              ] else if (unwrapped)
                 SingleChildScrollView(
                   scrollDirection: Axis.horizontal,
                   child: SelectableText(
@@ -939,6 +949,144 @@ class _HugFormState extends State<HugForm> {
           ],
         ),
       ),
+    );
+  }
+}
+
+/// A page of public display values in the order supplied by the adapter.
+/// Rendering records never requests data or invokes the source function.
+class HugRecords extends StatelessWidget {
+  const HugRecords({super.key, required this.columns, required this.rows});
+
+  final List<dynamic> columns;
+  final List<dynamic> rows;
+
+  @override
+  Widget build(BuildContext context) {
+    if (columns.isEmpty ||
+        columns.any((c) => c is! String) ||
+        rows.any(
+          (r) =>
+              r is! List ||
+              r.length != columns.length ||
+              r.any((cell) => cell is! String),
+        )) {
+      return const Text('Cannot display these entries.');
+    }
+    final colors = Theme.of(context).colorScheme;
+    final text = Theme.of(context).textTheme;
+    final border = Border.all(color: colors.outlineVariant);
+    final radius = BorderRadius.circular(12);
+    final label = text.labelLarge?.copyWith(
+      color: colors.onSurfaceVariant,
+      fontWeight: FontWeight.w700,
+    );
+    final value = text.bodyMedium?.copyWith(color: colors.onSurface);
+    if (rows.isEmpty) {
+      return Container(
+        decoration: BoxDecoration(border: border, borderRadius: radius),
+        alignment: Alignment.center,
+        padding: const EdgeInsets.symmetric(vertical: 24),
+        child: const Text('No entries yet.'),
+      );
+    }
+    return LayoutBuilder(
+      builder: (context, box) {
+        if (box.maxWidth < 400) {
+          return Column(
+            spacing: 10,
+            children: [
+              for (final row in rows)
+                Container(
+                  padding: const EdgeInsets.symmetric(
+                    horizontal: 14,
+                    vertical: 12,
+                  ),
+                  decoration: BoxDecoration(
+                    color: colors.surface,
+                    borderRadius: radius,
+                    border: border,
+                  ),
+                  child: Column(
+                    spacing: 6,
+                    children: [
+                      for (int i = 0; i < columns.length; i++)
+                        MergeSemantics(
+                          child: Row(
+                            crossAxisAlignment: CrossAxisAlignment.start,
+                            children: [
+                              Expanded(
+                                flex: 2,
+                                child: Text(columns[i], style: label),
+                              ),
+                              const SizedBox(width: 12),
+                              Expanded(
+                                flex: 3,
+                                child: Text(row[i], style: value),
+                              ),
+                            ],
+                          ),
+                        ),
+                    ],
+                  ),
+                ),
+            ],
+          );
+        }
+        final grid = Table(
+          defaultVerticalAlignment: TableCellVerticalAlignment.middle,
+          children: [
+            TableRow(
+              decoration: BoxDecoration(color: colors.primaryContainer),
+              children: [
+                for (final column in columns)
+                  Padding(
+                    padding: const EdgeInsets.all(12),
+                    child: Semantics(
+                      header: true,
+                      child: Text(
+                        column,
+                        style: label?.copyWith(
+                          color: colors.onPrimaryContainer,
+                        ),
+                      ),
+                    ),
+                  ),
+              ],
+            ),
+            for (final (index, row) in rows.indexed)
+              TableRow(
+                decoration: BoxDecoration(
+                  color: index.isEven
+                      ? colors.surface
+                      : colors.surfaceContainerLow,
+                ),
+                children: [
+                  for (int i = 0; i < columns.length; i++)
+                    Padding(
+                      padding: const EdgeInsets.all(12),
+                      child: Text(
+                        row[i],
+                        style: value,
+                        semanticsLabel: '${columns[i]}, ${row[i]}',
+                      ),
+                    ),
+                ],
+              ),
+          ],
+        );
+        final minWidth = columns.length * 116.0;
+        return Container(
+          decoration: BoxDecoration(border: border, borderRadius: radius),
+          clipBehavior: Clip.antiAlias,
+          child: minWidth <= box.maxWidth
+              ? grid
+              : SingleChildScrollView(
+                  scrollDirection: Axis.horizontal,
+                  child: SizedBox(width: minWidth, child: grid),
+                ),
+        );
+      },
     );
   }
 }

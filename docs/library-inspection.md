@@ -58,14 +58,12 @@ hug web --no-open math.sqrt --trust-library --type x=float
 
 For a file-backed extension, either interface lets you review before import.
 
-- **Browser** — Run `hug web --no-open math.sqrt` and follow the printed URL.
-  Choose **Trust and inspect signature**. In the new tab set **Type for x**
-  to `float`, choose **Trust and open form in a new tab**, then **Open the form**.
-- **Desktop** — With `hug[native]` and a display, run `hug ui math.sqrt`.
-  Tab through the details, press Space to trust the inspection, then Tab
-  and Space on **Inspect signature**. Review the result, Tab to the type
-  selector and choose `float` with the arrow keys. Approve the import again
-  and activate **Open form**. Escape cancels a pending inspection or launch.
+With `hug[app]`, run `hug ui math.sqrt` for a desktop window or
+`hug web --no-open math.sqrt` and open the printed address. Check where
+the extension comes from. Choose **Review inspection** and then
+**Trust and inspect** only if you trust it. Inspection imports code.
+Select `float` for `x`, choose **Review form** and check the origin and
+input type again before choosing **Trust and open**.
 
 Enter `81` and submit for `9.0`. Stop a web session with Ctrl+C.
 
