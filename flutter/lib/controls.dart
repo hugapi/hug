@@ -134,6 +134,11 @@ class _ListItem {
 
 class _HugFormState extends State<HugForm> {
   final _items = <String, List<_ListItem>>{};
+  // Editable rows keep their own control identities across removals. Only
+  // submission translates a child to a position such as items[2].minutes.
+  final _groups = <String, List<Map<String, String>>>{};
+  final _children = <String, Map<String, dynamic>>{};
+  int _nextItem = 0;
   final _files = <String, Uint8List>{};
   bool _selecting = false;
   String? _choosing;
@@ -194,6 +199,8 @@ class _HugFormState extends State<HugForm> {
   }
 
   void _focusField(String name) {
+    final first = _groups[name]?.firstOrNull?.values.firstOrNull;
+    if (first != null) name = first;
     final node = _nulls.contains(name)
         ? _nullFocus[name]
         : _items[name]?.firstOrNull?.focus ?? _focus[name];
@@ -245,6 +252,10 @@ class _HugFormState extends State<HugForm> {
             old['nullable'] == field['nullable'] &&
             old['required'] == field['required'] &&
             old['max_bytes'] == field['max_bytes'] &&
+            old['max_items'] == field['max_items'] &&
+            (old['kind'] != 'records' ||
+                jsonEncode(old['item_fields']) ==
+                    jsonEncode(field['item_fields'])) &&
             old['accept'] == field['accept'] &&
             (old['default'] == field['default'] ||
                 old['default'] is List &&
@@ -279,6 +290,12 @@ class _HugFormState extends State<HugForm> {
     switch (field['kind']) {
       case 'file':
         break;
+      case 'records':
+        _groups[name] = [];
+        for (final row in value ?? const []) {
+          _appendRecord(field, row);
+        }
+        if (widget.inert && _groups[name]!.isEmpty) _appendRecord(field);
       case 'strings':
         _items[name] = [for (final item in value ?? const []) _ListItem(item)];
       case 'bool':
@@ -291,6 +308,13 @@ class _HugFormState extends State<HugForm> {
   }
 
   void _remove(String name) {
+    _children.remove(name);
+    for (final children
+        in _groups.remove(name) ?? const <Map<String, String>>[]) {
+      for (final child in children.values) {
+        _remove(child);
+      }
+    }
     _focus.remove(name)?.dispose();
     _nullFocus.remove(name)?.dispose();
     _text.remove(name)?.dispose();
@@ -411,7 +435,7 @@ class _HugFormState extends State<HugForm> {
     // input replaces that rejection with live guidance. Keep other errors.
     final dependentErrors = [
       if (_errors.isNotEmpty)
-        for (final field in _fields)
+        for (final field in _fields.followedBy(_children.values))
           if (field['available_if']
               case {
                 'op': 'positive',
@@ -436,7 +460,9 @@ class _HugFormState extends State<HugForm> {
       _loaded = null;
       if (toggleNull) {
         value == true ? _nulls.add(name) : _nulls.remove(name);
-      } else if (!_text.containsKey(name) && !_items.containsKey(name)) {
+      } else if (!_text.containsKey(name) &&
+          !_items.containsKey(name) &&
+          !_groups.containsKey(name)) {
         _values[name] = value;
       }
       _errors.remove(name);
@@ -539,6 +565,21 @@ class _HugFormState extends State<HugForm> {
       // Null overrides the draft for this request without destroying it.
       for (final name in _nulls) name: null,
     };
+    final paths = <String, String>{};
+    for (final group in _groups.entries) {
+      final rows = <Map<String, dynamic>>[];
+      for (final (index, children) in group.value.indexed) {
+        final row = <String, dynamic>{};
+        for (final child in children.entries) {
+          paths['${group.key}[$index].${child.key}'] = child.value;
+          if (values.containsKey(child.value)) {
+            row[child.key] = values.remove(child.value);
+          }
+        }
+        rows.add(row);
+      }
+      values[group.key] = rows;
+    }
     setState(() {
       _loaded = null;
       _files.clear();
@@ -568,6 +609,11 @@ class _HugFormState extends State<HugForm> {
     setState(() {
       _pending = null;
       _errors = Map<String, dynamic>.from(reply['errors'] ?? {});
+      if (paths.isNotEmpty) {
+        _errors = {
+          for (final e in _errors.entries) paths[e.key] ?? e.key: e.value,
+        };
+      }
       _error = reply['error'] as String?;
       if (_errors.isNotEmpty || _error != null) {
         for (final field in _fields) {
@@ -576,6 +622,11 @@ class _HugFormState extends State<HugForm> {
             focus = name;
             break;
           }
+          focus = _groups[name]
+              ?.expand((r) => r.values)
+              .where(_errors.containsKey)
+              .firstOrNull;
+          if (focus != null) break;
         }
         if (focus == null) _error ??= 'Check your submission.';
       } else if (reply['result'] is String) {
@@ -589,7 +640,15 @@ class _HugFormState extends State<HugForm> {
           _text[name]?.text = numeric ? field['default']?.toString() ?? '' : '';
           // A fresh editable semantics node also clears the browser draft.
           _resets[name] = (_resets[name] ?? 0) + 1;
-          if (_items.containsKey(name)) {
+          if (_groups.containsKey(name)) {
+            for (final row in _groups[name]!) {
+              for (final child in row.values) {
+                clearedFocus |= _focus[child]!.hasPrimaryFocus;
+                _remove(child);
+              }
+            }
+            _groups[name]!.clear();
+          } else if (_items.containsKey(name)) {
             for (final item in _items[name]!) {
               clearedFocus |= item.focus.hasPrimaryFocus;
               item.dispose();
@@ -737,6 +796,130 @@ class _HugFormState extends State<HugForm> {
           onPressed: action,
         ),
       );
+
+  void _appendRecord(Map<String, dynamic> field, [Map? initial]) {
+    final name = field['name'] as String;
+    final id = _nextItem++;
+    final children = (field['item_fields'] as List)
+        .cast<Map<String, dynamic>>();
+    final row = <String, String>{
+      for (final child in children)
+        child['name']: '$name[$id].${child['name']}',
+    };
+    for (final child in children) {
+      final key = child['name'] as String;
+      final scoped = <String, dynamic>{
+        ...child,
+        'name': row[key],
+        if (child['available_if'] case final Map rule)
+          'available_if': {...rule, 'field': row[rule['field']]},
+        if (initial?.containsKey(key) == true) 'default': initial![key],
+      };
+      _children[row[key]!] = scoped;
+      _initialize(scoped);
+    }
+    _groups[name]!.add(row);
+  }
+
+  Widget _recordList(
+    Map<String, dynamic> field,
+    String name,
+    String label,
+    bool enabled,
+    String? hint,
+    String? error,
+  ) {
+    final rows = _groups[name]!;
+    final limit = field['max_items'] as int;
+    final children = (field['item_fields'] as List)
+        .cast<Map<String, dynamic>>();
+    void change([int? remove]) {
+      if (!_enabled) return;
+      if (remove == null) {
+        if (rows.length >= limit) return;
+        setState(() => _appendRecord(field));
+      } else {
+        setState(() {
+          for (final key in rows.removeAt(remove).values) {
+            _remove(key);
+          }
+        });
+      }
+      _edit(name, rows);
+      final next = rows.isEmpty
+          ? name
+          : rows[remove != null && remove < rows.length
+                    ? remove
+                    : rows.length - 1]
+                .values
+                .first;
+      WidgetsBinding.instance.addPostFrameCallback((_) {
+        if (mounted && _enabled) _focusField(next);
+      });
+    }
+
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.stretch,
+      spacing: 12,
+      children: [
+        Semantics(
+          header: true,
+          child: Text(label, style: Theme.of(context).textTheme.titleMedium),
+        ),
+        if (hint != null) Text(hint),
+        if (error != null)
+          Semantics(
+            liveRegion: true,
+            child: Text(
+              error,
+              style: TextStyle(color: Theme.of(context).colorScheme.error),
+            ),
+          ),
+        for (final (index, row) in rows.indexed)
+          Card.outlined(
+            key: ObjectKey(row),
+            margin: EdgeInsets.zero,
+            child: Padding(
+              padding: const EdgeInsets.all(12),
+              child: Column(
+                spacing: 14,
+                crossAxisAlignment: CrossAxisAlignment.stretch,
+                children: [
+                  Row(
+                    children: [
+                      Expanded(
+                        child: Text(
+                          '$label ${index + 1}',
+                          style: Theme.of(context).textTheme.titleSmall,
+                        ),
+                      ),
+                      _actionIcon(
+                        'Remove $label ${index + 1}',
+                        Icons.remove_circle_outline,
+                        enabled ? () => change(index) : null,
+                      ),
+                    ],
+                  ),
+                  for (final child in children)
+                    _control({
+                      ..._children[row[child['name']]]!,
+                      'label':
+                          '$label ${index + 1} · ${child['label'] ?? child['name']}',
+                    }),
+                ],
+              ),
+            ),
+          ),
+        if (rows.length >= limit) Text('Maximum of $limit items.'),
+        OutlinedButton.icon(
+          focusNode: _focus[name],
+          onPressed: enabled && rows.length < limit ? () => change() : null,
+          icon: const Icon(Icons.add),
+          label: Text('Add item to $label'),
+        ),
+      ],
+    );
+  }
 
   Widget _stringList(
     String name,
@@ -980,6 +1163,9 @@ class _HugFormState extends State<HugForm> {
         ),
       );
     }
+    if (kind == 'records') {
+      return _recordList(field, name, label, enabled, hint, error);
+    }
     if (kind == 'strings') {
       return _stringList(name, label, enabled, field['max_items'], hint, error);
     }
@@ -1028,12 +1214,14 @@ class _HugFormState extends State<HugForm> {
       }) {
         final input = _text[source];
         if (input != null &&
-            _fields.any(
-              (f) =>
-                  f['name'] == source &&
-                  f['kind'] == 'int' &&
-                  f['reference'] != true,
-            )) {
+            _fields
+                .followedBy(_children.values)
+                .any(
+                  (f) =>
+                      f['name'] == source &&
+                      f['kind'] == 'int' &&
+                      f['reference'] != true,
+                )) {
           return ValueListenableBuilder(
             valueListenable: input,
             builder: (context, draft, child) => toggle(
