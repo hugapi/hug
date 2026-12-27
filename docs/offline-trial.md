@@ -63,6 +63,16 @@ Minutes label, review the diff and save. Close studio and reopen the
 app. Reset the override in studio to restore the default.
 See [presentation settings](presentation.md).
 
+To review a module before importing it, try `hug ui --project-browser .`.
+This opens the browser of local source files even if there is only one.
+In a larger project, `hug web --project-browser . --package shop.billing`
+starts at the public package `shop/billing`. Search and Up navigation
+stay within that branch. Choose a module, review its imports and open it
+only if you trust the code. A package is a navigation scope. It cannot
+restrict the files that trusted Python can import. To choose a different
+module after opening one, close the app and browse again. For a protected
+root page use a dedicated launch such as `hug ui --sign-in app.py`.
+
 ## Add a rule and a case
 
 Keep hours if you like. Replace ticket and its imports with this version.

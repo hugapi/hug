@@ -126,3 +126,30 @@ field exposure and permissions independently before any beta update.
 - Next work covers installed signed-in editor replay, reducing linked lookups,
   time control usability, mobile access, regression checks and one paired
   beta activation with rollback evidence.
+
+## Fifth integration checkpoint
+
+- Core 7b28f852 and studio ba02888c passed the isolated installer and
+  Chromium visual replay. Starting from the previous beta, the disposable
+  launcher switched, rejected a damaged receipt, rolled back and switched
+  again. Two open processes, an editor sentinel, SDK and sample edits
+  survived. The real owner environment is still pinned.
+- The [team workshop](docs/workshop-team.md) now lets members choose
+  **Watch for changes**. Installed ac5a5e26 passed watch, check-on-return
+  and manual refresh modes with two signed-in Chromium profiles. A notice
+  transfers no row values. Refresh rereads without submitting a draft.
+  e55e66ed covers three sessions with private projects and revoked access.
+- The Android 15 emulator and desktop completed a local two-client exercise
+  (b58d3c9f). Repeated-hour bookings remained distinct in installed Chromium
+  and Linux desktop (61171398 and ca13bb10). See the separate
+  [WebKit and keyboard trial](research/workshop-webkit.md) and
+  [studio round trip](research/workshop-studio.md). Physical phones,
+  background delivery and household networking remain unverified.
+- Core fd80b9c0 and studio a4b15275 passed independent installed visual
+  replay and native editing. The Rust workspace and Clippy passed. Ten
+  installed desktop test failures depended on forwarding stderr or test
+  environment variables. a5a413e4 preserved client isolation and fixed the
+  test peers. The targeted rerun passed 13 tests with one base-only skip.
+- Next gates include the 30ef4669 scoped project picker, a fresh full
+  regression run, reviewing remaining relationship and scheduling friction,
+  backup and upgrade checks, then a matched update and morning walkthrough.
