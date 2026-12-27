@@ -1,0 +1,149 @@
+import 'dart:async';
+
+import 'package:flutter/services.dart';
+import 'package:flutter_test/flutter_test.dart';
+import 'package:hug_flutter/application.dart';
+import 'package:material_ui/material_ui.dart';
+
+void main() {
+  testWidgets(
+    "inline link, keyboard Back and site menu retain a draft and isolate writes",
+    (tester) async {
+      tester.view.devicePixelRatio = 1;
+      tester.view.physicalSize = const Size(360, 740);
+      addTearDown(tester.view.reset);
+      final write = Completer<Data>();
+      final messages = <Data>[];
+      int version = 0;
+
+      Future<Data> request(Data msg) async {
+        messages.add(msg);
+        if (msg['action'] == 'submit') return write.future;
+        final home = msg['path'] != '/next';
+        return {
+          'navigation': {
+            'route': home ? '/' : '/next',
+            'back': !home,
+            'view': 'v${++version}',
+            'menu': [
+              {'text': 'Home', 'path': '/'},
+              {'text': 'Next', 'path': '/next'},
+              {'text': 'Private'},
+            ],
+            'theme': {
+              'accent': '#245c90',
+              'spacing': 'compact',
+              'font': 'serif-headings',
+            },
+          },
+          'root': {
+            'kind': 'column',
+            'children': [
+              {'kind': 'heading', 'text': home ? 'First page' : 'Second page'},
+              {
+                'kind': 'form',
+                'id': 'save',
+                'title': 'Note',
+                'button': 'Save',
+                'fields': [
+                  {'name': 'note', 'kind': 'str'},
+                ],
+              },
+              if (home) {'kind': 'link', 'text': 'Details', 'path': '/next'},
+            ],
+          },
+        };
+      }
+
+      Future<void> press(Finder target) async {
+        await tester.ensureVisible(target);
+        await tester.tap(target);
+        await tester.pumpAndSettle();
+      }
+
+      await tester.pumpWidget(Application(request: request));
+      await tester.pumpAndSettle();
+      expect(find.text('First page'), findsOneWidget);
+      expect(find.text('Private (unavailable)'), findsOneWidget);
+      await tester.enterText(find.byType(TextField), 'draft');
+      await press(find.text('Details'));
+      expect(find.text('Second page'), findsOneWidget);
+      expect(find.text('draft'), findsNothing);
+      await tester.enterText(find.byType(TextField), 'different');
+      Focus.of(tester.element(find.byIcon(Icons.arrow_back))).requestFocus();
+      await tester.pump();
+      await tester.sendKeyEvent(LogicalKeyboardKey.enter);
+      await tester.pumpAndSettle();
+      expect(find.text('draft'), findsOneWidget);
+      await tester.tap(find.text('Save'));
+      await tester.pump();
+      await tester.tap(find.text('Next'));
+      await tester.pump();
+      expect(find.textContaining('Wait for the result'), findsOneWidget);
+      expect(messages.last['action'], 'submit');
+      expect(messages.last['view'], 'v3');
+      write.complete({'result': 'done'});
+      await tester.pumpAndSettle();
+      await press(find.text('Next'));
+      expect(find.text('different'), findsOneWidget);
+      expect(messages.map((m) => m['action']), [
+        'open',
+        'navigate',
+        'back',
+        'submit',
+        'navigate',
+      ]);
+    },
+  );
+
+  testWidgets('hidden page pauses polling and refreshes on return', (
+    tester,
+  ) async {
+    final views = <String>[];
+    int version = 0;
+    Future<Data> request(Data message) async {
+      if (message['action'] == 'read') {
+        views.add(message['view']);
+        return {
+          'rows': [
+            ['Row ${views.length}'],
+          ],
+        };
+      }
+      final first = message['action'] != 'navigate';
+      return {
+        'navigation': {
+          'route': first ? '/' : '/details',
+          'view': 'v${++version}',
+          'menu': [
+            {'text': 'Details', 'path': '/details'},
+          ],
+          'back': !first,
+          'theme': {},
+        },
+        'root': first
+            ? {
+                'kind': 'table',
+                'id': 'recent',
+                'title': 'Recent',
+                'columns': ['Name'],
+                'every': 10,
+              }
+            : {'kind': 'text', 'text': 'Elsewhere'},
+      };
+    }
+
+    await tester.pumpWidget(Application(request: request));
+    await tester.pumpAndSettle();
+    expect(find.text('Row 1'), findsOneWidget);
+    await tester.tap(find.text('Details'));
+    await tester.pumpAndSettle();
+    await tester.pump(const Duration(seconds: 25));
+    expect(views, ['v1']);
+    await tester.tap(find.byTooltip('Back'));
+    await tester.pumpAndSettle();
+    expect(views, ['v1', 'v3']);
+    expect(find.text('Row 2'), findsOneWidget);
+    await tester.pumpWidget(const SizedBox.shrink());
+  });
+}

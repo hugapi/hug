@@ -98,7 +98,19 @@ class HugForm extends StatefulWidget {
   State<HugForm> createState() => _HugFormState();
 }
 
+class _ListItem {
+  _ListItem(String value) : text = TextEditingController(text: value);
+  final TextEditingController text;
+  final focus = FocusNode();
+
+  void dispose() {
+    text.dispose();
+    focus.dispose();
+  }
+}
+
 class _HugFormState extends State<HugForm> {
+  final _items = <String, List<_ListItem>>{};
   final _focus = <String, FocusNode>{};
   final _button = FocusNode();
   final _outcomeKey = GlobalKey();
@@ -134,7 +146,9 @@ class _HugFormState extends State<HugForm> {
   }
 
   void _focusField(String name) {
-    final node = (_nulls.contains(name) ? _nullFocus : _focus)[name];
+    final node = _nulls.contains(name)
+        ? _nullFocus[name]
+        : _items[name]?.firstOrNull?.focus ?? _focus[name];
     node?.requestFocus();
     final target = node?.context;
     if (target != null) {
@@ -195,6 +209,8 @@ class _HugFormState extends State<HugForm> {
       if (field['required'] != true && value == null) _nulls.add(name);
     }
     switch (field['kind']) {
+      case 'strings':
+        _items[name] = [for (final item in value ?? const []) _ListItem(item)];
       case 'bool':
         _values[name] = value ?? false;
       case 'choice':
@@ -208,6 +224,7 @@ class _HugFormState extends State<HugForm> {
     _focus.remove(name)?.dispose();
     _nullFocus.remove(name)?.dispose();
     _text.remove(name)?.dispose();
+    _items.remove(name)?.forEach((item) => item.dispose());
     _errors.remove(name);
     _nulls.remove(name);
     _resets.remove(name);
@@ -318,7 +335,7 @@ class _HugFormState extends State<HugForm> {
     // every other control on each keystroke.
     if (_loaded == null &&
         !toggleNull &&
-        _text.containsKey(name) &&
+        (_text.containsKey(name) || _items.containsKey(name)) &&
         _error == null &&
         _result == null &&
         !_errors.containsKey(name)) {
@@ -328,7 +345,7 @@ class _HugFormState extends State<HugForm> {
       _loaded = null;
       if (toggleNull) {
         value == true ? _nulls.add(name) : _nulls.remove(name);
-      } else if (!_text.containsKey(name)) {
+      } else if (!_text.containsKey(name) && !_items.containsKey(name)) {
         _values[name] = value;
       }
       _errors.remove(name);
@@ -344,6 +361,8 @@ class _HugFormState extends State<HugForm> {
     // coerce or discard an invalid draft before it gets there.
     final values = <String, dynamic>{
       ..._values,
+      for (final entry in _items.entries)
+        entry.key: [for (final item in entry.value) item.text.text],
       for (final entry in _text.entries) entry.key: entry.value.text,
       // Null overrides the draft for this request without destroying it.
       for (final name in _nulls) name: null,
@@ -371,6 +390,7 @@ class _HugFormState extends State<HugForm> {
       return;
     }
     String? focus;
+    var clearedFocus = false;
     setState(() {
       _pending = null;
       _errors = Map<String, dynamic>.from(reply['errors'] ?? {});
@@ -393,7 +413,13 @@ class _HugFormState extends State<HugForm> {
           _text[name]?.text = numeric ? field['default']?.toString() ?? '' : '';
           // A fresh editable semantics node also clears the browser draft.
           _resets[name] = (_resets[name] ?? 0) + 1;
-          if (_values[name] is bool) {
+          if (_items.containsKey(name)) {
+            for (final item in _items[name]!) {
+              clearedFocus |= item.focus.hasPrimaryFocus;
+              item.dispose();
+            }
+            _items[name]!.clear();
+          } else if (_values[name] is bool) {
             _values[name] = false;
           } else {
             _values.remove(name);
@@ -410,7 +436,8 @@ class _HugFormState extends State<HugForm> {
       final current = FocusManager.instance.primaryFocus;
       if (current != null &&
           current is! FocusScopeNode &&
-          current != originalFocus) {
+          current != originalFocus &&
+          !clearedFocus) {
         return;
       }
       if (focus != null) {
@@ -506,6 +533,88 @@ class _HugFormState extends State<HugForm> {
     if (!_enabled || _text[name]!.text != original) return;
     _text[name]!.text = result;
     _edit(name, result);
+    _focusField(name);
+  }
+
+  Widget _stringList(
+    String name,
+    String label,
+    bool enabled,
+    int limit,
+    String? hint,
+    String? error,
+  ) {
+    final items = _items[name]!;
+    final room = enabled && items.length < limit;
+
+    void change(int index, {bool remove = false}) {
+      setState(() {
+        if (remove) {
+          items.removeAt(index).dispose();
+        } else {
+          items.insert(index, _ListItem(''));
+        }
+      });
+      _edit(name, items);
+      final node = items.isEmpty
+          ? _focus[name]!
+          : items[index < items.length ? index : items.length - 1].focus;
+      node.requestFocus();
+    }
+
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.start,
+      children: [
+        Text(label, style: Theme.of(context).textTheme.titleSmall),
+        if (hint != null) Text(hint),
+        if (error != null)
+          Semantics(
+            liveRegion: true,
+            child: Text(
+              error,
+              style: TextStyle(color: Theme.of(context).colorScheme.error),
+            ),
+          ),
+        TextButton.icon(
+          focusNode: _focus[name],
+          onPressed: room ? () => change(items.length) : null,
+          icon: const Icon(Icons.add),
+          label: Text('Add item to $label'),
+        ),
+        if (items.length == limit) Text('Maximum of $limit items.'),
+        for (var i = 0; i < items.length; i++)
+          Padding(
+            key: ObjectKey(items[i]),
+            padding: const EdgeInsets.only(bottom: 8),
+            child: Row(
+              children: [
+                Expanded(
+                  child: TextField(
+                    controller: items[i].text,
+                    focusNode: items[i].focus,
+                    autocorrect: false,
+                    enabled: enabled,
+                    minLines: 1,
+                    maxLines: 4,
+                    decoration: InputDecoration(labelText: '$label ${i + 1}'),
+                    onChanged: (value) => _edit(name, value),
+                  ),
+                ),
+                IconButton(
+                  tooltip: 'Insert before $label ${i + 1}',
+                  icon: const Icon(Icons.add),
+                  onPressed: room ? () => change(i) : null,
+                ),
+                IconButton(
+                  tooltip: 'Remove $label ${i + 1}',
+                  icon: const Icon(Icons.remove),
+                  onPressed: enabled ? () => change(i, remove: true) : null,
+                ),
+              ],
+            ),
+          ),
+      ],
+    );
   }
 
   Widget _input(
@@ -518,6 +627,9 @@ class _HugFormState extends State<HugForm> {
     final error = checked ? null : _errors[name] as String?;
     final enabled = _enabled && !checked;
     final kind = field['kind'];
+    if (kind == 'strings') {
+      return _stringList(name, label, enabled, field['max_items'], hint, error);
+    }
     if (kind == 'bool') {
       final note = error ?? hint;
       return CheckboxListTile(

@@ -55,9 +55,14 @@ pub fn exclusion(symbol: &Symbol) -> Option<&'static str> {
     if symbol.fields.iter().any(|field| field.has_file_hint()) {
         return Some("File inputs require a standalone form.");
     }
-    // This source fact also checks omitted private parameters, which cannot
-    // be recovered by inspecting the public fields alone.
-    if !symbol.example_eligible || symbol.requires_private_input {
+    // Dotted dataclass leaves cannot be loaded from scalar examples. Their
+    // declaration must independently rule out omitted private parameters,
+    // variadics and decorators before accepting the complete public shape.
+    let record_form = symbol.public
+        && symbol.library_bindable
+        && symbol.fields.iter().any(|f| f.name.contains('.'))
+        && symbol.fields.iter().all(|f| f.control.is_some());
+    if (!symbol.example_eligible && !record_form) || symbol.requires_private_input {
         return Some("Use a function with supported public inputs.");
     }
     if symbol

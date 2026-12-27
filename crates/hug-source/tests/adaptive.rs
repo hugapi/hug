@@ -187,3 +187,47 @@ def explain(x: int):
     check(hidden, "grid", "Grid.");
     check("[modules.'pkg/tools.py']\nhidden=[]\n", "stack", "Stack.");
 }
+
+#[test]
+fn complete_public_record_forms_are_independent_from_scalar_examples() {
+    let source = symbols(
+        r#"
+from dataclasses import dataclass
+import hug
+@dataclass
+class Place:
+    city: str
+@dataclass
+class Event:
+    where: Place
+    minutes: int
+@dataclass
+class Private:
+    _actor: str
+@dataclass
+class Sensitive:
+    password: str
+@dataclass
+class Stub:
+    when: Unknown
+
+def reserve(event: Event, tags: list[str]): ...
+def missing(event: Stub): ...
+def private(event: Private): ...
+def secret(event: Sensitive): ...
+def opaque(event: Event, extra: Unknown): ...
+def hidden(event: Event, _actor=None): ...
+def variadic(event: Event, *rest): ...
+@hug.cli()
+def registered(event: Event): ...
+"#,
+    );
+    assert!(!source[0].example_eligible);
+    let model = project(&source);
+    assert_eq!(model.entries.len(), 8);
+    assert_eq!(model.entries[0].name, "reserve");
+    assert_eq!(model.entries[0].cost, 3);
+    for entry in &model.entries[1..] {
+        assert!(!entry.eligible, "{entry:?}");
+    }
+}
