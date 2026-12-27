@@ -901,16 +901,24 @@ impl Project {
             }
             Operation::SetDisplay {path: indices, property, value} => {
                 let actor = provider(&files, path, page)?;
-                let change = crate::layout::Edit::SetDisplay {
-                    path: indices.clone(), property: property.clone(), value: value.clone(),
+                let change = if property == "text" {
+                    crate::layout::Edit::Text {
+                        path: indices.clone(),
+                        value: value.clone().ok_or("Enter text for this heading or paragraph.")?,
+                    }
+                } else {
+                    crate::layout::Edit::SetDisplay {
+                        path: indices.clone(), property: property.clone(), value: value.clone(),
+                    }
                 };
                 let (next, updated, _) = crate::layout::apply_in(
                     &files, Path::new(path), &files[path], page, &[change], actor.as_ref(),
                 )?;
                 if next == files[path] {
-                    return Err("Choose a different caption or heading level.".into());
+                    return Err("Choose different text, a caption or a heading level.".into());
                 }
                 let effect = match (property.as_str(), value.is_some()) {
+                    ("text", true) => "Change the selected text",
                     ("button", false) => "Restore the action’s default caption",
                     ("button", true) => "Set the action’s caption",
                     ("level", false) => "Restore the default heading level (1)",

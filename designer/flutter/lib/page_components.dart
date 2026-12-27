@@ -379,7 +379,7 @@ class _Draft {
             : text,
       };
     }
-    if (kind == 'button' || kind == 'level') {
+    if (kind == 'button' || kind == 'level' || kind == 'text') {
       return {
         'op': 'manage',
         ...base,
@@ -387,24 +387,13 @@ class _Draft {
           'kind': 'set_display',
           'path': path,
           'property': kind,
-          'value': resetDisplay
-              ? null
-              : kind == 'level'
-              ? level.toString()
-              : _required(text, 'a button caption'),
+          'value': switch (kind) {
+            'text' => _required(text, 'text'),
+            _ when resetDisplay => null,
+            'level' => level.toString(),
+            _ => _required(text, 'a button caption'),
+          },
         },
-      };
-    }
-    if (kind == 'text') {
-      final actor = doc!['actor'];
-      return {
-        'op': 'layout',
-        ...base,
-        if (actor != null)
-          'actor': {'name': actor['name'], 'path': actor['path']},
-        'edits': [
-          {'op': kind, 'path': path, 'value': _required(text, 'text')},
-        ],
       };
     }
     if (kind == 'edit_section') {

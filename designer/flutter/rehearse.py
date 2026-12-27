@@ -336,13 +336,20 @@ def board(browser, root, launcher, app_launcher):
         edit("Text", "Community notices")
         click("Review Python")
         check("I reviewed the Python, access and effects.")
-        changed = "# Edited in Python\n" + original
-        app.write_text(changed)
+        # Hand edits should survive both a rejected approval and reviewed undo.
+        changed = (
+            ("# Edited in Python\n" + original)
+            .replace('"Community board"', "'Community board'")
+            .replace("\n", "\r\n")
+            .encode()
+        )
+        assert changed.count(b"'Community board'") == 1
+        app.write_bytes(changed)
         click("Save changes")
         expect(
-            p.get_by_text("The page or companion changed", exact=False).first
+            p.get_by_text("The source or settings changed", exact=False).first
         ).to_be_attached()
-        assert app.read_text() == changed
+        assert app.read_bytes() == changed
         click("Reload from disk")
         click("Discard")
         click("Edit text")
@@ -351,14 +358,14 @@ def board(browser, root, launcher, app_launcher):
         check("I reviewed the Python, access and effects.")
         click("Save changes")
         expect(p.get_by_role("button", name="Undo", exact=True)).to_be_attached()
-        assert app.read_text() == changed.replace(
-            "Community board", "Community notices"
+        assert app.read_bytes() == changed.replace(
+            b"'Community board'", b'"Community notices"'
         )
         click("Undo")
         check("I reviewed the Python, access and effects.")
         click("Save changes")
         expect(p.get_by_role("button", name="Redo", exact=True)).to_be_attached()
-        assert app.read_text() == changed
+        assert app.read_bytes() == changed
         assert not marker.exists()
     assert not marker.exists()
     assert sorted(f.name for f in root.iterdir()) == ["app.py", "posts.py"]

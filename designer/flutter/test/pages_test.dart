@@ -796,43 +796,73 @@ void main() {
     expect(calls.last, {'op': 'open', 'target': 4});
   });
 
-  testWidgets('Guarded page carries the exact provider into a text edit', (
-    t,
-  ) async {
-    final calls = <Data>[];
-    Future<Data> call(Data data) async {
-      calls.add(data);
-      if (data['op'] == 'actors') return _project;
-      if (data['op'] == 'open')
-        return {
-          ..._doc,
-          'readonly': 'Check access.',
-          'edit_display': true,
-          'actor': {'path': 'auth.py', 'name': 'identify', 'line': 5},
-        };
-      throw const FormatException('Access could not be verified.');
-    }
+  testWidgets(
+    'Guarded text review fails closed when provider verification fails',
+    (t) async {
+      final calls = <Data>[];
+      Future<Data> call(Data data) async {
+        calls.add(data);
+        if (data['op'] == 'actors') return _project;
+        if (data['op'] == 'open')
+          return {
+            ..._doc,
+            'readonly': 'Check access.',
+            'edit_display': true,
+            'actor': {'path': 'auth.py', 'name': 'identify', 'line': 5},
+          };
+        throw const FormatException('Access could not be verified.');
+      }
 
-    await _open(t, call);
-    await _click(t, 'Edit text');
-    await t.enterText(_control('Text'), 'Announcements');
-    await _click(t, 'Review Python');
-    expect(calls.last, {
-      'op': 'layout',
-      'mode': 'review',
-      'target': 4,
-      'revision': 'r1',
-      'actor': {'path': 'auth.py', 'name': 'identify'},
-      'edits': [
-        {
-          'op': 'text',
+      await _open(t, call);
+      await _click(t, 'Edit text');
+      await t.enterText(_control('Text'), 'Announcements');
+      await _click(t, 'Review Python');
+      expect(calls.last, {
+        'op': 'manage',
+        'mode': 'review',
+        'target': 4,
+        'revision': 'r1',
+        'operation': {
+          'kind': 'set_display',
+          'property': 'text',
           'path': [0],
           'value': 'Announcements',
         },
-      ],
+      });
+      expect(find.text('Access could not be verified.'), findsOneWidget);
+      expect(find.text('Save changes'), findsNothing);
+    },
+  );
+
+  testWidgets('Undo and redo page text use reviewed byte history', (t) async {
+    final calls = <Data>[];
+    await _open(t, (data) async {
+      calls.add(data);
+      if (data['op'] == 'actors') return _project;
+      if (data['op'] == 'open') return _doc;
+      if (data['mode'] == 'save')
+        return {'target': 4, 'reverse': 'undo-text', 'redo': false};
+      if (data['op'] == 'reverse' && data['digest'] != null)
+        return {'target': 4, 'reverse': 'redo-text', 'redo': true};
+      return _review;
     });
-    expect(find.text('Access could not be verified.'), findsOneWidget);
-    expect(find.text('Save changes'), findsNothing);
+    await _click(t, 'Edit text');
+    await t.enterText(_control('Text'), 'Announcements');
+    await _click(t, 'Review Python');
+    await _save(t);
+    await _click(t, 'Undo');
+    expect(calls.last, {'op': 'reverse', 'token': 'undo-text'});
+    await _save(t);
+    expect(calls.lastWhere((d) => d['op'] == 'reverse'), {
+      'op': 'reverse',
+      'token': 'undo-text',
+      'digest': 'checked',
+      'acknowledged': true,
+    });
+    await _click(t, 'Redo');
+    expect(calls.last, {'op': 'reverse', 'token': 'redo-text'});
+    await _click(t, 'Back');
+    expect(find.text('Redo'), findsOneWidget);
   });
 
   testWidgets('Unknown page bodies and partial reviews cannot be saved', (

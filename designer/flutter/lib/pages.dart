@@ -353,12 +353,7 @@ class _PagesState extends State<_Pages> {
     try {
       final command = reversing ? inverse! : current!.command(selected);
       final op = command['op'];
-      final planned = const [
-        'create',
-        'manage',
-        'layout',
-        'website',
-      ].contains(op);
+      final planned = const ['create', 'manage', 'website'].contains(op);
       final review = await widget.request({
         ...command,
         if (planned) 'mode': 'review',
@@ -369,7 +364,7 @@ class _PagesState extends State<_Pages> {
           diff.trim().isEmpty ||
           digest is! String ||
           digest.isEmpty ||
-          (op != 'layout' && _names(review['review']).isEmpty)) {
+          _names(review['review']).isEmpty) {
         throw const FormatException(
           'No verified change to save. Check the choices and review again.',
         );
@@ -392,11 +387,11 @@ class _PagesState extends State<_Pages> {
         ...command,
         if (planned) 'mode': 'save',
         'digest': digest,
-        if (op != 'layout' && op != 'history') 'acknowledged': true,
+        if (op != 'history') 'acknowledged': true,
       });
       if (!mounted) return;
       wrote = true;
-      final target = op == 'layout' ? selected : result['target'];
+      final target = result['target'];
       inverse = null;
       if (target is! int || target < 0) {
         throw const FormatException(
@@ -406,24 +401,6 @@ class _PagesState extends State<_Pages> {
       redo = reversing && !redo;
       if (op == 'create' || op == 'history') {
         inverse = {'op': 'history', 'target': target};
-      } else if (op == 'layout') {
-        final revision = result['revision'];
-        if (revision is String && revision != command['revision']) {
-          final edit = _items(command['edits']).single;
-          final path = List<int>.from(edit['path']);
-          final layer = _layers(opened!['page']['root'])
-              .firstWhere((l) => _address(l.path) == _address(path));
-          final old = _property(layer.node, edit['op']);
-          if (old != null) {
-            inverse = {
-              ...command,
-              'revision': revision,
-              'edits': [
-                {...edit, 'value': old},
-              ],
-            };
-          }
-        }
       } else if ((op == 'website' || op == 'websiteundo') &&
           result['reverse'] is String) {
         inverse = {
@@ -564,10 +541,6 @@ class _PagesState extends State<_Pages> {
                                       : null,
                                 )
                               else if (doc != null) ...[
-                                if (canReverse && inverse?['op'] == 'layout')
-                                  const Text(
-                                    'Undo restores the previous text in a new reviewed edit. Python quoting may change.',
-                                  ),
                                 _Canvas(
                                   doc,
                                   catalog: catalog,
@@ -620,10 +593,6 @@ class _ReviewState extends State<_Review> {
     final data = widget.review;
     final website = widget.op == 'website' || widget.op == 'websiteundo';
     final settings = data['settings'] ?? widget.current?['settings'];
-    final candidate = <String, dynamic>{
-      if (widget.op == 'layout') ...?widget.current,
-      ...data,
-    };
     return Dialog.fullscreen(
       child: Scaffold(
         appBar: AppBar(
@@ -661,10 +630,6 @@ class _ReviewState extends State<_Review> {
                   crossAxisAlignment: CrossAxisAlignment.start,
                   children: [
                     _heading('${widget.title} · $settings'),
-                    if (widget.op == 'layout')
-                      const Text(
-                        'Change the selected literal in Python. Check access and behavior before running.',
-                      ),
                     if (website) ..._websiteReview(data),
                     for (final item in _names(data['review']))
                       Padding(
@@ -701,9 +666,9 @@ class _ReviewState extends State<_Review> {
                       if (widget.op == 'create' &&
                           _items(data['pages']).isNotEmpty)
                         for (final page in _items(data['pages']))
-                          <String, dynamic>{...candidate, 'page': page}
+                          <String, dynamic>{...data, 'page': page}
                       else
-                        candidate,
+                        data,
                       ..._items(data['affected']),
                     ])
                       if (preview['page']?['root'] != null)

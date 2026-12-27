@@ -606,7 +606,9 @@ def home(*, _actor):
             level(Some("7")),
             level(Some("01")),
             display(&[], "button", Some("Wrong target")),
-            display(&[], "text", Some("Do not replace")),
+            display(&[], "text", None),
+            display(&[], "text", Some("Home")),
+            display(&[], "unknown", Some("Do not replace")),
         ] {
             assert!(review(&project, 0, op).is_err());
         }
@@ -625,6 +627,49 @@ def home(*, _actor):
         );
         change(&project, 0, level(None));
         assert_eq!(fs::read_to_string(&file).unwrap(), PAGES);
+    }
+
+    #[test]
+    fn guarded_text_history_preserves_literals_comments_and_crlf_and_refuses_stale_undo() {
+        let (_dir, file) = fixture();
+        let auth = file.with_file_name("policy.py");
+        fs::write(&auth, AUTH).unwrap();
+        let original = BOARD
+            .replace(
+                "hug.column(composer, hug.table(rows))",
+                "hug.column(\n        hug.heading('Notes', level=2),  # heading\n        hug.text(('Read first')),  # guidance\n        composer, hug.table(rows),\n    )",
+            )
+            .replace('\n', "\r\n");
+        fs::write(&file, &original).unwrap();
+        let project = Project::one(&file, "home").unwrap();
+        assert!(review(&project, 0, display(&[2], "text", Some("No"))).is_err());
+        for (index, old) in [(0, "'Notes'"), (1, "'Read first'")] {
+            let op = display(&[index], "text", Some("Today's \"tasks\""));
+            let checked = review(&project, 0, op.clone()).unwrap();
+            assert_eq!(checked["actor"]["name"], "member");
+            assert!(!checked.to_string().contains("private-canary"));
+            assert_eq!(fs::read_to_string(&file).unwrap(), original);
+            let edited = original.replace(old, r#""Today's \"tasks\"""#);
+            let saved = change(&project, 0, op);
+            assert_eq!(fs::read_to_string(&file).unwrap(), edited);
+            let undo = reverse(&project, &saved);
+            assert_eq!(fs::read_to_string(&file).unwrap(), original);
+            let redo = reverse(&project, &undo);
+            assert_eq!(fs::read_to_string(&file).unwrap(), edited);
+            let token = redo["reverse"].as_str().unwrap();
+            let approval = project.reverse(token, None, false).unwrap();
+            fs::write(&auth, format!("{AUTH}\n# changed\n")).unwrap();
+            assert!(project
+                .reverse(
+                    token,
+                    Some(approval["digest"].as_str().unwrap().to_owned()),
+                    true
+                )
+                .is_err());
+            assert_eq!(fs::read_to_string(&file).unwrap(), edited);
+            fs::write(&auth, AUTH).unwrap();
+            fs::write(&file, &original).unwrap();
+        }
     }
 
     #[test]
