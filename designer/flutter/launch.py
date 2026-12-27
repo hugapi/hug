@@ -1,4 +1,4 @@
-"""Opt-in Flutter studio. The installed Rust editor reads and edits sources."""
+"""Flutter studio. The installed Rust editor reads and edits sources."""
 
 import argparse
 import json
@@ -6,6 +6,7 @@ import os
 import subprocess
 import sys
 import sysconfig
+from contextlib import suppress
 from pathlib import Path
 
 from hug_studio import PROTOCOL_TAG
@@ -13,10 +14,64 @@ from hug_studio.session import Session, StudioError
 
 HERE = Path(__file__).resolve().parent
 SCRIPTS = Path(sysconfig.get_path("scripts"))
-CLI = SCRIPTS / "hug"
-EDITOR = SCRIPTS / "hug-studio"
+SUFFIX = ".exe" if os.name == "nt" else ""
+CLI = SCRIPTS / ("hug" + SUFFIX)
+EDITOR = SCRIPTS / ("hug-studio" + SUFFIX)
 PREFIX = b"hug:1 "
-ALLOWED = {"project", "open", "rescan", "preview", "review", "save", "status", "stub"}
+# Rust strictly decodes each request, validates revision/approval and owns writes.
+# Only operations with a Flutter workflow are reachable through these transports.
+LIBRARY = frozenset(
+    [
+        "library",
+        "libraryinspectreview",
+        "libraryinspect",
+        "librarypages",
+        "libraryform",
+        "libraryundo",
+        "libraryreview",
+        "libraryrun",
+        "runstatus",
+        "stop",
+    ]
+)
+PROJECT = frozenset(
+    [
+        "project",
+        "rescan",
+        "actors",
+        "open",
+        "status",
+        "review",
+        "preview",
+        "save",
+        "stub",
+        "location",
+        "jump",
+        "runreview",
+        "run",
+        "runstatus",
+        "stop",
+        "project_tree",
+        "project_search",
+        "adaptive_scope",
+        "adaptive_layout",
+        "adaptive_undo",
+        "adaptive_run_review",
+        "adaptive_run",
+        "create",
+        "suggest",
+        "manage",
+        "layout",
+        "reverse",
+        "history",
+        "examplepreview",
+        "examplechange",
+        "exampleundo",
+        "exampletest",
+        "interfacetest",
+    ]
+)
+RESTRICTED = {"run", "libraryrun", "adaptive_run", "libraryinspect"}
 
 
 def check_tools():
@@ -74,38 +129,51 @@ def session_args(target):
 
 
 class Forms:
-    """Allow only presentation changes and explicit placeholder creation. No runtime actions."""
+    """One session for both hosts. Never evaluate project Python on open."""
 
-    def __init__(self, session, *, directory=False):
+    def __init__(self, session, *, directory=False, library=False):
         self.directory = directory
+        self.library = library
         self.session = session
         self.opened = set()
+        self.pending = False
+        self.initial_tree = directory
+        self.operations = LIBRARY | {"project"} if library else PROJECT
 
     def request(self, op, **payload):
-        if not isinstance(op, str) or op not in ALLOWED:
-            raise StudioError("This operation is unavailable in the Flutter preview.")
-        if op in ("project", "rescan"):
+        if not isinstance(op, str) or op not in self.operations:
+            raise StudioError("This operation is unavailable in this workspace.")
+        if self.library and op == "project":
+            return {"library": True, "targets": []}
+        if op in ("project", "rescan", "actors"):
+            if op == "project" and self.initial_tree and not payload:
+                self.initial_tree = False
+                tree = self.session.request("project_tree", module="")
+                if tree.get("deferred"):
+                    return {**tree, "targets": [], "can_create": False}
             result = self.session.request(op, **payload)
-            if result.get("recovery"):
-                self.opened.clear()
-                raise StudioError(
-                    "Resolve the pending save with hug design . before editing."
-                )
-            if op == "rescan":
+            self.pending = bool(result.get("recovery"))
+            if self.pending or op != "project":
                 self.opened.clear()
             return {
-                "can_create": self.directory,
+                **result,
+                "can_create": self.directory and not self.pending,
                 "targets": [
-                    {
-                        "target": i,
-                        "name": item["name"],
-                        "file": item["file"],
-                        "surfaces": item["surfaces"],
-                    }
+                    {**item, "target": i}
                     for i, item in enumerate(result["targets"])
                     if not item.get("removed")
                 ],
             }
+        if self.pending and op not in ("stop", "runstatus"):
+            raise StudioError("Review the interrupted save and refresh the project.")
+        if op in RESTRICTED and (
+            payload.get("trust") is not True or not payload.get("approval")
+        ):
+            raise StudioError("Review this action and confirm trust first.")
+        if op in ("libraryreview", "adaptive_run_review", "runreview") and payload.get(
+            "surface"
+        ) not in ("flutter_web", "flutter_native"):
+            raise StudioError("Select a Flutter application surface.")
         if op == "stub":
             keys = {"mode", "signature"}
             if payload.get("mode") == "save":
@@ -124,6 +192,18 @@ class Forms:
                 for key in ("target", "body_line", "review", "source", "diff", "digest")
                 if key in result
             }
+        if op not in (
+            "open",
+            "preview",
+            "review",
+            "save",
+            "status",
+            "location",
+            "jump",
+            "runreview",
+            "run",
+        ):
+            return self.session.request(op, **payload)
         target = payload.get("target")
         if type(target) is not int or (op != "open" and target not in self.opened):
             raise StudioError("Open the form again before editing it.")
@@ -133,66 +213,50 @@ class Forms:
         if op in ("open", "save"):
             if result.get("source_only"):
                 raise StudioError(result["source_only"])
-            if (
-                result.get("repair")
-                or result.get("surfaces")
-                or "defaults" not in result
-            ):
+            if result.get("page") is not None:
+                self.opened.add(target)
+                return result
+            if result.get("repair"):
                 raise StudioError(
-                    "Open this target with hug design for authored pages, registrations or repairs."
+                    "The saved settings need repair. Compare them with the Python signature."
                 )
-            if (
-                result.get("warnings")
-                or result.get("preview_rows")
+            if result.get("surfaces") or "defaults" not in result:
+                raise StudioError("This registration has no editable standalone form.")
+            if result.get("warnings") or any(
+                (field.get("control") or "").removeprefix("nullable_")
+                not in (
+                    "text",
+                    "email",
+                    "number",
+                    "integer",
+                    "checkbox",
+                    "select",
+                    "repeatable_text",
+                )
                 or any(
-                    (field.get("control") or "").removeprefix("nullable_")
-                    not in ("text", "email", "number", "integer", "checkbox", "select")
-                    or "." in field["name"]
-                    or field["name"].startswith("_")
-                    or result["overrides"]
-                    .get("fields", {})
-                    .get(field["name"], {})
-                    .get("rows")
-                    is not None
-                    for field in result["fields"]
+                    not part or part.startswith("_")
+                    for part in field["name"].split(".")
                 )
+                for field in result["fields"]
             ):
                 raise StudioError(
-                    "This Flutter preview supports ordinary scalar inputs and text choices. "
-                    "Use hug design . for other controls or source diagnostics."
+                    "This editor supports scalar inputs, text choices, string lists and supported records. "
+                    "Check the source for uploads or unresolved controls."
                 )
-            self.opened.add(target)
-            result["fields"] = [
-                {
-                    key: field[key]
-                    for key in (
-                        "control",
-                        "name",
-                        "required",
-                        "type",
-                        "choices",
-                        "reason",
+            # The default can contain a secret. Keep only the reviewed
+            # static metadata needed by the inert form.
+            for field in result["fields"]:
+                field.pop("default", None)
+                if field["control"].removeprefix("nullable_") == "repeatable_text":
+                    from hug import _native
+
+                    field["max_items"] = _native.MAX_ITEMS
+                if "." in field["name"]:
+                    field["record_label"] = " · ".join(
+                        part.replace("_", " ").title()
+                        for part in field["name"].split(".")
                     )
-                }
-                for field in result["fields"]
-            ]
-            return {
-                key: result[key]
-                for key in (
-                    "revision",
-                    "settings",
-                    "name",
-                    "fields",
-                    "defaults",
-                    "overrides",
-                    "preview_choices",
-                    "description",
-                    "warnings",
-                )
-                if key in result
-            }
-        if op == "status":
-            return {"revision": result["revision"]}
+            self.opened.add(target)
         return result
 
 
@@ -222,40 +286,58 @@ def native(forms):
                     reply = {"ok": False, "error": str(exc)}
                 except (TypeError, ValueError):
                     reply = {"ok": False, "error": "Invalid editor request."}
-                child.stdin.write(
-                    json.dumps(reply, ensure_ascii=False).encode() + b"\n"
-                )
-                child.stdin.flush()
+                try:
+                    child.stdin.write(
+                        json.dumps(reply, ensure_ascii=False).encode() + b"\n"
+                    )
+                    child.stdin.flush()
+                except BrokenPipeError:
+                    # A window can close while Stop or Save is in flight.
+                    # Preserve the client exit status and never replay a request.
+                    with suppress(BrokenPipeError):
+                        child.stdin.close()
+                    return child.wait()
             return child.wait()
         finally:
             if child.poll() is None:
                 child.terminate()
 
 
+def run(arguments, *, web, no_open=False):
+    """Use the CLI-selected target without re-resolving a module or file."""
+    if no_open and not web:
+        raise StudioError("--no-open requires --web.")
+    check_tools()
+    if arguments[-4:] != ["--hug", str(CLI), "--hug-protocol", PROTOCOL_TAG]:
+        raise StudioError("Reinstall matching hug and hug studio packages.")
+    with Session(EDITOR, arguments, native=True) as session:
+        forms = Forms(
+            session,
+            directory=arguments[:1] == ["--project"],
+            library=arguments[2:3] == ["--library"],
+        )
+        if web:
+            if __package__:
+                from .web_host import serve
+            else:
+                sys.path.insert(0, str(HERE))
+                from web_host import serve
+            serve(HERE / "web", forms, no_open)
+            return 0
+        return native(forms)
+
+
 def main():
     if not sys.flags.isolated:
-        sys.exit("Use the private beta launcher with hug design --flutter.")
-    parser = argparse.ArgumentParser(prog="hug design --flutter", allow_abbrev=False)
+        sys.exit("Use hug design.")
+    parser = argparse.ArgumentParser(prog="hug design", allow_abbrev=False)
     parser.add_argument("--web", action="store_true")
     parser.add_argument("--no-open", action="store_true")
     parser.add_argument("target", nargs="?", default=".")
     args = parser.parse_args()
-    if args.no_open and not args.web:
-        parser.error("--no-open requires --web.")
     try:
         check_tools()
-        arguments = session_args(args.target)
-        with Session(EDITOR, arguments, native=True) as session:
-            forms = Forms(session, directory=arguments[0] == "--project")
-            forms.request("project")
-            if args.web:
-                # Only the trusted bundle may supply the loopback host.
-                sys.path.insert(0, str(HERE))
-                from web_host import serve
-
-                serve(HERE / "web", forms, args.no_open)
-                return 0
-            return native(forms)
+        return run(session_args(args.target), web=args.web, no_open=args.no_open)
     except KeyboardInterrupt:
         return 130
     except StudioError as exc:

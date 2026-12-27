@@ -1,0 +1,143 @@
+//! Explicit Flutter application launches. Never fall back to another renderer.
+use super::{address, STALE};
+use std::process::{Command, Stdio};
+
+pub(super) const FAILED: &str = "Flutter could not run this app. Check the matching hug-flutter installation, display, imports and supported controls. Review any effects before trying again.";
+
+pub(super) fn command(
+    cmd: &mut Command,
+    desktop: bool,
+    file: &str,
+    function: Option<&str>,
+) -> Result<(), String> {
+    // Flutter selects a file in the reviewed working directory. Its CLI
+    // rejects paths (including ./foo.py), so never allow a flag here.
+    if !valid_file(file) {
+        return Err(STALE.into());
+    }
+    prefix(cmd, desktop)?;
+    if let Some(name) = function {
+        cmd.arg(format!("{file}:{name}"));
+    } else {
+        cmd.arg(file);
+    }
+    Ok(())
+}
+
+pub(super) fn prefix(cmd: &mut Command, desktop: bool) -> Result<(), String> {
+    if desktop {
+        display(cmd)?;
+        cmd.args(["ui", "--flutter"]).stdout(Stdio::null());
+    } else {
+        cmd.args(["web", "--flutter", "--no-open"]);
+    }
+    Ok(())
+}
+
+pub(super) fn valid_file(file: &str) -> bool {
+    let Some(stem) = file.strip_suffix(".py") else {
+        return false;
+    };
+    stem.starts_with(char::is_alphabetic) && stem.chars().all(|c| c == '_' || c.is_alphanumeric())
+}
+
+// GTK only needs the local display. Do not forward plugin paths, session
+// overrides, or a Qt platform choice (including its offscreen backend).
+#[cfg(target_os = "linux")]
+fn display(cmd: &mut Command) -> Result<(), String> {
+    use super::native;
+    use std::{env, path::Path};
+    let wayland = env::var("WAYLAND_DISPLAY").unwrap_or_default();
+    let runtime = env::var_os("XDG_RUNTIME_DIR").unwrap_or_default();
+    let x11 = env::var("DISPLAY").unwrap_or_default();
+    if Path::new(&runtime).is_absolute()
+        && Path::new(&wayland).file_name() == Some(wayland.as_ref())
+    {
+        cmd.env("WAYLAND_DISPLAY", wayland)
+            .env("XDG_RUNTIME_DIR", runtime);
+    } else if native::local_x11(&x11) {
+        cmd.env("DISPLAY", x11);
+        if let Some(auth) = env::var_os("XAUTHORITY").filter(|p| Path::new(p).is_absolute()) {
+            cmd.env("XAUTHORITY", auth);
+        }
+    } else {
+        return Err("No local Flutter display is available. Reopen hug studio in a desktop session or choose a browser run.".into());
+    }
+    Ok(())
+}
+
+#[cfg(not(target_os = "linux"))]
+fn display(_: &mut Command) -> Result<(), String> {
+    Err("This Flutter desktop build requires Linux. Choose a browser run.".into())
+}
+
+// Only pass along the private session fragment on the exact loopback root.
+// Application stdout must never become an arbitrary URL or diagnostic.
+pub(super) fn link(line: &str) -> Option<String> {
+    let line = line.strip_suffix('\n')?;
+    let line = line.strip_suffix('\r').unwrap_or(line);
+    let (origin, secret) = line.split_once("/#")?;
+    if secret.len() != 64
+        || !secret
+            .bytes()
+            .all(|c| c.is_ascii_digit() || (b'a'..=b'f').contains(&c))
+    {
+        return None;
+    }
+    let url = address(&format!("{origin}/\n"), "/")?;
+    Some(format!("{url}#{secret}"))
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn require_a_private_root_on_an_explicit_loopback_port() {
+        let key = "a9".repeat(32);
+        let valid = format!("http://127.0.0.1:52525/#{key}");
+        for ending in ["\n", "\r\n"] {
+            let line = format!("{valid}{ending}");
+            assert_eq!(link(&line).as_deref(), Some(valid.as_str()));
+            assert!(address(&line, "/").is_none());
+        }
+        for bad in [
+            valid.clone(),
+            format!("{valid}0\n"),
+            format!("{valid}?x\n"),
+            format!("http://127.0.0.1:1024/#{}\n", key.to_uppercase()),
+            format!("http://127.0.0.1:1024/#{key}#other\n"),
+            format!("http://127.0.0.1:1024/extra/#{key}\n"),
+            format!("http://127.0.0.1:1024//@elsewhere/#{key}\n"),
+            format!("http://127.0.0.1:80/#{key}\n"),
+            format!("http://localhost:1024/#{key}\n"),
+            "http://127.0.0.1:1024/\n".into(),
+        ] {
+            assert!(link(&bad).is_none());
+        }
+    }
+
+    #[test]
+    fn web_never_falls_back_or_auto_opens() {
+        let mut cmd = Command::new("hug");
+        command(&mut cmd, false, "shipping.py", Some("fee")).unwrap();
+        assert!(cmd
+            .get_args()
+            .eq(["web", "--flutter", "--no-open", "shipping.py:fee"]));
+        let mut page = Command::new("hug");
+        command(&mut page, false, "app.py", None).unwrap();
+        assert!(page
+            .get_args()
+            .eq(["web", "--flutter", "--no-open", "app.py"]));
+        for file in [
+            "--page.py",
+            "../bad.py",
+            "_private.py",
+            "a:b.py",
+            "a.py:fn",
+            "/path.py",
+        ] {
+            assert!(command(&mut cmd, false, file, None).is_err());
+        }
+    }
+}

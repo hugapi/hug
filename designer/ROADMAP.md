@@ -33,11 +33,11 @@ separate for each editor and app renderer.
 
 ## Shared Flutter renderer for private beta 1
 
-[HOPE 330](https://github.com/hugapi/HOPE/blob/13d2c97bbaf8aa5552a8af559daecbe52b7ae777/all/HOPE-330--Flutter-Application-Rendering.md) supersedes the toolkit choice in HOPE 326. Keep one definition and
+[HOPE 330](https://github.com/hugapi/HOPE/blob/91f2d53359981499ec94f373adb420fbaa75c125/all/HOPE-330--Flutter-Application-Rendering.md) supersedes the toolkit choice in HOPE 326. Keep one definition and
 one set of access rules across desktop, phone and web applications. Keep
 semantic HTML for websites, documentation and progressive enhancement.
 
-1. Ship a [private opt-in form editor](flutter/README.md) with both bridges,
+1. Ship a [private Flutter editor](flutter/README.md) with both bridges,
    inert shared controls, reviewed creation, save, refresh and conflict tests.
    Check an app restart without studio. Retain the existing editors throughout.
 2. Verify the [offline exercise](research/acceptance/offline-log.md) from an

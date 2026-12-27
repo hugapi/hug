@@ -183,7 +183,9 @@ class _Handler(BaseHTTPRequestHandler):
             op = request.pop("op", None)
         except (ValueError, RecursionError):
             return self._error(400, "Invalid studio request.")
-        if not isinstance(op, str) or op not in _OPS:
+        if not isinstance(op, str) or op not in getattr(
+            self.server.session, "operations", _OPS
+        ):
             return self._error(403, "This operation is unavailable in this editor.")
         try:
             # Include the caller's form eligibility checks in the pipe's order.

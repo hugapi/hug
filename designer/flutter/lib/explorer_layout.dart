@@ -1,0 +1,346 @@
+part of 'explorer.dart';
+
+const _layouts = {
+  'auto': 'Automatic',
+  'grid': 'Grid',
+  'stack': 'Stack',
+  'sidebar': 'Sidebar',
+};
+String _scopeName(String id) =>
+    id.endsWith(':') ? id.substring(0, id.length - 1) : id;
+
+String _reason(Data plan) {
+  final origins = plan['origins'] as Data? ?? {};
+  final layout = _layouts[plan['layout']] ?? 'Single form';
+  final order = _strings(origins['order']);
+  final from = origins['layout'];
+  return [
+    if (origins['layout_reason'] is String) origins['layout_reason'],
+    if (from != null)
+      '$layout from $from'
+    else if (origins['layout_reason'] == null)
+      '$layout · automatic',
+    if (order.isNotEmpty)
+      'Order from ${order.join(" → ")}'
+    else
+      'Discovery order',
+  ].join(' · ');
+}
+
+// Section labels and ordering are computed once by the source planner. A
+// grouped module is the only scope where bare names identify visible tools.
+List<Data> _visible(Data? plan, List<Data> entries) {
+  final hidden = _strings(plan?['origins']?['organization']?['hidden']).toSet();
+  final visible = entries.where((e) => !hidden.contains(_key(e))).toList();
+  final sections = _items(plan?['sections']);
+  if (!sections.any((s) => s['label'] != null)) return visible;
+  final tools = {
+    for (final e in visible)
+      if (e['eligible'] == true) e['name']: e,
+  };
+  return [
+    for (final part in sections)
+      for (final name in _strings(part['names']))
+        if (tools.containsKey(name)) {...tools[name]!, 'group': part['label']},
+    ...visible.where((e) => e['eligible'] != true),
+  ];
+}
+
+Future<bool> _arrange(
+  BuildContext context,
+  Request request,
+  Data plan,
+  bool history,
+) async =>
+    await showDialog<bool>(
+      context: context,
+      builder: (_) => _Arrangement(request, plan, history),
+    ) ??
+    false;
+
+class _Arrangement extends StatefulWidget {
+  const _Arrangement(this.request, this.plan, this.history);
+  final Request request;
+  final Data plan;
+  final bool history;
+  @override
+  State<_Arrangement> createState() => _ArrangementState();
+}
+
+class _ArrangementState extends State<_Arrangement> {
+  late final String scope = widget.plan['scope'];
+  late final bool module = scope.endsWith('.py');
+  late final tools = _items(widget.plan['entries'])
+      .where((e) => e['eligible'] == true)
+      .toList();
+  late final original = widget.plan['origins']?['organization'] as Data? ?? {};
+  late final hidden = _strings(original['hidden']).toSet();
+  late final groups = Map<String, String>.from(original['groups'] ?? {});
+  late String layout = widget.plan['preference'];
+  late List<int> order = List<int>.from(widget.plan['order']);
+  String? problem;
+  bool busy = false;
+
+  @override
+  void initState() {
+    super.initState();
+    if (widget.history)
+      WidgetsBinding.instance.addPostFrameCallback((_) {
+        if (mounted) review();
+      });
+  }
+
+  void move(int from, int to) {
+    setState(() {
+      final item = tools.removeAt(from);
+      tools.insert(to, item);
+      // Pin only the moved prefix. Later additions keep their inherited order.
+      final length = [
+        order.length,
+        from + 1,
+        to + 1,
+      ].reduce((a, b) => a > b ? a : b);
+      order = [for (final entry in tools.take(length)) entry['target'] as int];
+    });
+  }
+
+  Data proposal(bool reset) {
+    if (widget.history) return {'op': 'adaptive_undo'};
+    final oldHidden = _strings(original['hidden']).toSet();
+    final oldGroups = original['groups'] as Data? ?? {};
+    final same =
+        oldHidden.length == hidden.length && oldHidden.containsAll(hidden);
+    final changed =
+        !same ||
+        groups.length != oldGroups.length ||
+        groups.entries.any((e) => oldGroups[e.key] != e.value);
+    final clear =
+        oldHidden.isNotEmpty ||
+        oldGroups.isNotEmpty ||
+        widget.plan['warning'] != null;
+    final initial = scope == 'project' ? 'auto' : 'inherit';
+    return {
+      'op': 'adaptive_layout',
+      if (scope != 'project') 'scope': scope,
+      'layout': reset ? initial : layout,
+      'order': reset ? <int>[] : order,
+      if (module && (reset ? clear : changed))
+        'organization': {
+          'hidden': reset ? <String>[] : (same ? oldHidden : hidden).toList(),
+          'groups': reset ? <String, String>{} : groups,
+        },
+    };
+  }
+
+  Future<void> review({bool reset = false}) async {
+    if (busy) return;
+    final change = proposal(reset);
+    setState(() {
+      busy = true;
+      problem = null;
+    });
+    try {
+      final result = await widget.request(change);
+      if (!mounted) return;
+      final diff = result['diff'], digest = result['digest'];
+      if (diff is! String ||
+          diff.isEmpty ||
+          digest is! String ||
+          digest.isEmpty) {
+        throw const FormatException('There are no layout changes to save.');
+      }
+      final predicted = result['adaptive'] as Data?;
+      final label = widget.history
+          ? widget.plan['history'] == 'undo'
+                ? 'Undo layout'
+                : 'Redo layout'
+          : 'Save layout';
+      final ok = await _confirm(
+        context,
+        title: 'Review hug.layout.toml',
+        message: [
+          if (predicted != null) _reason(predicted),
+          'Only presentation will change. Python and access controls stay the same.',
+        ].join('\n\n'),
+        diff: diff,
+        accept: label,
+      );
+      if (!mounted) return;
+      if (!ok) {
+        if (widget.history) Navigator.pop(context);
+        return;
+      }
+      final saved = await widget.request({...change, 'digest': digest});
+      if (saved['saved'] != true)
+        throw const FormatException(
+          'Refresh and check hug.layout.toml before making another change.',
+        );
+      if (mounted) Navigator.pop(context, true);
+    } catch (e) {
+      problem = _failure(e);
+    } finally {
+      if (mounted) setState(() => busy = false);
+    }
+  }
+
+  Widget item(int index) {
+    final entry = tools[index], id = _key(entry);
+    final shown = !hidden.contains(id);
+    return Padding(
+      key: ValueKey(id),
+      padding: const EdgeInsets.symmetric(vertical: 6),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.stretch,
+        children: [
+          Row(
+            children: [
+              ReorderableDragStartListener(
+                index: index,
+                child: const Icon(Icons.drag_indicator),
+              ),
+              Expanded(child: Text(id)),
+              IconButton(
+                tooltip: 'Move $id up',
+                onPressed: index == 0 ? null : () => move(index, index - 1),
+                icon: const Icon(Icons.arrow_upward),
+              ),
+              IconButton(
+                tooltip: 'Move $id down',
+                onPressed: index == tools.length - 1
+                    ? null
+                    : () => move(index, index + 1),
+                icon: const Icon(Icons.arrow_downward),
+              ),
+            ],
+          ),
+          if (module) ...[
+            TextFormField(
+              initialValue: groups[id],
+              decoration: InputDecoration(
+                labelText: 'Group for ${entry['name']}',
+                hintText: 'Ungrouped',
+              ),
+              onChanged: (value) {
+                if (value.isEmpty) {
+                  groups.remove(id);
+                } else {
+                  groups[id] = value;
+                }
+              },
+            ),
+            CheckboxListTile(
+              title: Text('Show ${entry['name']}'),
+              contentPadding: EdgeInsets.zero,
+              value: shown,
+              onChanged: shown && hidden.length >= tools.length - 1
+                  ? null
+                  : (v) => setState(() {
+                      if (v == true) {
+                        hidden.remove(id);
+                      } else {
+                        hidden.add(id);
+                      }
+                    }),
+            ),
+          ],
+        ],
+      ),
+    );
+  }
+
+  @override
+  Widget build(BuildContext context) => PopScope(
+    canPop: !busy,
+    child: Dialog(
+      insetPadding: const EdgeInsets.all(12),
+      child: Container(
+        padding: const EdgeInsets.all(16),
+        constraints: const BoxConstraints(maxWidth: 630, maxHeight: 710),
+        child: Column(
+          crossAxisAlignment: CrossAxisAlignment.stretch,
+          children: [
+            Text(
+              widget.history ? 'Layout history' : 'Layout · $scope',
+              style: Theme.of(context).textTheme.titleLarge,
+            ),
+            if (busy) const Text('Checking the current selection…'),
+            if (problem != null) _Notice(problem!, error: true),
+            if (!widget.history)
+              Expanded(
+                child: AbsorbPointer(
+                  absorbing: busy,
+                  child: ExcludeFocus(
+                    excluding: busy,
+                    child: ReorderableListView.builder(
+                      buildDefaultDragHandles: false,
+                      header: Column(
+                        crossAxisAlignment: CrossAxisAlignment.stretch,
+                        spacing: 12,
+                        children: [
+                          Text(_reason(widget.plan)),
+                          DropdownButtonFormField<String>(
+                            isExpanded: true,
+                            decoration: const InputDecoration(
+                              labelText: 'Layout',
+                            ),
+                            initialValue: layout,
+                            items: [
+                              if (scope != 'project')
+                                const DropdownMenuItem(
+                                  value: 'inherit',
+                                  child: Text('Inherit parent layout'),
+                                ),
+                              for (final option in _layouts.entries)
+                                DropdownMenuItem(
+                                  value: option.key,
+                                  child: Text(option.value),
+                                ),
+                            ],
+                            onChanged: (value) {
+                              if (value != null) layout = value;
+                            },
+                          ),
+                          if (module)
+                            const Text(
+                              'Use matching labels to group forms. Keep one visible. Hiding a form does not restrict access.',
+                            ),
+                          if (hidden.isNotEmpty)
+                            TextButton(
+                              onPressed: () => setState(hidden.clear),
+                              child: const Text('Show all forms'),
+                            ),
+                        ],
+                      ),
+                      itemCount: tools.length,
+                      itemBuilder: (_, i) => item(i),
+                      onReorderItem: move,
+                    ),
+                  ),
+                ),
+              ),
+            Wrap(
+              alignment: WrapAlignment.end,
+              spacing: 8,
+              children: [
+                TextButton(
+                  onPressed: busy ? null : () => Navigator.pop(context),
+                  child: const Text('Cancel'),
+                ),
+                if (!widget.history) ...[
+                  TextButton(
+                    onPressed: busy ? null : () => review(reset: true),
+                    child: const Text('Review reset'),
+                  ),
+                  FilledButton(
+                    onPressed: busy ? null : review,
+                    child: const Text('Review layout'),
+                  ),
+                ],
+              ],
+            ),
+          ],
+        ),
+      ),
+    ),
+  );
+}

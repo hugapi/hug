@@ -15,6 +15,7 @@ String? inputKind(Data field) {
     'integer' => 'int',
     'text' || 'email' => 'str',
     'checkbox' => 'bool',
+    'repeatable_text' when field['max_items'] is int => 'strings',
     'select'
         when (field['choices'] as List).isNotEmpty ||
             (field['type'] == 'bool' || field['type'] == 'bool | None') =>
@@ -44,18 +45,22 @@ Data projection(Data doc, Data draft) {
         : (field['choices'] as List).cast<String>();
     final selected = doc['preview_choices']?[name] ?? 0;
     if (kind == null ||
-        props?['rows'] != null ||
-        name.startsWith('_') ||
-        name.contains('.')) {
+        name.split('.').any((part) => part.isEmpty || part.startsWith('_'))) {
       throw const FormatException(
-        'Open this form with hug design to preview all its controls.',
+        'Flutter cannot preview this control yet. Check its Python annotation.',
       );
     }
     fields.add({
       'name': name,
-      'label': props?['label'] ?? inferred['label']['value'],
+      'label':
+          props?['label'] ??
+          field['record_label'] ??
+          inferred['label']['value'],
       'hint': props?['hint'] ?? inferred['hint']['value'],
       'kind': kind,
+      if (kind == 'strings') 'max_items': field['max_items'],
+      if (props?['rows'] != null) 'rows': props['rows'],
+      if (field['bounds'] != null) 'bounds': field['bounds'],
       'required': field['required'],
       'nullable': nullable,
       'choices': choices,
@@ -63,6 +68,7 @@ Data projection(Data doc, Data draft) {
           ? null
           : switch (kind) {
               'bool' => false,
+              'strings' => ['Example'],
               'choice' => choices[selected],
               'int' || 'float' => 10,
               _ => 'Example',
@@ -75,5 +81,7 @@ Data projection(Data doc, Data draft) {
     'description': doc['description'],
     'button': draft['button'] ?? title,
     'fields': fields,
+    for (final key in ['result_label', 'result_hint', 'wrap_result'])
+      if (draft.containsKey(key)) key: draft[key],
   };
 }

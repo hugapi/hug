@@ -17,7 +17,7 @@ from hug_studio import PROTOCOL_TAG
 from hug_studio.session import Session, StudioError
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
-from launch import Forms
+from launch import Forms, native
 from web_host import _Server, serve
 
 SOURCE = b"""from pathlib import Path
@@ -116,6 +116,21 @@ class WebHost(unittest.TestCase):
         self.assertEqual(len(addresses), 2)
         self.pipe.close.assert_not_called()
         self.pipe.request.assert_not_called()
+
+    def test_window_closes_during_stop_once(self):
+        with (
+            patch.dict(os.environ, {"DISPLAY": ":94"}),
+            patch.object(Path, "is_file", return_value=True),
+            patch("subprocess.Popen") as start,
+        ):
+            child = start.return_value.__enter__.return_value
+            child.stdout = [b'hug:1 {"op":"stop","id":"once"}\n'] * 2
+            child.stdin.flush.side_effect = BrokenPipeError
+            child.stdin.close.side_effect = BrokenPipeError
+            child.wait.return_value = 0
+            self.assertEqual(native(Forms(self.pipe)), 0)
+            child.stdin.close.assert_called_once()
+            self.pipe.request.assert_called_once_with("stop", id="once")
 
     def test_packaged_flutter_assets_and_offline_policy(self):
         for path, mime in [
@@ -347,8 +362,52 @@ class WebHost(unittest.TestCase):
         self.assertEqual(nullable["fields"][0]["control"], "nullable_text")
         source.write_text("def distance(steps: list[str]): pass\n")
         self.api("rescan")
-        self.assertIn("scalar", self.api("open", target=saved["target"], expected=409))
+        listed = self.api("open", target=saved["target"])
+        self.assertEqual(listed["fields"][0]["control"], "repeatable_text")
+        self.assertGreater(listed["fields"][0]["max_items"], 0)
+        source.write_text(
+            "from dataclasses import dataclass\n@dataclass\nclass Parcel:\n    mass: float\ndef distance(parcel: Parcel): pass\n"
+        )
+        self.api("rescan")
+        record = self.api("open", target=saved["target"])
+        self.assertEqual(record["fields"][0]["record_label"], "Parcel · Mass")
+        source.write_text("def distance(steps: object): pass\n")
+        self.api("rescan")
+        self.api("open", target=saved["target"], expected=409)
         self.api("review", target=saved["target"], expected=409)
+
+    def test_project_approval_recovery_and_deferred_discovery(self):
+        forms = Forms(self.pipe, directory=True)
+        self.server.session = forms
+        self.pipe.request.return_value = {"deferred": True, "module": ""}
+        self.assertTrue(self.api("project")["deferred"])
+        self.pipe.request.assert_called_once_with("project_tree", module="")
+        self.pipe.request.return_value = {
+            "targets": [{"removed": True}, {"name": "fee", "file": "rates.py"}],
+            "recovery": [".guibuilder-a.recovery"],
+        }
+        state = self.api("project")
+        self.assertEqual(state["targets"][0]["target"], 1)
+        self.assertFalse(state["can_create"])
+        self.pipe.request.reset_mock()
+        for op in ("open", "stub", "create", "exampletest"):
+            self.api(op, expected=409)
+        self.api("library", expected=403)
+        self.pipe.request.assert_not_called()
+        self.pipe.request.return_value = {"targets": []}
+        self.assertTrue(self.api("rescan")["can_create"])
+        self.api("adaptive_run", trust=True, expected=409)
+        self.api("adaptive_run_review", surface="web", expected=409)
+
+    def test_library_is_a_separate_scope(self):
+        self.server.session = Forms(self.pipe, library=True)
+        self.assertTrue(self.api("project")["library"])
+        self.api("stub", expected=403)
+        self.api("libraryrun", approval="stale", expected=409)
+        self.api("libraryinspect", trust=True, expected=409)
+        self.pipe.request.assert_not_called()
+        self.api("library", module="calendar")
+        self.pipe.request.assert_called_once_with("library", module="calendar")
 
     def test_real_forms_review_conflict_save_and_reopen_without_import(self):
         project = self.root / "project"

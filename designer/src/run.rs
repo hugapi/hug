@@ -2,6 +2,7 @@
 //! authorizes an import. The browser never supplies a path or an argument.
 mod adaptive;
 mod examples;
+mod flutter;
 mod inspection;
 mod interfaces;
 mod libraries;
@@ -170,7 +171,14 @@ impl Review {
             self.source.parent().ok_or(STALE)?,
             self.kind == "native",
         )?;
-        if self.kind == "example" {
+        if matches!(self.kind, "flutter_native" | "flutter_web") {
+            flutter::command(
+                &mut cmd,
+                self.kind == "flutter_native",
+                file,
+                (!self.page).then_some(self.name.as_str()),
+            )?;
+        } else if self.kind == "example" {
             cmd.arg("test").arg(format!("./{file}:{}", self.name));
         } else if self.kind == "native" {
             cmd.arg("ui");
@@ -294,10 +302,10 @@ impl Running {
         route: Option<String>,
     ) -> Result<Self, String> {
         let id = nonce()?;
-        let start_error = if kind == "native" {
-            native::FAILED
-        } else {
-            START
+        let start_error = match kind {
+            "flutter_native" | "flutter_web" => flutter::FAILED,
+            "native" => native::FAILED,
+            _ => START,
         };
         let mut run = Self {
             id,
@@ -308,7 +316,7 @@ impl Running {
         run.details["id"] = json!(run.id);
         // Native launch has no address or readiness message. Track process
         // lifetime only. The next status poll reports a failed startup.
-        if kind == "native" {
+        if matches!(kind, "native" | "flutter_native") {
             return Ok(run);
         }
         let output = run.child.stdout.take().ok_or(START)?;
@@ -321,24 +329,39 @@ impl Running {
             "/"
         }
         .to_owned();
+        let private = kind == "flutter_web";
         thread::Builder::new()
             .spawn(move || {
                 let mut reader = BufReader::new(output);
                 let mut line = String::new();
                 let reported = reader
                     .by_ref()
-                    .take(64 + expected.len() as u64)
+                    .take(if private {
+                        96
+                    } else {
+                        64 + expected.len() as u64
+                    })
                     .read_line(&mut line)
                     .ok()
-                    .and_then(|_| address(&line, &expected));
+                    .and_then(|_| {
+                        if private {
+                            flutter::link(&line)
+                        } else {
+                            address(&line, &expected)
+                        }
+                    });
                 let _ = tx.send(reported);
                 // Keep consuming stdout across reloads without retaining app logs.
                 let _ = io::copy(&mut reader, &mut io::sink());
             })
             .map_err(|_| START)?;
-        let mut url = rx.recv_timeout(START_LIMIT).ok().flatten().ok_or(START)?;
+        let mut url = rx
+            .recv_timeout(START_LIMIT)
+            .ok()
+            .flatten()
+            .ok_or(start_error)?;
         if !run.live()? {
-            return Err(START.into());
+            return Err(start_error.into());
         }
         if let Some(route) = route.filter(|_| kind == "dev") {
             url.push_str(&route[1..]);
@@ -400,11 +423,49 @@ impl Drop for Running {
 
 // The host supplies a default. Only the approved review selects a child.
 #[derive(Clone, Copy, Deserialize, PartialEq)]
-#[serde(rename_all = "lowercase")]
+#[serde(rename_all = "snake_case")]
 pub enum Surface {
     Native,
     Web,
     Dev,
+    FlutterNative,
+    FlutterWeb,
+}
+
+impl Surface {
+    // Module and library runs attach different receipts to the same local
+    // application launcher. Only the stored, reviewed surface selects it.
+    fn form_command(self, hug: &Path, root: &Path) -> Result<Command, String> {
+        let mut cmd = child_command(hug, root, self == Self::Native)?;
+        self.form_args(&mut cmd)?;
+        Ok(cmd)
+    }
+
+    fn form_args(self, cmd: &mut Command) -> Result<(), String> {
+        match self {
+            Self::Native => {
+                cmd.arg("ui");
+            }
+            Self::Web => {
+                cmd.args(["web", "--no-open"]);
+            }
+            Self::FlutterWeb | Self::FlutterNative => {
+                flutter::prefix(cmd, self == Self::FlutterNative)?
+            }
+            Self::Dev => return Err(STALE.into()),
+        }
+        Ok(())
+    }
+
+    fn kind(self) -> &'static str {
+        match self {
+            Self::Native => "native",
+            Self::Web => "web",
+            Self::Dev => "dev",
+            Self::FlutterNative => "flutter_native",
+            Self::FlutterWeb => "flutter_web",
+        }
+    }
 }
 
 // The session mutex also serializes grouped saves with any launch.
@@ -458,10 +519,14 @@ impl Runner {
     fn reap(&mut self) -> Result<(), String> {
         if let Some(run) = &mut self.running {
             if let Some(status) = run.child.try_wait().map_err(|_| STOP)? {
-                let native = run.details["kind"] == "native";
+                let failure = match run.details["kind"].as_str() {
+                    Some("native") => Some(native::FAILED),
+                    Some("flutter_native" | "flutter_web") => Some(flutter::FAILED),
+                    _ => None,
+                };
                 self.running = None;
-                if native && !status.success() {
-                    return Err(native::FAILED.into());
+                if let Some(message) = failure.filter(|_| !status.success()) {
+                    return Err(message.into());
                 }
             }
         }
@@ -503,12 +568,12 @@ impl Runner {
         }
         let surface = surface.unwrap_or(self.default_surface);
         let native = surface == Surface::Native;
+        let flutter = matches!(surface, Surface::FlutterNative | Surface::FlutterWeb);
+        if flutter && (!flutter::valid_file(file) || (!page && !surfaces.is_empty())) {
+            return Err("Flutter Run needs a public function or root page in a local Python module. Check the file name and registrations.".into());
+        }
         let kind = if page {
-            match surface {
-                Surface::Native => "native",
-                Surface::Web => "web",
-                Surface::Dev => "dev",
-            }
+            surface.kind()
         } else if surfaces.contains(&"ui") {
             if native {
                 return Err("This function has a registered web form. Choose the web run to preserve its route and access checks.".into());
@@ -530,11 +595,7 @@ impl Runner {
             }
             let selected = hug_source::selected_text(&symbol);
             hug_render::preview::candidate(&selected, snapshot.toml()).map_err(|_| STALE)?;
-            if native {
-                "native"
-            } else {
-                "web"
-            }
+            surface.kind()
         } else {
             return Err("This function has authored bindings without a visual interface. Use its registered interface.".into());
         };
@@ -568,9 +629,12 @@ impl Runner {
         if version(source, &Snapshot::read(source)?, page)? != revision {
             return Err(STALE.into());
         }
-        let sign_in = native
+        let sign_in = (native || flutter)
             && page
             && native::sign_in(source, name, route.as_deref().ok_or(STALE)?, &snapshot)?;
+        if flutter && page && (sign_in || route.as_deref() != Some("/")) {
+            return Err("Flutter Run currently supports a public root page only. Keep this page's route and access checks in Python.".into());
+        }
         let review = Review {
             unfinished,
             imports: if page {
@@ -675,6 +739,20 @@ impl Runner {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn reviewed_forms_keep_the_renderer_and_disallow_live_reload() {
+        for (surface, expected) in [
+            (Surface::FlutterWeb, vec!["web", "--flutter", "--no-open"]),
+            (Surface::Web, vec!["web", "--no-open"]),
+            (Surface::Native, vec!["ui"]),
+        ] {
+            let mut cmd = Command::new("hug");
+            surface.form_args(&mut cmd).unwrap();
+            assert!(cmd.get_args().eq(expected));
+        }
+        assert!(Surface::Dev.form_args(&mut Command::new("hug")).is_err());
+    }
 
     #[test]
     fn accept_only_explicit_loopback_addresses() {

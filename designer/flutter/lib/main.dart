@@ -1,3 +1,4 @@
+import 'dart:async';
 import 'dart:convert';
 
 import 'package:flutter/semantics.dart';
@@ -7,6 +8,10 @@ import 'package:material_ui/material_ui.dart';
 import 'controls.dart';
 import 'new_function.dart';
 import 'projection.dart';
+import 'pages.dart';
+import 'explorer.dart';
+import 'launch_actions.dart';
+import 'examples.dart';
 import 'pipe.dart' if (dart.library.js_interop) 'browser.dart' as bridge;
 
 const blue = Color(0xff245c90);
@@ -76,6 +81,46 @@ class _EditorState extends State<Editor> {
   void initState() {
     super.initState();
     load();
+    watch = Timer.periodic(const Duration(seconds: 2), (_) => checkFiles());
+  }
+
+  late final Timer watch;
+  bool polling = false;
+  Data project = {};
+  bool changed = false;
+  @override
+  void dispose() {
+    watch.cancel();
+    super.dispose();
+  }
+
+  Future<void> checkFiles() async {
+    final current = doc;
+    if (current == null ||
+        polling ||
+        changed ||
+        busy ||
+        project['version'] == null ||
+        ModalRoute.of(context)?.isCurrent != true)
+      return;
+    polling = true;
+    try {
+      final status = await call({'op': 'status', 'target': selected});
+      if (mounted &&
+          identical(current, doc) &&
+          !busy &&
+          (status['revision'] != current['revision'] ||
+              status['example_revision'] != current['example_revision'])) {
+        setState(() => changed = true);
+      }
+    } on FormatException catch (_) {
+      if (mounted && identical(current, doc) && !busy)
+        setState(() => changed = true);
+    } catch (_) {
+      // A transport failure is not evidence of a source edit.
+    } finally {
+      polling = false;
+    }
   }
 
   Future<Data> call(Data request) async {
@@ -109,6 +154,7 @@ class _EditorState extends State<Editor> {
   }
 
   void install(Data? next) {
+    changed = false;
     doc = next;
     draft = next == null ? {} : copy(next['overrides']);
     history.clear();
@@ -148,8 +194,42 @@ class _EditorState extends State<Editor> {
         ))
       return;
     if (!mounted) return;
+    if (refresh && project['deferred'] == true) {
+      final tree = await call({'op': 'project_tree', 'module': ''});
+      if (tree['deferred'] == true) {
+        project = {...tree, 'targets': <Data>[]};
+        return;
+      }
+    }
     await open(target: target, refresh: refresh);
+    if (mounted && project['deferred'] == true) {
+      await browse();
+      return;
+    }
+    if (mounted && pageDoc != null && !refresh) await pages(selected);
   });
+
+  Future<void> browse() async {
+    final pick = await explore(context, call, project);
+    if (!mounted) return;
+    if (pick == null && project['deferred'] == true) {
+      final tree = await call({'op': 'project_tree', 'module': ''});
+      if (tree['deferred'] == true) {
+        project = {...tree, 'targets': <Data>[]};
+        return;
+      }
+    }
+    if (pick != null) selected = pick;
+    await open();
+    if (mounted && pick != null && pageDoc != null) await pages(selected);
+  }
+
+  Data? pageDoc;
+  Future<void> pages(int? target) async {
+    if (dirty) return;
+    await editPages(context, call, project, target: target);
+    if (mounted) await open(refresh: true);
+  }
 
   Future<void> create() async {
     if (busy || !canCreate || dirty) return;
@@ -165,19 +245,52 @@ class _EditorState extends State<Editor> {
 
   Future<void> open({int? target, bool refresh = false}) async {
     if (target == null) {
+      final first = project.isEmpty;
       final result = await call({'op': refresh ? 'rescan' : 'project'});
+      project = result;
       canCreate = result['can_create'] == true;
       targets = (result['targets'] as List).cast<Data>();
+      if ((result['recovery'] as List?)?.isNotEmpty == true) {
+        install(null);
+        pageDoc = null;
+        selected = null;
+        targets = [];
+        return;
+      }
+      if (first &&
+          !refresh &&
+          project['adaptive'] != null &&
+          targets.length > 1 &&
+          !targets.any((t) => (t['surfaces'] as List).contains('page')) &&
+          mounted) {
+        await browse();
+        return;
+      }
       if (!targets.any((t) => t['target'] == selected)) {
         final available = targets.where((t) => (t['surfaces'] as List).isEmpty);
-        selected = (available.firstOrNull ?? targets.firstOrNull)?['target'];
+        final authored = targets.where(
+          (t) => (t['surfaces'] as List).contains('page'),
+        );
+        selected =
+            ((authored.length == 1 ? authored.first : null) ??
+            available.firstOrNull ??
+            targets.firstOrNull)?['target'];
       }
     } else {
       selected = target;
     }
+    pageDoc = null;
     install(null);
     if (selected == null) return;
-    final result = await call({'op': 'open', 'target': selected});
+    var result = await call({'op': 'open', 'target': selected});
+    result = {
+      ...result,
+      'file': targets.firstWhere((t) => t['target'] == selected)['file'],
+    };
+    if (result['page'] != null) {
+      pageDoc = result;
+      return;
+    }
     projection(result, result['overrides']);
     install(result);
   }
@@ -272,8 +385,14 @@ class _EditorState extends State<Editor> {
   Widget property(String label, String key, {String? field}) {
     final defaults = doc!['defaults'];
     final fallback = field == null
-        ? defaults['button']['value']
-        : defaults['fields'][field][key]['value'] ?? '';
+        ? (key == 'title' || key == 'button' ? defaults['button']['value'] : '')
+        : (key == 'label'
+                  ? (doc!['fields'] as List).firstWhere(
+                      (f) => f['name'] == field,
+                    )['record_label']
+                  : null) ??
+              defaults['fields'][field][key]['value'] ??
+              '';
     final value = field == null ? draft[key] : draft['fields']?[field]?[key];
     final path = '$field/$key';
     return TextFormField(
@@ -305,7 +424,7 @@ class _EditorState extends State<Editor> {
     );
   }
 
-  void write(Data data, String? field, String key, String? value) {
+  void write(Data data, String? field, String key, Object? value) {
     Data part = data;
     if (field != null) {
       final fields = data['fields'] ??= <String, dynamic>{};
@@ -340,7 +459,7 @@ class _EditorState extends State<Editor> {
       border: Border.all(color: line),
       borderRadius: BorderRadius.circular(18),
     ),
-    child: child,
+    child: Material(type: MaterialType.transparency, child: child),
   );
 
   Widget heading(String value) => Semantics(
@@ -355,11 +474,43 @@ class _EditorState extends State<Editor> {
     ),
   );
 
+  Widget recovery() => panel(
+    Column(
+      crossAxisAlignment: CrossAxisAlignment.start,
+      spacing: 12,
+      children: [
+        heading('Review interrupted saves'),
+        const Text(
+          'Wait for active saves to finish. Stop other writers, apps and automatic reload. Back up the entire project privately, including hidden files.',
+        ),
+        const Text(
+          'Check these project-relative names in your file manager. Never follow links, execute commands or automatically replay recovery files.',
+        ),
+        for (final name in project['recovery'])
+          SelectableText(
+            jsonEncode(name).replaceAllMapped(
+              RegExp(r'[\u061c\u200e\u200f\u202a-\u202e\u2066-\u2069]'),
+              (match) =>
+                  '\\u${match[0]!.codeUnitAt(0).toRadixString(16).padLeft(4, "0")}',
+            ),
+          ),
+        const Text(
+          'Compare temporary files to Python and TOML in the same folder. A temporary name does not identify the destination or the newest copy.',
+        ),
+        const Text(
+          'For grouped saves, compare all affected modules with trusted history. Treat review.json as a clue. Compare .old, .new and .retracted versions in a separate copy.',
+        ),
+        const Text(
+          'After reconciling every affected file, move the markers out of the project. Keep your backup. Refresh from disk to check again.',
+        ),
+      ],
+    ),
+  );
   Widget settings() {
     final names = orderOf(doc!, draft);
     final explanations = {
       for (final field in (doc!['fields'] as List).cast<Data>())
-        if (field['type'] == null) field['name']: field['reason'],
+        field['name']: field,
     };
     return panel(
       Column(
@@ -397,11 +548,59 @@ class _EditorState extends State<Editor> {
                 ),
               ],
             ),
-            if (explanations[name] case final String reason)
-              Text(reason, style: const TextStyle(color: muted)),
+            if (explanations[name] case final Data field) ...[
+              if (field['reason'] case final String reason)
+                Text(reason, style: const TextStyle(color: muted)),
+              if (field['type'] != null)
+                Text(
+                  "${field['type']} · ${field['control']}",
+                  style: const TextStyle(color: muted),
+                ),
+              if (field['bounds'] != null)
+                Text(
+                  "Declared bounds  ${jsonEncode(field['bounds']['limits'])}",
+                ),
+              if (field['validation'] != null)
+                Text("Validation  ${field['validation']}"),
+              if (field['control'] == 'text' ||
+                  field['control'] == 'nullable_text')
+                DropdownButtonFormField<int>(
+                  key: ValueKey('rows/$generation/$name'),
+                  initialValue: draft['fields']?[name]?['rows'] ?? 1,
+                  decoration: InputDecoration(labelText: 'Rows for $name'),
+                  items: [
+                    for (int i = 1; i <= 40; i++)
+                      DropdownMenuItem(
+                        value: i,
+                        child: Text(i == 1 ? 'Automatic' : '$i'),
+                      ),
+                  ],
+                  onChanged: busy
+                      ? null
+                      : (n) => change(
+                          null,
+                          (d) => write(d, name, 'rows', n == 1 ? null : n),
+                        ),
+                ),
+            ],
             property('Label for $name', 'label', field: name),
             property('Hint for $name', 'hint', field: name),
           ],
+          const Divider(),
+          heading('Result'),
+          property('Result label', 'result_label'),
+          property('Result hint', 'result_hint'),
+          CheckboxListTile(
+            title: const Text('Wrap result text'),
+            value: draft['wrap_result'] ?? true,
+            onChanged: busy
+                ? null
+                : (v) => change(
+                    null,
+                    (d) =>
+                        write(d, null, 'wrap_result', v == true ? null : false),
+                  ),
+          ),
           Text(
             'Changes save to ${doc!['settings']}',
             style: const TextStyle(color: muted),
@@ -438,6 +637,18 @@ class _EditorState extends State<Editor> {
     ],
   );
 
+  Widget toolbarAction(String label, IconData icon, VoidCallback? activate) =>
+      Tooltip(
+        message: label,
+        excludeFromSemantics: true,
+        child: Semantics(
+          label: label,
+          button: true,
+          enabled: activate != null,
+          child: IconButton(onPressed: activate, icon: Icon(icon)),
+        ),
+      );
+
   Widget toolbar(double width) {
     const logo = Text.rich(
       TextSpan(
@@ -459,6 +670,43 @@ class _EditorState extends State<Editor> {
     final actions = Wrap(
       crossAxisAlignment: WrapCrossAlignment.center,
       children: [
+        if (canCreate ||
+            project['adaptive'] != null ||
+            project['deferred'] == true)
+          TextButton.icon(
+            onPressed: busy || dirty ? null : () => protect(browse),
+            icon: const Icon(Icons.account_tree_outlined),
+            label: const Text('Project'),
+          ),
+        if (project['version'] != null)
+          LaunchActions(
+            call: call,
+            target: selected,
+            document: doc ?? pageDoc,
+            dirty: dirty || changed,
+            busy: busy,
+          ),
+        if (canCreate)
+          TextButton.icon(
+            onPressed: busy || dirty ? null : () => protect(() => pages(null)),
+            icon: const Icon(Icons.dashboard_customize_outlined),
+            label: const Text('New page'),
+          ),
+        if (doc?['example_editable'] == true ||
+            doc?['examples'] != null ||
+            doc?['example_issues'] != null)
+          TextButton.icon(
+            onPressed: busy || dirty || changed
+                ? null
+                : () => protect(() async {
+                    final view = Examples(call, selected!, doc!);
+                    await Navigator.of(context)
+                        .push(MaterialPageRoute(builder: (_) => view));
+                    if (mounted) await open(target: selected);
+                  }),
+            icon: const Icon(Icons.science_outlined),
+            label: const Text('Examples'),
+          ),
         if (canCreate && targets.isNotEmpty)
           Tooltip(
             excludeFromSemantics: true,
@@ -471,24 +719,20 @@ class _EditorState extends State<Editor> {
               label: const Text('New function'),
             ),
           ),
-        IconButton(
-          tooltip: 'Refresh from disk',
-          onPressed: busy ? null : () => load(refresh: true),
-          icon: const Icon(Icons.refresh),
+        toolbarAction(
+          'Refresh from disk',
+          Icons.refresh,
+          busy ? null : () => load(refresh: true),
         ),
-        IconButton(
-          tooltip: 'Undo',
-          onPressed: busy || history.isEmpty
-              ? null
-              : () => restore(history, future),
-          icon: const Icon(Icons.undo),
+        toolbarAction(
+          'Undo',
+          Icons.undo,
+          busy || history.isEmpty ? null : () => restore(history, future),
         ),
-        IconButton(
-          tooltip: 'Redo',
-          onPressed: busy || future.isEmpty
-              ? null
-              : () => restore(future, history),
-          icon: const Icon(Icons.redo),
+        toolbarAction(
+          'Redo',
+          Icons.redo,
+          busy || future.isEmpty ? null : () => restore(future, history),
         ),
         FilledButton(
           onPressed: busy || !dirty ? null : review,
@@ -560,132 +804,174 @@ class _EditorState extends State<Editor> {
   );
 
   @override
-  Widget build(BuildContext context) => CallbackShortcuts(
-    bindings: {
-      const SingleActivator(LogicalKeyboardKey.keyS, control: true): review,
-      const SingleActivator(LogicalKeyboardKey.keyS, meta: true): review,
-    },
-    child: Scaffold(
-      body: SafeArea(
-        child: LayoutBuilder(
-          builder: (context, constraints) {
-            final width = constraints.maxWidth;
-            final wide = width >= 820;
-            final tiny = constraints.maxHeight < 420;
-            Widget scroll(Widget child) => SingleChildScrollView(
-              padding: const EdgeInsets.only(bottom: 22),
-              child: child,
-            );
-            final content = Column(
-              crossAxisAlignment: CrossAxisAlignment.stretch,
-              children: [
-                if (tiny) toolbar(width),
-                if (busy) const LinearProgressIndicator(minHeight: 2),
-                if (problem != null || notice != null)
-                  Semantics(
-                    liveRegion: true,
-                    child: Container(
-                      padding: const EdgeInsets.all(12),
-                      color: problem != null
-                          ? const Color(0xffffeee7)
-                          : const Color(0xffdbf2ec),
-                      child: Text(
-                        problem ?? notice!,
-                        style: TextStyle(
-                          color: problem != null
-                              ? const Color(0xff8e2b10)
-                              : ink,
-                        ),
-                      ),
-                    ),
-                  ),
-                if (targets.isNotEmpty)
-                  Padding(
-                    padding: EdgeInsets.symmetric(
-                      horizontal: wide ? 28 : 12,
-                      vertical: 18,
-                    ),
-                    child: Semantics(container: true, child: picker()),
-                  ),
-                if (doc != null)
-                  if (wide && !tiny)
-                    Expanded(
-                      child: Padding(
-                        padding: const EdgeInsets.symmetric(horizontal: 28),
-                        child: Row(
-                          crossAxisAlignment: CrossAxisAlignment.start,
-                          children: [
-                            Expanded(flex: 3, child: scroll(canvas())),
-                            const SizedBox(width: 24),
-                            Expanded(flex: 2, child: scroll(settings())),
-                          ],
-                        ),
-                      ),
-                    )
-                  else
-                    Padding(
-                      padding: const EdgeInsets.symmetric(horizontal: 12),
-                      child: Column(
-                        crossAxisAlignment: CrossAxisAlignment.stretch,
-                        spacing: 20,
-                        children: [canvas(), settings()],
-                      ),
-                    )
-                else if (!busy && targets.isEmpty)
-                  Padding(
-                    padding: const EdgeInsets.all(24),
-                    child: panel(
-                      Column(
-                        crossAxisAlignment: CrossAxisAlignment.start,
-                        spacing: 14,
-                        children: [
-                          heading('Start with a Python function'),
-                          const Text(
-                            'Create a typed function here or add a Python file and refresh. For a full page with forms and tables, use hug design .',
-                          ),
-                          if (canCreate)
-                            FilledButton.icon(
-                              onPressed: create,
-                              label: const Text('New function'),
-                              icon: const Icon(Icons.add),
-                            ),
-                          const Text('Or try this in file.py'),
-                          const SelectableText(
-                            'def double(amount: int) -> int:\n    return amount * 2',
-                            style: TextStyle(
-                              fontFamily: 'monospace',
-                              color: ink,
-                            ),
-                          ),
-                          TextButton.icon(
-                            onPressed: () => load(refresh: true),
-                            label: const Text('Refresh project'),
-                            icon: const Icon(Icons.refresh),
-                          ),
-                        ],
-                      ),
-                    ),
-                  ),
-              ],
-            );
-            return Column(
-              crossAxisAlignment: CrossAxisAlignment.stretch,
-              children: [
-                if (!tiny) toolbar(width),
-                Expanded(
-                  child: Align(
-                    alignment: Alignment.topCenter,
-                    child: ConstrainedBox(
-                      constraints: const BoxConstraints(maxWidth: 1260),
-                      child: wide && !tiny ? content : scroll(content),
-                    ),
-                  ),
-                ),
-              ],
-            );
+  Widget build(BuildContext context) => project['library'] == true
+      ? LibraryExplorer(request: call)
+      : CallbackShortcuts(
+          bindings: {
+            const SingleActivator(LogicalKeyboardKey.keyS, control: true):
+                review,
+            const SingleActivator(LogicalKeyboardKey.keyS, meta: true): review,
           },
-        ),
-      ),
-    ),
-  );
+          child: Scaffold(
+            body: SafeArea(
+              child: LayoutBuilder(
+                builder: (context, constraints) {
+                  final width = constraints.maxWidth;
+                  final wide = width >= 820;
+                  final tiny = constraints.maxHeight < 420;
+                  Widget scroll(Widget child) => SingleChildScrollView(
+                    padding: const EdgeInsets.only(bottom: 22),
+                    child: child,
+                  );
+                  final content = Column(
+                    crossAxisAlignment: CrossAxisAlignment.stretch,
+                    children: [
+                      if (tiny) toolbar(width),
+                      if (busy) const LinearProgressIndicator(minHeight: 2),
+                      if (changed)
+                        Semantics(
+                          liveRegion: true,
+                          child: const Padding(
+                            padding: EdgeInsets.all(8),
+                            child: Text(
+                              'Files changed on disk. Refresh from disk to review the latest source. Your draft is still here.',
+                            ),
+                          ),
+                        ),
+                      if (problem != null || notice != null)
+                        Semantics(
+                          liveRegion: true,
+                          child: Container(
+                            padding: const EdgeInsets.all(12),
+                            color: problem != null
+                                ? const Color(0xffffeee7)
+                                : const Color(0xffdbf2ec),
+                            child: Text(
+                              problem ?? notice!,
+                              style: TextStyle(
+                                color: problem != null
+                                    ? const Color(0xff8e2b10)
+                                    : ink,
+                              ),
+                            ),
+                          ),
+                        ),
+                      if ((project['recovery'] as List?)?.isNotEmpty == true)
+                        if (wide && !tiny)
+                          Expanded(child: scroll(recovery()))
+                        else
+                          recovery(),
+                      if (project['deferred'] == true)
+                        const Padding(
+                          padding: EdgeInsets.all(20),
+                          child: Text(
+                            'Choose Project to browse modules. Full discovery starts only when you choose to edit.',
+                          ),
+                        ),
+                      if (targets.isNotEmpty)
+                        Padding(
+                          padding: EdgeInsets.symmetric(
+                            horizontal: wide ? 28 : 12,
+                            vertical: 18,
+                          ),
+                          child: Semantics(container: true, child: picker()),
+                        ),
+                      if (pageDoc != null)
+                        Padding(
+                          padding: const EdgeInsets.all(24),
+                          child: FilledButton.icon(
+                            onPressed: busy
+                                ? null
+                                : () => protect(() => pages(selected)),
+                            icon: const Icon(Icons.dashboard_outlined),
+                            label: const Text('Edit page'),
+                          ),
+                        ),
+                      if (doc != null)
+                        if (wide && !tiny)
+                          Expanded(
+                            child: Padding(
+                              padding: const EdgeInsets.symmetric(
+                                horizontal: 28,
+                              ),
+                              child: Row(
+                                crossAxisAlignment: CrossAxisAlignment.start,
+                                children: [
+                                  Expanded(flex: 3, child: scroll(canvas())),
+                                  const SizedBox(width: 24),
+                                  Expanded(flex: 2, child: scroll(settings())),
+                                ],
+                              ),
+                            ),
+                          )
+                        else
+                          Padding(
+                            padding: const EdgeInsets.symmetric(horizontal: 12),
+                            child: Column(
+                              crossAxisAlignment: CrossAxisAlignment.stretch,
+                              spacing: 20,
+                              children: [canvas(), settings()],
+                            ),
+                          )
+                      else if (!busy &&
+                          targets.isEmpty &&
+                          project['deferred'] != true &&
+                          problem == null &&
+                          (project['recovery'] as List? ?? []).isEmpty)
+                        Padding(
+                          padding: const EdgeInsets.all(24),
+                          child: panel(
+                            Column(
+                              crossAxisAlignment: CrossAxisAlignment.start,
+                              spacing: 14,
+                              children: [
+                                heading('Start with a Python function'),
+                                const Text(
+                                  'Create a typed function here or add a Python file and refresh. Use New page to combine functions and tables.',
+                                ),
+                                if (canCreate)
+                                  FilledButton.icon(
+                                    onPressed: create,
+                                    label: const Text('New function'),
+                                    icon: const Icon(Icons.add),
+                                  ),
+                                const Text('Or try this in file.py'),
+                                const SelectableText(
+                                  'def double(amount: int) -> int:\n    return amount * 2',
+                                  style: TextStyle(
+                                    fontFamily: 'monospace',
+                                    color: ink,
+                                  ),
+                                ),
+                                TextButton.icon(
+                                  onPressed: () => load(refresh: true),
+                                  label: const Text('Refresh project'),
+                                  icon: const Icon(Icons.refresh),
+                                ),
+                              ],
+                            ),
+                          ),
+                        ),
+                    ],
+                  );
+                  return Column(
+                    crossAxisAlignment: CrossAxisAlignment.stretch,
+                    children: [
+                      if (!tiny) toolbar(width),
+                      Expanded(
+                        child: Align(
+                          alignment: Alignment.topCenter,
+                          child: ConstrainedBox(
+                            constraints: const BoxConstraints(maxWidth: 1260),
+                            child: wide && !tiny ? content : scroll(content),
+                          ),
+                        ),
+                      ),
+                    ],
+                  );
+                },
+              ),
+            ),
+          ),
+        );
 }
