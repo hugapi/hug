@@ -61,18 +61,17 @@ DATE = "Friday, May 2, 2031"
 
 def projected(page):
     tree = safe(page)
-    assert "Cabinet" not in tree and "Locker" not in tree, tree
+    assert all(
+        value not in tree for value in ("Cabinet", "Locker", "private-example")
+    ), tree
     return tree
 
 
 def filter_page(page, query, matched):
     enter(page, LABEL, query)
     if matched:
-        # Selection can merge the count into the dropdown's accessible name.
         expect(
-            page.get_by_role("group", name="1 of 2 on this page")
-            .or_(page.get_by_role("button", name="1 of 2 on this page"))
-            .first
+            page.get_by_role("group", name="1 of 2 on this page").first
         ).to_be_attached()
         assert "1 of 2 on this page" in projected(page)
     else:
@@ -85,7 +84,7 @@ def filter_page(page, query, matched):
 
 def filtered_view(page, kind):
     if kind == "selection" and not button(page, "Clear selection").count():
-        page.get_by_role("button", name="Choose a record").click()
+        button(page, "Choose a record").click()
         page.get_by_role("menuitem", name="1 · Hinge", exact=True).click()
         expect(button(page, "Clear selection")).to_be_attached()
     if kind == "calendar":
@@ -114,7 +113,7 @@ def filtered_view(page, kind):
         assert "Label, Hinge" in tree and "2031-05-02" in tree, tree
 
 
-def check(page, kind, repeat_clear):
+def check(page, kind):
     page.set_viewport_size({"width": 1320, "height": 1480})
     expect(button(page, "Store")).to_be_enabled()
     search = page.get_by_role("textbox", name=LABEL, exact=True)
@@ -148,9 +147,20 @@ def check(page, kind, repeat_clear):
     filtered_view(page, kind)
     button(page, "Clear search").click()
     expect(button(page, "Clear search")).to_have_count(0)
-    expect(button(page, "Clear selection")).to_have_count(0)
-    if repeat_clear:
-        filter_page(page, "Bolt", True)
+    if kind == "selection":
+        # The original selection remains present on this loaded page.
+        expect(button(page, "2 · Hinge")).to_be_attached()
+        expect(button(page, "Clear selection")).to_be_attached()
+        expect(button(page, "Refresh")).to_be_enabled()
+        filter_page(page, "Bol", True)
+        expect(button(page, "Choose a record")).to_be_attached()
+        expect(button(page, "Clear selection")).to_have_count(0)
+        button(page, "Clear search").click()
+        expect(button(page, "Choose a record")).to_be_attached()
+        expect(button(page, "Clear selection")).to_have_count(0)
+    else:
+        filter_page(page, "Bol", True)
+    if kind == "table":
         expect(
             page.get_by_role("row", name="Label, Bolt Units, 54 Day, 2031-05-03")
         ).to_be_attached()
@@ -175,7 +185,7 @@ search=true
 """
         (root / "hug.layout.toml").write_text(layout, encoding="utf-8")
         with visit(browser, root, [app, "hug", "web", "--no-open", MODULE]) as page:
-            check(page, kind, repeat_clear)
+            check(page, kind)
         assert not (root / "written").exists()
         assert (root / MODULE).read_bytes() == SOURCE
 

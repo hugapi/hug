@@ -45,6 +45,12 @@ and metric. Clocks use the underlying timestamp text. Summaries always
 describe the loaded page and have no search box. The query lives in the
 widget and resets when the projected field names change.
 
+A selected record stays selected as long as it remains in the matches.
+Filtering it out clears the selection. Clearing the search restores the
+rows and leaves that selection empty. Refreshing the page also clears the
+selection, even if the new rows look identical. To start a draft from a
+row, choose it again, select **Prefill form** and review the replacements.
+
 ## Resize a component for one screen
 
 Select a column in the canvas. Drag its corner to resize it across
@@ -69,7 +75,7 @@ shared sizing controls in the inspector.
 Review the diff in `hug.layout.toml`. Resize the running app across
 600 logical pixels to try both layouts with a draft still open.
 
-## Acceptance checklist through build ap
+## Acceptance checklist through build ax
 
 ### Code first
 
@@ -132,9 +138,9 @@ Review the diff in `hug.layout.toml`. Resize the running app across
 - [x] Enable search in both studio hosts, save, then filter and clear a
   loaded table in independent Linux and Chromium apps. Exclude omitted
   author values. Preserve a live browser query on resize.
-- [ ] Check every
-  view against the same public projection including search, tooltips and
-  accessible text. Preserve selection and pagination by identity. Check
+- [x] Check projected search and accessible text across twelve independent
+  Chromium result views. Verify page-local selection in Chromium and Linux.
+- [ ] Check tooltip text and the complete Linux result gallery. Check
   limits, number formats, badges, grouping and reuse across both hosts.
 - [x] Verify confirmation, clear, retain, focus, success navigation,
   guarded row correction and stale refusal. Check applied versus draft
@@ -885,6 +891,42 @@ centered on the same line. At 390 the slots wrapped and filled 334 px.
 The end-aligned column's inner divider measured 460, 276, 276, 460 and
 460 px at widths 840, 390, 599, 600 and 840. This verifies native Flutter
 on Xwayland. Direct Wayland accessibility geometry remains unverified.
+
+### Filter a selection and start another search
+
+Build ax pairs app renderer `0ece109c` (wheel prefix `0713853b`) with
+core `eee5a44b` and the unchanged ap studio wheel. This is a local
+development installation. The standalone tests use a second environment
+without studio.
+
+Chromium exercised Automatic, table, cards, grid, list, timeline,
+calendar, chart, selection, custom with a companion table, JSON and
+summary over the same two fictional inventory records. The eleven
+searchable views matched visible values and ignored an omitted shelf
+and a private field. The chart ignored an unused date. Summary exposed
+only the aggregate and no search. The search checks observed no POSTs.
+The test checks the browser accessibility tree, not speech output.
+
+After a pointer click on **Clear search**, an earlier build could accept
+text in the browser while leaving the old rows visible. The fix renews
+the accessible input and restores focus. At 390 then 1040 logical pixels,
+the installed app filtered again after clearing by mouse and by Tab and
+Enter. The only app requests were open and the initial read.
+
+A Linux app under private KWin kept Sort selected as it moved from the
+second match to the first and back. Excluding Sort or refreshing cleared
+selection. Cancelling a prefill kept the draft. Confirming changed only
+the mapped title without submitting. Chromium also exercised the studio
+mapping and disconnect, one append and one refresh. Flutter widget tests
+cover duplicate titles, reordered and identical-looking replacements,
+a pending copy and the selected calendar day. The app analyzer, 171
+widget tests and 13 installed studio host checks passed.
+
+```sh
+python -IB flutter/rehearse_projection.py "$runtime"
+python -IB flutter/rehearse_select_native.py "$studio"
+python -IB ../flutter/test_record_search_live.py --launcher "$runtime"
+```
 
 ### Reproduce the browser checks
 
