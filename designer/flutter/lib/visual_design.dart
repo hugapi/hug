@@ -89,6 +89,16 @@ class VisualDesign {
     final before = jsonEncode(draft);
     try {
       apply();
+      for (final b in flatten(blocks)) {
+        if (b['kind'] == 'tool' &&
+            (b['variants'] as Data?)?.values.any((v) => v['visible'] != null) ==
+                true &&
+            !_manual(b)) {
+          draft = jsonDecode(before);
+          rejection = 'Reset target visibility on this form before changing its connections, success settings or navigation.';
+          return;
+        }
+      }
     } catch (_) {
       draft = jsonDecode(before);
       rethrow;
@@ -246,6 +256,19 @@ class VisualDesign {
     return result;
   }
 
+  bool _manual(Data item) {
+    final target = item['target'];
+    return tools[target]?['manual_visibility'] == true &&
+        layout != 'sidebar' &&
+        design['forms']?[target] == null &&
+        !prefills.values.any((link) => link['target'] == target) &&
+        !flatten(complete)
+            .where((b) => b['kind'] == 'tabs')
+            .any(
+              (tab) => flatten(children(tab)).any((b) => b['id'] == item['id']),
+            );
+  }
+
   Data enrich(Data item) {
     if (item['kind'] == 'reuse') return item;
     final key = item['target'];
@@ -259,6 +282,7 @@ class VisualDesign {
     final result = results[key];
     return <String, dynamic>{
       ...item,
+      if (_manual(item)) 'manual_visibility': true,
       if (source['form_options'] == true &&
           result == null &&
           tool['fields'].isNotEmpty)
@@ -503,7 +527,13 @@ class VisualDesign {
     }
     peers[idx] = {
       for (final pair in item.entries)
-        if (!{'form', 'options', 'result', 'children'}.contains(pair.key) &&
+        if (!{
+              'form',
+              'options',
+              'result',
+              'children',
+              'manual_visibility',
+            }.contains(pair.key) &&
             pair.value != null)
           pair.key: pair.value,
       if (raw.containsKey('children')) 'children': raw['children'],

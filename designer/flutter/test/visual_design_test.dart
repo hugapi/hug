@@ -50,6 +50,39 @@ Data visualSource() => {
 
 void main() {
   test(
+    'Independent form visibility stays out of behavior and review metadata',
+    () {
+      final source = jsonDecode(jsonEncode(visualSource())) as Data;
+      source['tools'][exportKey]['manual_visibility'] = true;
+      source['form_options'] = true;
+      final model = VisualDesign(source);
+      Data tool() => model.preview.firstWhere((b) => b['target'] == exportKey);
+      expect(tool()['manual_visibility'], true);
+      model.update({
+        ...tool(),
+        'variants': {
+          'narrow': {'visible': false},
+        },
+      });
+      expect(jsonEncode(model.draft), isNot(contains('manual_visibility')));
+      expect(model.blocks.last['variants']['narrow']['visible'], false);
+      final saved = jsonEncode(model.draft);
+      model.update({
+        ...tool(),
+        'options': {'confirmation': 'Proceed?'},
+      });
+      expect(model.rejection, contains('Reset target visibility'));
+      expect(jsonEncode(model.draft), saved);
+      model.edit(() => model.draft['layout'] = 'sidebar');
+      expect(model.rejection, contains('Reset target visibility'));
+      expect(jsonEncode(model.draft), saved);
+      model.step(redo: false);
+      expect(model.dirty, false);
+      model.edit(() => model.draft['layout'] = 'sidebar');
+      expect(tool().containsKey('manual_visibility'), false);
+    },
+  );
+  test(
     'Draft copying keeps a visible writer, projected text and a separate form',
     () {
       final source = jsonDecode(jsonEncode(visualSource())) as Data;

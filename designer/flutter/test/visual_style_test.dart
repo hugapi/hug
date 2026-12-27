@@ -73,6 +73,19 @@ class Panel {
 }
 
 void main() {
+  testWidgets('Only independent forms offer target visibility', (t) async {
+    final panel = Panel(t, block: {'kind': 'tool', 'id': 'manual'});
+    await panel.show();
+    await panel.tap(find.text('Target filters'));
+    await panel.choose('Width', 'Narrow');
+    expect(find.text('Show on target'), findsNothing);
+    panel.redraw(() => panel.block!['manual_visibility'] = true);
+    await t.pumpAndSettle();
+    await panel.tap(find.text('Visible'));
+    expect(panel.block!['variants']['narrow']['visible'], false);
+    await panel.tap(find.byTooltip('Reset target Show on target'));
+    expect(panel.block!.containsKey('variants'), isFalse);
+  });
   testWidgets(
     'A field target changes just one presentation and resets without losing siblings',
     (t) async {

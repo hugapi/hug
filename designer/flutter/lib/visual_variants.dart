@@ -131,15 +131,16 @@ extension _PlacementTarget on _VisualStyleState {
           }
         : {
             if (!widget.tab &&
-                const {
-                  'heading',
-                  'text',
-                  'label',
-                  'help',
-                  'icon',
-                  'divider',
-                  'spacer',
-                }.contains(kind))
+                (block['manual_visibility'] == true ||
+                    const {
+                      'heading',
+                      'text',
+                      'label',
+                      'help',
+                      'icon',
+                      'divider',
+                      'spacer',
+                    }.contains(kind)))
               'visible': 'Show on target',
             if (block['text'] != null) 'text': 'Content',
             if (kind == 'icon') 'icon': 'Symbol',
@@ -173,6 +174,10 @@ extension _PlacementTarget on _VisualStyleState {
               : '$field · ${_name(target)}',
           style: Theme.of(context).textTheme.titleSmall,
         ),
+        if (props.containsKey('visible') && kind == 'tool')
+          const Text(
+            'Hiding a form changes this view only. Access stays the same. Drafts are kept, and pending work stays visible.',
+          ),
         for (final prop in props.entries)
           Builder(
             builder: (context) {

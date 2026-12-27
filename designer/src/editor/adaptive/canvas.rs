@@ -263,6 +263,11 @@ pub(super) fn project(
         return Err(STALE.into());
     }
     let description = visual::describe(symbols, text, file)?;
+    for id in visual::manual_visibility(symbols, file, &description.design) {
+        if let Some(tool) = tools.get_mut(&id) {
+            tool["manual_visibility"] = json!(true);
+        }
+    }
     let sections = visual::visible(
         &description,
         file,
