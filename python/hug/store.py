@@ -93,6 +93,25 @@ def _private_copy(target):
         os.link(temp, target)
 
 
+def _check_receipt(receipt, name, declarations):
+    try:
+        if type(receipt) is not str:
+            raise ValueError
+        key = json.loads(receipt)
+        if (
+            type(key) is not list
+            or len(key) != 2
+            or key[0] not in declarations
+            or (name and key[0] != name)
+            or type(key[1]) is not str
+            or not 1 <= len(key[1]) <= 128
+            or json.dumps(key) != receipt
+        ):
+            raise ValueError
+    except (ValueError, TypeError, RecursionError):
+        raise ValueError("Invalid stored operation receipt.") from None
+
+
 def _unique_fields(pairs):
     data = dict(pairs)
     if len(data) != len(pairs):
@@ -978,7 +997,9 @@ _batch: ContextVar[_Batch | None] = ContextVar("hug_store_batch", default=None)
 
 def _outside_batch():
     if _batch.get() is not None:
-        raise RuntimeError("Run migrations, exports and backups outside a transaction.")
+        raise RuntimeError(
+            "Run migrations, exports, verification and backups outside a transaction."
+        )
 
 
 class _SQLite:
@@ -1207,18 +1228,129 @@ class _SQLite:
             (name, end, count),
         )
 
-    def backup(self, destination: str | Path) -> Path:
-        """Create a private SQLite backup at a new path. Never overwrite an existing file."""
+    @staticmethod
+    @contextmanager
+    def _verification(collections):
+        import sqlite3
+
+        if collections is None:
+            yield None
+            return
+        if type(collections) not in (tuple, list) or not collections:
+            raise ValueError("Supply the matching collection declarations to verify.")
+        declarations = {}
+        for collection in collections:
+            if type(collection) is not _Collection or collection._name in declarations:
+                raise ValueError("Supply each collection declaration exactly once.")
+            declarations[collection._name] = collection
+        try:
+            yield declarations
+        except sqlite3.DatabaseError:
+            # SQLite errors may contain the damaged bytes of private columns.
+            raise ValueError(
+                "Could not verify the SQLite copy. Check file access and integrity before switching."
+            ) from None
+
+    def _verify(self, db, declarations):
+        if db is None or not self._initialized(db):
+            raise ValueError("Choose an existing hug database to verify.")
+        if db.execute("PRAGMA integrity_check(1)").fetchone() != ("ok",):
+            raise ValueError("SQLite integrity check failed. Keep the original intact.")
+
+        definitions = db.execute(
+            "SELECT name, definition FROM hug_collections"
+        ).fetchall()
+        if (
+            len(definitions) != len(declarations)
+            or {name for name, _ in definitions} != declarations.keys()
+        ):
+            raise ValueError(
+                "Verify all stored collections together using the matching code."
+            )
+        if any(declarations[name]._schema != schema for name, schema in definitions):
+            raise ValueError(
+                "Stored schema differs. Verify with the matching code before migrating a copy."
+            )
+
+        counts = dict.fromkeys(declarations, 0)
+        decode = json.JSONDecoder(object_pairs_hook=_unique_fields).decode
+        operation = "NULL"
+        if "operation" in self._columns(db):
+            operation = "operation"
+            if db.execute(
+                "SELECT 1 FROM hug_records WHERE operation IS NOT NULL "
+                "GROUP BY operation HAVING count(*) > 1 LIMIT 1"
+            ).fetchone():
+                raise ValueError("Duplicate stored operation receipt.")
+        # Old append-only databases have no revision column. Preserve their
+        # initial revision rather than upgrading them as part of a read.
+        rows = db.execute(
+            f"SELECT id, {self._revision(db)}, collection, payload, {operation} FROM hug_records"
+        )
+        with closing(rows):
+            for identifier, revision, name, payload, receipt in rows:
+                _positive(identifier)
+                _positive(revision)
+                if receipt is not None:
+                    _check_receipt(receipt, name, declarations)
+                if name == "" and payload == "":
+                    continue  # Reserved ID after deletion, possibly with a receipt.
+                if name not in declarations:
+                    raise ValueError(_INCOMPLETE)
+                collection = declarations[name]
+                data = collection._values(payload, decode)
+                try:
+                    # Historical links to archived choices are valid. Recheck the
+                    # target and owner against this snapshot, not the app's database.
+                    collection._check_links(db, data, data)
+                except Conflict:
+                    raise ValueError(
+                        "Stored reference or owner no longer matches."
+                    ) from None
+                counts[name] += 1
+        return counts
+
+    def verify(self, *collections: _Collection) -> dict[str, int]:
+        """Read one snapshot against all stored declarations, returning live row counts.
+
+        Check storage and links without running constructors or application
+        rules. Declarations may come from a different instance of the app.
+        """
+        _outside_batch()
+        with self._verification(collections) as declarations, self._transaction() as db:
+            return self._verify(db, declarations)
+
+    def backup(
+        self,
+        destination: str | Path,
+        *,
+        verify: tuple[_Collection, ...] | list[_Collection] | None = None,
+    ) -> Path:
+        """Create a private SQLite backup at a new path. Never overwrite an existing file.
+
+        With verify=(projects, sessions), also check the staged copy against
+        those declarations before publishing it.
+        """
         import sqlite3
 
         _outside_batch()
         target = Path(destination).absolute()
-        with _private_copy(target) as temp, self._transaction() as source:
+        with (
+            self._verification(verify) as declarations,
+            _private_copy(target) as temp,
+            self._transaction() as source,
+        ):
             if source is None or not self._initialized(source):
                 raise ValueError("Add a record before creating a backup.")
             with closing(sqlite3.connect(temp)) as copy:
                 source.backup(copy)
-                if copy.execute("PRAGMA quick_check").fetchall() != [("ok",)]:
+                # Make the new file standalone even if the source uses WAL.
+                # Changing the original's journal mode would disrupt clients.
+                if copy.execute("PRAGMA journal_mode=DELETE").fetchone() != ("delete",):
+                    raise ValueError("Could not prepare a standalone SQLite copy.")
+                if declarations is not None:
+                    self._verify(copy, declarations)
+                elif copy.execute("PRAGMA quick_check").fetchall() != [("ok",)]:
                     raise ValueError("SQLite backup failed its integrity check.")
         return target
 

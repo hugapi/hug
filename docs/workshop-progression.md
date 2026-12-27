@@ -154,3 +154,5 @@ The six lines name two authorized members and describe how to revoke access. The
 dataclass still defines form inputs, storage and rows. The page adds
 column choices, a filter and refresh behavior. For linked projects,
 corrections and concurrent edits, continue with the [team workshop](workshop-team.md).
+
+Before changing stored data, rehearse [backup and recovery](workshop-backup.md).
