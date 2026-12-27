@@ -165,6 +165,20 @@ Moving past the boundary of **Parcel** moves the entire parcel.
 In a page form, choose an individual input for clear or focus after success.
 A group has no single input to receive focus.
 
+## Format numbers in a result
+
+Select the result for a list of records. Choose **Automatic**, **Table**,
+**Cards**, **List** or **Grid**. Under **Number display**, set decimal
+places for a visible integer or float. **Original** shows the source
+number. The display uses a decimal point and rounds ties away from zero.
+Search matches the visible text on the loaded page. The underlying
+numbers stay unchanged.
+
+Try two decimal places in **Shared**, then **Original** in **Narrow**.
+A target override replaces the full set of number formats for that target.
+**Reset decimals** returns to inheritance. Review the layout diff to see
+exactly which fields change.
+
 ## Inspect the post board
 
 ```sh
@@ -181,6 +195,11 @@ and one form to show a notice instead. Polling continues independently.
 **Disconnect** removes all success connections to this table. Review
 the Python diff before saving. A table that notifies other signed-in
 users needs a Python edit so you can check who receives the notice.
+
+To trace a fixed public destination in the same file, choose **Design**
+by the form or link. The destination lists its incoming connections.
+Choose **Show success from** or **Show link from** to return to the
+exact component. These controls inspect source without submitting forms.
 
 Use [Success settings](docs/layout.md#reset-a-shared-kiosk-after-each-post)
 to choose which fields clear and where focus returns. Follow the link

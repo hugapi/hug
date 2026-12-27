@@ -190,8 +190,11 @@ Review the diff in `hug.layout.toml`. Resize the running app across
 - [x] Follow passive and declared refresh links from either end in the
   inferred module on Chromium and Linux desktop. Distinguish calls from
   snapshots. Inspect a prefill mapping at both ends in Chromium.
-- [ ] Check every authored connection in both directions, including
-  multiple writers, correction, invalidation and navigation across pages.
+- [x] Follow direct authored connections in both directions in Chromium.
+  Include multiple writers, correction, invalidation and navigation across
+  public pages. Verify link and success return focus in Linux studio.
+- [ ] Check equivalent traversal through reusable behavior sections and
+  guarded page navigation without disclosing restricted routes.
 - [x] Compare independently pinned desktop, tablet, iPhone, Android and
   browser sizes, light and dark appearance and enlarged text. Verify
   empty, single, many, long, loading, invalid, denied, offline and failed
@@ -1007,6 +1010,51 @@ The build passed 274 Flutter checks and 13 web host checks.
 python -IB flutter/rehearse_table_events_native.py "$studio"
 ```
 
+### Trace navigation across pages
+
+Build bb used studio `34350426` (wheel `923cf5a2`) with the same app
+wheels as ba. Choose **Design** at a form’s success destination or a
+page link. The destination lists incoming connections. Choose **Show
+success from** or **Show link from** to move focus back to the source.
+The editor looks up the current page in the same file and checks its
+route and placement again. It never submits or opens the live application.
+The editor keeps the last undo for its originating page while following
+these links.
+
+Installed Linux AT-SPI and Chromium both distinguished a link at
+`0.0` from a form at `0.1` pointing at the same page. Neither opened
+the fixture’s import sentinel. Chromium also checked Undo on returning,
+a rejected submission, successful reservation, single navigation, Back
+and a cleared input in the standalone app. Table events and signed-in
+correction passed again. The build passed 276 studio widget checks.
+The Rust projection withholds ambiguous, out-of-scope and guarded sources.
+
+```sh
+python -IB flutter/rehearse_navigation_native.py "$studio"
+```
+
+### Inspect fields and format numbers
+
+Build bc used studio `dd6b9ed9` (wheel `46153ae1`), core `8b0b4178`
+(`c3e3f395`) and renderer with `391ae236` (`0c404cec`). Linux desktop
+and Chromium each saved a shared numeric precision and a narrow override
+without importing the project. Their separate Flutter applications showed
+12.345 as 12.35, −1.005 as −1.01 and zero as 0.00. Chromium also restored
+the original numbers on resize, searched only the projected display text,
+checked undo on reopen and observed no further request while searching or
+resizing. Automatic now exposes its actual field selection and order.
+Chart and Summary use role pickers without ineffective column sorting.
+
+The Chromium gallery, search, activity, post-save navigation and grouped
+writer exercises passed on bc. The activity run verified one write and one
+refresh. This isolated build passed 279 studio Flutter tests and 13 web host
+tests. The shared libraries passed 337 source and 175 Flutter app tests.
+These changes are outside the installed desktop and private laptop builds.
+
+```sh
+python -IB flutter/rehearse_decimals_native.py "$studio"
+```
+
 ### Local journals and portable storage
 
 [HOPE 334](https://github.com/hugapi/HOPE/blob/bed5b7a5cce0add9b7b1b3bd854322b3701b1018/all/HOPE-334--Portable-Persistence-and-Synchronization.md)
@@ -1070,7 +1118,7 @@ The following independent workflows use the same two launchers.
 
 ```sh
 for trial in proportions resize target_size target_bounds style_inheritance emphasis fields workshop views custom correction navigation elapsed reuse visibility \
-    field_target hierarchy image website filters promotion bind gallery paging manual_visibility organization sections result_repairs search layers linked_sketch page_edges table_events role_switch multi_bind layer_move flow
+    field_target hierarchy image website filters promotion bind gallery paging manual_visibility organization sections result_repairs search layers linked_sketch page_edges table_events decimals role_switch multi_bind layer_move flow
 do
     python -IB "flutter/rehearse_${trial}.py" "$studio" --app-launcher "$runtime" || exit 1
 done
