@@ -1,0 +1,207 @@
+"""Compare authored page drafts in two isolated native Flutter panes."""
+
+import argparse
+import os
+import socket
+import sys
+import tempfile
+import time
+from contextlib import ExitStack
+from pathlib import Path
+
+HERE = Path(__file__).resolve().parent
+sys.path.insert(0, str(HERE))
+
+SOURCE = b"""from dataclasses import dataclass
+from pathlib import Path
+
+import hug
+
+Path("imported").touch()
+hug.site(navigation=[("Workshop index", "/")], accent="#245c90")
+
+
+@dataclass
+class Part:
+    title: str
+    _internal: str = "private-canary"
+
+
+def store(title: str) -> str:
+    Path("written").touch()
+    return "Stored"
+
+
+def recent(cursor=None, limit=20) -> hug.Page[Part]:
+    Path("read").touch()
+    return hug.Page([Part("row-canary")])
+
+
+@hug.page("/")
+def home():
+    writer = hug.form(store, button="Store part")
+    return hug.column(
+        hug.heading("Parts desk"),
+        writer,
+        hug.table(recent, columns=["title"], refresh_on=writer.success),
+    )
+"""
+
+
+def desktop(launcher):
+    assert socket.if_nameindex() == [(1, "lo")]
+    assert not Path("/run/user").exists()
+    assert (
+        not {"DISPLAY", "WAYLAND_DISPLAY", "DBUS_SESSION_BUS_ADDRESS"}
+        & os.environ.keys()
+    )
+    from native_smoke import close_window, controls, isolate, running, wait
+
+    with tempfile.TemporaryDirectory() as tmp, ExitStack() as stack:
+        isolate(Path(tmp), stack)
+        root = Path("/projects")
+        module = root / "app.py"
+        module.write_bytes(SOURCE)
+        os.chdir(root)
+        with running(launcher, "hug", "design", module.name) as child:
+            os.chdir(tmp)
+            ui = controls("com.example.hug_studio_flutter")
+
+            def labels():
+                return " ".join(
+                    " ".join(n.get_name() or "" for n in ui.nodes()).split()
+                )
+
+            def click(label):
+                ui.tap("button", label)
+                time.sleep(0.32)
+
+            def option(label):
+                node = wait(
+                    lambda: next(
+                        (
+                            n
+                            for n in ui.nodes()
+                            if label in (n.get_name() or "") and n.get_n_actions()
+                        ),
+                        None,
+                    ),
+                    label,
+                )
+                ui.tap(node.get_role_name(), label)
+                time.sleep(0.38)
+
+            def inert():
+                assert set(root.iterdir()) == {module} and module.read_bytes() == SOURCE
+                text = labels()
+                assert all(
+                    token not in text
+                    for token in ("_internal", "row-canary", "private-canary")
+                ), text
+                assert "Simulated · No application code runs." in text
+                assert not any(
+                    n.get_name() in {"Web", "Native", "Linux", "iOS"}
+                    for n in ui.nodes()
+                )
+                assert not any(
+                    n.get_name() in ("Store part", "Refresh") and n.get_n_actions()
+                    for n in ui.nodes()
+                )
+                assert not ui.find("button", "Review Python") and not ui.find(
+                    "button", "Run app"
+                )
+
+            def compare(
+                title="Parts desk", navigation="Workshop index", *, configure=False
+            ):
+                click("Compare page sizes")
+                wait(lambda: ui.find("button", "Close page preview"), "Close preview")
+                text = labels()
+                assert (
+                    "Page preview" in text
+                    and "iPhone size" in text
+                    and "Wide web size" in text
+                ), text
+                assert text.count(title) == 2 and text.count(navigation) == 2, text
+                assert text.count("Store part") == 2 and text.count("Example 1") == 2, (
+                    text
+                )
+                inert()
+                if configure:
+                    click("Wide web size")
+                    option("Desktop · 1280 × 800")
+                    for name in ("Dark appearance", "Enlarged text"):
+                        click("Preview 2 display options")
+                        option(name)
+                    click("Preview 2 display options")
+                    from gi.repository import Atspi
+
+                    for label in ("Dark appearance", "Enlarged text"):
+                        assert any(
+                            label in (n.get_name() or "")
+                            and n.get_state_set().contains(Atspi.StateType.CHECKED)
+                            for n in ui.nodes()
+                        ), label
+                    option("Enlarged text")
+                    click("Preview 2 sample state")
+                    option("Empty")
+                    text = labels()
+                    assert (
+                        "390 × 844 · Empty" in text and "1280 × 800 · Many" in text
+                    ), text
+                    assert text.count("Example 1") == 1 and "No entries yet." in text, (
+                        text
+                    )
+                    inert()
+                click("Close page preview")
+                wait(lambda: ui.find("button", "Compare page sizes"), "Back in editor")
+
+            try:
+                compare(configure=True)
+                click("Edit text")
+                ui.enter("Text", "New desk")
+                compare(title="New desk")
+                assert ui.value("Text") == "New desk"
+                click("Cancel")
+                click("Discard")
+                click("Appearance and navigation")
+                ui.enter("Label for /", "Inventory index")
+                compare(navigation="Inventory index")
+                assert ui.value("Label for /") == "Inventory index"
+                click("Cancel")
+                click("Discard")
+                wait(lambda: ui.find("button", "Edit text"), "Page restored")
+            except Exception:
+                print(
+                    [
+                        (n.get_role_name(), (n.get_name() or "")[:100])
+                        for n in ui.nodes()
+                        if n.get_name()
+                    ][-55:],
+                    flush=True,
+                )
+                raise
+            pid = next(ui.nodes()).get_process_id()
+            time.sleep(0.85)
+            close_window(pid)
+            assert child.wait(timeout=10) == 0
+        assert set(root.iterdir()) == {module} and module.read_bytes() == SOURCE
+        print(
+            "Verified independent device simulations and unsaved title and navigation comparisons without imports or application effects."
+        )
+
+
+if __name__ == "__main__":
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("launcher", type=Path)
+    launcher = parser.parse_args().launcher.resolve(strict=True)
+    if sys.platform != "linux" or not __debug__:
+        parser.error("Use Linux with Python assertions enabled.")
+    if HERE == Path("/trial"):
+        desktop(launcher)
+    else:
+        from rehearse_interrupt_native import sandbox
+
+        with tempfile.TemporaryDirectory(dir=launcher.parent) as folder:
+            sandbox(launcher, folder, scenario="page_compare")
+            assert (Path(folder) / "app.py").read_bytes() == SOURCE

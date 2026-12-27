@@ -51,6 +51,7 @@ def sandbox(launcher, projects, *, scenario="interrupt"):
         "table_events": "rehearse_table_events_native.py",
         "navigation": "rehearse_navigation_native.py",
         "section_routes": "rehearse_section_routes_native.py",
+        "page_compare": "rehearse_page_compare_native.py",
         "sqlite": "rehearse_sqlite_native.py",
         "projection": "rehearse_projection_native.py",
         "select": "rehearse_select_native.py",
@@ -75,6 +76,7 @@ def sandbox(launcher, projects, *, scenario="interrupt"):
         "table_events",
         "navigation",
         "section_routes",
+        "page_compare",
     }:
         mounts.extend(["--ro-bind", HERE / script, f"/trial/{script}"])
     if scenario in {
