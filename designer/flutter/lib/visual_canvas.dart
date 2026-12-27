@@ -99,17 +99,32 @@ class _CanvasState extends State<_Canvas> {
 
   VisualDesign? originalSketch;
 
-  Future<void> sketchInputs() => guard(() async {
+  Future<void> sketchInputs({bool add = false}) => guard(() async {
+    final current = add
+        ? null
+        : model.unboundForms.where((b) => b['id'] == id).firstOrNull ??
+              model.unbound;
     final spec = await sketchSignature(
       context,
       widget.request,
-      initial: model.unbound?['signature'],
+      initial: current?['signature'],
     );
     if (!mounted || spec == null) return;
-    final key = model.sketchForm(spec, after: id);
+    final key = model.sketchForm(spec, after: id, id: current?['id'], add: add);
     if (model.rejection == null) select(key);
   });
 
+  _BatchReceipt? batch;
+  Future<void> _functions() => showDialog<void>(
+    context: context,
+    barrierDismissible: false,
+    builder: (_) => _SketchModule(
+      widget.request,
+      model.unboundForms,
+      batch,
+      (value) => batch = value,
+    ),
+  );
   Future<void> bind() => guard(_bind);
   Future<void> _bind() async {
     final signature = model.unbound?['signature'] as Data?;
@@ -138,12 +153,29 @@ class _CanvasState extends State<_Canvas> {
           _key(entry): entry,
     };
     if (!mounted) return;
-    final chosen = await _pickBinding(
-      context,
-      candidates.keys.toList(),
-      layout: model.draft['layout'],
-      signature: signature,
-    );
+    final forms = model.unboundForms;
+    final matches = forms.length > 1
+        ? await _pickInteractions(
+            context,
+            forms,
+            batch == null,
+            candidates,
+            model.draft['layout'],
+          )
+        : null;
+    if (!mounted) return;
+    if (matches != null && matches.isEmpty) {
+      await _functions();
+      return;
+    }
+    final chosen = forms.length > 1
+        ? matches?.remove(forms.first['id'])
+        : await _pickBinding(
+            context,
+            candidates.keys.toList(),
+            layout: model.draft['layout'],
+            signature: signature,
+          );
     if (!mounted || chosen == null) return;
     if (chosen.isEmpty) {
       final created = await newFunction(
@@ -191,7 +223,20 @@ class _CanvasState extends State<_Canvas> {
         current['visual_warning'] ?? 'Check the function, its implementation and the saved layout before binding.',
       );
     }
-    final bound = bindSketch(model, visual, chosen);
+    for (final tool in matches?.values ?? const <String>[]) {
+      final index = _verified(project, tool);
+      if (index == null || visual['tools']?[tool]?['target'] != index) {
+        throw const FormatException(
+          'The module or form changed. Review the functions again.',
+        );
+      }
+    }
+    final bound = bindSketch(
+      model,
+      visual,
+      chosen,
+      additional: matches ?? const {},
+    );
     setState(() {
       originalSketch = model;
       model = bound;
@@ -645,6 +690,11 @@ class _CanvasState extends State<_Canvas> {
                   onPressed: detachSketch,
                   child: const Text('Back to sketch'),
                 ),
+              if (blank && batch != null)
+                TextButton(
+                  onPressed: () => guard(_functions),
+                  child: const Text('Generated functions'),
+                ),
               if (blank && model.blocks.isNotEmpty)
                 OutlinedButton.icon(
                   onPressed: bind,
@@ -996,7 +1046,13 @@ class _CanvasState extends State<_Canvas> {
         ),
         const SizedBox(height: 6),
         VisualPalette(onInsert: (kind) => insert(kind)),
-        if (blank)
+        if (blank && model.unbound != null)
+          OutlinedButton.icon(
+            onPressed: () => sketchInputs(add: true),
+            icon: const Icon(Icons.add),
+            label: const Text('Add another form'),
+          ),
+        if (blank && model.unboundForms.length <= 1)
           OutlinedButton.icon(
             onPressed: sketchInputs,
             icon: const Icon(Icons.input),
@@ -1420,7 +1476,11 @@ class _CanvasState extends State<_Canvas> {
                 ),
                 FilledButton(
                   onPressed: bind,
-                  child: const Text('Connect form'),
+                  child: Text(
+                    model.unboundForms.length > 1
+                        ? 'Connect forms'
+                        : 'Connect form',
+                  ),
                 ),
               ],
             )

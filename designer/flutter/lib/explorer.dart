@@ -18,6 +18,7 @@ import 'visual_palette.dart';
 
 part 'visual_canvas.dart';
 part 'visual_bind_picker.dart';
+part 'sketch_module.dart';
 part 'visual_modules.dart';
 part 'visual_connections.dart';
 part 'explorer_layout.dart';
