@@ -1034,6 +1034,13 @@ def _inspect(selected):
     return 0
 
 
+def _report_store_issue(error):
+    """Local operator advice before a client gets the usual opaque failure."""
+    store = sys.modules.get("hug.store")
+    if store is not None and (advice := store._schema_hint(error)):
+        print(advice, file=sys.stderr)
+
+
 def _handler(
     function,
     signature,
@@ -1268,6 +1275,10 @@ def _adapter(
             args, named = arguments(kwargs)
             try:
                 value = await_result(function(*args, **named))
+            except ValueError as error:
+                if local_form:
+                    _report_store_issue(error)
+                raise
             except NameError as error:
                 if local_form:
                     frame = error.__traceback__

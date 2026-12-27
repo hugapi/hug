@@ -111,3 +111,41 @@ fn distinguish_datetime_class_from_module_or_clock() {
         }
     }
 }
+
+#[test]
+fn report_bad_factories_defaults_and_choices_without_disclosing_values() {
+    let source = r#"from dataclasses import dataclass, field
+from datetime import datetime, UTC
+from typing import Literal
+Choice = Literal["private-canary", 1]
+@dataclass
+class Activity:
+    title: Choice
+    subtitle: Choice
+    minutes: int = "private-canary"
+    added: datetime = field(default_factory=datetime.now(), init=False)
+    _private: int = "private-canary"
+    password: int = "private-canary"
+"#;
+    let file = Path::new("activities.py");
+    let found = check_text(file, source);
+    assert_eq!(
+        found
+            .iter()
+            .map(|d| (d.code, d.span.line))
+            .collect::<Vec<_>>(),
+        [
+            ("HUG-RECORD-007", 4),
+            ("HUG-RECORD-006", 9),
+            ("HUG-RECORD-005", 10)
+        ]
+    );
+    assert!(!serde_json::to_string(&found)
+        .unwrap()
+        .contains("private-canary"));
+    let corrected = source
+        .replace(", 1]", ", \"other\"]")
+        .replace("minutes: int", "minutes: str")
+        .replace("datetime.now()", "lambda: datetime.now(UTC)");
+    assert!(check_text(file, &corrected).is_empty());
+}

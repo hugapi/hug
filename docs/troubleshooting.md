@@ -33,6 +33,92 @@ If your app starts on a fixed route such as `/review`, run
 an actor. For indirect registrations the launcher cannot recognize from
 source, request the application explicitly with `hug ui --native app.py`.
 
+## A record form is missing or fails at startup
+
+Run `hug check --strict journal.py` in the project directory. It reads the
+source without importing your module or calling a factory. A directory can
+still open with other working forms. Try the missing function directly with
+`hug ui journal.py:create` once you trust the code.
+
+- `HUG-RECORD-005` points to a timestamp default. For a fresh UTC value
+  each time Python constructs a record, use the declaration below. Calling
+  `datetime.now(UTC)` directly in a class body freezes the time at import.
+- `HUG-RECORD-006` points to a mismatched literal default. For example,
+  replace `minutes: int = "10"` with `minutes: int = 10`.
+- `HUG-RECORD-007` means a choice contains a non-string literal. For
+  automatic choices use strings such as `Literal["Bench", "Lathe"]`.
+
+```python
+from dataclasses import dataclass, field
+from datetime import UTC, datetime
+
+
+@dataclass
+class Entry:
+    title: str
+    added: datetime = field(init=False, default_factory=lambda: datetime.now(UTC))
+```
+
+If a correction fails while preparing a page, check that `from_row` maps
+each editable input to a displayed column. Display the identity and revision
+columns too. Keep them separate from the editable fields.
+
+If startup reports a collection schema change, stop writes. Preserve the
+original database and its sidecar files. Follow the [migration exercise](workshop-progression.md)
+to check a backup and review changes on a copy. Startup does no automatic
+migration. A collection first used after launch can detect the change later.
+
+## The form opens but the table says “Could not read entries”
+
+Check the terminal running `hug ui .` or `hug web .`. A linked reader
+can be the first operation to touch SQLite. If the terminal reports
+**Collection schema changed**, refreshing cannot fix the mismatch. Stop
+all writers. A previous save to another collection may already have
+completed. Inspect the stored outcome before making another change.
+
+For a rehearsal, use the fictional [workshop](workshop-progression.md)
+after saving one task. From the folder with the **original** trusted
+`file.py` and `workshop.sqlite3`, create a private copy. The Python commands
+below import the application. Check that it does no work on import.
+
+```sh
+trial="$(mktemp -d)"
+python -B - "$trial" <<'PY'
+import sys
+from pathlib import Path
+import hug
+import file
+
+original = hug.store.sqlite("workshop.sqlite3")
+copy = Path(sys.argv[1]) / "workshop.sqlite3"
+original.backup(copy, verify=(file._tasks,))
+print("Verified copy in", copy.parent)
+PY
+```
+
+Proceed only if verification succeeded. Run `cp file.py "$trial/" && cd "$trial"`.
+Add `tag: str = ""` at the end of `Task` in the copy.
+Keep the relative database path. In a fresh interpreter inspect the plan.
+
+```sh
+python -B -c 'import file; print(file._tasks.plan_migration())'
+```
+
+Expect `Migration(fields=('tag',), records=1)`. If the count, field or
+default is unexpected, stop. For this change only, explicitly approve
+checking the record rules and migrating the copy with another fresh backup.
+
+```sh
+python -B -c 'import file; print(file._tasks.migrate(backup="before-tag.sqlite3", check_requirements=True))'
+hug ui .
+```
+
+Confirm the old title and timestamp, then check the new field. The original
+project remains intact. Databases with several collections need all their
+matching declarations for verification. See [supported changes](2.-message-board.md#add-a-field-to-an-existing-collection).
+If the terminal reports **Collection storage is incomplete**, stop writes
+and compare with a verified backup before considering any migration.
+
 ## I have no desktop display
 
 Use `hug web --no-open file.py:calculate_shipping` for a form or

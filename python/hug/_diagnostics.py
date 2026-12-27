@@ -11,6 +11,9 @@ _RECORD_CODES = {
     "HUG-RECORD-002",
     "HUG-RECORD-003",
     "HUG-RECORD-004",
+    "HUG-RECORD-005",
+    "HUG-RECORD-006",
+    "HUG-RECORD-007",
 }
 
 
@@ -92,7 +95,7 @@ def record_hint(target: str) -> str | None:
         if report["evidence"] != "source":
             return None
         for item in report["diagnostics"]:
-            # These four codes carry fixed guidance only. Other diagnostics
+            # These codes carry fixed guidance only. Other diagnostics
             # can contain user text that must stay out of startup messages.
             if (
                 item["code"] in _RECORD_CODES
