@@ -215,6 +215,49 @@ fn assigns_timestamp(stmt: &Stmt, field: &str, utc: bool) -> bool {
         && clock(&assign.value, utc)
 }
 
+struct ConstructorField<'a> {
+    input: bool,
+    default: Option<&'a Expr>,
+    factory: Option<&'a Expr>,
+}
+
+fn declaration(value: Option<&Expr>, field: bool) -> Option<ConstructorField<'_>> {
+    let Some(Expr::Call(call)) = value else {
+        return Some(ConstructorField {
+            input: true,
+            default: value,
+            factory: None,
+        });
+    };
+    if !field
+        || !matches!(call.func.as_ref(), Expr::Name(n) if n.id == "field")
+        || !call.arguments.args.is_empty()
+    {
+        return None;
+    }
+    let args = &call.arguments;
+    let input = match args.find_keyword("init") {
+        None => true,
+        Some(kw) if matches!(&kw.value,Expr::BooleanLiteral(b) if !b.value) => false,
+        _ => return None,
+    };
+    let default = args.find_keyword("default").map(|kw| &kw.value);
+    let factory = args.find_keyword("default_factory").map(|kw| &kw.value);
+    let options =
+        usize::from(!input) + usize::from(default.is_some()) + usize::from(factory.is_some());
+    if args.keywords.len() != options
+        || (default.is_some() && factory.is_some())
+        || (input && factory.is_none())
+    {
+        return None;
+    }
+    Some(ConstructorField {
+        input,
+        default,
+        factory,
+    })
+}
+
 fn describe(
     class: &StmtClassDef,
     known: &Records,
@@ -259,59 +302,44 @@ fn describe(
             return None;
         }
         let ty = a.annotation.as_ref();
-        // Neither generated timestamps nor private literal defaults
-        // with init=False participate in constructor ordering.
-        if let Some(Expr::Call(call)) = a.value.as_deref() {
-            if !field
-                || !matches!(call.func.as_ref(), Expr::Name(n) if n.id == "field")
-                || !call.arguments.args.is_empty()
-                || !matches!(call.arguments.find_keyword("init")?.value, Expr::BooleanLiteral(ref b) if !b.value)
-            {
+        let decl = declaration(a.value.as_deref(), field)?;
+        if !decl.input && decl.default.is_none() {
+            // Permit only an exact clock reference or the existing single
+            // assignment hook. Never evaluate a callable to identify it.
+            let Expr::Name(kind) = ty else { return None };
+            let kind = kind.id.as_str();
+            if !temporal.contains(kind) || !names.unique(kind) || redaction(name).1 {
                 return None;
             }
-            if name.starts_with('_') {
-                // A plain private default is never a public input or output.
-                // Keep computed defaults and arbitrary factories unresolved.
-                if call.arguments.keywords.len() != 2
-                    || !matches!(ty, Expr::Name(n) if n.id == "str" && names.unbound("str"))
-                    || !matches!(
-                        call.arguments.find_keyword("default")?.value,
-                        Expr::StringLiteral(_)
-                    )
-                {
-                    return None;
-                }
-                continue;
-            }
-            if !temporal.contains("datetime")
-                || !names.unique("datetime")
-                || redaction(name).1
-                || pending.is_some()
-                || !matches!(ty, Expr::Name(n) if n.id == "datetime")
-            {
-                return None;
-            }
-            match call.arguments.keywords.len() {
-                1 => {
-                    if frozen(class) {
-                        return None;
-                    }
-                    pending = Some(name);
-                }
-                2 if factory(&call.arguments.find_keyword("default_factory")?.value, utc) => {}
+            match (kind, decl.factory) {
+                ("datetime", None) if !frozen(class) && pending.is_none() => pending = Some(name),
+                ("datetime", Some(expr)) if factory(expr, utc) => {}
+                ("date", Some(Expr::Attribute(a)))
+                    if a.attr.as_str() == "today"
+                        && matches!(a.value.as_ref(),Expr::Name(n) if n.id=="date") => {}
                 _ => return None,
             }
-            record.columns.push(OutputField {
-                name: name.into(),
-                kind: "datetime".into(),
-                fields: None,
-            });
+            if !name.starts_with('_') {
+                record.columns.push(OutputField {
+                    name: name.into(),
+                    kind: kind.into(),
+                    fields: None,
+                });
+            }
             continue;
         }
-        optional |= a.value.is_some();
+        optional |= decl.input && a.value.is_some();
         if let Some(child) = known.earlier(ty) {
-            if optional || name.starts_with('_') || redaction(name).1 {
+            if !decl.input || name.starts_with('_') || redaction(name).1 {
                 return None;
+            }
+            if optional {
+                let (Expr::Name(hint), Expr::Name(factory)) = (ty, decl.factory?) else {
+                    return None;
+                };
+                if hint.id != factory.id || child.leaves.iter().any(|leaf| leaf.required) {
+                    return None;
+                }
             }
             record.records += child.records;
             record.depth = record.depth.max(1 + child.depth);
@@ -351,6 +379,13 @@ fn describe(
             _ => base,
         };
         let kind = match resolved {
+            Expr::Subscript(sub)
+                if matches!(sub.value.as_ref(), Expr::Name(n) if n.id=="list" && names.unbound("list"))
+                    && matches!(sub.slice.as_ref(),Expr::Name(n) if n.id=="str" && names.unbound("str"))
+                    && matches!(ty, Expr::Subscript(_)) =>
+            {
+                "list[str]"
+            }
             _ if aliases.enums.get(base).is_some() => {
                 *budget = budget.checked_sub(aliases.enums.get(base)?.cost)?;
                 "enum"
@@ -377,7 +412,12 @@ fn describe(
             _ if super::reference(base, aliases) => "int",
             _ => super::bounds::read(base, aliases)?.scalar,
         };
-        if let Some(default) = a.value.as_deref() {
+        if let Some(expr) = decl.factory {
+            if kind != "list[str]" || !matches!(expr,Expr::Name(n) if n.id=="list") {
+                return None;
+            }
+        }
+        if let Some(default) = decl.default {
             let valid = match (kind, default) {
                 (_, Expr::NoneLiteral(_)) => matches!(ty, Expr::BinOp(_)),
                 ("enum", Expr::Attribute(_)) => aliases.enums.member(base, default).is_some(),
@@ -399,19 +439,31 @@ fn describe(
             a.value.as_ref()?;
             continue;
         }
-        if record.leaves.len() >= 512 {
+        if !decl.input && redaction(name).1 {
             return None;
         }
-        parameter(
-            name,
-            Some(ty),
-            a.value.as_deref(),
-            "keyword_only",
-            aliases,
-            &mut Vec::new(),
-            &mut record.leaves,
-        );
-        record.leaves.last()?.control?;
+        if decl.input {
+            if record.leaves.len() >= 512 {
+                return None;
+            }
+            parameter(
+                name,
+                Some(ty),
+                decl.default,
+                "keyword_only",
+                aliases,
+                &mut Vec::new(),
+                &mut record.leaves,
+            );
+            let leaf = record.leaves.last_mut()?;
+            leaf.control?;
+            if decl.factory.is_some() {
+                leaf.required = false;
+                leaf.literal_default = Some("list[str]");
+                leaf.default = Some("[]".into());
+                leaf.reason = "Empty list by default".into();
+            }
+        }
         record.columns.push(OutputField {
             name: name.into(),
             kind: if matches!(kind, "choice" | "enum") {
