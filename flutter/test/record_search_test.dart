@@ -64,7 +64,8 @@ void main() {
       await t.pumpAndSettle();
       expect(find.text('1 of 2 on this page'), findsOneWidget);
       expect(find.textContaining('Pack'), findsNothing);
-      await t.tap(find.byTooltip('Clear search'));
+      expect(find.bySemanticsLabel('Clear search'), findsOneWidget);
+      await t.tap(find.bySemanticsLabel('Clear search'));
       await t.pumpAndSettle();
       expect(t.widget<TextField>(input).controller!.text, isEmpty);
       expect(find.text('1 of 2 on this page'), findsNothing);
