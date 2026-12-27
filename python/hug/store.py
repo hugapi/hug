@@ -6,12 +6,13 @@ import os
 import sys
 from collections.abc import Callable
 from contextlib import closing, contextmanager
+from contextvars import ContextVar
 from dataclasses import MISSING, dataclass, field, fields, is_dataclass
 from datetime import UTC, date, datetime, time
 from enum import EnumType
 from pathlib import Path
 from tempfile import TemporaryDirectory
-from threading import RLock
+from threading import RLock, get_ident
 from types import UnionType
 from typing import (
     Annotated,
@@ -502,6 +503,7 @@ class _Collection(Generic[_T]):
         For records with hug.require, approve checking every existing row
         explicitly with check_requirements=True.
         """
+        _outside_batch()
         with self._database._transaction(write=True) as db:
             plan, additions = self._migration(db, link)
             if not plan.fields:
@@ -721,6 +723,7 @@ class _Collection(Generic[_T]):
                 raise ValueError("Choose public, nonsensitive fields to export.")
         if len(set(selected)) != len(selected):
             raise ValueError("Choose each column only once.")
+        _outside_batch()
         target = Path(destination).absolute()
         if target.resolve() == self._database._path:
             raise ValueError("Choose an export path separate from the database.")
@@ -811,6 +814,63 @@ class _Collection(Generic[_T]):
             yield matches(rows)
 
 
+def _task():
+    # Avoid paying for asyncio on ordinary script startup.
+    if "asyncio" not in sys.modules:
+        return None
+    try:
+        return sys.modules["asyncio"].current_task()
+    except RuntimeError:
+        return None
+
+
+class _Batch:
+    """Join collection operations from one synchronous owner only."""
+
+    def __init__(self, store, connection):
+        self.store = store
+        self.connection = connection
+        self.thread = get_ident()
+        self.task = _task()
+        self.busy = False
+
+    @contextmanager
+    def operation(self, store):
+        db = self.connection
+        if db is None or self.thread != get_ident() or self.task is not _task():
+            raise RuntimeError("Use the transaction only in the task that opened it.")
+        if self.store is not store:
+            raise RuntimeError("Bind all participating collections to the same store.")
+        if self.busy:
+            raise RuntimeError("Do not call the store from a transition check.")
+        if not db.in_transaction:
+            raise RuntimeError("The transaction has already rolled back.")
+        self.busy = True
+        try:
+            # A transition check can reject after UPDATE. Restore that operation
+            # even if the application catches the error inside the transaction.
+            db.execute("SAVEPOINT hug_operation")
+            try:
+                yield db
+            except BaseException:
+                if db.in_transaction:
+                    db.execute("ROLLBACK TO hug_operation")
+                raise
+            finally:
+                if db.in_transaction:
+                    db.execute("RELEASE hug_operation")
+        finally:
+            self.busy = False
+
+
+_batch: ContextVar[_Batch | None] = ContextVar("hug_store_batch", default=None)
+
+
+def _outside_batch():
+    if _batch.get() is not None:
+        raise RuntimeError("Run migrations, exports and backups outside a transaction.")
+
+
 class _SQLite:
     def __init__(self, path=None):
         self._path = path
@@ -836,9 +896,35 @@ class _SQLite:
         return _Collection(self, name, record, check_update, reference_owner)
 
     @contextmanager
+    def transaction(self):
+        """Commit related collection changes together or roll back on an exception.
+
+        Use one store instance, keep the block synchronous and short, and
+        handle failures outside it for all-or-nothing behavior. A caught
+        operation failure undoes just that operation. External effects cannot
+        be undone. This explicit write scope may create the database file.
+        """
+        if _batch.get() is not None:
+            raise RuntimeError("Use one outer store transaction.")
+        with self._transaction(write=True, create=True) as db:
+            batch = _Batch(self, db)
+            token = _batch.set(batch)
+            try:
+                yield
+                if not db.in_transaction:
+                    raise RuntimeError("The transaction has already rolled back.")
+            finally:
+                batch.connection = None
+                _batch.reset(token)
+
+    @contextmanager
     def _transaction(self, *, write=False, create=False):
         import sqlite3
 
+        if batch := _batch.get():
+            with batch.operation(self) as db:
+                yield db
+            return
         statement = "BEGIN IMMEDIATE" if write else "BEGIN"
         if self._path is None:
             # Same transaction contract for isolated tests, no filesystem.
@@ -1015,6 +1101,7 @@ class _SQLite:
         """Create a private SQLite backup at a new path. Never overwrite an existing file."""
         import sqlite3
 
+        _outside_batch()
         target = Path(destination).absolute()
         with _private_copy(target) as temp, self._transaction() as source:
             if source is None or not self._initialized(source):
@@ -1042,6 +1129,7 @@ def sqlite(path: str | Path) -> _SQLite:
         saved = posts.get(identifier)
         posts.update(saved.id, saved.revision, text="Correction")
 
+    Use with db.transaction() for related writes on the same store.
     Private fields are stored too. Choose public columns explicitly in
     hug.table and check permissions in the application's reader and writer.
     """

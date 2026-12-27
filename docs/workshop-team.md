@@ -256,3 +256,30 @@ project titles before resuming work.
   editable fields and connects the two successful actions to Recent.
   The Python file has 137 nonblank lines. Explicit time formatting, project
   title lookup and repeated column names account for much of the display code.
+
+## Save a project and its first task together
+
+The workshop normally lets someone choose an existing project. For a
+different workflow, create both records at once. In the workshop module
+the two collections already use the same database object, `db`.
+
+```python
+def start_project(title: str, *, _actor):
+    with db.transaction():
+        project = projects.add(Project(title, _actor))
+        start(project, "Cut", "", _actor=_actor)
+    return "Project and first session saved."
+```
+
+The first session sees the new project immediately. Other connections see
+both changes after commit. Let an error leave the block to undo the entire
+group. Catch a conflict **outside** the block if both changes must succeed.
+Catching a failed operation inside lets earlier successful changes commit.
+Wait for commit before showing generated IDs or performing external effects.
+
+Keep the block synchronous and short. It takes a writer lock and can create
+the SQLite file. Use one store instance, even when two handles would name
+the same file. Run backups, migrations and exports separately. The store
+cannot roll back external effects such as a message you sent. Calling
+`start` directly runs ordinary Python. The collection still enforces its
+own constraints and references.
