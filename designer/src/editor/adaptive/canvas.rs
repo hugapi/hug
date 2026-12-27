@@ -154,19 +154,32 @@ pub(super) fn describe(
     };
     let mut result = match render(text) {
         Err(error) if saved && generated.is_none() => {
-            let Some(repair) = visual::propose_result_resets(&symbols, text, file) else {
-                return Err(error);
-            };
-            let mut proposed = render(&repair.proposal)?;
-            let resets: Vec<_> = repair
-                .resets
-                .into_iter()
-                .map(|(target, width)| json!({"target":target,"width":width}))
-                .collect();
-            proposed["result_reset"] = match resets.as_slice() {
-                [one] => one.clone(),
-                _ => json!({"changes":resets}),
-            };
+            // The saved document still owns the revision. Only the review
+            // preview may remove a stale reference, never its source mapping.
+            let (candidate, reset) =
+                if let Some(repair) = visual::propose_result_unlinks(&symbols, text, file) {
+                    let links: Vec<_> = repair
+                        .links
+                        .into_iter()
+                        .map(|(target, source)| json!({"target":target,"source":source}))
+                        .collect();
+                    (repair.proposal, json!({"unlinks":links}))
+                } else if let Some(repair) = visual::propose_result_resets(&symbols, text, file) {
+                    let resets: Vec<_> = repair
+                        .resets
+                        .into_iter()
+                        .map(|(target, width)| json!({"target":target,"width":width}))
+                        .collect();
+                    let reset = match resets.as_slice() {
+                        [one] => one.clone(),
+                        _ => json!({"changes":resets}),
+                    };
+                    (repair.proposal, reset)
+                } else {
+                    return Err(error);
+                };
+            let mut proposed = render(&candidate)?;
+            proposed["result_reset"] = reset;
             proposed
         }
         other => other?,

@@ -540,3 +540,75 @@ fn storage_is_static_and_never_exposes_provider_arguments() {
     assert!(!root.join("file.imported").exists());
     assert!(!root.join("location-canary.db").exists());
 }
+
+#[test]
+fn shared_result_repair_requires_review_and_keeps_unrelated_views() {
+    let (_tmp, root) = project();
+    let source = format!("{SOURCE}\n_history: list[Activity] = []\ndef history() -> list[Activity]: return _history\ndef recent() -> list[Activity]: return _activities\n");
+    let python = root.join("file.py");
+    let layout = root.join("hug.layout.toml");
+    fs::write(&python, &source).unwrap();
+    let first = open(&root, false);
+    let mut request = change(&canvas(&first));
+    request["visual"]["result_sources"] =
+        json!({"file.py:history":"file.py:activities","file.py:recent":"file.py:activities"});
+    api(&first, save(&first, &request)).unwrap();
+    let before = fs::read_to_string(&layout).unwrap();
+    assert_eq!(canvas(&open(&root, true))["design"], request["visual"]);
+    let changed = source
+        .replace(
+            "_history: list[Activity]",
+            "@dataclass\nclass Archived:\n    title: str\n\n_history: list[Archived]",
+        )
+        .replace("history() -> list[Activity]", "history() -> list[Archived]");
+    fs::write(&python, &changed).unwrap();
+    for file in [false, true] {
+        let session = open(&root, file);
+        let view = canvas(&session);
+        assert_eq!(
+            view["result_reset"],
+            json!({"unlinks":[{"target":"file.py:history","source":"file.py:activities"}]})
+        );
+        assert_eq!(
+            view["design"]["result_sources"],
+            json!({"file.py:recent":"file.py:activities"})
+        );
+        assert_eq!(view["design"]["results"], request["visual"]["results"]);
+        assert!(api(&session, json!({"op":"project"})).unwrap()["adaptive"]["run_scope"].is_null());
+        request["visual_revision"] = view["revision"].clone();
+        request["visual"] = view["design"].clone();
+        let approved = save(&session, &request);
+        assert_eq!(fs::read_to_string(&layout).unwrap(), before);
+        if !file {
+            fs::write(&python, format!("{changed}# external edit\n")).unwrap();
+            assert!(api(&session, approved).is_err());
+            assert_eq!(fs::read_to_string(&layout).unwrap(), before);
+            continue;
+        }
+        api(&session, approved).unwrap();
+        let after = fs::read_to_string(&layout).unwrap();
+        assert_eq!(
+            after,
+            before.replace("\"file.py:history\" = \"file.py:activities\", ", "")
+        );
+        assert!(canvas(&open(&root, false))["result_reset"].is_null());
+        for expected in [&before, &after] {
+            let review = api(&session, json!({"op":"adaptive_undo"})).unwrap();
+            api(
+                &session,
+                json!({"op":"adaptive_undo","digest":review["digest"]}),
+            )
+            .unwrap();
+            assert_eq!(&fs::read_to_string(&layout).unwrap(), expected);
+        }
+        let review = api(&session, json!({"op":"adaptive_undo"})).unwrap();
+        fs::write(&python, &source).unwrap();
+        assert!(api(
+            &session,
+            json!({"op":"adaptive_undo","digest":review["digest"]})
+        )
+        .is_err());
+        assert_eq!(fs::read_to_string(&layout).unwrap(), after);
+    }
+    assert!(!root.join("file.imported").exists());
+}
