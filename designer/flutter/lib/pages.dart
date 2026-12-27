@@ -1,6 +1,7 @@
 import 'package:material_ui/material_ui.dart';
 
 import 'controls.dart';
+import 'launch_actions.dart';
 import 'projection.dart';
 
 part 'page_canvas.dart';
@@ -384,7 +385,18 @@ class _PagesState extends State<_Pages> {
                                   const Text(
                                     'Undo restores the previous text in a new reviewed edit. Python quoting may change.',
                                   ),
-                                _Canvas(doc, catalog: catalog, edit: _edit),
+                                _Canvas(
+                                  doc,
+                                  catalog: catalog,
+                                  edit: _edit,
+                                  run: (path) => LaunchActions(
+                                    call: widget.request,
+                                    target: selected,
+                                    document: doc,
+                                    busy: busy,
+                                    focusNode: path,
+                                  ),
+                                ),
                               ] else if (!busy &&
                                   problem == null &&
                                   pages.isEmpty)

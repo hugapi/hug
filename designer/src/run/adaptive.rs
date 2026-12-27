@@ -17,6 +17,7 @@ pub(super) struct Approval {
     module: adaptive::ReviewedModule,
     surface: Surface,
     functions: Vec<String>,
+    focus: Option<super::Focus>,
     directory: bool,
 }
 
@@ -34,7 +35,11 @@ fn check_directory(root: &Path) -> Result<(), String> {
 
 impl Approval {
     fn describe(&self) -> Value {
-        json!({"file":self.file,"name":self.module.module,"kind":self.surface.kind(),"functions":self.functions,"route":"/"})
+        let mut data = json!({"file":self.file,"name":self.module.module,"kind":self.surface.kind(),"functions":self.functions,"route":"/"});
+        if let Some(focus) = &self.focus {
+            data["focus"] = json!(focus);
+        }
+        data
     }
 }
 
@@ -46,8 +51,9 @@ impl Runner {
         surface: Surface,
         expected: &[String],
         directory: bool,
-        visual_revision: Option<&str>,
+        selection: (Option<&str>, Option<super::Focus>),
     ) -> Result<Value, String> {
+        let (visual_revision, focus) = selection;
         self.reap()?;
         self.module = None;
         self.review = None;
@@ -106,7 +112,14 @@ impl Runner {
         {
             return Err(STALE.into());
         }
+        if let Some(item) = &focus {
+            if visual_revision.is_none() {
+                return Err(STALE.into());
+            }
+            item.verify(file, &symbols, &functions, &visual)?;
+        }
         let approval = Approval {
+            focus,
             token: nonce()?,
             issued: Instant::now(),
             root: root.into(),
@@ -149,7 +162,11 @@ impl Runner {
             return Err(STALE.into());
         }
         let mut cmd = a.surface.form_command(&self.hug, &a.root)?;
-        cmd.args(["--project-review", &verified.revision, &a.file]);
+        cmd.args(["--project-review", &verified.revision]);
+        if let Some(focus) = &a.focus {
+            focus.append(&mut cmd);
+        }
+        cmd.arg(&a.file);
         let run = Running::spawn(cmd, a.describe(), a.surface.kind(), None)?;
         let details = run.details.clone();
         self.running = Some(run);

@@ -40,6 +40,7 @@ pub enum Action {
     },
     #[serde(rename = "adaptive_run_review")]
     AdaptiveRunReview {
+        focus: Option<crate::run::Focus>,
         scope: String,
         visual_revision: Option<String>,
         surface: crate::run::Surface,
@@ -195,6 +196,7 @@ pub enum Action {
         id: String,
     },
     RunReview {
+        focus_node: Option<String>,
         surface: Option<crate::run::Surface>,
         target: usize,
         revision: String,
@@ -456,13 +458,14 @@ impl Project {
         };
         let (id, revision, overrides, digest) = match action {
             Action::RunReview {
+                focus_node,
                 target,
                 revision,
                 surface,
             } => {
                 let mut runner = control()?;
                 let t = self.target(target)?;
-                return runner.review(target, &t.source, &t.name, &revision, surface);
+                return runner.review(target, &t.source, &t.name, &revision, surface, focus_node);
             }
             Action::Run {
                 target,
@@ -604,6 +607,7 @@ impl Project {
                 return Err("Start hug design with a library name.".into())
             }
             Action::AdaptiveRunReview {
+                focus,
                 scope,
                 surface,
                 visual_revision,
@@ -617,7 +621,7 @@ impl Project {
                     surface,
                     &functions,
                     self.scope.recursive(),
-                    visual_revision.as_deref(),
+                    (visual_revision.as_deref(), focus),
                 );
             }
             Action::AdaptiveRun {

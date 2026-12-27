@@ -282,6 +282,33 @@ class _CanvasState extends State<_Canvas> {
       child: IconButton(onPressed: onTap, icon: Icon(icon)),
     ),
   );
+  Iterable<Data> destinations() sync* {
+    final block = VisualDesign.flatten(model.preview)
+        .where((b) => b['id'] == id)
+        .firstOrNull;
+    if (block == null || blank || creating || unfinished != null) return;
+    if (block['kind'] != 'tool') {
+      yield {'kind': 'block', 'name': block['id']};
+      return;
+    }
+    final name = model.tools[block['target']]?['name'];
+    if (name == null) return;
+    if (selection!.contains('/')) {
+      yield {
+        'kind': 'field',
+        'name': name,
+        'field': selection!.split('/').last,
+      };
+      return;
+    }
+    if (block['result'] != null) yield {'kind': 'result', 'name': name};
+    if (block['result'] == null ||
+        (block['form']?['fields'] as List? ?? []).isNotEmpty) {
+      yield {'kind': 'tool', 'name': name};
+      yield {'kind': 'action', 'name': name};
+    }
+  }
+
   Widget toolbar() => Material(
     color: Colors.white,
     child: Padding(
@@ -373,6 +400,19 @@ class _CanvasState extends State<_Canvas> {
                   functions: [
                     for (final key in model.members) model.tools[key]['name'],
                   ],
+                  dirty: model.dirty,
+                  busy: busy,
+                ),
+              for (final focus in destinations())
+                LaunchActions.module(
+                  key: ValueKey(focus.toString()),
+                  call: widget.request,
+                  scope: model.scope,
+                  visualRevision: model.source['revision'],
+                  functions: [
+                    for (final key in model.members) model.tools[key]['name'],
+                  ],
+                  focus: focus,
                   dirty: model.dirty,
                   busy: busy,
                 ),

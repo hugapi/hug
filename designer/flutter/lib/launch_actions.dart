@@ -17,6 +17,7 @@ class LaunchActions extends StatefulWidget {
     required this.call,
     required int? target,
     required Data? document,
+    String? focusNode,
     this.enableRun = true,
     this.busy = false,
     this.dirty = false,
@@ -26,7 +27,11 @@ class LaunchActions extends StatefulWidget {
            : _Selection(
                'runreview',
                'run',
-               {'target': target, 'revision': document['revision']},
+               {
+                 'target': target,
+                 'revision': document['revision'],
+                 if (focusNode != null) 'focus_node': focusNode,
+               },
                document['name'],
                file: document['file'],
              );
@@ -37,6 +42,7 @@ class LaunchActions extends StatefulWidget {
     required String scope,
     required List<String> functions,
     String? visualRevision,
+    Data? focus,
     this.enableRun = true,
     this.busy = false,
     this.dirty = false,
@@ -46,6 +52,7 @@ class LaunchActions extends StatefulWidget {
          'adaptive_run',
          {
            'scope': scope,
+           if (focus != null) 'focus': focus,
            if (visualRevision != null) 'visual_revision': visualRevision,
          },
          scope.replaceAll('/', '.').replaceFirst(RegExp(r'\.py$'), ''),
@@ -114,7 +121,18 @@ class _Selection {
 
   bool get source => launch == 'run';
 
+  String? get location {
+    if (fields['focus_node'] case final String path) return 'component $path';
+    if (fields['focus'] case final Map f)
+      return "${f['kind']} ${f['name']}${f['field'] == null ? '' : '.${f['field']}'}";
+    return null;
+  }
+
   bool matches(Data result) {
+    if (result['focus_node'] != fields['focus_node'] ||
+        result['visual_revision'] != fields['visual_revision'] ||
+        !mapEquals(result['focus'] as Map?, fields['focus'] as Map?))
+      return false;
     if (source) {
       return result['name'] == name &&
           result['target'] == fields['target'] &&
@@ -146,7 +164,12 @@ class _Selection {
     'op': launch,
     if (launch != 'libraryrun')
       for (final field in fields.entries)
-        if (field.key != 'visual_revision') field.key: field.value,
+        if (!const {
+          'visual_revision',
+          'focus',
+          'focus_node',
+        }.contains(field.key))
+          field.key: field.value,
     'approval': approval,
     'trust': true,
   };
@@ -161,7 +184,7 @@ class _LaunchActionsState extends State<LaunchActions> {
     return Wrap(
       crossAxisAlignment: WrapCrossAlignment.center,
       children: [
-        if (selected != null && selected.source)
+        if (selected != null && selected.source && selected.location == null)
           IconButton(
             tooltip: 'View Python location',
             icon: const Icon(Icons.code),
@@ -185,6 +208,8 @@ class _LaunchActionsState extends State<LaunchActions> {
                   ? 'App status'
                   : active
                   ? 'Running app'
+                  : selected?.location != null
+                  ? 'Run from ${selected!.location}'
                   : 'Run app',
             ),
             onPressed: widget.busy
@@ -471,6 +496,12 @@ class _RunState extends State<_RunDialog> {
           ? info['target']
           : "${info['file']}  /  ${info['name']}",
     ),
+    if (widget.selection?.location case final String location)
+      Text('Opens the saved app at $location. No action is submitted.'),
+    if (info['sign_in'] == true)
+      const Text(
+        'Sign-in required. The page checks access before showing data.',
+      ),
     if (info['functions'] case final List names)
       Text('Opens ${names.join(', ')}.'),
     if (info['functions'] == null && info['route'] is String)

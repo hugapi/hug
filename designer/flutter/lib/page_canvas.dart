@@ -89,10 +89,11 @@ class _Drop extends StatelessWidget {
 }
 
 class _Canvas extends StatelessWidget {
-  const _Canvas(this.doc, {this.catalog, this.edit});
+  const _Canvas(this.doc, {this.run, this.catalog, this.edit});
   final Data doc;
   final Data? catalog;
   final _EditPage? edit;
+  final Widget Function(String?)? run;
   bool get editable =>
       edit != null &&
       doc['site_repair'] == null &&
@@ -192,7 +193,10 @@ class _Canvas extends StatelessWidget {
   Widget _layer(_Layer layer) {
     final node = layer.node;
     final kind = node['kind'];
-    final actions = <Widget>[];
+    final actions = <Widget>[
+      if (run != null && kind != 'opaque')
+        run!(layer.path.isEmpty ? null : _address(layer.path)),
+    ];
     final names = _names(doc['success_inputs']?[_address(layer.path)]);
     final clear = _property(node, 'clear_on_success') ?? '';
     final focus = _property(node, 'focus_on_success');

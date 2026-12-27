@@ -1,6 +1,8 @@
 //! Explicitly trusted local runs. Neither a draft nor an opened project
 //! authorizes an import. The browser never supplies a path or an argument.
 mod adaptive;
+mod focus;
+pub(crate) use focus::Focus;
 mod examples;
 mod flutter;
 mod inspection;
@@ -124,6 +126,7 @@ struct Review {
     revision: String,
     kind: &'static str,
     page: bool,
+    focus_node: Option<String>,
     sign_in: bool,
     route: Option<String>,
     approval: String,
@@ -147,7 +150,10 @@ impl Review {
             "target":self.target, "file": file.to_string_lossy(), "name": self.name,
             "kind":self.kind, "route":self.route,
         });
-        if self.kind == "native" {
+        if let Some(node) = &self.focus_node {
+            description["focus_node"] = json!(node);
+        }
+        if self.kind == "native" || self.sign_in {
             description["sign_in"] = json!(self.sign_in);
         }
         if !self.imports.is_empty() {
@@ -172,12 +178,23 @@ impl Review {
             self.kind == "native",
         )?;
         if matches!(self.kind, "flutter_native" | "flutter_web") {
-            flutter::command(
-                &mut cmd,
-                self.kind == "flutter_native",
-                file,
-                (!self.page).then_some(self.name.as_str()),
-            )?;
+            let desktop = self.kind == "flutter_native";
+            if self.page {
+                if !flutter::valid_file(file) {
+                    return Err(STALE.into());
+                }
+                flutter::prefix(&mut cmd, desktop)?;
+                cmd.args(["--page", self.route.as_deref().ok_or(STALE)?]);
+                if self.sign_in {
+                    cmd.arg("--sign-in");
+                }
+                if let Some(node) = &self.focus_node {
+                    cmd.args(["--focus-node", node]);
+                }
+                cmd.arg(file);
+            } else {
+                flutter::command(&mut cmd, desktop, file, Some(&self.name))?;
+            }
         } else if self.kind == "example" {
             cmd.arg("test").arg(format!("./{file}:{}", self.name));
         } else if self.kind == "native" {
@@ -540,6 +557,7 @@ impl Runner {
         name: &str,
         revision: &str,
         surface: Option<Surface>,
+        focus_node: Option<String>,
     ) -> Result<Value, String> {
         self.reap()?;
         if self.running.is_some() {
@@ -632,8 +650,12 @@ impl Runner {
         let sign_in = (native || flutter)
             && page
             && native::sign_in(source, name, route.as_deref().ok_or(STALE)?, &snapshot)?;
-        if flutter && page && (sign_in || route.as_deref() != Some("/")) {
-            return Err("Flutter Run currently supports a public root page only. Keep this page's route and access checks in Python.".into());
+        if let Some(address) = &focus_node {
+            if !flutter || !page {
+                return Err(STALE.into());
+            }
+            let doc = crate::pages::describe(source, name, &snapshot)?.ok_or(STALE)?;
+            focus::page(&doc["page"]["root"], address)?;
         }
         let review = Review {
             unfinished,
@@ -648,6 +670,7 @@ impl Runner {
             revision: revision.into(),
             kind,
             page,
+            focus_node,
             sign_in,
             route,
             approval: nonce()?,
@@ -802,6 +825,7 @@ mod tests {
             revision: "revision".to_owned(),
             kind: "web",
             page: false,
+            focus_node: None,
             sign_in: false,
             route: None,
             approval: "approval".to_owned(),
