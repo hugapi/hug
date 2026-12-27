@@ -189,7 +189,23 @@ class _PageRoutes {
             ) ==
             origin &&
         _fixedPage(d, available, file, target.route, guarded: true) == target;
-    if (!matches(doc)) throw stale;
+    // Refreshing the catalog retires the launcher's opened targets.
+    // Restore the exact source even if the destination has disappeared.
+    if (_fixedPage(
+          doc,
+          available,
+          file,
+          origin.route,
+          guarded: doc['actor'] != null,
+        ) !=
+        origin)
+      throw stale;
+    final source = await request({'op': 'open', 'target': origin.target});
+    if (source['name'] != origin.name ||
+        source['page']?['route'] != origin.route ||
+        (source['actor'] != null) != (doc['actor'] != null) ||
+        !matches(source))
+      throw stale;
     final next = await request({'op': 'open', 'target': target.target});
     if (next['name'] != target.name ||
         next['page']?['route'] != target.route ||

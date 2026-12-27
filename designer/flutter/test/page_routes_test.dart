@@ -168,7 +168,11 @@ void main() {
         await tap(t, 'Review separate sign-in');
         expect(
           opened,
-          outcome == 'scope' || outcome == 'recovery' ? [3] : [3, 5],
+          outcome == 'recovery'
+              ? [3]
+              : outcome == 'scope'
+              ? [3, 3]
+              : [3, 3, 5],
         );
         if (outcome == 'ready') {
           expect(find.text('Provider check · policy.py'), findsOneWidget);
