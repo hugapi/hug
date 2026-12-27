@@ -224,3 +224,51 @@ inheritance, custom methods, computed defaults, ambiguous bindings or an
 unsupported field, the source tools keep the whole parameter unresolved.
 They also limit repeated expansion across a module. On trusted code use
 the runtime inspection of a registered app to verify its actual inputs.
+
+## Keep the same writer when moving to SQLite
+
+A directly returned list is passive. Reading a database runs code. In a
+trusted local Flutter module, make the read decision explicit with one line.
+
+```python
+from dataclasses import dataclass, field
+from datetime import UTC, datetime
+
+import hug
+
+
+@dataclass
+class Note:
+    subject: str
+    created: datetime = field(init=False, default_factory=lambda: datetime.now(UTC))
+
+
+_notes = hug.store.sqlite("notes.sqlite3").collection("notes", Note)
+
+
+def add(note: Note):
+    _notes.add(note)
+
+
+def recent() -> list[Note]:
+    return list(_notes.recent().items)
+
+
+hug.refresh(recent, after=add)
+```
+
+Run `hug ui .` or `hug web .`. The selected reader can run on display,
+on refresh and after a successful add. Only link a function that is safe
+to read repeatedly. Neither static inspection nor opening an inert preview
+runs it. Launching either function by itself does not run the other.
+Direct Python calls stay independent.
+
+Use a parameterless reader returning at most 100 records. The collection
+returns the latest 20 by default. For two writers, use
+`hug.refresh(recent, after=(add, correct))`. Multiple readers can follow
+one writer. Never use a reader as a writer in another connection.
+
+Start with `hug.store.memory()` for a disposable session. Choosing a file
+persists subsequent writes. Existing in-memory entries are separate.
+For pagination, filters and explicit authority use a [page](2.-message-board.md).
+Try a [two-person workshop](workshop-team.md) in separate browser profiles.

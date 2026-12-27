@@ -177,6 +177,48 @@ class InstalledBridge(unittest.TestCase):
         finally:
             conn.close()
 
+    def test_declared_reader_is_separate_from_saving_and_never_replays(self):
+        self.source.write_text("""from dataclasses import dataclass
+from pathlib import Path
+import hug
+
+@dataclass
+class Note:
+    subject: str
+    _internal: str = "private-canary"
+
+_notes = hug.store.sqlite("notes.db").collection("notes", Note)
+
+def add(note: Note):
+    _notes.add(note)
+
+def recent() -> list[Note]:
+    with open("calls", "a") as log:
+        log.write("r")
+    if Path("broken").exists():
+        raise RuntimeError("private-canary")
+    return list(_notes.recent().items)
+
+hug.refresh(recent, after=add)
+""")
+        self.start(".")
+        form, table = self.send(OPEN)["root"]["children"]
+        self.assertFalse(self.calls.exists())
+        self.assertEqual(table["refresh"], form["id"])
+        read = {"action": "read", "id": "recent"}
+        self.assertEqual(self.send(read)["rows"], [])
+        self.assertEqual(self.calls.read_text(), "r")
+        submit = {"action": "submit", "id": "add", "values": {"note.subject": "Clamp"}}
+        self.assertEqual(self.send(submit), {"result": "Saved."})
+        self.assertEqual(self.calls.read_text(), "r")
+        broken = self.root / "broken"
+        broken.touch()
+        self.assertIn("error", self.send(read))
+        self.assertEqual(self.calls.read_text(), "rr")
+        broken.unlink()
+        self.assertEqual(self.send(read)["rows"], [["Clamp"]])
+        self.assertEqual(self.calls.read_text(), "rrr")
+
     def test_activity_forms_share_records_and_keep_local_wall_time(self):
         self.source.write_text("""from dataclasses import dataclass
 from datetime import datetime

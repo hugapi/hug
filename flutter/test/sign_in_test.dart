@@ -5,6 +5,27 @@ import 'package:hug_flutter/application.dart';
 import 'package:material_ui/material_ui.dart';
 
 void main() {
+  testWidgets('a full local server offers a safe retry without details', (
+    tester,
+  ) async {
+    await tester.pumpWidget(
+      Application(
+        request: (message) async => message['action'] == 'open'
+            ? {'sign_in': '/'}
+            : {'denied': true, 'full': true},
+      ),
+    );
+    await tester.pumpAndSettle();
+    await tester.enterText(find.byType(TextField), 'temporary');
+    await tester.tap(find.text('Sign in'));
+    await tester.pumpAndSettle();
+    expect(find.textContaining('Sign out in another tab'), findsOneWidget);
+    expect(
+      tester.widget<TextField>(find.byType(TextField)).controller!.text,
+      isEmpty,
+    );
+  });
+
   testWidgets('a delayed denial restores a blank, editable password field', (
     tester,
   ) async {

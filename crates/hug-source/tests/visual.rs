@@ -110,3 +110,43 @@ fn curated_empty_is_distinct_from_automatic_and_hiding_wins() {
     design.members = Some(vec!["sibling.py:a".into()]);
     assert!(plan(&tools, BASE, SCOPE, &design).is_err());
 }
+
+#[test]
+fn form_settings_follow_verified_leaf_names_without_granting_access() {
+    let symbols = tools();
+    let target = "activities.py:create_activity";
+    let mut design = sample();
+    let choices = json!({"clear_on_success":["activity.title"],"focus_on_success":"activity.title","confirmation":"Save entry?"});
+    design.forms.insert(
+        target.into(),
+        serde_json::from_value(choices.clone()).unwrap(),
+    );
+    let text = plan(&symbols, BASE, SCOPE, &design).unwrap();
+    assert!(text.starts_with(BASE));
+    assert_eq!(describe(&symbols, &text, SCOPE).unwrap().design, design);
+    for invalid in [
+        json!({"focus_on_success":"activity"}),
+        json!({"focus_on_success":"activity.timestamp"}),
+        json!({"clear_on_success":["activity._internal"]}),
+        json!({"clear_on_success":["activity.title","activity.title"]}),
+        json!({"confirmation":" "}),
+        json!({"confirmation":"X".repeat(257)}),
+        json!({}),
+    ] {
+        design
+            .forms
+            .insert(target.into(), serde_json::from_value(invalid).unwrap());
+        assert!(plan(&symbols, &text, SCOPE, &design).is_err());
+    }
+    design.forms.clear();
+    let reset = plan(&symbols, &text, SCOPE, &design).unwrap();
+    assert_eq!(describe(&symbols, &reset, SCOPE).unwrap().design, design);
+    for name in ["activities.py:activities", "other.py:secret"] {
+        design.forms.insert(
+            name.into(),
+            serde_json::from_value(json!({"confirmation":"Read?"})).unwrap(),
+        );
+        assert!(plan(&symbols, &text, SCOPE, &design).is_err());
+        design.forms.clear();
+    }
+}

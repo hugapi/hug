@@ -88,6 +88,7 @@ const GUIDES: &[(&str, &str)] = sources![
     "docs/table-options.md",
     "docs/temporal.md",
     "docs/troubleshooting.md",
+    "docs/workshop-team.md",
 ];
 
 // Only the manual may resolve these files without a project root.

@@ -1,17 +1,103 @@
 import 'dart:convert';
+import 'dart:js_interop';
 
 import 'package:http/http.dart' as http;
 
 // Capture the opening request's credential before Flutter updates the route.
 // Later navigation must neither drop nor replace the active session.
 final _session = Uri.base.fragment;
+final _endpoint = Uri.base.resolve('/session');
+final _headers = {
+  'Content-Type': 'application/json',
+  'X-Hug-Session': _session,
+};
+
+@JS('window.addEventListener')
+external void _listen(String event, JSFunction listener);
+
+@JS('window.fetch')
+external JSPromise<JSObject> _fetch(String path, JSAny? options);
+
+@JS('window.location.reload')
+external void _reload();
+
+@JS('document.body.hidden')
+external set _hidden(bool value);
+
+String? _access;
+bool _departed = false;
+
+// A normal tab switch should keep drafts. Leaving the document retires only
+// this tab's access. Crashes or failed delivery rely on server-side expiry.
+Future<void> _retire(String access) async {
+  try {
+    await _fetch(
+      _endpoint.toString(),
+      {
+        'method': 'POST',
+        'headers': _headers,
+        'body': jsonEncode({'action': 'sign_out', 'access': access}),
+        'keepalive': true,
+        'redirect': 'error',
+      }.jsify(),
+    ).toDart;
+  } catch (_) {
+    // There is no page left to report a failure. Do not retry on a new page.
+  }
+}
+
+void _protectedPage() {
+  _listen(
+    'pagehide',
+    ((JSAny? _) {
+      _departed = true;
+      _hidden = true;
+      final access = _access;
+      _access = null;
+      if (access != null) _retire(access);
+    }).toJS,
+  );
+  _listen(
+    'pageshow',
+    ((JSAny? _) {
+      // Back/forward cache can otherwise resurrect an authenticated widget tree.
+      if (_departed) _reload();
+    }).toJS,
+  );
+}
 
 Future<Map<String, dynamic>> request(Map<String, dynamic> message) async {
+  if (_departed) return {'denied': true};
   final response = await http.post(
-    Uri.base.resolve('/session'),
-    headers: {'Content-Type': 'application/json', 'X-Hug-Session': _session},
+    _endpoint,
+    headers: _headers,
     body: utf8.encode(jsonEncode(message)),
   );
+  if (message['action'] == 'open' && response.statusCode == 403) {
+    // A normal reload can lose the original fragment. Never persist a launch
+    // link or an account token in browser storage to make Back work.
+    return {
+      'root': <String, dynamic>{
+        'kind': 'text',
+        'text':
+            'Reopen the original private link printed by hug in your terminal.',
+      },
+    };
+  }
   if (response.statusCode != 200) throw StateError('Session rejected');
-  return jsonDecode(utf8.decode(response.bodyBytes)) as Map<String, dynamic>;
+  final reply =
+      jsonDecode(utf8.decode(response.bodyBytes)) as Map<String, dynamic>;
+  if (message['action'] == 'open' && reply['sign_in'] is String) {
+    _protectedPage();
+  } else if (message['action'] == 'sign_in' && reply['access'] is String) {
+    final access = reply['access'] as String;
+    if (_departed) {
+      _retire(access);
+      return {'denied': true};
+    }
+    _access = access;
+  } else if (reply['signed_out'] == true || reply['denied'] == true) {
+    _access = null;
+  }
+  return reply;
 }

@@ -1,5 +1,9 @@
 import 'package:material_ui/material_ui.dart';
 
+class SignInFull implements Exception {
+  const SignInFull();
+}
+
 class SignIn extends StatefulWidget {
   const SignIn({super.key, required this.route, required this.authenticate});
   final String route;
@@ -41,11 +45,13 @@ class _SignInState extends State<SignIn> {
     _value.clear();
     try {
       await widget.authenticate(value);
-    } catch (_) {
+    } catch (error) {
       if (mounted) {
         setState(() {
           _busy = false;
-          _error = 'Sign-in failed. Check access and try again.';
+          _error = error is SignInFull
+              ? 'All sessions are in use. Sign out in another tab or wait for an idle session to expire.'
+              : 'Sign-in failed. Check access and try again.';
         });
         _focus.requestFocus();
       }
@@ -85,7 +91,7 @@ class _SignInState extends State<SignIn> {
                 decoration: InputDecoration(
                   labelText: 'Authorization',
                   errorText: _error,
-                  errorMaxLines: 3,
+                  errorMaxLines: 5,
                 ),
                 onSubmitted: (_) => _submit(),
               ),

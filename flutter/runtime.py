@@ -230,7 +230,7 @@ class Session:
             f"Unsupported {kind} configuration. Use the existing renderer without --flutter."
         )
 
-    def _authorize(self, message):
+    def _authorize(self, message, *, full=False):
         from hug._page_guard import PageAccount
 
         route, binding, aw = self.protected
@@ -251,6 +251,17 @@ class Session:
             or not value.isprintable()
         ):
             return {"denied": True}
+
+        if full:
+            # Only an identified member may learn that the app has no free
+            # places. Do not build a page or displace an existing session.
+            from hug._providers import identify
+
+            try:
+                identify(binding.provide["_actor"], value)
+            except (PermissionError, RuntimeError):
+                return {"denied": True}
+            return {"denied": True, "full": True}
 
         reply_pipe = self.reply_pipe
 
@@ -827,6 +838,17 @@ def _records(session, module, forms, functions):
 
     for index, (fn, signature) in enumerate(functions):
         hint = signature.return_annotation
+        declared = vars(fn).get("__hug_refresh__")
+        if declared is not None and (
+            signature.parameters
+            or get_origin(hint) is not list
+            or len(get_args(hint)) != 1
+            or not is_dataclass(get_args(hint)[0])
+            or any(hasattr(writer, "__hug_refresh__") for writer in declared)
+        ):
+            raise Unsupported(
+                f"{fn.__name__} — use hug.refresh on a parameterless list[Record] reader with distinct writers."
+            )
         if get_origin(hint) is not list or len(get_args(hint)) != 1:
             continue
         (record,) = get_args(hint)
@@ -848,31 +870,32 @@ def _records(session, module, forms, functions):
             for i, (_, other) in enumerate(functions)
             if any(p.annotation is record for p in other.parameters.values())
         ]
-        source = None
-        if (
+        if declared:
+            writers = [
+                forms[i]["id"]
+                for i, (writer, _) in enumerate(functions)
+                if writer in declared
+            ]
+        safe = (
             writers
             and not signature.parameters
             and not any(map(_hide_default, columns))
-        ):
-            source = _direct_list(module, fn)
-        if source is None:
-            # Arbitrary readers may have effects. Format only an explicit submission.
-            session.record_columns[key] = columns, timestamps
-            continue
-
-        session.tables[key] = (
-            _snapshot(
+        )
+        if safe and declared:
+            read = _declared_reader(session.forms[key][0], columns, timestamps)
+        elif safe and (source := _direct_list(module, fn)) is not None:
+            read = _snapshot(
                 module,
                 source,
                 compile_result(hint, local_datetime=True),
                 columns,
                 timestamps,
-            ),
-            columns,
-            10,
-            None,
-            {},
-        )
+            )
+        else:
+            # No reviewed read edge. Format only an explicit submission.
+            session.record_columns[key] = columns, timestamps
+            continue
+        session.tables[key] = read, columns, 10, None, {}
         del session.forms[key]
         forms[index] = {
             "id": key,
@@ -884,6 +907,23 @@ def _records(session, module, forms, functions):
             "refresh": " ".join(writers),
             "filters": [],
         }
+
+
+def _declared_reader(prepared, columns, timestamps):
+    """One explicit read through the reviewed handler and public projection."""
+
+    def read(cursor, limit, filters):
+        reply = prepared.submit({})
+        if reply["status"] != "ok" or len(reply["value"]) > 100:
+            raise ValueError
+        return {
+            "items": [
+                {key: _cell(row[key], key in timestamps) for key in columns}
+                for row in reply["value"]
+            ]
+        }
+
+    return read
 
 
 def _snapshot(module, source, project, columns, timestamps):
@@ -941,6 +981,24 @@ def _visual_nodes(session, forms, presentation):
     visual = presentation["visual"]
     design = visual["design"]
     tools = {f"{presentation['scope']}:{form['id']}": form for form in forms}
+    for target, options in design.get("forms", {}).items():
+        if target not in tools:
+            continue
+        tool = tools[target]
+        fields = {field["name"] for field in tool.get("fields", [])}
+        clear = options.get("clear_on_success", [])
+        focus = options.get("focus_on_success")
+        if (
+            tool["kind"] != "form"
+            or not fields.issuperset(clear)
+            or (focus and focus not in fields)
+        ):
+            raise Unsupported(
+                f"{target} — inputs changed. Review form options in hug studio."
+            )
+        tool.update(clear_on_success=clear, focus_on_success=focus)
+        if "confirmation" in options:
+            tool["confirmation"] = options["confirmation"]
     for target, view in design.get("results", {}).items():
         if target not in tools:  # Retain settings for omitted tools only on disk.
             continue
@@ -1157,21 +1215,23 @@ class _WebAccounts:
 
     MAX_CLIENTS = 8
     IDLE_SECONDS = 30 * 60
+    MAX_SECONDS = 8 * 60 * 60  # Polling is activity, never a permanent lease.
 
     def __init__(self, template):
         self.template = template
         self.clients = {}
+        self.closed = False
         # Preserve the launcher's serialized access to application resources.
         self.lock = threading.Lock()
 
     def _drop(self, key):
-        session, _ = self.clients.pop(key)
+        session, _, _ = self.clients.pop(key)
         session.account.close()
 
     def _expire(self):
-        cutoff = time.monotonic() - self.IDLE_SECONDS
-        for key, (_, last) in list(self.clients.items()):
-            if last <= cutoff:
+        now = time.monotonic()
+        for key, (_, joined, last) in list(self.clients.items()):
+            if now - last >= self.IDLE_SECONDS or now - joined >= self.MAX_SECONDS:
                 self._drop(key)
 
     def expire(self):
@@ -1184,11 +1244,14 @@ class _WebAccounts:
 
     def close(self):
         with self.lock:
+            self.closed = True
             for key in list(self.clients):
                 self._drop(key)
 
     def respond(self, message):
         with self.lock:
+            if self.closed:
+                return {"denied": True}
             self._expire()
             if message == {"action": "open"}:
                 return self.template.respond(message)
@@ -1196,13 +1259,14 @@ class _WebAccounts:
                 return {"denied": True}
             if message.get("action") == "sign_in":
                 if len(self.clients) >= self.MAX_CLIENTS:
-                    return {"denied": True}
+                    return self.template._authorize(message, full=True)
                 session = Session()
                 session.protected = self.template.protected
                 session.destinations = self.template.destinations
                 result = session.respond(message)
                 if session.access is not None:
-                    self.clients[session.access] = session, time.monotonic()
+                    now = time.monotonic()
+                    self.clients[session.access] = session, now, now
                     result["can_sign_out"] = True
                 return result
 
@@ -1212,12 +1276,12 @@ class _WebAccounts:
             if message == {"action": "sign_out", "access": key}:
                 self._drop(key)
                 return {"signed_out": True}
-            session, _ = self.clients[key]
+            session, joined, _ = self.clients[key]
             result = session.respond(message)
             if session.account.expired_or_closed:
                 self._drop(key)
-            else:
-                self.clients[key] = session, time.monotonic()
+            elif result.keys() & {"rows", "items", "result", "errors"}:
+                self.clients[key] = session, joined, time.monotonic()
             return result
 
 
@@ -1297,6 +1361,26 @@ def web(session, no_open):
         session = accounts
 
     class Server(ThreadingHTTPServer):
+        # A paused local tab or stalled handler must not build an unbounded
+        # queue of credentials and pending actions. Never replay a rejected POST.
+        slots = threading.BoundedSemaphore(32)
+
+        def process_request(self, request, client_address):
+            if not self.slots.acquire(blocking=False):
+                self.shutdown_request(request)
+                return
+            try:
+                super().process_request(request, client_address)
+            except (OSError, RuntimeError):
+                self.slots.release()
+                raise
+
+        def process_request_thread(self, request, client_address):
+            try:
+                super().process_request_thread(request, client_address)
+            finally:
+                self.slots.release()
+
         def service_actions(self):
             if accounts is not None:
                 accounts.expire()

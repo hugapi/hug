@@ -9,6 +9,7 @@ import select
 import shutil
 import subprocess
 import tempfile
+import time
 from pathlib import Path
 from urllib.parse import urlsplit
 
@@ -189,10 +190,80 @@ def exercise(browser, url, root, codes):
     ], ja
 
 
+def history(browser, url, code, *, require_cache=False):
+    """Follow the browser's actual history, keeping each access token in memory."""
+    origin = urlsplit(url)
+    assert origin.hostname == "127.0.0.1" and origin.fragment
+    host = "http://" + origin.netloc
+    page = browser.new_page(service_workers="block")
+    page.set_default_timeout(8000)
+    page.add_init_script("""window.addEventListener('pageshow', event => {
+        if (event.persisted) sessionStorage.setItem('restored', 'yes');
+    });""")
+    if require_cache:
+        # Production uses no-store, so Chromium normally chooses a full reload.
+        # Only the empty static shell in this disposable test can be restored.
+        def static_shell(route):
+            response = route.fetch()
+            headers = response.headers
+            assert headers["cache-control"] == "no-store"
+            headers["cache-control"] = "private, no-cache"
+            route.fulfill(response=response, headers=headers)
+
+        page.route(host + "/", static_shell, times=1)
+    page.goto(url)
+    expect(page.locator("input[type=password]")).to_be_focused()
+    frames(page)
+    page.keyboard.type(code, delay=25)
+    with page.expect_response(lambda r: r.url == host + "/session") as login:
+        click(page, "Sign in")
+    access = login.value.json()["access"]
+    expect(page.get_by_role("heading", name="Team workshop")).to_be_attached()
+    page.goto(host + "/version.json")
+    # The document has gone away. Its keepalive request should retire the
+    # specific access token even if the user never navigates back.
+    deadline = time.monotonic() + 5
+    while True:
+        result = page.request.post(
+            host + "/session",
+            headers={"X-Hug-Session": origin.fragment, "Origin": host},
+            data={"action": "read", "id": "recent", "access": access},
+        )
+        if result.json().get("denied"):
+            break
+        if time.monotonic() >= deadline:
+            raise AssertionError("An abandoned tab still had active access.")
+        page.wait_for_timeout(100)
+    page.go_back(wait_until="commit")
+    expect(
+        page.get_by_role("button", name="Sign in").or_(
+            page.get_by_text("Reopen the original private link", exact=False)
+        )
+    ).to_be_attached(timeout=10000)
+    expect(page.get_by_role("heading", name="Team workshop")).to_have_count(0)
+    restored = page.evaluate("sessionStorage.getItem('restored') === 'yes'")
+    print("Browser history restored cached page:", restored)
+    if require_cache:
+        reasons = page.evaluate(
+            "JSON.stringify(performance.getEntriesByType('navigation').map(e => e.notRestoredReasons?.reasons))"
+        )
+        assert restored, reasons
+    page.goto("about:blank")
+    page.goto(url)
+    expect(page.get_by_role("button", name="Sign in")).to_be_attached()
+    page.close()
+
+
 if __name__ == "__main__":
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--venv", type=Path, required=True)
     parser.add_argument("--chromium", type=Path)
+    parser.add_argument("--history-only", action="store_true")
+    parser.add_argument(
+        "--exercise-bfcache",
+        action="store_true",
+        help="Use full Chromium and allow the empty shell to enter its history cache in a separate test.",
+    )
     args = parser.parse_args()
     with tempfile.TemporaryDirectory() as folder, sync_playwright() as driver:
         root = Path(folder)
@@ -212,10 +283,17 @@ if __name__ == "__main__":
             try:
                 if not select.select([app.stdout], [], [], 15)[0]:
                     raise TimeoutError("Local workshop did not start.")
-                with driver.chromium.launch(executable_path=args.chromium) as browser:
+                with driver.chromium.launch(
+                    executable_path=args.chromium,
+                    ignore_default_args=["--disable-back-forward-cache"],
+                ) as browser:
                     url = app.stdout.readline().strip()
                     try:
-                        exercise(browser, url, root, codes)
+                        history(browser, url, codes["Jo"])
+                        if args.exercise_bfcache:
+                            history(browser, url, codes["Jo"], require_cache=True)
+                        if not args.history_only:
+                            exercise(browser, url, root, codes)
                     except (Error, AssertionError) as failure:
                         # Browser diagnostics may include private login fields.
                         report = str(failure).partition("Aria snapshot:")[0]
@@ -225,6 +303,7 @@ if __name__ == "__main__":
                         raise AssertionError(report) from None
             finally:
                 app.terminate()
-    print(
-        "Verified separate member sign-ins, lookup, filters, stale and interrupted corrections, revocation and reconnect."
-    )
+    if not args.history_only:
+        print(
+            "Verified separate member sign-ins, lookup, filters, stale and interrupted corrections, revocation and reconnect."
+        )
