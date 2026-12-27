@@ -1,10 +1,5 @@
-//! One explicit refresh event on an existing literal table. No source is executed.
-use crate::{
-    change_route::select,
-    identifier,
-    page::{guarded, project},
-    Proposal, Target, Workspace,
-};
+//! Explicit form success events on an existing literal table. No source is executed.
+use crate::{form_success::edit_options, identifier, Proposal, Target, Workspace};
 use hug_source::LayoutNode;
 use ruff_python_ast::{token::TokenKind, Expr};
 use ruff_text_size::Ranged;
@@ -19,7 +14,7 @@ pub fn connect(
     table: &[usize],
     event: Option<&str>,
 ) -> Result<Proposal, Vec<String>> {
-    propose(files, path, page, table, event, None).map_err(|message| vec![message])
+    propose(files, path, page, table, Events::Single(event), None)
 }
 
 /// Rewire a literal guarded page only if the reviewed provider still matches.
@@ -31,7 +26,37 @@ pub fn connect_with_actor(
     event: Option<&str>,
     actor: &Target,
 ) -> Result<Proposal, Vec<String>> {
-    propose(files, path, page, table, event, Some(actor)).map_err(|message| vec![message])
+    propose(files, path, page, table, Events::Single(event), Some(actor))
+}
+
+/// Replace the complete set of success links, using visible form binding names.
+/// A stale notice takes a single writer and excludes automatic refresh. Empty
+/// refresh and no invalidation disconnect the table without changing polling.
+pub fn set_table_events(
+    files: &Workspace,
+    path: &str,
+    page: &str,
+    table: &[usize],
+    refresh: &[String],
+    invalidate: Option<&str>,
+    actor: Option<&Target>,
+) -> Result<Proposal, Vec<String>> {
+    let events = match invalidate {
+        Some(_) if !refresh.is_empty() => {
+            return Err(vec!["Choose either refresh or a stale notice.".into()])
+        }
+        Some(name) => Events::Stale(name),
+        None => Events::Refresh(refresh),
+    };
+    propose(files, path, page, table, events, actor)
+}
+
+enum Events<'a> {
+    // A caller that reviewed only a single refresh link must never replace
+    // an existing group or change the effect of an invalidation.
+    Single(Option<&'a str>),
+    Refresh(&'a [String]),
+    Stale(&'a str),
 }
 
 fn propose(
@@ -39,82 +64,111 @@ fn propose(
     path: &str,
     page: &str,
     table: &[usize],
-    event: Option<&str>,
+    events: Events<'_>,
     actor: Option<&Target>,
-) -> Result<Proposal, String> {
-    let selected = select(files, path, page)?;
-    let source = selected.source;
-    let root = match actor {
-        Some(target) => guarded(selected.guarded, target)?.root,
-        None => selected.root,
+) -> Result<Proposal, Vec<String>> {
+    let single_only = matches!(events, Events::Single(_));
+    let (key, names) = match events {
+        Events::Single(name) => ("refresh_on", name.into_iter().collect()),
+        Events::Refresh(names) => ("refresh_on", names.iter().map(String::as_str).collect()),
+        Events::Stale(name) => ("invalidate_on", vec![name]),
     };
-    let node = locate(&root, table, event)?;
-    if node.properties.contains_key("notify_peers") {
-        return Err("Review the audience before changing shared notices in Python.".into());
+    let mut unique = BTreeSet::new();
+    if names
+        .iter()
+        .any(|name| !identifier(name) || !unique.insert(name))
+    {
+        return Err(vec![
+            "Choose each named form on this page at most once.".into()
+        ]);
     }
-    let current = node.properties.get("refresh_on").map(|p| p.value.as_str());
-    let wanted = event.map(|value| format!("{value}.success"));
-    if current.is_some_and(|s| s.contains(',')) {
-        return Err(
-            "Keep every existing refresh source. Edit this group of links together in Python."
-                .into(),
-        );
-    }
-    if current == wanted.as_deref() {
-        return Err("Choose a different refresh event. This edit would change nothing.".into());
-    }
-    let selection = node.span.start..node.span.end;
-    let replacement = set_keyword(&source[selection.clone()], "refresh_on", wanted.as_deref())?;
-    let mut updated = source.to_owned();
-    updated.replace_range(selection, &replacement);
-
-    let pages = project(files, path, &updated, page, actor)?;
-    let after = pages
+    let links = names
+        .iter()
+        .map(|name| format!("{name}.success"))
+        .collect::<Vec<_>>()
+        .join(", ");
+    let wanted = (!links.is_empty()).then_some(links.as_str());
+    let mut previous = Vec::new();
+    let proposal = edit_options(files, path, page, table, actor, "table", |node, source| {
+        if node.properties.contains_key("notify_peers") {
+            return Err("Review the audience before changing shared notices in Python.".into());
+        }
+        let old_key = if node.properties.contains_key("invalidate_on") {
+            if single_only || node.properties.contains_key("refresh_on") {
+                return Err("Choose a literal table without conflicting invalidate_on.".into());
+            }
+            "invalidate_on"
+        } else if node.properties.contains_key("refresh_on") {
+            "refresh_on"
+        } else {
+            key
+        };
+        let old = node.properties.remove(old_key);
+        let current = old.as_ref().map(|p| p.value.as_str());
+        if single_only && current.is_some_and(|s| s.contains(',')) {
+            return Err(
+                "Keep every existing refresh source. Edit this group of links together.".into(),
+            );
+        }
+        if current == wanted && key == old_key {
+            return Err("Choose a different success event. This edit would change nothing.".into());
+        }
+        if let Some(events) = current {
+            for event in events.split(", ") {
+                previous.push(
+                    event
+                        .strip_suffix(".success")
+                        .ok_or("Unknown success link.")?
+                        .to_owned(),
+                );
+            }
+        }
+        if let Some(value) = wanted {
+            node.properties.insert(
+                key.into(),
+                hug_source::LayoutProperty {
+                    span: node.span,
+                    value: value.into(),
+                },
+            );
+        }
+        let tuple = (names.len() > 1).then(|| format!("({links})"));
+        let literal = tuple.as_deref().or(wanted);
+        let updated = replace_keyword(source, old_key, key, literal)?;
+        let effect = match (key, wanted) {
+            (_, None) => "Disconnect success events.",
+            ("invalidate_on", _) => "Mark the table stale without an immediate read.",
+            _ => "Read the table after each linked form succeeds. Review reader authorization and side effects.",
+        };
+        let change = wanted.map_or_else(|| "none".into(), |new| format!("{key}={new}"));
+        Ok((
+            updated,
+            vec![
+                format!(
+                    "Change {old_key} for {} at {page}{table:?} from {} to {change}.",
+                    node.target.as_deref().unwrap_or("table"),
+                    current.unwrap_or("none")
+                ),
+                format!("{effect} Polling, columns and access settings remain unchanged."),
+            ],
+        ))
+    })?;
+    // edit_options already verified that placements and bindings did not change.
+    let after = proposal
+        .pages
         .iter()
         .find(|p| p.name == page && p.route_span.is_some())
-        .ok_or("Cannot verify the page after editing.")?;
-    let edited = locate(&after.root, table, event)?;
-    if after.route.as_ref() != Some(&selected.route.path)
-        || edited.target != node.target
-        || edited.binding != node.binding
-        || edited
-            .properties
-            .get("refresh_on")
-            .map(|p| p.value.as_str())
-            != wanted.as_deref()
+        .ok_or_else(|| vec![String::from("Cannot verify the updated page.")])?;
+    let forms = check_controls(&after.root).map_err(|message| vec![message])?;
+    if previous
+        .iter()
+        .map(String::as_str)
+        .chain(names)
+        .any(|name| !forms.contains(name))
     {
-        return Err("Cannot verify the requested success event against the new layout.".into());
+        return Err(vec!["Choose a named form placed on this page.".into()]);
     }
-    Ok(Proposal {
-        files: Workspace::from([(path.into(), updated)]),
-        pages,
-        review: vec![
-            format!("Change refresh_on for {} at {page}{table:?} from {} to {}.", node.target.as_deref().unwrap_or("table"), current.unwrap_or("none"), wanted.as_deref().unwrap_or("none")),
-            "Review reader authorization and side effects. Polling, columns and access settings remain unchanged.".into(),
-        ],
-    })
-}
-
-fn locate<'a>(
-    root: &'a LayoutNode,
-    table: &[usize],
-    event: Option<&str>,
-) -> Result<&'a LayoutNode, String> {
-    let forms = check_controls(root)?;
-    if event.is_some_and(|name| !identifier(name) || !forms.contains(name)) {
-        return Err("Choose a named form on this page.".into());
-    }
-    let mut node = root;
-    for &index in table {
-        node = node
-            .children
-            .get(index)
-            .ok_or("Choose an existing table path.")?;
-    }
-    if node.kind != "table" || node.properties.contains_key("invalidate_on") {
-        return Err("Choose a literal table without invalidate_on.".into());
-    }
-    Ok(node)
+    Ok(proposal)
 }
 
 pub(crate) fn check_controls(root: &LayoutNode) -> Result<BTreeSet<&str>, String> {
@@ -159,6 +213,15 @@ pub(crate) fn check_controls(root: &LayoutNode) -> Result<BTreeSet<&str>, String
 // Reparse one component call. Callers supply generated literals or success
 // links. None removes the keyword. Refuse edits that would erase comments.
 pub(crate) fn set_keyword(source: &str, name: &str, value: Option<&str>) -> Result<String, String> {
+    replace_keyword(source, name, name, value)
+}
+
+fn replace_keyword(
+    source: &str,
+    name: &str,
+    new_name: &str,
+    value: Option<&str>,
+) -> Result<String, String> {
     const UNKNOWN: &str = "Cannot identify a single literal component argument.";
     let parsed = ruff_python_parser::parse_expression(source).map_err(|_| UNKNOWN)?;
     let Expr::Call(call) = parsed.syntax().body.as_ref() else {
@@ -182,8 +245,14 @@ pub(crate) fn set_keyword(source: &str, name: &str, value: Option<&str>) -> Resu
         .iter()
         .filter(|t| !t.kind().is_trivia() && t.end().to_usize() < source.len());
     if let Some(keyword) = call.arguments.find_keyword(name) {
+        if name == "invalidate_on" && !matches!(&keyword.value, Expr::Attribute(_)) {
+            return Err("Use one success event for a stale notice.".into());
+        }
         if let Some(replacement) = value {
-            let (expr, text) = if matches!(name, "refresh_on" | "invalidate_on") {
+            let (expr, text) = if matches!(name, "refresh_on" | "invalidate_on")
+                && !replacement.starts_with('(')
+                && !matches!(&keyword.value, Expr::Tuple(_))
+            {
                 // Keep comments and spacing around the dot in the success link.
                 let Expr::Attribute(attr) = &keyword.value else {
                     return Err(UNKNOWN.into());
@@ -198,6 +267,10 @@ pub(crate) fn set_keyword(source: &str, name: &str, value: Option<&str>) -> Resu
             let range = expr.start().to_usize()..expr.end().to_usize();
             check_comments(range.clone())?;
             updated.replace_range(range, text);
+            if name != new_name {
+                let arg = keyword.arg.as_ref().ok_or(UNKNOWN)?;
+                updated.replace_range(arg.start().to_usize()..arg.end().to_usize(), new_name);
+            }
         } else {
             let start = keyword.start().to_usize();
             let end = keyword.end().to_usize();
