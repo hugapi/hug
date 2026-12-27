@@ -114,6 +114,16 @@ fn public_tools_are_inert_and_keep_order_separate_from_parent_settings() {
         ])
     );
     let tool = &displayed["tools"]["file.py:create_activity"];
+    assert_eq!(
+        tool["record"],
+        json!({"name":"Activity","parameter":"activity"})
+    );
+    let list = &displayed["results"]["file.py:activities"];
+    assert_eq!(list["record"], "Activity");
+    assert_eq!(list["output_only"], json!(["timestamp"]));
+    assert!(displayed["tools"]["file.py:export_activity"]
+        .get("record")
+        .is_none());
     assert_eq!(tool["title"], "Record an activity");
     assert_eq!(tool["button"], "Add");
     let inputs = tool["fields"].as_array().unwrap();
@@ -245,6 +255,31 @@ fn file_only_never_lists_siblings_or_grants_project_editing() {
     assert!(fs::read_to_string(&layout).unwrap().starts_with(original));
     fs::write(root.join("file.hug.toml"), "# edited\n").unwrap();
     assert!(api(&session, json!({"op":"adaptive_undo"})).is_err());
+}
+
+#[test]
+fn record_binding_excludes_extra_parameters_and_private_context() {
+    let (_temp, root) = project();
+    let extra = "
+def extra(activity: Activity, tag: str): pass
+def guarded(activity: Activity, _actor: str = 'private-canary'): pass
+def guarded_list(_actor: str = 'private-canary') -> list[Activity]: return []
+def single(item: Activity): pass
+";
+    fs::write(root.join("file.py"), format!("{SOURCE}{extra}")).unwrap();
+    let displayed = canvas(&open(&root, true));
+    let tools = &displayed["tools"];
+    assert_eq!(
+        tools["file.py:single"]["record"],
+        json!({"name":"Activity","parameter":"item"})
+    );
+    for tool in ["file.py:extra", "file.py:guarded"] {
+        assert!(tools[tool].get("record").is_none());
+    }
+    let reader = &displayed["results"]["file.py:guarded_list"];
+    assert!(reader.get("record").is_none() && reader.get("output_only").is_none());
+    assert!(!displayed.to_string().contains("private-canary"));
+    assert!(!root.join("file.imported").exists());
 }
 
 #[test]

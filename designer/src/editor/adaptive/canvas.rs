@@ -150,6 +150,7 @@ pub(super) fn describe(
             snapshot.toml(),
             ids.clone(),
             &selected.revision,
+            source,
         )
     };
     let mut result = match render(text) {
@@ -222,6 +223,53 @@ pub(super) fn storage(view: &mut Value, file: &str, source: &str) {
     }
 }
 
+// Dotted names come from hug-source's verified dataclass expansion.
+// Recover the parameter's bare type from the same bytes. Display signatures
+// intentionally omit unsupported annotations and are never parsed as code.
+fn record_inputs(
+    source: &str,
+    symbols: &BTreeMap<&str, &Symbol>,
+    file: &str,
+    tools: &mut BTreeMap<String, Value>,
+) {
+    use ruff_python_ast::{Expr, Stmt};
+    if !symbols
+        .values()
+        .any(|s| s.fields.iter().any(|f| f.name.contains('.')))
+    {
+        return;
+    }
+    let Ok(parsed) = ruff_python_parser::parse_module(source) else {
+        return;
+    };
+    for statement in &parsed.syntax().body {
+        let Stmt::FunctionDef(f) = statement else {
+            continue;
+        };
+        let Some(symbol) = symbols.get(f.name.as_str()) else {
+            continue;
+        };
+        if !symbol.library_bindable || symbol.has_private_input || symbol.fields.is_empty() {
+            continue;
+        }
+        let mut params = f.parameters.iter();
+        let Some(param) = params.next() else { continue };
+        let Some(Expr::Name(record)) = param.annotation() else {
+            continue;
+        };
+        let name = record.id.as_str();
+        let parameter = param.name().as_str();
+        if name.starts_with('_') || params.next().is_some() || !symbol.fields.iter().all(|field| {
+            matches!(field.name.split_once('.'), Some((root, leaf)) if root == parameter && !leaf.contains('.'))
+        }) {
+            continue;
+        }
+        if let Some(tool) = tools.get_mut(&format!("{file}:{}", symbol.name)) {
+            tool["record"] = json!({"name":name, "parameter":parameter});
+        }
+    }
+}
+
 // A result shape alone does not imply a read edge. Expose only direct
 // refresh declarations, proven passive readers and safe copy candidates.
 fn linked_filters(
@@ -237,6 +285,15 @@ fn linked_filters(
         let Some(shape) = results.get_mut(format!("{file}:{}", symbol.name)) else {
             continue;
         };
+        if rows.page_size.is_none()
+            && symbol.library_bindable
+            && !symbol.has_private_input
+            && !rows.record.starts_with('_')
+            && tools.contains_key(&format!("{file}:{}", symbol.name))
+        {
+            shape["record"] = json!(rows.record);
+            shape["output_only"] = json!(rows.output_only);
+        }
         let explicit = !rows.after.is_empty();
         let writers: Vec<_> = (if explicit {
             &rows.after
@@ -287,6 +344,7 @@ pub(super) fn project(
     presentation: &str,
     mut ids: BTreeMap<&str, usize>,
     revision: &str,
+    source: &str,
 ) -> Result<Value, String> {
     let (model, origins) = settings::resolve_model(adaptive::project(symbols), text, file, true)?;
     let (preference, order) = settings::scope_preferences(text, file)?;
@@ -330,6 +388,7 @@ pub(super) fn project(
         &adaptive::sections(&model, &origins.organization),
     );
     let mut result = serde_json::to_value(description).map_err(|_| STALE)?;
+    record_inputs(source, &by_name, file, &mut tools);
     linked_filters(&mut result["results"], symbols, file, &tools);
     let fields = result.as_object_mut().ok_or(STALE)?;
     for (name, value) in [
