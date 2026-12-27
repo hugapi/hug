@@ -115,7 +115,7 @@ pub(super) fn check_page_module(root: &Path, path: &str, removing: bool) -> Resu
 
 // Check even a standalone module with no outgoing imports. Undo must not
 // strand a newly connected form or caller.
-fn check_siblings(
+pub(super) fn check_siblings(
     root: &Path,
     paths: &[&str],
     removing: bool,
@@ -314,10 +314,14 @@ fn review(
 }
 
 impl Project {
-    // Only this session's last saved stub has an implementation handoff.
+    // Recognize byte-exact application sketches across sessions. Ordinary
+    // function stubs have a handoff only for the last save in this session.
     // Drop the undo lock before reading files. A changed body, even one
     // that still raises NotImplementedError, is the author's own code.
     pub(super) fn unfinished_line(&self, id: usize, revision: &str) -> Option<usize> {
+        if let Some(line) = self.sketch_line(id, revision) {
+            return Some(line);
+        }
         let (path, stub) = {
             let slot = self.stub_reversal.lock().ok()?;
             let entry = slot.as_ref().filter(|e| !e.redo && e.target == id)?;

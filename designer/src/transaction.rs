@@ -216,6 +216,9 @@ pub struct Transaction {
 pub(crate) struct ModuleNames {
     files: BTreeSet<String>,
     stems: BTreeSet<String>,
+    // An unpublished sketch must not adopt sidecars or local shadows of
+    // Python's imports between review and publication (or during undo).
+    sketch: Option<(String, bool)>,
 }
 
 impl ModuleNames {
@@ -227,7 +230,11 @@ impl ModuleNames {
             .map(str::to_ascii_lowercase)
             .collect();
         stems.insert("hug".to_owned());
-        Self { files, stems }
+        Self {
+            files,
+            stems,
+            sketch: None,
+        }
     }
 
     pub(crate) fn unambiguous(&self, name: &OsStr, regular: impl FnOnce() -> bool) -> bool {
@@ -249,6 +256,21 @@ impl ModuleNames {
     // seal() checks every known source and companion. Only new Python
     // names and potential import shadows require a directory scan.
     fn permits(&self, name: &OsStr, regular: impl FnOnce() -> bool) -> bool {
+        if let Some((module, timestamp)) = &self.sketch {
+            let lower = name.to_string_lossy().to_ascii_lowercase();
+            let (stem, ext) = lower.split_once('.').unwrap_or((&lower, ""));
+            if ((stem == "dataclasses" || (*timestamp && stem == "datetime"))
+                && (matches!(ext, "" | "py")
+                    || matches!(ext.rsplit('.').next(), Some("so" | "pyd" | "pyc" | "pyi"))))
+                || (module == stem
+                    && (ext.is_empty()
+                        || ext.ends_with(".examples.json")
+                        || ext.ends_with(".hug.json")
+                        || matches!(ext.rsplit('.').next(), Some("pyi" | "pyc"))))
+            {
+                return false;
+            }
+        }
         self.unambiguous(name, regular)
             && (Path::new(name).extension().is_none_or(|ext| ext != "py")
                 || name.to_str().is_some_and(|file| self.files.contains(file)))
@@ -317,6 +339,54 @@ impl Transaction {
             }
         }
         Self::review(root, changes, dependencies)
+    }
+
+    /// Create a new module alongside its exact reviewed layout, or bind
+    /// an unchanged layout as a dependency. Never grant a generic mixed
+    /// destination to the Python-only constructor.
+    pub(crate) fn sketch(
+        root: &Path,
+        module: &Path,
+        source: Vec<u8>,
+        timestamp: bool,
+        before: Option<Vec<u8>>,
+        layout: Vec<u8>,
+        dependencies: Vec<Dependency>,
+    ) -> Result<Self, String> {
+        let stem = name(module, true)?
+            .strip_suffix(".py")
+            .ok_or(INVALID)?
+            .to_owned();
+        if stem == "dataclasses" || (timestamp && stem == "datetime") {
+            return Err("Choose a module name that does not shadow its Python imports.".into());
+        }
+        let change = Change {
+            path: module.to_owned(),
+            before: None,
+            after: Some(source),
+        };
+        let mut tx = Self::prepare(root, vec![change], dependencies)?;
+        let mut names = ModuleNames::new(std::iter::empty());
+        for path in tx
+            .dependencies
+            .iter()
+            .map(|(p, _)| p.as_path())
+            .chain([module])
+        {
+            if let Some(stem) = path.to_str().and_then(|p| p.strip_suffix(".py")) {
+                names.files.insert(format!("{stem}.py"));
+                names.stems.insert(stem.to_ascii_lowercase());
+            }
+        }
+        names.sketch = Some((stem, timestamp));
+        if before.as_deref().unwrap_or_default() == layout {
+            tx.dependencies.push((LAYOUT.into(), before));
+        } else {
+            tx.changes.push(Self::layout_change(before, Some(layout))?);
+        }
+        let tx = Self::review(root, tx.changes, tx.dependencies)?.with_modules(names);
+        tx.verify_current()?;
+        Ok(tx)
     }
 
     /// A reviewed companion write can target only the given function. The

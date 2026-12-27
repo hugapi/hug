@@ -261,3 +261,87 @@ fn choice_and_list_controls_never_project_default_values() {
         hug_core::MAX_ITEMS
     );
 }
+
+#[test]
+fn one_function_opens_a_canvas_but_explicit_named_launch_stays_narrow() {
+    let temp = tempfile::tempdir().unwrap();
+    let root = temp.path().canonicalize().unwrap();
+    let file = root.join("file.py");
+    fs::write(&file, "def quote(weight: int): return weight\n").unwrap();
+    for single in [true, false] {
+        let session = open(&root, single);
+        assert_eq!(canvas(&session)["targets"], json!(["file.py:quote"]));
+        let named = Project::one(&file, "quote").unwrap();
+        assert!(named.catalog(false).unwrap().get("adaptive").is_none());
+        assert!(named.catalog(true).unwrap().get("adaptive").is_none());
+    }
+}
+
+#[test]
+fn hidden_then_curated_including_intentionally_empty_without_granting_run() {
+    let (_tmp, root) = project();
+    let session = open(&root, false);
+    let mut edit = change(&canvas(&session));
+    edit["visual"]["members"] = json!(["file.py:activities", "file.py:export_activity"]);
+    let approved = save(&session, &edit);
+    api(&session, approved).unwrap();
+    let current = session.catalog(true).unwrap();
+    let visual = &current["adaptive"]["visual"];
+    assert_eq!(visual["tools"].as_object().unwrap().len(), 3);
+    assert_eq!(visual["sections"][0]["names"], json!(["activities"]));
+    assert_eq!(session.module_functions("file.py").unwrap(), ["activities"]);
+    edit["visual_revision"] = visual["revision"].clone();
+    edit["visual"]["members"] = json!([]);
+    api(&session, save(&session, &edit)).unwrap();
+    let reopened = open(&root, false);
+    let content = reopened.catalog(false).unwrap();
+    assert_eq!(
+        content["adaptive"]["visual"]["design"]["members"],
+        json!([])
+    );
+    assert_eq!(content["adaptive"]["visual"]["sections"], json!([]));
+    assert_eq!(content["adaptive"]["run_scope"], "file.py");
+    assert!(reopened.module_functions("file.py").unwrap().is_empty());
+    let named = Project::one(&root.join("file.py"), "create_activity").unwrap();
+    assert_eq!(
+        named.catalog(false).unwrap()["targets"][0]["name"],
+        "create_activity"
+    );
+    assert!(!root.join("file.imported").exists());
+}
+
+#[test]
+fn invalid_and_unrelated_mappings_report_without_exposing_fields_or_broadening_scope() {
+    let (_tmp, root) = project();
+    let session = open(&root, false);
+    let mut edit = change(&canvas(&session));
+    edit["visual"]["results"]["file.py:activities"]["wide"]["fields"] =
+        json!(["title", "_internal"]);
+    assert!(api(&session, edit).is_err());
+    let action = change(&canvas(&session));
+    api(&session, save(&session, &action)).unwrap();
+    fs::write(
+        root.join("file.py"),
+        SOURCE.replace("author: str", "creator: str"),
+    )
+    .unwrap();
+    let stale = session.catalog(true).unwrap();
+    assert!(stale["adaptive"]["run_scope"].is_null());
+    assert!(stale["adaptive"]["visual_warning"].is_string());
+    assert!(stale["adaptive"]["visual"].is_null());
+    assert!(!stale.to_string().contains("private-canary"));
+    fs::write(root.join("file.py"), SOURCE).unwrap();
+    let layout = root.join("hug.layout.toml");
+    let initial = fs::read_to_string(&layout).unwrap();
+    fs::write(
+        layout,
+        format!("{initial}\n[visual.'removed.py']\nversion=1\n"),
+    )
+    .unwrap();
+    let warning = session.catalog(true).unwrap();
+    assert!(warning["adaptive"]["visual_warning"].is_string());
+    assert_eq!(warning["adaptive"]["visual"]["scope"], "file.py");
+    assert!(open(&root, true).catalog(false).unwrap()["adaptive"]
+        .get("visual_warning")
+        .is_none());
+}

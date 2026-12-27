@@ -220,6 +220,8 @@ impl Project {
                     model["editable"] = json!(false);
                 }
                 response["adaptive"] = model;
+            } else if let Some(history) = self.arrangement.lock().map_err(|_| STALE)?.history() {
+                response["adaptive_history"] = json!(history);
             }
         }
         if refresh {

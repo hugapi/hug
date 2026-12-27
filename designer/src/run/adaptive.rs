@@ -87,17 +87,20 @@ impl Runner {
         }
         let bytes = crate::transaction::read_layout(root)?.unwrap_or_default();
         let text = std::str::from_utf8(&bytes).map_err(|_| STALE)?;
-        adaptive::visual::describe(&symbols, text, file)?;
+        let visual = adaptive::visual::describe(&symbols, text, file)?;
         let (plan, origins) =
             adaptive::settings::resolve_model(adaptive::project(&symbols), text, file, true)?;
-        let functions: Vec<_> = adaptive::sections(&plan, &origins.organization)
+        let sections = adaptive::sections(&plan, &origins.organization);
+        let functions: Vec<_> = adaptive::visual::visible(&visual, file, &sections)
             .into_iter()
             .flat_map(|s| s.names)
             .collect();
         if directory {
             check_directory(root)?;
         }
-        if functions.is_empty()
+        let content_only = matches!(surface, Surface::FlutterNative | Surface::FlutterWeb)
+            && visual.design != adaptive::visual::Design::default();
+        if (functions.is_empty() && !content_only)
             || functions != expected
             || adaptive::review(root, &module.module)?.revision != module.revision
         {

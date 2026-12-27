@@ -376,6 +376,92 @@ class WebHost(unittest.TestCase):
         self.api("open", target=saved["target"], expected=409)
         self.api("review", target=saved["target"], expected=409)
 
+    def test_sketch_review_save_open_and_content_only_run_review(self):
+        project = self.root / "blank"
+        project.mkdir()
+        scripts = Path(sysconfig.get_path("scripts"))
+        suffix = ".exe" if os.name == "nt" else ""
+        session = self.enterContext(
+            Session(
+                scripts / ("hug-studio" + suffix),
+                [
+                    "--project",
+                    str(project),
+                    "--hug",
+                    str(scripts / ("hug" + suffix)),
+                    "--hug-protocol",
+                    PROTOCOL_TAG,
+                ],
+                native=True,
+            )
+        )
+        draft = {
+            "record": "Activity",
+            "path": "activities.py",
+            "reader": "activities",
+            "writer": "create_activity",
+            "parameter": "activity",
+            "fields": [{"name": "title", "kind": "str"}],
+            "timestamp": "recorded",
+            "visual": {
+                "members": [],
+                "blocks": [
+                    {
+                        "id": "intro",
+                        "kind": "card",
+                        "children": [
+                            {"id": "hello", "kind": "heading", "text": "My journal"}
+                        ],
+                    }
+                ],
+            },
+        }
+        self.server.session = Forms(session)
+        self.api("sketch", mode="review", expected=409, **draft)
+        self.server.session = Forms(session, directory=True)
+        self.assertTrue(self.api("project")["can_create"])
+        self.api("sketch", mode="review", expected=409, acknowledged=True, **draft)
+        preview = self.api("sketch", mode="preview", **draft)
+        self.assertTrue(preview["visual"]["sketch"])
+        self.assertNotIn("digest", preview)
+        approved = self.api("sketch", mode="review", **draft)
+        self.assertIn("raise NotImplementedError", approved["diff"])
+        self.assertIn("hug.layout.toml", approved["diff"])
+        save = {**draft, "mode": "save", "digest": approved["digest"]}
+        self.api("sketch", expected=409, **save)
+        self.assertEqual(list(project.iterdir()), [])
+        saved = self.api("sketch", acknowledged=True, **save)
+        target = saved["target"]
+        self.api("location", target=target, revision="blank", expected=409)
+        opened = self.api("open", target=target)
+        location = self.api("location", target=target, revision=opened["revision"])
+        self.assertEqual(location["line"], saved["body_line"])
+        scope = "activities.py"
+        view = self.api("rescan")["adaptive"]
+        self.assertIsNone(view["run_scope"])
+        self.assertEqual(view["visual"]["design"]["members"], [])
+        self.assertTrue(view["visual"]["nested"])
+        run = {"scope": scope, "surface": "flutter_web"}
+        self.api("adaptive_run_review", expected=409, **run)
+        source = project / scope
+        self.assertEqual(source.read_text(), approved["source"])
+        source.write_text(
+            'from pathlib import Path\nPath(__file__).with_name("imported").touch()\n'
+            + approved["source"].replace(
+                "raise NotImplementedError", "_items.append(activity)"
+            )
+        )
+        visual = self.api("rescan")["adaptive"]["visual"]
+        self.assertEqual(visual["sections"], [])
+        self.assertEqual(visual["design"]["blocks"], draft["visual"]["blocks"])
+        self.api("adaptive_run_review", expected=409, visual_revision="stale", **run)
+        review = self.api(
+            "adaptive_run_review", visual_revision=visual["revision"], **run
+        )
+        self.assertEqual(review["functions"], [])
+        self.assertEqual(review["visual_revision"], visual["revision"])
+        self.assertFalse((project / "imported").exists())
+
     def test_project_approval_recovery_and_deferred_discovery(self):
         forms = Forms(self.pipe, directory=True)
         self.server.session = forms
@@ -390,7 +476,7 @@ class WebHost(unittest.TestCase):
         self.assertEqual(state["targets"][0]["target"], 1)
         self.assertFalse(state["can_create"])
         self.pipe.request.reset_mock()
-        for op in ("open", "stub", "create", "exampletest"):
+        for op in ("open", "stub", "sketch", "create", "exampletest"):
             self.api(op, expected=409)
         self.api("library", expected=403)
         self.pipe.request.assert_not_called()
@@ -403,6 +489,7 @@ class WebHost(unittest.TestCase):
         self.server.session = Forms(self.pipe, library=True)
         self.assertTrue(self.api("project")["library"])
         self.api("stub", expected=403)
+        self.api("sketch", expected=403)
         self.api("libraryrun", approval="stale", expected=409)
         self.api("libraryinspect", trust=True, expected=409)
         self.pipe.request.assert_not_called()

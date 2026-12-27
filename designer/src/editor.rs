@@ -57,6 +57,7 @@ pub enum Action {
     },
     #[serde(rename = "adaptive_layout")]
     AdaptiveLayout(Box<adaptive::Edit>),
+    Sketch(Box<adaptive::Sketch>),
     #[serde(rename = "adaptive_undo")]
     AdaptiveUndo {
         digest: Option<String>,
@@ -633,6 +634,10 @@ impl Project {
             } => {
                 require_clear()?;
                 return self.adaptive_scope(&scope, scope_revision.as_deref());
+            }
+            Action::Sketch(draft) => {
+                let _guard = grouped()?;
+                return self.sketch(*draft);
             }
             Action::AdaptiveLayout(edit) => {
                 let _guard = grouped()?;

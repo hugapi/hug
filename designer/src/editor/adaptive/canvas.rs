@@ -69,7 +69,7 @@ fn tool(symbol: &Symbol, target: usize, settings: &str) -> Result<Value, String>
         };
         let control = field.control.ok_or(STALE)?;
         let mut input = json!({
-            "name":name, "control":control, "type":field.annotation, "required":field.required,
+            "name":name,"reference":field.reference, "control":control, "type":field.annotation, "required":field.required,
             "nullable":field.nullable(), "choices":field.choices, "label":label,
             "hint":caption["hint"]["value"], "rows":caption["rows"]["value"].as_u64().or(field.rows.map(u64::from))
         });
@@ -125,11 +125,10 @@ pub(super) fn describe(
         return Err(STALE.into());
     }
     let snapshot = Snapshot::read(&selected.path)?;
-    let (symbols, page) = adaptive::module_from_text(
-        Path::new(file),
-        std::str::from_utf8(&snapshot.source_bytes()?).map_err(|_| STALE)?,
-    )
-    .map_err(|_| STALE)?;
+    let bytes = snapshot.source_bytes()?;
+    let source = std::str::from_utf8(&bytes).map_err(|_| STALE)?;
+    let (mut symbols, page) =
+        adaptive::module_from_text(Path::new(file), source).map_err(|_| STALE)?;
     if page || symbols.iter().any(|s| !s.authored_surfaces.is_empty()) {
         return Err("Open the authored application to review its registrations.".into());
     }
@@ -139,7 +138,11 @@ pub(super) fn describe(
         .filter(|(_, t)| !t.removed.load(Ordering::Relaxed) && t.source == selected.path)
         .map(|(index, t)| (t.name.as_str(), index))
         .collect::<BTreeMap<_, _>>();
-    let result = project(
+    let generated = super::sketch::generated(source, &symbols);
+    if generated.is_some() {
+        symbols[0].placeholder_line = None;
+    }
+    let mut result = project(
         &symbols,
         file,
         text,
@@ -147,6 +150,9 @@ pub(super) fn describe(
         ids,
         &selected.revision,
     )?;
+    if let Some(line) = generated {
+        result["unfinished"] = json!({"name":symbols[0].name,"body_line":line});
+    }
     verify(root, file, &selected.revision)?;
     Ok(result)
 }
@@ -188,9 +194,13 @@ pub(super) fn project(
         return Err(STALE.into());
     }
     let description = visual::describe(symbols, text, file)?;
+    let sections = visual::visible(
+        &description,
+        file,
+        &adaptive::sections(&model, &origins.organization),
+    );
     let mut result = serde_json::to_value(description).map_err(|_| STALE)?;
     let fields = result.as_object_mut().ok_or(STALE)?;
-    let sections = adaptive::sections(&model, &origins.organization);
     for (name, value) in [
         ("scope", json!(file)),
         ("revision", json!(revision)),

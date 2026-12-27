@@ -45,6 +45,7 @@ PROJECT = frozenset(
         "preview",
         "save",
         "stub",
+        "sketch",
         "location",
         "jump",
         "runreview",
@@ -174,6 +175,21 @@ class Forms:
             "surface"
         ) not in ("flutter_web", "flutter_native"):
             raise StudioError("Select a Flutter application surface.")
+        if op == "sketch":
+            if not self.directory:
+                raise StudioError("Open a project folder to create an application.")
+            if payload.get("mode") == "save":
+                if payload.get("acknowledged") is not True or not payload.get("digest"):
+                    raise StudioError("Review the Python and layout before saving.")
+            elif (
+                payload.get("mode") not in ("preview", "review")
+                or "digest" in payload
+                or "acknowledged" in payload
+            ):
+                raise StudioError("Preview or review the draft before saving.")
+            # Rust accepts a typed design only and rechecks every destination
+            # and dependency. A generated ID does not open a form for access.
+            return self.session.request(op, **payload)
         if op == "stub":
             keys = {"mode", "signature"}
             if payload.get("mode") == "save":
@@ -227,6 +243,9 @@ class Forms:
                 not in (
                     "text",
                     "email",
+                    "date",
+                    "time",
+                    "datetime-local",
                     "number",
                     "integer",
                     "checkbox",
