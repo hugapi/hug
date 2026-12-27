@@ -115,6 +115,7 @@ class HugVisualBlock extends StatelessWidget {
     required this.render,
     this.spacing,
     this.decorate,
+    this.present,
     this.parkManual,
     this.gap,
     this.selected,
@@ -126,6 +127,9 @@ class HugVisualBlock extends StatelessWidget {
   /// Explicit site spacing takes precedence over inherited appearance tokens.
   final double? spacing;
   final Widget Function(VisualNode, Widget)? decorate;
+
+  /// Inert inspection wrappers preserve authored row sizing and need no IDs.
+  final Widget Function(VisualNode, Widget)? present;
 
   /// Only the live host can park an independent form. Null keeps the tool
   /// visible, including an action in flight and the response to review.
@@ -374,7 +378,7 @@ class HugVisualBlock extends StatelessWidget {
       body = _LaunchLocation(child: body);
     }
     if (decorate != null && item['id'] != null) body = decorate!(item, body);
-    return body;
+    return present?.call(item, body) ?? body;
   }
 
   Widget _size(VisualNode item, Widget body) {
