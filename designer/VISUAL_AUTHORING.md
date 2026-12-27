@@ -146,7 +146,7 @@ snapshot. If that read fails, retry the read without submitting again.
 Disconnecting can restore an inferred relationship. Check the review
 before saving.
 
-## Acceptance checklist through build bj
+## Acceptance checklist through build bo
 
 ### Code first
 
@@ -1193,6 +1193,33 @@ python3 -IB flutter/rehearse_refresh_native.py "$studio"
 python -IB flutter/rehearse_manual_visibility.py "$studio" --app-launcher "$runtime"
 python -IB flutter/rehearse_paged_gallery.py "$runtime" --check-search-reset
 ```
+
+### Inheritance and authored page selections
+
+Development builds bk through bo pair with core `f6d75162` and renderer
+`8bd81522`. Older parsers require explicit result kinds. Use these changes
+only with the matching development installation.
+
+* bk (`60e1ec8c`) and bl (`a49f61c9`) tested narrow field order and
+  search following the shared presentation through a Cards reset and a
+  shared Table edit. Explicit Automatic remains distinct. Installed
+  Chromium checked widths 390, 1200 and 599 without new requests.
+  Linux and Chromium compared 110% inherited text, 120% narrow text and a
+  site accent. Guarded Run passed cancellation, stale refusal and one
+  denied sign-in in folder and file modes. Guarded destinations still
+  require a separate launch and fresh authorization.
+* bm (`ed564cef`) added **Page styles**. Native tested 125% over 110%
+  with a 150% sibling intact. Chromium measured 150% against reset in
+  an independent app. Every reversal needs fresh approval after a stale
+  attempt. 234 Rust checks, 328 widget tests and 13 host checks passed.
+* bn (`58ac6689`) added **Select layer** and **Show in page** to saved
+  comparisons. Linux AT-SPI verified table focus. Xwayland measured two
+  synchronized outlines. Chromium selected a phone heading by coordinates
+  then a table via the menu. No imports, reads or writes occurred in the
+  fixture. Drafts stay inert. All 332 widget tests passed.
+* bo (`f8157e38`) repeated the Chromium scale exercise with an external
+  trailing comment. Reviews exclude the unchanged suffix and reversal
+  restores exact CRLF bytes.
 
 ### Local journals and portable storage
 

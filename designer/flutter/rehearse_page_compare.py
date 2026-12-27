@@ -120,6 +120,25 @@ rules={wide={accent="#111122"}}
             assert operations == [], operations
 
         compare()
+        expect(button(page, "Show in page")).to_be_disabled()
+        heading = page.get_by_role("heading", name="Tool shelf", exact=True).last
+        box = heading.bounding_box()
+        page.mouse.click(box["x"] + box["width"] / 2, box["y"] + box["height"] / 2)
+        expect(
+            page.locator("flt-semantics").get_by_text(
+                "Selected · heading · 0.0", exact=True
+            )
+        ).to_be_attached()
+        pick(page, "Select layer", "table recent · 0.2")
+        expect(
+            page.locator("flt-semantics").get_by_text(
+                "Selected · table recent · 0.2", exact=True
+            )
+        ).to_be_attached()
+        click(page, "Show in page")
+        expect(button(page, "Compare page sizes")).to_be_enabled()
+        assert operations == [], operations
+        compare()
         for index, scale in [(1, 110), (2, 120)]:
             click(page, f"Preview {index} style sources")
             expect(button(page, "Close")).to_be_attached()
@@ -168,6 +187,7 @@ rules={wide={accent="#111122"}}
             else:
                 enter(page, label, value)
             compare(**{key: value})
+            expect(button(page, "Show in page")).to_have_count(0)
             close()
             if key == "level":
                 expect(button(page, "Level Level 3")).to_be_enabled()
