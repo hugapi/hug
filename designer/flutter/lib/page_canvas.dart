@@ -141,6 +141,8 @@ class _Canvas extends StatelessWidget {
           if (doc['site_error'] != null)
             _banner(doc['site_error'], error: true),
           if (doc['site_unavailable'] != null) Text(doc['site_unavailable']),
+          if (doc['website_error'] != null)
+            _banner(doc['website_error'], error: true),
           Wrap(
             spacing: 6,
             children: [
@@ -160,6 +162,11 @@ class _Canvas extends StatelessWidget {
                 TextButton(
                   onPressed: () => edit!('site', base),
                   child: const Text('Appearance and navigation'),
+                ),
+              if (editable && doc.containsKey('website'))
+                TextButton(
+                  onPressed: () => edit!('website', base),
+                  child: const Text('Website CSS'),
                 ),
             ],
           ),

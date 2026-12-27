@@ -21,6 +21,7 @@ mod site;
 pub(crate) use hug_author::existing_site;
 pub(crate) use site::site_routes;
 mod stub_save;
+mod website;
 
 const INVALID: &str = "Saved settings do not match this form. Check the sibling .hug.toml file for stale field names, unsupported properties and syntax errors.";
 const STALE: &str = "The source or settings changed. Compare with disk before saving.";
@@ -89,6 +90,8 @@ pub enum Action {
         approval: String,
         trust: bool,
     },
+    Website(website::Edit),
+    WebsiteUndo(website::Reverse),
     Project,
     Rescan {},
     Stub {
@@ -259,6 +262,7 @@ pub struct Project {
     history: Mutex<Option<creation::History>>,
     reversal: Mutex<Option<reversal::Reversal>>,
     example_undo: Mutex<Option<examples::Undo>>,
+    website: Mutex<website::State>,
     stub_reversal: Mutex<Option<stub_save::Reversal>>,
     page_baseline: Mutex<Option<management::Baseline>>,
     watch: Mutex<pages::Watch>,
@@ -346,6 +350,7 @@ impl Project {
             history: Mutex::default(),
             reversal: Mutex::default(),
             example_undo: Mutex::default(),
+            website: Mutex::default(),
             stub_reversal: Mutex::default(),
             page_baseline: Mutex::default(),
             watch: Mutex::default(),
@@ -380,6 +385,7 @@ impl Project {
             history: Mutex::default(),
             reversal: Mutex::default(),
             example_undo: Mutex::default(),
+            website: Mutex::default(),
             stub_reversal: Mutex::default(),
             page_baseline: Mutex::default(),
             watch: Mutex::default(),
@@ -402,6 +408,7 @@ impl Project {
             history: Mutex::default(),
             reversal: Mutex::default(),
             example_undo: Mutex::default(),
+            website: Mutex::default(),
             stub_reversal: Mutex::default(),
             page_baseline: Mutex::default(),
             watch: Mutex::default(),
@@ -540,6 +547,22 @@ impl Project {
                     return self.reverse_stub(&token, digest, acknowledged);
                 }
                 return self.reverse(&token, digest, acknowledged);
+            }
+            Action::Website(edit) => {
+                let _guard = if matches!(edit.mode, pages::Mode::Save) {
+                    Some(grouped()?)
+                } else {
+                    None
+                };
+                return self.edit_website(edit);
+            }
+            Action::WebsiteUndo(edit) => {
+                let _guard = if edit.digest.is_some() {
+                    Some(grouped()?)
+                } else {
+                    None
+                };
+                return self.reverse_website(edit);
             }
             Action::Manage {
                 target,
@@ -984,7 +1007,8 @@ impl Target {
         let mut baseline = self.baseline.lock().map_err(|_| STALE)?;
         let before = Snapshot::read(&self.source)?;
         let symbol = self.selected_form()?;
-        if let Some(page) = pages::describe(&self.source, &self.name, &before)? {
+        if let Some(mut page) = pages::describe(&self.source, &self.name, &before)? {
+            website::attach(&mut page, before.toml());
             *baseline = None;
             return Ok(page);
         }

@@ -509,11 +509,16 @@ impl Project {
             .and_then(Value::as_array_mut)
         {
             let visible = self.visible_pages(&target)?;
+            let all = routes.len();
             routes.retain(|row| {
                 row["name"]
                     .as_str()
                     .is_some_and(|name| visible.contains(name))
             });
+            if routes.len() != all && document.get("website").is_some() {
+                document.as_object_mut().unwrap().remove("website");
+                document["website_error"] = json!(super::website::SCOPE);
+            }
         }
         if let Some(sections) = document.get_mut("sections").and_then(Value::as_array_mut) {
             let visible = self.visible_sections(&target)?;

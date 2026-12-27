@@ -84,10 +84,18 @@ def build(project, output, controls, platform):
     (project / "analysis_options.yaml").unlink(missing_ok=True)
     (project / "test/widget_test.dart").unlink(missing_ok=True)
     shutil.copytree(HERE / "lib", project / "lib", dirs_exist_ok=True)
-    shutil.copyfile(controls.with_name("appearance.dart"), project / "lib/appearance.dart")
-    shutil.copyfile(controls.with_name("record_clock.dart"), project / "lib/record_clock.dart")
-    shutil.copyfile(controls.with_name("record_views.dart"), project / "lib/record_views.dart")
-    shutil.copyfile(controls.with_name("visual_block.dart"), project / "lib/visual_block.dart")
+    shutil.copyfile(
+        controls.with_name("appearance.dart"), project / "lib/appearance.dart"
+    )
+    shutil.copyfile(
+        controls.with_name("record_clock.dart"), project / "lib/record_clock.dart"
+    )
+    shutil.copyfile(
+        controls.with_name("record_views.dart"), project / "lib/record_views.dart"
+    )
+    shutil.copyfile(
+        controls.with_name("visual_block.dart"), project / "lib/visual_block.dart"
+    )
     shutil.copyfile(controls, project / "lib/controls.dart")
     shutil.copyfile(controls.with_name("pipe.dart"), project / "lib/pipe.dart")
     for image in ("logo.png", "icon.png"):
@@ -154,7 +162,7 @@ def build(project, output, controls, platform):
                 "flutter_service_worker.js", "manifest.json", "icons", "favicon.png"
             ),
         )
-    for script in ("launch.py", "web_host.py"):
+    for script in ("launch.py", "web_host.py", "website.py"):
         if (HERE / script).is_file():
             shutil.copy2(HERE / script, output / script)
 

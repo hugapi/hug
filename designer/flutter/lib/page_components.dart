@@ -119,6 +119,7 @@ class _Draft {
       final event = _property(node, 'refresh_on');
       table.binding = event?.replaceFirst(RegExp(r'\.success$'), '') ?? '';
     }
+    if (kind == 'website') text = doc!['website']?['css'] ?? '';
     if (kind == 'site') {
       final site = doc!['site'];
       accent = site?['accent'] ?? '';
@@ -149,7 +150,7 @@ class _Draft {
   final form = _FormSettings();
   var table = _TableSettings();
   String accent = '', font = '', spacing = '';
-  bool resetSite = false;
+  bool resetSite = false, resetCss = false;
   Map<String, String> navigation = {};
   _Place? move;
   Data? section;
@@ -169,6 +170,7 @@ class _Draft {
     'move_component' => 'Move component',
     'remove_component' => 'Remove component',
     'site' => 'Appearance and navigation',
+    'website' => 'Website CSS',
     'route' => 'Change route',
     _ => throw StateError('Unknown page operation'),
   };
@@ -265,6 +267,15 @@ class _Draft {
       return {'op': 'create', ..._creation()};
     }
     final base = {'target': target, 'revision': doc!['revision']};
+    if (kind == 'website') {
+      return {
+        'op': 'website',
+        ...base,
+        'css': resetCss || (text.isEmpty && doc!['website'] == null)
+            ? null
+            : text,
+      };
+    }
     if (kind == 'text' || kind == 'button') {
       final actor = doc!['actor'];
       return {

@@ -530,4 +530,157 @@ void main() {
       expect(calls, hasLength(3));
     },
   );
+
+  testWidgets(
+    'HTML preview is explicit and a reviewed CSS save uses its own inverse',
+    (t) async {
+      const css = 'h1 { color: #225e98; }';
+      const style = {
+        'css': css,
+        'selectors': ['h1'],
+        'scope': '.hug.composed main',
+        'resources': [],
+      };
+      final calls = <Data>[];
+      var saved = false;
+      Future<Data> request(Data payload) async {
+        calls.add(payload);
+        switch (payload['op']) {
+          case 'actors':
+            return _project;
+          case 'open':
+            return {
+              ..._doc,
+              'site': <String, dynamic>{},
+              'website': saved ? style : null,
+            };
+          case 'website':
+          case 'websiteundo':
+            if (payload['mode'] == 'preview') {
+              return {
+                'url': 'http://127.0.0.1:3123/${'a' * 48}',
+                'website': style,
+              };
+            }
+            if (payload['acknowledged'] == true) {
+              saved = !saved;
+              return {'target': 4, 'reverse': 'inverse', 'redo': !saved};
+            }
+            return {
+              'website': saved ? null : style,
+              'delete': saved,
+              'settings': 'app.hug.toml',
+              'site_routes': [
+                _site,
+                {'name': 'admin', 'route': '/review', 'guarded': true},
+              ],
+              'review': ['HTML only'],
+              'diff': saved ? '-h1' : '+h1',
+              'digest': 'receipt',
+            };
+          default:
+            throw StateError('Unexpected action');
+        }
+      }
+
+      await _open(t, request);
+      await _click(t, 'Website CSS');
+      await t.enterText(_control('Scoped CSS'), css);
+      expect(calls.length, 2);
+      await _click(t, 'Preview HTML');
+      expect(calls.last, {
+        'op': 'website',
+        'mode': 'preview',
+        'css': css,
+        'target': 4,
+        'revision': 'r1',
+      });
+      expect(find.text('Copy preview link'), findsOneWidget);
+      await _click(t, 'Done');
+      await _click(t, 'Review CSS');
+      expect(find.text('Selectors · h1'), findsOneWidget);
+      expect(find.text('admin · /review · protected'), findsOneWidget);
+      expect(find.text('Resource loads · None'), findsOneWidget);
+      expect(
+        t
+            .widget<FilledButton>(
+              find.widgetWithText(FilledButton, 'Save changes'),
+            )
+            .onPressed,
+        isNull,
+      );
+      await _click(t, 'Back');
+      expect(t.widget<TextField>(_control('Scoped CSS')).controller!.text, css);
+      expect(saved, isFalse);
+      await _click(t, 'Review CSS');
+      const consent = 'I reviewed the CSS, affected pages and resource loads.';
+      await _click(t, consent);
+      await _click(t, 'Save changes');
+      expect(calls.where((c) => c['mode'] == 'save').single, {
+        'op': 'website',
+        'mode': 'save',
+        'target': 4,
+        'revision': 'r1',
+        'css': css,
+        'digest': 'receipt',
+        'acknowledged': true,
+      });
+      await _click(t, 'Undo');
+      expect(calls.last, {
+        'op': 'websiteundo',
+        'target': 4,
+        'token': 'inverse',
+      });
+      expect(
+        find.text('Remove the website-only companion file.'),
+        findsOneWidget,
+      );
+      await _click(t, consent);
+      await _click(t, 'Save changes');
+      expect(saved, isFalse);
+      expect(find.text('Redo'), findsOneWidget);
+    },
+  );
+
+  testWidgets(
+    'Reject external preview links and retain the CSS on validation errors',
+    (t) async {
+      Future<Data> call(Data payload) async {
+        switch (payload['op']) {
+          case 'actors':
+            return _project;
+          case 'open':
+            return {
+              ..._doc,
+              'site': <String, dynamic>{},
+              'website': {'css': 'p { font-weight: 800; }'},
+            };
+          case 'website':
+            if (payload['mode'] == 'preview')
+              return {'url': 'https://example.invalid/'};
+            expect(payload['css'], null);
+            throw const FormatException('Reopen this page.');
+          default:
+            throw StateError('Unexpected action');
+        }
+      }
+
+      await _open(t, call);
+      await _click(t, 'Website CSS');
+      await _click(t, 'Preview HTML');
+      expect(
+        find.textContaining('No verified local HTML preview'),
+        findsOneWidget,
+      );
+      expect(find.text('Copy preview link'), findsNothing);
+      await _click(t, 'Reset website CSS');
+      await _click(t, 'Review CSS');
+      expect(find.textContaining('Reopen this page'), findsOneWidget);
+      await _click(t, 'Reset website CSS');
+      expect(
+        t.widget<TextField>(_control('Scoped CSS')).controller!.text,
+        'p { font-weight: 800; }',
+      );
+    },
+  );
 }

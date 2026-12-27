@@ -389,6 +389,47 @@ impl Transaction {
         Ok(tx)
     }
 
+    /// Website CSS replaces only FILE.hug.toml. Bind the exact source
+    /// and sibling inventory on initial write, undo and redo.
+    pub(crate) fn website(
+        root: &Path,
+        module: &Path,
+        source: Vec<u8>,
+        after: Option<Vec<u8>>,
+        mut dependencies: Vec<Dependency>,
+    ) -> Result<Self, String> {
+        name(module, true)?;
+        let path = module.with_extension("hug.toml");
+        let index = dependencies
+            .iter()
+            .position(|(p, _)| p == &path)
+            .ok_or(INVALID)?;
+        let (_, before) = dependencies.remove(index);
+        if before == after {
+            return Err("No website CSS changed. Edit a rule or use Reset.".into());
+        }
+        dependencies.push((module.to_owned(), Some(source)));
+        let mut seen = BTreeSet::from([name(&path, false)?]);
+        let mut files = Vec::new();
+        for (dependency, _) in &dependencies {
+            if !seen.insert(name(dependency, false)?) {
+                return Err(INVALID.into());
+            }
+            if dependency.extension().is_some_and(|ext| ext == "py") {
+                files.push(dependency.to_str().ok_or(INVALID)?.to_string());
+            }
+        }
+        let change = Change {
+            path,
+            before,
+            after,
+        };
+        let tx = Self::review(root, vec![change], dependencies)?
+            .with_modules(ModuleNames::new(files.iter()));
+        tx.verify_current()?;
+        Ok(tx)
+    }
+
     /// A reviewed companion write can target only the given function. The
     /// caller checks its declaration and cases. The source remains a guard
     /// on save, undo and redo, never a participant in the write.

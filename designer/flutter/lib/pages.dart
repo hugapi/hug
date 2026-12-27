@@ -1,5 +1,7 @@
+import 'package:flutter/services.dart' show Clipboard, ClipboardData;
 import 'package:material_ui/material_ui.dart';
 
+import 'app_link.dart' if (dart.library.js_interop) 'app_link_web.dart';
 import 'controls.dart';
 import 'launch_actions.dart';
 import 'projection.dart';
@@ -7,6 +9,7 @@ import 'projection.dart';
 part 'page_canvas.dart';
 part 'page_components.dart';
 part 'page_settings.dart';
+part 'page_website.dart';
 
 /// Requests use the same unwrapped Rust replies as the form editor.
 /// A true result tells the caller to refresh its target catalog.
@@ -190,6 +193,29 @@ class _PagesState extends State<_Pages> {
     _top();
   }
 
+  Future<void> _previewWebsite(_Draft draft) async {
+    if (busy) return;
+    setState(() {
+      busy = true;
+      problem = notice = null;
+    });
+    try {
+      final result = await widget.request({
+        ...draft.command(selected),
+        'mode': 'preview',
+      });
+      if (!mounted) return;
+      setState(() => busy = false);
+      await _showWebsite(context, result);
+    } catch (e) {
+      if (!mounted) return;
+      problem = _message(e);
+      _top();
+    } finally {
+      if (mounted) setState(() => busy = false);
+    }
+  }
+
   Future<void> _submit({bool reversing = false}) async {
     if (busy) return;
     setState(() {
@@ -201,7 +227,12 @@ class _PagesState extends State<_Pages> {
     try {
       final command = reversing ? inverse! : current!.command(selected);
       final op = command['op'];
-      final planned = const ['create', 'manage', 'layout'].contains(op);
+      final planned = const [
+        'create',
+        'manage',
+        'layout',
+        'website',
+      ].contains(op);
       final review = await widget.request({
         ...command,
         if (planned) 'mode': 'review',
@@ -267,6 +298,14 @@ class _PagesState extends State<_Pages> {
             };
           }
         }
+      } else if ((op == 'website' || op == 'websiteundo') &&
+          result['reverse'] is String) {
+        inverse = {
+          'op': 'websiteundo',
+          'target': target,
+          'token': result['reverse'],
+        };
+        redo = result['redo'] == true;
       } else if (result['reverse'] is String && result['reverse'].isNotEmpty) {
         inverse = {'op': 'reverse', 'token': result['reverse']};
         redo = result['redo'] == true;
@@ -333,10 +372,18 @@ class _PagesState extends State<_Pages> {
                       onPressed: busy ? null : _leave,
                       child: const Text('Cancel'),
                     ),
+                    if (edit.kind == 'website')
+                      TextButton.icon(
+                        onPressed: busy ? null : () => _previewWebsite(edit),
+                        icon: const Icon(Icons.open_in_browser),
+                        label: const Text('Preview HTML'),
+                      ),
                     FilledButton.icon(
                       onPressed: busy ? null : () => _submit(),
                       icon: const Icon(Icons.difference_outlined),
-                      label: const Text('Review Python'),
+                      label: Text(
+                        edit.kind == 'website' ? 'Review CSS' : 'Review Python',
+                      ),
                     ),
                   ],
                 ),
@@ -433,6 +480,7 @@ class _ReviewState extends State<_Review> {
   @override
   Widget build(BuildContext context) {
     final data = widget.review;
+    final website = widget.op == 'website' || widget.op == 'websiteundo';
     final settings = data['settings'] ?? widget.current?['settings'];
     final candidate = <String, dynamic>{
       if (widget.op == 'layout') ...?widget.current,
@@ -441,7 +489,7 @@ class _ReviewState extends State<_Review> {
     return Dialog.fullscreen(
       child: Scaffold(
         appBar: AppBar(
-          title: const Text('Review Python'),
+          title: Text(website ? 'Review website CSS' : 'Review Python'),
           leading: IconButton(
             tooltip: 'Back to choices',
             icon: const Icon(Icons.arrow_back),
@@ -479,6 +527,7 @@ class _ReviewState extends State<_Review> {
                       const Text(
                         'Change the selected literal in Python. Check access and behavior before running.',
                       ),
+                    if (website) ..._websiteReview(data),
                     for (final item in _names(data['review']))
                       Padding(
                         padding: const EdgeInsets.only(bottom: 8),
@@ -521,8 +570,10 @@ class _ReviewState extends State<_Review> {
                         ),
                     CheckboxListTile(
                       controlAffinity: ListTileControlAffinity.leading,
-                      title: const Text(
-                        'I reviewed the Python, access and effects.',
+                      title: Text(
+                        website
+                            ? 'I reviewed the CSS, affected pages and resource loads.'
+                            : 'I reviewed the Python, access and effects.',
                       ),
                       value: checked,
                       onChanged: (v) => setState(() => checked = v == true),

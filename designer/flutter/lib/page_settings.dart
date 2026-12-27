@@ -7,6 +7,7 @@ extension _Settings on _EditorState {
       _heading(_describe(node)),
       ...switch (d.kind) {
         'site' => site(),
+        'website' => website(),
         'text' || 'button' => [
           input(
             d.kind == 'button' ? 'Button caption' : 'Text',
@@ -114,6 +115,37 @@ extension _Settings on _EditorState {
     ];
   }
 
+  List<Widget> website() => [
+    const Text(
+      'Applies to the main content of every HTML page in this file. Flutter apps use their own styles. Only static rules are allowed. Imports, URLs and external assets are blocked.',
+    ),
+    if (d.doc!['website'] != null)
+      check('Reset website CSS', d.resetCss, (v) => d.resetCss = v),
+    if (!d.resetCss) ...[
+      input(
+        'Scoped CSS',
+        d.text,
+        (v) => d.text = v,
+        multiline: true,
+        hint: 'Example: h1 { color: #225e98; }',
+      ),
+      const ExpansionTile(
+        title: Text('Supported rules'),
+        children: [
+          Text(
+            'Use h1 through h6, p or .page-link. Set a readable six-digit color, font-family, font-size (1–3rem), font-weight, line-height (1.2–2) or text-align.',
+          ),
+          Text(
+            'For .row, .column and .reader, use gap (0.5–3rem). Combine each selector’s declarations in one rule. Limit your CSS to 4096 bytes.',
+          ),
+        ],
+      ),
+    ],
+    const Text(
+      'Preview HTML creates a private, single-use link on this computer. The preview uses placeholder content and loads no application data.',
+    ),
+  ];
+
   List<Widget> site() {
     final routes = _items(d.doc!['site_routes']);
     final labels = d.navigation;
@@ -122,6 +154,10 @@ extension _Settings on _EditorState {
       const Text(
         'These settings apply to pages in this module. Naming a protected destination exposes its label and address. Access stays in Python.',
       ),
+      if (d.doc!['site'] == null)
+        const Text(
+          'Save a theme or navigation to declare hug.site and unlock scoped website CSS.',
+        ),
       if (d.doc!['site'] != null)
         check(
           'Remove theme and navigation',

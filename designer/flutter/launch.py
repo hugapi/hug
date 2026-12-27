@@ -62,6 +62,8 @@ PROJECT = frozenset(
         "create",
         "suggest",
         "manage",
+        "website",
+        "websiteundo",
         "layout",
         "reverse",
         "history",
@@ -137,6 +139,7 @@ class Forms:
         self.library = library
         self.session = session
         self.opened = set()
+        self.preview = None
         self.pending = False
         self.initial_tree = directory
         self.operations = LIBRARY | {"project"} if library else PROJECT
@@ -146,6 +149,15 @@ class Forms:
             raise StudioError("This operation is unavailable in this workspace.")
         if self.library and op == "project":
             return {"library": True, "targets": []}
+        if self.preview and op in (
+            "website",
+            "websiteundo",
+            "open",
+            "rescan",
+            "actors",
+        ):
+            self.preview.closed.set()
+            self.preview = None
         if op in ("project", "rescan", "actors"):
             if op == "project" and self.initial_tree and not payload:
                 self.initial_tree = False
@@ -210,6 +222,8 @@ class Forms:
             }
         if op not in (
             "open",
+            "website",
+            "websiteundo",
             "preview",
             "review",
             "save",
@@ -225,7 +239,23 @@ class Forms:
             raise StudioError("Open the form again before editing it.")
         if op == "open":
             self.opened.discard(target)
+        if op in ("website", "websiteundo"):
+            saving = payload.get("mode") == "save" or "digest" in payload
+            if saving and (
+                not payload.get("digest") or payload.get("acknowledged") is not True
+            ):
+                raise StudioError("Review the HTML settings before saving.")
         result = self.session.request(op, **payload)
+        if op == "website" and payload.get("mode") == "preview":
+            if __package__:
+                from .website import Preview
+            else:
+                # The native launch also runs with -I from a release bundle.
+                if str(HERE) not in sys.path:
+                    sys.path.insert(0, str(HERE))
+                from website import Preview
+            self.preview = Preview(result.get("website_document"))
+            return {"url": self.preview.url, "website": result["website"]}
         if op in ("open", "save"):
             if result.get("source_only"):
                 raise StudioError(result["source_only"])

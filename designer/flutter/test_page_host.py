@@ -13,6 +13,7 @@ from contextlib import contextmanager
 from http.client import HTTPConnection
 from pathlib import Path
 from threading import Thread
+from urllib.parse import urlsplit
 
 from hug_studio import PROTOCOL_TAG
 from hug_studio.session import Session, StudioError
@@ -118,6 +119,96 @@ class PageHost(unittest.TestCase):
             names.add("app.py")
             self.assertEqual(self.app.read_bytes(), app)
         self.assertEqual({f.name for f in self.root.iterdir()}, names)
+
+    def test_website_css_preview_is_single_use_and_only_the_companion_changes(self):
+        source = b"""import hug
+hug.site(navigation=[("Home", "/")])
+
+@hug.page("/")
+def home():
+    return hug.column(hug.heading("Shipping"), hug.text("Get a quote."))
+"""
+        self.app.write_bytes(source)
+        settings = self.app.with_suffix(".hug.toml")
+        css = "h1 { color: #225e98; }"
+        for assets in (None, self.assets):
+            with self.subTest(web=bool(assets)), bridge(self.root, assets) as call:
+                home = next(t for t in call("actors")["targets"] if t["name"] == "home")
+                target = home["target"]
+                with self.assertRaises(StudioError):
+                    call(
+                        "website", target=target, mode="preview", revision="x", css=css
+                    )
+                opened = call("open", target=target)
+                self.assertIsNone(opened["website"])
+                fields = {"target": target, "revision": opened["revision"], "css": css}
+                with self.assertRaises(StudioError):
+                    call(
+                        "website",
+                        mode="preview",
+                        html="<script>bad()</script>",
+                        **fields,
+                    )
+                with self.assertRaises(StudioError):
+                    call(
+                        "website",
+                        mode="preview",
+                        **{**fields, "css": "@import 'a.css';"},
+                    )
+
+                preview = call("website", mode="preview", **fields)
+                self.assertNotIn("website_document", preview)
+                self.assertNotIn("html", preview)
+                url = urlsplit(preview["url"])
+                self.assertEqual((url.scheme, url.hostname), ("http", "127.0.0.1"))
+                self.assertRegex(url.path, r"^/[0-9a-f]{48}$")
+
+                def get(path, headers=None, url=url):
+                    client = HTTPConnection(url.hostname, url.port, timeout=3)
+                    try:
+                        client.request("GET", path, headers=headers or {})
+                        reply = client.getresponse()
+                        return reply.status, reply.headers, reply.read()
+                    finally:
+                        client.close()
+
+                self.assertEqual(get("/api")[0], 404)
+                self.assertEqual(get(url.path, {"Host": "bad.invalid"})[0], 404)
+                code, headers, body = get(url.path)
+                self.assertEqual(code, 200)
+                self.assertEqual(headers["Cache-Control"], "no-store")
+                for rule in (
+                    "sandbox",
+                    "default-src 'none'",
+                    "form-action 'none'",
+                    "frame-ancestors 'none'",
+                ):
+                    self.assertIn(rule, headers["Content-Security-Policy"].split("; "))
+                self.assertIn(b".hug.composed main h1{color:#225e98;}", body)
+                self.assertNotIn(b"href=", body)
+                self.assertNotIn(b"<script", body)
+                with self.assertRaises(OSError):
+                    get(url.path)
+
+                review = call("website", mode="review", **fields)
+                self.assertEqual(review["website"], preview["website"])
+                self.assertIn("+[_html]", review["diff"])
+                self.check_project(source)
+                with self.assertRaises(StudioError):
+                    call("website", mode="save", digest=review["digest"], **fields)
+                saved = call(
+                    "website",
+                    mode="save",
+                    digest=review["digest"],
+                    acknowledged=True,
+                    **fields,
+                )
+                self.assertIn(css, settings.read_text())
+                self.assertEqual(call("open", target=target)["website"]["css"], css)
+                inverse = {"target": target, "token": saved["reverse"]}
+                undo = call("websiteundo", **inverse)
+                call("websiteundo", digest=undo["digest"], acknowledged=True, **inverse)
+                self.check_project(source)
 
     def test_board_create_switch_hosts_change_connection_and_review_inverses(self):
         with bridge(self.root) as direct:
