@@ -64,6 +64,38 @@ Future<void> _tap(WidgetTester t, Finder finder) async {
 }
 
 void main() {
+  testWidgets('Field target changes leave the draft intact without running', (
+    t,
+  ) async {
+    final session = _Session();
+    await session.open(t, const {
+      'kind': 'column',
+      'children': [
+        {
+          ..._writer,
+          'inputs': {
+            'activity.name': {
+              'narrow': {'label': 'Task', 'hint': 'Brief title', 'rows': 3},
+            },
+          },
+        },
+      ],
+    });
+    TextField input() => t.widget<TextField>(find.byType(TextField));
+    expect(input().decoration!.labelText, contains('Activity name'));
+    await t.enterText(find.byType(TextField), 'Bench');
+    t.view.physicalSize = const Size(390, 830);
+    await t.pumpAndSettle();
+    expect(input().decoration!.labelText, contains('Task'));
+    expect(input().maxLines, 3);
+    expect(input().controller!.text, 'Bench');
+    t.view.physicalSize = const Size(1040, 860);
+    await t.pumpAndSettle();
+    expect(input().maxLines, 1);
+    expect(input().controller!.text, 'Bench');
+    expect(session.writes, 0);
+    expect(session.reads, 0);
+  });
   testWidgets(
     'Resolve nested content by simulated renderer and width without rebinding',
     (t) async {
