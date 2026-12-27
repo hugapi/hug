@@ -535,3 +535,31 @@ fn rename_repairs_order_visibility_and_group_in_one_validated_candidate() {
     assert!(plan_module(&tools, text, file, None, &order, &stale_group).is_err());
     assert!(plan_module(&tools, text, "project", None, &[], &Organization::default()).is_err());
 }
+
+#[test]
+fn file_edit_preserves_unloaded_siblings_but_checks_local_order() {
+    use hug_source::adaptive::settings::plan_file;
+    let mut symbols = tools();
+    symbols.retain(|s| s.path.starts_with("nested"));
+    let inherited =
+        "[project]\r\norder = ['tools.py:total', 'nested/tools.py:later'] # retained\r\n";
+    let candidate = plan_file(
+        &symbols,
+        inherited,
+        "nested/tools.py",
+        Some("stack"),
+        &[],
+        &Organization::default(),
+    )
+    .unwrap();
+    assert!(candidate.starts_with(inherited));
+    assert!(plan_file(
+        &symbols,
+        inherited,
+        "nested/tools.py",
+        None,
+        &["nested/tools.py:missing".into()],
+        &Organization::default()
+    )
+    .is_err());
+}

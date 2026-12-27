@@ -158,6 +158,7 @@ pub(super) struct ToolLayout {
     pub layout: String,
     pub sections: Vec<Section>,
     pub reason: String,
+    pub visual: Option<adaptive::visual::Description>,
 }
 
 pub(super) fn tools(
@@ -166,7 +167,7 @@ pub(super) fn tools(
     symbols: &mut [source::Symbol],
     explain: bool,
 ) -> Result<ToolLayout, String> {
-    let (model, origins) = resolve(root, path, symbols)?;
+    let (model, origins, visual) = resolve(root, path, symbols)?;
     if explain && symbols.len() > 1 {
         for entry in &model.entries {
             if let Some(reason) = &entry.reason {
@@ -184,6 +185,7 @@ pub(super) fn tools(
         layout: model.layout,
         sections,
         reason: origins.layout_reason,
+        visual,
     })
 }
 
@@ -191,7 +193,14 @@ fn resolve(
     root: &Path,
     path: &Path,
     symbols: &mut [source::Symbol],
-) -> Result<(adaptive::Model, adaptive::settings::Origins), String> {
+) -> Result<
+    (
+        adaptive::Model,
+        adaptive::settings::Origins,
+        Option<adaptive::visual::Description>,
+    ),
+    String,
+> {
     let canonical = root.canonicalize().map_err(|e| e.to_string())?;
     let root = canonical.as_path();
     let parent = path.parent().ok_or("Choose a local module.")?;
@@ -213,7 +222,15 @@ fn resolve(
         .to_str()
         .ok_or("Use a UTF-8 module name.")?
         .replace(std::path::MAIN_SEPARATOR, "/");
-    adaptive::settings::resolve_model(adaptive::project(symbols), &settings, &module, true)
+    let (model, origins) =
+        adaptive::settings::resolve_model(adaptive::project(symbols), &settings, &module, true)?;
+    let visual = if settings.is_empty() {
+        None
+    } else {
+        let visual = adaptive::visual::describe(symbols, &settings, &module)?;
+        (visual.design != adaptive::visual::Design::default()).then_some(visual)
+    };
+    Ok((model, origins, visual))
 }
 
 #[derive(serde::Serialize)]
@@ -273,7 +290,7 @@ pub(super) fn inspect(root: &Path, target: &str, json: bool) -> Result<u8, Strin
             "No public functions. Check __all__ and private names.".to_owned()
         }
         Registration::Undeclared => {
-            let (model, settings) = resolve(root, &path, &mut symbols)?;
+            let (model, settings, _) = resolve(root, &path, &mut symbols)?;
             origins = settings;
             sections = adaptive::sections(&model, &origins.organization);
             let visible: std::collections::BTreeSet<_> =

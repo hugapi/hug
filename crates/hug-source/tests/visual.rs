@@ -1,0 +1,71 @@
+use hug_source::{
+    adaptive::visual::{describe, plan, Design},
+    symbols_from_text, Symbol,
+};
+use serde_json::json;
+use std::path::Path;
+const SCOPE: &str = "activities.py";
+const BASE:&str="[project]\r\norder = ['sibling.py:a'] # keep\r\n[modules.'activities.py']\r\nhidden = ['activities.py:export_activity']\r\n";
+fn tools() -> Vec<Symbol> {
+    symbols_from_text(Path::new(SCOPE), include_str!("fixtures/activities.py")).unwrap()
+}
+fn sample() -> Design {
+    serde_json::from_value(json!({"blocks":[
+ {"kind":"heading","id":"h","text":"Today's activities"},
+ {"kind":"text","id":"t","text":"Add a project."},
+ {"kind":"tool","id":"tool_42","target":"activities.py:export_activity"},
+ {"kind":"spacer","id":"space"}],
+ "results":{"activities.py:activities":{"wide":{"kind":"table","fields":["timestamp","title"]},"narrow":{"kind":"cards","title":"title","subtitle":"author"}}}})).unwrap()
+}
+#[test]
+fn review_preserves_unrelated_text_and_hidden_placements() {
+    let symbols = tools();
+    let design = sample();
+    let saved = plan(&symbols, BASE, SCOPE, &design).unwrap();
+    assert!(saved.starts_with(BASE));
+    assert!(!saved.replace("\r\n", "").contains('\n'));
+    let desc = describe(&symbols, &saved, SCOPE).unwrap();
+    assert_eq!(desc.design, design);
+    assert_eq!(
+        desc.results["activities.py:activities"].columns,
+        ["title", "author", "timestamp"]
+    );
+    assert!(!serde_json::to_string(&desc).unwrap().contains("_internal"));
+    assert_eq!(plan(&symbols, &saved, SCOPE, &design).unwrap(), saved);
+    let cleared = plan(&symbols, &saved, SCOPE, &Design::default()).unwrap();
+    assert_eq!(
+        describe(&symbols, &cleared, SCOPE).unwrap().design,
+        Design::default()
+    );
+}
+#[test]
+fn refuse_stale_results_duplicate_placements_and_private_fields() {
+    let symbols = tools();
+    let mut design = sample();
+    let saved = plan(&symbols, BASE, SCOPE, &design).unwrap();
+    for stale in [
+        saved.replace("author", "_internal"),
+        saved.replace("timestamp", "removed"),
+        saved.replace("version = 1", "version = 2"),
+        saved.replace("export_activity", "_private"),
+    ] {
+        assert!(describe(&symbols, &stale, SCOPE).is_err(), "{stale}");
+    }
+    design.blocks.push(design.blocks[0].clone());
+    assert!(plan(&symbols, BASE, SCOPE, &design).is_err());
+}
+#[test]
+fn timeline_requires_visible_time() {
+    let mut design = sample();
+    let view = design
+        .results
+        .get_mut("activities.py:activities")
+        .unwrap()
+        .narrow
+        .as_mut()
+        .unwrap();
+    view.kind = "timeline".into();
+    view.time = Some("timestamp".into());
+    let saved = plan(&tools(), BASE, SCOPE, &design).unwrap();
+    assert!(describe(&tools(), &saved.replace("timestamp", "author"), SCOPE).is_err());
+}

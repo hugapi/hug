@@ -1,0 +1,154 @@
+use super::{Block, Design, Symbol, Views};
+use serde::Deserialize;
+use std::collections::BTreeMap;
+use toml::Spanned;
+
+#[derive(Deserialize)]
+struct Document {
+    #[serde(default)]
+    visual: BTreeMap<String, Spanned<Section>>,
+}
+
+#[derive(Deserialize, Default)]
+#[serde(deny_unknown_fields)]
+struct Section {
+    version: u8,
+    blocks: Option<Spanned<Vec<Block>>>,
+    results: Option<Spanned<BTreeMap<String, Views>>>,
+}
+
+fn parse(text: &str, scope: &str) -> Result<Option<Spanned<Section>>, String> {
+    if text.len() > 65536 {
+        return Err("Keep hug.layout.toml at most 64 KiB.".into());
+    }
+    let mut doc: Document = toml::from_str(text).map_err(|e| {
+        format!(
+            "Check the visual layout in hug.layout.toml near byte {}.",
+            e.span().map_or(0, |s| s.start)
+        )
+    })?;
+    let section = doc.visual.remove(scope);
+    if section.as_ref().is_some_and(|s| s.get_ref().version != 1) {
+        return Err("Unsupported visual layout version. Use version 1 or update hug.".into());
+    }
+    Ok(section)
+}
+
+pub(super) fn read(text: &str, scope: &str) -> Result<Design, String> {
+    let Some(section) = parse(text, scope)? else {
+        return Ok(Design::default());
+    };
+    let section = section.into_inner();
+    Ok(Design {
+        blocks: section.blocks.map(Spanned::into_inner).unwrap_or_default(),
+        results: section.results.map(Spanned::into_inner).unwrap_or_default(),
+    })
+}
+
+fn quote(text: &str) -> String {
+    serde_json::to_string(text).unwrap()
+}
+
+// Only validated strings, arrays of strings and named tables occur here.
+fn inline(value: &serde_json::Value) -> String {
+    match value {
+        serde_json::Value::Object(map) => format!(
+            "{{ {} }}",
+            map.iter()
+                .map(|(key, value)| {
+                    let key = if key.bytes().all(|b| b.is_ascii_alphanumeric() || b == b'_') {
+                        key.clone()
+                    } else {
+                        quote(key)
+                    };
+                    format!("{key} = {}", inline(value))
+                })
+                .collect::<Vec<_>>()
+                .join(", ")
+        ),
+        _ => value.to_string(),
+    }
+}
+
+pub fn plan(
+    symbols: &[Symbol],
+    text: &str,
+    scope: &str,
+    design: &Design,
+) -> Result<String, String> {
+    super::describe_design(symbols, text, scope, design.clone())?;
+    let original = read(text, scope)?;
+    if original == *design {
+        return Ok(text.to_owned());
+    }
+    let newline = if text.contains("\r\n") { "\r\n" } else { "\n" };
+    let mut candidate = text.to_owned();
+    let mut edits = Vec::new();
+    let mut missing = String::new();
+    let header = format!("[visual.{}]", quote(scope));
+    let (section, position) = if let Some(span) = parse(text, scope)? {
+        let range = span.span();
+        if !text[range.clone()].starts_with('[') {
+            return Err("Use a separate visual table to preserve manual settings.".into());
+        }
+        let position = text[range.end..]
+            .find('\n')
+            .map_or(text.len(), |idx| range.end + idx + 1);
+        (span.into_inner(), position)
+    } else {
+        missing.push_str(&format!("{header}{newline}version = 1{newline}"));
+        (Section::default(), text.len())
+    };
+    let mut change =
+        |key: &str, span: Option<std::ops::Range<usize>>, value: String| -> Result<(), String> {
+            if let Some(span) = span {
+                let old = &text[span.clone()];
+                if (old.contains('\n') && old.contains('#'))
+                    || (key == "results" && !old.starts_with('{'))
+                {
+                    return Err(format!(
+                        "Edit {key} manually to preserve custom TOML or comments."
+                    ));
+                }
+                edits.push((span, value));
+            } else {
+                missing.push_str(&format!("{key} = {value}{newline}"));
+            }
+            Ok(())
+        };
+    if design.blocks != original.blocks {
+        let mut value = String::from("[");
+        for block in &design.blocks {
+            value.push_str(&format!(
+                "{newline}  {},",
+                inline(&serde_json::to_value(block).unwrap())
+            ));
+        }
+        if !design.blocks.is_empty() {
+            value.push_str(newline)
+        }
+        value.push(']');
+        change("blocks", section.blocks.as_ref().map(Spanned::span), value)?;
+    }
+    if design.results != original.results {
+        change(
+            "results",
+            section.results.as_ref().map(Spanned::span),
+            inline(&serde_json::to_value(&design.results).unwrap()),
+        )?;
+    }
+    edits.sort_by_key(|(span, _)| std::cmp::Reverse(span.start));
+    for (span, value) in edits {
+        candidate.replace_range(span, &value)
+    }
+    if !missing.is_empty() {
+        if position > 0 && !text[..position].ends_with('\n') {
+            missing.insert_str(0, newline)
+        }
+        candidate.insert_str(position, &missing);
+    }
+    if super::describe(symbols, &candidate, scope)?.design != *design {
+        return Err("Review the visual layout manually. Its effective values differ.".into());
+    }
+    Ok(candidate)
+}
