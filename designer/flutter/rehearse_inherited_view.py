@@ -37,9 +37,23 @@ def trial(browser, root, studio, runtime):
             click(page, "Stock Result")
             if step == 1:
                 click(page, "Table")
-            page.get_by_role("checkbox", name="Narrow", exact=True).dispatch_event(
-                "click"
-            )
+            if step == 0:
+                click(page, "Edit Wide result")
+                click(page, "Table")
+                click(page, "Edit Narrow result")
+                click(page, "Cards")
+                expect(
+                    page.get_by_role("group", name="Cards · Narrow").first
+                ).to_be_attached()
+                click(page, "Undo")
+                expect(
+                    page.get_by_role("group", name="Table · Wide").first
+                ).to_be_attached()
+                expect(button(page, "Editing Narrow").first).to_be_attached()
+                click(page, "Undo")
+                expect(button(page, "Review changes")).to_be_disabled()
+            else:
+                click(page, "Edit Narrow result")
             switch = page.get_by_role("switch", name="Search this page")
             if step == 0:
                 switch.dispatch_event("click")
