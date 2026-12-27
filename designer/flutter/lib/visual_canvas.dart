@@ -692,6 +692,12 @@ class _CanvasState extends State<_Canvas> {
       throw const FormatException('No changes to save.');
     if (!mounted) return;
     final refreshHistory = history && reply['refresh_history'] == true;
+    final sharedFields = reply['shared_fields'] == true;
+    if (!history && sharedFields != model.stagedFields.isNotEmpty) {
+      throw const FormatException(
+        'The review did not match the field draft. Check your installed studio version.',
+      );
+    }
     final approved = refreshHistory
         ? await _confirmRefresh(context, reply, history: plan['history'])
         : await _confirm(
@@ -700,9 +706,12 @@ class _CanvasState extends State<_Canvas> {
                 ? 'Review Python and layout'
                 : history
                 ? 'Review saved changes'
+                : sharedFields
+                ? 'Review layout and shared fields'
                 : 'Review hug.layout.toml',
             message: [
               model.scope,
+              if (sharedFields) 'Review all changes together. Shared field settings follow the function across views.',
               ..._strings(reply["review"]),
               if (!history)
                 for (final e in model.resultSources.entries)
@@ -727,6 +736,7 @@ class _CanvasState extends State<_Canvas> {
       throw const FormatException(
         'Save not confirmed. Check the file before trying again.',
       );
+    if (sharedFields) fieldUndo = null;
     if (creating) {
       sketch = null;
       model.saved = '';
@@ -1611,11 +1621,15 @@ class _CanvasState extends State<_Canvas> {
       ],
     ),
   );
+  bool get canStageFields =>
+      !blank && !creating && model.source['shared_fields'] == true;
+  bool get reviewFirst => model.dirty && !canStageFields;
+
   Future<void> editInput(VisualInput input, {FieldUndo? undo}) => guard(
     () async {
-      if (model.dirty || creating || model.inputAt(selection) != input) return;
+      if (reviewFirst || creating || model.inputAt(selection) != input) return;
       final doc = await widget.request({'op': 'open', 'target': input.target});
-      if (!mounted || model.dirty || model.inputAt(selection) != input) return;
+      if (!mounted || reviewFirst || model.inputAt(selection) != input) return;
       final field = FieldDraft.read(input, doc);
       final shown = (model.tools[input.tool]['fields'] as List).singleWhere(
         (f) => f['name'] == input.name,
@@ -1629,6 +1643,8 @@ class _CanvasState extends State<_Canvas> {
           'The input changed on disk. Refresh the canvas before editing.',
         );
       }
+      final prior = model.stagedFields[input.tool]?[input.name];
+      if (prior != null) field.resume(prior);
       if (undo != null) {
         field.inverse = undo;
         field.values = undo.before;
@@ -1639,6 +1655,18 @@ class _CanvasState extends State<_Canvas> {
 
   Widget editField(FieldDraft field) => VisualFieldEditor(
     draft: field,
+    stage: !model.dirty || !canStageFields
+        ? null
+        : () => setState(() {
+            model.stageField(
+              field.input,
+              field.revision,
+              field.matchesDisk ? null : field.values,
+              field.presentation,
+            );
+            fieldDraft = null;
+            generation++;
+          }),
     request: widget.request,
     preview: (values) => VisualPreview(
       key: previewKey,
@@ -1964,11 +1992,13 @@ class _CanvasState extends State<_Canvas> {
       field: !selectedResult && selection?.contains('/') == true
           ? selection!.split('/').last
           : null,
-      reviewLayoutFirst: model.dirty,
+      reviewLayoutFirst: reviewFirst,
+      stagedField:
+          input != null && model.stagedFields[input.tool]?[input.name] != null,
       redoField: fieldUndo?.redo == true,
       onEditField: input == null
           ? null
-          : model.dirty
+          : reviewFirst
           ? () => review()
           : () => editInput(input),
       onUndoField: input != null && !model.dirty && fieldUndo?.input == input

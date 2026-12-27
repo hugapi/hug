@@ -97,6 +97,14 @@ class VisualDesign {
     try {
       apply();
       final shown = members.toSet();
+      for (final tool in stagedFields.keys) {
+        if (!shown.contains(tool)) {
+          draft = jsonDecode(before);
+          rejection =
+              'Save or undo staged field changes before excluding $tool.';
+          return;
+        }
+      }
       for (final pair in resultSources.entries) {
         if (!shown.contains(pair.key) ||
             !shown.contains(pair.value) ||
@@ -268,8 +276,38 @@ class VisualDesign {
     );
   }
 
-  // Enrichment allocates new input maps. Keep this edit out of layout diffs,
-  // form behaviour, the source snapshot and the layout undo stack.
+  // The same snapshot history restores a field and its surrounding layout.
+  // Only sparse values and source identity go to the planner.
+  Data get stagedFields => draft['_fields'] ?? const <String, dynamic>{};
+  Data get _layout => {...draft}..remove('_fields');
+
+  void stageField(
+    VisualInput input,
+    String revision,
+    Data? values,
+    Data presentation,
+  ) => edit(() {
+    final fields = draft['_fields'] ??= <String, dynamic>{};
+    final edits = fields[input.tool] ??= <String, dynamic>{};
+    if (values == null) {
+      edits.remove(input.name);
+      if (edits.isEmpty) fields.remove(input.tool);
+      if (fields.isEmpty) draft.remove('_fields');
+      return;
+    }
+    edits[input.name] = {
+      'preview': presentation,
+      'request': <String, dynamic>{
+        'target': input.target,
+        'control': input.control,
+        'revision': revision,
+        'name': input.name,
+        'values': values,
+      },
+    };
+  });
+
+  // Editing temporarily overlays any already staged values.
   List<Data> fieldPreview(VisualInput input, Data presentation) {
     final result = preview;
     for (final block in flatten(result)) {
@@ -326,6 +364,7 @@ class VisualDesign {
               ...f,
               'kind': inputKind(f),
               ...fieldHints(f),
+              ...?stagedFields[key]?[f['name']]?['preview'] as Data?,
               'choices': inputChoices(f),
               'default':
                   f['reference'] == true ||
@@ -825,6 +864,18 @@ class VisualDesign {
     return updated;
   }
 
+  Data? _displayedField(String tool, String name) {
+    final field =
+        stagedFields[tool]?[name]?['preview'] ??
+        (tools[tool]?['fields'] as List? ?? const [])
+            .where((f) => f['name'] == name)
+            .firstOrNull;
+    if (field == null) return null;
+    return {
+      for (final key in ['label', 'hint', 'rows']) key: field[key],
+    };
+  }
+
   /// Compare only editable settings. Never include signatures, samples,
   /// approval IDs or implementation text in the presentation diff.
   String compareLayout(VisualDesign disk) {
@@ -853,7 +904,10 @@ class VisualDesign {
     }
 
     Data settings(VisualDesign m) => {
-      ...m.draft,
+      ...m._layout,
+      for (final tool in stagedFields.keys)
+        for (final name in stagedFields[tool].keys)
+          '$tool / $name': m._displayedField(tool, name),
       'appearance': {
         for (final layer in m.layers) layer['scope']: layer['rules'],
       },
@@ -938,7 +992,12 @@ class VisualDesign {
     'scope': scope,
     'visual_revision': source['revision'],
     'order': source['order'] ?? <int>[],
-    ...draft,
+    ..._layout,
+    if (stagedFields.isNotEmpty)
+      'shared_fields': [
+        for (final tool in stagedFields.values)
+          for (final field in tool.values) field['request'],
+      ],
   };
 }
 

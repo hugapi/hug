@@ -144,6 +144,7 @@ class VisualInspector extends StatelessWidget {
     this.onEditField,
     this.onUndoField,
     this.reviewLayoutFirst = false,
+    this.stagedField = false,
     this.redoField = false,
     required this.onChange,
     required this.onEditFunction,
@@ -159,7 +160,7 @@ class VisualInspector extends StatelessWidget {
   final List<Data> ancestors;
   final String? field;
   final VoidCallback? onEditField, onUndoField;
-  final bool reviewLayoutFirst, redoField;
+  final bool reviewLayoutFirst, redoField, stagedField;
   final ValueChanged<Data> onChange;
   final VoidCallback? onEditFunction, onDuplicate;
   final VoidCallback? onRemove;
@@ -246,6 +247,10 @@ class VisualInspector extends StatelessWidget {
                       if (input['hint']?.isNotEmpty == true)
                         Text(input['hint']),
                       if (onEditField != null) ...[
+                        if (stagedField)
+                          const Text(
+                            'Shared field in draft · Review with layout',
+                          ),
                         if (reviewLayoutFirst)
                           const Text(
                             'Save the layout before editing field presentation.',

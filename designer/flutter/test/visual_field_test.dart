@@ -3,6 +3,7 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:hug_studio_flutter/main.dart' show Studio;
 import 'package:hug_studio_flutter/projection.dart';
 import 'package:hug_studio_flutter/visual_field.dart';
+import 'package:hug_studio_flutter/visual_design.dart';
 import 'package:hug_studio_flutter/visual_preview.dart';
 import 'package:material_ui/material_ui.dart';
 
@@ -166,7 +167,224 @@ Future<void> edit(WidgetTester t) async {
   await t.pumpAndSettle();
 }
 
+class Combined extends Session {
+  bool marker = true;
+  Data? previous;
+  String? history;
+  @override
+  Data get project {
+    final next = super.project;
+    next['adaptive']['visual']['shared_fields'] = true;
+    next['adaptive'] = <String, dynamic>{
+      ...next['adaptive'],
+      'history': history,
+    };
+    return next;
+  }
+
+  @override
+  Future<Data> request(Data payload) async {
+    final inverse = payload['op'] == 'adaptive_undo';
+    if (!inverse && payload['shared_fields'] == null)
+      return super.request(payload);
+    calls.add(payload);
+    if (!payload.containsKey('digest')) {
+      return {
+        'ok': true,
+        'result': {
+          if (marker) 'shared_fields': true,
+          'review': ['Review both targets'],
+          'diff': '+layout change\n$diff',
+          'digest': 'combined',
+        },
+      };
+    }
+    expect(payload['digest'], 'combined');
+    if (stale) return {'ok': false, 'error': 'Presentation changed on disk.'};
+    final old = overrides;
+    if (inverse) {
+      overrides = previous!;
+      history = history == 'undo' ? 'redo' : 'undo';
+    } else {
+      final fields = <String, dynamic>{...overrides['fields']};
+      for (final field in payload['shared_fields']) {
+        final key = field['name'];
+        if (field['values'].isEmpty) {
+          fields.remove(key);
+        } else {
+          fields[key] = field['values'];
+        }
+      }
+      overrides = {...overrides, 'fields': fields};
+      history = 'undo';
+    }
+    previous = old;
+    version++;
+    return {
+      'ok': true,
+      'result': {'saved': true},
+    };
+  }
+}
+
+Future<void> stage(WidgetTester t) async {
+  await t.enterText(box('Label (optional)'), 'Header');
+  await t.pumpAndSettle();
+  await edit(t);
+  await click(t, find.text('Apply to draft'));
+}
+
 void main() {
+  test('Restoring layout retains only staged overrides, prevents hiding, and unstages cleanly', () {
+    final session = Combined();
+    final model = VisualDesign(session.project['adaptive']['visual']);
+    final input = model.inputAt('writer/$name')!;
+    final original = VisualDesign(session.project['adaptive']['visual'])
+        .proposal();
+    model.edit(() => model.draft['layout'] = 'stack');
+    model.stageField(
+      input,
+      session.revision,
+      {'hint': 'Copy'},
+      {'label': inherited, 'hint': 'Copy'},
+    );
+    model.edit(() => model.draft['layout'] = 'inherit');
+    expect(model.dirty, isTrue);
+    expect((model.proposal()..remove('shared_fields')), original);
+    model.exclude(create);
+    expect(model.rejection, contains('staged field changes'));
+    expect(model.inputAt('writer/$name'), input);
+    model.stageField(input, session.revision, null, {});
+    expect(model.dirty, isFalse);
+    expect(model.proposal(), original);
+  });
+
+  testWidgets('Saving shared fields retires an earlier standalone inverse', (
+    t,
+  ) async {
+    final session = Combined();
+    await open(t, session);
+    await edit(t);
+    await click(t, find.text('Review field change'));
+    await click(t, find.text('Save field change'));
+    expect(find.text('Undo field change'), findsOneWidget);
+    await t.enterText(box('Label (optional)'), 'Header');
+    await t.pumpAndSettle();
+    await click(t, find.text('Edit field'));
+    await t.enterText(box('Field hint'), 'Check cover');
+    await t.pumpAndSettle();
+    await click(t, find.text('Apply to draft'));
+    await click(t, find.text('Review changes'));
+    expect(session.calls.last['shared_fields'].single['values'], {
+      'label': 'Book title',
+      'hint': 'Check cover',
+    });
+    await click(t, find.text('Save changes'));
+    expect(find.text('Undo field change'), findsNothing);
+    await click(t, find.byTooltip('Undo'));
+    await click(t, find.text('Undo layout'));
+    expect(find.text('Undo field change'), findsNothing);
+    expect(preview(t).blocks.first['form']['fields'][0]['label'], 'Book title');
+  });
+
+  testWidgets(
+    'One review for a layout and sparse shared edits with local and saved undo',
+    (t) async {
+      final session = Combined();
+      await open(t, session);
+      await stage(t);
+      String label() => preview(t).blocks.first['form']['fields'][0]['label'];
+      expect(label(), 'Book title');
+      expect(session.calls.map((m) => m['op']), ['project', 'open']);
+      await click(t, find.byTooltip('Undo'));
+      expect(label(), inherited);
+      expect(preview(t).blocks.first['label'], 'Header');
+      await click(t, find.byTooltip('Redo'));
+      await click(t, find.text('Edit field'));
+      expect(label(), 'Book title');
+      await t.enterText(box('Field hint'), 'Use cover');
+      await t.pumpAndSettle();
+      await click(t, find.text('Apply to draft'));
+      await click(t, find.byKey(const ValueKey('select:0:writer/active')));
+      await click(t, find.text('Edit field'));
+      await click(t, find.byTooltip('Reset Field label'));
+      await click(t, find.text('Apply to draft'));
+      expect(preview(t).blocks.first['form']['fields'][1]['label'], 'Active');
+      await click(t, find.text('Review changes'));
+      expect(find.text('Review layout and shared fields'), findsOneWidget);
+      expect(find.textContaining('Review both targets'), findsOneWidget);
+      expect(session.calls.last.containsKey('_fields'), isFalse);
+      expect(session.calls.last['shared_fields'], [
+        {
+          'target': 1,
+          'name': name,
+          'control': 'text',
+          'revision': 'source-0',
+          'values': {'label': 'Book title', 'hint': 'Use cover'},
+        },
+        {
+          'target': 1,
+          'name': 'active',
+          'control': 'checkbox',
+          'revision': 'source-0',
+          'values': {},
+        },
+      ]);
+      await click(t, find.text('Cancel'));
+      expect(session.version, 0);
+      expect(label(), 'Book title');
+      await click(t, find.text('Review changes'));
+      await click(t, find.text('Save changes'));
+      expect(label(), 'Book title');
+      await click(t, find.byTooltip('Undo'));
+      expect(find.textContaining('Review both targets'), findsOneWidget);
+      await click(t, find.text('Undo layout'));
+      expect(label(), inherited);
+      await click(t, find.byTooltip('Redo'));
+      await click(t, find.text('Redo layout'));
+      expect(label(), 'Book title');
+      expect(session.version, 3);
+    },
+  );
+
+  testWidgets(
+    'Missing combined receipt or stale save retains the staged label',
+    (t) async {
+      final session = Combined()..marker = false;
+      await open(t, session);
+      await stage(t);
+      await click(t, find.text('Review changes'));
+      expect(
+        find.textContaining('did not match the field draft'),
+        findsOneWidget,
+      );
+      expect(find.text('Save changes'), findsNothing);
+      session.marker = true;
+      session.stale = true;
+      await click(t, find.text('Review changes'));
+      await click(t, find.text('Save changes'));
+      expect(session.version, 0);
+      expect(
+        preview(t).blocks.first['form']['fields'][0]['label'],
+        'Book title',
+      );
+      session.version++;
+      await click(t, find.text('Edit field'));
+      expect(
+        find.textContaining('staged field changed on disk'),
+        findsOneWidget,
+      );
+      await click(t, find.bySemanticsLabel('Compare draft with disk'));
+      expect(find.textContaining('Book title'), findsWidgets);
+      expect(find.textContaining('source-0'), findsNothing);
+      await click(t, find.text('Cancel'));
+      expect(
+        preview(t).blocks.first['form']['fields'][0]['label'],
+        'Book title',
+      );
+    },
+  );
+
   testWidgets(
     'Refresh follows the function but never a removed field or a rebound placement',
     (t) async {

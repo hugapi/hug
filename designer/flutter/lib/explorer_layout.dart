@@ -169,6 +169,10 @@ class _ArrangementState extends State<_Arrangement> {
                   ? 'Review saved changes'
                   : 'Review hug.layout.toml',
               message: [
+                if (result['shared_fields'] == true) ...[
+                  'Review all changes together. Shared field settings follow the function across views.',
+                  ..._strings(result['review']),
+                ],
                 if (predicted != null) _reason(predicted),
                 if (!widget.history) 'Only presentation will change. Python and access controls stay the same.',
               ].join('\n\n'),

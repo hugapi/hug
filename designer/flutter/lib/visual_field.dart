@@ -27,19 +27,32 @@ class FieldDraft {
       'hint': defaults['hint']['value'],
       'rows': doc['preview_rows']?[name] ?? field['rows'],
     };
-    values = before;
+    initial = values = before;
   }
 
   final VisualInput input;
   final String revision, settings;
   final Data _overrides;
   late final Data inherited;
-  late Data values;
+  late Data initial, values;
   FieldUndo? inverse;
   Data get before =>
       _overrides['fields']?[input.name] ?? const <String, dynamic>{};
   Data get presentation => {...inherited, ...values};
-  bool get dirty => !mapEquals(values, before);
+  bool get dirty => !mapEquals(values, initial);
+  bool get matchesDisk => mapEquals(values, before);
+
+  void resume(Data staged) {
+    final request = staged['request'];
+    if (request['target'] != input.target ||
+        request['control'] != input.control ||
+        request['revision'] != revision) {
+      throw const FormatException(
+        'This staged field changed on disk. Compare the draft with disk before editing.',
+      );
+    }
+    initial = values = request['values'];
+  }
 
   static FieldDraft read(VisualInput input, Data doc) {
     const changed = FormatException(
@@ -104,6 +117,7 @@ class VisualFieldEditor extends StatefulWidget {
     required this.confirm,
     required this.onSaved,
     required this.close,
+    this.stage,
   });
 
   final FieldDraft draft;
@@ -112,6 +126,7 @@ class VisualFieldEditor extends StatefulWidget {
   final Future<bool> Function(String? diff) confirm;
   final Future<void> Function(FieldUndo) onSaved;
   final VoidCallback close;
+  final VoidCallback? stage;
 
   @override
   State<VisualFieldEditor> createState() => _VisualFieldEditorState();
@@ -127,7 +142,7 @@ class _VisualFieldEditorState extends State<VisualFieldEditor> {
   @override
   void initState() {
     super.initState();
-    if (draft.dirty) past.add(draft.before);
+    if (draft.dirty) past.add(draft.initial);
   }
 
   void edit(String key, Object? value, {bool reset = false}) {
@@ -177,6 +192,10 @@ class _VisualFieldEditorState extends State<VisualFieldEditor> {
 
   Future<void> review() async {
     if (busy || committed || !draft.dirty) return;
+    if (widget.stage case final stage?) {
+      stage();
+      return;
+    }
     setState(() {
       busy = true;
       problem = null;
@@ -287,10 +306,14 @@ class _VisualFieldEditorState extends State<VisualFieldEditor> {
       if (!committed)
         FilledButton(
           onPressed: busy || !draft.dirty ? null : review,
-          child: const Text('Review field change'),
+          child: Text(
+            widget.stage == null ? 'Review field change' : 'Apply to draft',
+          ),
         ),
-      const Text(
-        'Simulated inputs only. Python and the layout stay unchanged.',
+      Text(
+        widget.stage == null
+            ? 'Simulated inputs only. Python and the layout stay unchanged.'
+            : 'Review shared fields and layout together before saving. Applying to the draft writes no files.',
       ),
     ],
   );
