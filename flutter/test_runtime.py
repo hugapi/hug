@@ -1321,11 +1321,15 @@ runpy.run_path(sys.argv[0], run_name="__main__")
 
     def opener_failure(self, missing):
         patch = f"""
-import runpy, subprocess, sys
+import os, runpy, subprocess, sys
+os.environ.update(WORKSHOP_KIM="private-canary", BROWSER="custom", TZ="UTC")
 original = subprocess.Popen
 def launch(args, **options):
     if args[0] != "/usr/bin/xdg-open":
         return original(args, **options)
+    env = options["env"]
+    assert "WORKSHOP_KIM" not in env and "BROWSER" not in env
+    assert env["TZ"] == "UTC" and env["PATH"].startswith("/usr/bin:/bin")
     if {missing}:
         raise FileNotFoundError("private-canary " + args[1])
     return original(["/bin/sh", "-c", 'echo private-canary "$1" >&2; exit 9', "test", args[1]], **options)
@@ -1334,6 +1338,10 @@ sys.argv.pop(0)
 runpy.run_path(sys.argv[0], run_name="__main__")
 """
         self.command = [*self.command[:2], "-c", patch, *self.command[2:-1]]
+        self.source.write_text(
+            'import os\nassert os.environ.get("WORKSHOP_KIM") == "private-canary"\n'
+            + TOOLS
+        )
         self.start("quote")
         deadline = time.monotonic() + 4
         while (
@@ -1364,7 +1372,14 @@ runpy.run_path(sys.argv[0], run_name="__main__")
             return subprocess.run(
                 [*self.command[:3], "quote"],
                 check=False,
-                env={**os.environ, "DISPLAY": "private-canary"},
+                env={
+                    **os.environ,
+                    "DISPLAY": "private-canary",
+                    "WORKSHOP_JO": "private-canary",
+                    "BROWSER": "custom",
+                    "TZ": "UTC",
+                    "GTK_PATH": "/missing",
+                },
                 cwd=self.root,
                 capture_output=True,
                 timeout=8,
@@ -1381,7 +1396,10 @@ runpy.run_path(sys.argv[0], run_name="__main__")
             self.assertNotIn(bytes(self.root), run.stderr)
             self.assertFalse(self.calls.exists())
         closed = launch(
-            f"#!/bin/sh\necho 'hug:1 {json.dumps(QUOTE)}'\nread reply\nexit 4\n"
+            "#!/bin/sh\n"
+            '[ "$DISPLAY" = "private-canary" ] && [ "$TZ" = "UTC" ] || exit 8\n'
+            '[ -z "$WORKSHOP_JO$BROWSER$GTK_PATH" ] || exit 9\n'
+            f"echo 'hug:1 {json.dumps(QUOTE)}'\nread reply\nexit 4\n"
         )
         self.assertEqual(closed.returncode, 4)
         self.assertNotIn(b"Could not start", closed.stderr)
