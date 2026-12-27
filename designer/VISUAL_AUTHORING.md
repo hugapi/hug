@@ -832,6 +832,15 @@ arrows, saved wide table and narrow cards and verified one write and one
 refresh. The automated Chromium trial took 0.90 seconds to open and 6.73
 seconds from canvas to save. These timings measure the driver only.
 
+The installed browser editor rejected a maximum of 310 while the
+minimum was 340. Clearing the minimum let the author review and save.
+The independent app at width 599 measured 310 with that maximum, 567
+after explicit Automatic and 440 after Reset. At width 600 all three
+runs measured 440. Each change was reopened before the next edit.
+The same installed build passed the blank-to-activities, workshop target,
+gallery and crowded row rehearsals. The coordinated private beta update
+retained the prior pair `d5181998` and `59d9bef1` for rollback.
+
 ### Reproduce the browser checks
 
 Use the scripts in this checkout from the `designer` directory. The
@@ -852,7 +861,7 @@ python -IB flutter/rehearse_nested.py "$studio" --app-launcher "$runtime"
 The following independent workflows use the same two launchers.
 
 ```sh
-for trial in proportions resize target_size fields workshop views custom correction navigation elapsed reuse visibility \
+for trial in proportions resize target_size target_bounds fields workshop views custom correction navigation elapsed reuse visibility \
     field_target hierarchy image website filters promotion bind gallery paging manual_visibility organization sections result_repairs search layers linked_sketch page_edges role_switch multi_bind layer_move flow
 do
     python -IB "flutter/rehearse_${trial}.py" "$studio" --app-launcher "$runtime" || exit 1
