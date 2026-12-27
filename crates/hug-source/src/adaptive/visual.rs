@@ -59,6 +59,9 @@ pub struct FormOptions {
 #[derive(Clone, Debug, Default, PartialEq, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
 pub struct Variant {
+    /// A display leaf can disappear without removing or activating a control.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub visible: Option<bool>,
     #[serde(skip_serializing_if = "Option::is_none")]
     pub text: Option<String>,
     #[serde(skip_serializing_if = "Option::is_none")]

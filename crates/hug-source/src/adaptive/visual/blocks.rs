@@ -25,8 +25,8 @@ pub(super) fn check(
     let mut ids = std::collections::BTreeMap::new();
     let mut links = Vec::new();
     let mut tools = BTreeSet::new();
-    let mut queue: Vec<_> = blocks.iter().rev().map(|b| (b, 1, false)).collect();
-    while let Some((b, depth, layered)) = queue.pop() {
+    let mut queue: Vec<_> = blocks.iter().rev().map(|b| (b, 1, false, false)).collect();
+    while let Some((b, depth, layered, tab)) = queue.pop() {
         if depth > 12 || ids.len() >= 512 {
             return Err("Use at most 12 nested levels and 512 placements per module.".into());
         }
@@ -50,6 +50,9 @@ pub(super) fn check(
             }
             super::super::appearance::check_targets(&b.variants)?;
             for variant in b.variants.values() {
+                if variant.visible.is_some() && (tab || container || kind == "tool") {
+                    return Err(invalid("Only display content can change visibility. Inside tabs, put the content in a column so the tab stays available."));
+                }
                 if variant == &super::Variant::default()
                     || variant.padding.is_some_and(|n| n > 128)
                     || variant.gap.is_some_and(|n| !container || n > 128)
@@ -119,10 +122,9 @@ pub(super) fn check(
             ("tool", None, Some(target)) if eligible.contains(target) && tools.insert(target) => {}
             (_, None, None) if container => {
                 queue.extend(
-                    b.children
-                        .iter()
-                        .rev()
-                        .map(|child| (child, depth + 1, layered || kind == "stack")),
+                    b.children.iter().rev().map(|child| {
+                        (child, depth + 1, layered || kind == "stack", kind == "tabs")
+                    }),
                 );
             }
             _ => {
@@ -245,6 +247,23 @@ mod tests {
         ] {
             assert!(!valid(rules));
         }
+    }
+    #[test]
+    fn display_visibility_cannot_change_membership_or_switch_tabs() {
+        let allowed = BTreeSet::from(["a.py:f".into()]);
+        let visible = json!({"narrow":{"visible":false},"web+narrow":{"visible":true}});
+        let heading = json!({"id":"help","kind":"heading","text":"Help","variants":visible});
+        let tool = json!({"id":"write","kind":"tool","target":"a.py:f"});
+        let validate = |item| check(&[serde_json::from_value(item).unwrap()], &allowed, "a.py");
+        assert!(validate(heading.clone()).is_ok());
+        let mut action = tool.clone();
+        action["variants"] = visible.clone();
+        assert!(validate(action).is_err());
+        assert!(
+            validate(json!({"id":"row","kind":"row","children":[tool],"variants":visible}))
+                .is_err()
+        );
+        assert!(validate(json!({"id":"switch","kind":"tabs","children":[heading,tool]})).is_err());
     }
     #[test]
     fn containment() {
