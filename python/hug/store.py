@@ -247,6 +247,7 @@ class _Collection(Generic[_T]):
             schema[key] = {
                 "type": schema[key],
                 "reference": target._name,
+                **({"archived": ref.archived} if ref.archived is not None else {}),
                 "owner": ref.owner,
                 "source_owner": reference_owner if ref.owner is not None else None,
             }
@@ -305,10 +306,10 @@ class _Collection(Generic[_T]):
             self._check_payload,
         )
 
-    def _check_payload(self, db, payload):
+    def _check_payload(self, db, payload, previous=None):
         if self._requirements or self._references or self._bounds:
             # Check exactly what will be stored, after stale/replay checks.
-            self._check_write(db, self._values(payload, json.loads))
+            self._check_write(db, self._values(payload, json.loads), previous)
 
     def _check_bound(self, key, value):
         rule = self._bounds.get(key)
@@ -317,13 +318,13 @@ class _Collection(Generic[_T]):
                 raise ValueError("Private record field outside its bounds.")
             raise InputError(key, f"Must be {rule.requirement()}.")
 
-    def _check_write(self, db, data):
+    def _check_write(self, db, data, previous=None):
         for key in self._bounds:
             self._check_bound(key, data[key])
-        self._check_links(db, data)
+        self._check_links(db, data, previous)
         evaluate(self._requirements, data.__getitem__)
 
-    def _check_links(self, db, data):
+    def _check_links(self, db, data, previous=None):
         # A selection made during form validation may already be stale.
         # Inspect the target on the writer's connection without constructors.
         for key, ref in self._references.items():
@@ -336,11 +337,19 @@ class _Collection(Generic[_T]):
             _, payload = self._database._lookup(
                 db, target._name, target._schema, identifier
             )
-            if ref.owner is not None:
+            # Archived targets can remain on historical rows. Always recheck
+            # ownership, even when the target identity has not changed.
+            selecting = previous is None or previous.get(key) != identifier
+            if ref.owner is not None or (ref.archived is not None and selecting):
                 values = target._values(
                     payload, json.JSONDecoder(object_pairs_hook=_unique_fields).decode
                 )
-                if data[self._reference_owner] != values[ref.owner]:
+                if ref.archived is not None and selecting and values[ref.archived]:
+                    raise Conflict(_CONFLICT)
+                if (
+                    ref.owner is not None
+                    and data[self._reference_owner] != values[ref.owner]
+                ):
                     raise Conflict(_CONFLICT)
 
     def _restrict_links(self, db, identifier, changes=None):
@@ -432,7 +441,16 @@ class _Collection(Generic[_T]):
         if link is not None:
             # Never implicitly change nullability, retarget an existing link,
             # or combine an access change with an unrelated schema change.
-            if before != {**after, link: after[link]["type"]}:
+            existing = before.get(link)
+            adding_archive = (
+                "archived" in after[link]
+                and isinstance(existing, dict)
+                and "archived" not in existing
+                and {**existing, "archived": after[link]["archived"]} == after[link]
+            )
+            if before != {**after, link: after[link]["type"]} and not (
+                adding_archive and before == {**after, link: existing}
+            ):
                 raise ValueError(
                     "Link one existing integer field at a time without other schema changes."
                 )
@@ -484,7 +502,10 @@ class _Collection(Generic[_T]):
                 for (payload,) in db.execute(
                     "SELECT payload FROM hug_records WHERE collection=?", (self._name,)
                 ):
-                    self._check_links(db, self._values(payload, decode))
+                    data = self._values(payload, decode)
+                    self._check_links(
+                        db, data, {k: v for k, v in data.items() if k != link}
+                    )
             return plan
 
     def migrate(
@@ -497,7 +518,8 @@ class _Collection(Generic[_T]):
         """Backfill nullable or constant fields and allow extra choices in one transaction.
 
         Use link="field" on its own to turn a stored integer into a declared
-        Reference. Keep the same integer values, nullability and revisions.
+        Reference or add its archive flag while all linked targets are active.
+        Keep the same integer values, nullability and revisions.
         For a file, choose a new private path for a complete backup. In memory,
         omit backup. A matching collection needs no changes or backup.
         For records with hug.require, approve checking every existing row
@@ -534,7 +556,10 @@ class _Collection(Generic[_T]):
                     last = _positive(identifier)
                     _positive(version)
                     data = self._values(payload, decode, additions)
-                    self._check_write(db, data)
+                    # Existing links survive a later archive. Check new links
+                    # and backfilled reference values like new assignments.
+                    previous = {k: v for k, v in data.items() if k not in plan.fields}
+                    self._check_write(db, data, previous)
                     checked += 1
                     if link is not None:
                         continue
@@ -586,12 +611,13 @@ class _Collection(Generic[_T]):
             db,
             payload,
         ):
-            previous = self._decode(payload, decode)
+            original = self._values(payload, decode)
+            previous = self._restore(original)
             proposed = self._decode(payload, decode)
             for key, value in changes.items():
                 object.__setattr__(proposed, key, value)
             encoded = self._encode(proposed)
-            self._check_payload(db, encoded)
+            self._check_payload(db, encoded, original)
             changed = {k for k, v in changes.items() if getattr(previous, k) != v}
             if changed:
                 self._restrict_links(db, identifier, changed)

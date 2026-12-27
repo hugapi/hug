@@ -292,3 +292,25 @@ the same file. Run backups, migrations and exports separately. The store
 cannot roll back external effects such as a message you sent. Calling
 `start` directly runs ordinary Python. The collection still enforces its
 own constraints and references.
+
+## Retire a choice and keep its history
+
+Give Project a field `archived: bool = False` and declare the policy on
+the selectable ID. Use the same annotation on the stored session and form.
+
+```python
+ProjectID = Annotated[int, hug.Reference(projects, label="title", archived="archived")]
+```
+
+After checking permission, call `projects.update(entry, revision, archived=True)`.
+Searches omit it. A stale submission or a new link fails even if someone
+still has the old ID. Existing sessions can still be corrected without
+changing the project. Read historical labels through an authorized
+`projects.get(entry)`. A direct lookup bypasses picker policy. Restore
+the choice by setting the flag to False with its current revision.
+Deletion remains blocked while other records link to it.
+
+For existing data, back up and migrate the boolean field first. Before
+retiring any project, review `sessions.plan_migration(link="project")`
+and migrate that link alone with a fresh backup as above. Every current
+selection must still be active. This change cannot remove an owner check.
