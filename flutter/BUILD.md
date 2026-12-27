@@ -95,42 +95,55 @@ select the same revision. Refreshing the second must leave its open draft
 on that revision. The test also checks Tab and Enter, an unrelated unsaved
 note and history after restart.
 
-## Pair a private Linux preview
+## Check the packaged Linux clients
 
-This is a checkout-only maintainer procedure. Ordinary projects need
-neither Dart nor the SDK. Use a disposable copy of the beta with core
-`2ee3b782` and studio `ec223895`. Prepare it with
-[the private beta staging instructions](../PRIVATE_BETA.md#maintainer-handoff).
-Use the matching trusted studio build directory containing `launch.py`,
-`web_host.py`, `linux/` and `web/`. Check the shared controls revision
-before testing. Keep the application and studio assets outside the project.
+Build the core and Flutter app wheels from the same source. Pair them with
+the compatible Linux hug studio wheel containing its Flutter clients.
+Use a new temporary virtual environment. Set `core` and `studio` to the
+two wheel paths and `scratch` to a fresh directory. No Qt package or
+separately installed preview bundle is needed.
 
 ```bash
-python3.12 -IB tools/beta/install_preview.py "$trial" "$studio"
-"$trial/start" status
-"$trial/start" python -IB flutter/test_runtime.py
-python -IB flutter/test_browser.py --launcher "$trial/start"
+python3.12 -IB tools/build_flutter_wheel.py --out "$scratch/renderer"
+python3.12 -m venv "$scratch/check"
+python="$scratch/check/bin/python"
+"$python" -m pip install --no-index "$core" "$scratch"/renderer/*.whl "$studio"
+"$python" -IB tools/beta/smoke.py 3.0.0-alpha.2+protocol.28
+"$python" -IB flutter/test_runtime.py
+"$python" -IB flutter/test_project_picker.py
+```
+
+The staging check verifies both Linux executables have execute permission.
+It opens the shipping controls through the web studio API and checks that
+the Python file stayed untouched and its import marker stayed absent. It
+then runs a separate trusted web app and submits an international quote
+for 10 through the session API. The expected result is 45.0. This check
+needs loopback sockets and no display. Older Qt installations retain their
+original native and web studio checks for rollback.
+
+Exercise the actual widgets separately with a disposable paired launcher.
+The browser tests need Playwright and Chromium in the driver environment.
+The Linux driver uses the private session described above.
+
+```bash
 python -IB flutter/test_example_loading.py --launcher "$trial/start"
-python -IB flutter/test_pair.py "$trial/start"
+python -IB flutter/test_journal.py --launcher "$trial/start"
 /usr/bin/python3 -IB flutter/native_smoke.py "$trial/start" --installed
 ```
 
-The first command prints an immutable bundle name and the SHA-256 of its
-file manifest. Record that digest from the tested installation. The browser
-tests need Playwright with Chromium and use disposable SQLite data. Check
-studio's native editor, the offline guide and interactive completion too.
-After verification use the same inputs with the original private launcher.
+On Linux x86-64 with CPython 3.12.16, core and renderer from `60c42d84`
+passed the staging check with studio `f7252d7f` and again with the later
+studio wheel whose SHA-256 starts with `f646c58b`. Removing execute permission
+from either Linux client or introducing a PySide6 module prevented approval.
+Two previous Qt installations passed their original checks.
 
-```bash
-python3.12 -IB tools/beta/install_preview.py "$home" "$studio" --verified-sha256 "$tested"
-"$home/start" status
-```
-
-The installer rejects an unknown launcher or a mismatched bundle, keeps
-the pre-preview launcher as `start.before-flutter` and changes no project
-or wheel. Existing shells keep their environment. Omit `--flutter` to use
-the established interfaces. The preview is available only with its matched
-wheel receipt. A rollback to a different receipt disables it for new shells.
+The installed app also passed the example and journal checks in Chromium
+and on the isolated Linux desktop. In a separate nested project trial,
+selecting `shop/billing.py` and canceling left the package and module import
+markers absent. Trusting that selection and submitting 10 then produced
+12.5 exactly once on each surface. The nested trial used temporary drivers.
+The six project picker and 32 runtime bridge tests used the installed
+core with the matching source adapter.
 
 ## Protocol boundary
 

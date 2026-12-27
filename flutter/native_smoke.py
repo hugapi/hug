@@ -7,6 +7,7 @@ import signal
 import subprocess
 import tempfile
 import time
+from collections import namedtuple
 from contextlib import ExitStack, contextmanager
 from pathlib import Path
 
@@ -108,7 +109,11 @@ def close_window(pid):
     call(f"/Scripting/Script{number}", "org.kde.kwin.Script.run")
 
 
-def rehearse(launcher, *, installed):
+Controls = namedtuple("Controls", "nodes find tap focused value enter")
+
+
+def controls(application):
+    """Bind an AT-SPI driver to one Flutter application on the private display."""
     # GI can bind to a session during import. Load it only after isolation.
     import gi
 
@@ -125,7 +130,7 @@ def rehearse(launcher, *, installed):
         desktop = Atspi.get_desktop(0)
         for i in range(desktop.get_child_count()):
             app = desktop.get_child_at_index(i)
-            if app and app.get_name() == "org.hugapi.hug_flutter":
+            if app and app.get_name() == application:
                 yield from walk(app)
 
     def find(role, label):
@@ -159,6 +164,12 @@ def rehearse(launcher, *, installed):
         if not Atspi.EditableText.set_text_contents(find("text", label), text):
             raise AssertionError(f"Cannot set {label}")
         wait(lambda: value(label) == text, f"Set {label}")
+
+    return Controls(nodes, find, tap, focused, value, enter)
+
+
+def rehearse(launcher, *, installed):
+    nodes, find, tap, focused, value, enter = controls("org.hugapi.hug_flutter")
 
     def launch(target):
         if installed:

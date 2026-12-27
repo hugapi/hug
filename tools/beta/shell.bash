@@ -31,3 +31,23 @@ GUIDE
 
 printf 'Welcome to hug 3 private beta preview.\n%s\n\n' "$HUG_BETA_VERSION"
 hug-guide
+
+if [[ ${HUG_APP_RENDERER-} == flutter ]]; then
+    printf '\nFlutter apps and studio. Try hug-offline for a walkthrough.\n'
+    hug-offline() {
+        cat <<'GUIDE'
+Start in shipping. Open hug design . or hug design --web .
+Review a label change, save it, close studio and run hug ui . or hug web .
+For a semantic HTML form use hug web --html calculate_shipping.
+
+From shipping, try cd ../flutter-first/practice and hug ui .
+Use fictional data. Add an entry, edit the row, close and reopen with hug web .
+For your own work start in a new directory. Use hug design . to create a
+function, review its source, implement it in Python and refresh studio.
+GUIDE
+    }
+    hug-morning() { cat "$HUG_BETA_HOME/projects/workshop/MORNING.md"; }
+    hug-execution() { cat "$HUG_BETA_HOME/projects/execution/MORNING.md"; }
+    [[ ! -f "$HUG_BETA_HOME/projects/workshop/MORNING.md" ]] || echo 'Type hug-morning for the workshop.'
+    [[ ! -f "$HUG_BETA_HOME/projects/execution/MORNING.md" ]] || echo 'Type hug-execution for worker exercises.'
+fi

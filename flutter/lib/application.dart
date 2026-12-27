@@ -8,6 +8,7 @@ import 'sign_in.dart';
 import 'tool_browser.dart';
 
 part 'row_editor.dart';
+part 'site_navigation.dart';
 
 typedef Data = Map<String, dynamic>;
 typedef Request = Future<Data> Function(Data);
@@ -99,13 +100,15 @@ class _PageState extends State<ApplicationPage> {
       case 'column':
       case 'row':
       case 'grid':
+        final spacing =
+            context.findAncestorStateOfType<_SiteState>()?.spacing ?? 18.0;
         final children = (node['children'] as List).cast<Data>();
         final across =
             node['kind'] != 'column' && width >= 740 && children.length > 1;
         final size = across ? (width - 20) / 2 : width;
         return Wrap(
           spacing: 20,
-          runSpacing: 18,
+          runSpacing: spacing,
           children: [
             for (final child in children)
               SizedBox(width: size, child: _node(child, size)),
@@ -121,6 +124,8 @@ class _PageState extends State<ApplicationPage> {
         );
       case 'text':
         return Text(node['text']);
+      case 'link':
+        return _PageLink(link: node);
       case 'form':
         Future<Data> submit(Data values) async {
           final answer = await _request({
@@ -195,6 +200,14 @@ class _PageState extends State<ApplicationPage> {
         return const Center(child: CircularProgressIndicator());
       }
       final root = snapshot.data!['root'] as Data;
+      if (snapshot.data?['navigation'] case final Data navigation) {
+        return _Site(
+          initial: root,
+          navigation: navigation,
+          request: widget.request,
+          refreshOnResume: widget.refreshOnResume,
+        );
+      }
       if (root['kind'] == 'sidebar') {
         return ToolBrowser(
           tools: (root['children'] as List).cast<Data>(),
@@ -248,6 +261,7 @@ class _RecentState extends State<_Recent> {
   String? _page;
   String? _next;
   int _generation = 0;
+  bool _visible = true;
   late final StreamSubscription<String> _subscription;
   Timer? _poll;
   AppLifecycleListener? _lifecycle;
@@ -280,7 +294,17 @@ class _RecentState extends State<_Recent> {
     _load();
   }
 
+  @override
+  void didChangeDependencies() {
+    super.didChangeDependencies();
+    final visible = TickerMode.valuesOf(context).enabled;
+    if (visible == _visible) return;
+    _visible = visible;
+    if (_visible) _load();
+  }
+
   Future<void> _load() async {
+    if (!_visible) return;
     final generation = ++_generation;
     List<dynamic>? rows;
     String? next;

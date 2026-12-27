@@ -131,6 +131,25 @@ class Candidate(unittest.TestCase):
         self.assertEqual(self.output.read_text(), text)
         self.assertEqual(self.run_check.call_count, 2)
 
+    def test_flutter_replaces_qt_in_the_verified_artifact_set(self):
+        renderer = self.root / "hug_flutter-example.whl"
+        renderer.write_bytes(b"app")
+        wheels = self.pair.return_value["wheels"]
+        for old in self.extras[1:]:
+            del wheels[old.name]
+        wheels[renderer.name] = self.main.__globals__["wheel"]["artifact"](renderer)[
+            "sha256"
+        ]
+        index = self.args.index("--qt")
+        self.args[index : index + 3] = ["--flutter", str(renderer)]
+        self.main(self.args)
+        self.pair.assert_called_once_with(
+            self.core, self.extras[0], [], flutter=renderer
+        )
+        self.assertEqual(
+            json.loads(self.output.read_text())["previews"]["wheels"], wheels
+        )
+
     def test_changed_distribution_fails_before_execution(self):
         for path in (self.core, self.source):
             data = path.read_bytes()

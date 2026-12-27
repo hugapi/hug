@@ -1,10 +1,14 @@
 # Flutter-first migration
 
 See [HOPE 330](https://github.com/hugapi/HOPE/blob/91f2d53359981499ec94f373adb420fbaa75c125/all/HOPE-330--Flutter-Application-Rendering.md).
-Development branch `codex/hug-3`. Baseline 99f075f9. Installed 907fd808 + b7a20553 with flutter-e88337d7ac56d771. Start with `~/Projects/hug-beta/start`, then run
+Development branch `codex/hug-3`. Baseline 99f075f9. Linux private beta,
+protocol 28. Open `~/Projects/hug-beta/start` and try each command separately.
 
 ```bash
-hug-flutter
+hug ui calculate_shipping
+hug web calculate_shipping
+hug design .
+hug design --web .
 cd "$HUG_BETA_HOME/projects/flutter-first/practice"
 hug ui .
 # After closing, check the same history in a browser
@@ -12,17 +16,25 @@ hug web .
 ```
 
 Add a fictional entry, select it for correction and check that its identity
-and the number of rows stay fixed. The shell selector covers both studio
-hosts too. This transitional bundle retains Qt for the previous shell
-defaults and the previous Flutter studio for function edits. Open another
-terminal to return to the defaults. `~/Projects/hug-beta/start rollback`
-restores 5d325709 + b7a20553 and flutter-2d5062306556acc5 at this checkpoint.
-A scratch installation rejected a protocol mismatch without switching,
-rolled back and updated again with edits intact.
+and the number of rows stay fixed. The active launcher selects Flutter in new
+terminals. The previous tools open with `~/Projects/hug-beta/start previous`
+without switching the active version. `~/Projects/hug-beta/start rollback`
+restores 907fd808 + b7a20553 and flutter-e88337d7ac56d771 at this checkpoint.
+A scratch installation rejected a protocol mismatch without switching and
+retained edits across rollback. Existing terminals keep their versions.
 
-[Separate Qt-free wheel trials](research/flutter-pair.md) cover shipping,
-inert studio edits, responsive drafts and HTML without scripts. Timings
-and hashes apply to those builds only.
+| Active Linux wheels | Source | Bytes |
+| --- | --- | ---: |
+| hug 3.0.0a2 | 60c42d84 | 7,676,072 |
+| hug-flutter 0.1.0a1 | 60c42d84 | 18,182,978 |
+| hug-studio 0.1.0a1 | 541bdde6 | 31,110,430 |
+
+Total 56,969,480 bytes compared with 98,417,873 for the previous four
+wheels, excluding the unchanged optional SDK and separate preview assets.
+The active venv has no PySide6. The optional Qt source and older test
+adapters remain during migration. Use `hug web --html` for semantic HTML.
+[Earlier wheel timings](research/flutter-pair.md) and
+[cross-host trials](research/flutter-studio2.md) apply to their listed builds.
 
 ## Decision and responsibilities
 
@@ -44,11 +56,11 @@ A dash means unverified. Record widget and bridge checks separately.
 | Source | Desktop | Web | Studio desktop | Studio web | Required check |
 | --- | --- | --- | --- | --- | --- |
 | greeting | 007 | – | – | – | spaces, 007 and empty |
-| shipping | 45 | exact field name | – | – | bounds and examples |
+| shipping | 12.5, examples | 45, examples | inert label save | inert open | bounds and examples |
 | shipping + sum | – | reflow and results | – | – | simultaneous forms and reflow |
 | practice | selected, stale, reopen | two clients, narrow | – | – | selected row, conflict and restart |
 | workshop | selected, stale, reopen | two clients, narrow | – | – | row edit on Android too |
-| board | – | – | – | – | focus, refresh and paging |
+| board | close during read | persisted row | – | narrow | focus, refresh and paging |
 | protected desk | – | – | – | – | role denial, revocation, stale draft |
 | nested library | – | – | – | – | import marker, aliases, trust |
 | large project | – | – | – | – | search, switching and keyboard |
@@ -56,7 +68,7 @@ A dash means unverified. Record widget and bridge checks separately.
 
 ## Queue
 
-1. Verify the client wheel in a Qt-free environment. Test incompatible
+1. Repeat the Qt-free wheel checks on every new client. Test incompatible
    clients before import, native and browser transports, semantic HTML
    without scripts, first frame, memory and package size.
 2. Exercise correction and retained drafts. Extend guarded pages, multiple

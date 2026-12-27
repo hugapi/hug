@@ -45,6 +45,9 @@ class Session:
     """Only selected placements are addressable. Python callables stay in the worker."""
 
     def __init__(self):
+        self.navigation = None
+        self.link = None
+        self.destinations = ()
         self.protected = None
         self.account = None
         self.access = None
@@ -79,9 +82,10 @@ class Session:
                 "date",
                 "time",
                 "datetime",
+                "strings",
             ):
                 raise Unsupported(
-                    "Use a simple scalar or Literal for this Flutter preview."
+                    "Choose a scalar, Literal, list[str] or supported dataclass."
                 )
             if kind == "bool" and required:
                 kind, choices = "str", ["true", "false"]
@@ -94,7 +98,10 @@ class Session:
             controls.append(
                 {
                     "name": field,
-                    "label": options.get("label", title(field)),
+                    "label": options.get(
+                        "label", " · ".join(map(title, field.split(".")))
+                    ),
+                    **({"max_items": _native.MAX_ITEMS} if kind == "strings" else {}),
                     "hint": hint,
                     "rows": rows,
                     "required": required,
@@ -108,7 +115,7 @@ class Session:
             controls.sort(key=lambda field: settings["order"].index(field["name"]))
         self.forms[key] = (
             prepared,
-            {c["name"]: c["nullable"] for c in controls},
+            {c["name"]: c for c in controls},
             selected_text,
         )
         return {
@@ -136,6 +143,10 @@ class Session:
             }
         if kind in ("heading", "text"):
             return {"kind": kind, "text": node[1]}
+        if kind in ("link", "page_link"):
+            if self.link is None or (kind == "page_link" and node[4]):
+                return {"kind": "link", "text": node[1]}
+            return self.link(node[1], node[2])
         if kind == "form":
             _, key, plan, button, clear, focus, _, destructive, _ = node
             if not destructive:
@@ -209,6 +220,7 @@ class Session:
                 _worker._handler,
                 desktop=True,
                 session=guard,
+                destinations=self.destinations,
                 row_edits=True,
             )
             self.root = self.component(build(_actor=guard.actor))
@@ -225,6 +237,8 @@ class Session:
     def respond(self, message):
         with self.lock:
             try:
+                if self.navigation is not None:
+                    return self.navigation.respond(message)
                 if self.protected is not None:
                     if self.account is None or "access" not in message:
                         return self._authorize(message)
@@ -303,16 +317,22 @@ class Session:
             return reply
         if message["action"] != "submit" or set(message) != {"action", "id", "values"}:
             raise ValueError
-        prepared, nullable, selected_text = self.forms[key]
+        prepared, controls, selected_text = self.forms[key]
         values = message["values"]
-        if type(values) is not dict or not values.keys() <= nullable.keys():
+        if type(values) is not dict or not values.keys() <= controls.keys():
             raise ValueError
         inputs = {}
         for field, value in values.items():
             if field in selected_text and type(value) is not str:
                 raise ValueError
-            if value is None and nullable[field]:
+            if value is None and controls[field]["nullable"]:
                 inputs["_hug_null." + field] = "true"
+            elif controls[field]["kind"] == "strings":
+                if type(value) is not list:
+                    raise ValueError
+                # Rust checks the item count and every element before calling
+                # Python. Preserve order, duplicates, newlines and empty items.
+                inputs[field] = value
             elif type(value) is bool:
                 inputs[field] = "true" if value else "false"
             elif type(value) is str:
@@ -504,6 +524,8 @@ def select(target, *, reviewed=None):
         "time",
         "datetime-local",
     }
+    if not selected_text:
+        controls.add("repeatable_text")
     names = [
         item["name"]
         for item in items
@@ -516,7 +538,7 @@ def select(target, *, reviewed=None):
                 (f["control"] or "").removeprefix("nullable_") in controls
                 or f["name"] in selected_text
             )
-            and "." not in f["name"]
+            and (not selected_text or "." not in f["name"])
             for f in item["fields"]
         )
     ]
@@ -604,12 +626,11 @@ def prepare(session, module, path, names, aw, text_review, presentation=None):
     if names is None:
         route = (presentation or {}).get("page") or "/"
         sign_in = (presentation or {}).get("sign_in", False)
-        pages = [b for b in bindings(module) if b.kind == "page" and b.name == route]
+        entries = tuple(bindings(module))
+        pages = [b for b in entries if b.kind == "page" and b.name == route]
         if len(pages) != 1 or pages[0].template or "{" in route:
             raise Unsupported("Select an existing fixed component route with --page.")
         _worker.prepare_site(module)
-        if "__hug_site__" in vars(module):
-            raise Unsupported("Choose hug web --html for an authored site.")
         binding = pages[0]
         params = _worker.shape(binding.function).parameters
         if binding.provide or sign_in:
@@ -622,15 +643,19 @@ def prepare(session, module, path, names, aw, text_review, presentation=None):
                     "Use --sign-in only with a protected page taking _actor."
                 )
             session.protected = (route, binding, aw)
+            session.destinations = entries
             return
         if params:
             raise Unsupported(
                 "Use a parameterless page or a protected page with --sign-in."
             )
-        build = _pages.describe(
-            pages[0].function, aw, _worker._handler, desktop=True, row_edits=True
-        )
-        session.root = session.component(build())
+        from hug._flutter_navigation import Navigation
+
+        site = vars(module).get("__hug_site__")
+        navigation = Navigation(Session, entries, site, aw)
+        page = navigation.open(route)
+        # Keep the existing single-page wire format for simple apps.
+        session.navigation = navigation if site or page.links else page
         return
     forms = []
     with _worker.planning():

@@ -200,6 +200,77 @@ def event(day: date, at: time, happened: datetime):
         self.assertIn("revision", submit(edit, **values)["errors"])
         self.assertEqual(rows(), [updated])
 
+    def test_dotted_records_and_string_lists_bind_exactly_once(self):
+        self.source.write_text(
+            """from dataclasses import dataclass
+from pathlib import Path
+@dataclass
+class Place:
+    city: str
+@dataclass
+class Event:
+    where: Place
+    minutes: int
+def reserve(event: Event, tags: list[str], notes: list[str] | None = None):
+    with Path('calls').open('a') as f:
+        print('called', file=f)
+    return [event.where.city, event.minutes, tags, notes]
+""",
+            encoding="utf-8",
+        )
+        self.start("reserve")
+        form = self.send(OPEN)["root"]
+        city, minutes, tags, notes = form["fields"]
+        self.assertEqual(city["label"], "Event · Where · City")
+        self.assertEqual(minutes["name"], "event.minutes")
+        self.assertEqual(tags["kind"], "strings")
+        self.assertEqual(tags["max_items"], 128)
+        self.assertTrue(notes["nullable"])
+        inputs = {
+            "event.where.city": "Cuenca",
+            "event.minutes": "12",
+            "tags": [],
+            "notes": None,
+        }
+
+        def submit(**changes):
+            return self.send(
+                {"action": "submit", "id": "reserve", "values": inputs | changes}
+            )
+
+        self.assertIn("event.minutes", submit(**{"event.minutes": "bad"})["errors"])
+        for invalid in [["a"] * 129, ["ok", 3], [None], [[]]]:
+            self.assertIn("tags", submit(tags=invalid)["errors"])
+        for invalid in [
+            {"event": {"where": {"city": "Chile"}}},
+            {"event._actor": "guest"},
+            {"tags": "a"},
+        ]:
+            self.assertIn("error", submit(**invalid))
+        self.assertFalse(self.calls.exists())
+        self.assertEqual(json.loads(submit()["result"]), ["Cuenca", 12, [], None])
+        values = ["first", "", "first", "  A, B\nC  "]
+        self.assertEqual(
+            json.loads(submit(tags=values, notes=[])["result"]),
+            ["Cuenca", 12, values, []],
+        )
+        self.assertEqual(self.calls.read_text().splitlines(), ["called", "called"])
+
+    def test_dotted_record_does_not_authorize_private_or_unknown_inputs(self):
+        for case in ("_actor: str", "value: Unknown", "token: str"):
+            source = f"""from dataclasses import dataclass
+from pathlib import Path
+Path("imported").touch()
+@dataclass
+class Event:
+    name: str
+    {case}
+def reserve(event: Event):
+    return event.name
+"""
+            self.refuse("reserve", source)
+            self.assertFalse((self.root / "imported").exists())
+
     def test_form_examples_project_only_reviewed_inputs_and_keep_numbers_exact(self):
         self.source.write_text(
             """import hug
@@ -735,13 +806,14 @@ def untyped(number): pass
 def private(number: int, _account='private-canary'): pass
 def placeholder(number: int): raise NotImplementedError()
 def computed(number: int = int("12")): pass
-def unsupported(numbers: list[str]): pass
+def supported(numbers: list[str]): pass
+def unsupported(numbers: list[int]): pass
 """,
             encoding="utf-8",
         )
         self.start(".")
         tools = self.send(OPEN)["root"]["children"]
-        self.assertEqual([tool["id"] for tool in tools], ["quote", "sum"])
+        self.assertEqual([tool["id"] for tool in tools], ["quote", "sum", "supported"])
 
     def test_explicit_file_can_recover_from_ambiguous_project(self):
         (self.root / "_other.py").write_text("def unfinished(", encoding="utf-8")

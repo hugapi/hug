@@ -56,7 +56,7 @@ _hug_preview_complete() {
     else
         _hug_complete
         if (( COMP_CWORD == position )) && [[ --flutter == "${COMP_WORDS[position]-}"* ]]; then
-            COMPREPLY+=(--flutter)
+            [[ " ${COMPREPLY[*]} " == *" --flutter "* ]] || COMPREPLY+=(--flutter)
         fi
     fi
 }
