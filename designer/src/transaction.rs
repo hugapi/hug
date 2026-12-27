@@ -341,6 +341,37 @@ impl Transaction {
         Self::review(root, changes, dependencies)
     }
 
+    fn sketch_names(&self) -> ModuleNames {
+        let mut names = ModuleNames::new(std::iter::empty());
+        for path in self
+            .dependencies
+            .iter()
+            .map(|(p, _)| p)
+            .chain([&self.changes[0].path])
+        {
+            if let Some(stem) = path.to_str().and_then(|p| p.strip_suffix(".py")) {
+                names.files.insert(format!("{stem}.py"));
+                names.stems.insert(stem.to_ascii_lowercase());
+            }
+        }
+        names
+    }
+
+    /// Creating or undoing sketched functions changes just their module.
+    /// The root layout stays a dependency, including when initially absent.
+    pub(crate) fn sketched_functions(
+        root: &Path,
+        change: Change,
+        dependencies: Vec<Dependency>,
+    ) -> Result<Self, String> {
+        let mut tx = Self::prepare(root, vec![change], dependencies)?;
+        let names = tx.sketch_names();
+        tx.dependencies.push((LAYOUT.into(), read_layout(root)?));
+        let tx = Self::review(root, tx.changes, tx.dependencies)?.with_modules(names);
+        tx.verify_current()?;
+        Ok(tx)
+    }
+
     /// Create a new module alongside its exact reviewed layout, or bind
     /// an unchanged layout as a dependency. Never grant a generic mixed
     /// destination to the Python-only constructor.
@@ -366,18 +397,7 @@ impl Transaction {
             after: Some(source),
         };
         let mut tx = Self::prepare(root, vec![change], dependencies)?;
-        let mut names = ModuleNames::new(std::iter::empty());
-        for path in tx
-            .dependencies
-            .iter()
-            .map(|(p, _)| p.as_path())
-            .chain([module])
-        {
-            if let Some(stem) = path.to_str().and_then(|p| p.strip_suffix(".py")) {
-                names.files.insert(format!("{stem}.py"));
-                names.stems.insert(stem.to_ascii_lowercase());
-            }
-        }
+        let mut names = tx.sketch_names();
         names.sketch = Some((stem, timestamp));
         if before.as_deref().unwrap_or_default() == layout {
             tx.dependencies.push((LAYOUT.into(), before));

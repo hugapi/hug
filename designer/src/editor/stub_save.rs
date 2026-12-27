@@ -191,6 +191,22 @@ pub(super) fn check_siblings(
     Ok(())
 }
 
+pub(super) fn check_typing(root: &Path, paths: &[&str]) -> Result<(), String> {
+    if paths.iter().any(|p| p.eq_ignore_ascii_case("typing.py"))
+        || fs::read_dir(root).map_err(|_| STALE)?.any(|entry| {
+            entry
+                .map(|item| {
+                    let key = item.file_name().to_string_lossy().to_ascii_lowercase();
+                    key == "typing" || key.starts_with("typing.")
+                })
+                .unwrap_or(true)
+        })
+    {
+        return Err("Rename the local typing module before importing Literal.".into());
+    }
+    Ok(())
+}
+
 fn proposal(
     root: &Path,
     signature: &Signature,
@@ -204,18 +220,8 @@ fn proposal(
     let mut deps = Vec::new();
     check_siblings(root, &paths, removing, |input| deps.push(input))?;
     let stub = signature::generate(signature)?;
-    if stub.source.starts_with("from typing import ")
-        && (paths.iter().any(|p| p.eq_ignore_ascii_case("typing.py"))
-            || fs::read_dir(root).map_err(|_| STALE)?.any(|entry| {
-                entry
-                    .map(|item| {
-                        let key = item.file_name().to_string_lossy().to_ascii_lowercase();
-                        key == "typing" || key.starts_with("typing.")
-                    })
-                    .unwrap_or(true)
-            }))
-    {
-        return Err("Rename the local typing module before importing Literal.".into());
+    if stub.source.starts_with("from typing import ") {
+        check_typing(root, &paths)?;
     }
     let mut response = signature::describe(signature, &stub)?;
     response["settings"] = json!(signature.path);
@@ -319,7 +325,10 @@ impl Project {
     // Drop the undo lock before reading files. A changed body, even one
     // that still raises NotImplementedError, is the author's own code.
     pub(super) fn unfinished_line(&self, id: usize, revision: &str) -> Option<usize> {
-        if let Some(line) = self.sketch_line(id, revision) {
+        if let Some(line) = self
+            .sketch_line(id, revision)
+            .or_else(|| self.function_line(id, revision))
+        {
             return Some(line);
         }
         let (path, stub) = {

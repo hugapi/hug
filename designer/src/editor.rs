@@ -20,6 +20,7 @@ mod rescan;
 mod reversal;
 mod signature;
 mod site;
+mod sketch_functions;
 pub(crate) use hug_author::existing_site;
 pub(crate) use site::site_routes;
 mod stub_save;
@@ -110,6 +111,21 @@ pub enum Action {
     #[serde(rename = "sketch_signature")]
     SketchSignature {
         signature: signature::Signature,
+    },
+    #[serde(rename = "sketch_functions")]
+    SketchFunctions {
+        signatures: Vec<signature::Signature>,
+        mode: pages::Mode,
+        digest: Option<String>,
+        #[serde(default)]
+        acknowledged: bool,
+    },
+    #[serde(rename = "sketch_functions_undo")]
+    SketchFunctionsUndo {
+        signatures: Vec<signature::Signature>,
+        digest: Option<String>,
+        #[serde(default)]
+        acknowledged: bool,
     },
     Stub {
         signature: signature::Signature,
@@ -292,6 +308,7 @@ pub struct Project {
     example_undo: Mutex<Option<examples::Undo>>,
     website: Mutex<website::State>,
     stub_reversal: Mutex<Option<stub_save::Reversal>>,
+    functions: Mutex<sketch_functions::State>,
     page_baseline: Mutex<Option<management::Baseline>>,
     watch: Mutex<pages::Watch>,
 }
@@ -380,6 +397,7 @@ impl Project {
             example_undo: Mutex::default(),
             website: Mutex::default(),
             stub_reversal: Mutex::default(),
+            functions: Mutex::default(),
             page_baseline: Mutex::default(),
             watch: Mutex::default(),
         })
@@ -415,6 +433,7 @@ impl Project {
             example_undo: Mutex::default(),
             website: Mutex::default(),
             stub_reversal: Mutex::default(),
+            functions: Mutex::default(),
             page_baseline: Mutex::default(),
             watch: Mutex::default(),
         })
@@ -438,6 +457,7 @@ impl Project {
             example_undo: Mutex::default(),
             website: Mutex::default(),
             stub_reversal: Mutex::default(),
+            functions: Mutex::default(),
             page_baseline: Mutex::default(),
             watch: Mutex::default(),
         })
@@ -531,6 +551,31 @@ impl Project {
                 let stub = signature::generate(&signature)?;
                 signature::symbol(&signature, &stub)?;
                 return Ok(serde_json::json!({"valid":true}));
+            }
+            Action::SketchFunctions {
+                signatures,
+                mode,
+                digest,
+                acknowledged,
+            } => {
+                let _guard = if matches!(mode, pages::Mode::Save) {
+                    Some(grouped()?)
+                } else {
+                    None
+                };
+                return self.sketch_functions(&signatures, mode, digest.as_deref(), acknowledged);
+            }
+            Action::SketchFunctionsUndo {
+                signatures,
+                digest,
+                acknowledged,
+            } => {
+                let _guard = if digest.is_some() {
+                    Some(grouped()?)
+                } else {
+                    None
+                };
+                return self.reverse_functions(&signatures, digest.as_deref(), acknowledged);
             }
             Action::Stub {
                 signature,

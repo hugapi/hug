@@ -123,7 +123,7 @@ fn generated(
     Ok(symbols.into_iter().map(editor::Target::from).collect())
 }
 
-fn register(
+pub(super) fn register(
     targets: &mut Vec<std::sync::Arc<editor::Target>>,
     pages: Vec<editor::Target>,
     dormant: bool,

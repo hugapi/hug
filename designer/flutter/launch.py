@@ -45,6 +45,8 @@ PROJECT = frozenset(
         "preview",
         "save",
         "sketch_signature",
+        "sketch_functions",
+        "sketch_functions_undo",
         "stub",
         "sketch",
         "location",
@@ -219,6 +221,19 @@ class Forms:
                 raise StudioError("Preview or review the draft before saving.")
             # Rust accepts a typed design only and rechecks every destination
             # and dependency. A generated ID does not open a form for access.
+            return self.session.request(op, **payload)
+        if op in ("sketch_functions", "sketch_functions_undo"):
+            if not self.directory:
+                raise StudioError("Create functions from a project directory.")
+            saving = "digest" in payload
+            if op == "sketch_functions" and payload.get("mode") != (
+                "save" if saving else "review"
+            ):
+                raise StudioError("Review all functions before saving.")
+            if saving and (
+                payload.get("acknowledged") is not True or not payload["digest"]
+            ):
+                raise StudioError("Review and confirm the exact Python change.")
             return self.session.request(op, **payload)
         if op == "sketch_signature":
             if not self.directory or payload.keys() != {"signature"}:
