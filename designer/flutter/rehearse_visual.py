@@ -262,6 +262,46 @@ def app(browser, root, launcher):
         assert calls.read_text() == "saved\n"
         assert seen == ["submit", "submit", "read"]
 
+        # Drop only the next refresh response after the server has read the
+        # saved record. A retry must not repeat the successful mutation.
+        def lose_refresh(route):
+            req = route.request
+            if (
+                req.method == "POST"
+                and req.post_data_json.get("action") == "read"
+                and req.url == refreshed.value.url
+            ):
+                actual = route.fetch()
+                assert actual.json()["rows"][0][0] == "Next job"
+                route.fulfill(response=actual, json={})
+            else:
+                route.fallback()
+
+        page.route("**/*", lose_refresh)
+        submit.click()
+        expect(
+            page.get_by_role(
+                "group",
+                name="Activities Could not read entries. Try refreshing.",
+                exact=True,
+            )
+        ).to_be_attached()
+        page.unroute("**/*", lose_refresh)
+        assert seen[-2:] == ["submit", "read"]
+        assert calls.read_text() == "saved\nsaved\n"
+        enter(page, "Title (required)", "Unsaved note")
+        with exchange(page, "action", "read") as retry:
+            button(page, "Refresh").click()
+        assert [row[0] for row in retry.value.json()["rows"]] == [
+            "Next job",
+            "Restore bench",
+        ]
+        expect(page.get_by_role("textbox", name="Title (required)")).to_have_value(
+            "Unsaved note"
+        )
+        assert seen == ["submit", "submit", "read", "submit", "read", "read"]
+        assert calls.read_text() == "saved\nsaved\n"
+
 
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
