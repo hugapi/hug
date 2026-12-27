@@ -425,15 +425,19 @@ def describe(
             fields = forms[target]
             if inputs != {field[0] for field in fields}:
                 raise ValueError("Use simple inputs for row corrections.")
-            for _, kind, choices, _, _, nullable, _ in fields:
+            for name, kind, choices, _, _, nullable, _ in fields:
                 kind, choices, _ = control(kind, choices)
                 if (
                     nullable
-                    or choices
+                    or (
+                        choices
+                        and (kind != "str" or name in (edit.identity, edit.revision))
+                    )
                     or kind not in ("str", "nonempty", "int", "float")
                 ):
                     raise ValueError(
-                        "Use non-null text or numeric inputs for row corrections."
+                        "Use non-null text, numbers or string choices for row corrections. "
+                        "Keep the identity and revision free of choices."
                     )
         return result
 

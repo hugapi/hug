@@ -132,6 +132,8 @@ pub struct FileMetadata {
 
 #[derive(Clone, Debug, Serialize)]
 pub struct StaticField {
+    #[serde(skip_serializing_if = "std::ops::Not::not")]
+    pub reference: bool,
     pub name: String,
     #[serde(rename = "type")]
     pub annotation: Option<String>,

@@ -87,6 +87,9 @@ void main() {
     await tester.pumpAndSettle();
     expect(reads.map((r) => r['filters']), [initial, initial]);
     expect(find.bySemanticsLabel('Apply filters · Left'), findsOneWidget);
+    // Each dropdown must be independently discoverable and operable.
+    expect(find.bySemanticsLabel('Edition · Left\nPrint'), findsOneWidget);
+    expect(find.bySemanticsLabel('Category · Left\nAll'), findsOneWidget);
     expect(
       tester
           .widget<OutlinedButton>(find.byType(OutlinedButton).first)

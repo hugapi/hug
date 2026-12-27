@@ -127,4 +127,56 @@ void main() {
     expect(find.text('Opened billing'), findsOneWidget);
     expect(messages.where((msg) => msg['action'] == 'activate').length, 2);
   });
+
+  testWidgets(
+    'content-only review omits execution warnings but still checks the receipt',
+    (tester) async {
+      final calls = <Data>[];
+      await tester.pumpWidget(
+        Application(
+          request: (message) async {
+            calls.add(message);
+            if (message['action'] == 'open') {
+              return {
+                'project': {
+                  'module': 'desk',
+                  'file': 'desk.py',
+                  'review': 'visual-review',
+                  'content_only': true,
+                  'capability': 'forms',
+                  'sections': [],
+                  'initializers': [],
+                  'modules': [],
+                },
+              };
+            }
+            return {
+              'root': {'kind': 'heading', 'text': 'Workshop reminders'},
+            };
+          },
+        ),
+      );
+      await tester.pumpAndSettle();
+      await tester.tap(find.text('Review desk.py'));
+      await tester.pumpAndSettle();
+      expect(
+        find.textContaining('without importing the module'),
+        findsOneWidget,
+      );
+      expect(find.text('Trust and open'), findsNothing);
+      await tester.tap(find.text('Cancel'));
+      await tester.pumpAndSettle();
+      expect(calls.length, 1);
+      await tester.tap(find.text('Review desk.py'));
+      await tester.pumpAndSettle();
+      await tester.tap(find.text('Open screen'));
+      await tester.pumpAndSettle();
+      expect(calls.last, {
+        'action': 'activate',
+        'review': 'visual-review',
+        'trusted': true,
+      });
+      expect(find.text('Workshop reminders'), findsOneWidget);
+    },
+  );
 }

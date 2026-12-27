@@ -3,7 +3,7 @@
 import inspect
 import json
 from collections.abc import Callable
-from dataclasses import dataclass, fields
+from dataclasses import dataclass, fields, is_dataclass
 from typing import Annotated, TypeVar, get_args, get_origin
 
 from ._errors import InputError
@@ -83,11 +83,13 @@ _F = TypeVar("_F", bound=Callable)
 def require(
     predicate: Callable[..., bool], *, field: str, message: str
 ) -> Callable[[_F], _F]:
-    """Check named public scalar inputs before a Hug call. Leave Python calls alone.
+    """Check public inputs on a Hug action or put the rule above @dataclass.
 
     Use a synchronous predicate with the same parameter names as the inputs it
     needs. False rejects the named field with the supplied public correction.
-    Return a bool and keep application effects in the handler.
+    A record rule applies on form, CLI and HTTP input and separately on store
+    inserts and updates. Direct Python calls and constructors stay unchanged.
+    Return a bool and keep application effects out of these checks.
     """
     if (
         not inspect.isfunction(predicate)
@@ -115,8 +117,13 @@ def require(
         )
 
     def declare(function: _F) -> _F:
-        if not inspect.isfunction(function):
-            raise TypeError("Apply hug.require to a Python function.")
+        if isinstance(function, type) and is_dataclass(function):
+            if not {f.name for f in fields(function) if f.init}.issuperset(params):
+                raise ValueError("Use public constructor fields for a record rule.")
+        elif not inspect.isfunction(function):
+            raise TypeError(
+                "Apply hug.require to a Python function or above @dataclass."
+            )
         previous = vars(function).get("__hug_require__", ())
         function.__hug_require__ = (
             (predicate, tuple(params), field, message),
@@ -129,6 +136,32 @@ def require(
 
 class PreconditionError(RuntimeError):
     """The implementation could not evaluate an authored predicate."""
+
+
+def record_requirements(cls, scalar_fields):
+    """Include inherited declarations once, even for multiple inheritance."""
+    rules = tuple(
+        rule
+        for owner in reversed(cls.__mro__)
+        for rule in vars(owner).get("__hug_require__", ())
+    )
+    for _, names, field, _ in rules:
+        if not scalar_fields.issuperset(names):
+            raise ValueError(f"{field}: bind hug.require to public scalar fields")
+    return rules
+
+
+def evaluate(rules, read, prefix=""):
+    """Only the declared False answer can publish a field correction."""
+    for predicate, names, field, message in rules:
+        try:
+            accepted = predicate(**{name: read(name) for name in names})
+        except Exception:  # noqa: BLE001 - private failures are never public corrections
+            raise PreconditionError("Precondition could not be checked.") from None
+        if type(accepted) is not bool:
+            raise PreconditionError("A precondition must return a bool.")
+        if not accepted:
+            raise InputError(prefix + field, message)
 
 
 def requirements(function):
@@ -155,18 +188,8 @@ def preconditions(function, signature, descriptions, binding):
             raise ValueError(f"{field}: bind hug.require to public scalar inputs")
 
     def check(inputs):
-        for predicate, names, field, message in rules:
-            arguments = {
-                name: inputs.get(name, signature.parameters[name].default)
-                for name in names
-            }
-            try:
-                accepted = predicate(**arguments)
-            except Exception:  # noqa: BLE001 - predicate failures must not become public corrections
-                raise PreconditionError("Precondition could not be checked.") from None
-            if type(accepted) is not bool:
-                raise PreconditionError("A precondition must return a bool.")
-            if not accepted:
-                raise InputError(field, message)
+        evaluate(
+            rules, lambda name: inputs.get(name, signature.parameters[name].default)
+        )
 
     return check

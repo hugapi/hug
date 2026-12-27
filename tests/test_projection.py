@@ -6,7 +6,7 @@ import inspect
 import math
 import unittest
 from dataclasses import InitVar, dataclass, field, replace
-from datetime import UTC, datetime
+from datetime import UTC, date, datetime, time
 from typing import Annotated, Any, ClassVar, Literal
 
 import hug
@@ -65,6 +65,16 @@ class TimedActivity:
 
 
 class ProjectionTests(unittest.TestCase):
+    def test_calendar_and_wall_values_do_not_accept_instants(self):
+        day, clock = compile_result(date), compile_result(time)
+        self.assertEqual(day(date(2028, 2, 29)), "2028-02-29")
+        self.assertEqual(clock(time(7, 5)), "07:05:00")
+        with self.assertRaises(ProjectionError):
+            day(datetime(2028, 2, 29))
+        for value in (time(10, tzinfo=UTC), time(10, fold=1), "10:00"):
+            with self.assertRaises(ProjectionError):
+                clock(value)
+
     def setUp(self):
         self.employee = Employee("Ada", SECRET, 150)
         self.dynamic = compile_result(inspect.Signature.empty)

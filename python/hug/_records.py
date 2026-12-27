@@ -3,6 +3,7 @@
 import inspect
 from dataclasses import MISSING, fields, is_dataclass
 
+from ._invariants import evaluate, record_requirements
 from ._projection import _public_hints
 from ._signatures import shape
 
@@ -16,6 +17,7 @@ def describe(cls, path, scalar_fields, converters, records, parents=()):
     if len(records) >= 512:
         raise ValueError(f"{path}: at most 512 nested records")
     members = []
+    scalars = set()
     declared = [f for f in fields(cls) if f.init]
     for field in declared:
         if (
@@ -71,13 +73,33 @@ def describe(cls, path, scalar_fields, converters, records, parents=()):
             raise ValueError(f"{path}.{exc}") from None
         if name in leaf:
             converters[key] = leaf[name]
+        if description[0] not in ("strings", "file"):
+            scalars.add(name)
         yield (key, *description)
     # Children precede parents. Each constructor consumes only its own fields.
-    records.append((path, cls, members))
+    rules = record_requirements(cls, scalars)
+    defaults = (
+        {
+            f.name: f.default
+            for f in declared
+            if f.name in scalars and f.default is not MISSING
+        }
+        if rules
+        else None
+    )
+    records.append((path, cls, members, rules, defaults))
 
 
 def construct(records, values):
-    for path, cls, members in records:
+    # Check every dotted input before *any* constructor or factory runs.
+    for path, _, members, rules, defaults in records:
+        if rules:
+            submitted = defaults.copy()
+            submitted.update(
+                (name, values[key]) for name, key in members if key in values
+            )
+            evaluate(rules, submitted.__getitem__, path + ".")
+    for path, cls, members, _, _ in records:
         values[path] = cls(
             **{k: values.pop(key) for k, key in members if key in values}
         )

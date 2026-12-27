@@ -27,6 +27,7 @@ from ._examples import example
 from ._invariants import Length, Range, require
 from ._lifespan import lifespan
 from ._pages import HTML as html
+from ._references import Reference
 from ._registry import assets, cli, get, page, post, site, stream, ui
 
 __all__ = [
@@ -38,6 +39,7 @@ __all__ = [
     "NonEmpty",
     "Page",
     "Range",
+    "Reference",
     "TextArea",
     "assets",
     "cli",

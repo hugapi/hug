@@ -738,7 +738,10 @@ class _HugFormState extends State<HugForm> {
         children: [
           if (hint != null) Text(hint),
           if (id.isNotEmpty && !checked)
-            Text(_choosing == name ? 'Current: $selected' : selected),
+            Semantics(
+              container: true,
+              child: Text(_choosing == name ? 'Current: $selected' : selected),
+            ),
           if (_choosing == name)
             _ReferenceSearch(
               name: name,
@@ -772,6 +775,7 @@ class _HugFormState extends State<HugForm> {
             const Text('This form cannot look up records.'),
           if (error != null)
             Semantics(
+              container: true,
               liveRegion: true,
               child: Text(
                 error,

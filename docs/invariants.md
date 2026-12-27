@@ -85,6 +85,51 @@ is an implementation failure. Use this for public scalar operations and form
 actions. Keep authorization and transactional checks separate. Avoid effects
 in predicates. Static tools and live field validation never call them.
 
+## Reuse a relationship on a record
+
+Place the same decorator **above** `@dataclass`. Name the public constructor
+fields the check needs. Use a short correction you can show to any caller.
+
+```python
+from dataclasses import dataclass
+import hug
+
+
+def _timed(minutes, alarm):
+    return not alarm or minutes > 0
+
+
+@hug.require(_timed, field="alarm", message="Set minutes before enabling an alarm.")
+@dataclass
+class Job:
+    minutes: int = 0
+    alarm: bool = False
+
+
+def schedule(job: Job):
+    return job.minutes
+```
+
+Try `hug run schedule --job.alarm`, then add `--job.minutes 10`.
+In a form the refusal belongs to `job.alarm`. The CLI, HTTP and form
+adapters check converted values and omitted defaults before calling any
+record constructor or handler. Use scalar fields, including nullable
+ones. An exception or a non-boolean return is an implementation failure.
+Opening a form and checking an individual input never evaluate the rule.
+For registered functions, `hug inspect --runtime file.py --json` reports
+the dotted dependencies while keeping predicate code and corrections private.
+
+Direct Python construction and ordinary calls stay unchanged.
+If you explicitly bind `Job` to a collection, the store independently
+checks each new insert and proposed correction under the write lock.
+An operation that accepts a record and stores it crosses both boundaries,
+so the predicate can run twice. Keep it free of side effects. A stale
+revision, an exact replay, a read or a delete does not run the rule.
+Existing rows are not retroactively checked when you add a rule.
+For a [field addition](2.-message-board.md#add-a-field-to-an-existing-collection),
+review the rules first and pass `check_requirements=True` to `migrate`
+to check every backfilled record. A failed check rolls back the change.
+
 ## Know what runs
 
 The Hug binder checks scalar bounds on CLI, JSON and form submissions.

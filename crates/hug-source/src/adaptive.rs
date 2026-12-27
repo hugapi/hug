@@ -61,7 +61,10 @@ pub fn exclusion(symbol: &Symbol) -> Option<&'static str> {
     // variadics and decorators before accepting the complete public shape.
     let record_form = symbol.public
         && symbol.library_bindable
-        && symbol.fields.iter().any(|f| f.name.contains('.'))
+        && symbol
+            .fields
+            .iter()
+            .any(|f| f.name.contains('.') || f.reference)
         && symbol.fields.iter().all(|f| f.control.is_some());
     if (!symbol.example_eligible && !record_form) || symbol.requires_private_input {
         return Some("Use a function with supported public inputs.");

@@ -74,33 +74,40 @@ class _PickerState extends State<ProjectPicker> {
   }
 
   Future<void> _confirm() async {
+    final contentOnly = _view['content_only'] == true;
     final approved = await showDialog<bool>(
       context: context,
       builder: (context) => AlertDialog(
         title: Text('Open ${_view['file']}?'),
         scrollable: true,
-        content: Column(
-          mainAxisSize: MainAxisSize.min,
-          crossAxisAlignment: CrossAxisAlignment.start,
-          spacing: 10,
-          children: [
-            const Text(
-              'Opening runs Python code, including imports, with your local permissions.',
-            ),
-            if ((_view['initializers'] as List).isNotEmpty)
-              Text('Package files: ${_view['initializers'].join(', ')}'),
-            if (_view['capability'] == 'page')
-              const Text('This opens the authored root page and its readers.')
-            else
-              for (final section in _view['sections'])
-                Text(
-                  "${section['label'] ?? 'Tools'}: ${section['names'].join(', ')}",
-                ),
-            const Text(
-              'Open only if you trust the module and its dependencies.',
-            ),
-          ],
-        ),
+        content: contentOnly
+            ? const Text(
+                'This screen displays saved content without importing the module or running any tools.',
+              )
+            : Column(
+                mainAxisSize: MainAxisSize.min,
+                crossAxisAlignment: CrossAxisAlignment.start,
+                spacing: 10,
+                children: [
+                  const Text(
+                    'Opening runs Python code, including imports, with your local permissions.',
+                  ),
+                  if ((_view['initializers'] as List).isNotEmpty)
+                    Text('Package files: ${_view['initializers'].join(', ')}'),
+                  if (_view['capability'] == 'page')
+                    const Text(
+                      'This opens the authored root page and its readers.',
+                    )
+                  else
+                    for (final section in _view['sections'])
+                      Text(
+                        "${section['label'] ?? 'Tools'}: ${section['names'].join(', ')}",
+                      ),
+                  const Text(
+                    'Open only if you trust the module and its dependencies.',
+                  ),
+                ],
+              ),
         actions: [
           TextButton(
             autofocus: true,
@@ -109,7 +116,7 @@ class _PickerState extends State<ProjectPicker> {
           ),
           FilledButton(
             onPressed: () => Navigator.pop(context, true),
-            child: const Text('Trust and open'),
+            child: Text(contentOnly ? 'Open screen' : 'Trust and open'),
           ),
         ],
       ),

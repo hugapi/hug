@@ -56,6 +56,8 @@ class Session:
         self.reply_pipe = None
         self.account = None
         self.access = None
+        self.guard = None
+        self.references = {}
         self.forms = {}
         self.record_columns = {}
         self.tables = {}
@@ -67,6 +69,7 @@ class Session:
     ):
         prepared, name, doc, fields = plan
         controls = []
+        references = getattr(fields, "references", {})
         for field, kind, choices, default, _, nullable, required in fields:
             rule_hint = None
             upload = {}
@@ -113,9 +116,17 @@ class Session:
             if field in selected_text:
                 note = "Python type unknown. Passes text exactly as entered."
                 hint = f"{note} {hint}" if hint else note
+            if field in references:
+                reference = references[field]
+                if reference.owner is not None and self.guard is None:
+                    raise Unsupported(
+                        "Use an actor-protected page for owner-scoped records."
+                    )
+                self.references[key, field] = reference
             controls.append(
                 {
                     **upload,
+                    **({"reference": True} if field in references else {}),
                     "name": field,
                     "label": options.get(
                         "label", " · ".join(map(title, field.split(".")))
@@ -257,12 +268,15 @@ class Session:
                 destinations=self.destinations,
                 row_edits=True,
             )
+            self.guard = guard
             self.root = self.component(build(_actor=guard.actor))
             guard.check(layout=False)
             check_client()
         except Exception:  # noqa: BLE001 - keep provider errors private
             account.close()
             self.forms.clear()
+            self.references.clear()
+            self.guard = None
             self.tables.clear()
             return {"denied": True}
         self.account = account
@@ -287,6 +301,7 @@ class Session:
                         return {"denied": True}
                     if self.account.expired_or_closed or message.get("action") not in (
                         "read",
+                        "lookup",
                         "submit",
                     ):
                         return {"denied": True}
@@ -295,6 +310,8 @@ class Session:
                 reply = {"error": UNKNOWN}
             if self.account is not None and self.account.expired_or_closed:
                 self.forms.clear()
+                self.references.clear()
+                self.guard = None
                 self.tables.clear()
                 self.cursors.clear()
                 self.root = None
@@ -305,6 +322,28 @@ class Session:
         if message == {"action": "open"}:
             return {"root": self.root}
         key = message["id"]
+        if message["action"] == "lookup":
+            if message.keys() - {"action", "id", "field", "query", "page"}:
+                raise ValueError
+            field, query = message["field"], message["query"]
+            reference = self.references[key, field]
+            scope = ("lookup", key, field, query)
+            cursor = self.cursors[scope, message["page"]] if "page" in message else None
+
+            def search():
+                return reference.search(
+                    query, cursor=cursor, actor=self.guard.actor if self.guard else None
+                )
+
+            page = self.guard.read(search) if self.guard else search()
+            reply = {"items": page.items}
+            if page.next_cursor is not None:
+                if len(self.cursors) >= 64:
+                    del self.cursors[next(iter(self.cursors))]
+                handle = secrets.token_hex(16)
+                self.cursors[scope, handle] = page.next_cursor
+                reply["next"] = handle
+            return reply
         if message["action"] == "read" and message.keys() <= {
             "action",
             "id",
@@ -329,12 +368,16 @@ class Session:
             page = read(cursor, limit, selected)
             # Selection uses the exact displayed snapshot. Never turn a missing
             # value or a nested structure into an editable string.
-            if edit and any(
-                type(row[columns[index]]) not in (int, str, float)
-                for row in page["items"]
-                for index in edit["fields"].values()
-            ):
-                raise ValueError
+            if edit:
+                controls = self.forms[edit["id"]][1]
+                for name, index in edit["fields"].items():
+                    choices = controls[name]["choices"]
+                    for row in page["items"]:
+                        value = row[columns[index]]
+                        if type(value) not in (int, str, float) or (
+                            choices and value not in choices
+                        ):
+                            raise ValueError
             reply = {
                 "rows": [
                     [str(row[column]) for column in columns] for row in page["items"]
@@ -540,6 +583,18 @@ def select(target, *, reviewed=None):
         raise Unsupported(
             "This core cannot describe saved layouts. Update the paired runtime."
         )
+    presentation = {}
+    if whole and "module_layout" in review:
+        # Keep membership, visibility, order and grouping in one Rust plan.
+        sections = review["module_sections"]
+        presentation = {"layout": review["module_layout"], "sections": sections}
+        if (visual := review.get("visual")) is not None:
+            if visual.get("version") != 1:
+                raise Unsupported("Update hug and hug-flutter to open this design.")
+            presentation.update(scope=filename, visual=visual)
+            if not sections:
+                # An explicit content-only design does not require a Python import.
+                return path, [], None, presentation
 
     # Named text forms and older catalogs lack automatic section membership.
     # Exclude private parameters and computed defaults that public inspect
@@ -577,9 +632,15 @@ def select(target, *, reviewed=None):
         return True
 
     if not selected_text and not selected_file and "module_sections" in review:
-        allowed = {
-            name for section in review["module_sections"] for name in section["names"]
-        }
+        if not whole and review.get("visual") is not None:
+            # The module's curated set does not authorize or revoke a named tool.
+            allowed = set(review.get("independent", ()))
+        else:
+            allowed = {
+                name
+                for section in review["module_sections"]
+                for name in section["names"]
+            }
     else:
         if layout.exists():
             import tomllib
@@ -635,17 +696,11 @@ def select(target, *, reviewed=None):
         if selected_text
         else None
     )
-    presentation = {}
-    if whole and "module_layout" in review:
-        # Keep membership, visibility, order and grouping in one Rust plan.
-        sections = review["module_sections"]
+    if "sections" in presentation:
         available = set(names)
-        names = [n for s in sections for n in s["names"] if n in available]
-        presentation = {"layout": review["module_layout"], "sections": sections}
-        if (visual := review.get("visual")) is not None:
-            if visual.get("version") != 1:
-                raise Unsupported("Update hug and hug-flutter to open this design.")
-            presentation.update(scope=filename, visual=visual)
+        names = [
+            n for s in presentation["sections"] for n in s["names"] if n in available
+        ]
         if not names:
             raise Unsupported(
                 "No supported visible tools. Review the module in hug studio."
@@ -1438,6 +1493,13 @@ def main():
                     _check_pending(directory)
                     if directory == Path.cwd():
                         break
+                if names == []:
+                    session = Session()
+                    session.root = {
+                        "kind": "column",
+                        "children": _visual_nodes(session, [], presentation),
+                    }
+                    return session
                 print(f"Flutter · running trusted {path.name}", file=sys.stderr)
                 try:
                     module = _worker._load(path)

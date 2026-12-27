@@ -84,7 +84,7 @@ class Navigation:
         data = message.copy()
         del data["view"]
         page = self.pages[self.route]
-        if data.get("action") in ("read", "submit"):
+        if data.get("action") in ("read", "submit", "lookup"):
             return page.respond(data)
         if data == {"action": "back"} and self.history:
             self.open(self.history.pop())

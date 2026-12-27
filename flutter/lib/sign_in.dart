@@ -74,6 +74,8 @@ class _SignInState extends State<SignIn> {
             // a denial. Remove the editing client while checking access.
             if (!_busy)
               TextField(
+                // Flutter web can retain a hidden autofill field after disposal.
+                autofillHints: null,
                 controller: _value,
                 focusNode: _focus,
                 autofocus: true,

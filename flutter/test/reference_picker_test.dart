@@ -117,7 +117,14 @@ void main() {
         'id': 'add',
         'values': {'project': '9223372036854775807', 'notes': 'retain me'},
       });
-      expect(find.text('Select an existing project.'), findsOneWidget);
+      expect(
+        find.bySemanticsLabel('Select an existing project.'),
+        findsOneWidget,
+      );
+      expect(
+        find.bySemanticsLabel('Workshop · ID 9223372036854775807'),
+        findsOneWidget,
+      );
       expect(find.text('retain me'), findsOneWidget);
       expect(
         tester

@@ -66,10 +66,14 @@ impl Records<'_> {
 }
 
 pub(super) fn plain(class: &StmtClassDef) -> bool {
+    class.decorator_list.len() == 1 && dataclass(class)
+}
+
+fn dataclass(class: &StmtClassDef) -> bool {
     if class.type_params.is_some() || class.arguments.is_some() {
         return false;
     }
-    let [decorator] = class.decorator_list.as_slice() else {
+    let Some(decorator) = class.decorator_list.last() else {
         return false;
     };
     let target = match &decorator.expression {
@@ -87,6 +91,46 @@ pub(super) fn plain(class: &StmtClassDef) -> bool {
     matches!(target, Expr::Name(n) if n.id == "dataclass")
 }
 
+// Only hug.require above a literal dataclass preserves its input shape.
+// Treat the named predicate as opaque. Trusted Python checks its parameters
+// and its implementation. Never copy predicate or message text to a view.
+fn supported_rules(class: &StmtClassDef, record: &Record, names: &Names, hug: bool) -> bool {
+    let (_, rules) = class.decorator_list.split_last().unwrap();
+    if rules.is_empty() {
+        return true;
+    }
+    if !hug || !names.unique("hug") {
+        return false;
+    }
+    rules.iter().all(|rule| {
+        let Expr::Call(call) = &rule.expression else {
+            return false;
+        };
+        let [Expr::Name(predicate)] = call.arguments.args.as_slice() else {
+            return false;
+        };
+        if super::checks::member(call) != Some("require")
+            || !names.unique(predicate.id.as_str())
+            || call.arguments.keywords.len() != 2
+        {
+            return false;
+        }
+        let literal = |key| match &call.arguments.find_keyword(key)?.value {
+            Expr::StringLiteral(s) => Some(s.value.to_str()),
+            _ => None,
+        };
+        literal("field").is_some_and(|name| {
+            !redaction(name).1
+                && record
+                    .leaves
+                    .iter()
+                    .any(|f| f.name == name && !name.contains('.'))
+        }) && literal("message").is_some_and(|m| {
+            !m.trim().is_empty() && m.chars().count() <= 512 && crate::printable(m)
+        })
+    })
+}
+
 fn now(expr: &Expr) -> bool {
     let Expr::Attribute(a) = expr else {
         return false;
@@ -94,8 +138,17 @@ fn now(expr: &Expr) -> bool {
     a.attr.as_str() == "now" && matches!(a.value.as_ref(), Expr::Name(n) if n.id == "datetime")
 }
 
+fn clock(expr: &Expr, utc: bool) -> bool {
+    matches!(expr, Expr::Call(c) if now(&c.func) && c.arguments.keywords.is_empty()
+        && (c.arguments.args.is_empty() || (utc && matches!(c.arguments.args.as_ref(), [Expr::Name(n)] if n.id=="UTC"))))
+}
+
+fn factory(expr: &Expr, utc: bool) -> bool {
+    now(expr) || matches!(expr, Expr::Lambda(l) if l.parameters.is_none() && clock(&l.body,utc))
+}
+
 fn frozen(class: &StmtClassDef) -> bool {
-    let Expr::Call(c) = &class.decorator_list[0].expression else {
+    let Expr::Call(c) = &class.decorator_list.last().unwrap().expression else {
         return false;
     };
     c.arguments
@@ -104,7 +157,7 @@ fn frozen(class: &StmtClassDef) -> bool {
 }
 
 // Match only one assignment, never a general hook or computed factory.
-fn assigns_timestamp(stmt: &Stmt, field: &str) -> bool {
+fn assigns_timestamp(stmt: &Stmt, field: &str, utc: bool) -> bool {
     let Stmt::FunctionDef(f) = stmt else {
         return false;
     };
@@ -128,7 +181,7 @@ fn assigns_timestamp(stmt: &Stmt, field: &str) -> bool {
         && arg.parameter.annotation.is_none()
         && target.attr.as_str() == field
         && matches!(target.value.as_ref(), Expr::Name(n) if n.id == "self")
-        && matches!(assign.value.as_ref(), Expr::Call(c) if now(&c.func) && c.arguments.is_empty())
+        && clock(&assign.value, utc)
 }
 
 fn describe(
@@ -136,7 +189,7 @@ fn describe(
     known: &Records,
     names: &Names,
     aliases: &Aliases,
-    datetime: bool,
+    temporal: &BTreeSet<&str>,
     field: bool,
     budget: &mut usize,
 ) -> Option<Record> {
@@ -151,6 +204,7 @@ fn describe(
     let mut seen = BTreeSet::new();
     let mut optional = false;
     let mut pending = None;
+    let utc = temporal.contains("UTC") && names.unique("UTC");
     for (index, stmt) in class.body.iter().enumerate() {
         if index == 0
             && matches!(stmt, Stmt::Expr(e) if matches!(e.value.as_ref(), Expr::StringLiteral(_)))
@@ -158,7 +212,7 @@ fn describe(
             continue;
         }
         if index + 1 == class.body.len()
-            && pending.is_some_and(|name| assigns_timestamp(stmt, name))
+            && pending.is_some_and(|name| assigns_timestamp(stmt, name, utc))
         {
             pending = None;
             continue;
@@ -198,7 +252,8 @@ fn describe(
                 }
                 continue;
             }
-            if !datetime
+            if !temporal.contains("datetime")
+                || !names.unique("datetime")
                 || redaction(name).1
                 || pending.is_some()
                 || !matches!(ty, Expr::Name(n) if n.id == "datetime")
@@ -212,7 +267,7 @@ fn describe(
                     }
                     pending = Some(name);
                 }
-                2 if now(&call.arguments.find_keyword("default_factory")?.value) => {}
+                2 if factory(&call.arguments.find_keyword("default_factory")?.value, utc) => {}
                 _ => return None,
             }
             record.columns.push(OutputField {
@@ -265,7 +320,13 @@ fn describe(
             _ => base,
         };
         let kind = match resolved {
-            Expr::Name(n) if n.id == "datetime" && datetime => "datetime",
+            Expr::Name(n)
+                if n.id != "UTC"
+                    && temporal.contains(n.id.as_str())
+                    && names.unique(n.id.as_str()) =>
+            {
+                n.id.as_str()
+            }
             Expr::Name(n)
                 if matches!(n.id.as_str(), "str" | "int" | "float" | "bool")
                     && names.unbound(n.id.as_str()) =>
@@ -278,6 +339,7 @@ fn describe(
                 "choice"
             }
             _ if aliases.trusted_text(base) && super::text_metadata(base).is_some() => "str",
+            _ if super::reference(base, aliases) => "int",
             _ => super::bounds::read(base, aliases)?.scalar,
         };
         if let Some(default) = a.value.as_deref() {
@@ -349,8 +411,9 @@ pub(super) fn collect<'a>(
 ) -> Records<'a> {
     let mut found = Records::default();
     let mut imported = false;
-    let mut datetime = false;
+    let mut temporal = BTreeSet::new();
     let mut field = false;
+    let mut hug = false;
     let mut budget = 4 * 1024 * 1024usize;
     let mut list_budget = 4 * 1024 * 1024usize;
     for stmt in body {
@@ -366,11 +429,21 @@ pub(super) fn collect<'a>(
                         imported |= direct("dataclass");
                         field |= direct("field");
                     }
-                    Some("datetime") => datetime |= direct("datetime"),
+                    Some("datetime") => temporal.extend(
+                        ["datetime", "date", "time", "UTC"]
+                            .into_iter()
+                            .filter(|name| direct(name)),
+                    ),
                     _ => {}
                 }
             }
-            Stmt::ClassDef(class) if imported && plain(class) => {
+            Stmt::Import(i) => {
+                hug |= i
+                    .names
+                    .iter()
+                    .any(|a| a.name.as_str() == "hug" && a.asname.is_none());
+            }
+            Stmt::ClassDef(class) if imported && dataclass(class) => {
                 let names = bindings.get_or_insert_with(|| Names::collect(body));
                 let name = class.name.as_str();
                 if !names.dynamic
@@ -385,11 +458,13 @@ pub(super) fn collect<'a>(
                         &found,
                         names,
                         aliases,
-                        datetime && names.unique("datetime"),
+                        &temporal,
                         field && names.unique("field"),
                         &mut budget,
                     ) {
-                        found.types.insert(name, record);
+                        if supported_rules(class, &record, names, hug) {
+                            found.types.insert(name, record);
+                        }
                     }
                 }
             }

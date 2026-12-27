@@ -6,7 +6,7 @@ import sys
 from contextlib import contextmanager
 from contextvars import ContextVar
 from dataclasses import fields, is_dataclass
-from datetime import datetime
+from datetime import date, datetime, time
 from types import (
     BuiltinMethodType,
     MemberDescriptorType,
@@ -264,6 +264,19 @@ def compile_result(annotation, include=None, *, local_datetime=False):
         kind = origin or hint
         if kind is datetime:
             return timestamp
+        if kind is date or kind is time:
+            # An instant, a calendar day and a wall clock have distinct wire
+            # formats. datetime subclasses date, so isinstance would widen it.
+            def temporal(value, location, active):
+                if type(value) is not kind or (
+                    kind is time and (value.tzinfo is not None or value.fold)
+                ):
+                    raise ProjectionError(
+                        f"{location}: expected a local {kind.__name__}"
+                    )
+                return value.isoformat()
+
+            return temporal
         if kind is Page:
             item = build(args[0], path + ".items[]", records) if args else dynamic
 

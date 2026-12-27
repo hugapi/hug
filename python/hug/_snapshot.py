@@ -6,7 +6,7 @@ import re
 import sys
 from contextlib import redirect_stdout
 from dataclasses import is_dataclass
-from datetime import datetime
+from datetime import date, datetime, time
 from pathlib import Path
 from types import NoneType, UnionType
 from typing import Annotated, Union, get_args, get_origin
@@ -23,6 +23,8 @@ _SCALARS = {
     int: {"type": "integer", "format": "int64"},
     float: {"type": "number", "format": "double"},
     bool: {"type": "boolean"},
+    date: {"type": "string", "format": "date"},
+    time: {"type": "string", "description": "Local wall time without an offset"},
     datetime: {"type": "string", "format": "date-time"},
     NoneType: {"type": "null"},
 }
@@ -186,8 +188,10 @@ def _describe(fn, entry, handler, sensitive):
     }
     if rule := result_bounds(signature.return_annotation):
         binding["output_bounds"] = json.loads(rule[2][0])
-    if checks := requirements(fn):
-        binding["preconditions"] = [names for _, names, _, _ in checks]
+    checks = [names for _, names, _, _ in requirements(fn)]
+    checks.extend(getattr(fields, "record_checks", ()))
+    if checks:
+        binding["preconditions"] = checks
     if entry.kind == "cli":
         binding["cli_output"] = entry.cli_output
     if types:

@@ -262,9 +262,12 @@ fn select_body(
                     .parameters
                     .iter()
                     .any(|p| p.name().starts_with('_') || hide_default(p.name()))
-                && fields
-                    .iter()
-                    .all(|f| f.control.is_some() && !f.has_file_hint() && !f.name.contains('.')),
+                && fields.iter().all(|f| {
+                    f.control.is_some()
+                        && !f.reference
+                        && !f.has_file_hint()
+                        && !f.name.contains('.')
+                }),
             doc: docstring
                 .trim()
                 .lines()
@@ -481,6 +484,7 @@ fn parameter(
     let (blocked, redact) = redaction(name);
     let nullable = ty.and_then(nullable_member);
     let base = nullable.or(ty);
+    let is_reference = !redact && base.is_some_and(|expr| reference(expr, aliases));
     let bounds = base
         .filter(|_| !redact)
         .and_then(|expr| bounds::read(expr, aliases));
@@ -503,6 +507,9 @@ fn parameter(
         .and_then(|expr| files::metadata(expr, aliases));
     let file_display = file.as_ref().map(files::display);
     let mut hint = ty.and_then(|expr| {
+        if is_reference {
+            return Some(format!("int{suffix}"));
+        }
         if let Some(rule) = &bounds {
             return Some(format!("{}{suffix}", rule.scalar));
         }
@@ -635,6 +642,7 @@ fn parameter(
         .or(file_display.as_ref())
         .or(kind.as_ref());
     let reason = match (description, control) {
+        _ if is_reference => "Explicit record reference. Search after launch or enter a current record ID.".into(),
         _ if blocked => "Secret inputs require a custom interface".into(),
         _ if file_hint && file.is_none() => "Unresolved hug.File hint. Use Annotated[bytes, hug.File(max_bytes=24_000)] with a limit from 1 to 49,152 and an optional MIME hint such as image/png.".into(),
         _ if file.is_some() && !required => {
@@ -658,6 +666,7 @@ fn parameter(
     };
     fields.push(StaticField {
         name: name.into(),
+        reference: is_reference,
         raw_text_eligible: required && ty.is_none() && !redact && !name.contains('.'),
         literal_default,
         inferred_from_default: inferred && kind.is_some(),
@@ -904,4 +913,55 @@ fn default_display(expr: &Expr, public_choice: bool) -> Option<String> {
         }
         _ => return None,
     })
+}
+// The UI can offer a picker without reading a collection or copying its
+// name, label or access rules into the public signature.
+fn reference(expr: &Expr, aliases: &aliases::Aliases<'_>) -> bool {
+    let expr = match expr {
+        Expr::Name(name) => match aliases
+            .values
+            .get(name.id.as_str())
+            .copied()
+            .filter(|v| v.end() < name.start())
+        {
+            Some(value) => value,
+            None => return false,
+        },
+        other => other,
+    };
+    let Expr::Subscript(sub) = expr else {
+        return false;
+    };
+    let Expr::Tuple(items) = sub.slice.as_ref() else {
+        return false;
+    };
+    let [Expr::Name(base), Expr::Call(call)] = items.elts.as_slice() else {
+        return false;
+    };
+    if typing_name(&sub.value) != Some("Annotated")
+        || base.id != "int"
+        || !aliases.trusted_scalar(&sub.value, "int")
+        || checks::member(call) != Some("Reference")
+        || !matches!(call.arguments.args.as_slice(), [Expr::Name(_)])
+    {
+        return false;
+    }
+    let mut label = false;
+    let mut owner = false;
+    for kw in &call.arguments.keywords {
+        let Expr::StringLiteral(value) = &kw.value else {
+            return false;
+        };
+        let name = value.value.to_str();
+        match kw.arg.as_ref().map(|a| a.as_str()) {
+            Some("label")
+                if !label && !name.starts_with('_') && !redaction(name).1 && !name.is_empty() =>
+            {
+                label = true
+            }
+            Some("owner") if !owner && !name.is_empty() => owner = true,
+            _ => return false,
+        }
+    }
+    label
 }
