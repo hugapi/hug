@@ -203,6 +203,12 @@ pub struct Views {
 #[derive(Clone, Debug, Default, PartialEq, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
 pub struct View {
+    /// Empty internally when omitted. Explicit "auto" overrides a parent.
+    #[serde(
+        default,
+        skip_serializing_if = "String::is_empty",
+        deserialize_with = "explicit_kind"
+    )]
     pub kind: String,
     #[serde(skip_serializing_if = "Option::is_none")]
     pub fields: Option<Vec<String>>,
@@ -237,6 +243,16 @@ pub struct View {
     /// Omission inherits the parent setting. Explicit false switches it off.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub search: Option<bool>,
+}
+
+fn explicit_kind<'de, D: serde::Deserializer<'de>>(d: D) -> Result<String, D::Error> {
+    let kind = String::deserialize(d)?;
+    if kind.is_empty() {
+        return Err(serde::de::Error::custom(
+            "Omit kind to inherit the result view.",
+        ));
+    }
+    Ok(kind)
 }
 
 impl Block {
@@ -407,8 +423,18 @@ impl Views {
     }
     fn check_view(shape: &ResultShape, view: &View, base: Option<&View>) -> Result<(), String> {
         {
+            if view == &View::default() {
+                return Err("Choose a result property or remove this override.".into());
+            }
+            let kind = if view.kind.is_empty() {
+                base.map(|v| v.kind.as_str())
+                    .filter(|s| !s.is_empty())
+                    .unwrap_or("auto")
+            } else {
+                view.kind.as_str()
+            };
             if !matches!(
-                view.kind.as_str(),
+                kind,
                 "auto"
                     | "table"
                     | "cards"
@@ -448,10 +474,7 @@ impl Views {
                         .iter()
                         .any(|f| f.name == *name && matches!(f.kind.as_str(), "int" | "float"))
             };
-            if matches!(
-                view.kind.as_str(),
-                "auto" | "table" | "list" | "cards" | "grid"
-            ) {
+            if matches!(kind, "auto" | "table" | "list" | "cards" | "grid") {
                 if let Some(decimals) = view.decimals.as_ref().or_else(|| base?.decimals.as_ref()) {
                     for (name, places) in decimals {
                         if *places > 6 {
@@ -470,7 +493,7 @@ impl Views {
             }
             let title = view.title.as_ref().or_else(|| base?.title.as_ref());
             let subtitle = view.subtitle.as_ref().or_else(|| base?.subtitle.as_ref());
-            if view.kind == "custom" {
+            if kind == "custom" {
                 if title.is_none() {
                     return Err("Choose a visible title field for the custom view.".into());
                 }
@@ -510,12 +533,12 @@ impl Views {
                     "Only custom views support badge, group, icon, format and companion.".into(),
                 );
             }
-            if view.kind == "selection" && title.is_none() {
+            if kind == "selection" && title.is_none() {
                 return Err("Select a visible title field for the local choice.".into());
             }
-            if matches!(view.kind.as_str(), "chart" | "summary") {
+            if matches!(kind, "chart" | "summary") {
                 let metric = view.metric.as_ref().or_else(|| base?.metric.as_ref());
-                if view.kind == "chart" && metric.is_none() {
+                if kind == "chart" && metric.is_none() {
                     return Err("Choose a numeric field for the chart.".into());
                 }
                 if let Some(name) = metric {
@@ -535,13 +558,10 @@ impl Views {
             }
             let running=match clock {
                 None | Some("absolute")=>false,
-                Some("relative"|"elapsed"|"upcoming") if matches!(view.kind.as_str(),"auto"|"table"|"list"|"cards"|"grid"|"timeline")=>true,
+                Some("relative"|"elapsed"|"upcoming") if matches!(kind,"auto"|"table"|"list"|"cards"|"grid"|"timeline")=>true,
                 _=>return Err("Choose relative, elapsed or upcoming for a record view, or absolute to reset the clock.".into())
             };
-            if running
-                || matches!(view.kind.as_str(), "timeline" | "calendar")
-                || view.time.is_some()
-            {
+            if running || matches!(kind, "timeline" | "calendar") || view.time.is_some() {
                 let time = view
                     .time
                     .as_ref()
@@ -835,6 +855,66 @@ pub fn propose_result_resets(symbols: &[Symbol], text: &str, scope: &str) -> Opt
 mod result_tests {
     use super::*;
 
+    #[test]
+    fn property_only_views_inherit_kind_and_validate_combined_mappings() {
+        const FILE: &str = "activities.py";
+        const ID: &str = "activities.py:activities";
+        let source = include_str!("../../tests/fixtures/activities.py")
+            .replace("author: str", "minutes: float");
+        let symbols = crate::symbols_from_text(std::path::Path::new(FILE), &source).unwrap();
+        let draft = |views| {
+            serde_json::from_value::<Design>(serde_json::json!({"results":{ID:views}})).unwrap()
+        };
+        let base = "# retained\r\n";
+        let mut design = draft(serde_json::json!({
+            "shared":{"kind":"list"},
+            "narrow":{"search":true, "decimals":{"minutes":2}},
+            "targets":{"web":{"clock":"relative","time":"timestamp"}}
+        }));
+        let saved = plan(&symbols, base, FILE, &design).unwrap();
+        assert_eq!(saved.matches("kind =").count(), 1);
+        assert_eq!(describe(&symbols, &saved, FILE).unwrap().design, design);
+        let shared = |design: &mut Design, kind: &str| {
+            design
+                .results
+                .get_mut(ID)
+                .unwrap()
+                .shared
+                .as_mut()
+                .unwrap()
+                .kind = kind.into()
+        };
+        shared(&mut design, "cards");
+        let updated = plan(&symbols, &saved, FILE, &design).unwrap();
+        assert_eq!(updated.matches("kind =").count(), 1);
+        assert_eq!(describe(&symbols, &updated, FILE).unwrap().design, design);
+        assert_eq!(
+            plan(&symbols, &updated, FILE, &Design::default()).unwrap(),
+            base
+        );
+        shared(&mut design, "json");
+        assert!(plan(&symbols, &updated, FILE, &design).is_err());
+        design.results.get_mut(ID).unwrap().targets.clear();
+        design
+            .results
+            .get_mut(ID)
+            .unwrap()
+            .narrow
+            .as_mut()
+            .unwrap()
+            .kind = "auto".into();
+        let reset = plan(&symbols, &updated, FILE, &design).unwrap();
+        assert_eq!(describe(&symbols, &reset, FILE).unwrap().design, design);
+        let crossed = draft(
+            serde_json::json!({"narrow":{"fields":["title"]},"targets":{"web":{"kind":"chart","metric":"minutes"}}}),
+        );
+        assert!(plan(&symbols, base, FILE, &crossed).is_err());
+        for value in ["", "bogus"] {
+            assert!(describe(&symbols, &saved.replace("list", value), FILE).is_err());
+        }
+        let empty = draft(serde_json::json!({"shared":{}}));
+        assert!(plan(&symbols, base, FILE, &empty).is_err());
+    }
     #[test]
     fn local_search_round_trips_without_expanding_the_projection() {
         const FILE: &str = "activities.py";
