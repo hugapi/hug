@@ -293,3 +293,136 @@ fn reopen_keeps_the_exact_placeholder_inert_and_mapped_until_implemented() {
         visual["design"]
     );
 }
+
+fn sqlite() -> Value {
+    let mut request = proposal();
+    request["storage"] = json!("sqlite");
+    request
+}
+
+fn sqlite_approval(project: &Project) -> Value {
+    let mut request = sqlite();
+    let review = api(project, request.clone()).unwrap();
+    request["mode"] = json!("save");
+    request["acknowledged"] = json!(true);
+    request["digest"] = review["digest"].clone();
+    request
+}
+
+#[test]
+fn sqlite_creates_reviewed_wired_python_only_and_reopens_ready_to_run() {
+    let (_tmp, root, project) = session();
+    let mut request = sqlite();
+    request["mode"] = json!("preview");
+    let preview = api(&project, request).unwrap();
+    assert!(preview.get("digest").is_none());
+    assert!(preview["visual"].get("unfinished").is_none());
+    let storage = &preview["visual"]["storage"];
+    assert_eq!(
+        storage,
+        &json!([{"provider":"sqlite","model":"Activity","operations":[
+            {"function":"create_activity","method":"add","effect":"write"},
+            {"function":"activities","method":"recent","effect":"read"}
+        ]}])
+    );
+    let after = &preview["visual"]["results"]["activities.py:activities"]["after"];
+    assert_eq!(after, &json!(["activities.py:create_activity"]));
+    let reviewed = api(&project, sqlite()).unwrap();
+    assert_eq!(reviewed["source"], preview["source"]);
+    assert!(reviewed["review"].to_string().contains("working directory"));
+    assert!(reviewed["review"].to_string().contains("No sign-in"));
+    let source = reviewed["source"].as_str().unwrap();
+    for line in [
+        "from datetime import UTC, datetime",
+        "    recorded: datetime = field(default_factory=lambda: datetime.now(UTC), init=False)",
+        "_items = hug.store.sqlite(\"activities.sqlite3\").collection(\"items\", Activity)",
+        "    _items.add(activity)",
+        "    return list(_items.recent().items)",
+        "hug.refresh(activities, after=create_activity)",
+    ] {
+        assert!(source.lines().any(|actual| actual == line), "{source}");
+        assert!(reviewed["diff"].as_str().unwrap().contains(line));
+    }
+    assert!(!source.contains("NotImplementedError"));
+    assert_eq!(fs::read_dir(&root).unwrap().count(), 0);
+    let saved = api(&project, sqlite_approval(&project)).unwrap();
+    assert!(saved["body_line"].is_null());
+    assert_eq!(
+        fs::read_to_string(root.join("activities.py")).unwrap(),
+        source
+    );
+    reverse(&project);
+    assert_eq!(fs::read_dir(&root).unwrap().count(), 0);
+    reverse(&project);
+    let reopened = Project::discover(&root).unwrap().catalog(false).unwrap();
+    let adaptive = &reopened["adaptive"];
+    assert_eq!(adaptive["run_scope"], "activities.py");
+    assert_eq!(
+        &adaptive["visual"]["results"]["activities.py:activities"]["after"],
+        after
+    );
+    assert_eq!(&adaptive["visual"]["storage"], storage);
+    assert!(adaptive["visual"]["unfinished"].is_null());
+    assert_eq!(fs::read_dir(&root).unwrap().count(), 2);
+    let db = root.join("activities.sqlite3");
+    fs::write(&db, b"existing local records").unwrap();
+    assert!(api(&project, json!({"op":"adaptive_undo"})).is_err());
+    assert_eq!(fs::read(&db).unwrap(), b"existing local records");
+    assert!(root.join("activities.py").is_file());
+}
+
+#[test]
+fn sqlite_does_not_adopt_existing_data_or_reuse_storage_consent() {
+    let (_tmp, root, project) = session();
+    for file in [
+        "activities.sqlite3",
+        "ACTIVITIES.SQLITE3",
+        "activities.sqlite3-wal",
+        "activities.sqlite3-journal",
+        "activities.sqlite3-shm",
+        "sqlite3.py",
+    ] {
+        let pending = sqlite_approval(&project);
+        let path = root.join(file);
+        fs::write(&path, b"unrelated").unwrap();
+        assert!(api(&project, pending).is_err(), "{file}");
+        assert!(api(&project, sqlite()).is_err(), "{file}");
+        assert_eq!(fs::read(&path).unwrap(), b"unrelated");
+        assert_eq!(fs::read_dir(&root).unwrap().count(), 1);
+        fs::remove_file(path).unwrap();
+    }
+    #[cfg(unix)]
+    {
+        let pending = sqlite_approval(&project);
+        let db = root.join("activities.sqlite3");
+        std::os::unix::fs::symlink(root.join("missing"), &db).unwrap();
+        assert!(api(&project, pending).is_err());
+        assert!(api(&project, sqlite()).is_err());
+        assert!(db.is_symlink());
+        fs::remove_file(db).unwrap();
+    }
+    let mut pending = approval(&project);
+    pending["storage"] = json!("sqlite");
+    assert!(api(&project, pending).is_err());
+    let mut pending = sqlite_approval(&project);
+    pending["storage"] = json!("memory");
+    assert!(api(&project, pending).is_err());
+    for (key, bad) in [
+        ("storage", "sqlite:other"),
+        ("database", "../../external"),
+        ("reader", "hug"),
+        ("record", "UTC"),
+        ("path", "../file.py"),
+    ] {
+        let mut request = sqlite();
+        request[key] = json!(bad);
+        assert!(api(&project, request).is_err(), "{key}: {bad}");
+    }
+    let mut no_timestamp = sqlite();
+    for key in ["timestamp", "visual", "organization", "order", "layout"] {
+        no_timestamp.as_object_mut().unwrap().remove(key);
+    }
+    let review = api(&project, no_timestamp).unwrap();
+    assert!(!review["source"].as_str().unwrap().contains("datetime"));
+    assert_eq!(fs::read_dir(root).unwrap().count(), 0);
+}

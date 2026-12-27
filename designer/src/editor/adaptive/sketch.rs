@@ -1,4 +1,4 @@
-//! A blank canvas proposes ordinary, unfinished Python. No Python text,
+//! A blank canvas proposes ordinary Python with explicit storage. No Python text,
 //! module to edit or arbitrary path is accepted from a rendering client.
 use super::{canvas, diff, nonce, settings, transaction, visual, Project, Transaction, STALE};
 use crate::{editor::stub_save, pages::Mode, storage::Snapshot};
@@ -12,7 +12,15 @@ const NAME: &str =
     "Use distinct public Python names and keep generated imports and types unshadowed.";
 const OCCUPIED: &str =
     "This module already has layout settings. Choose a new name or review hug.layout.toml.";
-const AFTER: &str = "Saved the new module. Refresh the project to locate the unfinished function.";
+const AFTER: &str = "Saved the new module. Refresh the project to locate its functions.";
+
+#[derive(Clone, Copy, Default, Deserialize, Eq, PartialEq)]
+#[serde(rename_all = "snake_case")]
+enum Storage {
+    #[default]
+    Memory,
+    Sqlite,
+}
 
 #[derive(Deserialize)]
 #[serde(deny_unknown_fields)]
@@ -24,6 +32,8 @@ struct Field {
 #[derive(Deserialize)]
 #[serde(deny_unknown_fields)]
 pub struct Sketch {
+    #[serde(default)]
+    storage: Storage,
     path: String,
     record: String,
     writer: String,
@@ -72,6 +82,7 @@ fn generate(
     parameter: &str,
     fields: &[Field],
     timestamp: Option<&str>,
+    sqlite: Option<&str>,
 ) -> Result<String, String> {
     if fields.is_empty() || fields.len() > 32 {
         return Err("Choose between one and 32 public input fields.".into());
@@ -85,9 +96,21 @@ fn generate(
     if !identifier(parameter) {
         return Err(NAME.into());
     }
+    if sqlite.is_some()
+        && (globals.contains("hug") || timestamp.is_some() && globals.contains("UTC"))
+    {
+        return Err(NAME.into());
+    }
     let mut source = "from dataclasses import dataclass".to_string();
     if timestamp.is_some() {
-        source.push_str(", field\nfrom datetime import datetime");
+        source.push_str(", field\nfrom datetime import ");
+        if sqlite.is_some() {
+            source.push_str("UTC, ");
+        }
+        source.push_str("datetime");
+    }
+    if sqlite.is_some() {
+        source.push_str("\n\nimport hug");
     }
     source.push_str(&format!("\n\n\n@dataclass\nclass {}:\n", record));
     let mut names = BTreeSet::new();
@@ -104,12 +127,37 @@ fn generate(
         if !identifier(name) || names.contains(name) {
             return Err(NAME.into());
         }
+        let factory = if sqlite.is_some() {
+            "lambda: datetime.now(UTC)"
+        } else {
+            "datetime.now"
+        };
         source.push_str(&format!(
-            "    {name}: datetime = field(default_factory=datetime.now, init=False)\n"
+            "    {name}: datetime = field(default_factory={factory}, init=False)\n"
         ));
     }
-    source.push_str(&format!(
+    if let Some(filename) = sqlite {
+        source.push_str(&format!(
+            r#"
+
+_items = hug.store.sqlite("{filename}").collection("items", {record})
+
+
+def {writer}({parameter}: {record}):
+    _items.add({parameter})
+
+
+def {reader}() -> list[{record}]:
+    return list(_items.recent().items)
+
+
+hug.refresh({reader}, after={writer})
+"#
+        ));
+    } else {
+        source.push_str(&format!(
             "\n\n_items: list[{record}] = []\n\n\ndef {writer}({parameter}: {record}):\n    raise NotImplementedError\n\n\ndef {reader}() -> list[{record}]:\n    return _items\n"));
+    }
     Ok(source)
 }
 
@@ -145,6 +193,7 @@ pub(super) fn generated(source: &str, symbols: &[Symbol]) -> Option<usize> {
         parameter,
         &fields,
         timestamp,
+        None,
     )
     .ok()?;
     (check == source).then_some(line)
@@ -202,6 +251,17 @@ impl Sketch {
     fn proposal(&self, root: &Path) -> Result<(Value, Transaction), String> {
         let mut dependencies = vec![];
         stub_save::check_siblings(root, &[&self.path], false, |item| dependencies.push(item))?;
+        // check_siblings validated a single public ASCII module stem.
+        // Never accept a database path or collection name from the client.
+        let database = if self.storage == Storage::Sqlite {
+            let stem = self.path.strip_suffix(".py").ok_or(NAME)?;
+            if stem.len() + ".sqlite3-journal".len() > 255 {
+                return Err("Choose a shorter Python file name for SQLite storage.".into());
+            }
+            Some(format!("{stem}.sqlite3"))
+        } else {
+            None
+        };
         let source = generate(
             &self.record,
             &self.writer,
@@ -209,6 +269,7 @@ impl Sketch {
             &self.parameter,
             &self.fields,
             self.timestamp.as_deref(),
+            database.as_deref(),
         )?;
         let path = Path::new(&self.path);
         let (mut symbols, page) = adaptive::module_from_text(path, &source).map_err(|_| NAME)?;
@@ -229,10 +290,21 @@ impl Sketch {
         {
             return Err(NAME.into());
         }
-        let line = generated(&source, &symbols).ok_or(NAME)?;
-        // Only this generated writer is provisional. The unmodified source
-        // is saved and independently checked by the real launch service.
-        symbols[0].placeholder_line = None;
+        let line = if database.is_some() {
+            if !reader
+                .display_rows()
+                .is_some_and(|rows| rows.after == [self.writer.as_str()])
+            {
+                return Err("Check the SQLite reader and its refresh connection.".into());
+            }
+            None
+        } else {
+            // Only the exact in-memory stub is provisional during preview.
+            // The saved writer still requires an implementation before Run.
+            let line = generated(&source, &symbols).ok_or(NAME)?;
+            symbols[0].placeholder_line = None;
+            Some(line)
+        };
         let before = transaction::read_layout(root)?;
         let text = std::str::from_utf8(before.as_deref().unwrap_or_default()).map_err(|_| STALE)?;
         let layout = self.layout(&symbols, text)?;
@@ -259,23 +331,40 @@ impl Sketch {
             return Err("Choose public scalar fields for the reader's record.".into());
         }
         visual["sketch"] = json!(true);
-        visual["unfinished"] = json!({"name":self.writer,"body_line":line});
+        super::canvas::storage(&mut visual, &self.path, &source);
+        if let Some(line) = line {
+            visual["unfinished"] = json!({"name":self.writer,"body_line":line});
+        }
         let tx = Transaction::sketch(
             root,
             path,
             source.as_bytes().to_owned(),
-            self.timestamp.is_some(),
+            transaction::SketchImports {
+                timestamp: self.timestamp.is_some(),
+                sqlite: database.is_some(),
+            },
             before,
             layout.into_bytes(),
             dependencies,
         )?;
-        let mut review = vec![
-            format!("Create {} and save its proposed layout. No Python runs during review or save.",self.path),
-            format!("{} raises NotImplementedError on line {line}. Implement the writer before running this application.", self.writer),
-            format!("{} returns a process-local list. Nothing persists across restarts.", self.reader)
-        ];
+        let mut review = vec![format!(
+            "Create {} and save its proposed layout. No Python runs during review or save.",
+            self.path
+        )];
+        if let Some(filename) = &database {
+            review.push(format!("{} appends one record to items in {filename}. SQLite resolves this path from the working directory at launch. Run from this project folder.", self.writer));
+            review.push(format!("With both tools visible, {} reads the latest 20 records at app open and after each successful {} submission. No sign-in or synchronization is configured.", self.reader, self.writer));
+            review.push("Undo is available until the database is created. Studio never deletes stored records.".into());
+        } else if let Some(line) = line {
+            review.push(format!("{} raises NotImplementedError on line {line}. Implement the writer before running this application.", self.writer));
+            review.push(format!(
+                "{} returns a process-local list. Nothing persists across restarts.",
+                self.reader
+            ));
+        }
         if self.timestamp.is_some() {
-            review.push("Creating a record reads the local clock. The generated timestamp is not a form input.".into());
+            let clock = if database.is_some() { "UTC" } else { "local" };
+            review.push(format!("Creating a record reads the {clock} clock. The generated timestamp is not a form input."));
         }
         Ok((
             json!({"file":self.path,"visual":visual,"source":source,"body_line":line,"review":review}),

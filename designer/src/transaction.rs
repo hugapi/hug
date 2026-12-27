@@ -210,6 +210,11 @@ pub struct Transaction {
     layout: Option<LayoutInputs>,
 }
 
+pub(crate) struct SketchImports {
+    pub timestamp: bool,
+    pub sqlite: bool,
+}
+
 /// The inspected modules and their possible import names. An ordinary page
 /// preview may know just its imports. Management also inspects all sibling
 /// callers, so its set of Python filenames must stay complete.
@@ -218,7 +223,7 @@ pub(crate) struct ModuleNames {
     stems: BTreeSet<String>,
     // An unpublished sketch must not adopt sidecars or local shadows of
     // Python's imports between review and publication (or during undo).
-    sketch: Option<(String, bool)>,
+    sketch: Option<(String, SketchImports)>,
 }
 
 impl ModuleNames {
@@ -256,10 +261,18 @@ impl ModuleNames {
     // seal() checks every known source and companion. Only new Python
     // names and potential import shadows require a directory scan.
     fn permits(&self, name: &OsStr, regular: impl FnOnce() -> bool) -> bool {
-        if let Some((module, timestamp)) = &self.sketch {
+        if let Some((module, imports)) = &self.sketch {
             let lower = name.to_string_lossy().to_ascii_lowercase();
             let (stem, ext) = lower.split_once('.').unwrap_or((&lower, ""));
-            if ((stem == "dataclasses" || (*timestamp && stem == "datetime"))
+            // Reserve the new database by directory entry alone. Never
+            // inspect, stage, adopt or remove a user's SQLite files.
+            if imports.sqlite && module == stem && (ext == "sqlite3" || ext.starts_with("sqlite3-"))
+            {
+                return false;
+            }
+            if ((stem == "dataclasses"
+                || (imports.timestamp && stem == "datetime")
+                || (imports.sqlite && stem == "sqlite3"))
                 && (matches!(ext, "" | "py")
                     || matches!(ext.rsplit('.').next(), Some("so" | "pyd" | "pyc" | "pyi"))))
                 || (module == stem
@@ -379,7 +392,7 @@ impl Transaction {
         root: &Path,
         module: &Path,
         source: Vec<u8>,
-        timestamp: bool,
+        imports: SketchImports,
         before: Option<Vec<u8>>,
         layout: Vec<u8>,
         dependencies: Vec<Dependency>,
@@ -388,7 +401,10 @@ impl Transaction {
             .strip_suffix(".py")
             .ok_or(INVALID)?
             .to_owned();
-        if stem == "dataclasses" || (timestamp && stem == "datetime") {
+        if stem == "dataclasses"
+            || (imports.timestamp && stem == "datetime")
+            || (imports.sqlite && stem == "sqlite3")
+        {
             return Err("Choose a module name that does not shadow its Python imports.".into());
         }
         let change = Change {
@@ -398,7 +414,7 @@ impl Transaction {
         };
         let mut tx = Self::prepare(root, vec![change], dependencies)?;
         let mut names = tx.sketch_names();
-        names.sketch = Some((stem, timestamp));
+        names.sketch = Some((stem, imports));
         if before.as_deref().unwrap_or_default() == layout {
             tx.dependencies.push((LAYOUT.into(), before));
         } else {
@@ -573,7 +589,13 @@ impl Transaction {
             }
         }
         if let Some(modules) = &self.modules {
-            dir.verify_modules(modules).map_err(|_| STALE)?;
+            dir.verify_modules(modules).map_err(|_| {
+                if modules.sketch.as_ref().is_some_and(|(_, imports)| imports.sqlite) {
+                    "A project name changed or the SQLite database or a sidecar already exists. Choose an unused module name for a new collection. Existing data stays untouched."
+                } else {
+                    STALE
+                }
+            })?;
         }
         Ok(())
     }
