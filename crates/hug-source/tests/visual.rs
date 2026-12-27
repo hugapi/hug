@@ -242,3 +242,30 @@ fn field_targets_are_public_presentation_only() {
         assert!(plan(&symbols, BASE, SCOPE, &candidate(input).unwrap()).is_err());
     }
 }
+
+#[test]
+fn repair_only_one_stale_width_after_a_source_change() {
+    use hug_source::adaptive::visual::propose_result_reset;
+    let symbols = tools();
+    let saved = plan(&symbols, BASE, SCOPE, &sample()).unwrap();
+    assert!(propose_result_reset(&symbols, &saved, SCOPE).is_none());
+    let stale = saved.replace("\"author\"", "\"previous\"");
+    assert!(describe(&symbols, &stale, SCOPE).is_err());
+    let (proposal, target, width) = propose_result_reset(&symbols, &stale, SCOPE).unwrap();
+    assert_eq!(target, "activities.py:activities");
+    assert_eq!(width, "narrow");
+    let mut expected = sample();
+    expected.results.get_mut(&target).unwrap().narrow = None;
+    let draft = describe(&symbols, &proposal, SCOPE).unwrap();
+    assert_eq!(draft.design, expected);
+    assert!(plan(&symbols, &stale, SCOPE, &draft.design)
+        .unwrap()
+        .starts_with(BASE));
+    for other in [
+        stale.replace("timestamp", "missing"),
+        stale.replace("tool_42", "invalid id"),
+        stale.replace("activities.py:activities", "activities.py:missing"),
+    ] {
+        assert!(propose_result_reset(&symbols, &other, SCOPE).is_none());
+    }
+}
