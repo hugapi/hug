@@ -14,7 +14,7 @@ const _source = '''def total(
 const _review = {
   'source': _source,
   'review': ['Implement the function before running it.'],
-  'digest': 'sketch-only',
+  'digest': 'fresh-review',
   'body_line': 5,
 };
 
@@ -69,16 +69,19 @@ void main() {
   ) async {
     final calls = <Data>[];
     Data? draft;
+    final savedSignatures = <Data>[];
     int? saved;
     Future<Data> request(Data data) async {
       calls.add(data);
+      if (data['op'] == 'sketch_signature') return {'valid': true};
       if (data['mode'] == 'save') return {'target': 3};
-      return {..._review, if (calls.length > 1) 'digest': 'fresh-review'};
+      return _review;
     }
 
     await _open(t, (context) async {
       draft = await sketchSignature(context, request);
     });
+    expect(_field('New Python file'), findsNothing);
     await t.enterText(_field('Function name'), 'total');
     await _tap(t, 'Return type');
     await _tap(t, 'int');
@@ -88,7 +91,7 @@ void main() {
     expect(calls, isEmpty);
     await _tap(t, 'Add to sketch');
     expect(draft, _total);
-    expect(calls.single, {'op': 'stub', 'mode': 'review', 'signature': _total});
+    expect(calls.single, {'op': 'sketch_signature', 'signature': _total});
     expect(find.text('Save function'), findsNothing);
 
     await _open(t, (context) async {
@@ -97,13 +100,16 @@ void main() {
         request,
         initial: draft,
         fromSketch: true,
+        onSavedSignature: savedSignatures.add,
       );
     });
     expect(find.text('total'), findsOneWidget);
     expect(find.text('amount'), findsOneWidget);
     expect(calls, hasLength(1));
+    await t.enterText(_field('New Python file'), 'invoice.py');
     await _tap(t, 'Review Python');
-    expect(calls[1], calls.first);
+    final approved = {..._total, 'path': 'invoice.py'};
+    expect(calls[1], {'op': 'stub', 'mode': 'review', 'signature': approved});
     expect(find.text(_source), findsOneWidget);
     expect(
       t
@@ -114,9 +120,12 @@ void main() {
       isNull,
     );
     await _tap(t, 'I reviewed the Python and will implement the function.');
+    expect(savedSignatures, isEmpty);
     await _tap(t, 'Save function');
+    expect(savedSignatures, [approved]);
+    expect(draft, _total);
     expect(calls.last, {
-      ...calls.first,
+      ...calls[1],
       'mode': 'save',
       'digest': 'fresh-review',
       'acknowledged': true,
@@ -167,27 +176,33 @@ void main() {
         updated = await sketchSignature(context, (request) async {
           calls.add(request);
           if (calls.length == 1)
-            throw const FormatException('Choose an unused path.');
-          return _review;
+            throw const FormatException('Choose another function name.');
+          return {'valid': true};
         }, initial: draft);
       });
       expect(find.text('East\nWest'), findsOneWidget);
       await _tap(t, 'Update sketch');
-      expect(find.text('Choose an unused path.'), findsOneWidget);
+      expect(find.text('Choose another function name.'), findsOneWidget);
       expect(find.text('9007199254740993'), findsOneWidget);
       expect(updated, isNull);
       expect(calls.single['signature'], draft);
-      await t.enterText(_field('New Python file'), 'new_quotes.py');
+      expect(_field('New Python file'), findsNothing);
+      await t.enterText(_field('Function name'), 'quote_again');
       await _tap(t, 'Update sketch');
-      expect(updated, {...draft, 'path': 'new_quotes.py'});
+      expect(updated, {...draft, 'name': 'quote_again'});
       expect(calls.first['signature'], draft);
-      expect(calls.map((c) => c['mode']), ['review', 'review']);
+      expect(
+        calls.every(
+          (c) => c['op'] == 'sketch_signature' && !c.containsKey('mode'),
+        ),
+        isTrue,
+      );
       expect(t.takeException(), isNull);
     },
   );
 
   testWidgets(
-    'Invalid review cannot commit a draft and cancellation leaves it untouched',
+    'Invalid validation response cannot commit a draft and cancellation leaves it untouched',
     (t) async {
       final pending = Completer<Data>();
       final results = <Data?>[];
@@ -208,10 +223,10 @@ void main() {
       await t.pump();
       expect(calls, 1);
       expect(results, isEmpty);
-      pending.complete({..._review, 'digest': ''});
+      pending.complete(_review);
       await t.pumpAndSettle();
       expect(
-        find.text('Could not verify the proposed Python.'),
+        find.text('Could not verify the sketched inputs.'),
         findsOneWidget,
       );
       expect(find.text('Save function'), findsNothing);

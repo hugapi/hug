@@ -10,13 +10,17 @@ Future<int?> newFunction(
   Request call, {
   bool fromSketch = false,
   Data? initial,
+  ValueChanged<Data>? onSavedSignature,
 }) async {
   int? saved;
   await showDialog<void>(
     context: context,
     builder: (_) => _NewFunction(
       call,
-      created: (target) => saved = target,
+      created: (target, signature) {
+        saved = target;
+        onSavedSignature?.call(signature);
+      },
       fromSketch: fromSketch,
       initial: initial,
     ),
@@ -88,7 +92,7 @@ class _NewFunction extends StatefulWidget {
   final bool fromSketch;
 
   final Request call;
-  final ValueChanged<int>? created;
+  final void Function(int, Data)? created;
 
   @override
   State<_NewFunction> createState() => _NewFunctionState();
@@ -148,6 +152,18 @@ class _NewFunctionState extends State<_NewFunction> {
       problem = null;
     });
     try {
+      if (widget.sketchOnly) {
+        final check = await widget.call({
+          'op': 'sketch_signature',
+          'signature': proposal,
+        });
+        if (!mounted) return;
+        if (check['valid'] != true) {
+          throw const FormatException('Could not verify the sketched inputs.');
+        }
+        Navigator.pop(context, proposal);
+        return;
+      }
       final response = await widget.call({
         'op': 'stub',
         'mode': saving ? 'save' : 'review',
@@ -156,8 +172,9 @@ class _NewFunctionState extends State<_NewFunction> {
       });
       if (!mounted) return;
       if (saving) {
-        widget.created!(response['target'] as int);
+        final target = response['target'] as int;
         saved = true;
+        widget.created!(target, proposal);
       } else {
         final source = response['source'];
         final digest = response['digest'];
@@ -174,14 +191,11 @@ class _NewFunctionState extends State<_NewFunction> {
             warnings.any((w) => w is! String)) {
           throw const FormatException('Could not verify the proposed Python.');
         }
-        if (widget.sketchOnly) {
-          Navigator.pop(context, proposal);
-          return;
-        }
         signature = proposal;
         review = response;
       }
     } catch (error) {
+      if (saved) rethrow;
       if (!mounted) return;
       edit();
       problem = error is FormatException
@@ -295,11 +309,12 @@ class _NewFunctionState extends State<_NewFunction> {
       const Text(
         'Create one Python file in this project. You can implement the function in your code editor after saving.',
       ),
-    TextFormField(
-      initialValue: file,
-      decoration: const InputDecoration(labelText: 'New Python file'),
-      onChanged: (s) => file = s,
-    ),
+    if (!widget.sketchOnly)
+      TextFormField(
+        initialValue: file,
+        decoration: const InputDecoration(labelText: 'New Python file'),
+        onChanged: (s) => file = s,
+      ),
     TextFormField(
       autofocus: true,
       initialValue: name,
