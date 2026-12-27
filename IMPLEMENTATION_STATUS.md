@@ -1,5 +1,13 @@
 # Implementation status
 
+**27 December 2026 · [QuickPython menu](PERSONAL_PLATFORM.md#quickpython-menu).**
+The optional companion supplies an explicit command manifest, without
+changing the core wheel or importing project code for discovery.
+With the local plugin build and beta pair eee5a44b / 84c2656f, a disposable
+function returned 42 and a registered command returned 125 through the menu.
+Studio and the Flutter app presented frames on a virtual Wayland desktop.
+This did not test interactive editing in Studio or change the pinned kit.
+
 **27 December 2026 · [HOPE 334 development experiment](docs/portable-persistence.md).**
 An isolated installed wheel passed 19 synchronization and 83 storage
 checks with external networking disabled. The same fictional journal

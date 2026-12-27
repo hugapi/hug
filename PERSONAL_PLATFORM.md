@@ -193,6 +193,36 @@ was cloned and installed in a fresh location on the build host, including
 spaces in the path. Its QuickPython shell reported 0.2.1 and protocol 28.
 Physical laptop compatibility remains to be confirmed.
 
+## QuickPython menu
+
+A plugin-capable QuickPython in the beta shell can use the current Hug
+installation. The pinned QuickPython 0.2.1 kit predates plugins. To enable
+the menu manually, run these commands from the Hug 3 checkout with both
+the updated editor and the beta CLI on PATH.
+
+```bash
+python3 -IB tools/beta/quickpython_hug.py > "$HOME/quickpython-hug.json"
+export QUICKPYTHON_PLUGINS="$HOME/quickpython-hug.json"
+qp examples/shipping/file.py
+```
+
+Press Esc and choose **Hug**. QuickPython offers to save changes before
+launching and reloads a changed file when the tool exits.
+
+- **Open in Hug Design** opens the file in Studio.
+- **Start Hug UI** opens the desktop application. Use a public Python
+  module name such as `file.py`. This action passes the filename from
+  the file's directory because the desktop CLI requires a module name.
+- **Hug Run...** takes a function and arguments such as
+  `calculate_shipping 10`. The editor supplies the file.
+- **Run registered command...** takes a command and arguments such as
+  `seconds 2 --extra 5` for `examples/timer/timer.py`.
+
+UI and Run execute trusted code. The menu itself never imports the app.
+Close the desktop window to return to the editor. Press Enter after a
+terminal command to close its output. Set `QUICKPYTHON_PLUGINS=` for an
+editor session without the menu.
+
 ## Morning handoff · 27 December
 
 The Linux trial uses core `a1de8d6c`, studio `f1df39b8` and protocol 28.

@@ -6,7 +6,9 @@ Keep all original license notices in the wheels and installed distributions.
 """
 
 import hashlib
+import json
 import os
+import runpy
 import subprocess
 import tempfile
 from pathlib import Path
@@ -31,6 +33,7 @@ EDITOR = """#!/bin/bash
 set -eu
 lib="$HUG_BETA_HOME/quickpython/lib"
 export PYTHONPATH="$lib" PATH="$lib/bin:$PATH"
+export QUICKPYTHON_PLUGINS="${QUICKPYTHON_PLUGINS-$HUG_BETA_HOME/quickpython/hug.json}"
 unset NO_COLOR
 case "${COLORTERM:-}" in
   truecolor|24bit) export PROMPT_TOOLKIT_COLOR_DEPTH=DEPTH_24_BIT ;;
@@ -115,6 +118,10 @@ def install(home: Path, qp: Path) -> None:
         for name in ("qp", "quickpython", "qpython"):
             (binary / name).write_text(EDITOR)
             (binary / name).chmod(0o700)
+        menu = runpy.run_path(str(Path(__file__).with_name("quickpython_hug.py")))[
+            "MENU"
+        ]
+        (root / "hug.json").write_text(json.dumps(menu, indent=2) + "\n")
         (root / "shell.bash").write_text(SHELL)
         entry = stage / "start-quickpython"
         entry.write_text(START)
