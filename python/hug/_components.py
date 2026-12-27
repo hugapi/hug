@@ -556,7 +556,8 @@ def refresh(reader: Callable, *, after: Callable | tuple[Callable, ...]) -> None
     """Opt a local list reader into automatic reads alongside selected writers.
 
     Call hug.refresh(recent, after=(create, correct)) once at module level.
-    Choose a read-only function with no arguments returning list[Record].
+    Choose a read-only function returning list[Record]. Optional keyword-only
+    string Literal parameters become filters. Defaults apply on the first read.
     Its result should be bounded, for example the latest 20 records. Flutter
     can call it on opening, after success and on explicit refresh. Nothing
     is called by this declaration. Direct calls to the writers are unchanged.
@@ -569,8 +570,15 @@ def refresh(reader: Callable, *, after: Callable | tuple[Callable, ...]) -> None
         for fn in (reader, *writers)
     ):
         raise ValueError("Choose public functions defined together in this module.")
-    if shape(reader).parameters or len({reader, *writers}) != len(writers) + 1:
-        raise ValueError("Choose a reader without parameters and distinct writers.")
+    if len({reader, *writers}) != len(writers) + 1:
+        raise ValueError("Choose a reader and distinct writers.")
+    if any(
+        p.kind != p.KEYWORD_ONLY or p.default is p.empty or p.name.startswith("_")
+        for p in shape(reader).parameters.values()
+    ):
+        raise ValueError(
+            "Choose a reader with only optional public keyword-only Literal filters."
+        )
     if hasattr(reader, "__hug_refresh__") or any(
         hasattr(fn, "__hug_refresh__") for fn in writers
     ):

@@ -311,6 +311,58 @@ of rows. Generated fields stay outside the constructor. A single operation
 can have up to 16 such lists. The transport's overall request limit still
 applies.
 
+## Show a calculation without asking for it
+
+A workshop needs the total for a batch. The person entering it already
+knows the number of pieces and the unit cost in cents. Use Python's
+`field(init=False)` to leave the total out of the form.
+
+```python
+from dataclasses import dataclass, field
+
+
+@dataclass
+class Batch:
+    pieces: int
+    unit: int
+    total: int = field(init=False)
+
+    def __post_init__(self):
+        self.total = self.pieces * self.unit
+
+
+_batches: list[Batch] = []
+
+
+def record(batch: Batch):
+    _batches.append(batch)
+
+
+def recent() -> list[Batch]:
+    return _batches
+```
+
+Save this in an empty folder as `file.py`. Try `hug inspect file.py --data`,
+then `hug ui .` or `hug web .`. Enter 6 pieces at 7 cents and press Record.
+The table should show 42 cents. Opening the form does not calculate a
+sample total. Python computes it during construction, just as for
+`Batch(6, 7)`. Hug checks the declared result types when displaying the
+record. An integer field containing a boolean fails that check.
+
+Source inspection recognizes direct assignments in `__post_init__(self)`
+to declared `int`, `float`, `str` and `bool` fields with `init=False`, as well as
+the timestamp pattern above. It can follow simple arithmetic, comparisons
+and strings such as `f"Total {self.total}"` using public fields already set.
+Keep each assignment separate. Other calls, control flow, shadowed names
+or unresolved annotations can leave the automatic form unavailable.
+An unrelated `@property` does not create a column. Hug never calls a getter
+to fill one. Avoid using a descriptor with the same name as a field.
+
+A stored total is a snapshot. Loading or correcting a saved record does
+not rerun its constructor. If a correction changes the quantity, explicitly
+update the total in the same write, or derive it in a separate result
+record. Use `check_update` when a mismatch must prevent a write.
+
 ## When tables refresh
 
 In a plain local Flutter app, a parameterless function returning a
@@ -321,7 +373,7 @@ to read the list. The app applies the declared public result checks.
 A failed read never resubmits the form.
 
 A function that filters, calls a database, runs other code or takes
-parameters stays an explicit action. Its `list[Activity]` result still
+parameters stays an explicit action unless you opt into `hug.refresh` below. Its `list[Activity]` result still
 uses a table after submission. Use an authored [reactive
 page](2.-message-board.md) to connect more complex reads and writes.
 
@@ -373,10 +425,26 @@ to read repeatedly. Neither static inspection nor opening an inert preview
 runs it. Launching either function by itself does not run the other.
 Direct Python calls stay independent.
 
-Use a parameterless reader returning at most 100 records. The collection
+Return at most 100 records from a linked list reader. The collection
 returns the latest 20 by default. For two writers, use
 `hug.refresh(recent, after=(add, correct))`. Multiple readers can follow
 one writer. Never use a reader as a writer in another connection.
+
+To filter the records workshop, replace its `recent` function and keep
+`hug.refresh(recent, after=record)`. No page setup is needed.
+
+```python
+def recent(*, station: Literal["All", "Bench", "Lathe"] = "All") -> list[Task]:
+    where = {} if station == "All" else {"station": station}
+    return list(_tasks.recent(where=where).items)
+```
+
+Each optional keyword-only string Literal becomes a filter. The initial
+read uses its declared default. Apply a choice to change the view. Saving
+another task refreshes the applied station. An unapplied choice remains a
+draft. The worker rejects other values before calling the reader. For
+arbitrary search inputs or dates, use a separate function returning the
+same list and submit it deliberately. A filter is never an access check.
 
 Start with `hug.store.memory()` for a disposable session. Choosing a file
 persists subsequent writes. Existing in-memory entries are separate.

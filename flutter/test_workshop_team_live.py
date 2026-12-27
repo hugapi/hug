@@ -20,9 +20,11 @@ helpers = runpy.run_path(str(HERE / "test_browser.py"))
 click, frames, type_in = (helpers[name] for name in ("click", "frames", "type_in"))
 
 
-def exercise(browser, url, root, codes):
+def exercise(browser, url, root, codes, *, trial=None):
     origin = urlsplit(url)
     assert origin.hostname == "127.0.0.1" and origin.fragment
+    assert origin.scheme == ("https" if trial else "http")
+    base = f"{origin.scheme}://{origin.netloc}/"
     outbound = []
     interrupt = []
 
@@ -37,6 +39,7 @@ def exercise(browser, url, root, codes):
         page = browser.new_page(
             service_workers="block",
             viewport={"width": width, "height": 844},
+            extra_http_headers={"X-Hug-Trial": trial} if trial else None,
             is_mobile=True,
             has_touch=True,
             device_scale_factor=2,
@@ -46,7 +49,7 @@ def exercise(browser, url, root, codes):
 
         def local_only(route):
             request = route.request
-            if not request.url.startswith("http://" + origin.netloc + "/"):
+            if not request.url.startswith(base):
                 outbound.append(request.method)
                 route.abort()
                 return
@@ -161,11 +164,15 @@ def exercise(browser, url, root, codes):
     expect(
         jo.locator("flt-semantics").get_by_text("Could not confirm", exact=False)
     ).to_be_attached()
-    expect(jo.get_by_text("Connection interrupted.", exact=False)).to_be_attached()
+    expect(
+        jo.locator("flt-semantics").get_by_text("Connection interrupted.", exact=False)
+    ).to_be_attached()
     # A blocked second save must not reach the wire, including after the
     # connection returns. The check itself must contain no draft values.
     click(jo, "Save changes")
-    expect(jo.get_by_text("Not sent.", exact=False)).to_be_attached()
+    expect(
+        jo.locator("flt-semantics").get_by_text("Not sent.", exact=False)
+    ).to_be_attached()
     jo.context.set_offline(True)
     click(jo, "Check connection")
     expect(jo.get_by_role("button", name="Check connection")).to_be_enabled()
@@ -173,7 +180,9 @@ def exercise(browser, url, root, codes):
     with jo.expect_request(lambda r: r.method == "POST") as probe:
         click(jo, "Check connection")
     assert set(probe.value.post_data_json) == {"action", "access"}
-    expect(jo.get_by_text("Connected. Refresh", exact=False)).to_be_attached()
+    expect(
+        jo.locator("flt-semantics").get_by_text("Connected. Refresh", exact=False)
+    ).to_be_attached()
     click(jo, "Dismiss")
     click(jo, "Refresh")
     row(jo, 3, "Done", "Complete")
@@ -201,7 +210,7 @@ def exercise(browser, url, root, codes):
             assert set(data) == {"action", "access"}
             route.fulfill(status=403)
 
-    reopened.route("http://" + origin.netloc + "/session", replaced_server, times=2)
+    reopened.route(base + "session", replaced_server, times=2)
     click(reopened, "Refresh")
     click(reopened, "Check connection")
     expect(

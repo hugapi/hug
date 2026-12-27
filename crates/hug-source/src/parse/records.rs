@@ -1,5 +1,6 @@
 //! Only expand complete, earlier, plain dataclass declarations. No evaluation,
 //! constructor calls or speculative expansion of a partially known record.
+mod computed;
 use super::{
     aliases::Aliases, bindings::Names, exports::Exports, parameter, redaction, simple_type,
 };
@@ -226,34 +227,6 @@ fn frozen(class: &StmtClassDef) -> bool {
         .is_some_and(|kw| matches!(&kw.value, Expr::BooleanLiteral(b) if b.value))
 }
 
-// Match only one assignment, never a general hook or computed factory.
-fn assigns_timestamp(stmt: &Stmt, field: &str, utc: bool) -> bool {
-    let Stmt::FunctionDef(f) = stmt else {
-        return false;
-    };
-    let [arg] = f.parameters.args.as_slice() else {
-        return false;
-    };
-    let [Stmt::Assign(assign)] = f.body.as_slice() else {
-        return false;
-    };
-    let [Expr::Attribute(target)] = assign.targets.as_slice() else {
-        return false;
-    };
-    f.name.as_str() == "__post_init__"
-        && !f.is_async
-        && f.decorator_list.is_empty()
-        && f.type_params.is_none()
-        && matches!(f.returns.as_deref(), None | Some(Expr::NoneLiteral(_)))
-        && f.parameters.len() == 1
-        && arg.name() == "self"
-        && arg.default.is_none()
-        && arg.parameter.annotation.is_none()
-        && target.attr.as_str() == field
-        && matches!(target.value.as_ref(), Expr::Name(n) if n.id == "self")
-        && clock(&assign.value, utc)
-}
-
 struct ConstructorField<'a> {
     input: bool,
     default: Option<&'a Expr>,
@@ -316,7 +289,8 @@ fn describe(
     };
     let mut seen = BTreeSet::new();
     let mut optional = false;
-    let mut pending = None;
+    let mut pending = BTreeMap::new();
+    let mut methods = false;
     let utc = temporal.contains("UTC") && names.unique("UTC");
     for (index, stmt) in class.body.iter().enumerate() {
         if index == 0
@@ -324,11 +298,19 @@ fn describe(
         {
             continue;
         }
-        if index + 1 == class.body.len()
-            && pending.is_some_and(|name| assigns_timestamp(stmt, name, utc))
-        {
-            pending = None;
+        if let Stmt::FunctionDef(f) = stmt {
+            methods = true;
+            if !seen.insert(f.name.as_str()) {
+                return None;
+            }
+            if names.unbound("property") && !seen.contains("property") && computed::property(f) {
+                continue;
+            }
+            computed::assignments(f, &record, &mut pending, utc)?;
             continue;
+        }
+        if methods {
+            return None;
         }
         let Stmt::AnnAssign(a) = stmt else {
             return None;
@@ -343,15 +325,24 @@ fn describe(
         let ty = a.annotation.as_ref();
         let decl = declaration(a.value.as_deref(), field)?;
         if !decl.input && decl.default.is_none() {
-            // Permit only an exact clock reference or the existing single
-            // assignment hook. Never evaluate a callable to identify it.
+            // A default factory or explicit assignment produces an output.
+            // Neither expression is evaluated to infer its value.
             let Expr::Name(kind) = ty else { return None };
             let kind = kind.id.as_str();
-            if !temporal.contains(kind) || !names.unique(kind) || redaction(name).1 {
+            if seen.contains(kind) || redaction(name).1 {
                 return None;
             }
+            let temporal_type = temporal.contains(kind) && names.unique(kind);
             match (kind, decl.factory) {
-                ("datetime", None) if !frozen(class) && pending.is_none() => pending = Some(name),
+                ("datetime", None) if temporal_type && !frozen(class) => {
+                    pending.insert(name, kind);
+                }
+                ("str" | "int" | "float" | "bool", None)
+                    if !name.starts_with('_') && names.unbound(kind) && !frozen(class) =>
+                {
+                    pending.insert(name, kind);
+                }
+                _ if !temporal_type => return None,
                 ("datetime", Some(expr)) if factory(expr, utc) => {}
                 ("date", Some(Expr::Attribute(a)))
                     if a.attr.as_str() == "today"
@@ -549,7 +540,7 @@ fn describe(
         });
     }
     record.list_cost = record.columns.iter().map(|f| 128 + f.name.len()).sum();
-    (pending.is_none() && !record.leaves.is_empty()).then_some(record)
+    (pending.is_empty() && !record.leaves.is_empty()).then_some(record)
 }
 
 // Account for repeated type references and long prefixes before allocating.
@@ -677,13 +668,18 @@ pub(super) fn collect<'a>(
         }
     }
     if hug && !found.lists.is_empty() && bindings.as_ref().is_some_and(|n| n.unique("hug")) {
-        refreshes(body, exports, &mut found);
+        refreshes(body, exports, &mut found, aliases);
     }
     found
 }
 
 /// Read direct declarations without importing the module or following aliases.
-fn refreshes(body: &[Stmt], exports: &Exports<'_>, records: &mut Records<'_>) {
+fn refreshes(
+    body: &[Stmt],
+    exports: &Exports<'_>,
+    records: &mut Records<'_>,
+    aliases: &Aliases<'_>,
+) {
     let mut public = BTreeMap::new();
     let mut imported = false;
     for stmt in body {
@@ -727,7 +723,13 @@ fn refreshes(body: &[Stmt], exports: &Exports<'_>, records: &mut Records<'_>) {
                     value => std::slice::from_ref(value),
                 };
                 let mut seen = BTreeSet::from([reader.id.as_str()]);
-                if row.after.is_empty() && f.parameters.iter().next().is_none() && !writers.is_empty() && writers.iter().all(
+                let count = f.parameters.iter().count();
+                let filters = count == 0
+                    || (count == f.parameters.kwonlyargs.len() && {
+                        let (_, fields) = super::signature_with_aliases(f, aliases);
+                        fields.len() == count && fields.iter().all(StaticField::table_filter)
+                    });
+                if row.after.is_empty() && filters && !writers.is_empty() && writers.iter().all(
                     |writer| matches!(writer, Expr::Name(w) if public.contains_key(w.id.as_str()) && seen.insert(w.id.as_str())),
                 ) {
                     for writer in writers {

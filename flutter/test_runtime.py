@@ -339,6 +339,62 @@ forms = { "file.py:quote" = {confirmation="Get quote?",focus_on_success="weight"
         self.assertEqual(root["children"][0]["focus_on_success"], "weight")
         self.assertFalse(self.calls.exists())
 
+    def test_declared_reader_reuses_validated_literal_filters(self):
+        self.source.write_text("""from dataclasses import dataclass
+from typing import Literal
+import hug
+
+@dataclass
+class Note:
+    station: str
+
+_rows = []
+
+def save(note: Note):
+    _rows.append(note)
+
+def recent(*, station: Literal["Any","Lathe","Bench"]="Bench") -> list[Note]:
+    with open("calls", "a") as f:
+        print(station, file=f)
+    return [row for row in _rows if station=="Any" or row.station==station]
+
+hug.refresh(recent, after=save)
+""")
+        self.start(".")
+        form, table = self.send(OPEN)["root"]["children"]
+        self.assertFalse(self.calls.exists())
+        self.assertEqual(table["refresh"], form["id"])
+        self.assertEqual(
+            table["filters"],
+            [
+                {
+                    "name": "station",
+                    "label": "Station",
+                    "choices": ["Any", "Lathe", "Bench"],
+                    "default": "Bench",
+                }
+            ],
+        )
+        read = {"action": "read", "id": "recent"}
+        for filters in (
+            {"station": "unknown"},
+            {"_actor": "x"},
+            {"station": None},
+            {"station": False},
+        ):
+            self.assertIn("error", self.send(dict(read, filters=filters)))
+        self.assertFalse(self.calls.exists())
+        self.assertEqual(self.send(read)["rows"], [])
+        submit = {"action": "submit", "id": "save", "values": {"note.station": "Lathe"}}
+        self.assertIn("result", self.send(submit))
+        self.assertEqual(self.send(read)["rows"], [])
+        self.assertEqual(
+            self.send(dict(read, filters={"station": "Lathe"}))["rows"], [["Lathe"]]
+        )
+        self.assertEqual(
+            self.calls.read_text().splitlines(), ["Bench", "Bench", "Lathe"]
+        )
+
     def test_declared_reader_is_separate_from_saving_and_never_replays(self):
         self.source.write_text("""from dataclasses import dataclass
 from pathlib import Path

@@ -66,6 +66,7 @@ impl Callable {
             (&field.name, field.binding, field.required)
         }
         if source.requires_private_input != typed.requires_private_input
+            || source.has_private_input != typed.has_private_input
             || source.is_async != typed.is_async
             || !source
                 .fields

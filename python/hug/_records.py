@@ -5,7 +5,7 @@ from dataclasses import MISSING, fields, is_dataclass
 from typing import get_args, get_origin
 
 from ._invariants import Duration, control_rules, evaluate, record_requirements
-from ._projection import _public_hints
+from ._projection import _plain_fields, _public_hints
 from ._references import InputFields, Reference
 from ._signatures import _hide_default, shape
 
@@ -65,6 +65,7 @@ def describe(cls, path, scalar_fields, converters, records, parents=(), *, row=N
         raise ValueError(f"{location}: at most 512 nested records")
     members = []
     scalars = set()
+    _plain_fields(cls, (f.name for f in fields(cls)))
     declared = [f for f in fields(cls) if f.init]
     for field in declared:
         if (
