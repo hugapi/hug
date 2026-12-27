@@ -710,7 +710,7 @@ class _ProjectState extends State<_Project> {
                                 label == 'undo' ? Icons.undo : Icons.redo,
                               ),
                               label: Text(
-                                label == 'undo' ? 'Undo layout' : 'Redo layout',
+                                label == 'undo' ? 'Review undo' : 'Review redo',
                               ),
                             ),
                           if (run is String)

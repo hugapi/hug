@@ -147,7 +147,7 @@ class _ArrangementState extends State<_Arrangement> {
           diff.isEmpty ||
           digest is! String ||
           digest.isEmpty) {
-        throw const FormatException('There are no layout changes to save.');
+        throw const FormatException('There are no changes to save.');
       }
       final predicted = result['adaptive'] as Data?;
       final label = widget.history
@@ -155,25 +155,39 @@ class _ArrangementState extends State<_Arrangement> {
                 ? 'Undo layout'
                 : 'Redo layout'
           : 'Save layout';
-      final ok = await _confirm(
-        context,
-        title: 'Review hug.layout.toml',
-        message: [
-          if (predicted != null) _reason(predicted),
-          'Only presentation will change. Python and access controls stay the same.',
-        ].join('\n\n'),
-        diff: diff,
-        accept: label,
-      );
+      final refreshHistory =
+          widget.history && result['refresh_history'] == true;
+      final ok = refreshHistory
+          ? await _confirmRefresh(
+              context,
+              result,
+              history: widget.plan['history'],
+            )
+          : await _confirm(
+              context,
+              title: widget.history
+                  ? 'Review saved changes'
+                  : 'Review hug.layout.toml',
+              message: [
+                if (predicted != null) _reason(predicted),
+                if (!widget.history) 'Only presentation will change. Python and access controls stay the same.',
+              ].join('\n\n'),
+              diff: diff,
+              accept: label,
+            );
       if (!mounted) return;
       if (!ok) {
         if (widget.history) Navigator.pop(context);
         return;
       }
-      final saved = await widget.request({...change, 'digest': digest});
+      final saved = await widget.request({
+        ...change,
+        'digest': digest,
+        if (refreshHistory) 'acknowledged': true,
+      });
       if (saved['saved'] != true)
         throw const FormatException(
-          'Refresh and check hug.layout.toml before making another change.',
+          'Refresh and check the affected files before making another change.',
         );
       if (mounted) Navigator.pop(context, true);
     } catch (e) {
@@ -260,7 +274,7 @@ class _ArrangementState extends State<_Arrangement> {
           crossAxisAlignment: CrossAxisAlignment.stretch,
           children: [
             Text(
-              widget.history ? 'Layout history' : 'Layout · $scope',
+              widget.history ? 'Change history' : 'Layout · $scope',
               style: Theme.of(context).textTheme.titleLarge,
             ),
             if (busy) const Text('Checking the current selection…'),

@@ -644,26 +644,11 @@ class _CanvasState extends State<_Canvas> {
     };
     final reply = await widget.request(request);
     if (!mounted) return;
-    final diff = reply['diff'], digest = reply['digest'];
-    if (diff is! String ||
-        diff.isEmpty ||
-        digest is! String ||
-        digest.isEmpty) {
-      throw const FormatException('No Python change to review.');
-    }
-    if (!await _confirm(
-          context,
-          title: 'Review refresh connections',
-          message: [model.scope, ..._strings(reply['review'])].join('\n\n'),
-          diff: diff,
-          consent: 'I reviewed the Python and reader calls.',
-          accept: 'Save changes',
-        ) ||
-        !mounted)
+    if (!await _confirmRefresh(context, reply, scope: model.scope) || !mounted)
       return;
     final response = await widget.request({
       ...request,
-      'digest': digest,
+      'digest': reply['digest'],
       'acknowledged': true,
     });
     if (response['saved'] != true) {
@@ -706,36 +691,37 @@ class _CanvasState extends State<_Canvas> {
     if (diff is! String || diff.isEmpty || digest is! String || digest.isEmpty)
       throw const FormatException('No changes to save.');
     if (!mounted) return;
-    if (!await _confirm(
-      context,
-      title: creating
-          ? 'Review Python and layout'
-          : history
-          ? 'Review saved changes'
-          : 'Review hug.layout.toml',
-      message: [
-        model.scope,
-        ..._strings(reply["review"]),
-        if (!history)
-          for (final e in model.resultSources.entries)
-            '${e.key} follows the appearance of ${e.value}. Each reader still loads its own records.',
-        if (repairNotice case final String notice) notice,
-        if (reply['adaptive'] != null) _reason(reply['adaptive']),
-        if (!creating && !history) 'Visibility changes only this interface. Python and access controls stay the same.',
-      ].join('\n\n'),
-      diff: diff,
-      accept: history
-          ? reply['refresh_history'] == true
-                ? (plan['history'] == 'undo' ? 'Undo Python' : 'Redo Python')
-                : (plan['history'] == 'undo' ? 'Undo layout' : 'Redo layout')
-          : 'Save changes',
-    ))
-      return;
-    if (!mounted) return;
+    final refreshHistory = history && reply['refresh_history'] == true;
+    final approved = refreshHistory
+        ? await _confirmRefresh(context, reply, history: plan['history'])
+        : await _confirm(
+            context,
+            title: creating
+                ? 'Review Python and layout'
+                : history
+                ? 'Review saved changes'
+                : 'Review hug.layout.toml',
+            message: [
+              model.scope,
+              ..._strings(reply["review"]),
+              if (!history)
+                for (final e in model.resultSources.entries)
+                  '${e.key} follows the appearance of ${e.value}. Each reader still loads its own records.',
+              if (repairNotice case final String notice) notice,
+              if (reply['adaptive'] != null) _reason(reply['adaptive']),
+              if (!creating && !history) 'Visibility changes only this interface. Python and access controls stay the same.',
+            ].join('\n\n'),
+            diff: diff,
+            accept: history
+                ? (plan['history'] == 'undo' ? 'Undo layout' : 'Redo layout')
+                : 'Save changes',
+          );
+    if (!approved || !mounted) return;
     final response = await widget.request({
       ...change,
       'digest': digest,
-      if (creating) ...{'mode': 'save', 'acknowledged': true},
+      if (creating) 'mode': 'save',
+      if (creating || refreshHistory) 'acknowledged': true,
     });
     if (response['saved'] != true)
       throw const FormatException(

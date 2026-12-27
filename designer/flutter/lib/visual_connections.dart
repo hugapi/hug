@@ -403,3 +403,43 @@ class _RefreshLinks {
     return (reader: reader, writers: after.toList());
   }
 }
+
+// Both history entry points can restore Python from a different module.
+// Display the file in the reviewed change, never the currently focused file.
+Future<bool> _confirmRefresh(
+  BuildContext context,
+  Data reply, {
+  String? scope,
+  String? history,
+}) {
+  final file = scope ?? reply['scope'];
+  final details = reply['review'];
+  final digest = reply['digest'];
+  final diff = reply['diff'];
+  if (file is! String ||
+      !file.endsWith('.py') ||
+      details is! List ||
+      details.isEmpty ||
+      !details.every((line) => line is String && line.trim().isNotEmpty) ||
+      digest is! String ||
+      digest.trim().isEmpty ||
+      diff is! String ||
+      diff.trim().isEmpty ||
+      (scope == null && history != 'undo' && history != 'redo')) {
+    throw const FormatException(
+      'Incomplete Python review. Refresh the project and try again.',
+    );
+  }
+  return _confirm(
+    context,
+    title: 'Review refresh connections',
+    message: [file, ...details].join('\n\n'),
+    diff: diff,
+    consent: 'I reviewed the Python and reader calls.',
+    accept: history == null
+        ? 'Save changes'
+        : history == 'undo'
+        ? 'Undo Python'
+        : 'Redo Python',
+  );
+}

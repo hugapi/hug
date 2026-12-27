@@ -287,6 +287,59 @@ void main() {
     expect(chosen, [3]);
   });
 
+  for (final complete in [false, true]) {
+    testWidgets(
+      'Project refresh history checks the Python review (complete $complete)',
+      (t) async {
+        size(t);
+        final edits = <Data>[];
+        await start(t, catalog(history: 'undo'), (request) async {
+          if (request['op'] == 'rescan') return catalog(history: 'redo');
+          if (request['op'] == 'open') return model(request['target']);
+          expect(request['op'], 'adaptive_undo');
+          edits.add(request);
+          if (request.containsKey('digest')) return {'saved': true};
+          return {
+            'scope': 'ledger.py',
+            'refresh_history': true,
+            'review': <String>[if (complete) 'Review these calls'],
+            'digest': 'approved',
+            'diff': '-hug.refresh(recent, after=post)',
+          };
+        });
+        await click(t, 'Review undo');
+        expect(find.textContaining('Only presentation'), findsNothing);
+        if (!complete) {
+          expect(
+            find.textContaining('Incomplete Python review'),
+            findsOneWidget,
+          );
+          expect(find.text('Undo Python'), findsNothing);
+          expect(edits.length, 1);
+          return;
+        }
+        expect(find.textContaining('ledger.py'), findsOneWidget);
+        expect(find.textContaining('Review these calls'), findsOneWidget);
+        expect(
+          t
+              .widget<FilledButton>(
+                find.widgetWithText(FilledButton, 'Undo Python'),
+              )
+              .onPressed,
+          isNull,
+        );
+        await click(t, 'I reviewed the Python and reader calls.');
+        await click(t, 'Undo Python');
+        expect(edits.last, {
+          'op': 'adaptive_undo',
+          'digest': 'approved',
+          'acknowledged': true,
+        });
+        expect(find.text('Review redo'), findsOneWidget);
+      },
+    );
+  }
+
   testWidgets('Moving two items pins only that prefix, with review and undo', (
     t,
   ) async {
@@ -321,11 +374,11 @@ void main() {
     expect(find.text('diff hug.layout.toml'), findsOneWidget);
     await click(t, 'Save layout');
     expect(changes.last, {...changes.first, 'digest': 'once'});
-    await click(t, 'Undo layout');
+    await click(t, 'Review undo');
     expect(changes.last, {'op': 'adaptive_undo'});
     await tap(t, find.text('Undo layout').last);
     expect(changes.last, {'op': 'adaptive_undo', 'digest': 'once'});
-    expect(find.text('Redo layout'), findsOneWidget);
+    expect(find.text('Review redo'), findsOneWidget);
     expect(chosen, isEmpty);
   });
 

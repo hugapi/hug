@@ -41,7 +41,10 @@ Future<void> open(
             return {
               'ok': true,
               'result': {
-                if (reversing) 'refresh_history': true,
+                if (reversing) ...{
+                  'refresh_history': true,
+                  'scope': 'other.py',
+                },
                 'diff': linked
                     ? '-hug.refresh(activities, after=create_activity)'
                     : declaration,
@@ -162,10 +165,14 @@ void main() {
         await click(t, find.byTooltip(verb));
         expect(calls.last, {'op': 'adaptive_undo'});
         expect(find.textContaining('Approved source only'), findsOneWidget);
+        expect(find.textContaining('other.py'), findsOneWidget);
+        expect(enabled(t, '$verb Python'), isFalse);
+        await click(t, find.text('I reviewed the Python and reader calls.'));
         await click(t, find.text('$verb Python'));
         expect(calls[calls.length - 2], {
           'op': 'adaptive_undo',
           'digest': 'exact',
+          'acknowledged': true,
         });
         expect(calls.last, {'op': 'rescan'});
       }
