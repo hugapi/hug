@@ -27,6 +27,7 @@ from ._components import Page
 from ._errors import InputError
 from ._invariants import Duration, evaluate, record_requirements, result_bounds
 from ._references import Reference
+from ._signatures import _hide_default
 
 __all__ = ["Conflict", "Migration", "Snapshot", "memory", "sqlite"]
 
@@ -62,6 +63,22 @@ class Migration:
 
     fields: tuple[str, ...]
     records: int
+
+
+@contextmanager
+def _private_copy(target):
+    """Publish a complete file without replacing an existing destination."""
+    sidecars = ("-journal", "-wal", "-shm")
+    if target.name.lower().endswith(sidecars):
+        raise ValueError("Choose a name distinct from SQLite sidecar files.")
+    with TemporaryDirectory(dir=target.parent) as folder:
+        temp = Path(folder) / "copy"
+        temp.touch(mode=0o600, exist_ok=False)
+        yield temp
+        for suffix in sidecars:
+            if os.path.lexists(str(target) + suffix):
+                raise FileExistsError("Choose a name without SQLite sidecar files.")
+        os.link(temp, target)
 
 
 def _unique_fields(pairs):
@@ -575,6 +592,55 @@ class _Collection(Generic[_T]):
         with self._matching(where, between, contains) as matches:
             return sum(1 for _ in matches)
 
+    def export_json(
+        self,
+        destination: str | Path,
+        *,
+        columns: list[str] | tuple[str, ...],
+        where=None,
+        between=None,
+        contains=None,
+    ) -> int:
+        """Write selected public fields to a new JSON file, returning the row count.
+
+        Read one snapshot in insertion order, oldest first. The caller chooses
+        the authorized rows and reviews the content before sharing.
+        """
+        if type(columns) not in (list, tuple) or not columns:
+            raise ValueError("Choose a nonempty list of columns to export.")
+        selected = tuple(columns)
+        for key in selected:
+            if (
+                type(key) is not str
+                or key not in self._fields
+                or key.startswith("_")
+                or _hide_default(key)
+            ):
+                raise ValueError("Choose public, nonsensitive fields to export.")
+        if len(set(selected)) != len(selected):
+            raise ValueError("Choose each column only once.")
+        target = Path(destination).absolute()
+        if target.resolve() == self._database._path:
+            raise ValueError("Choose an export path separate from the database.")
+        count = 0
+        with (
+            _private_copy(target) as temp,
+            self._matching(where, between, contains, oldest_first=True) as matches,
+            temp.open("w", encoding="utf-8", newline="\n") as output,
+        ):
+            output.write("[")
+            for _, _, data in matches:
+                output.write(",\n" if count else "\n")
+                json.dump(
+                    {key: data[key] for key in selected},
+                    output,
+                    default=lambda value: value.isoformat(),
+                    allow_nan=False,
+                )
+                count += 1
+            output.write("\n]\n")
+        return count
+
     def sum(
         self, field: str, *, where=None, between=None, contains=None
     ) -> int | float:
@@ -847,25 +913,13 @@ class _SQLite:
         import sqlite3
 
         target = Path(destination).absolute()
-        if target.name.lower().endswith(("-journal", "-wal", "-shm")):
-            raise ValueError("Choose a backup name distinct from SQLite sidecar files.")
-        with TemporaryDirectory(dir=target.parent) as folder:
-            with self._transaction() as source:
-                if source is None or not self._initialized(source):
-                    raise ValueError("Add a record before creating a backup.")
-                temp = Path(folder) / "backup.db"
-                temp.touch(mode=0o600, exist_ok=False)
-                with closing(sqlite3.connect(temp)) as copy:
-                    source.backup(copy)
-                    if copy.execute("PRAGMA quick_check").fetchall() != [("ok",)]:
-                        raise ValueError("SQLite backup failed its integrity check.")
-            # Do not pair a fresh database with another file's journal.
-            for suffix in ("-journal", "-wal", "-shm"):
-                if os.path.lexists(str(target) + suffix):
-                    raise FileExistsError(
-                        "Choose a backup name without SQLite sidecar files."
-                    )
-            os.link(temp, target)
+        with _private_copy(target) as temp, self._transaction() as source:
+            if source is None or not self._initialized(source):
+                raise ValueError("Add a record before creating a backup.")
+            with closing(sqlite3.connect(temp)) as copy:
+                source.backup(copy)
+                if copy.execute("PRAGMA quick_check").fetchall() != [("ok",)]:
+                    raise ValueError("SQLite backup failed its integrity check.")
         return target
 
 
