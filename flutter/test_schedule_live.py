@@ -113,6 +113,19 @@ def native_check(root, hug):
             )
 
         def enter(label, value):
+            # During a scroll AT-SPI may expose a node before its Tap
+            # action, or replace it with the already focused editable.
+            def ready():
+                node = controls.find("text", label)
+                return controls.focused(label) or (
+                    node
+                    and any(
+                        node.get_action_name(i) == "Tap"
+                        for i in range(node.get_n_actions())
+                    )
+                )
+
+            wait(ready, f"Editable {label}")
             if not controls.focused(label):
                 controls.tap("text", label)
             wait(lambda: controls.focused(label), f"Focus {label}")

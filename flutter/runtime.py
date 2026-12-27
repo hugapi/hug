@@ -1010,7 +1010,7 @@ def _direct_list(module, fn):
     return key
 
 
-def _records(session, module, forms, functions):
+def _records(session, module, forms, functions, presentation=None):
     """Render declared public records. Link only verified passive lists to matching inputs."""
     from dataclasses import fields, is_dataclass
     from datetime import datetime
@@ -1019,6 +1019,7 @@ def _records(session, module, forms, functions):
     from hug._projection import _public_hints, compile_result
     from hug._signatures import _hide_default
 
+    readers = {}
     for index, (fn, signature) in enumerate(functions):
         hint = signature.return_annotation
         declared = vars(fn).get("__hug_refresh__")
@@ -1086,6 +1087,7 @@ def _records(session, module, forms, functions):
             session.record_columns[key] = columns, timestamps
             continue
         defaults = {name: default for name, _, default in filters}
+        readers[key] = record
         session.tables[key] = read, columns, 10, None, defaults
         del session.forms[key]
         forms[index] = {
@@ -1106,6 +1108,54 @@ def _records(session, module, forms, functions):
                 for name, choices, default in filters
             ],
         }
+
+    if presentation and "visual" in presentation:
+        _prefills(forms, readers, presentation)
+
+
+def _prefills(forms, readers, presentation):
+    """Recheck live control types without reading a row or preparing a new action."""
+    from dataclasses import fields
+
+    from hug._projection import _public_hints
+
+    design = presentation["visual"]["design"]
+    if not design.get("prefills"):
+        return
+    tools = {f"{presentation['scope']}:{form['id']}": form for form in forms}
+    for source, link in design["prefills"].items():
+        table = tools.get(source)
+        form = tools.get(link["target"])
+        if not table or not form:
+            raise Unsupported(
+                "Restore both tools or disconnect the prefill in hug studio."
+            )
+        record = readers.get(table["id"])
+        mapping = link["fields"]
+        # Rust checks the visible projection, selection mode, reserved names
+        # and field annotations. A live signature can still differ at import.
+        if not record or form["kind"] != "form" or not mapping:
+            raise Unsupported(
+                f"{source} — prefill needs an automatic reader and a separate form."
+            )
+        public = {
+            f.name for f in fields(record) if f.init and not f.name.startswith("_")
+        }
+        columns = {
+            name
+            for name, hint in _public_hints(record, "result[]", public)
+            if hint is str
+        }
+        inputs = {
+            f["name"]
+            for f in form["fields"]
+            if f["kind"] == "str" and not f["nullable"] and not f.get("reference")
+        }
+        if not inputs.issuperset(mapping) or not columns.issuperset(mapping.values()):
+            raise Unsupported(
+                f"{source} — plain text fields changed. Review the prefill in hug studio."
+            )
+        table["prefill"] = {"target": form["id"], "fields": mapping}
 
 
 def _declared_reader(prepared, columns, timestamps):
@@ -1555,7 +1605,7 @@ def prepare(session, module, path, names, aw, text_review, presentation=None):
             if cases and (drafts := _form_examples(form, cases)):
                 form["examples"] = drafts
             forms.append(form)
-        _records(session, module, forms, functions)
+        _records(session, module, forms, functions, presentation)
     presentation = presentation or {}
     groups = {
         name: s.get("label")

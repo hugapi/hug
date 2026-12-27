@@ -121,6 +121,58 @@ wide = { kind = "table", fields = ["timestamp", "title"] }
         self.assertTrue(row[2])
         self.assertNotIn("private-example", json.dumps([nodes, row]))
 
+    def test_only_live_text_can_prefill_an_unsent_draft(self):
+        from dataclasses import dataclass, field
+
+        @dataclass
+        class Row:
+            title: str
+            _hidden: str
+            changed: int
+            automatic: str = field(init=False)
+
+        table = {"id": "activities", "kind": "table"}
+        control = {
+            "name": "activity.title",
+            "kind": "str",
+            "nullable": False,
+            "rows": 4,
+        }
+        form = {"id": "create_activity", "kind": "form", "fields": [control]}
+        link = {
+            "target": "activities.py:create_activity",
+            "fields": {"activity.title": "title"},
+        }
+        settings = {
+            "scope": "activities.py",
+            "visual": {"design": {"prefills": {HISTORY: link}}},
+        }
+
+        def check(forms, readers):
+            runtime._prefills(forms, readers, settings)
+
+        forms = [table, form]
+        readers = {"activities": Row}
+        check(forms, readers)
+        self.assertEqual(
+            table.pop("prefill"),
+            {"target": "create_activity", "fields": link["fields"]},
+        )
+        self.assertNotIn("default", control)
+        for subset, available in (([form], readers), ([table], readers), (forms, {})):
+            with self.assertRaises(runtime.Unsupported):
+                check(subset, available)
+        for column in ("_hidden", "changed", "automatic", "missing"):
+            link["fields"]["activity.title"] = column
+            with self.assertRaises(runtime.Unsupported):
+                check(forms, readers)
+        link["fields"]["activity.title"] = "title"
+        for update in ({"kind": "choice"}, {"nullable": True}, {"reference": True}):
+            form["fields"] = [control | update]
+            with self.assertRaises(runtime.Unsupported):
+                check(forms, readers)
+        self.assertNotIn("prefill", table)
+
     def test_elapsed_preserves_null_and_subsecond_order_across_offsets(self):
         self.assertEqual(runtime._cell(None, True), "—")
         for suffix in ["+00:00", "-04:30"]:
