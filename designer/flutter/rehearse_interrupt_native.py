@@ -54,6 +54,7 @@ def sandbox(launcher, projects, *, scenario="interrupt"):
         "navigation": "rehearse_navigation_native.py",
         "section_routes": "rehearse_section_routes_native.py",
         "page_compare": "rehearse_page_compare_native.py",
+        "page_styles": "rehearse_page_styles_native.py",
         "sqlite": "rehearse_sqlite_native.py",
         "projection": "rehearse_projection_native.py",
         "select": "rehearse_select_native.py",
@@ -80,6 +81,7 @@ def sandbox(launcher, projects, *, scenario="interrupt"):
         "navigation",
         "section_routes",
         "page_compare",
+        "page_styles",
         "collection_bind",
     }:
         mounts.extend(["--ro-bind", HERE / script, f"/trial/{script}"])
