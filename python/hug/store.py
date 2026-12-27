@@ -533,7 +533,11 @@ class _Collection(_RecordShape[_T]):
         scoped = False
         for key, ref in self._references.items():
             target = ref.collection
-            if target._database is not database or target._name == name:
+            if (
+                not isinstance(target, _Collection)
+                or target._database is not database
+                or target._name == name
+            ):
                 raise ValueError(
                     "Reference another collection on the same store handle."
                 )

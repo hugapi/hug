@@ -23,9 +23,10 @@ class Reference:
     archived: str | None = field(default=None, kw_only=True)
 
     def __post_init__(self):
+        from ._linked import Collection
         from .store import _Collection
 
-        if not isinstance(self.collection, _Collection):
+        if not isinstance(self.collection, (_Collection, Collection)):
             raise TypeError("Reference requires a hug.store collection.")
         fields = self.collection._fields
         if (

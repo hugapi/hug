@@ -9,7 +9,7 @@ from dataclasses import dataclass
 from datetime import UTC, datetime
 from uuid import uuid4
 
-from . import store
+from . import _linked, store
 
 _LIMIT = 256 * 1024
 
@@ -123,6 +123,9 @@ def dynamodb(client, table):
 
 
 def _codec(name, record):
+    if isinstance(record, _linked.Model):
+        _name(name)
+        return record
     codec = store.memory().collection(_name(name), record)
     if (
         codec._references
@@ -233,6 +236,14 @@ class Authority:
                 if _dump(prior["operation"]) != _dump(op):
                     raise ValueError("A different edit already used this operation.")
                 return False, prior["result"]
+            if isinstance(self._codec, _linked.Model):
+                try:
+                    result = self._codec.apply(rows, op, _now())
+                except (ValueError, TypeError, store.Conflict):
+                    result = {"state": "failed"}
+                result["token"] = op["token"]
+                data["receipts"][key] = {"operation": op, "result": result}
+                return True, result
             incoming = op["values"]
             if type(incoming) is not dict or not incoming:
                 raise ValueError("Provide record fields.")
@@ -319,6 +330,17 @@ class Replica:
     def _queue(self, op):
         version, data = self._load()
         token = uuid4().hex
+        if callable(op):
+            op = op(self._visible(data), token)
+            # Never base a second correction on a speculative revision. Another
+            # member could have committed an unrelated edit with that number.
+            if op["revision"] and any(
+                prior["state"] == "pending"
+                and prior["operation"]["id"] == op["id"]
+                and prior["operation"]["revision"]
+                for prior in data["operations"].values()
+            ):
+                raise store.Conflict("Synchronize the pending correction first.")
         data["operations"][token] = {
             "state": "pending",
             "order": len(data["operations"]),
@@ -388,6 +410,11 @@ class Replica:
             if result["state"] not in ("confirmed", "conflict", "failed"):
                 raise ValueError("Invalid acknowledgement.")
             if result["state"] == "confirmed":
+                if isinstance(self._codec, _linked.Model) and (
+                    result["id"] != item["operation"]["id"]
+                    or result["revision"] != item["operation"]["revision"] + 1
+                ):
+                    raise ValueError("Unexpected linked acknowledgement.")
                 item.update(
                     id=_positive(result["id"]), revision=_positive(result["revision"])
                 )
@@ -406,6 +433,14 @@ class Replica:
             raise ValueError(
                 "Incomplete snapshot. Review the authority before recovery."
             )
+        self._check_snapshot(data, rows)
+        data.update(rows=rows, synced=_now())
+        self._save(version, data)
+        if isinstance(self._codec, _linked.Model):
+            return self.operations()
+        return self.snapshots()
+
+    def _check_snapshot(self, data, rows):
         for i, row in enumerate(rows):
             revision = _positive(row["revision"])
             if (
@@ -432,13 +467,92 @@ class Replica:
                 raise ValueError(
                     "Confirmed changes missing from refresh. Check the authority."
                 )
-        data.update(rows=snapshot["rows"], synced=_now())
-        self._save(version, data)
-        return self.snapshots()
+
+
+def model(*collections, unique=None):
+    """Describe related collections without copying or opening their source data."""
+    return _linked.Model(*collections, unique=unique)
+
+
+class _LinkedReplica(Replica):
+    def collection(self, record):
+        """Bind a local view. Only explicit sync accesses the authority."""
+        if record not in self._codec.types:
+            raise ValueError("Choose one of this model's records.")
+        return _linked.Collection(self, self._codec.types[record])
+
+    def add(self, record):
+        return self.collection(type(record)).add(record)
+
+    def update(self, identifier, revision, /, **changes):
+        raise TypeError("Choose a model collection before correcting a record.")
+
+    def snapshots(self, *, limit=20):
+        raise TypeError("Choose a model collection before reading snapshots.")
+
+    def _visible(self, data=None):
+        if data is None:
+            data = self._load()[1]
+        rows = list(data["rows"])
+        for item in sorted(data["operations"].values(), key=lambda i: i["order"]):
+            if item["state"] not in ("confirmed", "pending"):
+                continue
+            op = item["operation"]
+            if item["state"] == "confirmed" and any(
+                r["id"] == op["id"] and r["revision"] >= item["revision"] for r in rows
+            ):
+                continue
+            try:
+                self._codec.apply(rows, op, None)
+            except store.Conflict:
+                # The rejected parent is retained in operations, never relink it.
+                continue
+        return rows
+
+    def _check_snapshot(self, data, rows):
+        by_id = {}
+        for index, row in enumerate(rows):
+            key = _linked._id(row["id"])
+            rev = _positive(row["revision"])
+            if (
+                key in by_id
+                or set(row)
+                != {"id", "table", "revision", "recorded", "values", "origin"}
+                or row["table"] not in self._codec.tables
+                or not _name(row["origin"])
+                or datetime.fromisoformat(row["recorded"]).utcoffset() is None
+            ):
+                raise ValueError("Invalid linked snapshot.")
+            by_id[key] = row
+            if index < len(data["rows"]):
+                prior = data["rows"][index]
+                if (
+                    any(
+                        row[k] != prior[k]
+                        for k in ("id", "table", "origin", "recorded")
+                    )
+                    or rev < prior["revision"]
+                    or (rev == prior["revision"] and row != prior)
+                ):
+                    raise ValueError("The linked snapshot changed history.")
+            self._codec.check(rows, row, history=True)
+        for item in data["operations"].values():
+            if item["state"] != "confirmed":
+                continue
+            op = item["operation"]
+            r = by_id.get(op["id"])
+            if (
+                not r
+                or r["table"] != op["table"]
+                or r["origin"] != op["origin"]
+                or r["revision"] < item["revision"]
+            ):
+                raise ValueError("Missing confirmed linked record.")
 
 
 def replica(path, name, record, *, household, subject):
-    return Replica(path, name, record, household=household, subject=subject)
+    cls = _LinkedReplica if isinstance(record, _linked.Model) else Replica
+    return cls(path, name, record, household=household, subject=subject)
 
 
 def gateway(collection, *, issuer, client_id, scope):
