@@ -17,7 +17,7 @@ from pathlib import Path
 HERE = Path(__file__).resolve().parent
 
 
-def sandbox(launcher, projects):
+def sandbox(launcher, projects, *, connections=False):
     environment = launcher.with_name("start-env")
     assert not environment.is_symlink() and (environment / "pyvenv.cfg").is_file()
     mounts = []
@@ -26,6 +26,11 @@ def sandbox(launcher, projects):
         (environment, environment),
         (HERE / "rehearse_interrupt_native.py", "/trial/rehearse_interrupt_native.py"),
         (HERE / "rehearse_interrupt.py", "/trial/rehearse_interrupt.py"),
+        (
+            HERE / "rehearse_connections_native.py",
+            "/trial/rehearse_connections_native.py",
+        ),
+        (HERE / "fixtures/activities.py", "/trial/activities.py"),
         (HERE.parents[1] / "flutter/native_smoke.py", "/trial/native_smoke.py"),
     ]:
         mounts.extend(["--ro-bind", path, destination])
@@ -43,7 +48,7 @@ def sandbox(launcher, projects):
             "/projects",
             "--chdir", "/tmp", "--setenv", "PATH", "/usr/bin:/bin", "--setenv", "HOME", "/tmp",
             "--setenv", "LANG", "C.UTF-8", "--", "/usr/bin/python3", "-IB",
-            "/trial/rehearse_interrupt_native.py",
+            "/trial/rehearse_connections_native.py" if connections else "/trial/rehearse_interrupt_native.py",
             launcher,
         ],
         timeout=100,

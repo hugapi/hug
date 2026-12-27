@@ -9,7 +9,7 @@ from playwright.sync_api import expect, sync_playwright
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 from rehearse import button, enter, visit
-from rehearse_visual import click, exchange, safe
+from rehearse_visual import MODULE, canvas, click, exchange, fixture, safe
 
 TITLE = "Repair night"
 DETAIL = "Bring a lamp."
@@ -68,6 +68,49 @@ def design(root, browser, studio):
     return saved
 
 
+def saved_group(root, browser, studio, runtime):
+    root.mkdir()
+    source = fixture(root)
+    path = root / "app.py"
+    layout = root / "hug.layout.toml"
+    settings = b"""# Keep a hand-written comment.
+[visual."activities.py"]
+version = 1
+blocks = [
+  { kind = "column", id = "info", children = [
+    { kind = "heading", id = "intro", text = "Repair night" },
+    { kind = "text", id = "detail", text = "Bring a lamp." },
+  ] },
+  { kind = "text", id = "other", text = "Separate content" },
+]
+"""
+    layout.write_bytes(settings)
+    editor = [studio, "hug", "design", "--web", "--no-open", "."]
+    with visit(browser, root, editor) as page:
+        canvas(page)
+        click(page, "column column")
+        click(page, "Copy group to page")
+        click(page, "Cancel")
+        assert not path.exists()
+        click(page, "Copy group to page")
+        click(page, "Set up page")
+        with exchange(page, "op", "create") as first:
+            click(page, "Review Python")
+        diff = first.value.json()["result"]["diff"]
+        assert TITLE in diff and DETAIL in diff and "@hug.page" in diff
+        assert "Separate content" not in diff and "create_activity" not in diff
+        assert not path.exists()
+        approve(page)
+        expect(button(page, "Open page home · app.py")).to_be_enabled()
+    assert layout.read_bytes() == settings
+    assert (root / MODULE).read_bytes() == source
+    assert set(root.iterdir()) == {path, layout, root / MODULE}
+    with visit(browser, root, [runtime, "hug", "web", "--no-open", "app.py"]) as page:
+        expect(page.get_by_text(TITLE, exact=True)).to_be_attached()
+        assert DETAIL in safe(page) and "Separate content" not in safe(page)
+    assert not (root / "imported").exists()
+
+
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("studio", type=Path)
@@ -86,6 +129,12 @@ def main():
                 expect(page.get_by_text(TITLE, exact=True)).to_be_attached()
                 assert DETAIL in safe(page)
             assert (root / "app.py").read_bytes() == saved
+            saved_group(
+                root / "copy",
+                browser,
+                args.studio.resolve(),
+                args.app_launcher.resolve(),
+            )
         finally:
             browser.close()
     print(
