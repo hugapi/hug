@@ -7,6 +7,7 @@ mod roots;
 pub use roots::{roots, Roots};
 mod search;
 pub use search::{search, SearchMatch, SearchResults};
+pub mod appearance;
 pub mod settings;
 pub mod visual;
 pub use crate::parse::{declarations, has_registration, module_from_text, Registration};

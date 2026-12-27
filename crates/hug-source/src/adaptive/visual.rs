@@ -7,6 +7,7 @@ use std::collections::{BTreeMap, BTreeSet};
 mod blocks;
 mod edit;
 mod shape;
+pub(super) use edit::inline;
 pub use edit::plan;
 
 #[derive(Clone, Debug, PartialEq, Serialize)]
@@ -51,6 +52,8 @@ pub struct Block {
     pub target: Option<String>,
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub children: Vec<Block>,
+    #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
+    pub style: super::appearance::Rules,
     #[serde(skip_serializing_if = "Option::is_none")]
     pub label: Option<String>,
     #[serde(skip_serializing_if = "Option::is_none")]

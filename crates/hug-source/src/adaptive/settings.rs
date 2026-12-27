@@ -98,7 +98,7 @@ fn check_scope(scope: &str) -> Result<(), String> {
     check_path(path)
 }
 
-fn check_path(scope: &str) -> Result<(), String> {
+pub(super) fn check_path(scope: &str) -> Result<(), String> {
     if scope.contains(['\\', ':'])
         || !crate::printable(scope)
         || scope.split('/').any(|part| matches!(part, "" | "." | ".."))
