@@ -1,3 +1,4 @@
+import inspect
 import unittest
 
 from test_visual_runtime import runtime
@@ -62,6 +63,63 @@ class Projection(unittest.TestCase):
         }
         with self.assertRaises(runtime.Unsupported):
             runtime._visual_nodes(None, [], model)
+
+    def test_breakpoint_visibility_requires_live_independence(self):
+        def quote(weight: int):
+            raise AssertionError("A placement must never execute a form.")
+
+        block = {
+            "kind": "tool",
+            "target": "a.py:quote",
+            "id": "q",
+            "variants": {"narrow": {"visible": False}},
+        }
+        field = {"name": "weight", "kind": "int"}
+        form = {"kind": "form", "id": "quote", "fields": [field]}
+        session = runtime.Session()
+        session.forms["quote"] = object()
+        functions = [(quote, inspect.signature(quote))]
+
+        def place(*others, layout="grid", blocks=None, **settings):
+            model = {
+                "scope": "a.py",
+                "layout": layout,
+                "visual": {"design": {"blocks": blocks or [block], **settings}},
+            }
+            return runtime._visual_nodes(session, [form, *others], model, functions)[0]
+
+        self.assertTrue(place()["manual_visibility"])
+        for extra in ({"refresh": "save quote"}, {"prefill": {"target": "quote"}}):
+            with self.assertRaises(runtime.Unsupported):
+                place({"id": "read", "kind": "table", **extra})
+        with self.assertRaises(runtime.Unsupported):
+            place(layout="sidebar")
+        with self.assertRaises(runtime.Unsupported):
+            place(forms={"a.py:quote": {"confirmation": "Continue?"}})
+        with self.assertRaises(runtime.Unsupported):
+            place(
+                blocks=[
+                    {
+                        "kind": "tabs",
+                        "id": "t",
+                        "children": [{"kind": "card", "id": "c", "children": [block]}],
+                    }
+                ]
+            )
+        for change in (
+            {"name": "_actor"},
+            {"kind": "records"},
+            {"reference": True},
+            {"available_if": {}},
+            {"requirement": {}},
+        ):
+            form["fields"] = [field | change]
+            with self.assertRaises(runtime.Unsupported):
+                place()
+        form["fields"] = [field]
+        session.channels["quote"] = "peer"
+        with self.assertRaises(runtime.Unsupported):
+            place()
 
 
 if __name__ == "__main__":
