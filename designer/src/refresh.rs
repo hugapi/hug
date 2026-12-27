@@ -289,32 +289,21 @@ fn edit(source: &str, module: &Module, reader: &str, writers: &[String]) -> Resu
         if decl.writers == writers {
             return Err("Change the linked writers before reviewing.".into());
         }
+        // Review and history show complete changed lines. Even a byte-exact
+        // edit within a line would repeat unrelated code or private comments.
+        let line = decl.statement.clone();
+        let end = source[line.end..]
+            .find('\n')
+            .map_or(source.len(), |off| line.end + off + 1);
+        if source[line.clone()].contains('#')
+            || !source[line.end..end].trim().is_empty()
+            || !source[..line.start].ends_with('\n')
+        {
+            return Err("Move comments and other statements onto separate lines outside hug.refresh before editing its links.".into());
+        }
         if writers.is_empty() {
-            let mut line = decl.statement.clone();
-            let tail = &source[line.end..];
-            let end = tail
-                .find('\n')
-                .map_or(source.len(), |off| line.end + off + 1);
-            let rest = source[line.end..end].trim();
-            if source[line.clone()].contains('#')
-                || (!rest.is_empty() && !rest.starts_with('#'))
-                || !source[..line.start].ends_with('\n')
-            {
-                return Err(
-                    "Keep comments and other statements on separate lines before disconnecting."
-                        .into(),
-                );
-            }
-            if rest.is_empty() {
-                line.end = end
-            }
-            text.replace_range(line, "");
+            text.replace_range(line.start..end, "");
         } else {
-            if source[decl.value.clone()].contains('#') {
-                return Err(
-                    "Move comments outside the writer list before changing these links.".into(),
-                );
-            }
             text.replace_range(decl.value.clone(), &after);
         }
     } else {
@@ -329,14 +318,12 @@ fn edit(source: &str, module: &Module, reader: &str, writers: &[String]) -> Resu
         if let Some(offset) = module.insert_import {
             text.insert_str(offset, &format!("import hug{newline}"));
         }
-        let terminated = source.ends_with('\n');
-        if !terminated {
-            text.push_str(newline)
+        // Appending to a nonterminated file would replace its last
+        // physical line in the diff, potentially exposing unrelated values.
+        if !source.ends_with('\n') {
+            return Err("Add a final newline in Python before adding a refresh link.".into());
         }
-        text.push_str(&format!("hug.refresh({reader}, after={after})"));
-        if terminated {
-            text.push_str(newline)
-        }
+        text.push_str(&format!("hug.refresh({reader}, after={after}){newline}"));
     }
     Ok(text)
 }
@@ -547,29 +534,48 @@ def filtered(*, station: Literal['Bench', 'Desk'] = 'Desk') -> list[Task]:
     #[test]
     fn filters_use_the_public_default_and_disconnect_to_manual() {
         let source =
-            format!("import hug\n{BASE}hug.refresh(recent, after=save) # other reader\n# end");
+            format!("import hug\n{BASE}hug.refresh(recent, after=save) # other reader\n# end\n");
         let added = link(&source, "filtered", &["correct"]).unwrap();
         assert_eq!(
             added.text,
-            format!("{source}\nhug.refresh(filtered, after=correct)")
+            format!("{source}hug.refresh(filtered, after=correct)\n")
         );
         assert!(added
             .review
             .join(" ")
             .contains("station starts at \"Desk\""));
-        let before = format!("{}  # retained\n", added.text);
+        let before = format!("{}# retained\n", added.text);
         let updated = link(&before, "filtered", &["save", "correct"]).unwrap();
         assert_eq!(
             updated.text,
             before.replace("after=correct", "after=(save, correct)")
         );
         let removed = link(&updated.text, "filtered", &[]).unwrap();
-        assert_eq!(removed.text, format!("{source}\n  # retained\n"));
+        assert_eq!(removed.text, format!("{source}# retained\n"));
         assert!(removed.review.join(" ").contains("manual"));
         assert_eq!(
             choices(path(), &removed.text, "").unwrap().current["recent"],
             ["save"]
         );
+    }
+
+    #[test]
+    fn keep_unrelated_source_off_review_and_history_lines() {
+        let source = format!("import hug\n{BASE}_note = 'private-canary'");
+        let failure = link(&source, "recent", &["save"]).err().unwrap();
+        assert!(failure.contains("final newline") && !failure.contains("private-canary"));
+        for statement in [
+            "hug.refresh(recent, after=save); _note = 'private-canary'",
+            "_note = 'private-canary'; hug.refresh(recent, after=save)",
+            "hug.refresh(recent, after=save) # private-canary",
+            "hug.refresh(recent, # private-canary\n after=save)",
+        ] {
+            let source = format!("import hug\n{BASE}{statement}\n");
+            for writers in [&["correct"][..], &[]] {
+                let failure = link(&source, "recent", writers).err().unwrap();
+                assert!(!failure.contains("private-canary"));
+            }
+        }
     }
 
     #[test]
