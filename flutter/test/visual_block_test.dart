@@ -166,10 +166,17 @@ void main() {
             'padding': 10,
             'label': 'Journal',
             'children': [
-              {'kind': 'help', 'text': 'Write about your day.'},
+              {
+                'kind': 'help',
+                'text': 'Write about your day.',
+                'variants': {
+                  'narrow': {'visible': false},
+                },
+              },
               {'kind': 'divider'},
               {
                 'kind': 'row',
+                'id': 'writing',
                 'visual_block': true,
                 'gap': 12,
                 'children': [
@@ -192,6 +199,7 @@ void main() {
       await t.enterText(find.byType(TextField), 'Painting');
       t.view.physicalSize = const Size(390, 830);
       await t.pumpAndSettle();
+      expect(find.text('Write about your day.'), findsNothing);
       expect(find.byType(Table), findsNothing);
       expect(find.text('Painting'), findsOneWidget);
       expect(session.reads, 1);

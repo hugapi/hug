@@ -77,14 +77,33 @@ class HugVisualBlock extends StatelessWidget {
   Widget build(BuildContext context) {
     // Resolve the whole subtree before the parent measures flex and tab labels.
     final axes = HugAppearance.targets(context);
-    VisualNode project(VisualNode item) {
+    VisualNode? project(VisualNode item) {
       final rules = item['variants'];
       final values = rules is Map
           ? resolveAppearance([
               {'rules': rules},
             ], axes)
           : const <String, dynamic>{};
+      if (values['visible'] == false &&
+          const {
+            'heading',
+            'text',
+            'label',
+            'help',
+            'spacer',
+            'icon',
+            'divider',
+          }.contains(item['kind']))
+        return null;
       if (values.isEmpty && item['children'] == null) return item;
+      final children = <VisualNode>[];
+      final positions = <int>[];
+      for (final (index, child) in _children(item).indexed) {
+        final rendered = project(child);
+        if (rendered == null) continue;
+        if (gap != null) positions.add(index);
+        children.add(rendered);
+      }
       return {
         ...item,
         for (final key in const [
@@ -98,12 +117,14 @@ class HugVisualBlock extends StatelessWidget {
           'icon',
         ])
           if (values.containsKey(key)) key: values[key],
-        if (item['children'] != null)
-          'children': _children(item).map(project).toList(),
+        if (item['children'] != null) 'children': children,
+        if (gap != null && children.length != _children(item).length)
+          '_positions': <int>[...positions, _children(item).length],
       };
     }
 
-    return _build(context, project(node));
+    final root = project(node);
+    return root == null ? const SizedBox.shrink() : _build(context, root);
   }
 
   Widget _build(BuildContext context, VisualNode item) {
@@ -269,6 +290,8 @@ class HugVisualBlock extends StatelessWidget {
     final children = _children(parent);
     final child = _build(context, children[index]);
     if (gap == null) return child;
+    final positions = parent['_positions'] as List<int>?;
+    final before = positions?[index] ?? index;
     final short = const {
       'spacer',
       'help',
@@ -288,7 +311,7 @@ class HugVisualBlock extends StatelessWidget {
             width: 16,
             top: 0,
             bottom: 0,
-            child: gap!(parent, index, true),
+            child: gap!(parent, before, true),
           )
         else
           Positioned(
@@ -296,7 +319,7 @@ class HugVisualBlock extends StatelessWidget {
             left: 0,
             right: 0,
             height: depth,
-            child: gap!(parent, index, false),
+            child: gap!(parent, before, false),
           ),
         if (index == children.length - 1)
           Positioned(
@@ -304,7 +327,7 @@ class HugVisualBlock extends StatelessWidget {
             bottom: 0,
             right: 0,
             height: depth,
-            child: gap!(parent, index + 1, false),
+            child: gap!(parent, positions?[index + 1] ?? index + 1, false),
           ),
       ],
     );
@@ -403,6 +426,9 @@ class HugVisualBlock extends StatelessWidget {
           children: [
             for (var i = 0; i < children.length; i++)
               SizedBox(
+                key: children[i]['id'] == null
+                    ? null
+                    : ValueKey(children[i]['id']),
                 width: widths[i],
                 child: _slot(context, parent, i, !starts[i]),
               ),
