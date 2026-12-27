@@ -38,7 +38,7 @@ source, request the application explicitly with `hug ui --native app.py`.
 Use `hug web --no-open file.py:calculate_shipping` for a form or
 `hug web --no-open app.py` for a page application with a root route.
 Open the printed URL on the same machine. To edit the project without
-Qt, use `hug design --web --no-open .` with the matching [hug studio](designer.md)
+desktop support, use `hug design --web --no-open .` with the matching [hug studio](designer.md)
 wheel. Keep the editor URL private.
 
 ## Inspection works but execution fails

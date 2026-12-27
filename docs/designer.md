@@ -1,9 +1,9 @@
 # Open a form in hug studio
 
 `hug design` launches hug studio, an optional visual editor for Hug 3.
-It opens a native window by default. Install `hug[native,studio]` with
+It opens a native window by default. Install `hug[app,studio]` with
 matching local wheels for the desktop editor. Use `hug design --web`
-with `hug[studio]` to edit in a browser without Qt.
+with `hug[studio]` to edit in a browser.
 You can always [edit and preview a form by hand](presentation.md).
 
 From `examples/shipping`, open the function picker for one file, choose a

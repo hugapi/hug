@@ -83,6 +83,22 @@ class Picker(unittest.TestCase):
         self.assertIn("root", self.activate(inspected, x="float"))
         self.assertEqual(self.submit("sqrt", x="81"), "9.0")
 
+    def test_unsupported_inputs_do_not_offer_import(self):
+        self.source.write_text(
+            'from pathlib import Path\nPath("imported").touch()\n'
+            "def guarded(_actor: str, name: str): ...\n"
+            'def secret(password: str = "private-canary"): ...\n'
+            "def rest(*args): ...\n"
+            "def unknown(data: object): ...\n"
+            "def nullable(data: str = None): ...\n"
+        )
+        self.launch("file", self.root)
+        for name in ["guarded", "secret", "rest", "unknown", "nullable"]:
+            detail = self.browse("file." + name)["project"]["function"]
+            self.assertNotIn("ticket", detail)
+            self.assertIn("unavailable", detail)
+        self.assertFalse(self.marker.exists())
+
     def test_alias_and_stale_review(self):
         folder = self.root / "parcel"
         folder.mkdir()

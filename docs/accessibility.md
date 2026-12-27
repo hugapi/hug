@@ -5,19 +5,19 @@ correct both entries. Both interfaces check the fields before saving.
 
 ## Desktop
 
-Run `hug ui board.py` with `hug[native]` installed.
+Run `hug ui board.py` with `hug[app]` installed.
 
 1. From **Email**, press Tab twice to reach **Create Post**. Press Space.
    Focus returns to **Email**. Each field has its own correction.
 2. Type `ada@example.org`, press Tab and enter a message in **Text**.
    Tab to **Create Post** and press Space again.
 3. Look for **Saved.** and your message in the table. The board keeps
-   your email and returns focus to the cleared **Text** field. Tab twice
-   to reach the table. Use the arrow keys to read cells.
+   your email and returns focus to the cleared **Text** field. Use Tab
+   to move through the available actions.
 
 ## Browser
 
-Run `hug web board.py` with the base package or `hug[native]`.
+Run `hug web --html board.py` to try the semantic HTML form.
 Leave **Email** and **Text** blank, Tab to **Create Post** and press Enter.
 
 1. Focus moves to **Check your submission**. Tab to an error link and

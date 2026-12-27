@@ -38,7 +38,12 @@ def _details(entry, receipt):
     fields = receipt["fields"] if inspected else entry["fields"]
     for field in fields:
         name = field["name"]
-        if not _public(name) or _hide_default(name):
+        if (
+            not _public(name)
+            or _hide_default(name)
+            or field["binding"].startswith("var_")
+            or (not inspected and field.get("default") == "None")
+        ):
             result["unavailable"] = _UNAVAILABLE
             continue
         kind = field.get("annotation" if inspected else "type")
