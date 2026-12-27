@@ -37,6 +37,28 @@ Widget host(
 
 void main() {
   testWidgets(
+    'Bar tooltip uses the accessible projection and leaves with the query',
+    (t) async {
+      await t.pumpWidget(host('chart'));
+      const label = 'Pack, Hours, 1';
+      final bar = find.byWidgetPredicate(
+        (w) => w is Tooltip && w.key == const ValueKey((0, label)),
+      );
+      expect(bar, findsOneWidget);
+      expect(t.widget<Tooltip>(bar).excludeFromSemantics, isTrue);
+      await t.longPress(bar);
+      await t.pump(const Duration(milliseconds: 200));
+      expect(find.text(label), findsOneWidget);
+      expect(find.bySemanticsLabel(label), findsOneWidget);
+      expect(find.textContaining('hidden'), findsNothing);
+      await t.enterText(find.byType(TextField), 'P');
+      await t.pump();
+      expect(find.text(label), findsNothing);
+      expect(find.bySemanticsLabel(label), findsOneWidget);
+    },
+  );
+
+  testWidgets(
     'Identical display strings follow the original slot, never the first match',
     (t) async {
       Widget records(List<List<String>> rows) => MaterialApp(

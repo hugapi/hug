@@ -123,7 +123,10 @@ class _PageSearchState extends State<_PageSearch> {
           // Invalidate local selection and pending copy on a new snapshot,
           // even if the filtered rows happen to have identical display text.
           KeyedSubtree(
-            key: widget.page,
+            // A hovered bar belongs to this exact query and snapshot.
+            key: view.kind == 'chart'
+                ? ValueKey((widget.page, query))
+                : widget.page,
             child: widget.render(
               _RecordView(
                 view.kind,
@@ -285,46 +288,53 @@ Widget _measures(_RecordView view, BuildContext context) {
     final display = value == null ? 'Missing' : rows[i][metric!];
     final ratio = value == null || largest == 0 ? 0.0 : value.abs() / largest;
     final negative = value != null && value < 0;
-    return Semantics(
-      container: true,
-      excludeSemantics: true,
-      label: '$name, ${view.columns[metric!]}, $display',
-      child: Column(
-        crossAxisAlignment: CrossAxisAlignment.stretch,
-        spacing: 4,
-        children: [
-          Text('$name · $display'),
-          SizedBox(
-            height: 16,
-            child: Row(
-              crossAxisAlignment: CrossAxisAlignment.stretch,
-              children: [
-                for (final left in [true, false]) ...[
-                  if (!left)
-                    VerticalDivider(
-                      width: 2,
-                      thickness: 2,
-                      color: colors.onSurface,
-                    ),
-                  Expanded(
-                    child: ColoredBox(
-                      color: colors.surfaceContainerHighest,
-                      child: FractionallySizedBox(
-                        widthFactor: left == negative ? ratio : 0,
-                        alignment: left
-                            ? Alignment.centerRight
-                            : Alignment.centerLeft,
-                        child: ColoredBox(
-                          color: negative ? colors.tertiary : colors.primary,
+    final label = '$name, ${view.columns[metric!]}, $display';
+    return Tooltip(
+      key: ValueKey((i, label)),
+      waitDuration: const Duration(milliseconds: 450),
+      richMessage: WidgetSpan(child: ExcludeSemantics(child: Text(label))),
+      excludeFromSemantics: true,
+      child: Semantics(
+        container: true,
+        excludeSemantics: true,
+        label: label,
+        child: Column(
+          crossAxisAlignment: CrossAxisAlignment.stretch,
+          spacing: 4,
+          children: [
+            Text('$name · $display'),
+            SizedBox(
+              height: 16,
+              child: Row(
+                crossAxisAlignment: CrossAxisAlignment.stretch,
+                children: [
+                  for (final left in [true, false]) ...[
+                    if (!left)
+                      VerticalDivider(
+                        width: 2,
+                        thickness: 2,
+                        color: colors.onSurface,
+                      ),
+                    Expanded(
+                      child: ColoredBox(
+                        color: colors.surfaceContainerHighest,
+                        child: FractionallySizedBox(
+                          widthFactor: left == negative ? ratio : 0,
+                          alignment: left
+                              ? Alignment.centerRight
+                              : Alignment.centerLeft,
+                          child: ColoredBox(
+                            color: negative ? colors.tertiary : colors.primary,
+                          ),
                         ),
                       ),
                     ),
-                  ),
+                  ],
                 ],
-              ],
+              ),
             ),
-          ),
-        ],
+          ],
+        ),
       ),
     );
   }
