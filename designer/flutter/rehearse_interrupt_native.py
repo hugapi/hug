@@ -44,15 +44,24 @@ def sandbox(launcher, projects, *, scenario="interrupt"):
         "measure": "rehearse_measure_native.py",
         "search": "rehearse_search_native.py",
         "resize": "rehearse_resize_native.py",
+        "geometry": "rehearse_geometry_native.py",
     }[scenario]
-    if scenario in {"resize", "search", "linked", "multi", "move", "measure"}:
+    if scenario in {
+        "geometry",
+        "resize",
+        "search",
+        "linked",
+        "multi",
+        "move",
+        "measure",
+    }:
         mounts.extend(["--ro-bind", HERE / script, f"/trial/{script}"])
-    if scenario in {"resize", "search", "linked", "multi", "move"}:
+    if scenario in {"geometry", "resize", "search", "linked", "multi", "move"}:
         for name in ("app-only", "app-only-env"):
             path = launcher.with_name(name)
             assert path.exists() and not path.is_symlink()
             mounts.extend(["--ro-bind", path, path])
-    if scenario == "resize":
+    if scenario in {"geometry", "resize"}:
         mounts.extend(
             ["--ro-bind", HERE / "fixtures/proportions.toml", "/trial/proportions.toml"]
         )

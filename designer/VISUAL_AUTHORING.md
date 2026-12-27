@@ -69,7 +69,7 @@ shared sizing controls in the inspector.
 Review the diff in `hug.layout.toml`. Resize the running app across
 600 logical pixels to try both layouts with a draft still open.
 
-## Acceptance checklist through build ao
+## Acceptance checklist through build ap
 
 ### Code first
 
@@ -117,7 +117,7 @@ Review the diff in `hug.layout.toml`. Resize the running app across
 - [x] Inspect per-pane reading order and scroll overflow in both editors.
   Save a crowded unwrapped row, reopen it, enlarge text and verify
   standalone widths through a browser resize.
-- [ ] Verify alignment, padding, proportions, flexible space and size
+- [x] Verify alignment, padding, proportions, flexible space and size
   bounds through installed editing and both independent renderers.
 - [x] Compose a page link and mounted PNG with decorative and descriptive
   alternatives. Check the optional saved-image preview, stale refusal
@@ -820,8 +820,8 @@ narrow screens. Across two runs the reopened previews measured 480/460
 and 296/276 for the column and padded child. The private KWin session
 checked the 2:1:1 row, both gaps and padding. Both editors left the
 Python file unchanged and never imported it during design. The separate
-desktop app exposed the three headings in order. Exact standalone native
-geometry is still open because AT-SPI extent queries timed out.
+desktop app exposed the three headings in order. AT-SPI extent queries timed out. The separate divider check below
+measures the native app without relying on these queries.
 
 ```sh
 python -IB flutter/rehearse_resize_native.py "$studio"
@@ -840,6 +840,51 @@ runs measured 440. Each change was reopened before the next edit.
 The same installed build passed the blank-to-activities, workshop target,
 gallery and crowded row rehearsals. The coordinated private beta update
 retained the prior pair `d5181998` and `59d9bef1` for rollback.
+
+### Trace the active rule in each pane
+
+Development build ap uses studio `725608e3`, core `eee5a44b` and the
+separate renderer built with `b41d6663`. The installed beta is unchanged.
+265 studio and 167 app Flutter tests passed along with both analyzers
+and 13 installed host checks.
+
+Select a component and open **Style sources** on each preview. The
+dialog shows the active rule and inherited value independently for
+each property. With a narrow 296 px width it reports the shared 340–440 px
+range. The inspector uses **By role** for default emphasis because the
+automatic theme already uses bold headings and regular help text.
+Choosing **Normal** explicitly lightens the heading. **Reset emphasis**
+removes that decision and restores inheritance. An earlier renderer
+ignored the heading and help settings.
+
+In installed Chromium, a parent text size of 150% with a child override
+of 125% on narrow screens produced 54 and 45 px heading heights. After
+reset, undo, redo and save, both heights were 54 px. A sibling stayed
+at 36 px. A separate run compared the pixels inside the same heading
+for automatic, normal and bold in studio. It checked normal and reset
+after independent app launches. The app read only the copied source
+and reviewed layout. Widget tests cover field overrides, equal labels,
+and exclusion of input defaults from the source trace.
+
+### Measure the standalone Linux app
+
+Use system Python with GI and Pillow with XCB support, bubblewrap, KWin
+and Xwayland. The test runs an app-only installation on a disposable
+display inside a private namespace. Nothing is read from the host display
+and no image is stored. Dividers replace headings in the proportions
+fixture to measure occupied pixels without relying on text or AT-SPI.
+
+```sh
+/usr/bin/python3 -IB flutter/rehearse_geometry_native.py "$studio"
+```
+
+Both ao and ap produced 376 and 188 px row slots in an 840 px window.
+Their positions accounted for the 188 px flexible spacer, two 16 px
+gaps, 12 px row padding and 16 px outer margins. Both dividers were
+centered on the same line. At 390 the slots wrapped and filled 334 px.
+The end-aligned column's inner divider measured 460, 276, 276, 460 and
+460 px at widths 840, 390, 599, 600 and 840. This verifies native Flutter
+on Xwayland. Direct Wayland accessibility geometry remains unverified.
 
 ### Reproduce the browser checks
 
@@ -861,7 +906,7 @@ python -IB flutter/rehearse_nested.py "$studio" --app-launcher "$runtime"
 The following independent workflows use the same two launchers.
 
 ```sh
-for trial in proportions resize target_size target_bounds fields workshop views custom correction navigation elapsed reuse visibility \
+for trial in proportions resize target_size target_bounds style_inheritance emphasis fields workshop views custom correction navigation elapsed reuse visibility \
     field_target hierarchy image website filters promotion bind gallery paging manual_visibility organization sections result_repairs search layers linked_sketch page_edges role_switch multi_bind layer_move flow
 do
     python -IB "flutter/rehearse_${trial}.py" "$studio" --app-launcher "$runtime" || exit 1
