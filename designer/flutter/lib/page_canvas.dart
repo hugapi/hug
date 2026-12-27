@@ -328,7 +328,9 @@ class _Canvas extends StatelessWidget {
         ? null
         : connections?.formKeys[_address(layer.path)];
     final actions = <Widget>[
-      if (formKey == null && run != null && kind != 'opaque')
+      if ((formKey == null || layer.path.isEmpty) &&
+          run != null &&
+          kind != 'opaque')
         run!(layer.path.isEmpty ? null : _address(layer.path)),
     ];
     final names = _names(doc['success_inputs']?[_address(layer.path)]);

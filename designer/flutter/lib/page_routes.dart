@@ -6,17 +6,18 @@ String? _routeOf(Data node) => switch (node['kind']) {
   _ => null,
 };
 
-typedef _PublicPage = ({int target, String name, String route});
+typedef _FixedPage = ({int target, String name, String route});
 
-_PublicPage? _publicPage(
+_FixedPage? _fixedPage(
   Data doc,
   List<Data> pages,
   String file,
-  String route,
-) {
+  String route, {
+  bool guarded = false,
+}) {
   final all = _items(doc['site_routes']);
   final matches = all.where((row) => row['route'] == route);
-  if (matches.length != 1 || matches.single['guarded'] != false) return null;
+  if (matches.length != 1 || matches.single['guarded'] != guarded) return null;
   final name = matches.single['name'];
   if (name is! String || all.where((row) => row['name'] == name).length != 1)
     return null;
@@ -45,7 +46,7 @@ class _Visit {
     required this.forward,
     this.section,
   });
-  final _PublicPage from, to;
+  final _FixedPage from, to;
   final String file, revision, kind, address;
   int get target => to.target;
   String get name => to.name;
@@ -59,8 +60,8 @@ class _Visit {
         doc['name'] != to.name ||
         doc['page']['route'] != to.route ||
         doc['actor'] != null ||
-        _publicPage(doc, pages, file, from.route) != from ||
-        _publicPage(doc, pages, file, to.route) != to)
+        _fixedPage(doc, pages, file, from.route) != from ||
+        _fixedPage(doc, pages, file, to.route) != to)
       return false;
     if (forward) {
       final edges = _items(doc['incoming_navigation']).where(
@@ -85,7 +86,14 @@ class _Visit {
 }
 
 class _PageRoutes {
-  const _PageRoutes(this.doc, this.pages, this.selected, this.follow);
+  const _PageRoutes(
+    this.doc,
+    this.pages,
+    this.selected,
+    this.follow,
+    this.request,
+  );
+  final Request request;
   final int? selected;
   final Data doc;
   final List<Data> pages;
@@ -113,8 +121,8 @@ class _PageRoutes {
         route == current ||
         doc['actor'] != null)
       return null;
-    final from = _publicPage(doc, pages, file, current);
-    final to = _publicPage(doc, pages, file, route);
+    final from = _fixedPage(doc, pages, file, current);
+    final to = _fixedPage(doc, pages, file, route);
     if (from == null ||
         from.target != id ||
         from.name != doc['name'] ||
@@ -156,6 +164,93 @@ class _PageRoutes {
     );
   }
 
+  Future<Data> _verifyDestination(
+    String file,
+    _FixedPage origin,
+    _FixedPage target,
+  ) async {
+    const stale = FormatException(
+      'The protected link changed. Refresh the page before reviewing it again.',
+    );
+    final catalog = await request({'op': 'actors'});
+    if (_items(catalog['recovery']).isNotEmpty) throw stale;
+    final available = _items(catalog['targets'])
+        .where((t) => _names(t['surfaces']).contains('page'))
+        .toList();
+    bool matches(Data d) =>
+        _sameFile(d, file) &&
+        d['revision'] == doc['revision'] &&
+        _fixedPage(
+              d,
+              available,
+              file,
+              origin.route,
+              guarded: doc['actor'] != null,
+            ) ==
+            origin &&
+        _fixedPage(d, available, file, target.route, guarded: true) == target;
+    if (!matches(doc)) throw stale;
+    final next = await request({'op': 'open', 'target': target.target});
+    if (next['name'] != target.name ||
+        next['page']?['route'] != target.route ||
+        next['actor'] is! Data ||
+        next['site_error'] != null ||
+        !matches(next))
+      throw stale;
+    return {...next, 'file': file};
+  }
+
+  Future<void> _reviewGuarded(
+    BuildContext context,
+    String file,
+    _FixedPage origin,
+    _FixedPage target,
+  ) {
+    late final check = _verifyDestination(file, origin, target);
+    return showDialog<void>(
+      context: context,
+      builder: (dialog) => AlertDialog(
+        title: const Text('Separate sign-in'),
+        scrollable: true,
+        content: FutureBuilder<Data>(
+          future: check,
+          builder: (_, snapshot) {
+            if (snapshot.hasError)
+              return const Text(
+                'The protected link changed or could not be checked. Refresh the page and check recovery before trying again.',
+              );
+            final saved = snapshot.data;
+            if (saved == null) return const Text('Checking the saved link…');
+            return Column(
+              mainAxisSize: MainAxisSize.min,
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                Text('${target.name} · ${target.route}'),
+                Text(
+                  'Provider ${saved["actor"]["name"]} · ${saved["actor"]["path"]}',
+                ),
+                const Text(
+                  'Run opens this saved page separately. Stop any running app first. Sign in again. No credentials or drafts are transferred.',
+                ),
+                LaunchActions(
+                  call: request,
+                  target: target.target,
+                  document: saved,
+                ),
+              ],
+            );
+          },
+        ),
+        actions: [
+          TextButton(
+            onPressed: () => Navigator.pop(dialog),
+            child: const Text('Back to link'),
+          ),
+        ],
+      ),
+    );
+  }
+
   Widget? destination(Data node, String address) {
     final path = _routeOf(node);
     if (path == null) return null;
@@ -164,7 +259,48 @@ class _PageRoutes {
       node['kind'] == 'link' ? 'link' : 'success',
       address,
     );
-    if (visit == null) return null;
+    if (visit == null) {
+      // This is a distinct editor command, never live page navigation.
+      if (node['kind'] != 'link' ||
+          doc['site_error'] != null ||
+          doc['site_repair'] != null)
+        return null;
+      final entries = pages.where(
+        (p) => p['target'] == selected && p['removed'] != true,
+      );
+      if (entries.length != 1) return null;
+      final file = entries.single['file'];
+      final current = doc['page']['route'];
+      if (file is! String ||
+          !_sameFile(doc, file) ||
+          current is! String ||
+          current == path ||
+          doc['revision'] is! String)
+        return null;
+      final origin = _fixedPage(
+        doc,
+        pages,
+        file,
+        current,
+        guarded: doc['actor'] != null,
+      );
+      final target = _fixedPage(doc, pages, file, path, guarded: true);
+      if (origin == null ||
+          origin.target != selected ||
+          origin.name != doc['name'] ||
+          target == null)
+        return null;
+      return Align(
+        alignment: Alignment.centerLeft,
+        child: Builder(
+          builder: (context) => TextButton.icon(
+            icon: const Icon(Icons.lock_outline),
+            label: const Text('Review separate sign-in'),
+            onPressed: () => _reviewGuarded(context, file, origin, target),
+          ),
+        ),
+      );
+    }
     return Align(
       alignment: Alignment.centerLeft,
       child: TextButton.icon(

@@ -581,6 +581,7 @@ class _PagesState extends State<_Pages> {
                                     pages,
                                     selected,
                                     _follow,
+                                    widget.request,
                                   ),
                                   edit: _edit,
                                   run: (path) => LaunchActions(

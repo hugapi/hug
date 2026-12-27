@@ -106,7 +106,7 @@ class _FocusedFormState extends State<_FocusedForm> {
                 },
               ),
             ),
-            widget.canvas.run!(selected),
+            if (path != "0" || selected != path) widget.canvas.run!(selected),
           ],
         ),
       ],
