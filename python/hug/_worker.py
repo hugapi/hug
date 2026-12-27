@@ -23,6 +23,7 @@ from ._invariants import (
 )
 from ._lifespan import registered, resources
 from ._projection import ProjectionError, compile_result, planning
+from ._references import InputFields, Reference
 from ._registry import prepare_site
 from ._signatures import _hide_default, _sensitive, shape
 from ._signatures import signature as resolved_signature
@@ -197,6 +198,18 @@ def _fields(signature, overrides, converters=None, records=None):
             from ._components import Email, File, NonEmpty, TextArea
 
             annotation, *metadata = get_args(annotation)
+            if any(isinstance(entry, Reference) for entry in metadata):
+                if (
+                    annotation is not int
+                    or len(metadata) != 1
+                    or param.default is not empty
+                ):
+                    raise ValueError(
+                        f"{name}: use Annotated[int, hug.Reference(...)] with no default, "
+                        "or a nullable reference with default None"
+                    )
+                if converters is not None:
+                    converters[name] = metadata[0]
             rule = bounds(annotation, metadata, name)
             if rule:
                 _, kind, choices = rule
@@ -1088,6 +1101,11 @@ def _adapter(
             choices and "key" in field.lower().replace(".", "_").split("_")
         ):
             raise ValueError(f"{field}: secret values require a custom interface")
+    references = {
+        name: hint for name, hint in converters.items() if isinstance(hint, Reference)
+    }
+    if references:
+        fields = InputFields(fields, references)
     check = preconditions(function, signature, fields, binding)
     positional = tuple(
         (p.name, p.default)
@@ -1100,7 +1118,10 @@ def _adapter(
             kwargs = {**overrides, **kwargs}
         for field, convert in converters.items():
             if kwargs.get(field) is not None:
-                kwargs[field] = convert(kwargs[field])
+                if isinstance(convert, Reference):
+                    convert.validate(field, kwargs[field], kwargs.get("_actor"))
+                else:
+                    kwargs[field] = convert(kwargs[field])
         if check:
             check(kwargs)
         if records:

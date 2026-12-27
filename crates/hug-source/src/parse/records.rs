@@ -278,6 +278,7 @@ fn describe(
                 "choice"
             }
             _ if aliases.trusted_text(base) && super::text_metadata(base).is_some() => "str",
+            _ if super::reference(base, aliases) => "int",
             _ => super::bounds::read(base, aliases)?.scalar,
         };
         if let Some(default) = a.value.as_deref() {
