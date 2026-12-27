@@ -5,11 +5,15 @@ import 'package:material_ui/material_ui.dart';
 import 'projection.dart';
 
 /// Only the editor service generates Python and owns the save.
-Future<int?> newFunction(BuildContext context, Request call) async {
+Future<int?> newFunction(
+  BuildContext context,
+  Request call, {
+  bool fromSketch = false,
+}) async {
   int? saved;
   await showDialog<void>(
     context: context,
-    builder: (_) => _NewFunction(call, (target) => saved = target),
+    builder: (_) => _NewFunction(call, (target) => saved = target, fromSketch),
   );
   return saved;
 }
@@ -34,7 +38,8 @@ class _Input {
 }
 
 class _NewFunction extends StatefulWidget {
-  const _NewFunction(this.call, this.created);
+  const _NewFunction(this.call, this.created, this.fromSketch);
+  final bool fromSketch;
 
   final Request call;
   final ValueChanged<int> created;
@@ -323,8 +328,10 @@ class _NewFunctionState extends State<_NewFunction> {
                     Text(
                       "Open ${signature!['path']} at line ${review!['body_line']} in your code editor.",
                     ),
-                    const Text(
-                      'Replace raise NotImplementedError with your Python code. Save the file, then choose Refresh from disk.',
+                    Text(
+                      widget.fromSketch
+                          ? 'Replace raise NotImplementedError with your Python code. Save the file, then choose Bind Python again. Your sketch stays open.'
+                          : 'Replace raise NotImplementedError with your Python code. Save the file, then choose Refresh from disk.',
                     ),
                   ] else if (editing)
                     ...editor()
@@ -340,7 +347,7 @@ class _NewFunctionState extends State<_NewFunction> {
             FilledButton(
               autofocus: true,
               onPressed: () => Navigator.pop(context),
-              child: const Text('Open form'),
+              child: Text(widget.fromSketch ? 'Python location' : 'Open form'),
             )
           else ...[
             TextButton(

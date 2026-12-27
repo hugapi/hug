@@ -1,0 +1,188 @@
+import 'dart:convert';
+
+import 'projection.dart';
+import 'visual_design.dart';
+
+const _refresh =
+    'Refresh the project and choose a complete, editable Python module.';
+
+/// The rescan supplies eligible tools. Intersect with current membership
+/// instead of turning an excluded or missing name into a new placement.
+List<String> bindingTargets(Data visual) {
+  try {
+    return _module(visual).members;
+  } on FormatException {
+    return const [];
+  }
+}
+
+VisualDesign _module(Data visual) {
+  if (visual['unfinished'] != null) {
+    throw const FormatException(
+      'Finish the Python implementation and refresh before binding.',
+    );
+  }
+  if (visual['result_reset'] != null) {
+    throw const FormatException(
+      'Resolve the saved result mapping in its module before binding.',
+    );
+  }
+  final scope = visual['scope'], revision = visual['revision'];
+  final targets = visual['targets'], tools = visual['tools'];
+  if (visual['blank'] == true ||
+      visual['stale'] == true ||
+      visual['incomplete'] == true ||
+      revision is! String ||
+      revision.trim().isEmpty ||
+      revision == 'blank' ||
+      scope is! String ||
+      !scope.endsWith('.py') ||
+      scope
+          .substring(0, scope.length - 3)
+          .split('/')
+          .any((s) => s.isEmpty || s.contains(RegExp(r'[.:\\]'))) ||
+      visual['design'] is! Data ||
+      visual['design']['blocks'] is! List ||
+      visual['design']['results'] is! Data ||
+      targets is! List ||
+      tools is! Data ||
+      targets.length != tools.length) {
+    throw const FormatException(_refresh);
+  }
+  final ids = <int>{};
+  for (final key in targets) {
+    final tool = tools[key];
+    if (tool is! Data ||
+        tool['name'] is! String ||
+        tool['target'] is! int ||
+        tool['target'] < 0 ||
+        !ids.add(tool['target']) ||
+        tool['fields'] is! List ||
+        tool['name'].isEmpty ||
+        key != '$scope:${tool['name']}' ||
+        tool['name'].contains(RegExp(r'[.:/\\\s]'))) {
+      throw const FormatException(_refresh);
+    }
+  }
+  try {
+    final model = VisualDesign(visual);
+    final pinned = <String>{};
+    for (final block in VisualDesign.flatten(model.blocks)) {
+      if (block['kind'] == 'tool' &&
+          (!tools.containsKey(block['target']) ||
+              !pinned.add(block['target']))) {
+        throw const FormatException(_refresh);
+      }
+    }
+    _check(model.blocks);
+    return model;
+  } on TypeError {
+    throw const FormatException(_refresh);
+  }
+}
+
+void _check(List<Data> blocks) {
+  final ids = <String>{};
+  for (final layer in VisualDesign.flatten(blocks)) {
+    final id = layer['id'];
+    if (id is! String || id.isEmpty || !ids.add(id)) {
+      throw const FormatException(
+        'Check for missing or repeated layer IDs before binding.',
+      );
+    }
+  }
+  final problem = VisualGroups(blocks).check();
+  if (problem != null) throw FormatException(problem);
+}
+
+/// Begin a single reversible edit of the saved module. The caller retains
+/// the original blank canvas. Rust still reviews the resulting proposal
+/// against the module revision before any save.
+VisualDesign bindSketch(VisualDesign blank, Data visual, String target) {
+  if (blank.source['blank'] != true || blank.blocks.isEmpty) {
+    throw const FormatException(
+      'Add display content to a blank canvas before binding.',
+    );
+  }
+  if (blank.draft['layout'] != 'inherit' || blank.draft['appearance'] != null) {
+    throw const FormatException(
+      'Choose Inherit and reset sketch-wide styles to keep the module layout and appearance.',
+    );
+  }
+  if (blank.tools.isNotEmpty ||
+      blank.curated ||
+      blank.hidden.isNotEmpty ||
+      blank.draft['organization']['groups'].isNotEmpty ||
+      blank.design['results'].isNotEmpty ||
+      blank.design['forms']?.isNotEmpty == true ||
+      blank.prefills.isNotEmpty) {
+    throw const FormatException(
+      'Start with display layers only. Remove bindings and membership changes first.',
+    );
+  }
+  final module = _module(jsonDecode(jsonEncode(visual)));
+  if (!module.members.contains(target)) {
+    throw const FormatException(
+      'Refresh and choose a visible function in this module. Restore excluded tools in the module first.',
+    );
+  }
+  final incoming = (jsonDecode(jsonEncode(blank.blocks)) as List).cast<Data>();
+  final added = VisualDesign.flatten(incoming).toList();
+  for (final layer in added) {
+    final kind = layer['kind'];
+    if (!VisualDesign.containers.contains(kind) &&
+            !const {
+              'heading',
+              'text',
+              'label',
+              'help',
+              'icon',
+              'divider',
+              'spacer',
+              'reuse',
+            }.contains(kind) ||
+        kind != 'reuse' && layer['target'] != null) {
+      throw const FormatException(
+        'Use a display-only sketch without tools or bindings.',
+      );
+    }
+    if (const {'heading', 'text', 'label', 'help'}.contains(kind) &&
+        (layer['text'] is! String || layer['text'].trim().isEmpty)) {
+      throw const FormatException(
+        'Fill in each text layer before binding the sketch.',
+      );
+    }
+  }
+  // Check links within their original tree so an orphan cannot acquire
+  // an unrelated definition with the same name in the destination.
+  _check(incoming);
+  final complete = module.complete;
+  final existing = VisualDesign.flatten(complete).toList();
+  final reserved = existing.map((b) => b['id']).toSet();
+  final used = [...existing, ...added];
+  final renamed = <String, String>{};
+  for (final layer in added) {
+    final id = layer['id'] as String;
+    if (reserved.contains(id)) {
+      final next = module.nextId(layer['kind'], used);
+      renamed[id] = next;
+      layer['id'] = next;
+    }
+  }
+  for (final layer in added) {
+    if (layer['kind'] == 'reuse' && renamed.containsKey(layer['target'])) {
+      layer['target'] = renamed[layer['target']];
+    }
+  }
+
+  // complete appends automatic tools after all explicit placements. Pin
+  // just the chosen automatic one, keeping every other tool implicit.
+  final combined = <Data>[
+    ...incoming,
+    ...complete.skip(module.blocks.length).where((b) => b['target'] == target),
+    ...module.blocks,
+  ];
+  _check(combined);
+  module.edit(() => module.design['blocks'] = combined);
+  return module;
+}

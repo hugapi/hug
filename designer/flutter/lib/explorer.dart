@@ -7,6 +7,8 @@ import 'controls.dart';
 import 'launch_actions.dart';
 import 'projection.dart';
 import 'pages.dart' show editPages;
+import 'new_function.dart';
+import 'visual_binding.dart';
 import 'visual_design.dart';
 import 'visual_inspector.dart';
 import 'visual_preview.dart';
@@ -15,6 +17,8 @@ import 'visual_style.dart';
 import 'visual_palette.dart';
 
 part 'visual_canvas.dart';
+part 'visual_bind_picker.dart';
+part 'visual_modules.dart';
 part 'visual_connections.dart';
 part 'explorer_layout.dart';
 part 'explorer_tree.dart';
@@ -30,6 +34,8 @@ Data blankPlan(Data project) => <String, dynamic>{
     'editable': true,
     'version': 1,
     'blank': true,
+    if ((project['targets'] as List? ?? const []).isNotEmpty)
+      'attach_only': true,
     'revision': 'blank',
     'scope': 'New application',
     'layout': 'stack',
@@ -436,7 +442,7 @@ class _ProjectState extends State<_Project> {
     if (mounted && written) await refresh(saved: true);
   }
 
-  Future<void> designEntry(Data entry) async {
+  Future<void> designEntry(Data entry, {bool whole = false}) async {
     if (busy) return;
     setState(() {
       busy = true;
@@ -457,7 +463,12 @@ class _ProjectState extends State<_Project> {
           next['visual_warning'] ?? 'No matching module canvas. Refresh the project and check its registrations.',
         );
       }
-      chosen = await designModule(context, widget.request, next, tool: key);
+      chosen = await designModule(
+        context,
+        widget.request,
+        next,
+        tool: whole ? null : key,
+      );
     } catch (e) {
       problem = _failure(e);
       return;
@@ -588,6 +599,26 @@ class _ProjectState extends State<_Project> {
         appBar: AppBar(
           title: const Text('Project overview'),
           actions: [
+            if (!blank && project['can_create'] == true)
+              IconButton(
+                tooltip: 'Sketch a layout',
+                icon: const Icon(Icons.draw_outlined),
+                onPressed: locked
+                    ? null
+                    : () async {
+                        final id = await designModule(
+                          context,
+                          widget.request,
+                          blankPlan(project),
+                        );
+                        if (!context.mounted) return;
+                        if (id == null) {
+                          await refresh();
+                        } else {
+                          Navigator.pop(context, id);
+                        }
+                      },
+              ),
             if (canDesign(plan) || blank)
               TextButton.icon(
                 icon: const Icon(Icons.dashboard_outlined),
@@ -876,8 +907,12 @@ class _ProjectState extends State<_Project> {
                   const VerticalDivider(width: 1),
                   Expanded(
                     child: detail == null || stale
-                        ? const Center(
-                            child: Text('Choose a function to preview.'),
+                        ? _Modules(
+                            forms,
+                            canvases,
+                            locked
+                                ? null
+                                : (entry) => designEntry(entry, whole: true),
                           )
                         : SingleChildScrollView(child: card(detail)),
                   ),

@@ -85,8 +85,114 @@ class _CanvasState extends State<_Canvas> {
 
   Data? sketch, retryRecord;
   bool get blank => model.source['blank'] == true;
+  bool get attachOnly => blank && model.source['attach_only'] == true;
   bool get creating => sketch != null;
   Data? get unfinished => model.source['unfinished'];
+
+  VisualDesign? originalSketch;
+
+  Future<void> bind() => guard(() async {
+    final project = await widget.request({'op': 'rescan'});
+    if (project['can_create'] != true ||
+        (project['recovery'] as List? ?? const []).isNotEmpty) {
+      throw const FormatException(
+        'Check the project and resolve pending saves before binding.',
+      );
+    }
+    final root = project['adaptive'] as Data?;
+    final registered = {
+      for (final item in _items(project['targets']))
+        if (_strings(item['surfaces']).isNotEmpty) _file(item),
+    };
+    final entries = _items(root?['entries']);
+    final visualScope = root?['visual'] as Data?;
+    final visible = visualScope == null
+        ? null
+        : bindingTargets(visualScope).toSet();
+    final candidates = {
+      for (final entry in entries)
+        if (entry['eligible'] == true &&
+            !registered.contains(_file(entry)) &&
+            (visible == null || visible.contains(_key(entry))))
+          _key(entry): entry,
+    };
+    if (!mounted) return;
+    final chosen = await _pickBinding(context, candidates.keys.toList());
+    if (!mounted || chosen == null) return;
+    if (chosen.isEmpty) {
+      final created = await newFunction(
+        context,
+        widget.request,
+        fromSketch: true,
+      );
+      if (!mounted || created == null) return;
+      final document = await widget.request({'op': 'open', 'target': created});
+      if (mounted)
+        await showPython(context, widget.request, {
+          'target': created,
+          'revision': document['revision'],
+        });
+      return;
+    }
+    final entry = candidates[chosen]!;
+    final file = _file(entry);
+    final target = _verified(project, chosen);
+    if (root == null || target == null)
+      throw const FormatException(
+        'Choose a current function and try binding again.',
+      );
+    final current = root['visual']?['scope'] == file
+        ? root
+        : (await widget.request({
+                'op': 'adaptive_scope',
+                'scope': file,
+                if (root['scope_revision'] != null)
+                  'scope_revision': root['scope_revision'],
+              }))['adaptive']
+              as Data;
+    if (!mounted) return;
+    final visual = current['visual'] as Data?;
+    if (visual == null ||
+        visual['scope'] != file ||
+        visual['tools']?[chosen]?['target'] != target) {
+      throw FormatException(
+        current['visual_warning'] ?? 'Check the function, its implementation and the saved layout before binding.',
+      );
+    }
+    final bound = bindSketch(model, visual, chosen);
+    setState(() {
+      originalSketch = model;
+      model = bound;
+      plan = current;
+      selection = VisualDesign.flatten(model.visible)
+          .firstWhere((b) => b['target'] == chosen)['id'];
+      tab = 1;
+      generation++;
+    });
+  });
+
+  Future<void> detachSketch() async {
+    final original = originalSketch;
+    if (original == null || busy) return;
+    if ((model.past.length > 1 || model.future.isNotEmpty) &&
+        !await _confirm(
+          context,
+          title: 'Back to sketch?',
+          message: 'Discard edits since binding and return to your original sketch. Saved Python stays on disk.',
+          accept: 'Return to sketch',
+        ))
+      return;
+    if (!mounted) return;
+    setState(() {
+      model = original;
+      plan = widget.plan;
+      originalSketch = null;
+      problem = null;
+      selection = null;
+      tab = 1;
+      generation++;
+    });
+  }
 
   Future<void> createPage() => guard(() async {
     final root = model.pageSketch();
@@ -251,6 +357,7 @@ class _CanvasState extends State<_Canvas> {
     }
     setState(() {
       plan = next!;
+      originalSketch = null;
       model = fresh;
       generation++;
       final updated = VisualDesign.flatten(model.visible)
@@ -459,25 +566,36 @@ class _CanvasState extends State<_Canvas> {
           Wrap(
             crossAxisAlignment: WrapCrossAlignment.center,
             children: [
+              if (originalSketch != null)
+                TextButton(
+                  onPressed: detachSketch,
+                  child: const Text('Back to sketch'),
+                ),
               if (blank && model.blocks.isNotEmpty)
+                OutlinedButton.icon(
+                  onPressed: bind,
+                  icon: const Icon(Icons.link),
+                  label: const Text('Bind Python'),
+                ),
+              if (blank && !attachOnly && model.blocks.isNotEmpty)
                 OutlinedButton.icon(
                   onPressed: createPage,
                   icon: const Icon(Icons.article_outlined),
                   label: const Text('Create page from sketch'),
                 ),
-              if (blank || creating)
+              if ((blank && !attachOnly) || creating)
                 FilledButton.icon(
                   onPressed: collection,
                   icon: const Icon(Icons.dataset_outlined),
                   label: Text(blank ? 'Add collection' : 'Edit collection'),
                 )
-              else if (unfinished != null)
+              else if (!blank && unfinished != null)
                 FilledButton.icon(
                   onPressed: implement,
                   icon: const Icon(Icons.code),
                   label: Text("Implement ${unfinished!['name']}"),
                 )
-              else
+              else if (!blank)
                 LaunchActions.module(
                   call: widget.request,
                   scope: model.scope,
@@ -533,12 +651,11 @@ class _CanvasState extends State<_Canvas> {
                     ? null
                     : () => step(true),
               ),
-              FilledButton(
-                onPressed: model.dirty ? () => review() : null,
-                child: Text(
-                  blank ? 'Continue to collection' : 'Review changes',
+              if (!blank)
+                FilledButton(
+                  onPressed: model.dirty ? () => review() : null,
+                  child: const Text('Review changes'),
                 ),
-              ),
             ],
           ),
         ],
@@ -1066,9 +1183,12 @@ class _CanvasState extends State<_Canvas> {
               style: Theme.of(context).textTheme.titleMedium,
             ),
             const SizedBox(height: 8),
-            const Text(
-              'Select a field, form or result in either preview. Use Insert content in Layers to add text and groups.',
+            Text(
+              blank
+                  ? 'Add a heading or group, then choose Bind Python to connect your sketch to a function. Nothing runs while you design.'
+                  : 'Select a field, form or result in either preview. Use Insert content in Layers to add text and groups.',
             ),
+
             const SizedBox(height: 12),
             OutlinedButton.icon(
               onPressed: () => insert('heading'),
