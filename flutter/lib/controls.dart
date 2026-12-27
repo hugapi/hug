@@ -436,14 +436,15 @@ class _HugFormState extends State<HugForm> {
     final dependentErrors = [
       if (_errors.isNotEmpty)
         for (final field in _fields.followedBy(_children.values))
-          if (field['available_if']
-              case {
-                'op': 'positive',
-                'field': final String source,
-                'message': final String message,
-              }
-              when source == name && _errors[field['name']] == message)
-            field['name'],
+          for (final key in ['available_if', 'requirement'])
+            if (field[key]
+                case {
+                  'op': 'positive' || 'true' || 'equals' || 'not_before',
+                  'field': final String source,
+                  'message': final String message,
+                }
+                when source == name && _errors[field['name']] == message)
+              field['name'],
     ];
     // TextEditingController already holds the user's draft. Avoid rebuilding
     // every other control on each keystroke.
@@ -690,33 +691,72 @@ class _HugFormState extends State<HugForm> {
     });
   }
 
+  // Use only the worker's explicit public dependency descriptions. Never
+  // change the draft or infer submission eligibility from a hint.
+  String? _requirement(Map<String, dynamic> field) {
+    if (field['requirement'] case {
+      'op': final String op,
+      'field': final String source,
+      'message': final String message,
+    }) {
+      if (!_focus.containsKey(source) || _errors[field['name']] == message) {
+        return null;
+      }
+      final value = _nulls.contains(source) ? null : _values[source];
+      return switch (op) {
+        'not_before' => message,
+        'true' when widget.inert || value == true => message,
+        'equals'
+            when field['requirement']['equals'] is String &&
+                (widget.inert || value == field['requirement']['equals']) =>
+          message,
+        _ => null,
+      };
+    }
+    return null;
+  }
+
   Widget _control(Map<String, dynamic> field) {
     final name = field['name'] as String;
     final label = (field['label'] ?? name) as String;
     final checked = _nulls.contains(name);
     final input = _input(field, name, label, checked);
-    if (field['nullable'] != true) return input;
+    final nullable = field['nullable'] == true;
+    final requirement = _requirement(field);
+    if (!nullable && field['requirement'] == null) return input;
     final error = checked ? _errors[name] as String? : null;
     return Column(
       mainAxisSize: MainAxisSize.min,
       crossAxisAlignment: CrossAxisAlignment.stretch,
       children: [
         input,
-        CheckboxListTile(
-          contentPadding: EdgeInsets.zero,
-          title: Text('Use null for $label'),
-          focusNode: _nullFocus[name],
-          value: checked,
-          subtitle: error == null
-              ? null
-              : Text(
-                  error,
-                  style: TextStyle(color: Theme.of(context).colorScheme.error),
-                ),
-          onChanged: _enabled
-              ? (value) => _edit(name, value!, toggleNull: true)
-              : null,
-        ),
+        if (nullable)
+          CheckboxListTile(
+            contentPadding: EdgeInsets.zero,
+            title: Text('Use null for $label'),
+            focusNode: _nullFocus[name],
+            value: checked,
+            subtitle: error == null
+                ? null
+                : Text(
+                    error,
+                    style: TextStyle(
+                      color: Theme.of(context).colorScheme.error,
+                    ),
+                  ),
+            onChanged: _enabled
+                ? (value) => _edit(name, value!, toggleNull: true)
+                : null,
+          ),
+        if (requirement != null)
+          Semantics(
+            container: true,
+            liveRegion: !widget.inert,
+            child: Text(
+              requirement,
+              style: Theme.of(context).textTheme.bodySmall,
+            ),
+          ),
       ],
     );
   }
@@ -811,8 +851,9 @@ class _HugFormState extends State<HugForm> {
       final scoped = <String, dynamic>{
         ...child,
         'name': row[key],
-        if (child['available_if'] case final Map rule)
-          'available_if': {...rule, 'field': row[rule['field']]},
+        for (final key in ['available_if', 'requirement'])
+          if (child[key] case final Map rule)
+            key: {...rule, 'field': row[rule['field']]},
         if (initial?.containsKey(key) == true) 'default': initial![key],
       };
       _children[row[key]!] = scoped;
@@ -1911,8 +1952,9 @@ class _RecordView extends StatelessWidget {
       [for (final i in indexes) names[i] as String],
     );
     final mode = props['clock'] ?? 'absolute';
-    if (kind == 'custom')
+    if (kind == 'custom') {
       return mode == 'absolute' ? _customRecords(view, props) : null;
+    }
     if (mode == 'absolute') return view;
     final field = props['time'];
     if (!const {'relative', 'elapsed', 'upcoming'}.contains(mode) ||
