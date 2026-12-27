@@ -3,6 +3,7 @@ import 'dart:convert';
 import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:hug_flutter/controls.dart';
+import 'package:hug_flutter/appearance.dart';
 import 'package:material_ui/material_ui.dart';
 
 const _columns = ['Task', 'Hours', 'Recorded', 'Unmapped'];
@@ -69,6 +70,46 @@ Future<void> _tap(WidgetTester t, Finder finder) async {
 }
 
 void main() {
+  testWidgets(
+    'A renderer can specialize the inherited narrow record projection',
+    (t) async {
+      Future<void> show(String renderer) => t.pumpWidget(
+        MaterialApp(
+          home: Scaffold(
+            body: MediaQuery(
+              data: const MediaQueryData(size: Size(380, 700)),
+              child: SingleChildScrollView(
+                child: HugAppearance(
+                  layers: const [],
+                  renderer: renderer,
+                  child: const HugRecords(
+                    columns: _columns,
+                    fieldNames: _names,
+                    rows: _rows,
+                    presentation: {
+                      "narrow": {
+                        "kind": "list",
+                        "fields": ["hours", "task"],
+                      },
+                      "targets": {
+                        "web+narrow": {"kind": "json"},
+                      },
+                    },
+                  ),
+                ),
+              ),
+            ),
+          ),
+        ),
+      );
+      await show("web");
+      expect(find.textContaining("JSON of"), findsOneWidget);
+      expect(find.textContaining("hidden-"), findsNothing);
+      await show("native");
+      expect(find.textContaining("JSON of"), findsNothing);
+      expect(find.textContaining("Ship"), findsOneWidget);
+    },
+  );
   testWidgets('Custom cards group the projected page and reuse it in a table', (
     tester,
   ) async {
