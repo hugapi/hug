@@ -306,3 +306,43 @@ layout = "stack"
         assert!(reset.ends_with(text.split_once("[project]").unwrap().1));
     }
 }
+
+#[test]
+fn only_explicit_visible_selection_fills_current_public_text_inputs() {
+    let mut design = sample();
+    let key = "activities.py:activities";
+    design.results.insert(
+        key.into(),
+        serde_json::from_value(
+            json!({"shared":{"kind":"selection","title":"title","fields":["title"]}}),
+        )
+        .unwrap(),
+    );
+    design.prefills.insert(
+        key.into(),
+        serde_json::from_value(
+            json!({"target":"activities.py:create_activity","fields":{"activity.title":"title"}}),
+        )
+        .unwrap(),
+    );
+    let symbols = tools();
+    let saved = plan(&symbols, BASE, SCOPE, &design).unwrap();
+    assert_eq!(describe(&symbols, &saved, SCOPE).unwrap().design, design);
+    for (input, col) in [
+        ("activity.author", "author"),
+        ("activity._internal", "title"),
+        ("activity.title", "timestamp"),
+        ("unknown", "title"),
+    ] {
+        let mut bad = design.clone();
+        bad.prefills.get_mut(key).unwrap().fields = [(input.into(), col.into())].into();
+        assert!(plan(&symbols, &saved, SCOPE, &bad).is_err());
+    }
+    let mut bad = design.clone();
+    bad.members = Some(vec![key.into()]);
+    assert!(plan(&symbols, &saved, SCOPE, &bad).is_err());
+    bad = design.clone();
+    bad.results.get_mut(key).unwrap().wide =
+        Some(serde_json::from_value(json!({"kind":"cards"})).unwrap());
+    assert!(plan(&symbols, &saved, SCOPE, &bad).is_err());
+}
