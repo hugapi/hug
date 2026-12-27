@@ -56,6 +56,36 @@ _CONFLICT = "Record unavailable or changed. Refresh and review before trying aga
 _MIGRATION_ERROR = "SQLite did not apply exactly the planned migration."
 
 
+def _schema_hint(exc):
+    """Fixed operator advice only for errors raised by this store."""
+    if (
+        type(exc) is not ValueError
+        or len(exc.args) != 1
+        or type(exc.args[0]) is not str
+    ):
+        return None
+    tb = exc.__traceback__
+    if tb is None:
+        return None
+    while tb.tb_next:
+        tb = tb.tb_next
+    code = tb.tb_frame.f_code
+    if code is _SQLite._schema.__code__ and exc.args[0] == _SCHEMA_ERROR:
+        return (
+            "Collection schema changed. Stop writes. Keep the original database and "
+            "its sidecars. Verify a backup and review collection.plan_migration() "
+            "before changing a copy."
+        )
+    if (
+        code is _SQLite._schema.__code__ or code is _SQLite._initialized.__code__
+    ) and exc.args[0] == _INCOMPLETE:
+        return (
+            "Collection storage is incomplete. Stop writes and compare with "
+            "a verified backup."
+        )
+    return None
+
+
 class Conflict(LookupError):
     """The requested record or operation no longer matches the stored state."""
 

@@ -458,7 +458,11 @@ class Session:
                     ):
                         return {"denied": True}
                 reply = self._dispatch(message)
-            except Exception:  # noqa: BLE001 - application errors stay private
+            except Exception as exc:  # noqa: BLE001 - application errors stay private
+                # Page readers and reference searches run outside the prepared
+                # form adapter. Keep operator guidance out of the reply.
+                if type(exc) is ValueError:
+                    _worker._report_store_issue(exc)
                 reply = {"error": UNKNOWN}
             if self.account is not None and self.account.expired_or_closed:
                 self.forms.clear()
