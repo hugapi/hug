@@ -1,6 +1,7 @@
 //! Source-only diagnostics. Saved forms may read an adjacent Python source file.
 #[path = "keys.rs"]
 mod keys;
+mod record_types;
 mod siblings;
 #[path = "tables.rs"]
 mod tables;
@@ -836,12 +837,21 @@ fn analyze(
     }
     let mut columns = BTreeMap::new();
     if let (Ok(exports), Ok(_)) = (exports, &script) {
-        let check_columns = text.contains("columns") && text.contains("dataclass");
+        let check_records = text.contains("dataclass");
+        let check_columns = text.contains("columns") && check_records;
         let check_examples = text.contains("example") || text.contains(">>> ");
         let check_bounds = text.contains("Range") || text.contains("Length");
-        if text.contains('{') || check_columns || check_examples || check_bounds {
+        if text.contains('{') || check_records || check_examples || check_bounds {
             let mut bindings = None;
             checks.hints = aliases::collect(body, &exports, &mut bindings);
+            if check_records {
+                record_types::check(
+                    &mut checks,
+                    body,
+                    &exports,
+                    bindings.get_or_insert_with(|| super::bindings::Names::collect(body)),
+                );
+            }
             if check_columns {
                 columns = tables::declared(body, &exports, &checks.hints, bindings.as_ref());
             }

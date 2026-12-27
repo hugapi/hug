@@ -68,11 +68,21 @@ fn correct_or_unproven_columns_do_not_get_guessed() {
         PAGE.replace("import hug", "import foreign as hug"),
         PAGE.replace("hug.Page[Message]", "list[dict]"),
         PAGE.replace("class Message:", "class Message(Base):"),
-        PAGE.replace("    body: str", "    body: Unknown"),
+        PAGE.replace("import hug", "import hug\nfrom sibling import Unknown")
+            .replace("    body: str", "    body: Unknown"),
         PAGE.replace("def view():", "__all__ = ['Message', 'view']\ndef view():"),
         PAGE.replace("def view():", "messages = wrapper(messages)\ndef view():"),
     ] {
         let result = check_text(Path::new("messages.py"), &source);
         assert!(result.is_empty(), "{source}\n{result:?}");
     }
+}
+
+#[test]
+fn missing_field_type_only_reports_the_type_without_guessing_columns() {
+    let source = PAGE.replace("    body: str", "    body: Unknown");
+    let result = check_text(Path::new("messages.py"), &source);
+    assert_eq!(result.len(), 1, "{result:?}");
+    assert_eq!(result[0].code, "HUG-RECORD-004");
+    assert_eq!(result[0].severity, "unresolved");
 }

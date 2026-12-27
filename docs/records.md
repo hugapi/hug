@@ -202,6 +202,15 @@ final `__post_init__(self)` method containing the single assignment
 `self.added_on = datetime.now()`. Use the class from
 `from datetime import datetime` for the annotation.
 
+If a record fails to load, run `hug check --strict file.py` with your
+module's filename. It checks the source without importing the module.
+Use `Member = Literal[...]` to define a type alias. A colon alone leaves
+the name unassigned (`HUG-RECORD-001`). Spell the element type exactly
+as declared in `list[Activity]` (`002`). For timestamps, put the type
+before the equals sign and the clock in the factory (`003`). Check for
+a missing import or misspelled field type (`004`). These checks cover
+simple local declarations. Dynamic annotations may still need review.
+
 ## Give each submission fresh defaults
 
 Save this in a separate file and run `hug inspect submit`. The inputs
