@@ -1134,6 +1134,34 @@ def _local_plan(fn, path, aw, text_review):
         ) from None
 
 
+def _blocks(items):
+    for item in items:
+        if "id" in item:
+            yield item["id"], item
+        yield from _blocks(item.get("children", ()))
+
+
+def _visible_block(presentation, names, location):
+    """Rule out stale placements before importing even the selected module."""
+    design = presentation.get("visual", {}).get("design", {})
+    blocks = dict(_blocks(design.get("blocks", ())))
+    identifier, separator, child = location.partition("/")
+    block = blocks.get(identifier)
+    if not block:
+        return False
+    if separator:
+        # A reused display group gives each of its descendants a scoped ID.
+        if block["kind"] != "reuse":
+            return False
+        group = blocks[block["target"]]
+        return child in dict(_blocks(group.get("children", ())))
+    if block["kind"] == "tool":
+        return any(
+            block["target"] == f"{presentation['scope']}:{name}" for name in names
+        )
+    return True
+
+
 def _visual_nodes(session, forms, presentation):
     """Place already approved controls. The design must never resolve a callable."""
     visual = presentation["visual"]
@@ -1178,14 +1206,8 @@ def _visual_nodes(session, forms, presentation):
 
     # The shared planner has checked IDs and expansion budgets. Materialize
     # fresh display nodes without resolving another tool.
-    def index(items):
-        for item in items:
-            if "id" in item:
-                yield item["id"], item
-            yield from index(item.get("children", ()))
-
     containers = ("row", "column", "stack", "grid", "group", "card", "tabs")
-    blocks = dict(index(design["blocks"]))
+    blocks = dict(_blocks(design["blocks"]))
 
     def expand(placement):
         definition = blocks.get(placement["target"])
@@ -1838,9 +1860,11 @@ def main():
             "Use --trust-library, --library-root and --library-review together with one qualified local function."
         )
     if args.project_review is not None and (
-        remote or args.sign_in or args.page is not None
+        remote or (args.sign_in and args.page is None)
     ):
-        parser.error("Use --project-review with one local Python file.")
+        parser.error(
+            "Use --project-review with a local file and choose --page for sign-in."
+        )
     if remote and (args.sign_in or args.page is not None):
         parser.error("Page selection and sign-in need a local application.")
     if args.no_open and not args.web:
@@ -1930,6 +1954,10 @@ def main():
                             "Choose a visible tool in the reviewed module."
                         )
                     if focus.focus_block:
+                        if not _visible_block(presentation, names, focus.focus_block):
+                            raise Unsupported(
+                                "Choose a visible block in the reviewed module."
+                            )
                         presentation["focus_block"] = focus.focus_block
                 if names == []:
                     session = Session()

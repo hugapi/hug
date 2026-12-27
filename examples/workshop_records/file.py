@@ -25,7 +25,7 @@ _tasks = hug.store.sqlite("workshop.sqlite3").collection("tasks", Task)
 
 def record(task: Task):
     """Save a task. Reminder records a preference only."""
-    _tasks.add(task)
+    return f"Saved task {_tasks.add(task)}."
 
 
 def recent() -> list[Task]:

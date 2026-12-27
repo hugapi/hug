@@ -1,7 +1,5 @@
 """Two approved members can see and correct every session in this workshop."""
 
-import os
-import secrets
 from dataclasses import dataclass
 from datetime import UTC, datetime
 from pathlib import Path
@@ -11,19 +9,10 @@ import hug
 
 
 def identify(request) -> str:
-    keys = {
-        name: os.environ.get(f"WORKSHOP_{name.upper()}", "") for name in ("Kim", "Jo")
-    }
-    supplied = request.authorization or ""
-    if not supplied.isascii() or keys["Kim"] == keys["Jo"]:
+    member = request.member_from_env({"Kim": "WORKSHOP_KIM", "Jo": "WORKSHOP_JO"})
+    if Path(f"{member}.revoked").exists():
         raise PermissionError
-    if all(key and key.isascii() for key in keys.values()):
-        for member, key in keys.items():
-            if secrets.compare_digest(supplied, key):
-                if Path(f"{member}.revoked").exists():
-                    raise PermissionError
-                return member
-    raise PermissionError
+    return member
 
 
 @dataclass

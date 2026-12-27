@@ -31,6 +31,10 @@ pub(super) fn cookie(bytes: &[u8]) -> Option<String> {
 
 pub(super) fn read(path: &Path) -> Result<String, String> {
     let bytes = fs::read(path).map_err(|e| format!("{}: {e}", path.display()))?;
+    decode(path, bytes)
+}
+
+pub(super) fn decode(path: &Path, bytes: Vec<u8>) -> Result<String, String> {
     let raw = bytes.strip_prefix(b"\xef\xbb\xbf").unwrap_or(&bytes);
     let encoding = cookie(raw).unwrap_or_else(|| "utf-8".to_string());
     let invalid = || {
