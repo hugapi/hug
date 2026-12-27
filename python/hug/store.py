@@ -284,37 +284,62 @@ def _stored_type(hint):
     return hint, nullable, refs[0] if refs else None, rule, unit
 
 
-class _Collection(Generic[_T]):
-    def __init__(
-        self, database, name: str, record: type[_T], check_update, reference_owner
-    ):
-        if not isinstance(name, str) or not name:
-            raise ValueError("Choose a nonempty collection name.")
-        if not isinstance(record, type) or not is_dataclass(record):
-            raise TypeError("Bind a dataclass type to this collection.")
-        if check_update is not None and not callable(check_update):
-            raise TypeError(
-                "Use a function to check the previous and proposed records."
-            )
-        self._database = database
+class _RecordShape(Generic[_T]):
+    """A fixed value schema. Embedded records never acquire collection access."""
+
+    def __init__(self, record: type[_T], parents=(), *, row=False, budget=None):
+        # Shared across siblings to bound even shallow, branching schemas.
+        if budget is None:
+            budget = iter(range(512))
+        if next(budget, None) is None:
+            raise TypeError("Use at most 512 record shapes in a stored value.")
+        if record in parents or len(parents) >= 4:
+            raise TypeError("Use at most four record levels and no recursive fields.")
         self._record = record
-        self._name = name
-        self._check_update = check_update
+        self._embedded = {}
         _plain_fields(record, (f.name for f in fields(record)))
         hints = get_type_hints(record, include_extras=True)
         self._references = {}
-        self._reference_owner = reference_owner
         self._bounds = {}
         self._enums = {}
         self._literals = {}
         self._fields = {}
         self._optional = set()
-        schema = {}
+        schema = self._definition = {}
         for f in fields(record):
             kind, nullable, reference, rule, unit = _stored_type(hints[f.name])
             choices = None
             if nullable:
                 self._optional.add(f.name)
+            if reference is not None and parents:
+                raise TypeError(
+                    "Declare a Reference on the collection record, not an embedded value."
+                )
+            repeated = get_origin(kind) is list
+            if repeated or (isinstance(kind, type) and is_dataclass(kind)):
+                if row:
+                    raise TypeError("Use only scalar fields in a repeated record.")
+                if repeated:
+                    args = get_args(kind)
+                    if len(args) != 1:
+                        raise TypeError("Choose list[str] or list[Record].")
+                    kind = args[0]
+                if repeated and kind is str:
+                    child = None
+                elif isinstance(kind, type) and is_dataclass(kind):
+                    child = _RecordShape(
+                        kind, (*parents, record), row=repeated, budget=budget
+                    )
+                else:
+                    raise TypeError("Choose list[str] or list[Record].")
+                self._fields[f.name] = list if repeated else kind
+                self._embedded[f.name] = child
+                schema[f.name] = {
+                    "type": ("list" if repeated else "record")
+                    + ("?" if nullable else ""),
+                    "value": "str" if child is None else child._definition,
+                }
+                continue
             if get_origin(kind) is Literal:
                 options = get_args(kind)
                 if not options or not all(type(value) is str for value in options):
@@ -331,7 +356,7 @@ class _Collection(Generic[_T]):
                 description = kind.__name__ if unit is None else f"duration:{unit}"
             else:
                 raise TypeError(
-                    "Use str, int, float, bool, date, local time, aware datetime or string Enum fields, optionally nullable."
+                    "Use str, int, float, bool, date, local time, aware datetime, string Enum, dataclass, list[str] or list[Record] fields, optionally nullable."
                 )
             self._fields[f.name] = kind
             schema[f.name] = description + ("?" if nullable else "")
@@ -342,6 +367,169 @@ class _Collection(Generic[_T]):
             if rule is not None:
                 self._bounds[f.name] = rule[0]
 
+        self._requirements = record_requirements(
+            record,
+            {f.name for f in fields(record) if f.init and f.name not in self._embedded},
+        )
+
+        self._has_rules = bool(self._requirements) or any(
+            child is not None and child._has_rules for child in self._embedded.values()
+        )
+        if self._requirements:
+            # Validate built-in rule compatibility without calling a constructor.
+            inputs = {}
+            for f in fields(record):
+                key = f.name
+                enum = self._enums.get(key)
+                choices = enum.members if enum else self._literals.get(key, ())
+                kind = "str" if enum else self._fields[key].__name__
+                inputs[key] = RuleInput(kind, choices, f.default, key in self._optional)
+            rule_hints([("", self._requirements)], inputs)
+
+    def _validate_field(self, key, value):
+        if key not in self._fields:
+            raise ValueError("Choose a declared record field.")
+        if value is not None or key not in self._optional:
+            _validate(self._fields[key], value)
+            if key in self._literals and value not in self._literals[key]:
+                raise ValueError("Expected a declared Literal choice.")
+
+    def _wire(self, key, value):
+        if key in self._embedded and value is not None:
+            child = self._embedded[key]
+            if self._fields[key] is list:
+                self._check_list(value, child)
+                return [child._object(item) for item in value] if child else list(value)
+            return child._object(value)
+        if key in self._enums and value is not None:
+            return self._enums[key].encode(value)
+        return value.isoformat() if isinstance(value, (date, time)) else value
+
+    @staticmethod
+    def _check_list(value, child, *, encoded=False):
+        from . import _native
+
+        limit = _native.MAX_ROWS if child is not None else _native.MAX_ITEMS
+        expected = str if child is None else (dict if encoded else child._record)
+        if (
+            type(value) is not list
+            or len(value) > limit
+            or any(type(item) is not expected for item in value)
+        ):
+            raise ValueError(
+                f"Expected a list of up to {limit} {expected.__name__} items."
+            )
+
+    def _object(self, record):
+        data = {}
+        for key in self._fields:
+            value = _read(record, key, "stored record")
+            self._validate_field(key, value)
+            data[key] = self._wire(key, value)
+        return data
+
+    def _check_bound(self, key, value):
+        rule = self._bounds.get(key)
+        if rule is not None and value is not None and not rule.accepts(value):
+            if key.startswith("_"):
+                raise ValueError("Private record field outside its bounds.")
+            raise InputError(key, f"Must be {rule.requirement()}.")
+
+    def _check_embedded(self, data):
+        for key, child in self._embedded.items():
+            if child is None or data[key] is None:
+                continue
+            repeated = self._fields[key] is list
+            for value in data[key] if repeated else (data[key],):
+                nested = {
+                    name: _read(value, name, "stored record") for name in child._fields
+                }
+                try:
+                    for name in child._bounds:
+                        child._check_bound(name, nested[name])
+                    child._check_embedded(nested)
+                    evaluate(child._requirements, nested.__getitem__)
+                except InputError as error:
+                    if key.startswith("_"):
+                        raise ValueError("Private record failed a rule.") from None
+                    field = key if repeated else f"{key}.{error.field}"
+                    raise InputError(field, error.message) from None
+
+    def _values(self, payload, decode, additions=None):
+        try:
+            # SQLite can also return bytes. Keep json.loads encoding detection.
+            data = (
+                decode(payload)
+                if type(payload) is str
+                else json.loads(payload, object_pairs_hook=_unique_fields)
+            )
+            if type(data) is not dict:
+                raise ValueError
+            if additions:
+                if not data.keys().isdisjoint(additions):
+                    raise ValueError
+                data.update(additions)
+            return self._from_object(data)
+        except (ValueError, TypeError, RecursionError):
+            raise ValueError(
+                "Invalid stored record. Check the collection schema."
+            ) from None
+
+    def _decode(self, payload, decode):
+        return self._restore(self._values(payload, decode))
+
+    def _restore(self, data):
+        # A read restores exactly the declared snapshot. Running __init__ or
+        # __post_init__ again could transform values or repeat a side effect.
+        _plain_fields(self._record, data)
+        snapshot = object.__new__(self._record)
+        for key, value in data.items():
+            object.__setattr__(snapshot, key, value)
+        return snapshot
+
+    def _from_object(self, data):
+        if type(data) is not dict or data.keys() != self._fields.keys():
+            raise ValueError
+        for key, kind in self._fields.items():
+            value = data[key]
+            if value is not None:
+                if kind in (date, datetime, time):
+                    data[key] = kind.fromisoformat(value)
+                elif key in self._enums:
+                    data[key] = self._enums[key].decode(value)
+                elif key in self._embedded:
+                    child = self._embedded[key]
+                    if kind is list:
+                        self._check_list(value, child, encoded=True)
+                        if child is not None:
+                            data[key] = [
+                                child._restore(child._from_object(item))
+                                for item in value
+                            ]
+                    else:
+                        data[key] = child._restore(child._from_object(value))
+            self._validate_field(key, data[key])
+        return data
+
+
+class _Collection(_RecordShape[_T]):
+    def __init__(
+        self, database, name: str, record: type[_T], check_update, reference_owner
+    ):
+        if not isinstance(name, str) or not name:
+            raise ValueError("Choose a nonempty collection name.")
+        if not isinstance(record, type) or not is_dataclass(record):
+            raise TypeError("Bind a dataclass type to this collection.")
+        if check_update is not None and not callable(check_update):
+            raise TypeError(
+                "Use a function to check the previous and proposed records."
+            )
+        self._database = database
+        self._name = name
+        self._check_update = check_update
+        super().__init__(record)
+        self._reference_owner = reference_owner
+        schema = self._definition
         scoped = False
         for key, ref in self._references.items():
             target = ref.collection
@@ -370,41 +558,9 @@ class _Collection(Generic[_T]):
         if not scoped and reference_owner is not None:
             raise ValueError("Use reference_owner only with an owner-scoped Reference.")
         self._schema = json.dumps(schema, sort_keys=True)
-        self._requirements = record_requirements(
-            record, {f.name for f in fields(record) if f.init}
-        )
-
-        if self._requirements:
-            # Validate built-in rule compatibility without calling a constructor.
-            inputs = {}
-            for f in fields(record):
-                key = f.name
-                enum = self._enums.get(key)
-                choices = enum.members if enum else self._literals.get(key, ())
-                kind = "str" if enum else self._fields[key].__name__
-                inputs[key] = RuleInput(kind, choices, f.default, key in self._optional)
-            rule_hints([("", self._requirements)], inputs)
-
-    def _validate_field(self, key, value):
-        if key not in self._fields:
-            raise ValueError("Choose a declared record field.")
-        if value is not None or key not in self._optional:
-            _validate(self._fields[key], value)
-            if key in self._literals and value not in self._literals[key]:
-                raise ValueError("Expected a declared Literal choice.")
-
-    def _wire(self, key, value):
-        if key in self._enums and value is not None:
-            return self._enums[key].encode(value)
-        return value.isoformat() if isinstance(value, (date, time)) else value
 
     def _encode(self, record):
-        data = {}
-        for key in self._fields:
-            value = _read(record, key, "stored record")
-            self._validate_field(key, value)
-            data[key] = self._wire(key, value)
-        return json.dumps(data, sort_keys=True)
+        return json.dumps(self._object(record), sort_keys=True)
 
     def add(self, record: _T, *, operation: str | None = None) -> int:
         """Commit one snapshot. An optional operation key identifies an exact replay."""
@@ -423,21 +579,15 @@ class _Collection(Generic[_T]):
         )
 
     def _check_payload(self, db, payload, previous=None):
-        if self._requirements or self._references or self._bounds:
+        if self._requirements or self._references or self._bounds or self._embedded:
             # Check exactly what will be stored, after stale/replay checks.
             self._check_write(db, self._values(payload, json.loads), previous)
-
-    def _check_bound(self, key, value):
-        rule = self._bounds.get(key)
-        if rule is not None and value is not None and not rule.accepts(value):
-            if key.startswith("_"):
-                raise ValueError("Private record field outside its bounds.")
-            raise InputError(key, f"Must be {rule.requirement()}.")
 
     def _check_write(self, db, data, previous=None):
         for key in self._bounds:
             self._check_bound(key, data[key])
         self._check_links(db, data, previous)
+        self._check_embedded(data)
         evaluate(self._requirements, data.__getitem__)
 
     def _check_links(self, db, data, previous=None):
@@ -498,46 +648,6 @@ class _Collection(Generic[_T]):
         except (KeyError, ValueError, TypeError, RecursionError):
             raise ValueError(_INCOMPLETE) from None
 
-    def _values(self, payload, decode, additions=None):
-        try:
-            # SQLite can also return bytes. Keep json.loads encoding detection.
-            data = (
-                decode(payload)
-                if type(payload) is str
-                else json.loads(payload, object_pairs_hook=_unique_fields)
-            )
-            if type(data) is not dict:
-                raise ValueError
-            if additions:
-                if not data.keys().isdisjoint(additions):
-                    raise ValueError
-                data.update(additions)
-            if data.keys() != self._fields.keys():
-                raise ValueError
-            for key, kind in self._fields.items():
-                if kind in (date, datetime, time) and data[key] is not None:
-                    data[key] = kind.fromisoformat(data[key])
-                elif key in self._enums and data[key] is not None:
-                    data[key] = self._enums[key].decode(data[key])
-                self._validate_field(key, data[key])
-            return data
-        except (ValueError, TypeError, RecursionError):
-            raise ValueError(
-                "Invalid stored record. Check the collection schema."
-            ) from None
-
-    def _decode(self, payload, decode):
-        return self._restore(self._values(payload, decode))
-
-    def _restore(self, data):
-        # A read restores exactly the declared snapshot. Running __init__ or
-        # __post_init__ again could transform values or repeat a side effect.
-        _plain_fields(self._record, data)
-        snapshot = object.__new__(self._record)
-        for key, value in data.items():
-            object.__setattr__(snapshot, key, value)
-        return snapshot
-
     def _migration(self, db, link):
         if link is not None and (type(link) is not str or link not in self._references):
             raise ValueError("Choose a declared Reference field to link.")
@@ -597,6 +707,10 @@ class _Collection(Generic[_T]):
                         "A migration cannot infer generated values or run a factory."
                     )
                 value = None
+            if f.name in self._embedded and value is not None:
+                raise ValueError(
+                    "Use a nullable embedded field with a None default for an addition."
+                )
             self._validate_field(f.name, value)
             self._check_bound(f.name, value)
             additions[f.name] = self._wire(f.name, value)
@@ -647,7 +761,7 @@ class _Collection(Generic[_T]):
             plan, additions = self._migration(db, link)
             if not plan.fields:
                 return plan
-            if plan.records and self._requirements and check_requirements is not True:
+            if plan.records and self._has_rules and check_requirements is not True:
                 raise ValueError(
                     "Review the record rules before migrating. Use check_requirements=True "
                     "to run them on each backfilled record."
@@ -761,7 +875,15 @@ class _Collection(Generic[_T]):
                 object.__setattr__(proposed, key, value)
             encoded = self._encode(proposed)
             self._check_payload(db, encoded, original)
-            changed = {k for k, v in changes.items() if original[k] != v}
+            if self._embedded:
+                # The check and result see an independent copy, never the
+                # caller's mutable inputs. Do not call a record's __eq__.
+                proposed = self._decode(encoded, decode)
+            changed = {
+                k
+                for k, v in changes.items()
+                if k not in self._embedded and original[k] != v
+            }
             if changed:
                 self._restrict_links(db, identifier, changed)
             before = db.total_changes
@@ -850,6 +972,7 @@ class _Collection(Generic[_T]):
             if (
                 type(order_by) is not str
                 or order_by not in self._fields
+                or order_by in self._embedded
                 or order_by in self._enums
             ):
                 raise ValueError("Choose a declared scalar field for order_by.")
@@ -929,6 +1052,7 @@ class _Collection(Generic[_T]):
             if (
                 type(key) is not str
                 or key not in self._fields
+                or key in self._embedded
                 or key.startswith("_")
                 or _hide_default(key)
             ):
@@ -984,6 +1108,10 @@ class _Collection(Generic[_T]):
         where = {} if where is None else dict(where)
         between = {} if between is None else dict(between)
         contains = {} if contains is None else dict(contains)
+        if not self._embedded.keys().isdisjoint(
+            where
+        ) or not self._embedded.keys().isdisjoint(between):
+            raise ValueError("Choose scalar fields for filters.")
         for key, part in contains.items():
             if self._fields.get(key) is not str or type(part) is not str:
                 raise ValueError(

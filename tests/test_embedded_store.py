@@ -323,3 +323,11 @@ class EmbeddedStore(unittest.TestCase):
                     "unsupported", make_dataclass("Task", [("detail", nested)])
                 )
         self.assertFalse(self.path.exists())
+
+    def test_repeated_shared_type_cannot_expand_into_unbounded_schema(self):
+        kind = Step
+        for level in range(3):
+            kind = make_dataclass(f"Layer{level}", [(f"f{i}", kind) for i in range(9)])
+        with self.assertRaisesRegex(TypeError, "512 record shapes"):
+            store.sqlite(self.path).collection("wide", kind)
+        self.assertFalse(self.path.exists())
