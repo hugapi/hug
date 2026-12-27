@@ -332,6 +332,8 @@ def site(
 
     Choose a high-contrast six-digit hex accent. Fonts are system, serif,
     serif-headings and mono. Spacing is compact, comfortable or spacious.
+    For composed HTML pages, the sibling .hug.toml file can add a scoped
+    [_html] table with version = 1 and css = "h1 { font-family: serif }".
     """
     namespace = sys._getframe(1).f_globals
     if "__hug_site__" in namespace:
@@ -358,4 +360,6 @@ def prepare_site(module: ModuleType):
     from . import _native
 
     pages = [b.name for b in bindings(module) if b.kind == "page" and not b.template]
-    return _native.prepare_site(pages, *module.__hug_site__)
+    return _native.prepare_site(
+        pages, *module.__hug_site__, vars(module).get("__file__")
+    )

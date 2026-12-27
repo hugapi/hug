@@ -241,7 +241,7 @@ pub fn page_from_table_catalog(
         .map(|s| ("section", s))
         .chain(catalog.tables.iter().map(|t| ("table_section", &t.section)))
         .chain(catalog.forms.iter().map(|f| ("form_section", &f.section)));
-    expand(layout, site, sections)
+    expand(layout, site, sections, "")
 }
 
 fn select<'a>(
@@ -271,10 +271,21 @@ pub fn page_with_sections(
     site: &crate::Site,
     sections: &[Section],
 ) -> Result<String, String> {
+    page_with_website(layout, site, sections, "")
+}
+
+/// Preview a complete website companion without loading any application or asset.
+pub fn page_with_website(
+    layout: &PageLayout,
+    site: &crate::Site,
+    sections: &[Section],
+    text: &str,
+) -> Result<String, String> {
     expand(
         layout,
         site,
         sections.iter().map(|section| ("section", section)),
+        &crate::website::stylesheet(text)?,
     )
 }
 
@@ -282,6 +293,7 @@ fn expand<'a>(
     layout: &PageLayout,
     site: &crate::Site,
     sections: impl Iterator<Item = (&'static str, &'a Section)>,
+    website: &str,
 ) -> Result<String, String> {
     site.validate()?;
     let mut uses = Sections::new();
@@ -329,7 +341,7 @@ fn expand<'a>(
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <meta http-equiv="Content-Security-Policy" content="default-src 'none'; style-src 'unsafe-inline'; base-uri 'none'; form-action 'none'">
 <title>Preview · {}</title>
-<style>{forms}{components}{STYLE}{theme}</style></head>
+<style>{forms}{components}{STYLE}{theme}{website}</style></head>
 <body class="hug composed"><main>{links}<div class="sketch">{fallback}{body}</div></main>
 <footer class="preview-notice"><strong>Preview only.</strong> No live data. No application code runs.</footer></body></html>"#,
         Escape(layout.title.as_deref().or(heading).unwrap_or(&name))

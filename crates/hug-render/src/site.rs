@@ -13,6 +13,7 @@ pub struct Site {
 }
 
 /// Shared, validated CSS. A request cannot supply arbitrary style text.
+#[derive(Clone)]
 pub struct PreparedSite {
     pub(crate) css: String,
     pub(crate) site: Site,

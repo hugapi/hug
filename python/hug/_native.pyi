@@ -75,6 +75,7 @@ def prepare_site(
     accent: str | None,
     font: str | None,
     spacing: str | None,
+    source: str | None = None,
 ) -> object: ...
 def dev(
     routes: list[
