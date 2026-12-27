@@ -204,6 +204,31 @@ rules = { web = { radius=4 } }
         )
         self.assertNotIn("file.py:tools", str(opened))
 
+    def test_contextual_launch_rechecks_review_and_only_focuses_visible_inputs(self):
+        from hug._flutter_project import catalog
+
+        with chdir(self.root):
+            review = catalog("file")["module_review"]
+        self.command.extend(
+            ["--project-review", review, "--focus-tool", "sum", "--focus-field", "b"]
+        )
+        self.refuse("file.py", TOOLS + "# changed")
+        self.assertFalse((self.root / "imported").exists())
+        self.command[-1] = "_private"
+        self.refuse("file.py", TOOLS)
+        self.assertIn("public input", self.refusal)
+        self.command[-1] = "b"
+        self.start("file.py")
+        first, second = self.send(OPEN)["root"]["children"]
+        self.assertNotIn("initial_path", first)
+        self.assertEqual(second["initial_field"], "b")
+        self.assertFalse(self.calls.exists())
+
+    def test_focus_without_review_never_imports(self):
+        self.command.extend(["--focus-tool", "quote"])
+        self.refuse("file.py", TOOLS)
+        self.assertFalse((self.root / "imported").exists())
+
     def test_form_appearance_and_prompt(self):
         (self.root / "hug.layout.toml").write_text("""[appearance."file.py"]
 version = 1
@@ -1272,7 +1297,7 @@ def review(*, _actor: str):
 """,
             encoding="utf-8",
         )
-        self.command.extend(["--page", "/review", "--sign-in"])
+        self.command.extend(["--page", "/review", "--sign-in", "--focus-node", "0.1"])
         self.start("file.py")
         self.assertEqual(self.send(OPEN), {"sign_in": "/review"})
         login = {"action": "sign_in", "authorization": "private-canary"}
@@ -1280,6 +1305,8 @@ def review(*, _actor: str):
         opened = self.send(login)
         access = opened["access"]
         action, table = opened["root"]["children"]
+        self.assertTrue(table["initial_target"])
+        self.assertNotIn("initial_path", action)
         read = {"action": "read", "id": table["id"]}
         self.assertTrue(self.send(read)["denied"])
         self.assertTrue(self.send({**read, "access": "wrong"})["denied"])

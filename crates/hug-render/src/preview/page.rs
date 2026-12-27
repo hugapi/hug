@@ -234,6 +234,17 @@ pub fn page_from_table_catalog(
     page: &str,
     actor: Option<&hug_source::ActorReference>,
 ) -> Result<String, String> {
+    page_from_table_catalog_with_website(catalog, site, page, actor, "")
+}
+
+/// Apply the website companion to the same provider-checked inert snapshot.
+pub fn page_from_table_catalog_with_website(
+    catalog: &hug_source::TableSectionCatalog,
+    site: &crate::Site,
+    page: &str,
+    actor: Option<&hug_source::ActorReference>,
+    text: &str,
+) -> Result<String, String> {
     let layout = select(&catalog.pages, &catalog.guarded, page, actor)?;
     let sections = catalog
         .sections
@@ -241,7 +252,7 @@ pub fn page_from_table_catalog(
         .map(|s| ("section", s))
         .chain(catalog.tables.iter().map(|t| ("table_section", &t.section)))
         .chain(catalog.forms.iter().map(|f| ("form_section", &f.section)));
-    expand(layout, site, sections, "")
+    expand(layout, site, sections, &crate::website::stylesheet(text)?)
 }
 
 fn select<'a>(

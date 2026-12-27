@@ -100,3 +100,19 @@ fn form_and_table_keys_share_the_parent_namespace() {
     assert!(html.contains("Save &amp; continue"));
     assert!(html.contains("No live rows."));
 }
+
+#[test]
+fn website_preview_expands_guarded_helpers_without_relaxing_style_or_actor_checks() {
+    use hug_render::preview::page_from_table_catalog_with_website as render;
+    let catalog = inspect(example());
+    let site = Site::default();
+    let actor = Some(&catalog.guarded[0].actor);
+    let style = hug_render::website::plan("", Some("h1 {color: #245c90}")).unwrap();
+    let html = render(&catalog, &site, "desk", actor, &style).unwrap();
+    assert!(html.contains(".hug.composed main h1{color:#245c90;}"));
+    assert!(html.contains("No live rows."));
+    assert!(html.contains("Save &amp; continue"));
+    assert!(!html.contains("<form"));
+    assert!(render(&catalog, &site, "desk", None, &style).is_err());
+    assert!(render(&catalog, &site, "desk", actor, "</style>").is_err());
+}
