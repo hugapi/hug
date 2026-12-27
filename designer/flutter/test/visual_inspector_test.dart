@@ -84,6 +84,28 @@ Future<void> tap(WidgetTester tester, Finder where) async {
 Future<void> click(WidgetTester t, String what) => tap(t, find.text(what));
 
 void main() {
+  testWidgets('Renderer and width overlay only their own result mapping', (
+    t,
+  ) async {
+    final draft = Draft(activity());
+    await draft.show(t);
+    await click(t, 'Narrow');
+    await click(t, 'Cards');
+    await click(t, 'Result target');
+    await tap(t, find.byKey(const ValueKey('result:Renderer:narrow')));
+    await tap(t, find.text('Web').last);
+    await click(t, 'Table');
+    expect(draft.views, {
+      'narrow': {'kind': 'cards'},
+      'targets': {
+        'web+narrow': {'kind': 'table'},
+      },
+    });
+    await click(t, 'Reset Web + Narrow');
+    expect(draft.views, {
+      'narrow': {'kind': 'cards'},
+    });
+  });
   testWidgets(
     'A narrow card mapping and wide table preserve the tool and each other',
     (t) async {

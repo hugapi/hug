@@ -257,6 +257,8 @@ class VisualInspector extends StatelessWidget {
                     ),
                   if (ancestors.isNotEmpty)
                     VisualStyle(
+                      block: block,
+                      onBlock: onChange,
                       scope: block['id'],
                       ancestors: ancestors,
                       rules: block['style'] ?? <String, dynamic>{},
@@ -397,10 +399,24 @@ class _Result extends StatefulWidget {
 class _ResultState extends State<_Result> {
   String width = 'shared';
   Data get presentation => widget.result['presentation'] as Data? ?? const {};
-  Data get base => width == 'shared'
-      ? const {}
-      : presentation['shared'] as Data? ?? const {};
-  Data get local => presentation[width] as Data? ?? const {};
+  Data get rules => {
+    for (final key in _widths.keys)
+      if (presentation.containsKey(key)) key: presentation[key],
+    ...?presentation['targets'] as Data?,
+  };
+  List<String> get parents => OutputTarget.ancestors(rules, width);
+  String owner(String property) => OutputTarget.label(
+    parents.reversed
+            .where((key) => rules[key].containsKey(property))
+            .firstOrNull ??
+        'shared',
+  );
+  Data get base {
+    final available = rules;
+    return {for (final parent in parents) ...available[parent] as Data};
+  }
+
+  Data get local => rules[width] as Data? ?? const {};
   Data get view => {...base, ...local};
 
   // A variant requires its renderer. Keep the other inherited properties
@@ -439,7 +455,19 @@ class _ResultState extends State<_Result> {
 
   void setView(Data? choice) {
     final next = {...presentation};
-    if (choice == null) {
+    if (!_widths.containsKey(width)) {
+      final extra = <String, dynamic>{...?next['targets'] as Data?};
+      if (choice == null) {
+        extra.remove(width);
+      } else {
+        extra[width] = choice;
+      }
+      if (extra.isEmpty) {
+        next.remove('targets');
+      } else {
+        next['targets'] = extra;
+      }
+    } else if (choice == null) {
       next.remove(width);
     } else {
       next[width] = choice;
@@ -457,7 +485,7 @@ class _ResultState extends State<_Result> {
           crossAxisAlignment: CrossAxisAlignment.stretch,
           children: [
             Text(
-              'Copy the ${_widths[width]} custom view. This replaces the selected mapping. A Shared mapping also changes inherited settings.',
+              'Copy the ${OutputTarget.label(width)} custom view. This replaces the selected mapping. A Shared mapping also changes inherited settings.',
             ),
             for (final item in _widths.entries)
               if (item.key != width)
@@ -525,9 +553,10 @@ class _ResultState extends State<_Result> {
   Widget build(BuildContext context) {
     final theme = Theme.of(context);
     final shared = width == 'shared';
+    final tie = OutputTarget.tie(rules, width);
     final fromShared = base.containsKey('kind');
     final inherit = fromShared
-        ? 'Shared · ${_kinds[base['kind']] ?? 'Check mapping'}'
+        ? '${owner('kind')} · ${_kinds[base['kind']] ?? 'Check mapping'}'
         : 'Automatic';
     final columns = (widget.result['columns'] as List? ?? const [])
         .whereType<String>()
@@ -614,7 +643,7 @@ class _ResultState extends State<_Result> {
         !columns.containsAll(visible) ||
         title != null && !visible.contains(title) ||
         subtitle != null && (!visible.contains(subtitle) || subtitle == title);
-    final mapped = !stale && kind != 'auto';
+    final mapped = tie == null && !stale && kind != 'auto';
 
     Future<String?> chooseField(
       List<String> options,
@@ -735,22 +764,22 @@ class _ResultState extends State<_Result> {
         'clock' =>
           value == null
               ? 'Absolute'
-              : 'Shared · ${_clockModes[value] ?? 'Check mapping'}',
+              : '${owner(key)} · ${_clockModes[value] ?? 'Check mapping'}',
         'icon' || 'format' || 'companion' =>
           value == null
               ? 'Default'
-              : 'Shared · ${_options[key]?[value] ?? 'Check mapping'}',
+              : '${owner(key)} · ${_options[key]?[value] ?? 'Check mapping'}',
         'fields' =>
           value == null
               ? 'Declared order'
               : columns.containsAll(value)
-              ? 'Shared · ${value.join(' → ')}'
+              ? '${owner(key)} · ${value.join(' → ')}'
               : 'Check Shared',
         _ =>
           value == null
               ? 'None'
               : columns.contains(value)
-              ? 'Shared · $value'
+              ? '${owner(key)} · $value'
               : 'Check Shared',
       };
       return Row(
@@ -758,7 +787,7 @@ class _ResultState extends State<_Result> {
           Expanded(
             child: Text(
               local.containsKey(key)
-                  ? '${_widths[width]} override · $label\nInherited · $fallback'
+                  ? '${OutputTarget.label(width)} override · $label\nInherited · $fallback'
                   : key == 'kind' && shared
                   ? 'Automatic by default'
                   : 'Inherited · $fallback',
@@ -806,207 +835,225 @@ class _ResultState extends State<_Result> {
                   'wide' => '600 px and above',
                   _ => 'Applies to both widths unless overridden.',
                 }, style: theme.textTheme.bodySmall),
-                _Gallery(
-                  selected: kind,
-                  choose: stale ? null : select,
-                  timeline: dates.isNotEmpty,
-                  chart: metrics.isNotEmpty,
-                  selection: titles.isNotEmpty,
-                  custom: titles.isNotEmpty && validCustom,
+                OutputTarget(
+                  target: width,
+                  rules: rules,
+                  select: (target) => setState(() => width = target),
                 ),
-                if (!stale && !validCustom)
+                if (tie != null)
                   Text(
-                    'Restore the shared badge and grouping fields before switching to Custom.',
-                    style: theme.textTheme.bodySmall,
+                    'This would overlap ${OutputTarget.label(tie)}. Add another result filter to make the target more specific.',
+                  )
+                else ...[
+                  _Gallery(
+                    selected: kind,
+                    choose: stale ? null : select,
+                    timeline: dates.isNotEmpty,
+                    chart: metrics.isNotEmpty,
+                    selection: titles.isNotEmpty,
+                    custom: titles.isNotEmpty && validCustom,
                   ),
-                if (!stale && metrics.isEmpty)
-                  Text(
-                    'Chart needs an integer or decimal field separate from title and subtitle.',
-                    style: theme.textTheme.bodySmall,
-                  ),
-                if (!stale && dates.isEmpty)
-                  Text(
-                    'Timeline needs a visible date or datetime separate from the title and subtitle.',
-                    style: theme.textTheme.bodySmall,
-                  ),
-                Semantics(
-                  liveRegion: true,
-                  child: origin('kind', _kinds[kind] ?? 'Check mapping'),
-                ),
-                if (local.isNotEmpty)
-                  Align(
-                    alignment: Alignment.centerLeft,
-                    child: TextButton.icon(
-                      onPressed: () => setView(null),
-                      icon: const Icon(Icons.restart_alt, size: 18),
-                      label: Text('Reset ${_widths[width]}'),
-                    ),
-                  ),
-                if (clockConflict)
-                  TextButton.icon(
-                    onPressed: () => change('clock', 'absolute'),
-                    icon: const Icon(Icons.schedule),
-                    label: const Text('Use absolute time'),
-                  ),
-                if (stale)
-                  Semantics(
-                    liveRegion: true,
-                    child: Text(
-                      columns.isEmpty
-                          ? 'No public fields available. Check the result definition.'
-                          : local.isEmpty
-                          ? 'This mapping no longer fits the public fields. Check Shared.'
-                          : 'This mapping no longer fits the public fields. Reset this width to use its inherited view.',
-                      style: TextStyle(color: theme.colorScheme.error),
-                    ),
-                  ),
-                if (!stale && kind == 'auto')
-                  Text(
-                    'The app chooses how to show the ${columns.length} public ${columns.length == 1 ? 'field' : 'fields'}.',
-                  ),
-                if (!stale && supportsClock && instants.isNotEmpty) ...[
-                  InputDecorator(
-                    decoration: const InputDecoration(
-                      labelText: 'Time display',
-                    ),
-                    child: DropdownButtonHideUnderline(
-                      child: DropdownButton<String>(
-                        value: clock,
-                        isExpanded: true,
-                        isDense: true,
-                        items: [
-                          for (final mode in _clockModes.entries)
-                            DropdownMenuItem(
-                              value: mode.key,
-                              child: Text(mode.value),
-                            ),
-                        ],
-                        onChanged: chooseClock,
-                      ),
-                    ),
-                  ),
-                  if (local.containsKey('clock') || base.containsKey('clock'))
-                    origin('clock', 'Time display'),
-                  if (running)
-                    Text(switch (clock) {
-                      'elapsed' =>
-                        'Show time since the start, or time until it begins.',
-                      'upcoming' => 'Show time until due or how long overdue.',
-                      _ => 'Show how long ago or how far ahead.',
-                    }),
-                  if (running)
+                  if (!stale && !validCustom)
                     Text(
-                      'Updates every minute while visible. Datetimes without a time zone stay unchanged.',
+                      'Restore the shared badge and grouping fields before switching to Custom.',
                       style: theme.textTheme.bodySmall,
                     ),
-                ] else if (!stale &&
-                    supportsClock &&
-                    hints.containsValue('datetime'))
-                  Text(
-                    'A live clock needs a visible datetime separate from the title and subtitle.',
-                    style: theme.textTheme.bodySmall,
+                  if (!stale && metrics.isEmpty)
+                    Text(
+                      'Chart needs an integer or decimal field separate from title and subtitle.',
+                      style: theme.textTheme.bodySmall,
+                    ),
+                  if (!stale && dates.isEmpty)
+                    Text(
+                      'Timeline needs a visible date or datetime separate from the title and subtitle.',
+                      style: theme.textTheme.bodySmall,
+                    ),
+                  Semantics(
+                    liveRegion: true,
+                    child: origin('kind', _kinds[kind] ?? 'Check mapping'),
                   ),
-                if (!stale && time != null) ...[
-                  _role(
-                    dated ? 'Date field' : 'Clock field',
-                    time,
-                    times,
-                    (name) => change('time', name),
-                  ),
-                  origin('time', dated ? 'Date field' : 'Clock field'),
-                  if (dated)
+                  if (local.isNotEmpty)
+                    Align(
+                      alignment: Alignment.centerLeft,
+                      child: TextButton.icon(
+                        onPressed: () => setView(null),
+                        icon: const Icon(Icons.restart_alt, size: 18),
+                        label: Text('Reset ${OutputTarget.label(width)}'),
+                      ),
+                    ),
+                  if (clockConflict)
+                    TextButton.icon(
+                      onPressed: () => change('clock', 'absolute'),
+                      icon: const Icon(Icons.schedule),
+                      label: const Text('Use absolute time'),
+                    ),
+                  if (stale)
+                    Semantics(
+                      liveRegion: true,
+                      child: Text(
+                        columns.isEmpty
+                            ? 'No public fields available. Check the result definition.'
+                            : local.isEmpty
+                            ? 'This mapping no longer fits the public fields. Check Shared.'
+                            : 'This mapping no longer fits the public fields. Reset this width to use its inherited view.',
+                        style: TextStyle(color: theme.colorScheme.error),
+                      ),
+                    ),
+                  if (!stale && kind == 'auto')
+                    Text(
+                      'The app chooses how to show the ${columns.length} public ${columns.length == 1 ? 'field' : 'fields'}.',
+                    ),
+                  if (!stale && supportsClock && instants.isNotEmpty) ...[
+                    InputDecorator(
+                      decoration: const InputDecoration(
+                        labelText: 'Time display',
+                      ),
+                      child: DropdownButtonHideUnderline(
+                        child: DropdownButton<String>(
+                          value: clock,
+                          isExpanded: true,
+                          isDense: true,
+                          items: [
+                            for (final mode in _clockModes.entries)
+                              DropdownMenuItem(
+                                value: mode.key,
+                                child: Text(mode.value),
+                              ),
+                          ],
+                          onChanged: chooseClock,
+                        ),
+                      ),
+                    ),
+                    if (local.containsKey('clock') || base.containsKey('clock'))
+                      origin('clock', 'Time display'),
+                    if (running)
+                      Text(switch (clock) {
+                        'elapsed' =>
+                          'Show time since the start, or time until it begins.',
+                        'upcoming' =>
+                          'Show time until due or how long overdue.',
+                        _ => 'Show how long ago or how far ahead.',
+                      }),
+                    if (running)
+                      Text(
+                        'Updates every minute while visible. Datetimes without a time zone stay unchanged.',
+                        style: theme.textTheme.bodySmall,
+                      ),
+                  ] else if (!stale &&
+                      supportsClock &&
+                      hints.containsValue('datetime'))
+                    Text(
+                      'A live clock needs a visible datetime separate from the title and subtitle.',
+                      style: theme.textTheme.bodySmall,
+                    ),
+                  if (!stale && time != null) ...[
+                    _role(
+                      dated ? 'Date field' : 'Clock field',
+                      time,
+                      times,
+                      (name) => change('time', name),
+                    ),
+                    origin('time', dated ? 'Date field' : 'Clock field'),
+                    if (dated)
+                      const Text(
+                        'Entries keep their original order and group by day.',
+                      ),
+                  ],
+                  if (mapped && numeric) ...[
+                    if (metrics.isNotEmpty) ...[
+                      _role(
+                        'Numeric field',
+                        metric ?? '',
+                        [
+                          if (kind == 'summary' && base['metric'] == null) '',
+                          ...metrics,
+                        ],
+                        (name) => change('metric', name.isEmpty ? null : name),
+                      ),
+                      origin('metric', 'Numeric field'),
+                    ],
+                    Text(
+                      kind == 'summary'
+                          ? 'Count records on this page. A numeric field also shows its sum.'
+                          : 'One bar per record on this page.',
+                    ),
+                  ],
+                  if (mapped && kind == 'json')
                     const Text(
-                      'Entries keep their original order and group by day.',
+                      'JSON uses public field names and displayed text.',
                     ),
-                ],
-                if (mapped && numeric) ...[
-                  if (metrics.isNotEmpty) ...[
-                    _role('Numeric field', metric ?? '', [
-                      if (kind == 'summary' && base['metric'] == null) '',
-                      ...metrics,
-                    ], (name) => change('metric', name.isEmpty ? null : name)),
-                    origin('metric', 'Numeric field'),
-                  ],
-                  Text(
-                    kind == 'summary'
-                        ? 'Count records on this page. A numeric field also shows its sum.'
-                        : 'One bar per record on this page.',
-                  ),
-                ],
-                if (mapped && kind == 'json')
-                  const Text(
-                    'JSON uses public field names and displayed text.',
-                  ),
-                if (mapped && kind == 'selection')
-                  const Text(
-                    'Selecting a record shows its details locally. No action runs.',
-                  ),
-                if (mapped && mappedRows) ...[
-                  for (final role in [
-                    'title',
-                    if (kind != 'chart') 'subtitle',
-                  ]) ...[
-                    _role(
-                      role == 'title' ? 'Title field' : 'Subtitle field',
-                      choice[role] ?? '',
-                      [
-                        if (base[role] == null &&
-                            !(needsTitle && role == 'title'))
-                          '',
-                        for (final name in fields)
-                          if (name != time &&
-                              name != metric &&
-                              name != (role == 'title' ? subtitle : title))
-                            name,
-                      ],
-                      (name) => change(role, name.isEmpty ? null : name),
+                  if (mapped && kind == 'selection')
+                    const Text(
+                      'Selecting a record shows its details locally. No action runs.',
                     ),
-                    if (local.containsKey(role) || base.containsKey(role))
-                      origin(role, role),
+                  if (mapped && mappedRows) ...[
+                    for (final role in [
+                      'title',
+                      if (kind != 'chart') 'subtitle',
+                    ]) ...[
+                      _role(
+                        role == 'title' ? 'Title field' : 'Subtitle field',
+                        choice[role] ?? '',
+                        [
+                          if (base[role] == null &&
+                              !(needsTitle && role == 'title'))
+                            '',
+                          for (final name in fields)
+                            if (name != time &&
+                                name != metric &&
+                                name != (role == 'title' ? subtitle : title))
+                              name,
+                        ],
+                        (name) => change(role, name.isEmpty ? null : name),
+                      ),
+                      if (local.containsKey(role) || base.containsKey(role))
+                        origin(role, role),
+                    ],
                   ],
-                ],
-                if (mapped && custom) ...[
-                  for (final role in _custom.entries) ...[
-                    _role(
-                      role.value,
-                      choice[role.key] ?? '',
-                      [
-                        if (base[role.key] == null) '',
-                        ...?_options[role.key]?.keys,
-                        if (!_options.containsKey(role.key)) ...fields,
-                      ],
-                      (value) => change(role.key, value.isEmpty ? null : value),
-                      labels: {
-                        if (role.key == 'format') '': 'Plain (default)',
-                        ...?_options[role.key],
-                      },
+                  if (mapped && custom) ...[
+                    for (final role in _custom.entries) ...[
+                      _role(
+                        role.value,
+                        choice[role.key] ?? '',
+                        [
+                          if (base[role.key] == null) '',
+                          ...?_options[role.key]?.keys,
+                          if (!_options.containsKey(role.key)) ...fields,
+                        ],
+                        (value) =>
+                            change(role.key, value.isEmpty ? null : value),
+                        labels: {
+                          if (role.key == 'format') '': 'Plain (default)',
+                          ...?_options[role.key],
+                        },
+                      ),
+                      if (local.containsKey(role.key) ||
+                          base.containsKey(role.key))
+                        origin(role.key, role.value),
+                    ],
+                    const Text(
+                      'Formatting affects the title only. The companion shows the same records without another read.',
                     ),
-                    if (local.containsKey(role.key) ||
-                        base.containsKey(role.key))
-                      origin(role.key, role.value),
+                    OutlinedButton.icon(
+                      onPressed: reuse,
+                      icon: const Icon(Icons.content_copy),
+                      label: const Text('Reuse view'),
+                    ),
                   ],
-                  const Text(
-                    'Formatting affects the title only. The companion shows the same records without another read.',
-                  ),
-                  OutlinedButton.icon(
-                    onPressed: reuse,
-                    icon: const Icon(Icons.content_copy),
-                    label: const Text('Reuse view'),
-                  ),
-                ],
-                if (mapped) ...[
-                  Text(switch (kind) {
-                    'cards' => 'Card fields',
-                    'list' => 'List fields',
-                    'grid' => 'Grid fields',
-                    'timeline' => 'Timeline fields',
-                    'custom' => 'Custom fields',
-                    _ => 'Columns',
-                  }, style: theme.textTheme.titleSmall),
-                  origin('fields', 'Field order'),
-                  const Text(
-                    'Drag or use the arrows to set the reading order.',
-                  ),
+                  if (mapped) ...[
+                    Text(switch (kind) {
+                      'cards' => 'Card fields',
+                      'list' => 'List fields',
+                      'grid' => 'Grid fields',
+                      'timeline' => 'Timeline fields',
+                      'custom' => 'Custom fields',
+                      _ => 'Columns',
+                    }, style: theme.textTheme.titleSmall),
+                    origin('fields', 'Field order'),
+                    const Text(
+                      'Drag or use the arrows to set the reading order.',
+                    ),
+                  ],
                 ],
               ],
             ),

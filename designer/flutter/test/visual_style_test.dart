@@ -7,8 +7,9 @@ import 'package:hug_studio_flutter/visual_style.dart';
 import 'package:material_ui/material_ui.dart';
 
 class Panel {
-  Panel(this.t, {this.rules = const {}, this.ancestors = const []});
+  Panel(this.t, {this.block, this.rules = const {}, this.ancestors = const []});
   final WidgetTester t;
+  Data? block;
   Data rules;
   List<Data> ancestors;
   int writes = 0;
@@ -31,6 +32,8 @@ class Panel {
                     redraw = update;
                     return VisualStyle(
                       scope: 'Shipping',
+                      block: block,
+                      onBlock: (next) => update(() => block = next),
                       ancestors: ancestors,
                       rules: rules,
                       onChange: (updated) => update(() {
@@ -63,6 +66,35 @@ class Panel {
 }
 
 void main() {
+  testWidgets('A narrow heading override resets to edited shared content', (
+    t,
+  ) async {
+    final panel = Panel(
+      t,
+      block: {'kind': 'heading', 'id': 'hello', 'text': 'Our workshop'},
+    );
+    await panel.show();
+    await panel.tap(find.text('Target filters'));
+    await panel.choose('Width', 'Narrow');
+    await panel.tap(find.byKey(const ValueKey('variant:text')));
+    await t.enterText(find.byType(TextFormField).last, 'Log');
+    await panel.tap(find.text('Apply'));
+    expect(panel.block!['variants'], {
+      'narrow': {'text': 'Log'},
+    });
+    panel.redraw(() => panel.block!['text'] = 'Our journal');
+    await t.pumpAndSettle();
+    expect(
+      find.textContaining('Inherits Our journal from Shared'),
+      findsOneWidget,
+    );
+    await panel.tap(find.byTooltip('Reset target Content'));
+    expect(panel.block, {
+      'kind': 'heading',
+      'id': 'hello',
+      'text': 'Our journal',
+    });
+  });
   testWidgets('An override tracks its parent value until reset exposes it', (
     t,
   ) async {

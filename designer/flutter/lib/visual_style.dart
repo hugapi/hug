@@ -2,6 +2,9 @@ import 'package:material_ui/material_ui.dart';
 
 import 'appearance.dart' show resolveAppearance;
 import 'projection.dart';
+import 'visual_palette.dart';
+import 'visual_properties.dart' show VisualIconPicker;
+part 'visual_variants.dart';
 
 const _axes = {
   'Renderer': {'native': 'Native', 'web': 'Web'},
@@ -80,8 +83,12 @@ class VisualStyle extends StatefulWidget {
     required this.onChange,
     required this.ancestors,
     required this.scope,
+    this.block,
+    this.onBlock,
   });
   final Data rules;
+  final Data? block;
+  final ValueChanged<Data>? onBlock;
   final ValueChanged<Data> onChange;
   final List<Data> ancestors;
   final String scope;
@@ -124,9 +131,9 @@ class _VisualStyleState extends State<VisualStyle> {
 
   // Equal-size rules on compatible axes can both match the same device.
   // Offer their intersection instead of silently relying on insertion order.
-  String? conflict(String property) {
+  String? conflict(String property, [Data? source]) {
     final selected = parts;
-    for (final entry in widget.rules.entries) {
+    for (final entry in (source ?? widget.rules).entries) {
       if (entry.key == target || !(entry.value as Data).containsKey(property))
         continue;
       final other = _parts(entry.key);
@@ -380,6 +387,8 @@ class _VisualStyleState extends State<VisualStyle> {
   @override
   Widget build(BuildContext context) {
     final values = inherited();
+    final scoped = widget.block != null && widget.block!['kind'] != 'reuse';
+    final choices = {...widget.rules.keys, if (scoped) ...variants.keys};
     return ExpansionTile(
       title: const Text('Style'),
       subtitle: Text('${widget.scope} · ${_name(target)}'),
@@ -390,10 +399,9 @@ class _VisualStyleState extends State<VisualStyle> {
           'Shared settings apply to every screen. Set a target only where the design needs to differ.',
         ),
         const SizedBox(height: 10),
-        if (widget.rules.isNotEmpty || target != 'shared')
+        if (choices.isNotEmpty || target != 'shared')
           selector('Style target', target, {
-            for (final key in {'shared', ...widget.rules.keys, target})
-              key: _name(key),
+            for (final key in {'shared', ...choices, target}) key: _name(key),
           }, select),
         ExpansionTile(
           title: const Text('Target filters'),
@@ -416,6 +424,11 @@ class _VisualStyleState extends State<VisualStyle> {
               ),
           ],
         ),
+        if (scoped && target != 'shared') placement(),
+        if (scoped && target == 'shared')
+          const Text(
+            'Choose a target filter to change content, padding and proportions for that screen.',
+          ),
         if (full)
           const Text(
             'This scope has 96 targets. Reset one to add a new target.',
@@ -436,6 +449,84 @@ class _VisualStyleState extends State<VisualStyle> {
         const Text(
           'The accent seeds the Material palette. Flutter adjusts colors for contrast.',
         ),
+      ],
+    );
+  }
+}
+
+/// Width can be the sole selector, or one part of a more specific rule.
+class OutputTarget extends StatelessWidget {
+  const OutputTarget({
+    super.key,
+    required this.target,
+    required this.rules,
+    required this.select,
+  });
+  final String target;
+  final Data rules;
+  final ValueChanged<String> select;
+
+  static String label(String target) => _name(target);
+  static List<String> ancestors(Data rules, String target) {
+    final parts = _parts(target);
+    return rules.keys
+        .where((key) => key != target && parts.containsAll(_parts(key)))
+        .toList()
+      ..sort((a, b) => _parts(a).length.compareTo(_parts(b).length));
+  }
+
+  static String? tie(Data rules, String target) {
+    final parts = _parts(target);
+    for (final key in rules.keys) {
+      final other = _parts(key);
+      if (key == target || parts.length != other.length) continue;
+      final all = parts.union(other);
+      if (_axes.values.every((axis) => all.where(axis.containsKey).length <= 1))
+        return key;
+    }
+    return null;
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final parts = _parts(target);
+    return ExpansionTile(
+      title: const Text('Result target'),
+      subtitle: Text(_name(target)),
+      tilePadding: EdgeInsets.zero,
+      children: [
+        for (final axis in _axes.entries)
+          Padding(
+            padding: const EdgeInsets.only(bottom: 10),
+            child: DropdownButtonFormField<String>(
+              key: ValueKey('result:${axis.key}:$target'),
+              isExpanded: true,
+              initialValue:
+                  parts.where(axis.value.containsKey).firstOrNull ?? '',
+              decoration: InputDecoration(
+                labelText: 'Result ${axis.key.toLowerCase()}',
+              ),
+              items: [
+                const DropdownMenuItem(value: '', child: Text('Any')),
+                for (final item in axis.value.entries)
+                  DropdownMenuItem(value: item.key, child: Text(item.value)),
+              ],
+              onChanged: (value) {
+                if (value == null) return;
+                final next = _parts(target)
+                  ..removeWhere(axis.value.containsKey);
+                if (value.isNotEmpty) next.add(value);
+                select(_target(next));
+              },
+            ),
+          ),
+        for (final key in rules.keys.where(
+          (key) => !{'shared', 'narrow', 'wide'}.contains(key),
+        ))
+          TextButton(
+            onPressed: () => select(key),
+            child: Text('Edit ${_name(key)}'),
+          ),
       ],
     );
   }
