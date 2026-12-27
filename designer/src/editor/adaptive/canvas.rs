@@ -215,6 +215,7 @@ pub(super) fn describe(
 /// Attach facts only to the inspected projection. Never include them in
 /// editable settings or infer a refresh declaration from a method name.
 pub(super) fn storage(view: &mut Value, file: &str, source: &str) {
+    crate::pages::attach_modeling(view, std::path::Path::new(file), source);
     let Ok(mut collections) = hug_source::storage::describe(source) else {
         return;
     };

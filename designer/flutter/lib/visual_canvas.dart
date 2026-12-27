@@ -1021,6 +1021,13 @@ class _CanvasState extends State<_Canvas> {
           Wrap(
             crossAxisAlignment: WrapCrossAlignment.center,
             children: [
+              if (model.source['modeling']?['records'] case final List records
+                  when records.isNotEmpty)
+                DataModel(
+                  records: records.cast<Data>(),
+                  collections: ((model.source['storage'] as List?) ?? const [])
+                      .cast<Data>(),
+                ),
               if (model.source['storage'] case final List collections
                   when collections.isNotEmpty)
                 StorageInspector(

@@ -183,6 +183,13 @@ class _Canvas extends StatelessWidget {
           Wrap(
             spacing: 6,
             children: [
+              if (doc['modeling']?['records'] case final List records
+                  when records.isNotEmpty)
+                DataModel(
+                  records: records.cast<Data>(),
+                  collections: ((doc['storage'] as List?) ?? const [])
+                      .cast<Data>(),
+                ),
               if (_items(doc['storage']).isNotEmpty)
                 StorageInspector(
                   collections: _items(doc['storage']),

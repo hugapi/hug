@@ -15,6 +15,7 @@ import 'explorer.dart' show explore;
 import 'launch_actions.dart';
 import 'projection.dart';
 import 'storage_inspector.dart';
+import 'data_model.dart';
 
 part 'page_canvas.dart';
 part 'page_comparison.dart';

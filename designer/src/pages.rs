@@ -318,6 +318,7 @@ fn include_site(
     files.insert(name.to_owned(), source.to_owned());
     // Scope these facts to this module. A matching function name in a
     // sibling file does not establish an association with a placement.
+    attach_modeling(result, path, source);
     if let Ok(collections) = hug_source::storage::describe(source) {
         if !collections.is_empty() {
             result["storage"] = json!(collections);
@@ -534,6 +535,14 @@ pub(crate) fn section_model(root: &hug_source::LayoutNode) -> Value {
     let mut model = json!(root);
     controls(root, &mut model);
     model
+}
+
+pub(crate) fn attach_modeling(view: &mut Value, path: &Path, source: &str) {
+    if let Ok(description) = hug_source::modeling::describe(path, source) {
+        if !description.records.is_empty() {
+            view["modeling"] = json!(description);
+        }
+    }
 }
 
 pub(crate) fn page_model(page: &PageLayout) -> Value {
