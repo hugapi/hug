@@ -15,11 +15,12 @@ class _Visit {
     this.route,
     this.node,
     this.kind,
-    this.destination,
-  );
+    this.destination, {
+    this.sectionRevision,
+  });
   final int target;
   final String file, name, route, destination;
-  final String? node, kind;
+  final String? node, kind, sectionRevision;
 
   bool matches(Data doc) {
     if (doc['settings'] != file ||
@@ -27,6 +28,15 @@ class _Visit {
         doc['page']['route'] != route ||
         doc['actor'] != null)
       return false;
+    if (sectionRevision != null) {
+      return doc['revision'] == sectionRevision &&
+          _layers(doc['page']['root']).any(
+            (layer) =>
+                _address(layer.path) == node &&
+                layer.node['kind'] == kind &&
+                _property(layer.node, 'section') == destination,
+          );
+    }
     if (node == null) {
       return _items(doc['incoming_navigation'])
           .any((edge) => edge['route'] == destination && edge['kind'] == kind);
@@ -76,6 +86,34 @@ class _PageRoutes {
       source?['node'],
       kind,
       current,
+    );
+  }
+
+  Widget? placement(Data use, Data call) {
+    final helper = _property(call, 'section');
+    if (helper == null || doc['actor'] != null || use['page'] == doc['name'])
+      return null;
+    final destinations = _items(doc['site_routes'])
+        .where((row) => row['name'] == use['page']);
+    if (destinations.length != 1 || destinations.single['route'] is! String)
+      return null;
+    final page = _visit(destinations.single['route'], call['kind']);
+    if (page == null) return null;
+    final address = _address((use['path'] as List).cast<int>());
+    final visit = _Visit(
+      page.target,
+      page.file,
+      page.name,
+      page.route,
+      address,
+      call['kind'],
+      helper,
+      sectionRevision: doc['revision'],
+    );
+    return TextButton.icon(
+      onPressed: () => follow(visit),
+      icon: const Icon(Icons.arrow_forward),
+      label: Text('Show $helper on ${page.name} · $address'),
     );
   }
 

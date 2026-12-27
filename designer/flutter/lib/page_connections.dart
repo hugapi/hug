@@ -9,7 +9,7 @@ class _PageConnections {
     for (final layer in _layers(root)) {
       final node = layer.node;
       if (node['kind'] == 'table') tables.add(layer);
-      if (_routeOf(node) != null) {
+      if (_routeOf(node) != null || _property(node, 'section') != null) {
         _anchors[_address(layer.path)] = GlobalKey();
       }
       if (node['kind'] == 'form' && node['binding'] is String) {
@@ -50,6 +50,9 @@ class _PageConnections {
     final title = switch (node['kind']) {
       'form' => 'form ${node['binding'] ?? node['target']}',
       'link' => 'link ${_routeOf(node)}',
+      'section' ||
+      'table_section' ||
+      'form_section' => 'section ${_property(node, 'section')}',
       _ => 'table ${node['target']}',
     };
     return '$title · ${_address(layer.path)}';

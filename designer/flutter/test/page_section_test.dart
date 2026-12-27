@@ -119,6 +119,82 @@ Future<List<Data>> open(
 }
 
 void main() {
+  for (final kind in ['section', 'form_section', 'table_section']) {
+    testWidgets(
+      'Follow a $kind across visible pages and reject stale placements',
+      (t) async {
+        final first = doc(kind, false);
+        final root = first['page']['root'];
+        final catalog = {
+          'targets': [
+            ...project['targets']!,
+            {
+              'name': 'loans',
+              'file': 'app.py',
+              'target': 5,
+              'surfaces': ['page'],
+            },
+          ],
+        };
+        bool stale = false;
+        bool guarded = false;
+        final pages = <int>[];
+        Future<Data> request(Data msg) async {
+          if (msg['op'] == 'actors') return catalog;
+          expect(msg['op'], 'open');
+          pages.add(msg['target']);
+          final second = msg['target'] == 5;
+          return {
+            ...first,
+            if (stale) 'revision': 'changed',
+            'site_routes': [
+              {'name': 'gallery', 'route': '/', 'guarded': false},
+              {'name': 'loans', 'route': '/loans', 'guarded': guarded},
+            ],
+            if (second) ...{
+              'name': 'loans',
+              'page': {
+                'name': 'loans',
+                'route': '/loans',
+                'root': {
+                  'kind': 'column',
+                  'children': [root],
+                },
+              },
+            },
+          };
+        }
+
+        await t.pumpWidget(
+          MaterialApp(
+            home: Builder(
+              builder: (context) => Scaffold(
+                body: TextButton(
+                  onPressed: () =>
+                      editPages(context, request, catalog, target: 3),
+                  child: const Text('Open'),
+                ),
+              ),
+            ),
+          ),
+        );
+        await tap(t, 'Open');
+        await tap(t, '2 visible placements');
+        await tap(t, 'Show intro on loans · 0.0.1');
+        expect(find.text('section intro · 0.0.1'), findsOneWidget);
+        expect(pages, [3, 5]);
+        await tap(t, '2 visible placements');
+        stale = true;
+        guarded = true;
+        await tap(t, 'Show intro on gallery · 0.1');
+        expect(find.textContaining('connection changed'), findsOneWidget);
+        expect(pages, [3, 5, 3]);
+        await tap(t, '2 visible placements');
+        expect(find.textContaining('Show intro on'), findsNothing);
+      },
+    );
+  }
+
   testWidgets(
     'one placement, explicit review digest, preserve edits on stale save',
     (t) async {

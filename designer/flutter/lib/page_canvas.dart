@@ -435,7 +435,7 @@ class _Canvas extends StatelessWidget {
           children: [
             if (connections?.header(layer) case final Widget header) header,
             if (section != null)
-              _placedSection(node, section)
+              _placedSection(layer, section)
             else if (_group(node)) ...[
               if (editable)
                 _Drop(
@@ -525,7 +525,22 @@ class _Canvas extends StatelessWidget {
     );
   }
 
-  Widget _placedSection(Data call, Data definition) {
+  Widget _placedSection(_Layer layer, Data definition) {
+    final call = layer.node;
+    Widget destination(Data use) {
+      final address = _address((use['path'] as List).cast<int>());
+      final label = '${use["page"]} · $address';
+      if (use['page'] != doc['name'])
+        return routes?.placement(use, call) ?? Text(label);
+      if (address == _address(layer.path) || connections == null)
+        return Text(label);
+      return TextButton.icon(
+        icon: const Icon(Icons.link),
+        label: Text('Show ${definition["name"]} on $label'),
+        onPressed: () => connections!.focus(address),
+      );
+    }
+
     final uses = _items(definition['uses']);
     // Resolve literal public arguments only. Never route a child edit
     // or Run to the definition using a placement-relative address.
@@ -564,12 +579,7 @@ class _Canvas extends StatelessWidget {
             title: Text(
               '${uses.length} visible placement${uses.length == 1 ? "" : "s"}${definition["partial"] == true ? " · partial view" : ""}',
             ),
-            children: [
-              for (final use in uses)
-                Text(
-                  '${use["page"]} · ${_address((use["path"] as List).cast<int>())}',
-                ),
-            ],
+            children: [for (final use in uses) destination(use)],
           ),
         if (projected != null)
           _Canvas({
