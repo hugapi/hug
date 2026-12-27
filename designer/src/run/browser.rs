@@ -119,8 +119,8 @@ impl Runner {
         {
             return Err(STALE.into());
         }
-        let mut cmd = a.surface.form_command(&self.hug, &a.root)?;
-        cmd.args(["--project-browser", "."]);
+        let mut cmd = super::child_command(&self.hug, &a.root, false)?;
+        super::flutter::picker(&mut cmd, a.surface == Surface::FlutterNative)?;
         if !a.package.is_empty() {
             cmd.args(["--package", &a.package]);
         }

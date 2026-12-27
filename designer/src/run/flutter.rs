@@ -88,6 +88,18 @@ pub(super) fn command(
     Ok(())
 }
 
+// The project picker needs CLI scope checks before renderer startup.
+pub(super) fn picker(cmd: &mut Command, desktop: bool) -> Result<(), String> {
+    if desktop {
+        display(cmd)?;
+        cmd.arg("ui").stdout(Stdio::null());
+    } else {
+        cmd.args(["web", "--no-open"]);
+    }
+    cmd.args(["--project-browser", "."]);
+    Ok(())
+}
+
 pub(super) fn prefix(cmd: &mut Command, desktop: bool) -> Result<(), String> {
     if desktop {
         display(cmd)?;
