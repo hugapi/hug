@@ -123,6 +123,59 @@ class Eligibility(unittest.TestCase):
                     parameter.split(":")[0].split("=")[0], str(refused.exception)
                 )
 
+    def test_review_binds_project_settings_and_imported_policy(self):
+        editor = self.session()
+        choice = self.select(editor, "app.py", "home")
+        for file in (
+            self.root / "hug.layout.toml",
+            self.policy,
+            self.app.with_suffix(".hug.toml"),
+        ):
+            with self.subTest(file=file.name):
+                before = file.read_bytes() if file.exists() else None
+                review = editor.request("runreview", **choice, surface="flutter_web")
+                self.assertTrue(review["sign_in"])
+                file.write_bytes((before or b"") + b"# changed\n")
+                with self.assertRaisesRegex(StudioError, "[Rr]eopen|[Rr]eview"):
+                    editor.request(
+                        "run", **choice, approval=review["approval"], trust=True
+                    )
+                if before is None:
+                    file.unlink()
+                else:
+                    file.write_bytes(before)
+                with self.assertRaises(StudioError):
+                    editor.request(
+                        "run", **choice, approval=review["approval"], trust=True
+                    )
+                self.assertFalse(editor.request("runstatus")["running"])
+
+    def test_package_page_keeps_focus_and_rechecks_initializer(self):
+        package = self.root / "desk"
+        package.mkdir()
+        init = package / "__init__.py"
+        init.touch()
+        path = package / "events.py"
+        path.write_text(
+            'import hug\n@hug.page("/details")\ndef details(): return hug.column(hug.heading("Details"))\n',
+            encoding="utf-8",
+        )
+        editor = self.session()
+        file = str(path.relative_to(self.root))
+        choice = self.select(editor, file, "details")
+        for host in ("flutter_native", "flutter_web"):
+            review = editor.request(
+                "runreview", **choice, surface=host, focus_node="0.0"
+            )
+            self.assertEqual(review["file"], file)
+            self.assertEqual(review["route"], "/details")
+            self.assertEqual(review["focus_node"], "0.0")
+        init.write_text(MARKER, encoding="utf-8")
+        with self.assertRaisesRegex(StudioError, "[Rr]eopen|[Rr]eview"):
+            editor.request("run", **choice, approval=review["approval"], trust=True)
+        self.assertFalse((package / "imported").exists())
+        self.assertFalse(editor.request("runstatus")["running"])
+
     def test_new_guard_between_review_and_launch_consumes_approval(self):
         self.app.write_text(MARKER, encoding="utf-8")
         editor = self.session()

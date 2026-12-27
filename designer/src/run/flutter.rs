@@ -29,7 +29,9 @@ impl Page {
             .strip_suffix(".py")
             .filter(|s| !s.contains('.'))
             .ok_or(STALE)?;
-        let module=adaptive::review(root,&stem.replace('/',".")).map_err(|_| "Review the page from its project folder. Check package names, direct imports and layout settings. For a Python package, open its parent.")?;
+        let module = adaptive::review(root, &stem.replace('/', ".")).map_err(|_| {
+            "Review the page from its project folder. Check package names, direct imports and layout settings. For a Python package, open its parent."
+        })?;
         if module.path != source {
             return Err(STALE.into());
         }
@@ -176,6 +178,49 @@ mod tests {
             "http://127.0.0.1:1024/\n".into(),
         ] {
             assert!(link(&bad).is_none());
+        }
+    }
+
+    #[test]
+    fn reviewed_page_retains_its_package_route_and_authority() {
+        use std::fs;
+        let dir = tempfile::tempdir().unwrap();
+        let root = dir.path().canonicalize().unwrap();
+        let package = root.join("desk");
+        fs::create_dir(&package).unwrap();
+        fs::write(package.join("__init__.py"), "").unwrap();
+        let source = package.join("events.py");
+        fs::write(&source, "import hug\nfrom .policy import identify\n@hug.page('/review', provide={'_actor': identify})\ndef queue(*, _actor): return hug.heading('Queue')\n").unwrap();
+        assert!(Page::review(&package, &source).is_err());
+        assert!(Page::review(&package, &root.join("other.py")).is_err());
+        let page = Page::review(&root, &source).unwrap();
+        let mut cmd = Command::new("hug");
+        prefix(&mut cmd, false).unwrap();
+        page.append(&mut cmd, "/review", true, Some("0.1"));
+        assert!(cmd.get_args().eq([
+            "web",
+            "--flutter",
+            "--no-open",
+            "--project-review",
+            page.module.revision.as_str(),
+            "--page",
+            "/review",
+            "--sign-in",
+            "--focus-node",
+            "0.1",
+            "desk/events.py"
+        ]));
+        fs::write(package.join("other.py"), "raise Exception").unwrap();
+        page.verify().unwrap();
+        for file in [
+            "desk/policy.py",
+            "desk/__init__.py",
+            "desk/events.hug.toml",
+            "hug.layout.toml",
+        ] {
+            let before = Page::review(&root, &source).unwrap();
+            fs::write(root.join(file), "# changed").unwrap();
+            assert!(before.verify().is_err(), "{file}");
         }
     }
 
