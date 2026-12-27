@@ -77,13 +77,19 @@ class _PageSearchState extends State<_PageSearch> {
               counterText: '',
               suffixIcon: input.text.isEmpty
                   ? null
-                  : IconButton(
-                      tooltip: 'Clear search',
-                      icon: const Icon(Icons.clear),
-                      onPressed: () {
-                        setState(input.clear);
-                        focus.requestFocus();
-                      },
+                  : Tooltip(
+                      message: 'Clear search',
+                      excludeFromSemantics: true,
+                      child: IconButton(
+                        icon: const Icon(
+                          Icons.clear,
+                          semanticLabel: 'Clear search',
+                        ),
+                        onPressed: () {
+                          setState(input.clear);
+                          focus.requestFocus();
+                        },
+                      ),
                     ),
             ),
             onChanged: (_) => setState(() {}),
