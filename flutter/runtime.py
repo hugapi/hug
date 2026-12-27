@@ -401,12 +401,16 @@ class Session:
         if reply["status"] != "ok":
             return {"error": UNKNOWN}
         value = reply["value"]
-        if columns := self.record_columns.get(key):
+        if key in self.record_columns:
+            columns, timestamps = self.record_columns[key]
             return {
                 "result": "1 entry" if len(value) == 1 else f"{len(value)} entries",
                 "records": {
                     "columns": list(map(title, columns)),
-                    "rows": [[_cell(row[c]) for c in columns] for row in value],
+                    "rows": [
+                        [_cell(row[c], c in timestamps) for c in columns]
+                        for row in value
+                    ],
                 },
             }
         return {
@@ -711,7 +715,13 @@ def _form_examples(form, cases):
     return drafts
 
 
-def _cell(value):
+def _cell(value, generated_time):
+    if generated_time:
+        # The result contract supplies ISO text. Only format generated
+        # timestamps for display. Keep the stored precision and UTC offset.
+        from datetime import datetime
+
+        return datetime.fromisoformat(value).isoformat(sep=" ", timespec="seconds")
     if value is None:
         return "—"
     if type(value) is bool:
@@ -739,9 +749,10 @@ def _direct_list(module, fn):
 def _records(session, module, forms, functions):
     """Render declared public records. Link only verified passive lists to matching inputs."""
     from dataclasses import fields, is_dataclass
+    from datetime import datetime
     from typing import get_args, get_origin
 
-    from hug._projection import compile_result
+    from hug._projection import _public_hints, compile_result
     from hug._signatures import _hide_default
 
     for index, (fn, signature) in enumerate(functions):
@@ -754,6 +765,12 @@ def _records(session, module, forms, functions):
         columns = [f.name for f in fields(record) if not f.name.startswith("_")]
         if not columns:
             continue
+        generated = {f.name for f in fields(record) if not f.init}
+        timestamps = {
+            name
+            for name, kind in _public_hints(record, "result[]", generated)
+            if kind is datetime
+        }
         form = forms[index]
         key = form["id"]
         writers = [
@@ -770,12 +787,16 @@ def _records(session, module, forms, functions):
             source = _direct_list(module, fn)
         if source is None:
             # Arbitrary readers may have effects. Format only an explicit submission.
-            session.record_columns[key] = columns
+            session.record_columns[key] = columns, timestamps
             continue
 
         session.tables[key] = (
             _snapshot(
-                module, source, compile_result(hint, local_datetime=True), columns
+                module,
+                source,
+                compile_result(hint, local_datetime=True),
+                columns,
+                timestamps,
             ),
             columns,
             10,
@@ -795,7 +816,7 @@ def _records(session, module, forms, functions):
         }
 
 
-def _snapshot(module, source, project, columns):
+def _snapshot(module, source, project, columns, timestamps):
     def read(cursor, limit, filters):
         items = vars(module).get(source)
         if type(items) is not list:
@@ -807,7 +828,10 @@ def _snapshot(module, source, project, columns):
         # Project only this page through the same public contract as a submission.
         rows = project(items[start:end][::-1])
         return {
-            "items": [{key: _cell(row[key]) for key in columns} for row in rows],
+            "items": [
+                {key: _cell(row[key], key in timestamps) for key in columns}
+                for row in rows
+            ],
             "next_cursor": str(start) if start else None,
         }
 

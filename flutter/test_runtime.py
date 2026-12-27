@@ -253,7 +253,7 @@ def create_activity(activity: Activity):
         first = self.send(read)
         self.assertEqual(len(first["rows"]), 10)
         self.assertEqual(first["rows"][0][:2], ["Walk 10", "Sam"])
-        self.assertRegex(first["rows"][0][2], r"^\d{4}-\d\d-\d\dT")
+        self.assertRegex(first["rows"][0][2], r"^\d{4}-\d\d-\d\d \d\d:\d\d:\d\d$")
         self.assertEqual(first["rows"][0][3:], ["", "0", "0", "No"])
         older = self.send(read | {"page": first["next"]})
         self.assertEqual(older["rows"][0][0], "Walk 0")
