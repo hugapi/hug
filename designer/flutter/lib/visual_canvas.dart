@@ -1861,6 +1861,23 @@ class _CanvasState extends State<_Canvas> {
       onSelect: select,
       onMove: move,
       onMoveInto: drop,
+      onResize: busy || block == null
+          ? null
+          : (key, changes) {
+              if (busy || selection != key || block['id'] != key) return;
+              final next = {...block};
+              for (final axis in changes.entries) {
+                for (final bound in ['min', 'max']) {
+                  final property = '${bound}_${axis.key}';
+                  if (axis.value == null) {
+                    next.remove(property);
+                  } else {
+                    next[property] = axis.value;
+                  }
+                }
+              }
+              setState(() => model.update(next));
+            },
       canMove: model.canMove,
       layers: model.layers,
     );
@@ -1900,62 +1917,67 @@ class _CanvasState extends State<_Canvas> {
               excluding: busy,
               child: AbsorbPointer(
                 absorbing: busy,
-                child: Column(
-                  children: [
-                    SizedBox(width: double.infinity, child: toolbar(blocks)),
-                    const Divider(height: 1),
-                    if (busy) const LinearProgressIndicator(),
-                    if (problem ?? model.rejection ?? repairNotice
-                        case final String notice)
-                      Flexible(
-                        flex: 1,
-                        child: SingleChildScrollView(
-                          child: _Notice(notice, error: true),
+                // Spatial traversal can loop between a scrolling layer list
+                // and scaled panes as focused controls scroll into view.
+                child: FocusTraversalGroup(
+                  policy: WidgetOrderTraversalPolicy(),
+                  child: Column(
+                    children: [
+                      SizedBox(width: double.infinity, child: toolbar(blocks)),
+                      const Divider(height: 1),
+                      if (busy) const LinearProgressIndicator(),
+                      if (problem ?? model.rejection ?? repairNotice
+                          case final String notice)
+                        Flexible(
+                          flex: 1,
+                          child: SingleChildScrollView(
+                            child: _Notice(notice, error: true),
+                          ),
                         ),
-                      ),
-                    Expanded(
-                      flex: 5,
-                      child: pinned
-                          ? Row(
-                              crossAxisAlignment: CrossAxisAlignment.stretch,
-                              children: [
-                                SizedBox(width: 220, child: tree),
-                                Expanded(
-                                  child: Padding(
-                                    padding: const EdgeInsets.symmetric(
-                                      horizontal: 12,
+                      Expanded(
+                        flex: 5,
+                        child: pinned
+                            ? Row(
+                                crossAxisAlignment: CrossAxisAlignment.stretch,
+                                children: [
+                                  SizedBox(width: 220, child: tree),
+                                  Expanded(
+                                    child: Padding(
+                                      padding: const EdgeInsets.symmetric(
+                                        horizontal: 12,
+                                      ),
+                                      child: center,
                                     ),
-                                    child: center,
                                   ),
-                                ),
-                                SizedBox(width: 292, child: details),
-                              ],
-                            )
-                          : IndexedStack(
-                              index: tab,
-                              children: [tree, center, details],
-                            ),
-                    ),
-                    if (!pinned)
-                      NavigationBar(
-                        selectedIndex: tab,
-                        onDestinationSelected: (v) => setState(() => tab = v),
-                        destinations: const [
-                          NavigationDestination(
-                            icon: Icon(Icons.layers_outlined),
-                            label: 'Layers',
-                          ),
-                          NavigationDestination(
-                            icon: Icon(Icons.devices),
-                            label: 'Canvas',
-                          ),
-                          NavigationDestination(
-                            icon: Icon(Icons.tune),
-                            label: 'Properties',
-                          ),
-                        ],
+                                  SizedBox(width: 292, child: details),
+                                ],
+                              )
+                            : IndexedStack(
+                                index: tab,
+                                children: [tree, center, details],
+                              ),
                       ),
-                  ],
+                      if (!pinned)
+                        NavigationBar(
+                          selectedIndex: tab,
+                          onDestinationSelected: (v) => setState(() => tab = v),
+                          destinations: const [
+                            NavigationDestination(
+                              icon: Icon(Icons.layers_outlined),
+                              label: 'Layers',
+                            ),
+                            NavigationDestination(
+                              icon: Icon(Icons.devices),
+                              label: 'Canvas',
+                            ),
+                            NavigationDestination(
+                              icon: Icon(Icons.tune),
+                              label: 'Properties',
+                            ),
+                          ],
+                        ),
+                    ],
+                  ),
                 ),
               ),
             ),

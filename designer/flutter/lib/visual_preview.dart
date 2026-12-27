@@ -1,6 +1,7 @@
 import 'dart:math' as math;
 
 import 'package:flutter/foundation.dart' show kIsWeb;
+import 'package:flutter/gestures.dart' show DragStartBehavior;
 import 'package:flutter/rendering.dart' show RenderAbstractViewport;
 import 'package:flutter/services.dart';
 import 'package:material_ui/material_ui.dart';
@@ -12,6 +13,7 @@ import 'visual_block.dart';
 import 'visual_design.dart';
 
 part 'visual_measure.dart';
+part 'visual_resize.dart';
 
 // Unlike a public Python input name, this suffix cannot denote an argument.
 const scalarResultSlot = '@result';
@@ -39,6 +41,7 @@ class VisualPreview extends StatefulWidget {
     required this.onSelect,
     required this.onMove,
     this.onMoveInto,
+    this.onResize,
     this.canMove,
     this.layers = const [],
   });
@@ -52,6 +55,8 @@ class VisualPreview extends StatefulWidget {
   /// A gap belongs to the original list, before removing the dragged item.
   final void Function(String id, int gap) onMove;
   final void Function(String id, String? parent, int gap)? onMoveInto;
+
+  final void Function(String id, Map<String, int?> changes)? onResize;
 
   /// The full canvas can also check excluded children that are absent here.
   final bool Function(String id, String? parent)? canMove;
@@ -121,6 +126,17 @@ class _Options {
 class VisualPreviewState extends State<VisualPreview> {
   final _marks = [GlobalKey(), GlobalKey()];
   int _active = 0;
+  _ResizeSession? resizing;
+
+  @override
+  void didUpdateWidget(VisualPreview oldWidget) {
+    super.didUpdateWidget(oldWidget);
+    // Never patch a newer draft after a selection or history change.
+    resizing = null;
+  }
+
+  void resize(_ResizeSession? session) => setState(() => resizing = session);
+
   Size? get selectedSize {
     for (final index in [_active, 1 - _active]) {
       final mark = _marks[index].currentContext?.findRenderObject();
@@ -159,12 +175,19 @@ class VisualPreviewState extends State<VisualPreview> {
                 children: [
                   Expanded(
                     child: Text(
-                      widget.selected == null &&
-                              VisualDesign.flatten(widget.blocks).any(
-                                (b) => b['form']?['fields']?.isNotEmpty == true,
-                              )
-                          ? 'Simulated · No application code runs. Select a field to edit it.'
-                          : 'Simulated · No application code runs.',
+                      resizing?.caption ??
+                          (widget.selected == null &&
+                                  VisualDesign.flatten(widget.blocks).any(
+                                    (b) =>
+                                        b['form']?['fields']?.isNotEmpty ==
+                                        true,
+                                  )
+                              ? 'Simulated · No application code runs. Select a field to edit it.'
+                              : widget.onResize != null &&
+                                    widget.selected != null &&
+                                    !widget.selected!.contains('/')
+                              ? 'Simulated · Drag the corner to resize across previews, or click it for exact values.'
+                              : 'Simulated · No application code runs.'),
                     ),
                   ),
                   if (narrow)
@@ -201,6 +224,7 @@ class VisualPreviewState extends State<VisualPreview> {
                           onPointerDown: (_) => _active = i,
                           child: _Pane(
                             canvas: widget,
+                            resizing: resizing,
                             index: i,
                             options: panes[i],
                             change: (apply) => setState(apply),
@@ -228,12 +252,14 @@ enum _Action { dark, large, zoom, inspect }
 class _Pane extends StatelessWidget {
   const _Pane({
     required this.canvas,
+    required this.resizing,
     required this.index,
     required this.options,
     required this.change,
     required this.expand,
   });
   final VisualPreview canvas;
+  final _ResizeSession? resizing;
   final int index;
   final _Options options;
   final ValueChanged<VoidCallback> change;
@@ -577,7 +603,9 @@ class _Pane extends StatelessWidget {
                                     child: _Screen(
                                       canvas,
                                       options.scene,
+                                      resizing,
                                       index,
+                                      zoom,
                                     ),
                                   ),
                                 ),
@@ -607,10 +635,17 @@ String _label(Data b) => switch (b['kind']) {
 /// The host supplies visible placements in reading order. Keep the editor's
 /// selection (including a field within a tool) visible on both devices.
 class _Screen extends StatelessWidget {
-  _Screen(this.canvas, this.scene, this.pane)
-    : blocks = VisualGroups(canvas.blocks).display();
+  _Screen(
+    this.canvas,
+    this.scene,
+    _ResizeSession? resizing,
+    this.pane,
+    this.zoom,
+  ) : blocks = VisualGroups(resizing?.apply(canvas.blocks) ?? canvas.blocks)
+          .display();
   final VisualPreview canvas;
   final _Scene scene;
+  final double zoom;
   final int pane;
   final List<Data> blocks;
 
@@ -834,6 +869,8 @@ class _Screen extends StatelessWidget {
     final String id = b['id'];
     final label = _label(b);
     final preview = context.findAncestorStateOfType<VisualPreviewState>()!;
+    final resizable = canvas.selected == id && canvas.onResize != null;
+    final grip = math.min(64.0, 28 / zoom);
     return CallbackShortcuts(
       bindings: {
         const SingleActivator(LogicalKeyboardKey.arrowUp, alt: true): () {
@@ -865,7 +902,7 @@ class _Screen extends StatelessWidget {
               ),
             Positioned(
               top: 0,
-              right: 0,
+              right: resizable ? grip : 0,
               bottom: b['kind'] == 'spacer' ? 0 : null,
               child: Tooltip(
                 message: 'Drag to move, or use Alt + ↑ / ↓ while focused',
@@ -897,6 +934,17 @@ class _Screen extends StatelessWidget {
                 ),
               ),
             ),
+            if (resizable)
+              Positioned.fill(
+                child: _ResizeGrip(
+                  key: ValueKey('size:$pane:$id'),
+                  pane: pane,
+                  placement: b,
+                  owner: preview,
+                  edge: grip,
+                  zoom: zoom,
+                ),
+              ),
           ],
         ),
       ),
