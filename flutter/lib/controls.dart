@@ -2084,8 +2084,11 @@ class _RecordView extends StatelessWidget {
     this.metric,
     this.names, {
     this.prefill,
+    this.positions,
   });
 
+  // Filtered positions in this one projected page, never record identifiers.
+  final List<int>? positions;
   final HugPrefill? prefill;
 
   final String kind;
@@ -2198,7 +2201,12 @@ class _RecordView extends StatelessWidget {
     final search = props['search'] ?? false;
     if (search is! bool) return null;
     Widget display(Widget Function(_RecordView) render) {
-      if (!search || kind == 'summary') return render(view);
+      if (!search || kind == 'summary') {
+        final child = render(view);
+        return kind == 'selection' || kind == 'calendar'
+            ? KeyedSubtree(key: ObjectKey(source.rows), child: child)
+            : child;
+      }
       return _PageSearch(
         key: ValueKey((
           source.searchTitle,

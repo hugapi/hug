@@ -90,6 +90,66 @@ Future<void> _open(
 
 void main() {
   testWidgets(
+    'Local search follows the selected duplicate while it stays on this page',
+    (t) async {
+      final calls = <Data>[];
+      await _open(
+        t,
+        calls,
+        reader: {
+          ..._reader,
+          'presentation': {
+            'shared': {..._selection, 'search': true},
+          },
+        },
+      );
+      await _select(t);
+      final search = find.byType(TextField).last;
+      final picker = find.byType(DropdownButton<int>);
+      for (final (query, position) in [('LARGE', 0), ('', 1), ('bag', 0)]) {
+        await t.enterText(search, query);
+        await t.pumpAndSettle();
+        expect(t.widget<DropdownButton<int>>(picker).value, position);
+        expect(find.text('Large\nbag'), findsOneWidget);
+      }
+      await _tap(t, find.text('Prefill form'));
+      expect(find.textContaining(r'Large\nbag'), findsOneWidget);
+      await _tap(t, find.text('Cancel'));
+      await t.enterText(search, 'Light');
+      await t.pumpAndSettle();
+      expect(find.text('Prefill form'), findsNothing);
+      await _tap(t, find.bySemanticsLabel('Clear search'));
+      expect(t.widget<DropdownButton<int>>(picker).value, isNull);
+      expect(find.text('Prefill form'), findsNothing);
+      expect(_values(t), ['', '', '', '']);
+      expect(calls.map((c) => c['action']), ['open', 'read']);
+    },
+  );
+
+  testWidgets(
+    'An identical fresh page without search dismisses a pending copy',
+    (t) async {
+      final calls = <Data>[];
+      await _open(
+        t,
+        calls,
+        reader: {..._reader, 'every': 30},
+        read: () => [..._rows],
+      );
+      await _select(t);
+      await _tap(t, find.text('Prefill form'));
+      expect(find.text('Replace fields'), findsOneWidget);
+      await t.pump(const Duration(seconds: 30));
+      await t.pumpAndSettle();
+      expect(find.text('Replace fields'), findsNothing);
+      expect(find.text('Prefill form'), findsNothing);
+      expect(calls.map((c) => c['action']), ['open', 'read', 'read']);
+      expect(_values(t), ['', '', '']);
+      await t.pumpWidget(const SizedBox());
+    },
+  );
+
+  testWidgets(
     'Search uses the filtered row and drops review on fresh snapshot',
     (t) async {
       final calls = <Data>[];

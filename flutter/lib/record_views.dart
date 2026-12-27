@@ -37,10 +37,10 @@ class _PageSearchState extends State<_PageSearch> {
   Widget build(BuildContext context) {
     final view = widget.view;
     final query = input.text.trim().toLowerCase();
-    final rows = query.isEmpty
-        ? view.rows
+    final positions = query.isEmpty
+        ? null
         : [
-            for (final row in view.rows)
+            for (final (index, row) in view.rows.indexed)
               if (row.indexed.any(
                 (cell) =>
                     (view.kind != 'chart' ||
@@ -48,8 +48,11 @@ class _PageSearchState extends State<_PageSearch> {
                         cell.$1 == view.metric) &&
                     cell.$2.toLowerCase().contains(query),
               ))
-                row,
+                index,
           ];
+    final rows = positions == null
+        ? view.rows
+        : [for (final i in positions) view.rows[i]];
     final label = widget.title;
     return Column(
       crossAxisAlignment: CrossAxisAlignment.stretch,
@@ -120,6 +123,7 @@ class _PageSearchState extends State<_PageSearch> {
                 view.metric,
                 view.names,
                 prefill: view.prefill,
+                positions: positions,
               ),
             ),
           ),
@@ -328,22 +332,39 @@ class _SelectedRecordsState extends State<_SelectedRecords> {
   @override
   void didUpdateWidget(_SelectedRecords oldWidget) {
     super.didUpdateWidget(oldWidget);
-    // Position is valid only within an identical page and mapping. There
-    // is no durable row identity in this contract.
+    // The surrounding page key changes on every new snapshot. Within
+    // that page a search may remove earlier rows, including duplicate
+    // titles. Follow the exact slot, never search for a matching label.
     final a = oldWidget.view, b = widget.view;
-    if (a.kind != b.kind ||
+    final mappingChanged =
+        a.kind != b.kind ||
         a.title != b.title ||
+        a.subtitle != b.subtitle ||
         a.time != b.time ||
         a.prefill?.form != b.prefill?.form ||
         !mapEquals(a.prefill?.fields, b.prefill?.fields) ||
         !listEquals(a.names, b.names) ||
+        !listEquals(a.columns, b.columns);
+    if (mappingChanged ||
+        !listEquals(a.positions, b.positions) ||
         a.rows.length != b.rows.length ||
         a.rows.indexed.any((row) => !listEquals(row.$2, b.rows[row.$1]))) {
       notice = review != null
           ? 'Records changed. Choose a record again.'
           : null;
+      final pending = review != null;
       _cancelPrefill();
+      final previous = selected;
       selected = null;
+      if (!mappingChanged && !pending && previous != null) {
+        final position = a.positions?[previous] ?? previous;
+        final next = b.positions?.indexOf(position) ?? position;
+        if (next >= 0 &&
+            next < b.rows.length &&
+            listEquals(a.rows[previous], b.rows[next])) {
+          selected = next;
+        }
+      }
       page = Object();
     }
   }
@@ -432,23 +453,26 @@ class _SelectedRecordsState extends State<_SelectedRecords> {
       spacing: 10,
       children: [
         const Text('Select a record on this page to see its details.'),
-        DropdownButton<int>(
-          key: ObjectKey(page),
-          isExpanded: true,
-          value: selected,
-          hint: const Text('Choose a record'),
-          items: [
-            for (final (i, row) in rows.indexed)
-              DropdownMenuItem(
-                value: i,
-                child: Text(
-                  '${i + 1} · ${row[view.title!]}',
-                  maxLines: 1,
-                  overflow: TextOverflow.ellipsis,
+        Semantics(
+          container: true,
+          child: DropdownButton<int>(
+            key: ObjectKey(page),
+            isExpanded: true,
+            value: selected,
+            hint: const Text('Choose a record'),
+            items: [
+              for (final (i, row) in rows.indexed)
+                DropdownMenuItem(
+                  value: i,
+                  child: Text(
+                    '${i + 1} · ${row[view.title!]}',
+                    maxLines: 1,
+                    overflow: TextOverflow.ellipsis,
+                  ),
                 ),
-              ),
-          ],
-          onChanged: _select,
+            ],
+            onChanged: _select,
+          ),
         ),
         if (selected case final i?) ...[
           widget.entry(rows[i]),
