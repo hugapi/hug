@@ -9,6 +9,7 @@ import 'page_section_test.dart' show doc;
 
 Future<List<String>> open(
   WidgetTester t, {
+  bool numeric = false,
   bool draft = false,
   bool form = false,
 }) async {
@@ -18,6 +19,11 @@ Future<List<String>> open(
   final saved = doc('section', true);
   final root = saved['page']['root'];
   final calls = <String>[];
+  if (numeric) {
+    saved['page_parameter'] = 'book_id';
+    saved['page']['route'] = '/books/{book_id}';
+    saved['readonly'] = 'Run the template';
+  }
   if (draft) {
     saved.remove('readonly');
     saved.remove('shared');
@@ -88,7 +94,7 @@ Future<List<String>> open(
   );
   await tap(t, 'Open');
   if (draft) await tap(t, 'Heading level');
-  await tap(t, 'Compare page sizes');
+  if (!numeric) await tap(t, 'Compare page sizes');
   return calls;
 }
 
@@ -100,6 +106,14 @@ Future<void> pick(WidgetTester t, Finder item) async {
 }
 
 void main() {
+  testWidgets('numeric page allows whole launch only even for literal forms', (
+    t,
+  ) async {
+    await open(t, form: true, numeric: true);
+    expect(find.text('Run app'), findsOneWidget);
+    expect(find.textContaining('Run from component'), findsNothing);
+    expect(find.textContaining('field task.note'), findsNothing);
+  });
   testWidgets(
     'A field, its action and result select distinct addresses without invocation',
     (t) async {

@@ -23,11 +23,14 @@ import hug
 
 Path("loaded").touch()
 
-@hug.page('/books/{book_id}')
-def details(book_id: int):
+def _show_id(book_id):
     with Path("calls").open("a") as log:
         log.write(f"{type(book_id).__name__} {book_id}\\n")
-    return hug.column(hug.heading('Book details'), hug.text(str(book_id)))
+    return str(book_id)
+
+@hug.page('/books/{book_id}')
+def details(book_id: int):
+    return hug.column(hug.heading('Book details'), hug.text(_show_id(book_id)))
 """
 
 
