@@ -84,9 +84,30 @@ enum _Scene {
   final String title;
 }
 
+// These are the public appearance targets. A size preset never changes either.
+const _renderers = {'web': 'Web', 'native': 'Native'};
+const _platforms = {
+  TargetPlatform.linux: 'Linux',
+  TargetPlatform.windows: 'Windows',
+  TargetPlatform.macOS: 'macOS',
+  TargetPlatform.android: 'Android',
+  TargetPlatform.iOS: 'iOS',
+};
+
 class _Options {
-  _Options(this.device);
+  _Options(this.device, this.renderer, this.platform);
   _Device device;
+  String renderer;
+  TargetPlatform platform;
+  String get platformName => platform.name.toLowerCase();
+  String get width => device.width < 600 ? 'narrow' : 'wide';
+  Set<String> get axes => {
+    renderer,
+    width,
+    dark ? 'dark' : 'light',
+    platformName,
+  };
+
   _Scene scene = _Scene.many;
   bool dark = false, large = false, actual = false;
 }
@@ -107,7 +128,10 @@ class VisualPreviewState extends State<VisualPreview> {
     return null;
   }
 
-  final panes = [_Options(_Device.wide), _Options(_Device.phone)];
+  final panes = [
+    _Options(_Device.wide, 'web', TargetPlatform.linux),
+    _Options(_Device.phone, 'native', TargetPlatform.iOS),
+  ];
   int? solo;
   int compact = 0;
 
@@ -197,6 +221,152 @@ class _Pane extends StatelessWidget {
   final VoidCallback? expand;
   String get label => 'Preview ${index + 1}';
 
+  Widget axis<T extends Object>(
+    String title,
+    Map<T, String> names,
+    T selected,
+    ValueChanged<T> select,
+  ) => Expanded(
+    flex: title == 'platform' ? 5 : 4,
+    child: PopupMenuButton<T>(
+      tooltip: '$label $title',
+      itemBuilder: (_) => [
+        for (final entry in names.entries)
+          CheckedPopupMenuItem(
+            value: entry.key,
+            checked: entry.key == selected,
+            child: Text(entry.value),
+          ),
+      ],
+      onSelected: (value) => change(() => select(value)),
+      child: ConstrainedBox(
+        constraints: const BoxConstraints(minHeight: 44),
+        child: Row(
+          mainAxisAlignment: MainAxisAlignment.center,
+          children: [
+            Flexible(
+              child: Text(
+                names[selected]!,
+                maxLines: 1,
+                overflow: TextOverflow.ellipsis,
+              ),
+            ),
+            const Icon(Icons.arrow_drop_down, size: 18),
+          ],
+        ),
+      ),
+    ),
+  );
+
+  // Trace the selected placement's ancestors, including the placement itself.
+  // Resolve property and origin together with the renderer's cascade.
+  void sources(BuildContext context) {
+    final selected = canvas.selected?.split('/').first;
+    List<Data>? path(List<Data> nodes) {
+      for (final node in nodes) {
+        if (node['id'] == selected) return [node];
+        final child = path(VisualDesign.children(node));
+        if (child != null) return [node, ...child];
+      }
+      return null;
+    }
+
+    final chain = selected == null ? <Data>[] : path(canvas.blocks) ?? <Data>[];
+    final layers = <Data>[
+      ...canvas.layers,
+      for (final block in chain)
+        if (block['style'] != null)
+          {'scope': block['label'] ?? block['id'], 'rules': block['style']},
+    ];
+    final values = resolveAppearance([
+      for (final layer in layers)
+        {
+          'rules': {
+            for (final rule in (layer['rules'] as Data).entries)
+              rule.key: {
+                for (final token in (rule.value as Data).entries)
+                  token.key: (
+                    value: token.value,
+                    owner: layer['scope'],
+                    rule: rule.key,
+                  ),
+              },
+          },
+        },
+    ], options.axes);
+    const titles = {
+      'accent': 'Accent',
+      'density': 'Density',
+      'emphasis': 'Emphasis',
+      'font': 'Font',
+      'radius': 'Corner radius',
+      'scale': 'Text size',
+      'spacing': 'Spacing',
+    };
+    showDialog<void>(
+      context: context,
+      builder: (context) => AlertDialog(
+        scrollable: true,
+        title: Text('$label style sources'),
+        content: SizedBox(
+          width: 380,
+          child: Column(
+            crossAxisAlignment: CrossAxisAlignment.start,
+            mainAxisSize: MainAxisSize.min,
+            spacing: 10,
+            children: [
+              Text(
+                '${_renderers[options.renderer]} · ${_platforms[options.platform]} · ${options.dark ? 'Dark' : 'Light'}',
+              ),
+              Text(
+                '${options.device.dimensions} · ${options.width == 'narrow' ? 'Narrow' : 'Wide'} · ${options.scene.title}',
+              ),
+              const Text(
+                'Size, renderer and platform simulate appearance independently. They don’t change the saved app or run Python.',
+              ),
+              const Divider(),
+              Text(
+                chain.isEmpty
+                    ? 'Application'
+                    : 'Selected layer · ${chain.last['label'] ?? chain.last['id']}',
+                style: Theme.of(context).textTheme.titleMedium,
+              ),
+              if (values.isEmpty)
+                const Text('Automatic appearance. No matching style rules.'),
+              for (final token in titles.entries)
+                if (values[token.key] case final item?)
+                  Column(
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    children: [
+                      Text(
+                        '${token.value} · ${item.value}${switch (token.key) {
+                          'scale' => '%',
+                          'spacing' || 'radius' => ' px',
+                          _ => '',
+                        }}',
+                      ),
+                      Text(
+                        '${item.owner} · ${item.rule}',
+                        style: Theme.of(context).textTheme.bodySmall,
+                      ),
+                    ],
+                  ),
+              if (MediaQuery.highContrastOf(context))
+                const Text('High contrast overrides custom accents.'),
+            ],
+          ),
+        ),
+        actions: [
+          TextButton(
+            autofocus: true,
+            onPressed: () => Navigator.pop(context),
+            child: const Text('Close'),
+          ),
+        ],
+      ),
+    );
+  }
+
   @override
   Widget build(BuildContext context) {
     final colors = Theme.of(context).colorScheme;
@@ -233,7 +403,7 @@ class _Pane extends StatelessWidget {
                           children: [
                             Flexible(
                               child: Text(
-                                device.title,
+                                '${device.title} size',
                                 maxLines: 1,
                                 overflow: TextOverflow.ellipsis,
                                 style: Theme.of(context).textTheme.titleSmall,
@@ -311,6 +481,27 @@ class _Pane extends StatelessWidget {
               ],
             ),
           ),
+          Row(
+            children: [
+              axis(
+                'renderer',
+                _renderers,
+                options.renderer,
+                (value) => options.renderer = value,
+              ),
+              axis(
+                'platform',
+                _platforms,
+                options.platform,
+                (value) => options.platform = value,
+              ),
+              IconButton(
+                tooltip: '$label style sources',
+                onPressed: () => sources(context),
+                icon: const Icon(Icons.info_outline, size: 20),
+              ),
+            ],
+          ),
           Expanded(
             child: ColoredBox(
               color: colors.surfaceContainer,
@@ -354,19 +545,8 @@ class _Pane extends StatelessWidget {
                                   color: theme.scaffoldBackgroundColor,
                                   child: HugAppearance(
                                     layers: canvas.layers,
-                                    renderer:
-                                        {
-                                          _Device.wide,
-                                          _Device.narrow,
-                                        }.contains(device)
-                                        ? 'web'
-                                        : 'native',
-                                    platform: switch (device) {
-                                      _Device.phone => 'ios',
-                                      _Device.android => 'android',
-                                      _Device.tablet => 'android',
-                                      _ => 'linux',
-                                    },
+                                    renderer: options.renderer,
+                                    platform: options.platformName,
                                     child: _Screen(
                                       canvas,
                                       options.scene,

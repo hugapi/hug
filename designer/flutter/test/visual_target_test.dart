@@ -1,0 +1,204 @@
+import 'package:flutter/services.dart';
+import 'package:flutter_test/flutter_test.dart';
+import 'package:hug_studio_flutter/appearance.dart';
+import 'package:hug_studio_flutter/controls.dart';
+import 'package:hug_studio_flutter/projection.dart';
+import 'package:hug_studio_flutter/visual_preview.dart';
+import 'package:material_ui/material_ui.dart';
+
+Finder target(int i) => find.byKey(ValueKey('select:$i:recent'));
+BuildContext pane(WidgetTester t, int i) => t.element(target(i));
+double spacing(WidgetTester t, int i) => HugAppearance.spacing(pane(t, i), -1);
+HugRecords records(WidgetTester t, int i) =>
+    t.widget(find.descendant(of: target(i), matching: find.byType(HugRecords)));
+
+class Host {
+  final changes = <String>[];
+  String? selected = 'recent';
+  final blocks = <Data>[
+    {
+      'id': 'outer',
+      'kind': 'card',
+      'label': 'Reading room',
+      'style': {
+        'web+wide+dark+macos': {'spacing': 41},
+      },
+      'children': <Data>[
+        {
+          'id': 'recent',
+          'kind': 'tool',
+          'target': 'library.py:books',
+          'label': 'Book shelf',
+          'style': {
+            'native+narrow+android': {'spacing': 25},
+          },
+          'result': {
+            'columns': ['title', 'author'],
+            'rows': [
+              ['Private data', 'Private name'],
+            ],
+          },
+        },
+      ],
+    },
+  ];
+  Future<void> mount(WidgetTester t, {double width = 1080}) async {
+    t.view.devicePixelRatio = 1;
+    t.view.physicalSize = Size(width, 790);
+    addTearDown(t.view.reset);
+    await t.pumpWidget(
+      MaterialApp(
+        home: Scaffold(
+          body: StatefulBuilder(
+            builder: (_, redraw) => VisualPreview(
+              blocks: blocks,
+              layout: 'stack',
+              layers: const [
+                {
+                  'scope': 'project',
+                  'rules': {
+                    'shared': {'spacing': 9, 'emphasis': 'bold'},
+                    'native+windows': {'spacing': 14},
+                  },
+                },
+                {
+                  'scope': 'library.py',
+                  'rules': {
+                    'web+linux': {'spacing': 18},
+                  },
+                },
+              ],
+              selected: selected,
+              onSelect: (value) => redraw(() {
+                changes.add(value);
+                selected = value;
+              }),
+              onMove: (id, gap) => changes.add('$id to $gap'),
+            ),
+          ),
+        ),
+      ),
+    );
+    await t.pumpAndSettle();
+  }
+}
+
+Future<void> menu(WidgetTester t, int pane, String label, String value) async {
+  await t.tap(find.byTooltip('Preview $pane $label'));
+  await t.pumpAndSettle();
+  final item = find.text(value).last;
+  await t.ensureVisible(item);
+  await t.tapAt(t.getCenter(item));
+  await t.pumpAndSettle();
+}
+
+void main() {
+  testWidgets(
+    'Renderer, platform, brightness and size resolve independently through the shared cascade',
+    (t) async {
+      final host = Host();
+      await host.mount(t);
+      expect(spacing(t, 0), 18);
+      expect(spacing(t, 1), 9);
+      await menu(t, 1, 'platform', 'Windows');
+      expect(spacing(t, 0), 9);
+      await menu(t, 1, 'renderer', 'Native');
+      expect(spacing(t, 0), 14);
+      expect(MediaQuery.sizeOf(pane(t, 0)).width, 840);
+      await menu(t, 1, 'size', 'Android · 360 × 800');
+      expect(spacing(t, 0), 14);
+      expect(MediaQuery.sizeOf(pane(t, 0)).width, 360);
+      await menu(t, 1, 'platform', 'Android');
+      expect(spacing(t, 0), 25);
+      expect(spacing(t, 1), 9);
+      await menu(t, 2, 'platform', 'macOS');
+      await menu(t, 2, 'renderer', 'Web');
+      await menu(t, 2, 'display options', 'Dark appearance');
+      expect(spacing(t, 1), 9);
+      await menu(t, 2, 'size', 'Tablet · 820 × 1180');
+      expect(spacing(t, 1), 41);
+      expect(spacing(t, 0), 25);
+      expect(Theme.of(pane(t, 0)).brightness, Brightness.light);
+      expect(Theme.of(pane(t, 1)).brightness, Brightness.dark);
+      await t.tap(find.byTooltip('Preview 2 style sources'));
+      await t.pumpAndSettle();
+      expect(find.text('Web · macOS · Dark'), findsOneWidget);
+      expect(find.text('Selected layer · Book shelf'), findsOneWidget);
+      expect(find.text('Spacing · 41 px'), findsOneWidget);
+      expect(find.text('Reading room · web+wide+dark+macos'), findsOneWidget);
+      expect(find.text('project · shared'), findsOneWidget);
+      expect(find.textContaining('native+narrow+android'), findsNothing);
+      await t.tap(find.text('Close'));
+      await t.pumpAndSettle();
+      expect(host.changes, isEmpty);
+    },
+  );
+
+  testWidgets(
+    'Changing targets preserves sample state, shared selection and independent denial scenes',
+    (t) async {
+      final host = Host();
+      await host.mount(t, width: 650);
+      await menu(t, 1, 'sample state', 'Single');
+      expect(records(t, 0).rows, hasLength(1));
+      expect(records(t, 1).rows, hasLength(4));
+      await menu(t, 1, 'platform', 'iOS');
+      await menu(t, 2, 'platform', 'Android');
+      for (final state in [
+        'Loading',
+        'Invalid',
+        'Denied',
+        'Offline',
+        'Failed',
+      ]) {
+        await menu(t, 2, 'sample state', state);
+        expect(find.byType(HugRecords), findsOneWidget);
+        expect(records(t, 0).rows, hasLength(1));
+        expect(find.textContaining('Private'), findsNothing);
+        expect(spacing(t, 1), 25);
+      }
+      await menu(t, 2, 'sample state', 'Empty');
+      expect(records(t, 1).rows, isEmpty);
+      expect(host.changes, isEmpty);
+      await t.tapAt(t.getCenter(target(0)));
+      await t.pumpAndSettle();
+      expect(host.changes, ['recent']);
+      expect(find.text('Morning walk'), findsOneWidget);
+    },
+  );
+
+  testWidgets(
+    'Narrow canvas switches panes without merging choices, and keyboard opens origin details',
+    (t) async {
+      final host = Host();
+      await host.mount(t, width: 360);
+      await menu(t, 1, 'platform', 'Windows');
+      await menu(t, 1, 'renderer', 'Native');
+      expect(spacing(t, 0), 14);
+      await t.tap(find.byTooltip('Show preview 2'));
+      await t.pumpAndSettle();
+      expect(spacing(t, 1), 9);
+      await menu(t, 2, 'platform', 'Android');
+      expect(spacing(t, 1), 25);
+      await t.tap(find.byTooltip('Show preview 1'));
+      await t.pumpAndSettle();
+      expect(spacing(t, 0), 14);
+      for (int i = 0; i < 18; i++) {
+        await t.sendKeyEvent(LogicalKeyboardKey.tab);
+        await t.pump();
+        if (FocusManager.instance.primaryFocus?.context
+                ?.findAncestorWidgetOfExactType<IconButton>()
+                ?.tooltip ==
+            'Preview 1 style sources')
+          break;
+      }
+      await t.sendKeyEvent(LogicalKeyboardKey.enter);
+      await t.pumpAndSettle();
+      expect(find.text('Native · Windows · Light'), findsOneWidget);
+      await t.sendKeyEvent(LogicalKeyboardKey.escape);
+      await t.pumpAndSettle();
+      expect(find.byType(AlertDialog), findsNothing);
+      expect(host.changes, isEmpty);
+    },
+  );
+}

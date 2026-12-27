@@ -141,13 +141,18 @@ impl Project {
         let text = website::plan(snapshot.toml(), css.as_deref())?;
         if matches!(mode, Mode::Preview) {
             let catalog = hug_source::control_section_catalog(module, &files[path], &files)?;
-            let page = catalog
-                .pages
+            let actor = catalog
+                .guarded
                 .iter()
-                .chain(catalog.guarded.iter().map(|g| &g.layout))
-                .find(|page| page.name == selected.name)
-                .ok_or(SCOPE)?;
-            let html = preview::page_with_website(page, &site, &catalog.sections, &text)?;
+                .find(|p| p.layout.name == selected.name)
+                .map(|p| &p.actor);
+            let html = preview::page_from_table_catalog_with_website(
+                &catalog,
+                &site,
+                &selected.name,
+                actor,
+                &text,
+            )?;
             if html.len() > 16 * 1024 * 1024 {
                 return Err("Use a smaller page for the HTML preview.".into());
             }
