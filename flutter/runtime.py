@@ -958,7 +958,17 @@ def _direct_list(module, fn):
     """Only a direct global list load is passive. Never execute a reader to find out."""
     import dis
 
-    if fn.__globals__ is not vars(module) or hasattr(fn, "__wrapped__"):
+    from hug._invariants import requirements
+    from hug._postconditions import guarantees
+
+    # A snapshot bypasses the invocation pipeline. Custom predicates must
+    # neither be bypassed nor run merely because a list was discovered.
+    if (
+        fn.__globals__ is not vars(module)
+        or hasattr(fn, "__wrapped__")
+        or guarantees(fn)
+        or requirements(fn)
+    ):
         return None
     ops = [op for op in dis.get_instructions(fn) if op.opname not in ("RESUME", "NOP")]
     if [op.opname for op in ops] != ["LOAD_GLOBAL", "RETURN_VALUE"]:

@@ -118,3 +118,57 @@ class PostconditionState(unittest.TestCase):
         self.assertEqual(update(b, 3, "Polish"), {"error": RUNTIME["UNKNOWN"]})
         verify("Polish", 4)
         self.assertEqual(app.calls, ["write", "check"])
+
+
+class ListGuarantee(unittest.TestCase):
+    def test_receipt_requires_reviewed_read_and_runs_once(self):
+        self.enterContext(chdir(self.enterContext(tempfile.TemporaryDirectory())))
+        source = Path("app.py").resolve()
+        source.write_text("""from dataclasses import dataclass
+import hug
+
+@dataclass
+class Record:
+    label: str
+
+_records = [Record("withheld-value")]
+checks = []
+accept = False
+
+def add(record: Record):
+    _records.append(record)
+
+def _public(result):
+    checks.append(len(result))
+    return accept
+
+@hug.ensure(_public)
+def recent() -> list[Record]:
+    return _records
+""")
+        app = _worker._load(source)
+
+        def client():
+            session = RUNTIME["Session"]()
+            RUNTIME["prepare"](
+                session, app, source, ["add", "recent"], lambda v: v, None
+            )
+            return session
+
+        plain = client()
+        self.assertNotIn("recent", plain.tables)
+        self.assertEqual(app.checks, [])
+        submit = {"action": "submit", "id": "recent", "values": {}}
+        self.assertEqual(plain.respond(submit), {"error": RUNTIME["UNKNOWN"]})
+        self.assertEqual(app.checks, [1])
+
+        app.hug.refresh(app.recent, after=app.add)
+        linked = client()
+        self.assertEqual(app.checks, [1])
+        read = {"action": "read", "id": "recent"}
+        reply = linked.respond(read)
+        self.assertIn("error", reply)
+        self.assertNotIn("withheld-value", str(reply))
+        app.accept = True
+        self.assertEqual(linked.respond(read)["rows"], [["withheld-value"]])
+        self.assertEqual(app.checks, [1, 1, 1])
