@@ -89,9 +89,10 @@ Future<String?> _pickBinding(
 Future<Map<String, String>?> _pickInteractions(
   BuildContext context,
   List<Data> forms,
-  bool allowNew,
+  Map<String, String> targets,
   Map<String, Data> candidates,
   String layout,
+  String? error,
 ) {
   final byFile = <String, List<String>>{};
   for (final item in candidates.entries) {
@@ -99,8 +100,12 @@ Future<Map<String, String>?> _pickInteractions(
   }
   byFile.removeWhere((_, tools) => tools.length < forms.length);
   int generation = 0;
-  String? file = byFile.length == 1 ? byFile.keys.single : null;
-  final targets = <String, String>{};
+  String? warning = error;
+  String? file = targets.isNotEmpty
+      ? _file(candidates[targets.values.first]!)
+      : byFile.length == 1
+      ? byFile.keys.single
+      : null;
   return showDialog<Map<String, String>>(
     context: context,
     builder: (context) => StatefulBuilder(
@@ -115,6 +120,16 @@ Future<Map<String, String>?> _pickInteractions(
               mainAxisSize: MainAxisSize.min,
               spacing: 14,
               children: [
+                if (warning != null)
+                  Semantics(
+                    liveRegion: true,
+                    child: Text(
+                      warning!,
+                      style: TextStyle(
+                        color: Theme.of(context).colorScheme.error,
+                      ),
+                    ),
+                  ),
                 if (byFile.isEmpty)
                   Text(
                     'Add ${forms.length} eligible Python functions to one module in your editor, then choose Bind Python again. Each form needs its own function.',
@@ -138,6 +153,7 @@ Future<Map<String, String>?> _pickInteractions(
                         DropdownMenuItem(value: path, child: Text(path)),
                     ],
                     onChanged: (value) => change(() {
+                      warning = null;
                       file = value;
                       targets.clear();
                     }),
@@ -152,24 +168,45 @@ Future<Map<String, String>?> _pickInteractions(
                           labelText:
                               'Form ${i + 1} · ${form['signature']['name']}',
                           helperText: _items(form['signature']['fields'])
-                              .map((f) => f['name'])
+                              .map((f) => "${f['name']}: ${f['kind']}")
                               .join(', '),
                           helperMaxLines: 3,
                         ),
                         items: [
                           for (final tool in byFile[file]!)
-                            if (targets[form['id']] == tool ||
+                            if (targets.containsKey(form['id']) ||
                                 !targets.containsValue(tool))
-                              DropdownMenuItem(value: tool, child: Text(tool)),
+                              DropdownMenuItem(
+                                value: tool,
+                                child: Text(
+                                  targets[form['id']] != tool &&
+                                          targets.containsValue(tool)
+                                      ? 'Swap with $tool'
+                                      : tool,
+                                ),
+                              ),
                         ],
                         onChanged: (value) => change(() {
-                          if (value != null) targets[form['id']] = value;
+                          if (value == null) return;
+                          final id = form['id'] as String;
+                          final other = targets.entries
+                              .where(
+                                (item) => item.value == value && item.key != id,
+                              )
+                              .firstOrNull;
+                          if (other != null) {
+                            targets[other.key] = targets[id]!;
+                            generation++;
+                          }
+                          targets[id] = value;
+                          warning = null;
                         }),
                       ),
                   if (targets.isNotEmpty)
                     TextButton(
                       onPressed: () => change(() {
                         generation++;
+                        warning = null;
                         targets.clear();
                       }),
                       child: const Text('Clear matches'),
@@ -183,7 +220,7 @@ Future<Map<String, String>?> _pickInteractions(
               onPressed: () => Navigator.pop(context),
               child: const Text('Cancel'),
             ),
-            if (allowNew && forms.length <= 16)
+            if (forms.length <= 16)
               TextButton.icon(
                 onPressed: () => Navigator.pop(context, <String, String>{}),
                 icon: const Icon(Icons.add),

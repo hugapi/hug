@@ -620,6 +620,17 @@ void main() {
     expect(VisualGroups(first.blocks).check(), isNull);
   });
 
+  test('Multi-form choices exclude readers and authored placements', () {
+    final source = module();
+    expect(bindingTargets(source, formsOnly: true), [create, exportKey]);
+    source['design']['blocks'] = [
+      {'id': 'placed', 'kind': 'tool', 'target': create},
+    ];
+    expect(bindingTargets(source, formsOnly: true), [exportKey]);
+    source['organization']['hidden'] = [exportKey];
+    expect(bindingTargets(source, formsOnly: true), isEmpty);
+  });
+
   test('only verified qualified names remain available after rescan', () {
     final source = module();
     source['organization']['hidden'] = [exportKey];

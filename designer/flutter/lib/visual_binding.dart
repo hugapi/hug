@@ -8,9 +8,19 @@ const _refresh =
 
 /// The rescan supplies eligible tools. Intersect with current membership
 /// instead of turning an excluded or missing name into a new placement.
-List<String> bindingTargets(Data visual) {
+List<String> bindingTargets(Data visual, {bool formsOnly = false}) {
   try {
-    return _module(visual).members;
+    final module = _module(visual);
+    if (!formsOnly) return module.members;
+    final placed = {
+      for (final b in VisualDesign.flatten(module.blocks))
+        if (b['kind'] == 'tool') b['target'],
+    };
+    return module.members
+        .where(
+          (name) => !placed.contains(name) && !module.results.containsKey(name),
+        )
+        .toList();
   } on FormatException {
     return const [];
   }
@@ -281,7 +291,15 @@ VisualDesign bindSketch(
           'Choose a function with a scalar form instead of a record reader.',
         );
       }
-      _matchForm(layer.remove('signature'), module.tools[chosen]);
+      final signature = layer.remove('signature');
+      try {
+        _matchForm(signature, module.tools[chosen]);
+      } on FormatException catch (error) {
+        if (signature is! Map || signature['name'] is! String) rethrow;
+        throw FormatException(
+          "${signature['name']} → $chosen. ${error.message}",
+        );
+      }
       hasForm = true;
       layer['kind'] = 'tool';
       layer['target'] = chosen;

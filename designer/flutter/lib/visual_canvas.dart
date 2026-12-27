@@ -115,14 +115,15 @@ class _CanvasState extends State<_Canvas> {
   });
 
   _BatchReceipt? batch;
-  Future<void> _functions() => showDialog<void>(
+  Future<void> _functions({bool fresh = false}) => showDialog<void>(
     context: context,
     barrierDismissible: false,
     builder: (_) => _SketchModule(
       widget.request,
       model.unboundForms,
-      batch,
+      fresh ? null : batch,
       (value) => batch = value,
+      replacesHistory: fresh && batch != null,
     ),
   );
   Future<void> bind() => guard(_bind);
@@ -144,7 +145,10 @@ class _CanvasState extends State<_Canvas> {
     final visualScope = root?['visual'] as Data?;
     final visible = visualScope == null
         ? null
-        : bindingTargets(visualScope).toSet();
+        : bindingTargets(
+            visualScope,
+            formsOnly: model.unboundForms.length > 1,
+          ).toSet();
     final candidates = {
       for (final entry in entries)
         if (entry['eligible'] == true &&
@@ -154,28 +158,40 @@ class _CanvasState extends State<_Canvas> {
     };
     if (!mounted) return;
     final forms = model.unboundForms;
-    final matches = forms.length > 1
-        ? await _pickInteractions(
-            context,
-            forms,
-            batch == null,
-            candidates,
-            model.draft['layout'],
-          )
-        : null;
-    if (!mounted) return;
-    if (matches != null && matches.isEmpty) {
-      await _functions();
+    if (forms.length > 1) {
+      final targets = <String, String>{};
+      String? error;
+      while (mounted) {
+        final matches = await _pickInteractions(
+          context,
+          forms,
+          targets,
+          candidates,
+          model.draft['layout'],
+          error,
+        );
+        if (!mounted || matches == null) return;
+        if (matches.isEmpty) {
+          await _functions(fresh: true);
+          return;
+        }
+        final remaining = Map.of(matches);
+        final chosen = remaining.remove(forms.first['id'])!;
+        try {
+          await _attach(project, root, candidates, chosen, remaining);
+          return;
+        } on FormatException catch (failure) {
+          error = failure.message;
+        }
+      }
       return;
     }
-    final chosen = forms.length > 1
-        ? matches?.remove(forms.first['id'])
-        : await _pickBinding(
-            context,
-            candidates.keys.toList(),
-            layout: model.draft['layout'],
-            signature: signature,
-          );
+    final chosen = await _pickBinding(
+      context,
+      candidates.keys.toList(),
+      layout: model.draft['layout'],
+      signature: signature,
+    );
     if (!mounted || chosen == null) return;
     if (chosen.isEmpty) {
       final created = await newFunction(
@@ -198,6 +214,16 @@ class _CanvasState extends State<_Canvas> {
         });
       return;
     }
+    await _attach(project, root, candidates, chosen, null);
+  }
+
+  Future<void> _attach(
+    Data project,
+    Data? root,
+    Map<String, Data> candidates,
+    String chosen,
+    Map<String, String>? matches,
+  ) async {
     final entry = candidates[chosen]!;
     final file = _file(entry);
     final target = _verified(project, chosen);

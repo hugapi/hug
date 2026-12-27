@@ -9,7 +9,14 @@ class _BatchReceipt {
 }
 
 class _SketchModule extends StatefulWidget {
-  const _SketchModule(this.request, this.forms, this.history, this.remember);
+  const _SketchModule(
+    this.request,
+    this.forms,
+    this.history,
+    this.remember, {
+    required this.replacesHistory,
+  });
+  final bool replacesHistory;
   final Request request;
   final List<Data> forms;
   final _BatchReceipt? history;
@@ -71,7 +78,10 @@ class _SketchModuleState extends State<_SketchModule> {
         !await _confirm(
           context,
           title: remove ? 'Review removal' : 'Review Python',
-          message: _strings(candidate['review']).join('\n\n'),
+          message: [
+            if (prior == null && widget.replacesHistory) 'Saving replaces Undo or Redo for the previously generated module. Existing files stay untouched.',
+            ..._strings(candidate['review']),
+          ].join('\n\n'),
           accept: remove
               ? 'Remove module'
               : prior != null
