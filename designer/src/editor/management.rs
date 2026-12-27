@@ -140,6 +140,12 @@ pub enum Operation {
     RemoveComponent {
         path: Vec<usize>,
     },
+    SetTableEvents {
+        path: Vec<usize>,
+        refresh: Vec<String>,
+        #[serde(deserialize_with = "Option::deserialize")]
+        invalidate: Option<String>,
+    },
     Connect {
         path: Vec<usize>,
         binding: Option<String>,
@@ -878,6 +884,20 @@ impl Project {
             Operation::RemoveComponent { path: indices } => {
                 let actor = provider(&files, path, page)?;
                 hug_author::remove_component(&files, path, page, indices, actor.as_ref())
+            }
+            Operation::SetTableEvents {path: indices, refresh, invalidate} => {
+                let actor = provider(&files, path, page)?;
+                hug_author::set_table_events(
+                    &files, path, page, indices, refresh, invalidate.as_deref(), actor.as_ref(),
+                ).map(|mut proposal| {
+                    if let Some(actor) = actor {
+                        proposal.review.push(format!(
+                            "The page retains {} from {}. Review access to the data independently.",
+                            actor.name, actor.path
+                        ));
+                    }
+                    proposal
+                })
             }
             Operation::Connect {
                 path: indices,

@@ -462,6 +462,89 @@ void main() {
     );
   }
 
+  for (final mode in ['append', 'stale', 'disconnect', 'peer', 'unknown']) {
+    testWidgets('Table events preserve existing writers · $mode', (t) async {
+      final root = (_doc['page'] as Data)['root'] as Data;
+      final layers = List<Data>.of(root['children'] as List<Data>);
+      final table = layers.removeLast();
+      final doc = {
+        ..._doc,
+        'page': {
+          ..._doc['page'] as Data,
+          'root': {
+            ...root,
+            'children': [
+              ...layers,
+              for (final name in ['finish', 'third'])
+                {
+                  'kind': 'form',
+                  'binding': name,
+                  'target': name,
+                  'fields': ['text'],
+                },
+              {
+                ...table,
+                'properties': {
+                  'refresh_on': {
+                    'value': mode == 'unknown'
+                        ? 'missing.success'
+                        : 'finish.success, create_post_form.success',
+                  },
+                  'refresh_every': {'value': '30'},
+                  if (mode == 'peer') 'notify_peers': {'value': 'staff'},
+                },
+              },
+            ],
+          },
+        },
+      };
+      final calls = <Data>[];
+      await _open(t, (msg) async {
+        calls.add(msg);
+        if (msg['op'] == 'actors') return _project;
+        if (msg['op'] == 'open') return doc;
+        return _review;
+      });
+      if (mode == 'peer' || mode == 'unknown') {
+        expect(find.text('Table events'), findsNothing);
+        expect(find.text('Connect a table…'), findsNothing);
+        expect(find.textContaining('Edit refresh of'), findsNothing);
+        return;
+      }
+      if (mode == 'append') {
+        await _click(t, 'Connect a table…');
+        await _click(t, 'recent_posts · 0.4');
+      } else {
+        await _click(t, 'Table events');
+        expect(
+          find.text('Polling continues every 30 seconds.'),
+          findsOneWidget,
+        );
+        if (mode == 'stale') {
+          await _click(t, 'Mark stale');
+          await _click(t, 'Review Python');
+          expect(
+            find.textContaining('Choose one form to mark'),
+            findsOneWidget,
+          );
+          expect(calls.where((v) => v['op'] == 'manage'), isEmpty);
+          await _pick(t, 'Mark stale after', 'finish.success');
+        } else {
+          await _click(t, 'Disconnect');
+        }
+      }
+      await _click(t, 'Review Python');
+      expect(calls.last['operation'], {
+        'kind': 'set_table_events',
+        'path': [4],
+        'refresh': mode == 'append'
+            ? ['finish', 'create_post_form', 'third']
+            : [],
+        'invalidate': mode == 'stale' ? 'finish' : null,
+      });
+    });
+  }
+
   testWidgets('Guarded section keeps event text without unverifiable actions', (
     t,
   ) async {
@@ -1018,7 +1101,7 @@ void main() {
     await _save(t);
     expect(saved, mapping);
     expect(find.text('On success · Read recent · 0.0 again'), findsNWidgets(2));
-    expect(find.text('Edit refresh of recent · 0.0'), findsNothing);
+    expect(find.text('Edit refresh of recent · 0.0'), findsNWidgets(2));
     expect(find.text('Edit mapping from recent · 0.0'), findsOneWidget);
     expect(find.text('Prefill new_note from note'), findsOneWidget);
     expect(

@@ -14,6 +14,7 @@ import 'storage_inspector.dart';
 part 'page_canvas.dart';
 part 'page_components.dart';
 part 'page_connections.dart';
+part 'page_events.dart';
 part 'page_image.dart';
 part 'page_row.dart';
 part 'page_settings.dart';

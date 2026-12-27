@@ -260,12 +260,15 @@ class _Canvas extends StatelessWidget {
             child: Text('Edit mapping from $id'),
           );
       }
-      if (canWire && _canConnect(node) && event == null) available[id] = table;
-      if (canWire && _canConnect(node) && refresh) {
+      if (canWire && _canConnect(node) && !refresh && notice == null)
+        available[id] = table;
+      if (canWire && _canConnect(node) && (refresh || invalidates)) {
         yield TextButton.icon(
           icon: const Icon(Icons.sync, size: 18),
           onPressed: () => edit!('connect', table, sourceForm: form),
-          label: Text('Edit refresh of $id'),
+          label: Text(
+            refresh ? 'Edit refresh of $id' : 'Edit stale notice of $id',
+          ),
         );
       }
     }
@@ -285,14 +288,28 @@ class _Canvas extends StatelessWidget {
     }
   }
 
+  List<String> get bindings => [
+    for (final l in _layers(root))
+      if (l.node['kind'] == 'form' && l.node['binding'] is String)
+        l.node['binding'],
+  ];
+
   bool _canConnect(Data node) {
     final columns = _names(node['fields']);
     final event = _property(node, 'refresh_on');
-    return columns.isNotEmpty &&
+    final stale = _property(node, 'invalidate_on');
+    final writers = bindings;
+    final sources = event?.split(', ') ?? [if (stale != null) stale];
+    return writers.isNotEmpty &&
+        writers.toSet().length == writers.length &&
+        (event == null || stale == null) &&
+        sources.toSet().length == sources.length &&
+        sources.every(
+          (source) => writers.any((name) => source == '$name.success'),
+        ) &&
+        columns.isNotEmpty &&
         columns.toSet().length == columns.length &&
-        _property(node, 'notify_peers') == null &&
-        _property(node, 'invalidate_on') == null &&
-        event?.contains(',') != true;
+        _property(node, 'notify_peers') == null;
   }
 
   Widget _layer(_Layer layer) {
@@ -308,12 +325,6 @@ class _Canvas extends StatelessWidget {
     final destination = _property(node, 'navigate_on_success');
     final columns = _names(node['fields']);
     final event = _property(node, 'refresh_on');
-    final binding = event?.replaceFirst(RegExp(r'\.success$'), '');
-    final bindings = [
-      for (final l in _layers(root))
-        if (l.node['kind'] == 'form' && l.node['binding'] != null)
-          l.node['binding'],
-    ];
     void action(String op, String label) => actions.add(
       TextButton(onPressed: () => edit!(op, layer), child: Text(label)),
     );
@@ -375,11 +386,13 @@ class _Canvas extends StatelessWidget {
                     _RowCorrection(root, node).forms.isNotEmpty))) {
           action('set_row_edit', 'Row editing');
         }
-        if (canWire &&
-            _canConnect(node) &&
-            bindings.isNotEmpty &&
-            (binding == null || bindings.contains(binding))) {
-          action('connect', 'Connect form');
+        if (canWire && _canConnect(node)) {
+          action(
+            'connect',
+            bindings.length == 1 && _property(node, 'invalidate_on') == null
+                ? 'Connect form'
+                : 'Table events',
+          );
         }
       }
       if (_group(node)) {
@@ -462,7 +475,8 @@ class _Canvas extends StatelessWidget {
                 Text(
                   'Notify signed-in peers · $audience. Review the audience in Python.',
                 ),
-              if (event?.contains(',') == true)
+              if (event?.contains(',') == true &&
+                  (!canWire || !_canConnect(node)))
                 const Text('Edit these refresh sources together in Python.'),
               if (node['row_edit'] != null)
                 ..._correctionSummary(node['row_edit']),

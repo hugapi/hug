@@ -588,6 +588,49 @@ def home(*, _actor):
     }
 
     #[test]
+    fn guarded_table_events_keep_identity_across_review_undo_and_stale_notice() {
+        let (_dir, file) = fixture();
+        let auth = file.with_file_name("policy.py");
+        let board = BOARD
+            .replace(
+                "def rows()",
+                "def correct(text: str, *, _actor: str):\n    pass\n\ndef rows()",
+            )
+            .replace(
+                "return hug.column(composer,",
+                "corrector = hug.form(correct)\n    return hug.column(composer, corrector,",
+            )
+            .replace("table(rows)", "table(rows, refresh_on=composer.success)");
+        fs::write(&file, &board).unwrap();
+        fs::write(&auth, AUTH).unwrap();
+        let project = Project::one(&file, "home").unwrap();
+        let op = json!({"kind":"set_table_events","path":[2],"refresh":["composer","corrector"],"invalidate":null});
+        let check = review(&project, 0, op.clone()).unwrap();
+        assert_eq!(check["actor"]["name"], "member");
+        assert!(!check.to_string().contains("private-canary"));
+        let saved = change(&project, 0, op);
+        let both = board.replace("composer.success", "(composer.success, corrector.success)");
+        assert_eq!(fs::read_to_string(&file).unwrap(), both);
+        let undo = reverse(&project, &saved);
+        assert_eq!(fs::read_to_string(&file).unwrap(), board);
+        reverse(&project, &undo);
+        assert_eq!(fs::read_to_string(&file).unwrap(), both);
+        let notice = |name: &str| json!({"kind":"set_table_events","path":[2],"refresh":[],"invalidate":name});
+        assert!(review(&project, 0, notice("unknown")).is_err());
+        let saved = change(&project, 0, notice("corrector"));
+        let stale = board.replace(
+            "refresh_on=composer.success",
+            "invalidate_on=corrector.success",
+        );
+        assert_eq!(fs::read_to_string(&file).unwrap(), stale);
+        fs::write(&auth, format!("{AUTH}\n# external\n")).unwrap();
+        assert!(project
+            .reverse(saved["reverse"].as_str().unwrap(), None, false)
+            .is_err());
+        assert_eq!(fs::read_to_string(&file).unwrap(), stale);
+    }
+
+    #[test]
     fn missing_computed_or_shadowed_authority_never_falls_back_to_public_connect() {
         let (_dir, file) = fixture();
         fs::write(&file, BOARD).unwrap();

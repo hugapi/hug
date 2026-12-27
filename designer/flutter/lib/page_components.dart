@@ -141,9 +141,7 @@ class _Draft {
       table.interval = _property(node, 'refresh_every') ?? '';
     }
     if (kind == 'connect') {
-      final event = _property(node, 'refresh_on');
-      table.binding =
-          sourceForm ?? event?.replaceFirst(RegExp(r'\.success$'), '') ?? '';
+      events = _TableEvents(node, sourceForm);
     }
     if (kind == 'website') text = doc!['website']?['css'] ?? '';
     if (kind == 'site') {
@@ -176,6 +174,7 @@ class _Draft {
   String component = 'text';
   Data? actor, writer, reader;
   bool repeat = false;
+  late final _TableEvents events;
   final form = _FormSettings();
   var table = _TableSettings();
   String accent = '', font = '', spacing = '';
@@ -240,7 +239,10 @@ class _Draft {
     'set_success_destination' => 'Success destination',
     'set_table_options' => 'Table settings',
     'set_row_edit' => 'Row editing',
-    'connect' => 'Connect a form',
+    'connect' =>
+      bindings.length == 1 && events.previousNotice == null
+          ? 'Connect a form'
+          : 'Edit table events',
     'move_component' => 'Move component',
     'remove_component' => 'Remove component',
     'site' => 'Appearance and navigation',
@@ -406,10 +408,7 @@ class _Draft {
       'set_form_success' => {'path': path, ...form.success},
       'set_table_options' => {'path': path, ...table.options},
       'set_row_edit' => {'path': path, 'edit': correction!.edit},
-      'connect' => {
-        'path': path,
-        'binding': table.binding.isEmpty ? null : table.binding,
-      },
+      'connect' => events.values(path, bindings),
       'site' => {
         'site': resetSite
             ? null
