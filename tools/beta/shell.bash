@@ -60,8 +60,10 @@ GUIDE
             schedule)
                 cat <<'GUIDE'
 Review file.py and hug.layout.toml. Run hug ui . or hug web .
-Try Saw at 2026-11-01T01:30 in Los Angeles. Choose earlier, then later.
-Filter During with 2026-11-01 in both fields. Both checks should appear.
+Enter Saw and 2026-11-01T01:30. Choose Schedule with Occurrence unset.
+This time occurs twice in Los Angeles. Choose earlier and save. Change
+Saw to Drill, choose later and save again. Look for offsets -07:00 and -08:00.
+Enter 2026-11-01 in both First and Last. Choose During to see both checks.
 Use hug design . to change the timeline. No reminders are sent.
 GUIDE
                 ;;
@@ -71,10 +73,16 @@ Inspect app.py and run hug check --strict app.py. When you trust the code,
 run hug-team here. It prints two temporary codes and runs
 hug web --no-open --sign-in app.py for this process only.
 
-Keep the codes and private link to yourself. Open the complete URL in two
-browser profiles. Kim creates Cabinet. Jo selects Cabinet and starts a Cut.
-Refresh as Kim. Edit the row in both profiles, save one and try the stale edit.
-Both members can edit every row. Use fictional data. Stop with Ctrl+C.
+Keep the codes and link private. Open the complete URL in two browser
+profiles on this computer. Paste just the code into Authorization and
+sign in as Kim in one profile and Jo in the other.
+
+Kim creates Cabinet. Jo chooses a project, searches for bin, selects
+Cabinet and starts a Cut. As Kim, refresh Recent. Edit the row in both
+profiles. Kim chooses Done, adds a note and saves. Jo tries saving
+another note against the old revision. Expect a conflict.
+Both members can edit every row. Use fictional data. Ctrl+C stops the
+server. Run hug-team again here for fresh codes and the same saved rows.
 GUIDE
                 ;;
             blank) printf '%s\n' 'Run hug design . to create a function or begin in your Python editor.' ;;

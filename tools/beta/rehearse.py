@@ -167,7 +167,15 @@ def flutter_trial(trial, studio, wheels):
 
 
 def rehearse(
-    folder, reports, reviewed, selection, qt=None, *, sdk=None, check_samples=False
+    folder,
+    reports,
+    reviewed,
+    selection,
+    qt=None,
+    *,
+    sdk=None,
+    check_samples=False,
+    chromium=None,
 ):
     home = folder / "private beta"
     start = home / "start"
@@ -299,6 +307,10 @@ def rehearse(
             print(
                 "Verified hug-try records, schedule and team from the stand-in editor shell."
             )
+            if chromium:
+                runpy.run_path(str(STAGE.with_name("live_samples.py")))["check"](
+                    home, env, candidate, chromium
+                )
         state = active.read_bytes()
         slots = set((home / "versions").iterdir())
         run(start, "update")
@@ -360,7 +372,14 @@ if __name__ == "__main__":
     parser.add_argument("--previous-studio-wheels", type=Path)
     parser.add_argument("--aws-sdk", type=Path)
     parser.add_argument("--check-samples", action="store_true")
+    parser.add_argument(
+        "--chromium",
+        type=Path,
+        help="Exercise schedule and team in a local Chromium executable",
+    )
     args = parser.parse_args()
+    if args.chromium and not args.check_samples:
+        parser.error("--chromium requires --check-samples")
     if args.flutter:
         if args.legacy or not args.aws_sdk or not args.studio_wheels:
             parser.error(
@@ -394,6 +413,7 @@ if __name__ == "__main__":
                 selection,
                 sdk=args.aws_sdk.resolve(),
                 check_samples=args.check_samples,
+                chromium=args.chromium.resolve(strict=True) if args.chromium else None,
             )
         else:
             rehearse(root, *(arg.resolve() for arg in args.legacy))
