@@ -883,6 +883,7 @@ class _RecentState extends State<_Recent> {
               rows: _rows!,
               fieldNames: widget.node['field_names'],
               presentation: widget.node['presentation'],
+              searchTitle: widget.node['title'],
               prefill: _stale ? null : widget.prefill,
             ),
           )
