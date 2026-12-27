@@ -89,6 +89,50 @@ class CheckTests(unittest.TestCase):
         )
         self.assertEqual(self.diagnostics("--strict"), [])
 
+    def test_record_type_mistakes_are_located_without_exposing_values(self):
+        source = """from dataclasses import dataclass, field
+from datetime import datetime
+from typing import Literal
+from pathlib import Path
+Path("imported").touch()
+Kind: Literal["never-render", "test"]
+
+@dataclass
+class Entry:
+    kind: Kind
+    recorded: datetime.now
+    tag: MissingTag
+
+_entries: list[Entries] = []
+"""
+        self.write(source)
+        issues = self.diagnostics()
+        self.assertEqual(self.diagnostics("--strict", status=1), issues)
+        self.assertEqual(
+            [(issue["code"], issue["line"]) for issue in issues],
+            [
+                ("HUG-RECORD-001", 6),
+                ("HUG-RECORD-003", 11),
+                ("HUG-RECORD-004", 12),
+                ("HUG-RECORD-002", 14),
+            ],
+        )
+        human = self.cli("check", "--strict", "board.py", status=1).stderr
+        for issue in issues:
+            self.assertIn(issue["correction"], human)
+            self.assertEqual(issue["severity"], "unresolved")
+        self.assertNotIn("_entries", human)
+        self.write(
+            source.replace("Kind:", "Kind =")
+            .replace(
+                "datetime.now",
+                "datetime = field(default_factory=datetime.now, init=False)",
+            )
+            .replace("MissingTag", "str")
+            .replace("Entries", "Entry")
+        )
+        self.assertEqual(self.diagnostics("--strict"), [])
+
     def test_computed_facts_remain_unresolved_and_strict_changes_the_exit(self):
         self.write(
             BOARD.replace('@hug.ui("/board")', "@hug.ui(get_path())").replace(
