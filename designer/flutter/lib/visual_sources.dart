@@ -57,6 +57,7 @@ const styleNames = {
   'accent': 'Accent',
   'density': 'Density',
   'emphasis': 'Emphasis',
+  'interaction': 'Interaction outlines',
   'font': 'Font',
   'radius': 'Corner radius',
   'scale': 'Text size',

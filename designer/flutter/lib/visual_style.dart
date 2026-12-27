@@ -1,6 +1,6 @@
 import 'package:material_ui/material_ui.dart';
 
-import 'appearance.dart' show resolveAppearance;
+import 'appearance.dart' show resolveAppearance, HugAppearance;
 import 'projection.dart';
 import 'visual_sources.dart';
 import 'visual_palette.dart';
@@ -27,6 +27,7 @@ const _labels = {
   'radius': 'Corner radius',
   'density': 'Density',
   'emphasis': 'Emphasis',
+  'interaction': 'Interaction outlines',
 };
 const _defaults = {
   'accent': '#225E98',
@@ -36,6 +37,7 @@ const _defaults = {
   'radius': 12,
   'density': 'standard',
   'emphasis': 'by role',
+  'interaction': 'standard',
 };
 const _options = <String, List<Object>>{
   'accent': ['#225E98', '#00766A', '#6747A6', '#AC452B', '#865220'],
@@ -45,6 +47,7 @@ const _options = <String, List<Object>>{
   'radius': [0, 4, 8, 12, 16, 24, 32, 48],
   'density': ['compact', 'standard', 'comfortable'],
   'emphasis': ['normal', 'bold'],
+  'interaction': ['standard', 'strong'],
 };
 
 Set<String> _parts(String target) =>
@@ -465,12 +468,66 @@ class _VisualStyleState extends State<VisualStyle> {
               child: property(key, values[key]!),
             ),
           const Text(
+            'Strong outlines highlight focused inputs and filled buttons on focus, hover and press. System high contrast takes precedence.',
+          ),
+          _OutlineSample({
+            for (final key in ['interaction', 'radius', 'accent'])
+              if (own.containsKey(key) || values[key]!.owner != 'Automatic')
+                key: own[key] ?? values[key]!.value,
+          }),
+          const Text(
             'The accent seeds the Material palette. Flutter adjusts colors for contrast.',
           ),
         ],
       ],
     );
   }
+}
+
+/// Exercise local interaction states with no form, action or request.
+class _OutlineSample extends StatefulWidget {
+  const _OutlineSample(this.tokens);
+  final Data tokens;
+  @override
+  State<_OutlineSample> createState() => _OutlineSampleState();
+}
+
+class _OutlineSampleState extends State<_OutlineSample> {
+  bool error = false;
+  @override
+  Widget build(BuildContext context) => ExpansionTile(
+    title: const Text('Try outlines'),
+    tilePadding: EdgeInsets.zero,
+    children: [
+      HugAppearance(
+        layers: [
+          {
+            'rules': {'shared': widget.tokens},
+          },
+        ],
+        child: Column(
+          crossAxisAlignment: CrossAxisAlignment.stretch,
+          children: [
+            const SizedBox(height: 10),
+            InputDecorator(
+              isFocused: true,
+              decoration: InputDecoration(
+                labelText: 'Focused input',
+                errorText: error ? 'Example error' : null,
+              ),
+              child: const Text('Sample'),
+            ),
+            const SizedBox(height: 8),
+            FilledButton(
+              onPressed: () => setState(() => error = !error),
+              child: Text(error ? 'Clear example error' : 'Show example error'),
+            ),
+            const Text('Style sample only. No data is submitted.'),
+          ],
+        ),
+      ),
+    ],
+  );
 }
 
 /// Width can be the sole selector, or one part of a more specific rule.

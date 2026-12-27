@@ -74,6 +74,38 @@ class Panel {
 
 void main() {
   testWidgets(
+    'An inherited strong focus outline can be reset after trying error states',
+    (t) async {
+      final panel = Panel(
+        t,
+        ancestors: [
+          {
+            'scope': 'Project',
+            'rules': {
+              'shared': {'interaction': 'strong'},
+            },
+          },
+        ],
+      );
+      await panel.show();
+      await panel.tap(find.text('Try outlines'));
+      await panel.tap(find.text('Show example error'));
+      expect(find.text('Example error'), findsOneWidget);
+      expect(panel.writes, 0);
+      await panel.choose('interaction', 'Standard');
+      expect(panel.rules, {
+        'shared': {'interaction': 'standard'},
+      });
+      await panel.tap(find.byTooltip('Reset interaction outlines'));
+      expect(panel.rules, isEmpty);
+      expect(
+        find.textContaining('Inherits Strong from Project'),
+        findsOneWidget,
+      );
+    },
+  );
+
+  testWidgets(
     'Automatic emphasis follows the role and is never written as a token',
     (t) async {
       final panel = Panel(t);
