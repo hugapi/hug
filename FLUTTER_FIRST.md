@@ -19,17 +19,17 @@ Add a fictional entry, select it for correction and check that its identity
 and the number of rows stay fixed. The active launcher selects Flutter in new
 terminals. The previous tools open with `~/Projects/hug-beta/start previous`
 without switching the active version. `~/Projects/hug-beta/start rollback`
-restores b05cf2a8 + 81f678de at this checkpoint.
+restores f618fec6 + 81f678de at this checkpoint.
 A scratch installation rejected a protocol mismatch without switching and
 retained edits across rollback. Existing terminals keep their versions.
 
 | Active Linux wheels | Source | Bytes |
 | --- | --- | ---: |
-| hug 3.0.0a2 | f618fec6 | 7,678,958 |
-| hug-flutter 0.1.0a1 | b05cf2a8 | 18,255,666 |
+| hug 3.0.0a2 | ed772023 | 7,680,864 |
+| hug-flutter 0.1.0a1 | ed772023 | 18,256,184 |
 | hug-studio 0.1.0a1 | 81f678de | 31,162,550 |
 
-Total 57,097,174 bytes compared with 98,417,873 for the earlier Qt set of four
+Total 57,099,598 bytes compared with 98,417,873 for the earlier Qt set of four
 wheels, excluding the unchanged optional SDK and separate preview assets.
 The active venv has no PySide6. The optional Qt source and older test
 adapters remain during migration. Use `hug web --html` for semantic HTML.
@@ -70,10 +70,10 @@ A dash means unverified. Record widget and bridge checks separately.
 
 On the active pair, the desktop check saved a label before importing,
 closed studio and submitted once for 12.5. The browser check opened
-studio without importing and returned 45 in the separate app. On the preceding core with the same clients, Chromium
+studio without importing and returned 45 in the separate app. On b05cf2a8, Chromium
 at 375 pixels also passed [library review](flutter/LIBRARIES.md) with
 calendar and math including cancellation and trusted inspection. The
-release suite passed 227 checks with 10 skips. Dart analysis was clean
+release suite passed 261 checks with 10 skips. Dart analysis was clean
 and 45 Flutter tests passed.
 
 1. Repeat library review on desktop. Verify first-key focus after validation.
@@ -88,8 +88,22 @@ and 45 Flutter tests passed.
 
 The studio source at 81f678de is now integrated on the framework branch.
 The [Flutter studio walkthrough](designer/flutter/README.md) covers
-starting blank, reviewing source, launching and stopping. The installed
-renderer is unchanged from b05cf2a8. The fixture adapter in f618fec6
+starting blank, reviewing source, launching and stopping. The compiled Dart
+clients are unchanged from b05cf2a8. The Python bridge changed in ed772023. The fixture adapter in f618fec6
 uses its session protocol and reports reset and focus as intent only.
 An intermittent missing first character after a Chromium validation
 failure remains under investigation. Recheck the field before submitting.
+
+## Dataclass forms on ed772023
+
+On Linux x86-64, the installed CLI opened both actions with `hug ui .`
+in a private KWin session. Using the accessibility tree, the test
+entered a name and wall time, selected a member, saved once and retrieved
+the row through the list action. All seven fields appeared, including
+both zero defaults and a false checkbox. The list is a snapshot in the
+result area. It requires an explicit read and has no storage by default.
+
+The loopback session tests also rejected an unknown choice and negative
+minutes before appending any rows. Tests for unsupported return fields
+and missing names check that diagnostics omit exception values. The
+installed beta retained its SDK, studio, QuickPython and rollback slot.
