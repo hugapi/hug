@@ -901,8 +901,11 @@ fn dispatch() -> Result<u8, String> {
         };
         if let (Some(rows), Some(sig)) = (display, s.signature.strip_suffix(" -> ?")) {
             println!(
-                "{}{} -> list[{}] (display only)\n{}",
-                s.name, sig, rows.record, s.doc
+                "{}{} -> {} (display only)\n{}",
+                s.name,
+                sig,
+                data::row_type(rows),
+                s.doc
             );
         } else {
             println!("{}{}\n{}", s.name, s.signature, s.doc);

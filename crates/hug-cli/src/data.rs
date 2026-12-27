@@ -39,6 +39,15 @@ fn input(f: &StaticField) -> Value {
     field
 }
 
+pub fn row_type(rows: &source::DisplayRows) -> String {
+    let container = if rows.page_size.is_some() {
+        "hug.Page"
+    } else {
+        "list"
+    };
+    format!("{container}[{}]", rows.record)
+}
+
 fn report(s: &Symbol, named: bool) -> Value {
     let selected;
     let fields = if named {
@@ -53,7 +62,7 @@ fn report(s: &Symbol, named: bool) -> Value {
         "result":s.return_type.as_deref().filter(|&v| v!="?"),"review_warnings":s.warnings.len()});
     if let Some(rows) = s.display_rows() {
         value["display_rows"] = json!(rows);
-        value["result"] = format!("list[{}]", rows.record).into();
+        value["result"] = row_type(rows).into();
     } else if let Some(out) = &s.output_fields {
         value["output_fields"] = json!(out);
     }
@@ -63,8 +72,8 @@ fn report(s: &Symbol, named: bool) -> Value {
 pub fn print_rows(s: &Symbol) {
     if let Some(rows) = s.display_rows() {
         println!(
-            "  Display rows from list[{}] before interface selection",
-            rows.record
+            "  Display rows from {} before interface selection",
+            row_type(rows)
         );
         for column in &rows.columns {
             let role = if rows.output_only.contains(&column.name) {

@@ -272,9 +272,54 @@ def reopened(browser, url, code):
     assert not blocked
 
 
-def trial(browser, editor, app, root):
+def grow_workshop(app, root):
+    """Build in one empty folder using the shipped definitions verbatim."""
+    assert not list(root.iterdir())
     source = root / "app.py"
-    source.write_bytes(SOURCE.read_bytes())
+
+    def run(*args):
+        return subprocess.run(
+            **command(app, root, *args), check=True, timeout=10
+        ).stdout
+
+    source.write_text("def create_project(title: str):\n    return title\n")
+    assert "Desk" in run("run", "create_project", "Desk")
+    template = SOURCE.read_text()
+    imports = template[: template.index("def identify(")]
+    project = template[template.index("@dataclass") : template.index("db = ")]
+    source.write_text(
+        imports
+        + project
+        + """_projects = []
+
+def create_project(project: Project):
+    _projects.append(project)
+
+def recent() -> list[Project]:
+    return _projects
+"""
+    )
+    run("check", "--strict", "app.py")
+    run(
+        "run", "create_project", "--project.title", "Desk", "--project.created-by", "Jo"
+    )
+    # Replace the list with linked collections, add writes, then protect the
+    # page before its first launch.
+    for boundary in ("def create_project(", "@hug.page(", None):
+        source.write_text(
+            template[: template.index(boundary)] if boundary else template
+        )
+        run("check", "app.py")
+    assert source.read_bytes() == SOURCE.read_bytes()
+    assert set(root.iterdir()) == {source}
+    print(
+        "Blank folder to plain function, record list, linked storage, rules and protected page."
+    )
+    return source
+
+
+def trial(browser, editor, app, root):
+    source = grow_workshop(app, root)
     old = revision(app, root)
     save_columns(browser, editor, source)
     approved = revision(app, root)
@@ -328,6 +373,16 @@ def trial(browser, editor, app, root):
         flush=True,
     )
     managed(browser, editor, root / "reopened", saved)
+    choices = b'Literal["Cut", "Sand", "Paint"]'
+    assert saved.count(choices) == 1
+    source.write_bytes(
+        saved.replace(choices, b'Literal["Cut", "Sand", "Paint", "Polish"]')
+    )
+    revised = revision(app, root)
+    assert revised != approved
+    with serve(request(revised, **login)) as url:
+        reopened(browser, url, codes["Jo"])
+    print("Added Polish and reopened the corrected row at revision 3.")
 
 
 if __name__ == "__main__":

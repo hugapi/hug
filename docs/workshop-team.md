@@ -144,15 +144,24 @@ display the last data it received. Stop the server to retire all sessions.
 
 ## Change one rule and reopen
 
-Sign out as Jo and stop the server with Ctrl+C. In `start`,
+Sign out as Jo and stop the server with Ctrl+C. In `app.py`, find `start` and
 change `Literal["Cut", "Sand", "Paint"]` to
-`Literal["Cut", "Sand", "Paint", "Polish"]`. In the same shell run
-`hug ui --sign-in app.py`. Sign in as Jo and check the original row before
-starting a new **Polish** session. The stored task is already a string,
+`Literal["Cut", "Sand", "Paint", "Polish"]`. Save the file and stay in
+the same folder so the app reopens the original database.
+
+- If you used `hug-team`, run `hug-team` again. Open the new private link
+  and sign in with Jo's new code. The shortcut sets codes only for the
+  server it starts. The old link and codes expire when it stops.
+- If you exported both codes yourself, run `hug ui --sign-in app.py` in
+  that same shell and sign in with Jo's code.
+
+Check the original row before starting a new **Polish** session.
+The stored task is already a string,
 so this choice change needs no migration. For record changes, see
 [adding a field](2.-message-board.md#add-a-field-to-an-existing-collection).
 
-Close the app. Run `unset WORKSHOP_KIM WORKSHOP_JO` in the shell.
+Stop the server with Ctrl+C or close the native app. If you exported
+the codes yourself, run `unset WORKSHOP_KIM WORKSHOP_JO` in that shell.
 This loopback trial has no phone pairing, cloud sync or background alarms.
 
 ## Export, add a field and rehearse recovery

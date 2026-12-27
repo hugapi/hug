@@ -73,6 +73,34 @@ class DataInspection(unittest.TestCase):
         self.assertTrue((self.root / "imported").exists())
         self.assertFalse((self.root / "workshop.sqlite3").exists())
 
+    def test_paged_history_is_labeled_separately_from_lists(self):
+        self.file.write_text(
+            MARKER
+            + """from dataclasses import dataclass
+import hug
+
+@dataclass
+class Task:
+    title: str
+
+def record(task: Task): pass
+def recent(cursor=None, limit=20) -> hug.Page[Task]: pass
+def all_tasks() -> list[Task]: pass
+hug.refresh(recent, after=record)
+"""
+        )
+        _, recent, all_tasks = self.source()
+        self.assertEqual(all_tasks["result"], "list[Task]")
+        self.assertEqual(recent["result"], "hug.Page[Task]")
+        self.assertEqual(recent["display_rows"]["page_size"], 20)
+        self.assertEqual([f["name"] for f in recent["inputs"]], ["cursor", "limit"])
+        for args in [("recent",), ("recent", "--data"), ("file.py", "--data")]:
+            output = self.cli("inspect", *args).stdout
+            self.assertIn("Display rows from hug.Page[Task]", output)
+            if args[0] == "recent":
+                self.assertNotIn("list[Task]", output)
+        self.assertFalse((self.root / "imported").exists())
+
     def test_repeated_items_and_conditions(self):
         self.file.write_text(
             (EXAMPLES / "workshop_rules/file.py").read_text()

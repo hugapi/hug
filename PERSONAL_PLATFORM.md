@@ -166,6 +166,23 @@ cannot distinguish it from the previous installation.
 | hug-flutter | `219a16ee13d86a3bd6027b0ea0c3f5fe1acaf760ffb88ee41104f6b1fd53ecfa` |
 | hug-studio | `7570cd237664064a65db4e02544d45e87a88a0e3786796f8c53bfb658ecfd994` |
 
+### Open the installed beta
+
+Run `~/Projects/hug-beta/start` or `~/Projects/hug-beta/start-quickpython`
+in a new terminal. No update is needed. From a regular shell, use
+`~/Projects/hug-beta/start status` to identify both builds and
+`~/Projects/hug-beta/start previous` to try the prior one.
+Use `~/Projects/hug-beta/start update` for a future staged pair or
+`~/Projects/hug-beta/start rollback` to switch back. Existing shells
+stay pinned.
+
+**Chromium caution.** After a single text input returns a result, its
+accessibility rectangle can overlap Submit. A center click through
+assistive software can submit again. Use Tab to focus the field or use
+`hug ui .`. The [regression check](flutter/test_text_bounds.py) passed
+with the development fix 5c833321 at 390, 600 and 1040 pixels in named
+and module launches. The installed beta predates that fix.
+
 ### Try a change
 
 1. Open a fresh beta or QuickPython shell. Run `hug-try records`.
@@ -179,7 +196,9 @@ cannot distinguish it from the previous installation.
 3. Stop the server. Run `hug-try team`, inspect `app.py`, and run
    `hug-team` in a private terminal. Use the full printed link in two
    browser profiles on this computer. Follow the
-   [two-person correction exercise](docs/workshop-team.md).
+   [two-person correction exercise](docs/workshop-team.md). Stop with
+   Ctrl+C and run `hug-team` in the same folder to keep the records
+   and get fresh codes. Repeating `hug-try team` starts another project.
 4. Use `hug-try schedule` to compare the two occurrences of 01:30.
    Use `hug-try blank` to start your own project. The installed
    `hug docs --manual` has the [offline progression](docs/offline-trial.md).
@@ -262,9 +281,38 @@ survived an additive parent migration and rejected a stale edit.
 
 Storage inspection diagnostics a65eb305 passed 327 Rust checks across
 two crates and seven installed data checks. The manual form visibility
-guard 2bb92743 passed 16 projection tests. Keep it out of the installed
-contract until the studio planner and pending-state widgets pass together.
+guard 2bb92743 passed 16 projection tests. The later planner and widgets
+1753c64e and f9a5878d passed 321 source tests and 149 Flutter checks
+with clean analysis. The separate studio trial confirmed draft and
+pending outcome retention in Chromium. This feature remains in development.
 Five Dart analyzer notices in the archive were addressed separately.
 Analysis was clean and the same 143 widget checks passed after cleanup.
 The running beta still uses the frozen wheels. The archived manual's
 older optional Flutter wording is superseded by the default commands above.
+
+### Follow-up verification
+
+- The active beta passed [125 short editing histories](tests/test_workshop_sequences.py)
+  against the shared workshop. Each starts with its own disposable SQLite
+  database. Two writers alternate, reopen and keep separate observed
+  revisions. Check a valid finish, early finish, attempted reopening, note
+  edit and reload in every three-step combination. After each step compare
+  identity, revision, time, note, parent, count and the unrelated row with
+  an independent model. This tests the storage transition directly. The
+  separate browser exercise covers sign-in and the required handoff note.
+- Development commit 474d2192 adds [paged automatic history](docs/records.md#browse-older-entries-without-a-page-function).
+  Existing beta shells retain their bounded list. The new reader needs
+  an explicit refresh declaration and a visible writer. Adaptive forms
+  reserve cursor and limit for paging. Ordinary argument inspection
+  preserves the Python signature. The installed development wheels
+  passed five transport checks and 57 Flutter bridge checks. The
+  [installed interaction test](flutter/test_paged_history_live.py) passed
+  in 375-pixel Chromium and Linux KWin. The sequence checked an older page,
+  an applied filter, a second page, an unsent filter draft, a single write,
+  exactly one newest-page read and a new process reopening all five rows.
+  The development package reused the earlier compiled Flutter clients.
+  Source and CLI suites passed 331 tests. A matched editor update is
+  still required before delivering this addition to the beta.
+- The [signed-in rehearsal](research/workshop-studio.md) passed from
+  an empty directory through an additional task choice, retaining the
+  completed entry at revision 3. This automated run used fictional data.
