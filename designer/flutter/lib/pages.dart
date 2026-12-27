@@ -15,6 +15,7 @@ part 'page_components.dart';
 part 'page_image.dart';
 part 'page_row.dart';
 part 'page_settings.dart';
+part 'page_sketch_links.dart';
 part 'page_section.dart';
 part 'page_website.dart';
 
@@ -656,7 +657,12 @@ class _ReviewState extends State<_Review> {
                       ),
                     ],
                     for (final preview in [
-                      candidate,
+                      if (widget.op == 'create' &&
+                          _items(data['pages']).isNotEmpty)
+                        for (final page in _items(data['pages']))
+                          <String, dynamic>{...candidate, 'page': page}
+                      else
+                        candidate,
                       ..._items(data['affected']),
                     ])
                       if (preview['page']?['root'] != null)

@@ -18,6 +18,95 @@ const _sketch = {
 };
 
 void main() {
+  testWidgets(
+    'Try navigation and reorder draft pages before generating Python',
+    (t) async {
+      t.view.devicePixelRatio = 1;
+      t.view.physicalSize = const Size(360, 780);
+      addTearDown(t.view.resetDevicePixelRatio);
+      addTearDown(t.view.resetPhysicalSize);
+      final calls = <Data>[];
+      Future<Data> request(Data msg) async {
+        calls.add(msg);
+        if (msg['op'] == 'actors') return {'actors': [], 'targets': []};
+        return {
+          'settings': 'app.py',
+          'diff': '+ hug.site(...)',
+          'digest': 'abc',
+          'review': ['Check visible pages'],
+        };
+      }
+
+      await t.pumpWidget(
+        MaterialApp(
+          home: Builder(
+            builder: (context) => Scaffold(
+              body: TextButton(
+                onPressed: () => editPages(context, request, const {
+                  'can_create': true,
+                }, sketchRoot: _sketch),
+                child: const Text('Start'),
+              ),
+            ),
+          ),
+        ),
+      );
+      Future<void> click(String label) async {
+        final target = ['Home', 'Tool care'].contains(label)
+            ? find.widgetWithText(ChoiceChip, label)
+            : find.text(label).first;
+        await t.ensureVisible(target);
+        await t.pumpAndSettle();
+        await t.tap(target);
+        await t.pumpAndSettle();
+      }
+
+      Future<void> fill(String label, String value) async {
+        final field = find.byWidgetPredicate(
+          (w) => w is TextField && w.decoration?.labelText == label,
+        );
+        await t.ensureVisible(field);
+        await t.enterText(field, value);
+        await t.pumpAndSettle();
+      }
+
+      await click('Start');
+      await click('Add linked page');
+      await click('Review Python');
+      expect(calls, hasLength(1));
+      await fill('Destination title', 'Tool care');
+      await fill('Page text', 'Wash and dry.');
+      await click('Add linked page');
+      await fill('Destination title', 'Hours');
+      await fill('Destination route', '/times');
+      await fill('Destination function', 'times');
+      await click('Move earlier');
+      await click('Home');
+      expect(find.text('Repair night'), findsOneWidget);
+      await click('Tool care');
+      expect(find.text('Preview · /tool-care'), findsOneWidget);
+      await click('Remove destination');
+      await click('Keep page');
+      await click('Review Python');
+      expect(calls, hasLength(2));
+      final proposal = calls.last;
+      expect(proposal['mode'], 'review');
+      expect(proposal['navigation'], [
+        ['Home', '/'],
+        ['Hours', '/times'],
+        ['Tool care', '/tool-care'],
+      ]);
+      expect(proposal['intent']['root'], _sketch);
+      expect(proposal['siblings'][0]['name'], 'times');
+      expect(proposal['siblings'][1]['name'], 'show_tool_care');
+      expect(
+        proposal['siblings'][1]['root']['children'][1]['text'],
+        'Wash and dry.',
+      );
+      expect(t.takeException(), isNull);
+    },
+  );
+
   testWidgets('Promote one canvas sketch through reviewed page creation', (
     t,
   ) async {

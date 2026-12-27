@@ -161,6 +161,7 @@ class _Draft {
   final Data catalog;
   final Data? doc;
   final Data? sketchRoot;
+  final links = _NavigationSketch();
   final _Layer? layer;
   bool changed = false;
   String heading = 'Welcome',
@@ -338,6 +339,7 @@ class _Draft {
           },
     },
     if (actor != null) 'actor': _source(actor!),
+    ...links.changes(this),
   };
 
   Data command(int? target) {
@@ -525,7 +527,7 @@ class _EditorState extends State<_Editor> {
       if (d.kind == 'create')
         input('New Python file', d.filename, (s) => d.filename = s),
       input('Page function', d.name, (s) => d.name = s),
-      input('Route', d.route, (s) => d.route = s),
+      input('Route', d.route, (s) => update(() => d.route = s)),
       if (actors.isNotEmpty)
         _pick<int>(
           'Access provider',
@@ -546,7 +548,9 @@ class _EditorState extends State<_Editor> {
         ),
         _heading('Canvas content'),
         const Text('Return to the canvas to edit this content before saving.'),
-        for (final layer in _layers(root)) _sketchLayer(layer),
+        if (d.links.destinations.isEmpty)
+          for (final layer in _layers(root)) _sketchLayer(layer),
+        if (actors.isEmpty && d.kind == 'create') ...links(),
       ] else ...[
         _banner(
           d.actor == null
