@@ -72,8 +72,9 @@ def start(
     return "Started. Edit the row to finish."
 
 
-@hug.require(
-    lambda status, note: status != "Done" or bool(note.strip()),
+@hug.required_if(
+    "status",
+    equals="Done",
     field="note",
     message="Leave a handoff note before finishing.",
 )

@@ -4,7 +4,7 @@ import inspect
 from dataclasses import MISSING, fields, is_dataclass
 from typing import get_args, get_origin
 
-from ._invariants import Duration, availability, evaluate, record_requirements
+from ._invariants import Duration, control_rules, evaluate, record_requirements
 from ._projection import _public_hints
 from ._references import InputFields, Reference
 from ._signatures import _hide_default, shape
@@ -33,7 +33,9 @@ class Rows:
         self.fields = InputFields(
             fields, {}, tuple(names for _, names, _, _ in self.rules)
         )
-        self.fields.available = availability(cls, records, fields)
+        self.fields.available, self.fields.requirements = control_rules(
+            cls, records, fields
+        )
         self.fields.durations = {}
         for name, convert in list(self.converters.items()):
             if isinstance(convert, Duration):

@@ -28,7 +28,14 @@ from weakref import finalize
 from ._components import Page
 from ._enums import Choices
 from ._errors import InputError
-from ._invariants import Duration, evaluate, record_requirements, result_bounds
+from ._invariants import (
+    Duration,
+    RuleInput,
+    evaluate,
+    record_requirements,
+    result_bounds,
+    rule_hints,
+)
 from ._references import Reference
 from ._signatures import _hide_default
 
@@ -248,6 +255,17 @@ class _Collection(Generic[_T]):
         self._requirements = record_requirements(
             record, {f.name for f in fields(record) if f.init}
         )
+
+        if self._requirements:
+            # Validate built-in rule compatibility without calling a constructor.
+            inputs = {}
+            for f in fields(record):
+                key = f.name
+                enum = self._enums.get(key)
+                choices = enum.members if enum else self._literals.get(key, ())
+                kind = "str" if enum else self._fields[key].__name__
+                inputs[key] = RuleInput(kind, choices, f.default, key in self._optional)
+            rule_hints([("", self._requirements)], inputs)
 
     def _validate_field(self, key, value):
         if key not in self._fields:

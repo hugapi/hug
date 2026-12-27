@@ -2,8 +2,10 @@
 
 import inspect
 import json
-from collections.abc import Callable
+from collections.abc import Callable, Container
 from dataclasses import dataclass, fields, is_dataclass
+from datetime import UTC, datetime
+from enum import Enum
 from typing import Annotated, TypeVar, get_args, get_origin
 
 from ._errors import InputError
@@ -150,15 +152,56 @@ def require(
 
 
 @dataclass(frozen=True, slots=True)
-class _PositiveDependency:
+class _Dependency:
     source: str
     target: str
+    op: str
+    equals: str | None = None
 
     def __call__(self, **inputs):
-        enabled, count = inputs[self.target], inputs[self.source]
-        if type(enabled) is not bool or type(count) is not int:
-            raise TypeError("Expected a switch and an integer.")
-        return not enabled or count > 0
+        source, value = inputs[self.source], inputs[self.target]
+        if self.op == "positive":
+            if type(value) is not bool or type(source) is not int:
+                raise TypeError("Expected a switch and an integer.")
+            return not value or source > 0
+        if self.op == "not_before":
+            if value is None:
+                return True
+            if isinstance(source, datetime) and source.utcoffset() is not None:
+                # An aware pair may straddle a repeated local hour. Python
+                # ignores fold when both operands use the same tzinfo.
+                return value.astimezone(UTC) >= source.astimezone(UTC)
+            return value >= source
+        if isinstance(source, Enum):
+            source = inspect.getattr_static(source, "_value_")
+        active = source is True if self.op == "true" else source == self.equals
+        return not active or (
+            value is not None and (type(value) is not str or bool(value.strip()))
+        )
+
+
+def required_if(source: str, *, field: str, message: str, equals: str | None = None):
+    """Require a value when a switch is on or a choice matches equals.
+
+    A missing value or blank text fails. Zero and False are valid values.
+    Use above @dataclass or a function. Direct Python calls stay unchanged.
+    """
+    if equals is not None and (
+        type(equals) is not str
+        or not equals
+        or not equals.isprintable()
+        or len(equals) > 128
+    ):
+        raise ValueError("Use a short, printable choice for equals.")
+    return _dependency(
+        _Dependency(source, field, "true" if equals is None else "equals", equals),
+        message,
+    )
+
+
+def not_before(source: str, *, field: str, message: str):
+    """Reject an earlier end date, time or datetime. A nullable end may be open."""
+    return _dependency(_Dependency(source, field, "not_before"), message)
 
 
 def requires_positive(source: str, *, field: str, message: str):
@@ -168,6 +211,11 @@ def requires_positive(source: str, *, field: str, message: str):
     message="Set a duration first.") above @dataclass or a form action.
     Direct Python calls remain unchanged.
     """
+    return _dependency(_Dependency(source, field, "positive"), message)
+
+
+def _dependency(predicate, message):
+    source, field = predicate.source, predicate.target
     if (
         source == field
         or any(
@@ -191,46 +239,97 @@ def requires_positive(source: str, *, field: str, message: str):
             ):
                 raise ValueError("Choose public constructor fields.")
         elif not inspect.isfunction(target):
-            raise TypeError(
-                "Apply hug.requires_positive above @dataclass or a function."
-            )
-        rule = (_PositiveDependency(source, field), (source, field), field, message)
+            raise TypeError("Apply the rule above @dataclass or a function.")
+        rule = (predicate, (source, field), field, message)
         target.__hug_require__ = (rule, *vars(target).get("__hug_require__", ()))
         return target
 
     return declare
 
 
-def availability(function, records, descriptions):
-    """Hints only for the fixed dependency. Never evaluate a predicate here."""
-    inputs = {item[0]: item for item in descriptions}
-    hints = {}
+@dataclass(frozen=True, slots=True)
+class RuleInput:
+    """Only the type facts needed to check a fixed relationship."""
 
-    def collect(rules, prefix):
+    kind: str
+    choices: Container[str]
+    default: object
+    nullable: bool
+
+
+def control_rules(function, records, descriptions):
+    groups = [("", requirements(function))]
+    groups.extend(
+        (path + "." if path else "", rules) for path, _, _, rules, _ in records
+    )
+    if not any(rules for _, rules in groups):
+        return {}, {}
+    inputs = {
+        name: RuleInput(kind, choices, default, nullable)
+        for name, kind, choices, default, _, nullable, _ in descriptions
+    }
+    return rule_hints(groups, inputs)
+
+
+def rule_hints(groups, inputs):
+    """Check declarations and produce hints without invoking any predicate."""
+    available, conditions = {}, {}
+    for prefix, rules in groups:
         for predicate, _, field, message in rules:
-            if not isinstance(predicate, _PositiveDependency):
+            if not isinstance(predicate, _Dependency):
                 continue
             source, target = prefix + predicate.source, prefix + field
-            count, switch = inputs.get(source), inputs.get(target)
-            if (
-                not count
-                or count[1] not in ("int", "range_int")
-                or count[5]
-                or not switch
-                or switch[1] != "bool"
-                or switch[3] is not False
-                or switch[5]
-                or target in hints
-            ):
+            left, right = inputs.get(source), inputs.get(target)
+            if not left or not right or left.nullable:
                 raise ValueError(
-                    f"{target}: use one positive dependency with an integer and a bool defaulting to False"
+                    f"{target}: choose an existing non-null trigger and a public target"
                 )
-            hints[target] = {"field": source, "op": "positive", "message": message}
+            op = predicate.op
+            hint = {"field": source, "op": op, "message": message}
+            if target in conditions or target in available:
+                raise ValueError(f"{target}: use one built-in dependency per field")
+            if op == "positive":
+                if (
+                    left.kind not in ("int", "range_int")
+                    or right.kind != "bool"
+                    or right.default is not False
+                    or right.nullable
+                ):
+                    raise ValueError(
+                        f"{target}: use one positive dependency with an integer and a bool defaulting to False"
+                    )
+                available[target] = hint
+                continue
+            if op == "not_before":
+                if (
+                    left.kind not in ("date", "time", "datetime")
+                    or left.kind != right.kind
+                ):
+                    raise ValueError(
+                        f"{target}: use the same date, time or datetime type as {source}"
+                    )
+            else:
+                if op == "true" and left.kind != "bool":
+                    raise ValueError(
+                        f"{target}: use a boolean trigger or supply equals for a string choice"
+                    )
+                if op == "equals":
+                    if left.kind != "str" or predicate.equals not in left.choices:
+                        raise ValueError(
+                            f"{target}: equals must match a declared string choice on {source}"
+                        )
+                    hint["equals"] = predicate.equals
+                if not right.nullable and right.kind not in (
+                    "str",
+                    "length_str",
+                    "textarea",
+                ):
+                    raise ValueError(
+                        f"{target}: require a text field or a nullable scalar"
+                    )
+            conditions[target] = hint
 
-    collect(requirements(function), "")
-    for path, _, _, rules, _ in records:
-        collect(rules, path + "." if path else "")
-    return hints
+    return available, conditions
 
 
 class PreconditionError(RuntimeError):

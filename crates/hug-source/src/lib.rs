@@ -130,8 +130,19 @@ pub struct FileMetadata {
     pub accept: Option<String>,
 }
 
+/// A fixed condition, never a predicate result or source of authority.
+#[derive(Clone, Debug, Serialize)]
+pub struct Requirement {
+    pub field: String,
+    pub op: &'static str,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub equals: Option<String>,
+}
+
 #[derive(Clone, Debug, Serialize)]
 pub struct StaticField {
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub requirement: Option<Requirement>,
     /// Bare scalar children of a repeated dataclass, never populated from live rows.
     #[serde(skip_serializing_if = "Vec::is_empty")]
     pub item_fields: Vec<StaticField>,

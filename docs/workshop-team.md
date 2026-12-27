@@ -7,8 +7,9 @@ Anyone with file access can read the database directly.
 
 ## Start in a fresh folder
 
-In the Flutter beta shell, start at the root of a matching hug checkout.
-Copy just the example into a new folder. If you already have a disposable
+In the Flutter beta shell, type `hug-try team` for a fresh copy and follow
+the printed steps. Alternatively, start at the root of a matching hug
+checkout and copy just the example. If you already have a disposable
 copy of this version, start in its folder and skip the first three commands.
 For an older integer-only database, see [Link an older workshop](#link-an-older-workshop).
 
@@ -248,10 +249,10 @@ project titles before resuming work.
 - `identify` chooses the member. The page requests `_actor` from this
   provider. There is no editable member field. These two disposable
   codes are intended only for local testing.
-- `hug.require` checks the submitted status and note. `check_time` checks
+- `hug.required_if` requires a handoff note when the status becomes Done. `check_time` checks
   the transition against the previous record inside the update. Supplying
   the observed revision to `sessions.update` prevents a lost change.
 - `_row` picks display values. The table lists the public columns, maps
   editable fields and connects the two successful actions to Recent.
-  The Python file has 136 nonblank lines. Explicit time formatting, project
+  The Python file has 137 nonblank lines. Explicit time formatting, project
   title lookup and repeated column names account for much of the display code.

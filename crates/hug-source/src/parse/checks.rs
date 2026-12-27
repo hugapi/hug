@@ -841,9 +841,25 @@ fn analyze(
         let check_columns = text.contains("columns") && check_records;
         let check_examples = text.contains("example") || text.contains(">>> ");
         let check_bounds = text.contains("Range") || text.contains("Length");
-        if text.contains('{') || check_records || check_examples || check_bounds {
+        let check_dependencies = ["required_if", "requires_positive", "not_before"]
+            .iter()
+            .any(|name| text.contains(name));
+        if text.contains('{')
+            || check_records
+            || check_examples
+            || check_bounds
+            || check_dependencies
+        {
             let mut bindings = None;
             checks.hints = aliases::collect(body, &exports, &mut bindings);
+            if check_dependencies {
+                for range in super::dependencies::unresolved(body, &checks.hints) {
+                    checks.report("HUG-RULE-001","unresolved",range,None,
+                        "Cannot verify the declared field relationship from source.",
+                        "Use distinct public fields and one rule per target. Match equals to a declared choice, use a boolean trigger, or use matching date or time types for not_before.",
+                    );
+                }
+            }
             if check_records {
                 record_types::check(
                     &mut checks,
