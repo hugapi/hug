@@ -1,10 +1,11 @@
 part of 'explorer.dart';
 
 class _Connections extends StatelessWidget {
-  const _Connections(this.model, this.tool, this.changed);
+  const _Connections(this.model, this.tool, this.changed, this.visit);
   final VisualDesign model;
   final String tool;
   final ValueChanged<Data?> changed;
+  final ValueChanged<String> visit;
 
   @override
   Widget build(BuildContext context) {
@@ -28,13 +29,21 @@ class _Connections extends StatelessWidget {
         if (updates.isNotEmpty)
           Text('On success, refresh ${updates.map(name).join(', ')}.'),
         for (final edge in incoming)
-          Text('Receives drafts from ${name(edge.key)} after confirmation.'),
+          TextButton.icon(
+            icon: const Icon(Icons.input),
+            label: Text('Edit prefill from ${name(edge.key)}'),
+            onPressed: () => visit(edge.key),
+          ),
         if (writers.isNotEmpty) ...[
           Text(
             '${result['after'] == null ? "Automatic" : "Declared"} refresh after ${writers.map(name).join(', ')} succeeds.',
           ),
           if (link != null) ...[
-            Text('Prefill ${name(link['target'])}'),
+            TextButton.icon(
+              icon: const Icon(Icons.arrow_forward),
+              label: Text('Prefill ${name(link['target'])}'),
+              onPressed: () => visit(link['target']),
+            ),
             for (final pair in (link['fields'] as Data).entries)
               Text('${pair.value} → ${pair.key}'),
             TextButton(

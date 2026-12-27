@@ -1,87 +1,127 @@
 # Visual application authoring
 
-Track the [accepted foundation](https://github.com/hugapi/HOPE/blob/4e39262701be933871932fb598d8f0658788728e/all/HOPE-333--Visual-Application-Authoring.md)
-against [the milestone](../STUDIO_GOAL.md) at 74d7e641. A check requires an
-installed workflow and recorded evidence. A widget test alone cannot close
-one. Use disposable projects. Leave beta installation to the coordinated
-three-wheel rehearsal. Do not modify existing sessions or personal files.
+Track [HOPE 333 at the roadmap pin](https://github.com/hugapi/HOPE/blob/3b923e53bf6c82d91608b4685cf368fe9fcf6aca/all/HOPE-333--Visual-Application-Authoring.md)
+including its workshop review, against [the studio milestone](../STUDIO_GOAL.md)
+at 74d7e641. **The milestone remains open.** A check covers the named
+installed workflow only. Unchecked items include controls
+that still need an installed round trip. Use disposable projects and
+fictional data. Leave personal files, existing sessions and the active
+beta installation untouched during these checks.
 
 ## Try the activity workflow
 
-Copy [activities.py](flutter/fixtures/activities.py) into an empty scratch
-folder. In that folder run `hug design .` or `hug design --web .` with the
-matched development build. Select Export Activity and choose **Exclude
-tool**. Use **Insert content** to add a heading and a paragraph. Move
-Activities above the form. Select its result and choose a wide table with
-timestamp first. On the narrow preview choose cards with title and author.
-Review the change to `hug.layout.toml`, save and close studio.
+1. Copy [activities.py](flutter/fixtures/activities.py) into an empty scratch
+   folder. Run `hug design .` or `hug design --web .` there with a matched
+   development build.
+2. Exclude **Export Activity**. Add a heading and use **Insert content**
+   to add a paragraph. Select **Activities Result** and choose **Move up**.
+3. Choose **Wide**, then **Table**. Move timestamp up once so the order is
+   title, timestamp, author. Choose **Narrow**, then **Cards**. Map the
+   title to `title` and the subtitle to `author`. Compare both panes.
+4. Review the diff for `hug.layout.toml`, save and close studio. Run
+   `hug ui .` or `hug web .` in the same folder. Enter a fictional title
+   and author. Submit once, start another entry and resize.
 
-Run `hug ui .` or `hug web .` in that folder. Enter a fictional title and
-author, submit once and resize. Each new process begins with an empty list.
-The timestamp comes from Python. Excluding a tool changes this application’s
-layout and leaves the Python function accessible by name.
+The fixture keeps a list in memory. Each new process starts empty. Python
+generates the timestamp. The exclusion changes this layout only. Opening
+`hug design activities.py:export_activity` still selects the function.
 
-## Code first
+## Acceptance checklist through build m
 
-- [ ] Open the [activity module](flutter/fixtures/activities.py) by file and
-  directory in both hosts. See the inferred layout, select layers, fields
-  and results in place, and keep context in the inspector. Verify no imports,
-  editable generated timestamps, private values or hidden live controls.
-- [ ] Exclude and restore export, add a heading and instructions, rearrange
-  with pointer and keyboard. Compare a wide table and narrow cards, map and
-  reset fields. Preserve Python byte for byte. Time the first edit and a
-  subsequent hand edit. Count decisions and repeated declarations.
-- [ ] Save and close both studios. Run each Flutter host without studio.
-  Verify one write, one refresh, retained drafts, invalid input, failed
-  refresh with read-only retry, no resize work, selection and pagination.
-- [ ] Prove automatic additions, curated membership, content-only,
-  restoration, alias, rename, duplicate, private and stale field handling.
-  Demonstrate per-interface membership independent of authorization.
-- [ ] Exercise exact sparse diff, undo, redo, comments, external edits,
-  conflict comparison, interrupted save recovery and per-property reset.
+### Code first
 
-## Screen and behavior
+- [x] Open the activity folder and file in Chromium, select a result in
+  place, undo and redo the export exclusion, and reopen with Python
+  unchanged. Check the import sentinel, private field and generated timestamp.
+- [x] Review the exact layout diff without a page declaration. Reopen an
+  external text edit in both previews. Record edit times and decisions below.
+- [x] Run the saved activity design in independent Chromium and Linux
+  desktop applications. Observe one write and one new snapshot. Preserve
+  the next draft on resize. Reject invalid input in Chromium. After a
+  simulated lost refresh, retry the read without repeating the write.
+- [ ] Repeat the complete file and folder journey on desktop. Verify
+  side-by-side form and result on wide screens and the result **below**
+  the form on phones. The rehearsal above checks result views and moves
+  the result earlier in the layer order. It does not prove this placement.
+- [x] In a curated module, keep a newly added function out, explicitly
+  include it and undo that draft. Resolve duplicate names by module.
+  Review a single stale result reset after renaming a generated field.
+- [ ] Verify automatic additions, persisted restoration, content-only
+  layouts, aliases, private replacements, ambiguous renames and multiple
+  stale mappings without widening membership or changing access.
+- [x] Preserve unrelated comments on a field undo. Refuse a reviewed save
+  after a recovery marker appears. Compare a draft with a concurrent
+  module edit, cancel and retain both versions.
+- [ ] Exercise a real interrupted grouped save and recovery on both hosts.
+  Verify inherited project changes in comparison, undo and redo after
+  external edits, and byte preservation on a full layout reset.
 
-- [ ] Nested rows, columns, stacks, grids, groups, cards and tabs. Insert,
-  move, resize, wrap, align, set proportions, padding and bounds. Duplicate,
-  remove, undo and check reading order and overflow with keyboard and pointer.
-- [ ] Labels, heading, paragraph, help, icons, meaningful and decorative
-  local images, links, buttons, dividers, fixed and flexible space. No remote
-  reads or implicit mounts. Shared definition, placement and detach.
-- [ ] Automatic, tables, lists, cards, grids, timelines, calendars, charts,
-  summaries, structured JSON, selection and custom views. Field order, titles,
-  subtitle, badges, icons, formats and grouping. Explain incompatible shapes,
-  stale mappings, authorized projection and identity across all surfaces.
-- [ ] Trace passive snapshots, explicit reads, writes, confirmation,
-  validation, success refresh, focus, clear, retain, navigation, selected
-  row prefill without submit, retries and denial. Test two views of one read.
-- [ ] Compare synchronized desktop, tablet, iPhone, Android and browser sizes,
-  light and dark, enlarged text and independent synthetic empty, one, many,
-  long, loading, invalid, denied, offline and failed states. Distinguish
-  simulations, safe examples, real runs and actual devices.
-- [ ] Property provenance and reset across project, package, module, page,
-  placement, target and authored precedence. Reject ties. Verify parent edits
-  and target differences without duplicated behavior or additional authority.
-- [ ] Shared typography, colors, spacing, shape and interaction tokens,
-  accessible names and contrast. Scoped website CSS with external reference
-  review and semantic reading and submission with CSS disabled.
+### Screen and behavior
 
-## Studio first and round trips
+- [x] Author nested tabs, switch without losing a draft and verify a
+  timeline. Link and detach a display-only card, change one copy, reset
+  its narrow setting and reopen both saved versions.
+- [ ] Exercise rows, columns, stacks, grids, groups, cards and tabs with
+  pointer and keyboard through insertion, nesting, move, duplication,
+  removal and undo. Check reading order and overflow with wrapping,
+  alignment, padding, proportions, flexible space and size bounds.
+- [x] Compose a page link and mounted PNG with decorative and descriptive
+  alternatives. Check the optional saved-image preview, stale refusal
+  and the independent app. See the platform limits below.
+- [ ] Verify labels, help, icons, buttons, dividers, images, links and
+  spacers inside reusable groups, including zoom, focus and accessible names.
+- [x] Exercise tables, cards, timeline, calendar, chart, summary, local
+  selection and projected JSON. Share a custom view and companion table
+  without an extra read. Reject incompatible mappings.
+- [ ] Verify Automatic, list and grid as installed choices. Check every
+  view against the same public projection including search, tooltips and
+  accessible text. Preserve selection and pagination by identity. Check
+  limits, number formats, badges, grouping and reuse across both hosts.
+- [x] Verify confirmation, clear, retain, focus, success navigation,
+  guarded row correction and stale refusal. Check applied versus draft
+  filters and refusal of an unavailable choice before calling the reader.
+- [ ] Verify an explicitly mapped selection fills another form without
+  submitting or overwriting a draft. Show each read and write connection
+  at both ends and distinguish passive results from deliberate reads.
+- [ ] Compare independently pinned desktop, tablet, iPhone, Android and
+  browser sizes, light and dark appearance and enlarged text. Verify
+  empty, single, many, long, loading, invalid, denied, offline and failed
+  simulations. Record physical device checks separately.
+- [x] Review, reset and reopen narrow field labels and display-only
+  visibility. Resize across 599 and 600 logical pixels without an extra
+  read. Verify a scoped website CSS change and an independent HTML form.
+- [ ] Trace each inherited value from project through package, module,
+  page, nested placement and target. Check ties, authored precedence,
+  parent edits and individual resets. Verify intentional differences in
+  content, membership, arrangement, controls, results and style.
+- [ ] Verify typography, color, spacing, shape, interaction states,
+  contrast, keyboard traversal and CSS asset review. Submit the semantic
+  website with CSS disabled. Check the same workshop record and picker on
+  both hosts with target-specific spacing, label and visibility changes,
+  no invented IDs or lookups, destructive warnings and a schema change.
 
-- [ ] Start empty. Sketch, bind, generate typed Python, review imports and
-  effects, open the chosen editor, replace the placeholder, reflect changes
-  and return through the opposite studio. Keep mocks inert and stubs explicit.
-- [ ] Promote to a page or reusable section. Add routes and navigation,
-  inspect registration, preserve unrelated opaque code, update one use
-  independently. Reopen, save, undo and run without studio.
-- [ ] Separate preview, selection and application Run. Show dependencies,
-  save state and exact context for project, package, module, page, route,
-  group, section, component, function, field, action and result. Check a
-  guarded placement under denial, credentials, parameters, trust, stale
-  selections and managed Stop in all four host combinations.
-- [ ] Independent review, paired update and rollback rehearsal, current
-  sessions, QuickPython and project integrity, one verified beta update.
-  No public release or external trial.
+### Studio first and round trips
+
+- [x] Start empty, create a typed record and stub, review, jump to a
+  disposable editor, implement the writer and run independently. Carry
+  a desktop-created module through a browser edit and back to desktop.
+- [x] Promote a blank heading and paragraph into a Python page. Cancel
+  before writing, then save, undo, redo, reopen and run independently.
+- [ ] Start with unbound inputs, results and navigation. Bind existing
+  code or generate typed stubs. Promote a working group to a page and
+  to a reusable section. Preserve identities, overrides, opaque code and
+  registrations. Inspect affected uses and change just one placement.
+- [x] Review and launch a tool, action, field, table, scalar result and
+  nested heading in Chromium. Stop from a changed selection with a draft.
+  Refuse stale approval and deny a guarded component sign-in. Verify a
+  desktop field launch without submission.
+- [ ] Run each exact project, package, module, page, route, group, section,
+  component, function, field, action and result context across the four
+  editor and app host pairings. Verify parameters, dependencies, identity,
+  credentials and refusal of unresolved or unsaved contexts.
+- [ ] Complete independent review and paired upgrade and rollback evidence,
+  preserving sessions, QuickPython and project integrity. Coordinate the
+  single verified beta update with core. No public release or external trial.
 
 ## Interaction decisions
 
@@ -96,8 +136,8 @@ and the same Flutter controls for sample and application rendering.
 ## Installed evidence
 
 All runs use disposable fictional data. The independent environment has
-the core and Flutter renderer installed without studio. These are private
-development builds, unrelated to the active beta slots.
+the core and Flutter renderer installed without studio. These private
+development builds left the active beta slots unchanged.
 
 | Studio | Core and Flutter | Installed check |
 | --- | --- | --- |
@@ -133,8 +173,113 @@ two roles), followed by explicit review and save. It required no duplicate
 schema, Python edit or page declaration. Width simulations do not establish
 physical device support.
 
-Reproduce with isolated launcher wrappers accepting `hug` followed by CLI
-arguments, one with studio and one with only the two runtime wheels.
+### Matched Linux builds k, l and m
+
+All three studio wheels reported the same package version. These are
+the source revisions and SHA-256 digests of the installed studio wheels.
+The runtime column identifies the paired Hug and Flutter revision.
+
+| Build | Studio | Runtime | Studio wheel SHA-256 |
+| --- | --- | --- | --- |
+| k | ac3ff74c | 39a8e1c2 | `c13f06d18dc2222265ea01bcd737bd57d0da699ebd8d3f1d0b1d5e1b56048b47` |
+| l | fa958f05 | 0090e687 | `ac504e793383ac78af262c037f70a6f17369dedaf2e78c7a2099bda79a2f4dd4` |
+| m | ba02888c | 7b28f852 | `e3f3b1831848a6bde9fac88bcfa4097eb119b4fa7c3e19dbdf3ec0e50303fa47` |
+
+**k and l · Activities and contextual Run.** Both Chromium runs compared
+the saved TOML to the reviewed diff, reopened through the file and the
+excluded function, and exercised the independent app. A separate copy
+renamed `timestamp` to `logged_at`. Studio proposed dropping just the
+stale wide mapping. Review left disk unchanged. Save preserved the
+narrow cards and hand-edited Python. Reopening cleared the diagnostic.
+
+| One local Chromium run per build | Start to canvas | Canvas to save | Edit TOML to both reopened panes |
+| --- | ---: | ---: | ---: |
+| k | 1.10 s | 7.15 s | 0.97 s |
+| l | 1.07 s | 6.99 s | 1.06 s |
+
+These automation timings exclude human reading and decision time. Each
+used the same nine choices described above. Disk cache state was uncontrolled.
+
+Cancelling Run left the import sentinel untouched. Trusted launches
+focused a tool, its action, a field, a table, a scalar result and a nested
+heading. Each app opened and read its initial snapshot without submitting.
+Changing the selection and editing a draft still allowed Stop for the
+running instance. Removing the scalar return annotation invalidated the
+approval and cleared the result selection on refresh.
+
+**k · Cross-host edit.** Chromium opened the earlier desktop-created
+activity module, saved a paragraph and kept the existing heading.
+Isolated KWin studio reopened that design. Keyboard input in the separate
+desktop app added Glazing by Ari with a timestamp. This trial establishes
+continuity through both editors. The independent call counts above came
+from the earlier instrumented activity trial.
+
+**l · Filters and recovery.** Excluding the writer in a draft exposed the
+reader's standalone input. Undo restored the inert filter controls.
+The independent workshop app kept an unapplied choice separate from its
+active filter on successful writes. A rejected choice did not reach the
+reader. Both saved tasks survived restart.
+
+The recovery rehearsal staged a marker after review. Save was refused
+and a second window showed the marker name without reading out the
+private payload. The test moved the marker to a separate backup manually,
+refreshed and compared the retained draft with a concurrent module-level
+layout edit. Cancelling the comparison preserved the draft, disk edit
+and backup bytes. Early attempts on k and l exposed refresh and comparison
+issues. The passing replay used a module override and waited for the
+rescan. It does not verify comparison of an inherited project override,
+automatic restoration or a process crash.
+
+The six input previews also checked that an existing-record picker
+starts empty. Earlier previews showed a plausible numeric ID. A required
+boolean selector carries string choices and a checkbox carries a boolean.
+The inert projection does not run application validation.
+
+**m · Sketch and guarded pages.** Chromium carried a blank heading and
+paragraph into a reviewed `@hug.page` proposal. Back wrote nothing.
+Undo removed the new module, redo restored identical Python, and the
+reopened page ran in the independent app. This path accepts unstyled
+text and headings in rows and columns. It refuses unsupported layers
+or overrides to prevent silent loss.
+
+From both a single file and a nested project, a guarded component review
+named `/review` and required sign-in. A layout or package edit between
+review and Run stopped launch. Fresh approval reached the guarded route.
+One sign-in per launch was denied without exposing protected content. Stop targeted that run.
+Switching from a page to a sibling function and back saved only its field
+label in TOML without importing either module.
+
+**m · Schedule.** Chromium changed Agenda from an upcoming to a relative
+clock, added narrow cards, reset both choices and restored the original
+mapping across three sessions. The sibling calendar bytes stayed intact.
+Native KWin studio showed the agenda and calendar without creating the
+database or changing layout TOML. Its preview incorrectly displayed
+`earlier` for an unset optional occurrence. Verify the correction and
+narrow calendar navigation on a later matched build.
+
+**m · Local image.** In the authored page inspector, **Edit image** →
+**Preview saved PNG** reads the selected saved asset on demand. Changing
+the path removes the preview control until the saved path matches.
+Two Chromium runs covered missing, malformed and stale images, explicit
+retry, an unsaved caption and reopening without automatic loads. Only a
+thumbnail crossed the bridge. The browser made no asset URL request.
+The installed pipe and web bridge refused a link and a target that needed
+reopening. The independent gallery app also displayed the saved image.
+
+The inspector requires a literal mount in the same Python module. It
+refuses hidden paths and links. Linux was exercised. macOS remains
+untested. Non-Unix hosts keep placeholder editing only. The still PNG
+limit is 1 MiB, 4,194,304 pixels and 8,192 pixels on either side. The
+thumbnail is at most 384 by 384 pixels, with up to 768 KiB of base64
+pixel data. A page guard does not protect a public asset mount.
+
+### Reproduce the browser checks
+
+Use the scripts in this checkout from the `designer` directory. The
+Python test environment needs Playwright and Chromium. Set `$studio` and
+`$runtime` to isolated launchers that accept `hug` followed by CLI
+arguments. Install the matched three wheels for `$studio` and just Hug
+and its Flutter renderer for `$runtime`. The checks use temporary projects.
 
 ```sh
 python -IB flutter/rehearse_visual.py "$studio" --app-launcher "$runtime"
@@ -145,16 +290,13 @@ python -IB flutter/rehearse_nested.py "$studio" --app-launcher "$runtime"
 The following independent workflows use the same two launchers.
 
 ```sh
-for trial in fields workshop views custom correction navigation elapsed reuse visibility field_target hierarchy image website
+for trial in fields workshop views custom correction navigation elapsed reuse visibility \
+    field_target hierarchy image website filters promotion
 do
     python -IB "flutter/rehearse_${trial}.py" "$studio" --app-launcher "$runtime" || exit 1
 done
-python -IB flutter/rehearse_focus.py "$studio"
-python -IB flutter/rehearse_inputs.py "$studio"
+for trial in focus inputs recovery page_run schedule image_preview
+do
+    python -IB "flutter/rehearse_${trial}.py" "$studio" || exit 1
+done
 ```
-
-The reference preview originally filled a numeric example ID before a
-record was chosen. A reference now starts empty. Keep that distinction
-when projecting controls in a page, module or selected function. A
-required boolean selector carries string choices. A checkbox carries a
-boolean. Neither projection runs application validation.

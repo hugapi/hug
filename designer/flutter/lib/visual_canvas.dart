@@ -152,11 +152,19 @@ class _CanvasState extends State<_Canvas> {
   });
 
   Future<void> membership(bool curated) async {
+    final restored = model.excluded.where((key) => !model.hidden.contains(key));
     if (!curated &&
         !await _confirm(
           context,
           title: 'Return to automatic membership?',
-          message: 'All eligible tools except those explicitly hidden will appear, including future additions. Review the changes before saving.',
+          message: [
+            restored.isEmpty
+                ? 'The current tools will stay the same.'
+                : 'Tools that will reappear\n${restored.join("\n")}',
+            if (model.hidden.isNotEmpty)
+              'Still excluded\n${model.hidden.join("\n")}',
+            'Future eligible tools will appear automatically. Review the changes before saving.',
+          ].join('\n\n'),
           accept: 'Use automatic',
         ))
       return;
@@ -850,12 +858,16 @@ class _CanvasState extends State<_Canvas> {
         Text(
           model.curated
               ? 'Only selected tools appear. New functions stay out until you include them.'
-              : 'New eligible tools appear automatically. Excluding a tool leaves Python access unchanged.',
+              : 'New eligible tools appear automatically. Turn on curated membership to keep only the current tools. Python access stays unchanged.',
           style: const TextStyle(fontSize: 12, color: Color(0xff48647c)),
         ),
         if (VisualDesign.flatten(model.blocks).any((b) => b['kind'] == 'reuse'))
           const Text(
             'Detach or remove linked copies before resetting the layout.',
+          )
+        else if (model.prefills.isNotEmpty)
+          Text(
+            'Disconnect prefill on ${model.prefills.keys.join(", ")} before resetting content and views.',
           )
         else if (model.blocks.isNotEmpty ||
             (model.design['results'] as Map).isNotEmpty)
@@ -1096,6 +1108,12 @@ class _CanvasState extends State<_Canvas> {
               model,
               block['target'],
               (link) => setState(() => model.prefill(block['target'], link)),
+              (tool) {
+                final node = VisualDesign.flatten(model.visible)
+                    .where((b) => b['target'] == tool)
+                    .firstOrNull;
+                if (node != null) select(node['id']);
+              },
             )
           : null,
       key: ValueKey('$generation-${block['id']}'),
