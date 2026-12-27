@@ -193,6 +193,9 @@ void main() {
     await _tap(t, find.widgetWithText(FilterChip, 'created'));
     await _tap(t, find.widgetWithText(FilterChip, 'text'));
     await _click(t, 'Refresh table after success');
+    // Selecting the same functions again must keep their configured options.
+    await _pick(t, 'Form action', 'create_post · posts.py');
+    await _pick(t, 'Table reader', 'recent_posts · posts.py');
     expect(calls, [
       {'op': 'actors'},
     ]);
@@ -228,6 +231,10 @@ void main() {
       },
     });
     expect(find.text(_review['diff'] as String), findsOneWidget);
+    expect(
+      find.bySemanticsLabel(RegExp(r'composer = hug.form')),
+      findsOneWidget,
+    );
     expect(find.text('No access provider is attached.'), findsOneWidget);
     await _click(t, 'Preview home');
     expect(t.widget<HugForm>(find.byType(HugForm)).inert, isTrue);

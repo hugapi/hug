@@ -286,11 +286,15 @@ class _Canvas extends StatelessWidget {
               if (focus != null) Text('Focus · $focus'),
             ] else if (kind == 'table') ...[
               _heading('Table · ${node['target']}'),
-              Wrap(
-                spacing: 6,
-                children: [
-                  for (final column in columns) Chip(label: Text(column)),
-                ],
+              Semantics(
+                label: "Public columns · ${columns.join(', ')}",
+                excludeSemantics: true,
+                child: Wrap(
+                  spacing: 6,
+                  children: [
+                    for (final column in columns) Chip(label: Text(column)),
+                  ],
+                ),
               ),
               Text('Rows per page · ${_property(node, 'page_size') ?? '20'}'),
               if (event != null) Text('Refresh after $event'),

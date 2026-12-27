@@ -488,6 +488,7 @@ class _ReviewState extends State<_Review> {
                         color: const Color(0xff162e43),
                         child: SelectableText(
                           file['diff'],
+                          semanticsLabel: file['diff'],
                           textDirection: TextDirection.ltr,
                           style: const TextStyle(
                             fontFamily: 'monospace',

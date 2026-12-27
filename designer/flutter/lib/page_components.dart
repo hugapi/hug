@@ -187,10 +187,12 @@ class _Draft {
   void select(String role, Data? target) {
     if (!composing) component = role;
     if (role == 'form') {
+      if (identical(writer, target)) return;
       writer = target;
       form.load(target);
       if (composing) table.binding = '';
     } else if (role == 'table') {
+      if (identical(reader, target)) return;
       reader = target;
       table = _TableSettings();
     }
