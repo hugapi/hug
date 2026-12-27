@@ -96,6 +96,21 @@ token renewal and deployment have not been exercised.
   Do not switch authorities, restore over active writers or migrate
   existing databases with this trial. No import or cutover tool exists.
 
+## Installed studio evidence
+
+The [studio authoring ledger](https://github.com/hugapi/hug/blob/codex/hug-3-designer/designer/VISUAL_AUTHORING.md)
+tracks the editor separately. The studio team tested build `53c5fca0`
+with framework wheel digest prefix `36bccb50` and renderer `0713853b`.
+Linux Flutter under KWin and Flutter web in Chromium inspected the fictional
+journal, selected its writer and displayed all four synthetic states without
+opening a provider or reading records. The inspector withheld names of
+storage resources and left access policy unknown.
+
+Both hosts also created a local SQLite journal from a blank sketch, with
+cancellation and source review. After standalone restart the one record
+retained its identity, revision and contents. Chromium verified one write
+and one refresh. These editor checks did not exchange records with AWS.
+
 ## Joint acceptance checklist
 
 - [x] Reopen local SQLite and offline drafts across Python processes.
@@ -107,7 +122,7 @@ token renewal and deployment have not been exercised.
   capture, schema drift and rollback of a rejected cache replacement.
 - [x] Describe direct, unambiguous public operations statically in Rust
   without serializing paths, identities, table names or argument values.
-- [ ] Verify both installed studio hosts against these descriptions,
+- [x] Verify both installed studio hosts against these descriptions,
   synthetic states and reviewed changes. Unknown calls stay unknown.
 - [ ] Prove migration, backup, cutover and recovery with pending work.
 - [ ] Separately authorize and verify hosted AWS, Cognito login, HTTPS,
