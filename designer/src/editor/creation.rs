@@ -161,6 +161,10 @@ fn sources(node: &Component, names: &mut BTreeSet<(String, String)>) {
 }
 
 pub(super) fn diff(tx: &Transaction) -> Result<String, String> {
+    diff_with_context(tx, 3)
+}
+
+pub(super) fn diff_with_context(tx: &Transaction, lines: usize) -> Result<String, String> {
     let mut result = String::new();
     for change in tx.changes() {
         let before = std::str::from_utf8(change.before.as_deref().unwrap_or_default())
@@ -171,6 +175,7 @@ pub(super) fn diff(tx: &Transaction) -> Result<String, String> {
         result.push_str(
             &TextDiff::from_lines(before, after)
                 .unified_diff()
+                .context_radius(lines)
                 .header(
                     if change.before.is_some() {
                         path

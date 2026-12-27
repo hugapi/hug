@@ -73,6 +73,8 @@ pub enum Action {
     },
     #[serde(rename = "adaptive_layout")]
     AdaptiveLayout(Box<adaptive::Edit>),
+    #[serde(rename = "adaptive_refresh")]
+    AdaptiveRefresh(adaptive::RefreshEdit),
     Sketch(Box<adaptive::Sketch>),
     #[serde(rename = "adaptive_undo")]
     AdaptiveUndo {
@@ -784,6 +786,10 @@ impl Project {
             Action::Sketch(draft) => {
                 let _guard = grouped()?;
                 return self.sketch(*draft);
+            }
+            Action::AdaptiveRefresh(edit) => {
+                let _guard = grouped()?;
+                return self.edit_refresh(edit);
             }
             Action::AdaptiveLayout(edit) => {
                 let _guard = grouped()?;

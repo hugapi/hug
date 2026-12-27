@@ -1,6 +1,8 @@
 //! Bind hug's static layout model to the editor's stable target IDs.
 //! A scope is an identity from the scan, never a client-supplied file to open.
 mod canvas;
+mod refresh_edit;
+pub use refresh_edit::RefreshEdit;
 mod sketch;
 use super::{creation::diff, rescan::Scope, reversal::nonce, Project, Target, STALE};
 use crate::storage::Snapshot;
@@ -409,6 +411,7 @@ impl Overview {
 #[derive(Default)]
 pub(super) struct State {
     pending: Option<Review>,
+    pending_refresh: Option<(String, RefreshEdit, Transaction)>,
     pending_sketch: Option<(String, String)>,
     inverse: Option<Transaction>,
     reviewed: Option<String>,
@@ -508,6 +511,7 @@ impl Project {
         let targets = self.targets.lock().map_err(|_| STALE)?;
         let mut state = self.arrangement.lock().map_err(|_| STALE)?;
         state.pending_sketch = None;
+        state.pending_refresh = None;
         if let Some(token) = edit.digest.take() {
             if !state.pending.as_ref().is_some_and(|r| r.token == token) {
                 return Err(STALE.into());
@@ -680,6 +684,7 @@ impl Project {
     pub(super) fn reverse_arrangement(&self, digest: Option<String>) -> Result<Value, String> {
         let mut state = self.arrangement.lock().map_err(|_| STALE)?;
         state.pending_sketch = None;
+        state.pending_refresh = None;
         transaction::begin_inverse(&mut state.reviewed, digest.as_deref(), digest.is_some())?;
         let tx = state.inverse.as_mut().ok_or(STALE)?;
         if digest.is_some() {
@@ -695,7 +700,17 @@ impl Project {
         }
         tx.verify_current()?;
         let token = nonce()?;
-        let response = json!({"diff":diff(tx)?,"digest":token});
+        // Layout edits and new modules do not replace existing Python.
+        let refresh = tx.changes().iter().any(|change| {
+            change.before.is_some()
+                && change.after.is_some()
+                && change.path.extension().is_some_and(|v| v == "py")
+        });
+        let mut response = json!({"diff":if refresh { super::creation::diff_with_context(tx,0)? } else { diff(tx)? },"digest":token});
+        if refresh {
+            response["refresh_history"] = json!(true);
+            response["review"] = json!(["Changing a Python refresh declaration can change which readers run at startup and after successful writes. Check the reader, every linked writer and any import before restoring."]);
+        }
         state.reviewed = Some(token);
         Ok(response)
     }

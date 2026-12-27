@@ -187,6 +187,18 @@ pub(super) fn describe(
     if let Some(line) = generated {
         result["unfinished"] = json!({"name":symbols[0].name,"body_line":line});
     }
+    if saved
+        && generated.is_none()
+        && file.ends_with(".py")
+        && !file.contains('/')
+        && result.get("result_reset").is_none()
+    {
+        if let Ok(choices) = crate::refresh::choices(Path::new(file), source, text) {
+            if !choices.readers.is_empty() && !choices.writers.is_empty() {
+                result["refresh"] = json!(choices);
+            }
+        }
+    }
     storage(&mut result, file, source);
     verify(root, file, &selected.revision)?;
     Ok(result)

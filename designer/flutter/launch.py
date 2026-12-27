@@ -61,6 +61,7 @@ PROJECT = frozenset(
         "project_browser_start",
         "adaptive_scope",
         "adaptive_layout",
+        "adaptive_refresh",
         "adaptive_undo",
         "adaptive_run_review",
         "adaptive_run",

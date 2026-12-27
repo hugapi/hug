@@ -612,3 +612,57 @@ fn shared_result_repair_requires_review_and_keeps_unrelated_views() {
     }
     assert!(!root.join("file.imported").exists());
 }
+#[test]
+fn refresh_is_reviewed_python_with_fresh_inputs_and_byte_exact_history() {
+    for file in [true, false] {
+        let (_dir, root) = project();
+        let path = root.join("file.py");
+        let source = format!("{}\n# unrelated-private-canary\n", SOURCE).replace('\n', "\r\n");
+        fs::write(&path, &source).unwrap();
+        let project = open(&root, file);
+        let view = canvas(&project);
+        assert!(
+            view["refresh"]["readers"]
+                .as_array()
+                .is_some_and(|items| items.contains(&json!("activities"))),
+            "{view}"
+        );
+        let edit = json!({"op":"adaptive_refresh","scope":"file.py","visual_revision":view["revision"],"reader":"activities","writers":["create_activity"]});
+        let review = api(&project, edit.clone()).unwrap();
+        assert_eq!(fs::read(&path).unwrap(), source.as_bytes());
+        assert!(!review.to_string().contains("canary"));
+        assert!(review["diff"].as_str().unwrap().contains("hug.refresh("));
+        let mut save = edit.clone();
+        save["digest"] = review["digest"].clone();
+        assert!(api(&project, save.clone()).is_err());
+        save["acknowledged"] = json!(true);
+        let mut wrong = save.clone();
+        wrong["writers"] = json!(["export_activity"]);
+        assert!(api(&project, wrong).is_err());
+        assert!(api(&project, save.clone()).is_err());
+        let review = api(&project, edit.clone()).unwrap();
+        save["digest"] = review["digest"].clone();
+        let settings = root.join("hug.layout.toml");
+        fs::write(&settings, "# external").unwrap();
+        assert!(api(&project, save.clone()).is_err());
+        fs::remove_file(&settings).unwrap();
+        assert!(api(&project, save.clone()).is_err());
+        save["digest"] = api(&project, edit.clone()).unwrap()["digest"].clone();
+        assert_eq!(api(&project, save.clone()).unwrap()["saved"], true);
+        assert!(api(&project, save).is_err());
+        let changed = fs::read(&path).unwrap();
+        assert!(std::str::from_utf8(&changed)
+            .unwrap()
+            .contains("hug.refresh(activities, after=create_activity)"));
+        for expected in [source.as_bytes(), &changed] {
+            let mut undo = json!({"op":"adaptive_undo"});
+            let proposed = api(&project, undo.clone()).unwrap();
+            assert_eq!(proposed["refresh_history"], true);
+            assert!(!proposed.to_string().contains("canary"));
+            undo["digest"] = proposed["digest"].clone();
+            api(&project, undo).unwrap();
+            assert_eq!(fs::read(&path).unwrap(), expected);
+        }
+        assert!(!root.join("file.imported").exists());
+    }
+}

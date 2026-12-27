@@ -384,6 +384,7 @@ impl Project {
             return Err(REVIEW.into());
         }
         let mut state = self.arrangement.lock().map_err(|_| STALE)?;
+        state.pending_refresh = None;
         let approved = if let Some(digest) = &draft.digest {
             if !state
                 .pending_sketch
