@@ -29,6 +29,7 @@ mod imports;
 mod outputs;
 mod records;
 mod script;
+pub mod storage;
 mod surfaces;
 pub use checks::{
     analyze_editor, analyze_editor_workspace, check, check_text, check_with_examples, Diagnostic,
