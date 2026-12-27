@@ -1212,6 +1212,69 @@ def review(*, _actor: str):
         self.assertTrue(self.send({**read, "access": access})["denied"])
         self.assertEqual(self.calls.read_text(), "Reader A\n")
 
+    def test_owned_lookup_checks_actor_query_placement_and_final_value(self):
+        self.source.write_text(
+            SHARED_WORKSHOP.split("@hug.page(")[0]
+            + """
+from typing import Annotated
+
+for n in range(21):
+    entries.add(Entry("Oak " + str(n), "Kim"))
+entries.add(Entry("private-canary", "Jo"))
+
+Project = Annotated[int, hug.Reference(entries, label="material", owner="author")]
+
+def save(project: Project, *, _actor):
+    with Path("calls").open("a") as f:
+        print(project, _actor, file=f)
+    return project
+
+@hug.page("/", provide={"_actor": identify})
+def page(*, _actor):
+    return hug.column(hug.form(save))
+""",
+            encoding="utf-8",
+        )
+        self.command.append("--sign-in")
+        self.start("file.py")
+        a, b = (
+            self.send({"action": "sign_in", "authorization": identity})["access"]
+            for identity in ("Test A", "Test B")
+        )
+        search = {
+            "action": "lookup",
+            "id": "save",
+            "access": a,
+            "field": "project",
+            "query": "oAk",
+        }
+        self.assertTrue(self.send(search | {"access": "unknown"})["denied"])
+        result = self.send(search)
+        self.assertEqual(len(result["items"]), 20)
+        following = search | {"page": result["next"]}
+        for wrong in (
+            {"field": "other"},
+            {"id": "other"},
+            {"query": "O"},
+            {"access": b},
+            {"actor": "Kim"},
+        ):
+            self.assertNotIn("items", self.send(following | wrong))
+        self.assertEqual(self.send(following)["items"], [{"id": "1", "label": "Oak 0"}])
+        submit = {
+            "action": "submit",
+            "id": "save",
+            "access": a,
+            "values": {"project": "22"},
+        }
+        self.assertIn("project", self.send(submit)["errors"])
+        self.assertFalse(self.calls.exists())
+        self.assertIn("result", self.send(submit | {"values": {"project": "1"}}))
+        (self.root / "Kim.revoked").touch()
+        self.assertTrue(self.send(search)["denied"])
+        self.assertTrue(self.send(submit)["denied"])
+        self.assertEqual(self.calls.read_text().splitlines(), ["1 Kim"])
+
     def test_web_clients_share_records_but_isolate_sign_in_and_cursors(self):
         self.source.write_text(SHARED_WORKSHOP, encoding="utf-8")
         self.command.append("--sign-in")
