@@ -171,7 +171,11 @@ pub fn plan(
             inline(&serde_json::to_value(&design.forms).unwrap(), newline, 0),
         )?;
     }
-    if design.results != original.results {
+    let separate = section
+        .results
+        .as_ref()
+        .is_some_and(|item| !text[item.span()].starts_with('{'));
+    if design.results != original.results && !separate {
         change(
             "results",
             section.results.as_ref().map(Spanned::span),
@@ -201,6 +205,15 @@ pub fn plan(
             edits.push((start..end, String::new()));
         }
     }
+    if design.results != original.results && separate {
+        edits.extend(table_results(
+            text,
+            scope,
+            &original.results,
+            &design.results,
+            newline,
+        )?);
+    }
     edits.sort_by_key(|(span, _)| std::cmp::Reverse(span.start));
     for (span, value) in edits {
         candidate.replace_range(span, &value)
@@ -215,4 +228,110 @@ pub fn plan(
         return Err("Review the visual layout manually. Its effective values differ.".into());
     }
     Ok(candidate)
+}
+
+// An explicit table owns its header and individual variant assignments.
+// Spans for implicit parent tables can encompass unrelated declarations.
+// Never replace such a parent as a single contiguous range.
+#[derive(Deserialize)]
+struct ResultsIndex {
+    visual: BTreeMap<String, IndexedModule>,
+}
+#[derive(Deserialize)]
+struct IndexedModule {
+    #[serde(default)]
+    results: BTreeMap<String, Spanned<BTreeMap<String, Spanned<toml::Value>>>>,
+}
+
+type Edit = (std::ops::Range<usize>, String);
+const MANUAL: &str = "Edit this result in hug.layout.toml to preserve custom keys or comments.";
+
+fn table_results(
+    text: &str,
+    scope: &str,
+    before: &BTreeMap<String, Views>,
+    after: &BTreeMap<String, Views>,
+    newline: &str,
+) -> Result<Vec<Edit>, String> {
+    let mut index: ResultsIndex = toml::from_str(text).map_err(|_| MANUAL)?;
+    let tables = index.visual.remove(scope).ok_or(MANUAL)?.results;
+    let mut edits = vec![];
+    for (target, original) in before {
+        if after.get(target) == Some(original) {
+            continue;
+        }
+        let table = tables.get(target).ok_or(MANUAL)?;
+        let start = table.span().start;
+        if !text[start..].starts_with('[') {
+            return Err(MANUAL.into());
+        }
+        let position = text[start..]
+            .find('\n')
+            .map_or(text.len(), |i| start + i + 1);
+        let old = serde_json::to_value(original).unwrap();
+        let new = serde_json::to_value(after.get(target)).unwrap();
+        let mut insert = String::new();
+        for key in ["shared", "wide", "narrow", "targets"] {
+            if new[key] == old[key] {
+                continue;
+            }
+            if let Some(previous) = table.get_ref().get(key) {
+                let span = previous.span();
+                let raw = &text[span.clone()];
+                if !raw.starts_with('{') || may_have_comment(raw) {
+                    return Err(MANUAL.into());
+                }
+                if new[key].is_null() {
+                    let line = text[..span.start].rfind('\n').map_or(0, |i| i + 1);
+                    if text[line..span.start]
+                        .trim_end()
+                        .strip_suffix('=')
+                        .map(str::trim)
+                        != Some(key)
+                    {
+                        return Err(MANUAL.into());
+                    }
+                    let end = span.end
+                        + usize::from(text[span.end..].starts_with(newline)) * newline.len();
+                    edits.push((line..end, String::new()));
+                } else {
+                    edits.push((span, inline(&new[key], newline, 0)));
+                }
+            } else {
+                insert.push_str(&format!(
+                    "{key} = {}{newline}",
+                    inline(&new[key], newline, 0)
+                ));
+            }
+        }
+        if new.is_null() {
+            if text[start..position].contains('#') {
+                return Err(MANUAL.into());
+            }
+            edits.push((start..position, String::new()));
+        } else if !insert.is_empty() {
+            edits.push((position..position, insert));
+        }
+    }
+    let mut append = String::new();
+    for (target, views) in after {
+        if before.contains_key(target) {
+            continue;
+        }
+        if append.is_empty() && !text.ends_with('\n') {
+            append.push_str(newline);
+        }
+        append.push_str(&format!(
+            "{newline}[visual.{}.results.{}]{newline}",
+            quote(scope),
+            quote(target)
+        ));
+        for (key, value) in serde_json::to_value(views).unwrap().as_object().unwrap() {
+            append.push_str(&format!("{key} = {}{newline}", inline(value, newline, 0)));
+        }
+    }
+    if !append.is_empty() {
+        edits.push((text.len()..text.len(), append));
+    }
+    Ok(edits)
 }
