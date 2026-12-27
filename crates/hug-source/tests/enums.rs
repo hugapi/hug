@@ -41,6 +41,8 @@ fn members_are_canonical_with_declared_defaults() {
         let tools = inspect(&module);
         assert_eq!(tools.len(), 3);
         let record = &tools[0];
+        assert_eq!(hug_source::adaptive::exclusion(record), None);
+        assert_eq!(hug_source::adaptive::exclusion(&tools[1]), None);
         assert_eq!(record.fields.len(), 2);
         let first = &record.fields[0];
         assert_eq!(first.name, "task.station");

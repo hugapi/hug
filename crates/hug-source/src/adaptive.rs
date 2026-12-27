@@ -73,7 +73,7 @@ pub fn exclusion(symbol: &Symbol) -> Option<&'static str> {
     if symbol
         .fields
         .iter()
-        .any(|f| !f.required && f.literal_default.is_none())
+        .any(|f| !f.required && f.literal_default.is_none() && f.default_choice.is_none())
     {
         return Some("Use literal defaults or author an explicit form.");
     }
