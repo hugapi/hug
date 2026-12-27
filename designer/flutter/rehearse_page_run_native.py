@@ -103,6 +103,13 @@ def browser(target):
         page = chrome.new_page(service_workers="block")
         page.route("**/*", local)
         page.goto(url)
+        if target == "numeric":
+            expect(
+                page.get_by_role("heading", name="Book details", exact=True)
+            ).to_be_attached()
+            expect(page.get_by_text("7", exact=True).first).to_be_attached()
+            assert not blocked and actions == ["open"], (blocked, actions)
+            return
         if target == "guarded":
             expect(page.get_by_text("Sign in to /stock", exact=True)).to_be_attached()
             entry = page.get_by_role("textbox", name="Authorization")
@@ -182,6 +189,9 @@ def desktop(launcher):
         isolate(Path(tmp), stack)
         accessibility(stack)
         root = Path("/projects")
+        numeric = root / "numeric"
+        book = numeric / "app.py"
+        book_source = book.read_bytes()
         module = root / "app.py"
         module.write_bytes(SOURCE)
         trace = root / "imports"
@@ -190,9 +200,11 @@ def desktop(launcher):
         def check():
             assert module.read_bytes() == SOURCE
             if starts == 0:
-                assert set(root.iterdir()) == {module}
+                assert set(root.iterdir()) == {module, numeric}
             else:
-                assert set(root.iterdir()) == {module, trace}, list(root.iterdir())
+                assert set(root.iterdir()) == {module, trace, numeric}, list(
+                    root.iterdir()
+                )
                 assert trace.read_bytes() == b"1" * starts
 
         ui = controls("com.example.hug_studio_flutter")
@@ -331,6 +343,60 @@ def desktop(launcher):
                 f"{host} {target}: {time.monotonic() - started:.2f}s through Stop",
                 flush=True,
             )
+
+        os.chdir(numeric)
+        with running(launcher, "hug", "design", book.name) as child:
+            os.chdir(tmp)
+            started = time.monotonic()
+            field = "Public book_id"
+            try:
+                for host in ("Desktop", "Browser"):
+                    click("Run app")
+                    wait(lambda: ui.find("text", field), field)
+                    assert not ui.value(field)
+                    if host == "Desktop":
+                        ui.enter(field, "07")
+                        wait(
+                            lambda: "without signs or leading zeros" in labels(ui),
+                            "ID feedback",
+                        )
+                        assert not ui.find("button", "Trust and run")
+                    ui.enter(field, "7")
+                    click(host)
+                    wait(lambda: ui.find("button", "Trust and run"), "ID review")
+                    text = labels(ui)
+                    assert all(
+                        label in text
+                        for label in (
+                            "/books/{book_id}",
+                            "book_id = 7",
+                            "/books/7",
+                            "app.py / details",
+                        )
+                    ), text
+                    assert set(numeric.iterdir()) == {book}
+                    if host == "Desktop":
+                        click("Cancel")
+                click("Trust and run")
+                wait(lambda: ui.find("button", "Stop app"), "Book details")
+                assert "/books/7" not in labels(ui)
+                stop(web("numeric"))
+                assert book.read_bytes() == book_source
+                assert set(numeric.iterdir()) == {
+                    book,
+                    numeric / "loaded",
+                    numeric / "calls",
+                }
+                assert (numeric / "calls").read_text() == "int 7\n"
+                print(
+                    f"Numeric review and Browser: {time.monotonic() - started:.2f}s through Stop",
+                    flush=True,
+                )
+            except Exception:
+                print(labels(ui)[-600:], list(numeric.iterdir()), flush=True)
+                raise
+            close_window(next(ui.nodes()).get_process_id())
+            assert child.wait(timeout=10) == 0
 
         os.chdir(root)
         with running(launcher, "hug", "design", module.name) as child:
@@ -489,8 +555,12 @@ if __name__ == "__main__":
             desktop(launcher)
         else:
             from rehearse_interrupt_native import sandbox
+            from rehearse_numeric_page import SOURCE as numeric_source
 
             with tempfile.TemporaryDirectory(dir=launcher.parent) as folder:
+                numeric = Path(folder) / "numeric"
+                numeric.mkdir()
+                (numeric / "app.py").write_text(numeric_source)
                 sandbox(
                     launcher,
                     folder,
