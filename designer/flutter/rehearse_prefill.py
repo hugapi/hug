@@ -170,7 +170,9 @@ def copy_selection(page, root):
             expect(page.get_by_role("textbox", name=TITLE, exact=True)).to_be_focused()
             draft(page, SAVED)
         assert actions == ["submit", "read"]
-    click(page, "Clear selection")
+    # Use pointer input here too. Flutter can ignore a synthetic semantic
+    # click immediately after the previous textbox receives pointer focus.
+    button(page, "Clear selection").click()
     expect(button(page, "Prefill form")).to_have_count(0)
     draft(page, SAVED)
     assert actions == ["submit", "read"]
