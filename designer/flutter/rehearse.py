@@ -135,7 +135,9 @@ def trial(browser, root, editor, app):
         assert (root / "imported").exists()
         assert not (root / "called").exists()
         button(page, "Uppercase").click()
-        expect(page.get_by_text("HELLO", exact=False)).to_be_visible()
+        expect(
+            page.locator("flt-semantics").get_by_text("HELLO", exact=True)
+        ).to_be_visible()
         assert (root / "called").exists()
     assert source.read_text() == implementation
     assert settings.read_text() == current
@@ -175,7 +177,9 @@ def greeting(name):
     ) as page:
         enter(page, "Who (required)", "007")
         button(page, "Greeting").click()
-        expect(page.get_by_text("Hello 007!", exact=False)).to_be_visible()
+        expect(
+            page.locator("flt-semantics").get_by_text("Hello 007!", exact=True)
+        ).to_be_visible()
     print("Verified named raw text, reviewed label, and leading zeroes.")
 
 
