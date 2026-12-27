@@ -227,6 +227,156 @@ void main() {
       expect(find.text('Default'), findsOneWidget);
     },
   );
+  testWidgets(
+    'Nested dimensions replace one axis at a time and resolve before alignment',
+    (t) async {
+      t.view.devicePixelRatio = 1;
+      addTearDown(t.view.reset);
+      Future<void> check(
+        String renderer,
+        double width,
+        Size inside,
+        double left,
+        double height,
+      ) async {
+        t.view.physicalSize = Size(width, 800);
+        await t.pumpWidget(
+          MaterialApp(
+            home: Scaffold(
+              body: SingleChildScrollView(
+                child: HugAppearance(
+                  renderer: renderer,
+                  layers: const [],
+                  child: HugVisualBlock(
+                    node: const {
+                      'kind': 'column',
+                      'max_width': 510,
+                      'variants': {
+                        'narrow': {'width': 340},
+                      },
+                      'children': [
+                        {
+                          'kind': 'column',
+                          'id': 'panel',
+                          'padding': 8,
+                          'min_width': 290,
+                          'max_width': 300,
+                          'min_height': 120,
+                          'max_height': 120,
+                          'variants': {
+                            'native+narrow': {
+                              'width': 'auto',
+                              'height': 'auto',
+                            },
+                            'web': {
+                              'width': {'max': 200},
+                              'height': {'max': 52},
+                              'padding': 12,
+                              'align': 'center',
+                            },
+                            'web+narrow': {
+                              'width': 196,
+                              'height': {'min': 142},
+                              'align': 'end',
+                            },
+                          },
+                          'children': [
+                            {
+                              'kind': 'label',
+                              'text': 'Inside',
+                              'id': 'label',
+                              'min_height': 64,
+                            },
+                          ],
+                        },
+                      ],
+                    },
+                    render: (_) => throw StateError('Display only'),
+                  ),
+                ),
+              ),
+            ),
+          ),
+        );
+        await t.pumpAndSettle();
+        // The outer slot fills its parent. Measure the inner slot to include
+        // the resolved padding and to detect a stale minimum causing scroll.
+        final child = find.byKey(const ValueKey('label'));
+        expect(t.getSize(child), inside);
+        expect(t.getTopLeft(child).dx, left);
+        expect(t.getSize(find.byKey(const ValueKey('panel'))).height, height);
+        expect(t.takeException(), isNull);
+      }
+
+      await check('native', 1024, const Size(284, 64), 8, 120);
+      await check('web', 1024, const Size(176, 64), 167, 52);
+      await check('web', 390, const Size(172, 64), 156, 142);
+      await check('native', 390, const Size(324, 64), 8, 80);
+      await check('native', 1024, const Size(284, 64), 8, 120);
+    },
+  );
+
+  testWidgets(
+    'Changing ancestor and tool bounds keeps the focused draft and reader mounted',
+    (t) async {
+      final session = _Session();
+      await session.open(t, const {
+        'kind': 'column',
+        'visual_block': true,
+        'variants': {
+          'wide': {
+            'width': 720,
+            'height': {'max': 740},
+          },
+        },
+        'children': [
+          {
+            ..._writer,
+            'max_width': 480,
+            'variants': {
+              'narrow': {'width': 'auto', 'height': 320},
+            },
+          },
+          {
+            ..._reader,
+            'variants': {
+              'narrow': {
+                'height': {'max': 180},
+                'width': {'min': 300},
+              },
+            },
+          },
+        ],
+      });
+      t.view.physicalSize = const Size(390, 900);
+      await t.pumpAndSettle();
+      await t.enterText(find.byType(TextField), 'Painting');
+      await t.pumpAndSettle();
+      final focus = FocusManager.instance.primaryFocus;
+      expect(focus, isNotNull);
+      final narrow = t.getSize(find.byType(TextField)).width;
+      for (final width in [1024.0, 390.0]) {
+        t.view.physicalSize = Size(width, 900);
+        await t.pumpAndSettle();
+        expect(FocusManager.instance.primaryFocus, same(focus));
+        expect(find.text('Painting'), findsOneWidget);
+        expect(
+          t.getSize(find.byType(TextField)).width,
+          width == 390 ? equals(narrow) : greaterThan(narrow),
+        );
+        expect(
+          t.getSize(find.byKey(const ValueKey('compose'))).width,
+          width == 390 ? 358.0 : 720.0,
+        );
+        if (width == 390)
+          expect(t.getSize(find.byKey(const ValueKey('compose'))).height, 320);
+        expect(session.reads, 1);
+        expect(session.writes, 0);
+        expect(t.takeException(), isNull);
+      }
+    },
+  );
+
   testWidgets('launch visits only the reviewed tab in a sidebar, once', (
     t,
   ) async {
