@@ -919,6 +919,10 @@ def _library_session(args, aw):
         raise Unsupported(
             "The library changed or the input types do not match. Review the selected function and --type choices again."
         ) from None
+    return _library_form(function, aw)
+
+
+def _library_form(function, aw):
     with _worker.planning():
         plan = _worker._handler(
             function, _worker.resolved_signature(function), "ui", None, aw
@@ -966,6 +970,7 @@ def main():
     )
     parser.add_argument("--page", help="Select a fixed local page route.")
     parser.add_argument("--project-review", help=argparse.SUPPRESS)
+    parser.add_argument("--browse-library", type=Path, help=argparse.SUPPRESS)
     parser.add_argument(
         "--trust-library",
         action="store_true",
@@ -982,6 +987,15 @@ def main():
     library = (
         args.trust_library or args.library_root or args.library_review or args.types
     )
+    if args.browse_library is not None and (
+        not args.browse_library.is_absolute()
+        or remote
+        or args.sign_in
+        or args.page is not None
+        or args.project_review is not None
+        or library
+    ):
+        parser.error("Choose a single library to browse without launch options.")
     if library and (
         not args.trust_library
         or len(args.library_root) != 1
@@ -1036,10 +1050,19 @@ def main():
             selected_text=reply["contract"]["text"],
         )
         return web(session, args.no_open) if args.web else desktop(session)
-    if library:
+    if library or args.browse_library is not None:
 
         def launch_library(aw):
-            session = _library_session(args, aw)
+            if library:
+                session = _library_session(args, aw)
+            else:
+                from hug._flutter_library import Library
+
+                session = Library(
+                    args.browse_library,
+                    args.target,
+                    lambda function: _library_form(function, aw),
+                )
             return web(session, args.no_open) if args.web else desktop(session)
 
         return _worker._async_worker(launch_library)

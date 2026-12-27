@@ -1,8 +1,48 @@
+import 'dart:async';
+
 import 'package:flutter_test/flutter_test.dart';
 import 'package:hug_flutter/application.dart';
 import 'package:material_ui/material_ui.dart';
 
 void main() {
+  testWidgets('a delayed denial restores a blank, editable password field', (
+    tester,
+  ) async {
+    final pending = Completer<Data>();
+    var attempts = 0;
+    await tester.pumpWidget(
+      Application(
+        request: (message) async {
+          if (message['action'] == 'open') return {'sign_in': '/review'};
+          attempts++;
+          return pending.future;
+        },
+      ),
+    );
+    await tester.pumpAndSettle();
+    final field = find.byType(TextField);
+    final initial = tester.widget<TextField>(field);
+    await tester.enterText(field, 'rejected');
+    await tester.tap(find.text('Sign in'));
+    await tester.pumpAndSettle();
+    expect(initial.controller!.text, isEmpty);
+    expect(field, findsNothing);
+    await tester.tap(find.text('Checking access…'));
+    expect(attempts, 1);
+
+    pending.complete({'denied': true});
+    await tester.pumpAndSettle();
+    final retry = tester.widget<TextField>(field);
+    expect(retry.obscureText, isTrue);
+    expect(retry.readOnly, isFalse);
+    expect(retry.focusNode!.hasFocus, isTrue);
+    expect(retry.controller!.text, isEmpty);
+    tester.testTextInput.enterText('replacement');
+    await tester.pump();
+    expect(retry.controller!.text, 'replacement');
+    expect(attempts, 1);
+  });
+
   testWidgets(
     'sign-in clears rejected credentials and revocation retires the page',
     (tester) async {
