@@ -36,6 +36,70 @@ Widget host(
 );
 
 void main() {
+  testWidgets(
+    'Identical display strings follow the original slot, never the first match',
+    (t) async {
+      Widget records(List<List<String>> rows) => MaterialApp(
+        home: Scaffold(
+          body: SingleChildScrollView(
+            child: HugRecords(
+              columns: const ['Name', 'Hidden'],
+              fieldNames: const ['name', 'hidden'],
+              rows: rows,
+              presentation: const {
+                'shared': {
+                  'kind': 'selection',
+                  'fields': ['name'],
+                  'search': true,
+                  'title': 'name',
+                },
+              },
+            ),
+          ),
+        ),
+      );
+      final rows = [
+        ['Other', 'private0'],
+        ['Pack', 'private1'],
+        ['Pack', 'private2'],
+      ];
+      final menu = find.byType(DropdownButton<int>);
+      await t.pumpWidget(records(rows));
+      await t.tap(menu);
+      await t.pumpAndSettle();
+      await t.tap(find.text('3 · Pack').last);
+      await t.pumpAndSettle();
+      await t.enterText(find.byType(TextField), 'Pack');
+      await t.pumpAndSettle();
+      expect(t.widget<DropdownButton<int>>(menu).value, 1);
+      expect(find.bySemanticsLabel(RegExp('private')), findsNothing);
+      await t.pumpWidget(records([rows[0], rows[2], rows[1]]));
+      await t.pumpAndSettle();
+      expect(t.widget<DropdownButton<int>>(menu).value, isNull);
+      expect(find.text('Clear selection'), findsNothing);
+      expect(
+        t.widget<TextField>(find.byType(TextField)).controller!.text,
+        'Pack',
+      );
+    },
+  );
+
+  testWidgets(
+    'Calendar keeps the selected day while a preceding row is filtered out',
+    (t) async {
+      await t.pumpWidget(host('calendar'));
+      await t.tap(find.widgetWithText(TextButton, '2'));
+      await t.pumpAndSettle();
+      expect(find.text('Sort'), findsOneWidget);
+      await t.enterText(find.byType(TextField), 'Sort');
+      await t.pumpAndSettle();
+      await t.tap(find.bySemanticsLabel('Clear search'));
+      await t.pumpAndSettle();
+      expect(find.text('Sort'), findsOneWidget);
+      expect(find.text('Pack'), findsNothing);
+    },
+  );
+
   for (final kind in [
     'auto',
     'table',
