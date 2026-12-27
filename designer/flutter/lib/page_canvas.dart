@@ -330,6 +330,7 @@ class _Canvas extends StatelessWidget {
     final actions = <Widget>[
       if ((formKey == null || layer.path.isEmpty) &&
           run != null &&
+          (doc['page_parameter'] == null || layer.path.isEmpty) &&
           kind != 'opaque')
         run!(layer.path.isEmpty ? null : _address(layer.path)),
     ];

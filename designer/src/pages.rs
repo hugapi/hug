@@ -199,6 +199,20 @@ pub fn describe(path: &Path, name: &str, snapshot: &Snapshot) -> Result<Option<V
         .as_deref()
         .is_some_and(|path| !hug_source::literal_route(path))
     {
+        if let Some(numeric) = hug_source::numeric_pages_from_text(path, text)?
+            .into_iter()
+            .find(|p| {
+                !inputs.ambiguous
+                    && p.layout.name == name
+                    && p.layout.route == page.route
+                    && p.layout.root.kind != "opaque"
+            })
+        {
+            let mut doc = document(path, &inputs.revision, &numeric.layout,
+                Some(format!("Read-only template. Choose Run app and enter a public {} for this launch. Computed content stays in Python.",numeric.parameter)));
+            doc["page_parameter"] = json!(numeric.parameter);
+            return Ok(Some(doc));
+        }
         return Ok(Some(json!({
             "revision": inputs.revision, "name":page.name,"line":page.line,
             "surfaces":["page"], "overrides":{}, "incoming_navigation":[],

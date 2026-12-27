@@ -1,3 +1,4 @@
+import 'package:material_ui/material_ui.dart' show TextField;
 import 'package:flutter_test/flutter_test.dart';
 import 'package:hug_studio_flutter/launch_actions.dart';
 import 'package:hug_studio_flutter/projection.dart';
@@ -102,6 +103,58 @@ Future<Session> check(
 }
 
 void main() {
+  for (final route in ['/books/7', '/books/9']) {
+    testWidgets('verify one numeric page review $route', (t) async {
+      const template = '/books/{book_id}';
+      final s = Session()
+        ..review = {
+          ...review,
+          'focus_node': null,
+          'sign_in': false,
+          'route': route,
+          'page_parameter': 'book_id',
+          'page_template': template,
+          'page_param': '7',
+          'page_context': {...context, 'focus': null, 'actor': null},
+        };
+      await mount(
+        t,
+        s,
+        actions: LaunchActions(
+          call: s.call,
+          target: 4,
+          document: {
+            'name': 'home',
+            'file': 'tools/events.py',
+            'revision': 'revision',
+            'page_parameter': 'book_id',
+            'page': {
+              'route': template,
+              'root': {'kind': 'heading'},
+            },
+          },
+        ),
+      );
+      await tap(t, 'Run app');
+      for (final value in ['00', '2147483648', '-1', '7']) {
+        await t.enterText(find.byType(TextField), value);
+        await t.pumpAndSettle();
+        await tap(t, 'Browser');
+        if (value != '7') expect(s.operations, ['runstatus']);
+      }
+      expect(s.calls.last['page_param'], '7');
+      expect(
+        find.text('Trust and run'),
+        route == '/books/7' ? findsOneWidget : findsNothing,
+      );
+      if (route == '/books/7') {
+        expect(find.text('Page /books/7'), findsOneWidget);
+        await tap(t, 'Cancel');
+        await tap(t, 'Run app');
+        expect(find.text('7'), findsNothing);
+      }
+    });
+  }
   for (final leaf in ['field/task.note', 'action', 'result']) {
     testWidgets('Review $leaf at the verified guarded placement only', (
       t,

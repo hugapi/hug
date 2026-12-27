@@ -188,7 +188,7 @@ class _Selection {
     return null;
   }
 
-  bool matches(Data result) {
+  bool matches(Data result, String? value) {
     if (result['focus_node'] != fields['focus_node'] ||
         result['visual_revision'] != fields['visual_revision'] ||
         !mapEquals(result['focus'] as Map?, fields['focus'] as Map?))
@@ -204,7 +204,7 @@ class _Selection {
           (result['review'] as String).trim().isNotEmpty;
     }
     if (source) {
-      if (!_matchesPage(result)) return false;
+      if (!_matchesPage(result, value)) return false;
       return result['name'] == name &&
           result['target'] == fields['target'] &&
           (file == null || file == result['file']) &&
@@ -233,7 +233,13 @@ class _Selection {
 
   // Review the same saved page and placement that opened this dialog.
   // Nothing in this comparison becomes an argument to a live provider.
-  bool _matchesPage(Data result) {
+  bool _matchesPage(Data result, String? value) {
+    final parameter = page?['page_parameter'];
+    if (result['page_parameter'] != parameter ||
+        result['page_param'] != value ||
+        result['page_template'] !=
+            (parameter == null ? null : page?['page']['route']))
+      return false;
     final doc = page;
     final context = result['page_context'];
     if (doc == null) return context == null && result['sign_in'] != true;
@@ -242,7 +248,13 @@ class _Selection {
     if (file == null ||
         route is! String ||
         context is! Data ||
-        result['route'] != route ||
+        (parameter == null
+            ? result['route'] != route
+            : (actor != null ||
+                  value == null ||
+                  !route.endsWith('/{$parameter}') ||
+                  result['route'] !=
+                      '${route.substring(0, route.lastIndexOf('/'))}/$value')) ||
         result['sign_in'] != (actor != null) ||
         context['revision'] != doc['revision'] ||
         !mapEquals(context['actor'] as Map?, actor as Map?))
@@ -579,6 +591,12 @@ class _RunState extends State<_RunDialog> {
   String? message;
   bool busy = false, retry = false;
   int sequence = 0;
+  String id = '';
+  bool get validId =>
+      id.length <= 10 &&
+      RegExp(r'^(0|[1-9][0-9]*)$').hasMatch(id) &&
+      int.parse(id) <= 2147483647;
+  String? get parameter => widget.selection?.page?['page_parameter'] as String?;
 
   @override
   void initState() {
@@ -612,7 +630,7 @@ class _RunState extends State<_RunDialog> {
         if (reply['kind'] != action['surface'] ||
             reply['approval'] is! String ||
             (reply['approval'] as String).isEmpty ||
-            !widget.selection!.matches(reply)) {
+            !widget.selection!.matches(reply, action['page_param'])) {
           throw const FormatException(
             'The review does not match this selection. Refresh from disk.',
           );
@@ -659,10 +677,19 @@ class _RunState extends State<_RunDialog> {
       OutlinedButton.icon(
         icon: Icon(icon),
         label: Text(text),
-        onPressed: () {
-          final selected = widget.selection!;
-          request({'op': selected.review, ...selected.fields, 'surface': kind});
-        },
+        onPressed: parameter != null && !validId
+            ? null
+            : () {
+                final selected = widget.selection!;
+                final value = id;
+                id = '';
+                request({
+                  'op': selected.review,
+                  ...selected.fields,
+                  'surface': kind,
+                  if (parameter != null) 'page_param': value,
+                });
+              },
       );
 
   List<Widget> consent(Data info) => [
@@ -692,6 +719,8 @@ class _RunState extends State<_RunDialog> {
         ...widget.selection!.pageDetails(context),
       if (info['functions'] case final List names)
         Text('Opens ${names.join(', ')}.'),
+      if (parameter != null)
+        Text("${info['page_template']} · $parameter = ${info['page_param']}"),
       if (info['functions'] == null && info['route'] is String)
         Text("Page ${info['route']}"),
       if (info['libraries'] case final List libraries)
@@ -793,6 +822,22 @@ class _RunState extends State<_RunDialog> {
                         ? 'Choose where to browse saved modules. Each module needs separate review before it can run.'
                         : 'Choose where to run the saved app on this computer. Review the code and its effects before starting.',
                   ),
+                  if (parameter != null) ...[
+                    Text("Template ${selected.page!['page']['route']}"),
+                    TextField(
+                      enableSuggestions: false,
+                      autocorrect: false,
+                      autofillHints: null,
+                      decoration: InputDecoration(
+                        labelText: 'Public $parameter',
+                        helperText: 'Use a public test ID only. It appears in the launch command.',
+                        helperMaxLines: 3,
+                        errorText: id.isEmpty || validId ? null : 'Enter 0 to 2147483647 without signs or leading zeros.',
+                        errorMaxLines: 3,
+                      ),
+                      onChanged: (text) => setState(() => id = text),
+                    ),
+                  ],
                   Wrap(
                     spacing: 8,
                     runSpacing: 8,
