@@ -166,22 +166,72 @@ Widget _jsonRecords(_RecordView view) {
   );
 }
 
-// Compute sums exactly in decimal from the display strings. Integer inputs
-// can exceed JavaScript's safe integer range, even for a single record.
+// Parse the projected text exactly. Even one integer can exceed the
+// JavaScript safe range, and rounding a binary float can lose decimal ties.
+final _decimalSyntax = RegExp(
+  r'^(-?)([0-9]+)(?:\.([0-9]+))?(?:[eE]([+-]?[0-9]{1,3}))?$',
+);
+
+(BigInt, int)? _decimalParts(String value) {
+  if (value.length > 32) return null;
+  final match = _decimalSyntax.firstMatch(value);
+  if (match == null) return null;
+  final fraction = match[3] ?? '';
+  return (
+    BigInt.parse('${match[1]}${match[2]}$fraction'),
+    fraction.length - int.parse(match[4] ?? '0'),
+  );
+}
+
+String? _fixedDecimal(String value, int places) {
+  if (value == '—') return value;
+  final parts = _decimalParts(value);
+  if (parts == null) return null;
+  final (digits, scale) = parts;
+  final factor = BigInt.from(10).pow((scale - places).abs());
+  // Round the magnitude half up, then restore the sign unless rounded to zero.
+  final units = scale > places
+      ? (digits.abs() + (factor >> 1)) ~/ factor
+      : digits.abs() * factor;
+  final sign = digits.isNegative && units != BigInt.zero ? '-' : '';
+  if (places == 0) return '$sign$units';
+  final text = units.toString().padLeft(places + 1, '0');
+  final split = text.length - places;
+  return '$sign${text.substring(0, split)}.${text.substring(split)}';
+}
+
+// Only mutate the new display projection. Local search, visible values
+// and accessible labels consume these same strings. A new snapshot, a
+// different target, and every other renderer start with the original rows.
+bool _formatProjection(
+  Object? rules,
+  List<dynamic> fields,
+  List<List<String>> rows,
+) {
+  if (rules is! Map) return false;
+  for (final entry in rules.entries) {
+    final index = fields.indexOf(entry.key);
+    final places = entry.value;
+    if (index < 0 || places is! int || places < 0 || places > 6) return false;
+    for (final row in rows) {
+      final display = _fixedDecimal(row[index], places);
+      if (display == null) return false;
+      row[index] = display;
+    }
+  }
+  return true;
+}
+
 class _Total {
   BigInt _sum = BigInt.zero;
   int _places = 0;
 
   double? add(String value) {
-    if (value.length > 32) return null;
-    final match = RegExp(
-      r'^(-?)([0-9]+)(?:\.([0-9]+))?(?:[eE]([+-]?[0-9]{1,3}))?$',
-    ).firstMatch(value);
+    final parts = _decimalParts(value);
+    if (parts == null) return null;
+    final (digits, places) = parts;
     final amount = double.tryParse(value);
-    if (match == null || amount == null || !amount.isFinite) return null;
-    final fraction = match[3] ?? '';
-    final places = fraction.length - int.parse(match[4] ?? '0');
-    final digits = BigInt.parse('${match[1]}${match[2]}$fraction');
+    if (amount == null || !amount.isFinite) return null;
     if (amount == 0 && digits != BigInt.zero) return null;
     if (places > _places) {
       _sum *= BigInt.from(10).pow(places - _places);
