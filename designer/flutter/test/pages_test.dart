@@ -1092,4 +1092,66 @@ void main() {
     expect(find.text('Page link'), findsNothing);
     expect(find.text('Local PNG'), findsNothing);
   });
+  testWidgets(
+    'Only explicit destructive forms warn, including unsupported previews',
+    (t) async {
+      Data form(String name, String? flag, {bool unsupported = false}) => {
+        'kind': 'form',
+        'target': name,
+        'fields': [if (unsupported) 'file'],
+        'properties': {
+          'button': {'value': 'Run $name'},
+          if (flag != null) 'destructive': {'value': flag},
+        },
+      };
+      final doc = {
+        ..._doc,
+        'site_routes': [
+          _site,
+          {'name': 'thanks', 'route': '/thanks', 'guarded': false},
+        ],
+        'page': {
+          'name': 'home',
+          'route': '/',
+          'root': {
+            'kind': 'column',
+            'children': [
+              form('erase', 'true'),
+              form('preview', 'false'),
+              form('remove', null),
+              form('purge', 'true', unsupported: true),
+            ],
+          },
+        },
+      };
+      await _open(
+        t,
+        (payload) async => switch (payload['op']) {
+          'actors' => _project,
+          'open' => doc,
+          _ => throw StateError('Unexpected operation'),
+        },
+      );
+      expect(find.text('Destructive action'), findsOneWidget);
+      expect(find.textContaining('Destructive action · purge'), findsOneWidget);
+      expect(find.text('Success destination'), findsNWidgets(2));
+      final controls = t.widgetList<HugForm>(find.byType(HugForm));
+      expect(
+        controls
+            .where((w) => w.form['destructive'] == true)
+            .single
+            .form['title'],
+        'erase',
+      );
+      expect(controls.every((w) => w.inert), isTrue);
+      expect(
+        t
+            .widget<FilledButton>(
+              find.widgetWithText(FilledButton, 'Run erase'),
+            )
+            .onPressed,
+        isNull,
+      );
+    },
+  );
 }

@@ -663,6 +663,7 @@ class _EditorState extends State<_Editor> {
           }, (s) => update(() => form.focus = s)),
         if (d.kind == 'set_form_success' &&
             d.doc!['actor'] == null &&
+            _property(d.layer!.node, 'destructive') != 'true' &&
             _destinations(d.doc!).isNotEmpty &&
             route == null)
           const Text(

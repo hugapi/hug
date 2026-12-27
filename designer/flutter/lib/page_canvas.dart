@@ -257,6 +257,7 @@ class _Canvas extends StatelessWidget {
           action('set_form_success', 'After success');
         }
         if (doc['actor'] == null &&
+            _property(node, 'destructive') != 'true' &&
             focus == null &&
             (destination != null || _destinations(doc).isNotEmpty)) {
           action('set_success_destination', 'Success destination');
@@ -426,7 +427,13 @@ class _Canvas extends StatelessWidget {
         'default': null,
       });
     }
+    final destructive = _property(node, 'destructive') == 'true';
     if (fields.length != names.length || fields.length != inputs.length) {
+      if (destructive)
+        return _banner(
+          "Destructive action · ${node['target']} · Review this form in Python before running.",
+          error: true,
+        );
       return Text(
         'Form · ${node['target']} (${names.join(', ')}) · inspect controls in Python',
       );
@@ -438,6 +445,7 @@ class _Canvas extends StatelessWidget {
         'id': _address(layer.path),
         'title': node['target'] ?? 'Form',
         'button': _property(node, 'button') ?? node['target'],
+        if (destructive) 'destructive': true,
         'fields': fields,
       },
       submit: (_) => throw StateError('Disabled editor preview'),
