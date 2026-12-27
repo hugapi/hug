@@ -552,6 +552,50 @@ class _CanvasState extends State<_Canvas> {
     });
   }
 
+  Future<void> editRefresh(_RefreshLinks links) => guard(() async {
+    if (blank || creating || !VisualProperties.commitFocused() || model.dirty)
+      return;
+    final selection = await links.choose(context);
+    if (!mounted || selection == null) return;
+    final request = <String, dynamic>{
+      'op': 'adaptive_refresh',
+      'scope': model.scope,
+      'visual_revision': model.source['revision'],
+      'reader': selection.reader,
+      'writers': selection.writers,
+    };
+    final reply = await widget.request(request);
+    if (!mounted) return;
+    final diff = reply['diff'], digest = reply['digest'];
+    if (diff is! String ||
+        diff.isEmpty ||
+        digest is! String ||
+        digest.isEmpty) {
+      throw const FormatException('No Python change to review.');
+    }
+    if (!await _confirm(
+          context,
+          title: 'Review refresh connections',
+          message: [model.scope, ..._strings(reply['review'])].join('\n\n'),
+          diff: diff,
+          consent: 'I reviewed the Python and reader calls.',
+          accept: 'Save changes',
+        ) ||
+        !mounted)
+      return;
+    final response = await widget.request({
+      ...request,
+      'digest': digest,
+      'acknowledged': true,
+    });
+    if (response['saved'] != true) {
+      throw const FormatException(
+        'Save not confirmed. Check Python before trying again.',
+      );
+    }
+    await reload();
+  });
+
   Future<void> refresh() => guard(() => reload(compare: model.dirty));
 
   Future<void> review({bool history = false}) => guard(() async {
@@ -599,7 +643,9 @@ class _CanvasState extends State<_Canvas> {
       ].join('\n\n'),
       diff: diff,
       accept: history
-          ? (plan['history'] == 'undo' ? 'Undo layout' : 'Redo layout')
+          ? reply['refresh_history'] == true
+                ? (plan['history'] == 'undo' ? 'Undo Python' : 'Redo Python')
+                : (plan['history'] == 'undo' ? 'Undo layout' : 'Redo layout')
           : 'Save changes',
     ))
       return;
@@ -1828,6 +1874,7 @@ class _CanvasState extends State<_Canvas> {
                     .firstOrNull;
                 if (node != null) select(node['id']);
               },
+              blank || creating ? null : editRefresh,
             )
           : null,
       key: ValueKey('$generation-${block['id']}'),

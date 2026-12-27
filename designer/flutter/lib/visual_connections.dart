@@ -7,15 +7,18 @@ class _Connections extends StatelessWidget {
     this.changed,
     this.linkView,
     this.visit,
+    this.editRefresh,
   );
   final VisualDesign model;
   final String tool;
+  final ValueChanged<_RefreshLinks>? editRefresh;
   final ValueChanged<Data?> changed;
   final ValueChanged<String> visit;
   final ValueChanged<String?> linkView;
 
   @override
   Widget build(BuildContext context) {
+    final refresh = _RefreshLinks(model, tool);
     final result = model.results[tool];
     final source = model.resultSources[tool] as String?;
     final dependents = model.following(tool);
@@ -47,6 +50,15 @@ class _Connections extends StatelessWidget {
               Text(
                 "${collection['model']} · ${storageEffect(collection['provider'], op)}",
               ),
+        if (editRefresh != null && refresh.readers.isNotEmpty) ...[
+          OutlinedButton.icon(
+            onPressed: model.dirty ? null : () => editRefresh!(refresh),
+            icon: const Icon(Icons.sync),
+            label: const Text('Refresh connections'),
+          ),
+          if (model.dirty)
+            const Text('Save or undo layout edits before changing Python.'),
+        ],
         if (updates.isNotEmpty)
           Text('On success, refresh ${updates.map(name).join(', ')}.'),
         for (final reader in updates) ...[
@@ -267,4 +279,127 @@ class _MappingState extends State<_Mapping> {
       ),
     ],
   );
+}
+
+// Keep implicit snapshots separate. Only edit a declaration when all
+// current writers are visible, so a hidden link cannot be dropped.
+class _RefreshLinks {
+  _RefreshLinks(this.model, String tool) : selected = tool.split(':').last;
+  final VisualDesign model;
+  final String selected;
+  late final Data metadata = model.source['refresh'] ?? <String, dynamic>{};
+  late final visible = model.members.toSet();
+  late final writers = _strings(metadata['writers'])
+      .where((name) => visible.contains('${model.scope}:$name'))
+      .toSet();
+  List<String> current(String reader) => _strings(metadata['current']?[reader]);
+  bool paged(String reader) =>
+      model.results['${model.scope}:$reader']?['page_size'] != null;
+  late final readers = [
+    for (final reader in _strings(metadata['readers']))
+      if (visible.contains('${model.scope}:$reader') &&
+          (selected == reader || writers.contains(selected)) &&
+          writers.any((name) => name != reader) &&
+          current(reader)
+              .every((name) => name != reader && writers.contains(name)))
+        reader,
+  ];
+
+  Future<({String reader, List<String> writers})?> choose(
+    BuildContext context,
+  ) async {
+    final reader = readers.length == 1
+        ? readers.single
+        : await showDialog<String>(
+            context: context,
+            builder: (ctx) => AlertDialog(
+              title: const Text('Refresh connections'),
+              scrollable: true,
+              content: Column(
+                crossAxisAlignment: CrossAxisAlignment.stretch,
+                children: [
+                  const Text('Choose the result to refresh.'),
+                  for (final name in readers)
+                    TextButton(
+                      onPressed: () => Navigator.pop(ctx, name),
+                      child: Text('Read $name'),
+                    ),
+                ],
+              ),
+              actions: [
+                TextButton(
+                  onPressed: () => Navigator.pop(ctx),
+                  child: const Text('Cancel'),
+                ),
+              ],
+            ),
+          );
+    if (reader == null || !context.mounted) return null;
+    final before = current(reader).toSet();
+    final after = {...before};
+    final confirmed = await showDialog<bool>(
+      context: context,
+      builder: (ctx) => StatefulBuilder(
+        builder: (ctx, update) {
+          final changed =
+              after.length != before.length || !after.containsAll(before);
+          final missing = paged(reader) && after.isEmpty;
+          return AlertDialog(
+            title: Text('Read $reader'),
+            scrollable: true,
+            content: SizedBox(
+              width: 460,
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  const Text(
+                    'Choose which successful actions refresh this result. The running app calls the Python reader on open and after each selected action succeeds.',
+                  ),
+                  Text(
+                    paged(reader)
+                        ? "History reads one page at a time."
+                        : "A declared list reader can return up to 100 rows.",
+                  ),
+                  for (final name in writers)
+                    if (name != reader)
+                      CheckboxListTile(
+                        contentPadding: EdgeInsets.zero,
+                        title: Text('After $name succeeds'),
+                        value: after.contains(name),
+                        onChanged: (enabled) => update(() {
+                          if (enabled == true) {
+                            after.add(name);
+                          } else {
+                            after.remove(name);
+                          }
+                        }),
+                      ),
+                  if (missing)
+                    const Text('A paged result needs at least one action.')
+                  else if (changed && after.isEmpty)
+                    const Text(
+                      'Remove the explicit refresh declaration. Automatic list snapshots may still update.',
+                    ),
+                ],
+              ),
+            ),
+            actions: [
+              TextButton(
+                onPressed: () => Navigator.pop(ctx),
+                child: const Text('Cancel'),
+              ),
+              FilledButton(
+                onPressed: changed && !missing
+                    ? () => Navigator.pop(ctx, true)
+                    : null,
+                child: const Text('Review Python'),
+              ),
+            ],
+          );
+        },
+      ),
+    );
+    if (confirmed != true) return null;
+    return (reader: reader, writers: after.toList());
+  }
 }
