@@ -10,6 +10,7 @@ import 'appearance.dart';
 import 'controls.dart';
 import 'projection.dart';
 import 'visual_sources.dart';
+import 'visual_palette.dart' show visualContainers, visualItems;
 import 'visual_block.dart';
 import 'visual_design.dart';
 
@@ -683,11 +684,22 @@ class _Pane extends StatelessWidget {
   }
 }
 
-String _label(Data b) => switch (b['kind']) {
-  'tool' => b['form']?['title'] ?? b['target'] ?? 'Tool',
-  'spacer' => 'Spacer',
-  _ => b['label'] ?? b['text'] ?? b['kind'] ?? 'Content',
-};
+// The selection handle always needs a name, even while text is temporarily
+// empty. These fallbacks never become content or image alternatives in the app.
+String _label(Data b) {
+  final kind = b['kind'];
+  if (kind == 'tool') return b['form']?['title'] ?? b['target'] ?? 'Tool';
+  final item = visualItems[kind];
+  if (item == null) return 'Unsupported component';
+  for (final value in [b['label'], b['text']]) {
+    if (value is String && value.trim().isNotEmpty) return value.trim();
+  }
+  final symbol = b['icon'];
+  if (kind == 'icon' && symbol is String && symbol.isNotEmpty) {
+    return '${symbol[0].toUpperCase()}${symbol.substring(1)} icon';
+  }
+  return visualContainers.contains(kind) ? kind : item.$1;
+}
 
 /// The host supplies visible placements in reading order. Keep the editor's
 /// selection (including a field within a tool) visible on both devices.
