@@ -69,6 +69,47 @@ Future<void> _tap(WidgetTester t, Finder finder) async {
 }
 
 void main() {
+  testWidgets('Custom cards group the projected page and reuse it in a table', (
+    tester,
+  ) async {
+    Future<void> render(String group) => tester.pumpWidget(
+      MaterialApp(
+        home: Scaffold(
+          body: SingleChildScrollView(
+            child: SizedBox(
+              width: 260,
+              child: HugRecords(
+                columns: _columns,
+                fieldNames: _names,
+                rows: _rows,
+                presentation: {
+                  'shared': {
+                    'kind': 'custom',
+                    'title': 'task',
+                    'fields': ['task', 'hours'],
+                    'format': 'uppercase',
+                    'group': group,
+                    'badge': 'hours',
+                    'icon': 'task',
+                    'companion': 'table',
+                  },
+                },
+              ),
+            ),
+          ),
+        ),
+      ),
+    );
+    await render('task');
+    expect(find.text("Task · Inspect (2)"), findsOneWidget);
+    expect(find.text('INSPECT'), findsNWidgets(2));
+    expect(find.byIcon(Icons.task_alt), findsNWidgets(5));
+    expect(find.text('Same page · table'), findsOneWidget);
+    expect(find.textContaining('hidden-'), findsNothing);
+    await render('unmapped');
+    expect(find.textContaining('Check the result view'), findsOneWidget);
+    expect(find.textContaining('hidden-'), findsNothing);
+  });
   testWidgets(
     'Summary counts the current page and totals displayed decimal strings exactly',
     (t) async {

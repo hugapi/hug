@@ -399,3 +399,130 @@ DateTime? _day(String stamp) {
   }
   return date;
 }
+
+// Only accepts the already projected page. Both representations share it.
+Widget? _customRecords(_RecordView view, Map props) {
+  const icons = {
+    'note': Icons.notes,
+    'person': Icons.person_outline,
+    'event': Icons.event,
+    'place': Icons.place_outlined,
+    'task': Icons.task_alt,
+  };
+  final title = view.title;
+  final icon = icons[props['icon']];
+  final companion = props['companion'];
+  final format = props['format'] ?? 'plain';
+  if (title == null ||
+      (props['icon'] != null && icon == null) ||
+      !const {'plain', 'uppercase', 'lowercase'}.contains(format) ||
+      companion != null &&
+          !const {'table', 'list', 'cards'}.contains(companion))
+    return null;
+  for (final role in ['group', 'badge']) {
+    if (props[role] != null && !view.names.contains(props[role])) return null;
+  }
+  if (view.rows.isEmpty) return view;
+  final group = props['group'] == null
+      ? null
+      : view.names.indexOf(props['group']);
+  final badge = props['badge'] == null
+      ? null
+      : view.names.indexOf(props['badge']);
+  final groups = <String, List<List<String>>>{};
+  for (final row in view.rows) {
+    groups.putIfAbsent(group == null ? '' : row[group], () => []).add(row);
+  }
+  return Builder(
+    builder: (context) {
+      final theme = Theme.of(context);
+      Widget tile(List<String> row) {
+        final heading = switch (format) {
+          'uppercase' => row[title].toUpperCase(),
+          'lowercase' => row[title].toLowerCase(),
+          _ => row[title],
+        };
+        return Card(
+          child: Padding(
+            padding: const EdgeInsets.all(16),
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.stretch,
+              spacing: 8,
+              children: [
+                Row(
+                  children: [
+                    if (icon != null) ...[
+                      Icon(icon, color: theme.colorScheme.primary),
+                      const SizedBox(width: 10),
+                    ],
+                    Expanded(
+                      child: Text(heading, style: theme.textTheme.titleLarge),
+                    ),
+                  ],
+                ),
+                if (view.subtitle case final i?)
+                  Text(row[i], style: theme.textTheme.bodyLarge),
+                if (badge != null)
+                  Align(
+                    alignment: AlignmentDirectional.centerStart,
+                    child: Container(
+                      decoration: BoxDecoration(
+                        borderRadius: BorderRadius.circular(14),
+                        color: theme.colorScheme.secondaryContainer,
+                      ),
+                      padding: const EdgeInsets.symmetric(
+                        vertical: 4,
+                        horizontal: 12,
+                      ),
+                      child: Text(
+                        row[badge],
+                        semanticsLabel: '${view.columns[badge]}: ${row[badge]}',
+                        style: theme.textTheme.labelLarge?.copyWith(
+                          color: theme.colorScheme.onSecondaryContainer,
+                        ),
+                      ),
+                    ),
+                  ),
+                for (final (i, column) in view.columns.indexed)
+                  if (!{title, view.subtitle, group, badge}.contains(i))
+                    Text('$column · ${row[i]}'),
+              ],
+            ),
+          ),
+        );
+      }
+
+      return Column(
+        crossAxisAlignment: CrossAxisAlignment.stretch,
+        spacing: 8,
+        children: [
+          for (final section in groups.entries) ...[
+            if (group != null)
+              Semantics(
+                header: true,
+                child: Text(
+                  '${view.columns[group]} · ${section.key} (${section.value.length})',
+                  style: theme.textTheme.titleMedium,
+                ),
+              ),
+            for (final row in section.value) tile(row),
+          ],
+          if (companion != null) ...[
+            const Divider(),
+            Text('Same page · $companion', style: theme.textTheme.labelLarge),
+            _RecordView(
+              companion,
+              view.columns,
+              view.rows,
+              view.title,
+              view.subtitle,
+              null,
+              null,
+              view.names,
+            ),
+          ],
+        ],
+      );
+    },
+  );
+}
