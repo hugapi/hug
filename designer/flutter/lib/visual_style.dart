@@ -84,11 +84,12 @@ class VisualStyle extends StatefulWidget {
     required this.ancestors,
     required this.scope,
     this.block,
+    this.input,
     this.tab = false,
     this.onBlock,
   });
   final Data rules;
-  final Data? block;
+  final Data? block, input;
   final bool tab;
   final ValueChanged<Data>? onBlock;
   final ValueChanged<Data> onChange;
@@ -390,9 +391,12 @@ class _VisualStyleState extends State<VisualStyle> {
   Widget build(BuildContext context) {
     final values = inherited();
     final scoped = widget.block != null && widget.block!['kind'] != 'reuse';
-    final choices = {...widget.rules.keys, if (scoped) ...variants.keys};
+    final choices = {
+      if (widget.input == null) ...widget.rules.keys,
+      if (scoped) ...variants.keys,
+    };
     return ExpansionTile(
-      title: const Text('Style'),
+      title: Text(widget.input == null ? 'Style' : 'Field style'),
       subtitle: Text('${widget.scope} · ${_name(target)}'),
       tilePadding: EdgeInsets.zero,
       expandedCrossAxisAlignment: CrossAxisAlignment.stretch,
@@ -427,30 +431,36 @@ class _VisualStyleState extends State<VisualStyle> {
           ],
         ),
         if (scoped && target != 'shared') placement(),
-        if (scoped && target == 'shared')
+        if (widget.input != null && target == 'shared')
+          const Text(
+            'Edit field sets the shared label and hint. Choose a target filter here to override them for this placement.',
+          )
+        else if (scoped && target == 'shared')
           const Text(
             'Choose a target filter to change content, padding and proportions for that screen.',
           ),
-        if (full)
+        if (widget.input == null) ...[
+          if (full)
+            const Text(
+              'This scope has 96 targets. Reset one to add a new target.',
+            ),
+          TextButton.icon(
+            onPressed: own.isNotEmpty
+                ? () => widget.onChange({...widget.rules}..remove(target))
+                : null,
+            icon: const Icon(Icons.restart_alt, size: 18),
+            label: const Text('Reset target'),
+          ),
+          const SizedBox(height: 8),
+          for (final key in _labels.keys)
+            Padding(
+              padding: const EdgeInsets.only(bottom: 12),
+              child: property(key, values[key]!),
+            ),
           const Text(
-            'This scope has 96 targets. Reset one to add a new target.',
+            'The accent seeds the Material palette. Flutter adjusts colors for contrast.',
           ),
-        TextButton.icon(
-          onPressed: own.isNotEmpty
-              ? () => widget.onChange({...widget.rules}..remove(target))
-              : null,
-          icon: const Icon(Icons.restart_alt, size: 18),
-          label: const Text('Reset target'),
-        ),
-        const SizedBox(height: 8),
-        for (final key in _labels.keys)
-          Padding(
-            padding: const EdgeInsets.only(bottom: 12),
-            child: property(key, values[key]!),
-          ),
-        const Text(
-          'The accent seeds the Material palette. Flutter adjusts colors for contrast.',
-        ),
+        ],
       ],
     );
   }

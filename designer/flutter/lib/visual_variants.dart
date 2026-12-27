@@ -3,7 +3,31 @@ part of 'visual_style.dart';
 // Content differences share the style target, but live on one placement.
 extension _PlacementTarget on _VisualStyleState {
   Data get block => widget.block!;
-  Data get variants => block['variants'] as Data? ?? {};
+  String? get field => widget.input?['name'];
+  Data get variants =>
+      (field == null ? block['variants'] : block['inputs']?[field]) as Data? ??
+      {};
+  void applyRules(Data next) {
+    final updated = {...block};
+    final key = field == null ? 'variants' : 'inputs';
+    final rules = field == null
+        ? next
+        : <String, dynamic>{...?block['inputs'] as Data?};
+    if (field != null) {
+      if (next.isEmpty) {
+        rules.remove(field);
+      } else {
+        rules[field!] = next;
+      }
+    }
+    if (rules.isEmpty) {
+      updated.remove(key);
+    } else {
+      updated[key] = rules;
+    }
+    widget.onBlock!(updated);
+  }
+
   Data get local => variants[target] as Data? ?? {};
 
   void patch(String key, Object? value) {
@@ -21,20 +45,15 @@ extension _PlacementTarget on _VisualStyleState {
     } else {
       next[target] = entry;
     }
-    final updated = {...block};
-    if (next.isEmpty) {
-      updated.remove('variants');
-    } else {
-      updated['variants'] = next;
-    }
-    widget.onBlock!(updated);
+    applyRules(next);
   }
 
   Future<void> editVariant(String key, String label, Object? previous) async {
-    final scope = widget.scope, axis = target;
+    final scope = widget.scope, axis = target, editingField = field;
     final range = switch (key) {
       'padding' || 'gap' => (0, 128),
       'flex' => (1, 24),
+      'rows' => (2, 40),
       _ => null,
     };
     var text = previous?.toString() ?? '';
@@ -49,6 +68,7 @@ extension _PlacementTarget on _VisualStyleState {
           child: TextFormField(
             autofocus: true,
             initialValue: text,
+            maxLength: field != null && range == null ? 256 : null,
             maxLines: key == 'text' ? 4 : 1,
             keyboardType: range != null ? TextInputType.number : null,
             decoration: InputDecoration(
@@ -86,35 +106,52 @@ extension _PlacementTarget on _VisualStyleState {
         ],
       ),
     );
-    if (mounted && scope == widget.scope && target == axis && answer != null)
+    if (mounted &&
+        scope == widget.scope &&
+        target == axis &&
+        editingField == field &&
+        answer != null)
       patch(key, answer);
   }
 
   Widget placement() {
     final kind = block['kind'];
-    final props = {
-      if (!widget.tab &&
-          const {
-            'heading',
-            'text',
-            'label',
-            'help',
-            'icon',
-            'divider',
-            'spacer',
-          }.contains(kind))
-        'visible': 'Show on target',
-      if (block['text'] != null) 'text': 'Content',
-      if (kind == 'icon') 'icon': 'Symbol',
-      'label': 'Label',
-      'padding': 'Padding',
-      'flex': 'Proportion',
-      if (visualContainers.contains(kind)) ...{
-        'gap': 'Gap',
-        'align': 'Alignment',
-      },
-      if (kind == 'row') 'wrap': 'Wrap',
-    };
+    final input = widget.input;
+    final props = input != null
+        ? {
+            'label': 'Field label',
+            'hint': 'Field hint',
+            if (const {
+              'text',
+              'nullable_text',
+              'textarea',
+              'nullable_textarea',
+            }.contains(input['control']))
+              'rows': 'Text rows',
+          }
+        : {
+            if (!widget.tab &&
+                const {
+                  'heading',
+                  'text',
+                  'label',
+                  'help',
+                  'icon',
+                  'divider',
+                  'spacer',
+                }.contains(kind))
+              'visible': 'Show on target',
+            if (block['text'] != null) 'text': 'Content',
+            if (kind == 'icon') 'icon': 'Symbol',
+            'label': 'Label',
+            'padding': 'Padding',
+            'flex': 'Proportion',
+            if (visualContainers.contains(kind)) ...{
+              'gap': 'Gap',
+              'align': 'Alignment',
+            },
+            if (kind == 'row') 'wrap': 'Wrap',
+          };
     final inherited = resolveAppearance([
       {
         'rules': {
@@ -131,7 +168,9 @@ extension _PlacementTarget on _VisualStyleState {
       crossAxisAlignment: CrossAxisAlignment.stretch,
       children: [
         Text(
-          'Content and layout · ${_name(target)}',
+          input == null
+              ? 'Content and layout · ${_name(target)}'
+              : '$field · ${_name(target)}',
           style: Theme.of(context).textTheme.titleSmall,
         ),
         for (final prop in props.entries)
@@ -143,7 +182,7 @@ extension _PlacementTarget on _VisualStyleState {
               final ancestor = inherited[key];
               final base =
                   ancestor?.value ??
-                  block[key] ??
+                  (input ?? block)[key] ??
                   (key == 'visible' ? true : null);
               final value = local[key] ?? base;
               final enabled =
@@ -231,17 +270,12 @@ extension _PlacementTarget on _VisualStyleState {
         TextButton(
           onPressed: local.isEmpty
               ? null
-              : () {
-                  final rest = {...variants}..remove(target);
-                  final updated = {...block};
-                  if (rest.isEmpty) {
-                    updated.remove('variants');
-                  } else {
-                    updated['variants'] = rest;
-                  }
-                  widget.onBlock!(updated);
-                },
-          child: const Text('Reset content and layout for target'),
+              : () => applyRules({...variants}..remove(target)),
+          child: Text(
+            field == null
+                ? 'Reset content and layout for target'
+                : 'Reset field for target',
+          ),
         ),
         const Divider(),
       ],

@@ -260,6 +260,7 @@ class VisualInspector extends StatelessWidget {
                   if (ancestors.isNotEmpty)
                     VisualStyle(
                       tab: tab,
+                      input: input,
                       block: block,
                       onBlock: onChange,
                       scope: block['id'],

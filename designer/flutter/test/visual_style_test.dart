@@ -7,9 +7,15 @@ import 'package:hug_studio_flutter/visual_style.dart';
 import 'package:material_ui/material_ui.dart';
 
 class Panel {
-  Panel(this.t, {this.block, this.rules = const {}, this.ancestors = const []});
+  Panel(
+    this.t, {
+    this.input,
+    this.block,
+    this.rules = const {},
+    this.ancestors = const [],
+  });
   final WidgetTester t;
-  Data? block;
+  Data? block, input;
   Data rules;
   List<Data> ancestors;
   int writes = 0;
@@ -33,6 +39,7 @@ class Panel {
                     return VisualStyle(
                       scope: 'Shipping',
                       block: block,
+                      input: input,
                       onBlock: (next) => update(() => block = next),
                       ancestors: ancestors,
                       rules: rules,
@@ -49,7 +56,7 @@ class Panel {
         ),
       ),
     );
-    await tap(find.text('Style'));
+    await tap(find.text(input == null ? 'Style' : 'Field style'));
   }
 
   Future<void> tap(Finder what) async {
@@ -66,6 +73,41 @@ class Panel {
 }
 
 void main() {
+  testWidgets(
+    'A field target changes just one presentation and resets without losing siblings',
+    (t) async {
+      final panel = Panel(
+        t,
+        block: {
+          'kind': 'tool',
+          'id': 'editor',
+          'inputs': {
+            'by': {
+              'web': {'label': 'Name'},
+            },
+          },
+        },
+        input: {'name': 'title', 'control': 'text', 'label': 'Project name'},
+      );
+      await panel.show();
+      await panel.tap(find.text('Target filters'));
+      await panel.choose('Width', 'Narrow');
+      expect(find.text('Show on target'), findsNothing);
+      await panel.tap(find.byKey(const ValueKey('variant:label')));
+      await t.enterText(find.byType(TextFormField).last, 'Task');
+      await panel.tap(find.text('Apply'));
+      expect(panel.block!['inputs']['title'], {
+        'narrow': {'label': 'Task'},
+      });
+      await panel.tap(find.text('Reset field for target'));
+      expect(panel.block!['inputs'], {
+        'by': {
+          'web': {'label': 'Name'},
+        },
+      });
+      expect(panel.writes, 0);
+    },
+  );
   testWidgets('A narrow heading override resets to edited shared content', (
     t,
   ) async {
