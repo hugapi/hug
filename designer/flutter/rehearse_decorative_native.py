@@ -1,0 +1,146 @@
+"""Inspect decorative layers and shared interaction styles on a private KWin desktop."""
+
+import argparse
+import os
+import socket
+import sys
+import tempfile
+import time
+from contextlib import ExitStack
+from pathlib import Path
+
+HERE = Path(__file__).resolve().parent
+sys.path.insert(0, str(HERE))
+
+LAYOUT = b"""[appearance.project]
+version = 1
+rules = {shared = {interaction = "strong"}}
+
+[visual."activities.py"]
+version = 1
+blocks = [
+  {id = "panel", kind = "group", label = "Workshop", children = [
+    {id = "tag", kind = "label", text = "Supply list"},
+    {id = "note", kind = "help", text = "Bring tools"},
+    {id = "symbol", kind = "icon", icon = "star"},
+    {id = "split", kind = "divider", label = "End of notes"},
+    {id = "space", kind = "spacer", label = "Before details", min_height = 32},
+  ]},
+  {id = "other", kind = "reuse", target = "panel", label = "Library"},
+]
+"""
+
+
+def exercise(ui, wait):
+    def text():
+        return " ".join(" ".join(n.get_name() or "" for n in ui.nodes()).split())
+
+    def tap(label, role="button"):
+        ui.tap(role, label)
+        time.sleep(0.35)
+
+    for name in (
+        "Workshop",
+        "Supply list",
+        "Bring tools",
+        "Star icon",
+        "End of notes",
+        "Before details",
+        "Library",
+    ):
+        assert ui.find("button", "Select " + name), name
+    assert "Star icon icon" in text() and "Before details spacer" in text()
+    tap("Select Star icon")
+    assert "activities.py › Workshop › Star icon" in text()
+    tap("Preview 2 style sources")
+    assert "Interaction outlines · strong" in text()
+    assert "project · shared" in text()
+    tap("Close")
+    ui.enter("Label (optional)", "Favorite")
+    wait(lambda: ui.find("button", "Select Favorite"), "Renamed icon")
+    assert ui.focused("Label (optional)")
+    tap("Undo")
+    wait(lambda: ui.find("button", "Select Star icon"), "Original symbol")
+    assert not ui.find("button", "Review changes").get_n_actions()
+    tap("symbol · Shared", "panel")
+    # Vertical actions name the direction in which the content moves.
+    panel = ui.find("button", "Accent")
+    while panel:
+        actions = [panel.get_action_name(i) for i in range(panel.get_n_actions())]
+        if "ScrollUp" in actions:
+            break
+        panel = panel.get_parent()
+    for _ in range(3):
+        if ui.find("panel", "Try outlines"):
+            break
+        assert panel and panel.do_action(actions.index("ScrollUp"))
+        time.sleep(0.5)
+
+    tap("Try outlines", "panel")
+    tap("Show example error")
+    assert "Example error" in text()
+    assert "Style sample only" in text()
+    tap("Clear example error")
+    assert not ui.find("button", "Review changes").get_n_actions()
+
+
+def desktop(launcher):
+    assert socket.if_nameindex() == [(1, "lo")]
+    assert (
+        not {"DISPLAY", "WAYLAND_DISPLAY", "DBUS_SESSION_BUS_ADDRESS"}
+        & os.environ.keys()
+    )
+    from native_smoke import close_window, controls, isolate, running, wait
+
+    with tempfile.TemporaryDirectory() as tmp, ExitStack() as stack:
+        isolate(Path(tmp), stack)
+        root = Path("/projects")
+        source = root / "activities.py"
+        data = (
+            b'from pathlib import Path as _Path\n_Path("imported").touch()\n'
+            + (HERE / source.name).read_bytes()
+        )
+        source.write_bytes(data)
+        layout = root / "hug.layout.toml"
+        layout.write_bytes(LAYOUT)
+        os.chdir(root)
+        with running(launcher, "hug", "design", ".") as child:
+            os.chdir(tmp)
+            ui = controls("com.example.hug_studio_flutter")
+            wait(lambda: ui.find("button", "Close canvas"), "Open canvas")
+            pid = next(ui.nodes()).get_process_id()
+            try:
+                exercise(ui, wait)
+            except Exception:
+                print(
+                    [
+                        (n.get_role_name(), (n.get_name() or "")[:80])
+                        for n in ui.nodes()
+                        if n.get_name()
+                    ][-140:],
+                    flush=True,
+                )
+                raise
+            time.sleep(0.8)
+            close_window(pid)
+            assert child.wait(timeout=10) == 0
+        assert set(root.iterdir()) == {source, layout}
+        assert source.read_bytes() == data and layout.read_bytes() == LAYOUT
+    print(
+        "Native decorative handles, shared outline sample, focused label and undo passed without imports or writes."
+    )
+
+
+if __name__ == "__main__":
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("launcher", type=Path)
+    launcher = parser.parse_args().launcher.resolve(strict=True)
+    if sys.platform != "linux" or not __debug__:
+        parser.error("Use Linux with Python assertions enabled.")
+    if HERE == Path("/trial"):
+        desktop(launcher)
+    else:
+        from rehearse_interrupt_native import sandbox
+
+        with tempfile.TemporaryDirectory(dir=launcher.parent) as projects:
+            sandbox(launcher, projects, scenario="decorative")
