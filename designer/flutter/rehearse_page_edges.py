@@ -56,6 +56,20 @@ def trial(root, browser, studio, app):
             b"refresh_on=composer.success" in saved
             and "Refresh after composer.success" in safe(page)
         )
+        # A short viewport forces actual movement between the placements.
+        page.set_viewport_size({"width": 560, "height": 440})
+        calls = []
+        page.on(
+            "request",
+            lambda req: calls.append(req.method) if req.method == "POST" else None,
+        )
+        for name in ("table recent_posts · 0.2", "form composer · 0.1"):
+            click(page, "Show " + name)
+            expect(
+                page.get_by_role("heading", name=name, exact=True)
+            ).to_be_in_viewport()
+        assert calls == [] and source.read_bytes() == saved
+        page.set_viewport_size({"width": 1280, "height": 1300})
         click(page, "Edit refresh of recent_posts · 0.2")
         pick(page, "Refresh after", "No connection")
         click(page, "Review Python")

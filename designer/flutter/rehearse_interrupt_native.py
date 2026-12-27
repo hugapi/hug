@@ -31,6 +31,7 @@ def sandbox(launcher, projects, *, scenario="interrupt"):
             "/trial/rehearse_connections_native.py",
         ),
         (HERE / "fixtures/activities.py", "/trial/activities.py"),
+        (HERE.parents[1] / "examples/board/board.py", "/trial/board.py"),
         (HERE / "fixtures/layer_move.toml", "/trial/layer_move.toml"),
         (HERE.parents[1] / "flutter/native_smoke.py", "/trial/native_smoke.py"),
     ]:

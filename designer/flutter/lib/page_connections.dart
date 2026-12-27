@@ -55,13 +55,17 @@ class _PageConnections {
     if (key == null) return null;
     return Focus(
       skipTraversal: true,
+      includeSemantics: false,
       child: Builder(
         key: key,
         builder: (context) {
           final active = Focus.of(context).hasPrimaryFocus;
           final colors = Theme.of(context).colorScheme;
           return Semantics(
+            container: true,
             header: true,
+            focusable: true,
+            focused: active,
             child: Container(
               padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 4),
               decoration: BoxDecoration(

@@ -70,7 +70,53 @@ def desktop(launcher):
                 assert child.wait(timeout=10) == 0
             assert set(root.iterdir()) == {source}, list(root.iterdir())
             assert source.read_bytes() == data
-    print("Verified both directions of passive and declared connections on Linux.")
+
+        data = b'raise RuntimeError("static only")\n' + (HERE / "board.py").read_bytes()
+        source.write_bytes(data)
+        os.chdir(root)
+        with running(launcher, "hug", "design", source.name) as child:
+            os.chdir(tmp)
+            ui = controls("com.example.hug_studio_flutter")
+            from gi.repository import Atspi
+
+            def follow(name):
+                ui.tap("button", "Show " + name)
+
+                def focused():
+                    return any(
+                        name in (node.get_name() or "")
+                        and node.get_state_set().contains(Atspi.StateType.FOCUSED)
+                        for node in ui.nodes()
+                    )
+
+                wait(focused, "Focus " + name)
+
+            try:
+                follow("table recent_posts · 0.2")
+                follow("form composer · 0.1")
+            except Exception:
+                print(
+                    [
+                        (
+                            n.get_role_name(),
+                            n.get_name(),
+                            n.get_state_set().contains(Atspi.StateType.FOCUSED),
+                        )
+                        for n in ui.nodes()
+                        if n.get_name()
+                    ],
+                    flush=True,
+                )
+                raise
+            pid = next(ui.nodes()).get_process_id()
+            time.sleep(0.8)
+            close_window(pid)
+            assert child.wait(timeout=10) == 0
+        assert set(root.iterdir()) == {source}
+        assert source.read_bytes() == data
+    print(
+        "Verified both directions of passive, declared and authored connections on Linux."
+    )
 
 
 if __name__ == "__main__":
