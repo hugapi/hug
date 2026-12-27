@@ -381,6 +381,10 @@ class VisualDesign {
     if (parent == null) return true;
     final item = flatten(root).where((b) => b['id'] == id).firstOrNull;
     if (item == null) return false;
+    if (VisualGroups.hasVisibility(item) &&
+        flatten(root).any((b) => b['id'] == parent && b['kind'] == 'tabs')) {
+      return false;
+    }
     final subtree = flatten([item]);
     if (subtree.any((b) => b['id'] == parent)) return false;
     final tool = subtree.any(
@@ -899,6 +903,12 @@ class VisualGroups {
       if (link.containsKey(key)) key: link[key],
   };
 
+  static bool hasVisibility(Data child) =>
+      (child['variants'] as Data?)?.values.any(
+        (rule) => rule['visible'] != null,
+      ) ==
+      true;
+
   String? check({bool projected = false}) {
     if (!copies.keys.every(canLink)) {
       return 'Detach linked copies first. Originals must remain display-only groups without tools or other links.';
@@ -919,13 +929,7 @@ class VisualGroups {
           }
         }
         if (node['kind'] == 'tabs' &&
-            VisualDesign.children(node).any(
-              (child) =>
-                  (child['variants'] as Data?)?.values.any(
-                    (rule) => rule['visible'] != null,
-                  ) ==
-                  true,
-            )) {
+            VisualDesign.children(node).any(hasVisibility)) {
           return 'Wrap content with target visibility in a column before moving it into tabs.';
         }
         final error = visit(VisualDesign.children(node), depth + 1);

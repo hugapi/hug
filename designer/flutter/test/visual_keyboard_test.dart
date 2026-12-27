@@ -54,6 +54,125 @@ const second = {
 };
 
 void main() {
+  for (final width in [390.0, 1450.0]) {
+    testWidgets('Move a hidden heading directly into a tab column at $width', (
+      t,
+    ) async {
+      await open(t, width, [
+        {
+          'id': 'book',
+          'label': 'Book',
+          'kind': 'tabs',
+          'children': <Data>[
+            {
+              'id': 'west',
+              'kind': 'column',
+              'label': 'Room',
+              'children': <Data>[],
+            },
+            {
+              'id': 'east',
+              'kind': 'column',
+              'label': 'Room',
+              'children': <Data>[
+                {'id': 'old', 'kind': 'text', 'text': 'Existing'},
+              ],
+            },
+          ],
+        },
+        {
+          ...intro,
+          'variants': {
+            'narrow': {'visible': false},
+          },
+        },
+      ]);
+      if (width < 1120) await click(t, find.text('Layers').last);
+      await click(t, find.widgetWithText(ListTile, 'Intro'));
+      await click(t, find.byTooltip('Move layer'));
+      expect(
+        t
+            .widget<FilledButton>(
+              find.widgetWithText(FilledButton, 'Move here'),
+            )
+            .enabled,
+        false,
+      );
+      await click(t, find.text('Top level').last);
+      expect(find.text('1. Book'), findsNothing);
+      await click(t, find.text('1. Book / 2. Room').last);
+      await click(t, find.text('2. At end').last);
+      await click(t, find.text('1. Before Existing').last);
+      await click(t, find.text('Move here'));
+      final east = preview(t).blocks.first['children'][1];
+      expect(east['children'].first['variants']['narrow']['visible'], false);
+      expect(east['children'].last['id'], 'old');
+      expect(preview(t).selected, 'intro');
+      await click(t, find.byTooltip('Undo'));
+      expect(preview(t).blocks[1]['id'], 'intro');
+      await click(t, find.byTooltip('Redo'));
+      expect(
+        preview(t).blocks.first['children'][1]['children'].first['id'],
+        'intro',
+      );
+    });
+  }
+
+  testWidgets(
+    'Nesting follows the focused layer one level at a time and keeps peer order',
+    (t) async {
+      await open(t, 1460, [
+        {
+          ...group,
+          'children': <Data>[
+            second,
+            intro,
+            {'id': 'late', 'kind': 'text', 'text': 'Later'},
+          ],
+        },
+        {'id': 'end', 'kind': 'heading', 'text': 'End'},
+      ]);
+      final tile = find.widgetWithText(ListTile, 'Intro');
+      await t.ensureVisible(tile);
+      await t.pumpAndSettle();
+      Focus.of(
+        t.element(find.descendant(of: tile, matching: find.text('Intro'))),
+      ).requestFocus();
+      await t.pumpAndSettle();
+      await t.sendKeyDownEvent(LogicalKeyboardKey.altLeft);
+      await t.sendKeyDownEvent(LogicalKeyboardKey.shiftLeft);
+      await press(t, LogicalKeyboardKey.arrowRight);
+      expect(
+        preview(t).blocks.first['children'].first['children'].single['id'],
+        'intro',
+      );
+      await press(t, LogicalKeyboardKey.arrowLeft);
+      expect(preview(t).blocks.first['children'].map((b) => b['id']), [
+        'two',
+        'intro',
+        'late',
+      ]);
+      await press(t, LogicalKeyboardKey.arrowLeft);
+      expect(preview(t).blocks.take(3).map((b) => b['id']), [
+        'one',
+        'intro',
+        'end',
+      ]);
+      await press(t, LogicalKeyboardKey.arrowLeft);
+      expect(preview(t).blocks.take(3).map((b) => b['id']), [
+        'one',
+        'intro',
+        'end',
+      ]);
+      await t.sendKeyUpEvent(LogicalKeyboardKey.shiftLeft);
+      await t.sendKeyUpEvent(LogicalKeyboardKey.altLeft);
+      await t.sendKeyDownEvent(LogicalKeyboardKey.controlLeft);
+      await press(t, LogicalKeyboardKey.keyZ);
+      await t.sendKeyUpEvent(LogicalKeyboardKey.controlLeft);
+      expect(preview(t).blocks.first['children'][1]['id'], 'intro');
+    },
+  );
+
   testWidgets(
     'Compact selection can move, nest, duplicate and remove using the keyboard',
     (t) async {

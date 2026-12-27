@@ -412,7 +412,14 @@ class _CanvasState extends State<_Canvas> {
     if (mounted) setState(() => model.curate(curated));
   }
 
+  Future<void> moveLayer(String key) async {
+    if (busy) return;
+    final gap = await _pickLayerGap(context, model, key, label);
+    if (mounted && gap != null) drop(key, gap.parent, gap.gap);
+  }
+
   void drop(String key, String? parent, int gap) {
+    if (busy) return;
     if (key.startsWith('new:')) {
       final inserted = model.insert(key.substring(4), parent: parent, gap: gap);
       chooseGroup(model.rejection == null ? inserted : null);
@@ -511,6 +518,7 @@ class _CanvasState extends State<_Canvas> {
   Future<void> refresh() => guard(() => reload(compare: model.dirty));
 
   Future<void> review({bool history = false}) => guard(() async {
+    if (!history && (!VisualProperties.commitFocused() || !model.dirty)) return;
     if (blank && !history) {
       if (model.unbound != null || attachOnly) {
         await _bind();
@@ -783,6 +791,12 @@ class _CanvasState extends State<_Canvas> {
                     busy: busy,
                   ),
                 ),
+              if (id case final String selected when selection == id)
+                action(
+                  'Move layer',
+                  Icons.drive_file_move_outline,
+                  () => moveLayer(selected),
+                ),
               if (!blank && !creating)
                 action(
                   model.dirty ? 'Compare draft with disk' : 'Refresh from disk',
@@ -1001,6 +1015,38 @@ class _CanvasState extends State<_Canvas> {
     );
   }
 
+  VoidCallback? nestLayer(List<Data> blocks, int index) {
+    if (index == 0) return null;
+    final previous = blocks[index - 1];
+    final String key = blocks[index]['id'];
+    if (!VisualDesign.containers.contains(previous['kind']) ||
+        !model.canMove(key, previous['id']))
+      return null;
+    return () =>
+        drop(key, previous['id'], VisualDesign.children(previous).length);
+  }
+
+  // A single step preserves reading order relative to the parent's peers.
+  // Gaps count visible siblings, including inferred placements, just as drag does.
+  VoidCallback? liftLayer(String key, String? parent) {
+    if (parent == null) return null;
+    final root = model.visible;
+    final peers = model.owner(root, parent);
+    if (peers == null) return null;
+    final outer =
+        VisualDesign.flatten(root)
+                .where(
+                  (b) =>
+                      VisualDesign.children(b)
+                          .any((child) => child['id'] == parent),
+                )
+                .firstOrNull?['id']
+            as String?;
+    if (!model.canMove(key, outer)) return null;
+    return () =>
+        drop(key, outer, peers.indexWhere((b) => b['id'] == parent) + 1);
+  }
+
   // Layers and the compact Properties panel must offer the same moves,
   // including the placement checks for a linked group or hidden tool.
   List<(String, IconData, VoidCallback?)> layerMoves(
@@ -1009,7 +1055,8 @@ class _CanvasState extends State<_Canvas> {
     int index,
   ) {
     final String key = blocks[index]['id'];
-    final previous = index > 0 ? blocks[index - 1] : null;
+    final nest = nestLayer(blocks, index);
+    final lift = liftLayer(key, parent);
     return [
       (
         'Move up',
@@ -1027,15 +1074,10 @@ class _CanvasState extends State<_Canvas> {
           Icons.unfold_less,
           () => drop(key, null, model.visible.length),
         ),
-      if (previous != null &&
-          VisualDesign.containers.contains(previous['kind']) &&
-          model.canMove(key, previous['id']))
-        (
-          'Nest in previous container',
-          Icons.subdirectory_arrow_right,
-          () =>
-              drop(key, previous['id'], VisualDesign.children(previous).length),
-        ),
+      if (lift != null)
+        ('Move out one level', Icons.subdirectory_arrow_left, lift),
+      if (nest != null)
+        ('Nest in previous container', Icons.subdirectory_arrow_right, nest),
     ];
   }
 
@@ -1049,6 +1091,26 @@ class _CanvasState extends State<_Canvas> {
         key: ValueKey("layer:${b['id']}"),
         child: CallbackShortcuts(
           bindings: {
+            const SingleActivator(
+              LogicalKeyboardKey.keyM,
+              alt: true,
+              shift: true,
+            ): () =>
+                moveLayer(b['id']),
+            const SingleActivator(
+              LogicalKeyboardKey.arrowLeft,
+              alt: true,
+              shift: true,
+            ): () {
+              if (!busy) liftLayer(b['id'], parent)?.call();
+            },
+            const SingleActivator(
+              LogicalKeyboardKey.arrowRight,
+              alt: true,
+              shift: true,
+            ): () {
+              if (!busy) nestLayer(blocks, index)?.call();
+            },
             const SingleActivator(LogicalKeyboardKey.arrowUp, alt: true): () {
               if (!busy && index > 0) drop(b['id'], parent, index - 1);
             },
@@ -1084,7 +1146,9 @@ class _CanvasState extends State<_Canvas> {
           'Layers',
           style: TextStyle(fontSize: 16, fontWeight: FontWeight.w600),
         ),
-        const Text('Alt + ↑ or ↓ moves a focused layer.'),
+        const Text(
+          'Alt + ↑ ↓ to reorder. Alt + Shift + → to nest, ← to move out, M to choose a destination.',
+        ),
         const SizedBox(height: 6),
         VisualPalette(onInsert: (kind) => insert(kind)),
         if (blank && model.unbound != null)
@@ -1626,7 +1690,7 @@ class _CanvasState extends State<_Canvas> {
               control: !meta,
               meta: meta,
             ): () {
-              if (model.dirty) review();
+              review();
             },
             SingleActivator(
               LogicalKeyboardKey.keyZ,
@@ -1645,64 +1709,67 @@ class _CanvasState extends State<_Canvas> {
         },
         child: Scaffold(
           body: SafeArea(
-            child: AbsorbPointer(
-              absorbing: busy,
-              child: Column(
-                children: [
-                  SizedBox(width: double.infinity, child: toolbar()),
-                  const Divider(height: 1),
-                  if (busy) const LinearProgressIndicator(),
-                  if (problem ?? model.rejection ?? repairNotice
-                      case final String notice)
-                    Flexible(
-                      flex: 1,
-                      child: SingleChildScrollView(
-                        child: _Notice(notice, error: true),
+            child: ExcludeFocus(
+              excluding: busy,
+              child: AbsorbPointer(
+                absorbing: busy,
+                child: Column(
+                  children: [
+                    SizedBox(width: double.infinity, child: toolbar()),
+                    const Divider(height: 1),
+                    if (busy) const LinearProgressIndicator(),
+                    if (problem ?? model.rejection ?? repairNotice
+                        case final String notice)
+                      Flexible(
+                        flex: 1,
+                        child: SingleChildScrollView(
+                          child: _Notice(notice, error: true),
+                        ),
                       ),
-                    ),
-                  Expanded(
-                    flex: 5,
-                    child: pinned
-                        ? Row(
-                            crossAxisAlignment: CrossAxisAlignment.stretch,
-                            children: [
-                              SizedBox(width: 220, child: tree),
-                              Expanded(
-                                child: Padding(
-                                  padding: const EdgeInsets.symmetric(
-                                    horizontal: 12,
+                    Expanded(
+                      flex: 5,
+                      child: pinned
+                          ? Row(
+                              crossAxisAlignment: CrossAxisAlignment.stretch,
+                              children: [
+                                SizedBox(width: 220, child: tree),
+                                Expanded(
+                                  child: Padding(
+                                    padding: const EdgeInsets.symmetric(
+                                      horizontal: 12,
+                                    ),
+                                    child: center,
                                   ),
-                                  child: center,
                                 ),
-                              ),
-                              SizedBox(width: 292, child: details),
-                            ],
-                          )
-                        : IndexedStack(
-                            index: tab,
-                            children: [tree, center, details],
-                          ),
-                  ),
-                  if (!pinned)
-                    NavigationBar(
-                      selectedIndex: tab,
-                      onDestinationSelected: (v) => setState(() => tab = v),
-                      destinations: const [
-                        NavigationDestination(
-                          icon: Icon(Icons.layers_outlined),
-                          label: 'Layers',
-                        ),
-                        NavigationDestination(
-                          icon: Icon(Icons.devices),
-                          label: 'Canvas',
-                        ),
-                        NavigationDestination(
-                          icon: Icon(Icons.tune),
-                          label: 'Properties',
-                        ),
-                      ],
+                                SizedBox(width: 292, child: details),
+                              ],
+                            )
+                          : IndexedStack(
+                              index: tab,
+                              children: [tree, center, details],
+                            ),
                     ),
-                ],
+                    if (!pinned)
+                      NavigationBar(
+                        selectedIndex: tab,
+                        onDestinationSelected: (v) => setState(() => tab = v),
+                        destinations: const [
+                          NavigationDestination(
+                            icon: Icon(Icons.layers_outlined),
+                            label: 'Layers',
+                          ),
+                          NavigationDestination(
+                            icon: Icon(Icons.devices),
+                            label: 'Canvas',
+                          ),
+                          NavigationDestination(
+                            icon: Icon(Icons.tune),
+                            label: 'Properties',
+                          ),
+                        ],
+                      ),
+                  ],
+                ),
               ),
             ),
           ),

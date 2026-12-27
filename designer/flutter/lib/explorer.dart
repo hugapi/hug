@@ -11,12 +11,14 @@ import 'new_function.dart';
 import 'visual_binding.dart';
 import 'visual_design.dart';
 import 'visual_inspector.dart';
+import 'visual_properties.dart' show VisualProperties;
 import 'visual_preview.dart';
 import 'visual_record.dart';
 import 'visual_style.dart';
 import 'visual_palette.dart';
 
 part 'visual_canvas.dart';
+part 'visual_move.dart';
 part 'visual_bind_picker.dart';
 part 'sketch_module.dart';
 part 'visual_modules.dart';

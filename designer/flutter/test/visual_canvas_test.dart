@@ -1,3 +1,7 @@
+import 'dart:async';
+
+import 'package:flutter/services.dart';
+import 'package:hug_studio_flutter/visual_preview.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:hug_studio_flutter/main.dart' show Studio;
 import 'package:hug_studio_flutter/projection.dart';
@@ -6,6 +10,61 @@ import 'package:material_ui/material_ui.dart';
 import 'visual_design_test.dart' show visualSource, exportKey;
 
 void main() {
+  testWidgets(
+    'Awaiting a layout diff blocks late preview moves and keyboard activation',
+    (t) async {
+      t.view.devicePixelRatio = 1;
+      t.view.physicalSize = const Size(1460, 1020);
+      addTearDown(t.view.reset);
+      final waiting = Completer<Data>();
+      final calls = <Data>[];
+      await t.pumpWidget(
+        Studio(
+          request: (r) async {
+            calls.add(r);
+            if (r['op'] == 'project')
+              return {
+                'ok': true,
+                'result': {
+                  'version': 1,
+                  'targets': <Data>[],
+                  'adaptive': {'visual': visualSource()},
+                },
+              };
+            expect(r['op'], 'adaptive_layout');
+            return waiting.future;
+          },
+        ),
+      );
+      await t.pumpAndSettle();
+      await t.tap(find.byTooltip('Exclude Export activity'));
+      await t.pumpAndSettle();
+      final command = find.byTooltip('Exclude Create activity');
+      final control = find.descendant(of: command, matching: find.byType(Icon));
+      Focus.of(t.element(control.first)).requestFocus();
+      await t.pumpAndSettle();
+      await t.sendKeyDownEvent(LogicalKeyboardKey.controlLeft);
+      await t.sendKeyEvent(LogicalKeyboardKey.keyS);
+      await t.sendKeyUpEvent(LogicalKeyboardKey.controlLeft);
+      await t.pump();
+      expect(calls, hasLength(2));
+      expect(find.byType(LinearProgressIndicator), findsOneWidget);
+      final before = t.widget<VisualPreview>(find.byType(VisualPreview));
+      before.onMove(before.blocks.first['id'], 2);
+      await t.sendKeyEvent(LogicalKeyboardKey.enter);
+      await t.pump();
+      waiting.complete({'ok': false, 'error': 'Draft changed'});
+      await t.pumpAndSettle();
+      expect(
+        t.widget<VisualPreview>(find.byType(VisualPreview)).blocks,
+        before.blocks,
+      );
+      expect(command, findsOneWidget);
+      expect(find.byTooltip('Restore Export activity'), findsOneWidget);
+      expect(calls, hasLength(2));
+    },
+  );
+
   testWidgets('Project opens on editable layers and stale save retains draft', (
     t,
   ) async {
