@@ -3,9 +3,48 @@ import 'dart:async';
 import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:hug_flutter/application.dart';
+import 'package:hug_flutter/controls.dart';
 import 'package:material_ui/material_ui.dart';
 
 void main() {
+  testWidgets(
+    'site previews inherit contrast and keep body and heading roles',
+    (tester) async {
+      const style = {'accent': '#245c90', 'font': 'serif-headings'};
+      expect(hugSiteSpacing({}), 18);
+      expect(hugSiteSpacing({'spacing': 'compact'}), 10);
+      expect(hugSiteSpacing({'spacing': 'spacious'}), 28);
+      for (final contrast in [false, true]) {
+        await tester.pumpWidget(
+          MaterialApp(
+            home: MediaQuery(
+              data: MediaQueryData(highContrast: contrast),
+              child: Builder(
+                builder: (context) {
+                  final current = Theme.of(context);
+                  final expected = contrast
+                      ? current
+                      : hugTheme(
+                          current.brightness,
+                          accent: const Color(0xff245c90),
+                        );
+                  final preview = hugSiteTheme(context, style);
+                  expect(preview.colorScheme, expected.colorScheme);
+                  expect(preview.textTheme.headlineMedium?.fontFamily, 'serif');
+                  expect(
+                    preview.textTheme.bodyMedium,
+                    expected.textTheme.bodyMedium,
+                  );
+                  return const SizedBox.shrink();
+                },
+              ),
+            ),
+          ),
+        );
+      }
+    },
+  );
+
   testWidgets('only a confirmed write opens the linked list and reads once', (
     tester,
   ) async {

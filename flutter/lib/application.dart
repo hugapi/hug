@@ -489,8 +489,10 @@ class _PageState extends State<ApplicationPage> {
           child: site == null
               ? child
               : Builder(
-                  builder: (context) =>
-                      Theme(data: site._theme(context), child: child),
+                  builder: (context) => Theme(
+                    data: hugSiteTheme(context, site._style),
+                    child: child,
+                  ),
                 ),
         );
       }
@@ -898,25 +900,7 @@ class _RecentState extends State<_Recent> {
           Text(paged ? 'No entries on this page.' : 'No entries yet.')
         else
           for (final row in _rows!) ...[
-            const Divider(),
-            for (int i = 0; i < columns.length; i++)
-              Padding(
-                padding: const EdgeInsets.symmetric(vertical: 3),
-                child: Row(
-                  crossAxisAlignment: CrossAxisAlignment.start,
-                  children: [
-                    Expanded(
-                      flex: 1,
-                      child: Text(
-                        columns[i],
-                        style: const TextStyle(fontWeight: FontWeight.bold),
-                      ),
-                    ),
-                    const SizedBox(width: 12),
-                    Expanded(flex: 3, child: Text(row[i])),
-                  ],
-                ),
-              ),
+            HugRecordFields(columns: columns, row: row),
             if (edit != null)
               OutlinedButton.icon(
                 icon: const Icon(Icons.edit_outlined),
