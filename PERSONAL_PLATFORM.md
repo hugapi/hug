@@ -154,10 +154,28 @@ field exposure and permissions independently before any beta update.
   regression run, reviewing remaining relationship and scheduling friction,
   backup and upgrade checks, then a matched update and morning walkthrough.
 
+## Responsive Linux update
+
+The 27 December Linux x86-64 trial pairs core `eee5a44b`, the Flutter
+renderer at `eb76f079` and studio `84c2656f`. Protocol 28 is unchanged.
+Select a column and drag its corner or click for exact shared dimensions.
+In **Style → Target filters**, set **Width** to **Narrow**. Set **Target
+width** to **Fixed**, enter 296 and apply. **Automatic** removes bounds
+for this target. **Reset target width** restores the inherited size.
+
+Installed studio checks covered undo, redo, save and reopen. The
+[standalone browser check](flutter/test_record_search_live.py) crossed
+the 599/600 boundary with keyboard focus, a draft and a local search.
+There was one initial read and no writes. Search covers visible fields
+on the loaded page. The upgrade rehearsal preserved edits and two live
+processes across rollback and reinstall. Back up presentation files
+before editing them. Package rollback leaves them in place and the
+earlier parser may reject new settings.
+
 ## Portable Linux update
 
-New terminals use core `d5181998` and studio `59d9bef1` with protocol 28.
-The morning pair below remains the rollback slot. Its Chromium field
+The previous trial used core `d5181998` and studio `59d9bef1` with protocol 28.
+The morning pair below was its rollback slot. Its Chromium field
 bounds issue is fixed in this build. This update includes paged history,
 layout sizing after curation, result repair across widths, and removal
 of empty generated settings on reset. Existing terminals stay pinned.

@@ -1,7 +1,8 @@
 # Start work on hug 3
 
-The [personal application trial](PERSONAL_PLATFORM.md#portable-linux-update)
-uses core d5181998 and studio 59d9bef1. The morning build remains available for rollback.
+The [personal application trial](PERSONAL_PLATFORM.md#responsive-linux-update)
+uses core eee5a44b, renderer eb76f079 and studio 84c2656f.
+Core d5181998 and studio 59d9bef1 remain available for rollback.
 The previous [Flutter-first checkpoint](FLUTTER_FIRST.md) uses core be2eac09 and
 studio 81f678de. New beta terminals use Flutter for apps and studio.
 The installed environment is Qt-free. Source retirement remains open.

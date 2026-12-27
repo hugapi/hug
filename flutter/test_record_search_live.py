@@ -76,6 +76,54 @@ def exercise(browser, launcher, work):
         assert actions == ["open", "read"], actions
 
 
+def resize(browser, launcher, work):
+    """Keep a draft and a local query through both sides of the 600px boundary."""
+    settings = """[modules."activities.py"]
+layout="stack"
+[visual."activities.py"]
+version=1
+blocks=[
+  { id="create", kind="tool", target="activities.py:create_activity", min_width=450, max_width=500, variants={narrow={width="auto",height=290},wide={width={max=558},height="auto"}} },
+  { id="list", kind="tool", target="activities.py:activities", variants={narrow={width=310},wide={width=520}} }
+]
+[visual."activities.py".results."activities.py:activities"]
+shared = {kind="table", fields=["title"], search=true}
+"""
+    (work / "activities.py").write_text(SOURCE)
+    (work / "hug.layout.toml").write_text(settings)
+    with session(browser, [launcher, "hug", "web"], work, "activities.py", 1040) as (
+        page,
+        actions,
+    ):
+        title = page.get_by_role(
+            "textbox", name="Activity · Title (required)", exact=True
+        )
+        search = page.get_by_role(
+            "textbox", name="Search this page · Activities", exact=True
+        )
+        expect(search).to_be_enabled()
+        for control, draft in [(title, "Unsent practice"), (search, "Pott")]:
+            control.click(timeout=4000)
+            frames(page)
+            page.keyboard.type(draft, delay=35)
+            sizes = []
+            for width in (1040, 390, 599, 600, 1040):
+                page.set_viewport_size({"width": width, "height": 1024})
+                frames(page)
+                frames(page)
+                expect(control).to_be_focused()
+                expect(control).to_have_value(draft)
+                expect(title).to_have_value("Unsent practice")
+                sizes.append(
+                    [round(c.bounding_box()["width"]) for c in (title, search)]
+                )
+            # Compare deltas so that theme padding and borders can change.
+            assert sizes[0] == sizes[-1] and sizes[0][0] > sizes[1][0] + 100, sizes
+            assert abs(sizes[0][1] - sizes[1][1] - (520 - 310)) < 4, sizes
+            assert sizes[1][1] == sizes[2][1] and sizes[3][1] == sizes[0][1], sizes
+            assert actions == ["open", "read"], actions
+
+
 if __name__ == "__main__":
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--launcher", type=Path, required=True)
@@ -86,6 +134,7 @@ if __name__ == "__main__":
         tempfile.TemporaryDirectory() as scratch,
     ):
         exercise(browser, args.launcher.resolve(), Path(scratch))
+        resize(browser, args.launcher.resolve(), Path(scratch))
     print(
         "Local search matched only displayed titles, with one initial read and no writes."
     )

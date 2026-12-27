@@ -1,8 +1,10 @@
 # Implementation status
 
 **27 December 2026 · [Personal application platform](PERSONAL_PLATFORM.md).**
-The [private Linux beta](PERSONAL_PLATFORM.md#portable-linux-update) is active on
-d5181998 with studio 59d9bef1. The prior pair was a1de8d6c and f1df39b8.
+The [private Linux beta](PERSONAL_PLATFORM.md#responsive-linux-update) is active on
+eee5a44b with renderer eb76f079 and studio 84c2656f. The prior pair was
+d5181998 and 59d9bef1. A fresh download passed checksum verification,
+QuickPython startup and the standalone browser resize test.
 Read the [morning walkthrough and verification record](PERSONAL_PLATFORM.md#morning-handoff--27-december).
 See the
 [private proxy rehearsal](research/flutter-private-proxy.md),
