@@ -1,6 +1,8 @@
 # Start work on hug 3
 
-The [Flutter-first checkpoint](FLUTTER_FIRST.md) uses core be2eac09 and
+The [personal application trial](PERSONAL_PLATFORM.md#morning-handoff--27-december)
+uses core a1de8d6c and studio f1df39b8.
+The previous [Flutter-first checkpoint](FLUTTER_FIRST.md) uses core be2eac09 and
 studio 81f678de. New beta terminals use Flutter for apps and studio.
 The installed environment is Qt-free. Source retirement remains open.
 
@@ -24,7 +26,7 @@ Search [status](IMPLEMENTATION_STATUS.md) by feature for past evidence.
 | Add a scalar rule | `hug-core/src/bounds.rs` compares values. `hug-source` recognizes literal declarations. `python/hug/_invariants.py` binds trusted live annotations through the native extension. Test both paths. |
 | Run trusted code | `hug-cli` selects the target and host. `python/hug/_worker.py` owns Python execution. Keep separate workers and optional AWS dependencies isolated. See [execution](MORNING.md). |
 | Change a page | `python/hug/_components.py` describes controls and events. `store.py` handles explicit persistence. Keep updates conditional on the observed revision. `Page.map` projects loaded rows without duplicating continuation logic. |
-| Change presentation | `hug-render` supplies semantic HTML, `python/hug/_desktop*.py` supplies Qt. The optional Flutter clients use `flutter/runtime.py` with separate native and local web transports. |
+| Change presentation | `hug-render` supplies semantic HTML, `python/hug/_desktop*.py` supplies Qt. The default Flutter clients use `flutter/runtime.py` with separate native and local web transports. |
 | Edit visually | `designer/` has a separate Cargo workspace and wheel. Keep previews inert and saves reviewable. Test reopen and stale edits in both hosts. |
 
 Never infer permissions from visibility. Keep hints distinct from validation.
@@ -68,8 +70,7 @@ Create lessons once with `python tools/beta/foundation.py NEW_DIRECTORY`.
 1. Compare static and runtime rule descriptions with one fixture across
    studio and apps. Fields render today. Explain bound provenance and
    support differences without adding more validators in Dart.
-2. Make a selected history row populate a correction form with its observed
-   revision. Keep conflicts visible and authorization in the writer.
-3. Check the same local journal on actual phones. Flutter is opt-in and
-   supports a subset. Device installation, private sharing and offline
-   synchronization remain separate work.
+2. Extend the [workshop correction](docs/workshop-team.md) to more result
+   shapes while retaining revision checks and explicit writer authority.
+3. Verify access and reconnect on physical phones. Mobile browser trials,
+   isolated emulators and device installation have distinct evidence.
