@@ -210,6 +210,124 @@ def home():
                 call("websiteundo", digest=undo["digest"], acknowledged=True, **inverse)
                 self.check_project(source)
 
+    def test_success_destination_requires_public_fixed_route_and_review(self):
+        source = b"""from pathlib import Path
+import hug
+
+Path(__file__).with_name("imported").touch()
+
+def reserve(item: str):
+    return item
+
+def update(note: str):
+    return note
+
+def identify(request) -> str:
+    raise PermissionError
+
+@hug.page("/")
+def book():
+    return hug.column(
+        hug.form(reserve, clear_on_success=["item"]),
+        hug.form(update, focus_on_success="note"),
+    )
+
+@hug.page("/thanks")
+def thanks():
+    return hug.heading("Reservation saved")
+
+@hug.page("/private", provide={"_actor": identify})
+def internal(*, _actor):
+    return hug.text("Internal")
+"""
+        operation = {"kind": "set_success_destination", "path": [0]}
+        for assets in (None, self.assets):
+            self.app.write_bytes(source)
+            with self.subTest(web=bool(assets)), bridge(self.root, assets) as call:
+                page = next(t for t in call("actors")["targets"] if t["name"] == "book")
+                target = page["target"]
+                doc = call("open", target=target)
+                self.assertEqual(
+                    {r["route"]: r["guarded"] for r in doc["site_routes"]},
+                    {"/": False, "/thanks": False, "/private": True},
+                )
+                args = {"target": target, "revision": doc["revision"]}
+                for invalid in (
+                    {},
+                    {"destination": "/private"},
+                    {"destination": "/"},
+                    {"destination": "/missing"},
+                    {"destination": "https://example.invalid"},
+                    {"destination": "/thanks", "path": [1]},
+                ):
+                    with self.assertRaises(StudioError):
+                        call(
+                            "manage",
+                            mode="review",
+                            operation={**operation, **invalid},
+                            **args,
+                        )
+                args["operation"] = {**operation, "destination": "/thanks"}
+                review = call("manage", mode="review", **args)
+                self.assertIn("navigate_on_success", review["diff"])
+                self.assertIn("destination reads", " ".join(review["review"]))
+                with self.assertRaises(StudioError):
+                    call("manage", mode="save", digest=review["digest"], **args)
+                self.check_project(source)
+                changed = source.replace(b"/thanks", b"/renamed")
+                self.app.write_bytes(changed)
+                with self.assertRaises(StudioError):
+                    call(
+                        "manage",
+                        mode="save",
+                        digest=review["digest"],
+                        acknowledged=True,
+                        **args,
+                    )
+                self.check_project(changed)
+                self.app.write_bytes(source)
+                review = call("manage", mode="review", **args)
+                saved = call(
+                    "manage",
+                    mode="save",
+                    digest=review["digest"],
+                    acknowledged=True,
+                    **args,
+                )
+                result = self.app.read_bytes()
+                self.assertEqual(
+                    result.replace(b', navigate_on_success="/thanks"', b""), source
+                )
+                self.check_project(result)
+                loaded = call("open", target=saved["target"])
+                self.assertEqual(
+                    loaded["page"]["root"]["children"][0]["properties"][
+                        "navigate_on_success"
+                    ]["value"],
+                    "/thanks",
+                )
+                removal = call(
+                    "manage",
+                    target=saved["target"],
+                    revision=loaded["revision"],
+                    mode="review",
+                    operation={**operation, "destination": None},
+                )
+                self.assertNotIn(
+                    "navigate_on_success",
+                    removal["page"]["root"]["children"][0]["properties"],
+                )
+                token = saved["reverse"]
+                for expected in (source, result):
+                    reverse = call("reverse", token=token)
+                    token = call(
+                        "reverse",
+                        token=token,
+                        digest=reverse["digest"],
+                        acknowledged=True,
+                    )["reverse"]
+                    self.check_project(expected)
+
     def test_guarded_workshop_corrections_round_trip_without_starting_the_app(self):
         original = (HERE.parents[1] / "examples/workshop_team/app.py").read_bytes()
         start = original.index(b"            edit=change.from_row(")

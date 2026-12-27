@@ -803,4 +803,112 @@ void main() {
     await _save(t);
     expect(saved, isNull);
   });
+  testWidgets('Only a second public page can be selected after success', (
+    t,
+  ) async {
+    String? saved;
+    final calls = <Data>[];
+    Data doc(String? destination) => {
+      ..._doc,
+      'site_routes': [
+        _site,
+        {'name': 'thanks', 'route': '/thanks', 'guarded': false},
+        {'name': 'internal', 'route': '/internal', 'guarded': true},
+      ],
+      'success_inputs': {
+        '0.0': ['email', 'text'],
+      },
+      'page': {
+        'name': 'home',
+        'route': '/',
+        'root': {
+          'kind': 'column',
+          'children': [
+            {
+              'kind': 'form',
+              'target': 'create_post',
+              'fields': ['email', 'text'],
+              'properties': {
+                'clear_on_success': {'value': 'text'},
+                if (destination != null)
+                  'navigate_on_success': {'value': destination},
+              },
+            },
+          ],
+        },
+      },
+    };
+    Future<Data> call(Data payload) async {
+      calls.add(payload);
+      switch (payload['op']) {
+        case 'actors':
+          return _project;
+        case 'open':
+          return doc(saved);
+        case 'manage':
+          final next = payload['operation']['destination'];
+          if (payload['mode'] == 'review')
+            return {..._review, 'page': doc(next)['page']};
+          saved = next;
+          return {'target': 4, 'reverse': 'token'};
+        default:
+          throw StateError('Unexpected edit');
+      }
+    }
+
+    await _open(t, call);
+    await _click(t, 'Success destination');
+    await _click(t, 'Destination after success');
+    expect(find.text('internal · /internal'), findsNothing);
+    expect(find.text('home · /'), findsNothing);
+    await _tap(t, find.text('thanks · /thanks').last);
+    await _click(t, 'Review Python');
+    expect(calls.last['operation'], {
+      'kind': 'set_success_destination',
+      'path': [0],
+      'destination': '/thanks',
+    });
+    await _click(t, 'Back');
+    expect(saved, isNull);
+    await _click(t, 'Review Python');
+    await _save(t);
+    expect(saved, '/thanks');
+    expect(find.text('On success · Open /thanks in Flutter'), findsOneWidget);
+    expect(find.text('Clear · text'), findsOneWidget);
+    await _click(t, 'After success');
+    expect(find.textContaining('This form opens /thanks'), findsOneWidget);
+    expect(find.text('Focus after success'), findsNothing);
+    await _tap(t, find.byTooltip('Back to page'));
+    await _click(t, 'Success destination');
+    await _pick(t, 'Destination after success', 'Stay on this page');
+    await _click(t, 'Review Python');
+    expect(calls.last['operation'], {
+      'kind': 'set_success_destination',
+      'path': [0],
+      'destination': null,
+    });
+    await _save(t);
+    expect(saved, isNull);
+  });
+
+  testWidgets('Focus and navigation cannot be configured together', (t) async {
+    await _open(
+      t,
+      (payload) async => switch (payload['op']) {
+        'actors' => _project,
+        'open' => {
+          ..._doc,
+          'site_routes': [
+            _site,
+            {'name': 'thanks', 'route': '/thanks', 'guarded': false},
+          ],
+        },
+        _ => throw StateError('Unexpected edit'),
+      },
+    );
+    expect(find.text('Success destination'), findsNothing);
+    await _click(t, 'After success');
+    expect(find.text('Focus after success'), findsOneWidget);
+    expect(find.textContaining('save with focus unchanged'), findsOneWidget);
+  });
 }
