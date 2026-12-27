@@ -169,6 +169,8 @@ Future<void> edit(WidgetTester t) async {
 
 class Combined extends Session {
   bool marker = true;
+  String scope = 'activities.py';
+  bool? layoutChanged = true;
   Data? previous;
   String? history;
   @override
@@ -192,7 +194,11 @@ class Combined extends Session {
       return {
         'ok': true,
         'result': {
-          if (marker) 'shared_fields': true,
+          if (marker) ...{
+            'shared_fields': true,
+            'scope': scope,
+            if (layoutChanged != null) 'layout_changed': layoutChanged,
+          },
           'review': ['Review both targets'],
           'diff': '+layout change\n$diff',
           'digest': 'combined',
@@ -259,6 +265,22 @@ void main() {
     expect(model.proposal(), original);
   });
 
+  testWidgets('Field-only undo identifies a previously edited module', (
+    t,
+  ) async {
+    final session = Combined()
+      ..history = 'undo'
+      ..scope = 'other.py'
+      ..layoutChanged = false;
+    await open(t, session);
+    await click(t, find.byTooltip('Undo'));
+    expect(find.text('Review shared fields'), findsOneWidget);
+    expect(find.textContaining('Module · other.py'), findsOneWidget);
+    expect(find.text('Undo shared fields'), findsOneWidget);
+    await click(t, find.text('Cancel'));
+    expect(session.version, 0);
+  });
+
   testWidgets('Saving shared fields retires an earlier standalone inverse', (
     t,
   ) async {
@@ -282,7 +304,7 @@ void main() {
     await click(t, find.text('Save changes'));
     expect(find.text('Undo field change'), findsNothing);
     await click(t, find.byTooltip('Undo'));
-    await click(t, find.text('Undo layout'));
+    await click(t, find.text('Undo layout and fields'));
     expect(find.text('Undo field change'), findsNothing);
     expect(preview(t).blocks.first['form']['fields'][0]['label'], 'Book title');
   });
@@ -338,10 +360,10 @@ void main() {
       expect(label(), 'Book title');
       await click(t, find.byTooltip('Undo'));
       expect(find.textContaining('Review both targets'), findsOneWidget);
-      await click(t, find.text('Undo layout'));
+      await click(t, find.text('Undo layout and fields'));
       expect(label(), inherited);
       await click(t, find.byTooltip('Redo'));
-      await click(t, find.text('Redo layout'));
+      await click(t, find.text('Redo layout and fields'));
       expect(label(), 'Book title');
       expect(session.version, 3);
     },
@@ -360,6 +382,22 @@ void main() {
       );
       expect(find.text('Save changes'), findsNothing);
       session.marker = true;
+      session.layoutChanged = null;
+      await click(t, find.text('Review changes'));
+      expect(
+        find.textContaining('Incomplete shared field review'),
+        findsOneWidget,
+      );
+      expect(find.text('Save changes'), findsNothing);
+      session.layoutChanged = true;
+      session.scope = 'other.py';
+      await click(t, find.text('Review changes'));
+      expect(
+        find.textContaining('Incomplete shared field review'),
+        findsOneWidget,
+      );
+      expect(find.text('Save changes'), findsNothing);
+      session.scope = 'activities.py';
       session.stale = true;
       await click(t, find.text('Review changes'));
       await click(t, find.text('Save changes'));

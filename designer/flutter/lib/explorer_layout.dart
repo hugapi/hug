@@ -1,5 +1,45 @@
 part of 'explorer.dart';
 
+// History belongs to the saved transaction, even after switching modules.
+({String title, String accept, String module, bool layout})? _fieldReview(
+  Data reply, {
+  required bool history,
+  required String? direction,
+  String? editing,
+}) {
+  if (reply['shared_fields'] != true) return null;
+  final module = reply['scope'],
+      layout = reply['layout_changed'],
+      review = reply['review'];
+  if (module is! String ||
+      !module.endsWith('.py') ||
+      module.length <= 3 ||
+      module.contains(RegExp(r'[/\\\r\n]')) ||
+      layout is! bool ||
+      review is! List ||
+      review.isEmpty ||
+      review.any((line) => line is! String || line.trim().isEmpty) ||
+      reply['refresh_history'] == true ||
+      (history
+          ? direction != 'undo' && direction != 'redo'
+          : editing != module)) {
+    throw const FormatException(
+      'Incomplete shared field review. Reopen the project and review the changes again.',
+    );
+  }
+  final action = direction == 'undo' ? 'Undo' : 'Redo';
+  return (
+    title: layout ? 'Review layout and shared fields' : 'Review shared fields',
+    accept: !history
+        ? 'Save changes'
+        : layout
+        ? '$action layout and fields'
+        : '$action shared fields',
+    module: 'Module · $module',
+    layout: layout,
+  );
+}
+
 const _layouts = {
   'auto': 'Automatic',
   'grid': 'Grid',
@@ -150,6 +190,11 @@ class _ArrangementState extends State<_Arrangement> {
         throw const FormatException('There are no changes to save.');
       }
       final predicted = result['adaptive'] as Data?;
+      final fields = _fieldReview(
+        result,
+        history: widget.history,
+        direction: widget.plan['history'],
+      );
       final label = widget.history
           ? widget.plan['history'] == 'undo'
                 ? 'Undo layout'
@@ -165,19 +210,21 @@ class _ArrangementState extends State<_Arrangement> {
             )
           : await _confirm(
               context,
-              title: widget.history
-                  ? 'Review saved changes'
-                  : 'Review hug.layout.toml',
+              title:
+                  fields?.title ??
+                  (widget.history
+                      ? 'Review saved changes'
+                      : 'Review hug.layout.toml'),
               message: [
-                if (result['shared_fields'] == true) ...[
-                  'Review all changes together. Shared field settings follow the function across views.',
+                if (fields != null) ...[
+                  fields.module,
                   ..._strings(result['review']),
                 ],
-                if (predicted != null) _reason(predicted),
+                if (fields == null && predicted != null) _reason(predicted),
                 if (!widget.history) 'Only presentation will change. Python and access controls stay the same.',
               ].join('\n\n'),
               diff: diff,
-              accept: label,
+              accept: fields?.accept ?? label,
             );
       if (!mounted) return;
       if (!ok) {

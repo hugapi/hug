@@ -694,7 +694,13 @@ class _CanvasState extends State<_Canvas> {
       throw const FormatException('No changes to save.');
     if (!mounted) return;
     final refreshHistory = history && reply['refresh_history'] == true;
-    final sharedFields = reply['shared_fields'] == true;
+    final fields = _fieldReview(
+      reply,
+      history: history,
+      direction: plan['history'],
+      editing: model.scope,
+    );
+    final sharedFields = fields != null;
     if (!history && sharedFields != model.stagedFields.isNotEmpty) {
       throw const FormatException(
         'The review did not match the field draft. Check your installed studio version.',
@@ -704,28 +710,33 @@ class _CanvasState extends State<_Canvas> {
         ? await _confirmRefresh(context, reply, history: plan['history'])
         : await _confirm(
             context,
-            title: creating
-                ? 'Review Python and layout'
-                : history
-                ? 'Review saved changes'
-                : sharedFields
-                ? 'Review layout and shared fields'
-                : 'Review hug.layout.toml',
+            title:
+                fields?.title ??
+                (creating
+                    ? 'Review Python and layout'
+                    : history
+                    ? 'Review saved changes'
+                    : 'Review hug.layout.toml'),
             message: [
-              model.scope,
-              if (sharedFields) 'Review all changes together. Shared field settings follow the function across views.',
+              fields?.module ?? model.scope,
               ..._strings(reply["review"]),
               if (!history)
                 for (final e in model.resultSources.entries)
                   '${e.key} follows the appearance of ${e.value}. Each reader still loads its own records.',
-              if (repairNotice case final String notice) notice,
-              if (reply['adaptive'] != null) _reason(reply['adaptive']),
-              if (!creating && !history) 'Visibility changes only this interface. Python and access controls stay the same.',
+              if (!history && repairNotice != null) repairNotice!,
+              if (reply['adaptive'] != null &&
+                  (fields == null || (!history && fields.layout)))
+                _reason(reply['adaptive']),
+              if (!creating && !history && fields?.layout != false) 'Visibility changes only this interface. Python and access controls stay the same.',
             ].join('\n\n'),
             diff: diff,
-            accept: history
-                ? (plan['history'] == 'undo' ? 'Undo layout' : 'Redo layout')
-                : 'Save changes',
+            accept:
+                fields?.accept ??
+                (history
+                    ? (plan['history'] == 'undo'
+                          ? 'Undo layout'
+                          : 'Redo layout')
+                    : 'Save changes'),
           );
     if (!approved || !mounted) return;
     final response = await widget.request({

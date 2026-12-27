@@ -340,6 +340,40 @@ void main() {
     );
   }
 
+  for (final layout in [true, false]) {
+    testWidgets(
+      'Explorer history identifies the shared module (layout $layout)',
+      (t) async {
+        size(t);
+        final edits = <Data>[];
+        await start(t, catalog(history: 'redo'), (request) async {
+          if (request['op'] == 'rescan') return catalog(history: 'undo');
+          if (request['op'] == 'open') return model(request['target']);
+          expect(request['op'], 'adaptive_undo');
+          edits.add(request);
+          if (request.containsKey('digest')) return {'saved': true};
+          return {
+            'scope': 'ledger.py',
+            'shared_fields': true,
+            'layout_changed': layout,
+            'review': ['Applies across views'],
+            'digest': 'approved',
+            'diff': '+label = "Amount"',
+          };
+        });
+        await click(t, 'Review redo');
+        expect(find.textContaining('Module · ledger.py'), findsOneWidget);
+        expect(find.textContaining('Applies across views'), findsOneWidget);
+        await click(
+          t,
+          layout ? 'Redo layout and fields' : 'Redo shared fields',
+        );
+        expect(edits.last, {'op': 'adaptive_undo', 'digest': 'approved'});
+        expect(find.text('Review undo'), findsOneWidget);
+      },
+    );
+  }
+
   testWidgets('Moving two items pins only that prefix, with review and undo', (
     t,
   ) async {

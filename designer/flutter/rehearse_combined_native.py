@@ -44,6 +44,7 @@ def exercise(ui, root, wait):
     wait(lambda: shown("Session title"), "Draft field")
     tap("Review changes")
     wait(lambda: shown("Review layout and shared fields"), "Grouped review")
+    assert shown("Module · activities.py")
     assert shown(settings.name) and shown(layout.name)
     tap("Cancel")
     assert layout.read_bytes() == original and not settings.exists()
@@ -61,14 +62,16 @@ def exercise(ui, root, wait):
     ] == {"label": "Session title"}
     wait(lambda: ui.find("button", "Close canvas"), "Saved canvas")
     tap("Undo")
-    tap("Undo layout")
+    wait(lambda: shown("Module · activities.py"), "Undo module")
+    tap("Undo layout and fields")
     wait(
         lambda: not settings.exists() and layout.read_bytes() == original,
         "Grouped undo",
     )
     wait(lambda: ui.find("button", "Close canvas"), "Original canvas")
     tap("Redo")
-    tap("Redo layout")
+    wait(lambda: shown("Module · activities.py"), "Redo module")
+    tap("Redo layout and fields")
     wait(lambda: settings.exists() and layout.read_bytes() != original, "Grouped redo")
     assert (layout.read_bytes(), settings.read_bytes()) == expected
 

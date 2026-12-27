@@ -95,9 +95,11 @@ def review(page, action, patch=None):
     else:
         assert request == {"op": op}
     assert reply["shared_fields"] and reply["review"]
-    confirm = "Save changes" if patch else action + " layout"
+    assert reply["scope"] == MODULE and reply["layout_changed"] is True
+    confirm = "Save changes" if patch else action + " layout and fields"
     expect(button(page, confirm)).to_be_enabled()
     shown = safe(page)
+    assert f"Module · {MODULE}" in shown
     for item in (SETTINGS, LAYOUT, LABEL, HINT, HEADING):
         assert item in reply["diff"] and item in shown, item
     assert CANARY not in response.value.text() and CANARY not in shown
