@@ -271,7 +271,9 @@ class _Pane extends StatelessWidget {
       return null;
     }
 
-    final chain = selected == null ? <Data>[] : path(canvas.blocks) ?? <Data>[];
+    final chain = selected == null
+        ? <Data>[]
+        : path(VisualGroups(canvas.blocks).display()) ?? <Data>[];
     final layers = <Data>[
       ...canvas.layers,
       for (final block in chain)
@@ -580,11 +582,12 @@ String _label(Data b) => switch (b['kind']) {
 /// The host supplies visible placements in reading order. Keep the editor's
 /// selection (including a field within a tool) visible on both devices.
 class _Screen extends StatelessWidget {
-  const _Screen(this.canvas, this.scene, this.pane);
+  _Screen(this.canvas, this.scene, this.pane)
+    : blocks = VisualGroups(canvas.blocks).display();
   final VisualPreview canvas;
   final _Scene scene;
   final int pane;
-  List<Data> get blocks => canvas.blocks;
+  final List<Data> blocks;
 
   @override
   Widget build(BuildContext context) {
@@ -698,7 +701,7 @@ class _Screen extends StatelessWidget {
       if (from.parent == parent && (from.index == gap || from.index + 1 == gap))
         return false;
       return canvas.canMove?.call(id, parent) ??
-          VisualDesign.canPlace(blocks, id, parent);
+          VisualDesign.canPlace(canvas.blocks, id, parent);
     }
 
     void move(String id, String? parent, int gap) {
@@ -725,7 +728,9 @@ class _Screen extends StatelessWidget {
                 'children': blocks.sublist(start, end),
               },
               selected: canvas.selected,
-              onSelect: canvas.onSelect,
+              // Tab switches inside a linked projection stay local. Selecting
+              // them still targets only the single, editable placement.
+              onSelect: (id) => canvas.onSelect(id.split('/').first),
               render: (block) => block['kind'] == 'tool'
                   ? Card(
                       margin: EdgeInsets.zero,
@@ -737,6 +742,7 @@ class _Screen extends StatelessWidget {
                   : const Text('Unsupported component.'),
               decorate: (b, body) {
                 final String id = b['id'];
+                if (id.contains('/')) return body;
                 final spot = spots[id]!;
                 return _placement(
                   context,
@@ -750,6 +756,8 @@ class _Screen extends StatelessWidget {
               },
               gap: (block, index, vertical) {
                 final String? parent = block['id'];
+                if (block['linked'] == true || parent?.contains('/') == true)
+                  return const SizedBox.shrink();
                 final gap = parent == null ? start + index : index;
                 return DragTarget<String>(
                   key: ValueKey(

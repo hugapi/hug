@@ -32,7 +32,7 @@ class VisualDesign {
   late String saved;
   late Data draft;
   final past = <String>[], future = <String>[];
-  String? editing;
+  String? editing, rejection;
   String get scope => source['scope'];
   List<Data> get layers => [
     for (final layer in source['appearance'] ?? const [])
@@ -83,6 +83,7 @@ class VisualDesign {
   };
 
   void edit(void Function() apply, {String? typing}) {
+    rejection = null;
     final before = jsonEncode(draft);
     try {
       apply();
@@ -100,6 +101,7 @@ class VisualDesign {
   }
 
   void step({required bool redo}) {
+    rejection = null;
     final from = redo ? future : past;
     if (from.isEmpty) return;
     (redo ? past : future).add(jsonEncode(draft));
@@ -230,7 +232,7 @@ class VisualDesign {
   List<Data> fieldPreview(VisualInput input, Data presentation) {
     final result = preview;
     for (final block in flatten(result)) {
-      if (block['target'] != input.tool) continue;
+      if (block['kind'] != 'tool' || block['target'] != input.tool) continue;
       for (final field in block['form']['fields']) {
         if (field['name'] == input.name) {
           for (final key in ['label', 'hint', 'rows']) {
@@ -243,6 +245,7 @@ class VisualDesign {
   }
 
   Data enrich(Data item) {
+    if (item['kind'] == 'reuse') return item;
     final key = item['target'];
     if (key == null)
       return {
@@ -324,7 +327,9 @@ class VisualDesign {
         keep = index + 1;
       remaining.remove(b['target']);
     }
-    design['blocks'] = list.take(keep).toList();
+    final next = list.take(keep).toList();
+    rejection = VisualGroups(next).check();
+    if (rejection == null) design['blocks'] = next;
   }
 
   List<Data> fresh() => (jsonDecode(jsonEncode(complete)) as List).cast<Data>();
@@ -337,7 +342,11 @@ class VisualDesign {
     if (item == null) return false;
     final subtree = flatten([item]);
     if (subtree.any((b) => b['id'] == parent)) return false;
-    if (!subtree.any((b) => b['kind'] == 'tool')) return true;
+    final tool = subtree.any((b) => b['kind'] == 'tool');
+    if ((tool || subtree.any((b) => b['kind'] == 'reuse')) &&
+        VisualGroups(root).ownersOf(parent).isNotEmpty)
+      return false;
+    if (!tool) return true;
     return !flatten(root)
         .where((b) => b['kind'] == 'stack')
         .any((stack) => flatten([stack]).any((b) => b['id'] == parent));
@@ -364,6 +373,54 @@ class VisualDesign {
     edit(() => arrange(list));
   }
 
+  // New copies sit beside the outermost shared parent so a linked group can
+  // never acquire another link in its definition.
+  String? link(String id) {
+    final list = fresh(), groups = VisualGroups(list);
+    if (!groups.canLink(id)) return null;
+    final anchor = groups.ownersOf(id).firstOrNull?['id'] ?? id;
+    final peers = owner(list, anchor)!;
+    final key = nextId('reuse', groups.nodes.values);
+    peers.insert(peers.indexWhere((node) => node['id'] == anchor) + 1, {
+      'kind': 'reuse',
+      'id': key,
+      'target': id,
+    });
+    edit(() => arrange(list));
+    return rejection == null ? key : null;
+  }
+
+  Data _clone(Data source, List<Data> used) {
+    final copy = jsonDecode(jsonEncode(source)) as Data;
+    final remap = <String, String>{};
+    for (final node in flatten([copy])) {
+      final id = nextId(node['kind'], used);
+      remap[node['id']] = id;
+      node['id'] = id;
+      used.add(node);
+    }
+    // Links internal to the duplicated subtree follow its own original.
+    for (final node in flatten([copy])) {
+      if (node['kind'] == 'reuse')
+        node['target'] = remap[node['target']] ?? node['target'];
+    }
+    return copy;
+  }
+
+  String? detach(String id) {
+    final list = fresh(), groups = VisualGroups(list);
+    final link = groups.nodes[id];
+    if (link == null ||
+        link['kind'] != 'reuse' ||
+        !groups.canLink(link['target']))
+      return null;
+    final detached = _clone(groups.resolve(link), groups.nodes.values.toList());
+    final peers = owner(list, id)!;
+    peers[peers.indexWhere((node) => node['id'] == id)] = detached;
+    edit(() => arrange(list));
+    return rejection == null ? detached['id'] : null;
+  }
+
   bool duplicable(Data b) {
     final raw = flatten(complete).firstWhere((x) => x['id'] == b['id']);
     return !flatten([raw]).any((x) => x['kind'] == 'tool');
@@ -378,6 +435,10 @@ class VisualDesign {
   }) {
     final list = fresh();
     final used = flatten(list).toList();
+    if (kind == 'reuse' && copy == null) {
+      rejection = 'Use Make linked copy on a display group.';
+      return after ?? '';
+    }
     final id = nextId(kind, used);
     final peers = after == null ? null : owner(list, after);
     final dest = peers ?? slot(list, parent) ?? list;
@@ -406,11 +467,7 @@ class VisualDesign {
     };
     if (raw != null) {
       if (!duplicable(raw)) return raw['id'];
-      item.addAll(jsonDecode(jsonEncode(raw)) as Data);
-      for (final node in flatten([item])) {
-        node['id'] = nextId(node['kind'], used);
-        used.add(node);
-      }
+      item.addAll(_clone(raw, used));
     }
     dest.insert(index, item);
     edit(() => arrange(list));
@@ -424,6 +481,7 @@ class VisualDesign {
     if (peers == null) return;
     final idx = peers.indexWhere((b) => b['id'] == id);
     final raw = peers[idx];
+    if (item['kind'] != raw['kind'] || item['target'] != raw['target']) return;
     peers[idx] = {
       for (final pair in item.entries)
         if (!{'form', 'options', 'result', 'children'}.contains(pair.key) &&
@@ -526,4 +584,106 @@ class VisualDesign {
     'order': source['order'] ?? <int>[],
     ...draft,
   };
+}
+
+/// Links stay shallow in the draft. The original owns every child, including
+/// excluded placements. Only the two inert previews need expanded nodes.
+class VisualGroups {
+  VisualGroups(this.tree) {
+    for (final node in VisualDesign.flatten(tree)) {
+      nodes[node['id']] = node;
+      if (node['kind'] == 'reuse') {
+        (copies[node['target']] ??= <Data>[]).add(node);
+      }
+    }
+  }
+
+  final List<Data> tree;
+  final nodes = <String, Data>{};
+  final copies = <String, List<Data>>{};
+
+  bool canLink(String id) {
+    final node = nodes[id];
+    return node != null &&
+        VisualDesign.containers.contains(node['kind']) &&
+        !VisualDesign.flatten([node])
+            .any((b) => b['kind'] == 'tool' || b['kind'] == 'reuse');
+  }
+
+  Iterable<Data> ownersOf(String id) sync* {
+    for (final node in nodes.values) {
+      if (copies.containsKey(node['id']) &&
+          VisualDesign.flatten([node]).any((child) => child['id'] == id))
+        yield node;
+    }
+  }
+
+  Data resolve(Data link) => {
+    ...nodes[link['target']]!,
+    for (final key in [
+      'id',
+      'style',
+      'label',
+      'padding',
+      'flex',
+      'min_width',
+      'max_width',
+      'min_height',
+      'max_height',
+    ])
+      if (link.containsKey(key)) key: link[key],
+  };
+
+  String? check({bool projected = false}) {
+    if (!copies.keys.every(canLink)) {
+      return 'Detach linked copies first. Originals must remain display-only groups without tools or other links.';
+    }
+    int count = 0;
+    String? visit(List<Data> items, int depth) {
+      for (final item in items) {
+        // The preview also contains inferred tools outside the saved tree.
+        if (!projected || item['kind'] != 'tool') count++;
+        if (depth > 12 || count > 512) {
+          return 'Keep the layout within 12 levels and 512 layers, including linked content.';
+        }
+        final node = item['kind'] == 'reuse' ? resolve(item) : item;
+        if (item['kind'] == 'reuse') {
+          for (final axis in ['width', 'height']) {
+            if ((node['min_$axis'] ?? 0) > (node['max_$axis'] ?? 4096))
+              return 'Check $axis limits on the original and its linked copy.';
+          }
+        }
+        final error = visit(VisualDesign.children(node), depth + 1);
+        if (error != null) return error;
+      }
+      return null;
+    }
+
+    return visit(tree, 1);
+  }
+
+  List<Data> display() {
+    if (copies.isEmpty) return tree;
+    // Do not follow an invalid reference even in a stale projection.
+    final error = check(projected: true);
+    Data expand(Data item, [String? prefix]) {
+      final link = item['kind'] == 'reuse';
+      if (link && error != null) {
+        return {'id': item['id'], 'kind': 'help', 'text': error};
+      }
+      final node = link ? resolve(item) : item;
+      return {
+        ...node,
+        if (prefix != null) 'id': '$prefix/${node['id']}',
+        if (link) 'linked': true,
+        if (node.containsKey('children'))
+          'children': <Data>[
+            for (final child in VisualDesign.children(node))
+              expand(child, link ? node['id'] : prefix),
+          ],
+      };
+    }
+
+    return tree.map((b) => expand(b)).toList();
+  }
 }

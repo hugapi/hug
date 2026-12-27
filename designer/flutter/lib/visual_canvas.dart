@@ -53,7 +53,8 @@ class _CanvasState extends State<_Canvas> {
   }
 
   void insert(String kind, {Data? copy}) {
-    select(model.insert(kind, after: copy?['id'] ?? id, copy: copy));
+    final key = model.insert(kind, after: copy?['id'] ?? id, copy: copy);
+    chooseGroup(model.rejection == null ? key : null);
   }
 
   Data? sketch, retryRecord;
@@ -118,7 +119,8 @@ class _CanvasState extends State<_Canvas> {
 
   void drop(String key, String? parent, int gap) {
     if (key.startsWith('new:')) {
-      select(model.insert(key.substring(4), parent: parent, gap: gap));
+      final inserted = model.insert(key.substring(4), parent: parent, gap: gap);
+      chooseGroup(model.rejection == null ? inserted : null);
     } else {
       setState(() {
         model.move(key, gap, parent: parent);
@@ -453,6 +455,7 @@ class _CanvasState extends State<_Canvas> {
       switch (b['kind']) {
         'tool' => b['form']['title'] ?? b['target'],
         'spacer' => 'Spacer',
+        'reuse' => 'Copy of ${b['target']}',
         _ =>
           b['text']?.toString().trim().isEmpty == false ? b['text'] : b['kind'],
       };
@@ -543,6 +546,8 @@ class _CanvasState extends State<_Canvas> {
             ? 'Result'
             : b['kind'] == 'tool'
             ? 'Form'
+            : b['kind'] == 'reuse'
+            ? 'Linked group'
             : b['kind'],
       ),
 
@@ -764,7 +769,11 @@ class _CanvasState extends State<_Canvas> {
               : 'New eligible tools appear automatically. Excluding a tool leaves Python access unchanged.',
           style: const TextStyle(fontSize: 12, color: Color(0xff48647c)),
         ),
-        if (model.blocks.isNotEmpty ||
+        if (VisualDesign.flatten(model.blocks).any((b) => b['kind'] == 'reuse'))
+          const Text(
+            'Detach or remove linked copies before resetting the layout.',
+          )
+        else if (model.blocks.isNotEmpty ||
             (model.design['results'] as Map).isNotEmpty)
           TextButton.icon(
             onPressed: () => setState(() {
@@ -852,6 +861,103 @@ class _CanvasState extends State<_Canvas> {
     },
   );
 
+  void chooseGroup(String? newId) {
+    if (newId == null) {
+      setState(() {});
+      return;
+    }
+    select(newId);
+  }
+
+  Widget? groupActions(Data block, VisualGroups groups) {
+    final id = block['id'] as String;
+    final usage = block['kind'] == 'reuse';
+    final source = usage ? groups.nodes[block['target']] : null;
+    final originals = groups.ownersOf(id).toList();
+    final canLink = groups.canLink(id);
+    if (!usage && !canLink && originals.isEmpty) return null;
+    String name(Data group) => group['label'] == null
+        ? group['id']
+        : '${group['label']} · ${group['id']}';
+    Widget dependents(Data original) {
+      final copies = groups.copies[original['id']]!;
+      final count = copies.length;
+      return Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          Text(
+            original['id'] == id
+                ? 'Detach the copies before ungrouping.'
+                : 'Part of ${name(original)}',
+          ),
+          PopupMenuButton<String>(
+            tooltip: 'Show copies of ${name(original)}',
+            onSelected: select,
+            itemBuilder: (_) => [
+              if (original['id'] != id)
+                PopupMenuItem(
+                  value: original['id'],
+                  child: const Text('Edit original'),
+                ),
+              for (final copy in copies)
+                PopupMenuItem(value: copy['id'], child: Text(name(copy))),
+            ],
+            child: Padding(
+              padding: const EdgeInsets.symmetric(vertical: 9),
+              child: Row(
+                children: [
+                  const Icon(Icons.link, size: 18),
+                  const SizedBox(width: 6),
+                  Flexible(
+                    child: Text(
+                      '$count linked ${count == 1 ? 'copy' : 'copies'}',
+                    ),
+                  ),
+                  const Icon(Icons.arrow_drop_down),
+                ],
+              ),
+            ),
+          ),
+        ],
+      );
+    }
+
+    return Padding(
+      padding: const EdgeInsets.fromLTRB(14, 10, 14, 0),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          if (source != null) ...[
+            Text(
+              'Linked to ${name(source)}',
+              style: Theme.of(context).textTheme.titleSmall,
+            ),
+            const Text('Label, size and style edits affect only this copy.'),
+            TextButton.icon(
+              icon: const Icon(Icons.edit_outlined, size: 18),
+              label: const Text('Edit original'),
+              onPressed: () => select(source['id']),
+            ),
+            TextButton.icon(
+              icon: const Icon(Icons.link_off, size: 18),
+              label: const Text('Detach copy'),
+              onPressed: () => chooseGroup(model.detach(id)),
+            ),
+          ] else if (usage)
+            const Text('Original missing. Refresh or remove this link.'),
+          if (canLink)
+            OutlinedButton.icon(
+              icon: const Icon(Icons.add_link, size: 18),
+              label: const Text('Make linked copy'),
+              onPressed: () => chooseGroup(model.link(id)),
+            ),
+          for (final original in originals) dependents(original),
+          const Divider(height: 8),
+        ],
+      ),
+    );
+  }
+
   Widget inspector(Data? block) {
     if (block == null)
       return Material(
@@ -891,36 +997,59 @@ class _CanvasState extends State<_Canvas> {
       );
     final target = model.tools[block['target']]?['target'] as int?;
     final input = creating ? null : model.inputAt(selection);
+    final groups = VisualGroups(model.complete);
+    final actions = groupActions(block, groups);
+    final panel = VisualInspector(
+      key: ValueKey('$generation-${block['id']}'),
+      block: block,
+      ancestors: model.ancestors(block['id']),
+      field: selection?.contains('/') == true
+          ? selection!.split('/').last
+          : null,
+      reviewLayoutFirst: model.dirty,
+      redoField: fieldUndo?.redo == true,
+      onEditField: input == null
+          ? null
+          : model.dirty
+          ? () => review()
+          : () => editInput(input),
+      onUndoField: input != null && !model.dirty && fieldUndo?.input == input
+          ? () => editInput(input, undo: fieldUndo)
+          : null,
+      onChange: (value) => setState(() => model.update(value)),
+      onEditFunction: creating || target == null ? null : () => leave(target),
+      onRemove: groups.copies.containsKey(block['id'])
+          ? null
+          : () => setState(() {
+              model.remove(block);
+              selection = null;
+              tab = 1;
+            }),
+      onDuplicate: !model.duplicable(block)
+          ? null
+          : () => insert(block['kind'], copy: block),
+    );
     return Material(
       color: Colors.white,
-      child: VisualInspector(
-        key: ValueKey('$generation-${block['id']}'),
-        block: block,
-        ancestors: model.ancestors(block['id']),
-        field: selection?.contains('/') == true
-            ? selection!.split('/').last
-            : null,
-        reviewLayoutFirst: model.dirty,
-        redoField: fieldUndo?.redo == true,
-        onEditField: input == null
-            ? null
-            : model.dirty
-            ? () => review()
-            : () => editInput(input),
-        onUndoField: input != null && !model.dirty && fieldUndo?.input == input
-            ? () => editInput(input, undo: fieldUndo)
-            : null,
-        onChange: (value) => setState(() => model.update(value)),
-        onEditFunction: creating || target == null ? null : () => leave(target),
-        onRemove: () => setState(() {
-          model.remove(block);
-          selection = null;
-          tab = 1;
-        }),
-        onDuplicate: !model.duplicable(block)
-            ? null
-            : () => insert(block['kind'], copy: block),
-      ),
+      child: actions == null
+          ? panel
+          : LayoutBuilder(
+              builder: (_, space) => Column(
+                crossAxisAlignment: CrossAxisAlignment.stretch,
+                children: [
+                  ConstrainedBox(
+                    constraints: BoxConstraints(
+                      maxHeight: space.maxHeight * .4,
+                    ),
+                    child: SingleChildScrollView(
+                      primary: false,
+                      child: actions,
+                    ),
+                  ),
+                  Expanded(child: panel),
+                ],
+              ),
+            ),
     );
   }
 
@@ -987,11 +1116,11 @@ class _CanvasState extends State<_Canvas> {
                   SizedBox(width: double.infinity, child: toolbar()),
                   const Divider(height: 1),
                   if (busy) const LinearProgressIndicator(),
-                  if (problem != null)
+                  if (problem ?? model.rejection case final String notice)
                     Flexible(
                       flex: 1,
                       child: SingleChildScrollView(
-                        child: _Notice(problem!, error: true),
+                        child: _Notice(notice, error: true),
                       ),
                     ),
                   Expanded(
