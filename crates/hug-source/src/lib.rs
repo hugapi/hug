@@ -20,11 +20,11 @@ pub use parse::storage;
 pub use parse::{
     actor_provider, ambiguous_module, analyze_editor, analyze_editor_workspace, check, check_text,
     check_with_examples, has_page_declaration, has_page_declaration_from_text, hide_default,
-    inspect_data, local_imports, pages, pages_from_text, pages_in_workspace,
-    pages_with_actor_in_workspace, script_metadata, stable_binding, symbols_from_text,
-    ActorControl, ActorPageLayout, ActorReference, ByteSpan, Diagnostic, EditorAnalysis,
-    FieldHover, LayoutNode, LayoutProperty, PageLayout, RowEdit, ScriptMetadata, Span,
-    StorageField,
+    inspect_data, local_imports, numeric_page_path, numeric_pages_from_text, pages,
+    pages_from_text, pages_in_workspace, pages_with_actor_in_workspace, script_metadata,
+    stable_binding, symbols_from_text, ActorControl, ActorPageLayout, ActorReference, ByteSpan,
+    Diagnostic, EditorAnalysis, FieldHover, LayoutNode, LayoutProperty, NumericPage, PageLayout,
+    RowEdit, ScriptMetadata, Span, StorageField,
 };
 pub use parse::{
     control_section_catalog, table_section_catalog, FormSection, TableSection, TableSectionCatalog,

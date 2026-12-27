@@ -102,7 +102,7 @@ fn inspect(
         existing,
         ..Default::default()
     };
-    project(path, text, files, Some(&mut catalog), None)?;
+    project(path, text, files, Some(&mut catalog), None, None)?;
     catalog.pages.sort_by_key(|page| page.layout.line);
     Ok(catalog.pages)
 }
