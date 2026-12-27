@@ -269,3 +269,40 @@ fn repair_only_one_stale_width_after_a_source_change() {
         assert!(propose_result_reset(&symbols, &other, SCOPE).is_none());
     }
 }
+
+#[test]
+fn explicit_result_tables_allow_edit_add_and_reset() {
+    let symbols = tools();
+    let source = r#"[visual."activities.py"]
+version = 1
+
+[visual."activities.py".results."activities.py:activities"]
+shared = { kind = "timeline", time = "timestamp", title = "title" } # keep
+[project]
+layout = "stack"
+"#;
+    for text in [source.to_string(), source.replace('\n', "\r\n")] {
+        let original = describe(&symbols, &text, SCOPE).unwrap().design;
+        let mut draft = original.clone();
+        let key = "activities.py:activities";
+        let views = draft.results.get_mut(key).unwrap();
+        views.narrow =
+            Some(serde_json::from_value(json!({"kind":"cards","title":"title"})).unwrap());
+        let edited = plan(&symbols, &text, SCOPE, &draft).unwrap();
+        assert_eq!(plan(&symbols, &edited, SCOPE, &original).unwrap(), text);
+        draft
+            .results
+            .get_mut(key)
+            .unwrap()
+            .shared
+            .as_mut()
+            .unwrap()
+            .title = Some("author".into());
+        let updated = plan(&symbols, &edited, SCOPE, &draft).unwrap();
+        assert!(updated.contains(" # keep"));
+        draft.results.clear();
+        let reset = plan(&symbols, &updated, SCOPE, &draft).unwrap();
+        assert!(reset.contains("# keep"));
+        assert!(reset.ends_with(text.split_once("[project]").unwrap().1));
+    }
+}
