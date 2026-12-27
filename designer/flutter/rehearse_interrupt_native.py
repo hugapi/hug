@@ -60,8 +60,10 @@ def sandbox(launcher, projects, *, scenario="interrupt"):
         "select": "rehearse_select_native.py",
         "resize": "rehearse_resize_native.py",
         "geometry": "rehearse_geometry_native.py",
+        "combined": "rehearse_combined_native.py",
     }[scenario]
     if scenario in {
+        "combined",
         "geometry",
         "resize",
         "search",
@@ -86,6 +88,7 @@ def sandbox(launcher, projects, *, scenario="interrupt"):
     }:
         mounts.extend(["--ro-bind", HERE / script, f"/trial/{script}"])
     if scenario in {
+        "combined",
         "geometry",
         "resize",
         "select",
