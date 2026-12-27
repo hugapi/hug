@@ -28,7 +28,7 @@ The fixture keeps a list in memory. Each new process starts empty. Python
 generates the timestamp. The exclusion changes this layout only. Opening
 `hug design activities.py:export_activity` still selects the function.
 
-## Acceptance checklist through build w
+## Acceptance checklist through build aa
 
 ### Code first
 
@@ -49,14 +49,16 @@ generates the timestamp. The exclusion changes this layout only. Opening
   Review a single stale result reset after renaming a generated field.
 - [x] Verify automatic additions, persisted restoration, content-only
   layouts, assignment aliases, private replacements and ambiguous renames.
-- [ ] Repair multiple stale mappings without widening membership or access.
+- [x] Repair jointly stale wide and narrow mappings, preserving shared settings,
+  membership and access. Decline ambiguous automatic repairs.
 - [x] Preserve unrelated comments on a field undo. Refuse a reviewed save
   after a recovery marker appears. Compare a draft with a concurrent
   module edit, cancel and retain both versions.
 - [x] Exercise interrupted grouped creation and undo, block further edits,
   restore the files and refresh on both hosts.
-- [ ] Verify inherited project changes in comparison, undo and redo after
-  external edits, and byte preservation on a full layout reset.
+- [x] Compare externally edited project layout and scale, cancel and reload,
+  undo and redo the next save, reject stale redo and restore the original
+  annotated CRLF project settings after resetting a generated heading.
 
 ### Screen and behavior
 
@@ -116,9 +118,10 @@ generates the timestamp. The exclusion changes this layout only. Opening
   review a layout-only edit. Verify the independent browser app.
 - [x] Sketch a typed form, reject a mismatched existing function and
   bind a matching one. Generate a reviewed stub in a separate trial.
-- [ ] Start with unbound navigation and multiple interactions. Promote a working group to a page and
-  to a reusable section. Preserve identities, overrides, opaque code and
-  registrations. Inspect affected uses and change just one placement.
+- [x] Copy an unstyled display group into a public page. Extract and reuse
+  a section, inspect its uses and customize one placement on that page.
+- [ ] Start with unbound navigation and multiple interactions. Preserve
+  identities, overrides, opaque code and registrations across pages.
 - [x] Review and launch a tool, action, field, table, scalar result and
   nested heading in Chromium. Stop from a changed selection with a draft.
   Refuse stale approval and deny a guarded component sign-in. Verify a
@@ -127,9 +130,9 @@ generates the timestamp. The exclusion changes this layout only. Opening
   component, function, field, action and result context across the four
   editor and app host pairings. Verify parameters, dependencies, identity,
   credentials and refusal of unresolved or unsaved contexts.
-- [ ] Complete independent review and paired upgrade and rollback evidence,
-  preserving sessions, QuickPython and project integrity. Coordinate the
-  single verified beta update with core. No public release or external trial.
+- [x] Coordinate one private update and verify rollback, QuickPython and
+  pinned sessions with core for build o. No later build installed in the beta.
+- [ ] Review the complete milestone independently. No public release or external trial.
 
 ## Interaction decisions
 
@@ -434,7 +437,29 @@ test waits 800 ms before closing and does not clear that issue.
 In build w (`87cea7ab`) Chromium followed the refresh relationship both
 ways at widths 1450 and 390. Excluding the writer changed the reader to a
 manual action on reopen. Restoring it restored the link. Neither operation
-called the reader. Native connection navigation still needs verification.
+called the reader. The isolated KWin check in `rehearse_connections_native.py` also
+followed both directions with the import sentinel untouched.
+
+### Saved sections, shared settings and recovery
+
+The installed private beta is core `a1de8d6c` and studio `f1df39b8`.
+Core reported 1,338 passing checks and 310 skips, plus rollback to
+`be2eac09` and `81f678de` with existing sessions preserved. The following
+runs used separate installations with core and renderer `3c63505f`.
+
+| Build | Studio | Installed Chromium evidence |
+| --- | --- | --- |
+| x | `e638f543` | Copied a saved display group into an independent Python page. Cancel wrote nothing. The saved page ran with the original Python and presentation bytes unchanged. |
+| y | `cb0fb243` | Extracted a shared section, added a second use, changed both and then just one via a named argument. Verified exact undo, redo, reopen and independent app twice. Both uses were on one public page. |
+| z | `1a742a8f` | Renamed author to maker. Reviewed both invalid views, cancelled, rejected stale approval, reopened and saved a fresh diff. The independent app kept the shared list at both widths and refreshed once. |
+| aa | `1c5c341f` | Compared a concurrent project layout and scale edit. Cancel kept the heading draft. Reload adopted disk. Saving and resetting the heading restored the CRLF project bytes including comments. A later external change blocked redo. Repeated the two-view repair. |
+
+The editor proposes a repair only if the shared planner finds a unique
+least set of removals and validates the remaining design. The author can
+change the draft or cancel before saving. Inspect the fields in the
+inherited view before accepting. Reset preserves hand-written comments.
+A separate source regression covers returning from curated membership
+alone to automatic, after build aa.
 
 ### Reproduce the browser checks
 
@@ -457,11 +482,11 @@ The following independent workflows use the same two launchers.
 
 ```sh
 for trial in fields workshop views custom correction navigation elapsed reuse visibility \
-    field_target hierarchy image website filters promotion bind gallery paging manual_visibility organization
+    field_target hierarchy image website filters promotion bind gallery paging manual_visibility organization sections result_repairs
 do
     python -IB "flutter/rehearse_${trial}.py" "$studio" --app-launcher "$runtime" || exit 1
 done
-for trial in focus inputs recovery page_run schedule image_preview project_browser previews interrupt connections
+for trial in focus inputs recovery page_run schedule image_preview project_browser previews interrupt connections inheritance
 do
     python -IB "flutter/rehearse_${trial}.py" "$studio" || exit 1
 done
