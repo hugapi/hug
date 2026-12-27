@@ -230,8 +230,6 @@ class Activity:
     nickname: str
     archived: bool = False
     optional: str | None = None
-    _private: str = ""
-    password: str = ""
 
 db = hug.store.sqlite("workshop.sqlite3")
 activities = db.collection("activities", Activity)
@@ -288,10 +286,14 @@ def record(activity: ActivityID):
 
     #[test]
     fn refuse_opaque_shared_uses_and_unverified_targets() {
+        let hidden = JOURNAL.replace(
+            "    nickname: str",
+            "    nickname: str\n    _private: str\n    password: str",
+        );
         for label in [
             "", "title", "optional", "archived", "_private", "password", "person", "x')",
         ] {
-            assert!(change(JOURNAL, label).is_err(), "{label}");
+            assert!(change(&hidden, label).is_err(), "{label}");
         }
         for extra in [
             "copy = ActivityID",
