@@ -32,7 +32,7 @@ def trial(browser, root, studio, app):
         canvas(page)
         measure(page, 390, 1)
         button(page, "Select column").first.dispatch_event("click")
-        narrow(page, "column")
+        narrow(page, "edge")
         click(page, "Target width · 340 – 440 px")
         click(page, "Fixed")
         enter(page, "Fixed width", "296")
