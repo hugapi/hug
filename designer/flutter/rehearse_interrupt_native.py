@@ -17,7 +17,7 @@ from pathlib import Path
 HERE = Path(__file__).resolve().parent
 
 
-def sandbox(launcher, projects, *, scenario="interrupt"):
+def sandbox(launcher, projects, *, scenario="interrupt", chromium=None):
     environment = launcher.with_name("start-env")
     assert not environment.is_symlink() and (environment / "pyvenv.cfg").is_file()
     mounts = []
@@ -55,6 +55,7 @@ def sandbox(launcher, projects, *, scenario="interrupt"):
         "section_routes": "rehearse_section_routes_native.py",
         "page_compare": "rehearse_page_compare_native.py",
         "page_styles": "rehearse_page_styles_native.py",
+        "page_run": "rehearse_page_run_native.py",
         "sqlite": "rehearse_sqlite_native.py",
         "projection": "rehearse_projection_native.py",
         "select": "rehearse_select_native.py",
@@ -84,6 +85,7 @@ def sandbox(launcher, projects, *, scenario="interrupt"):
         "section_routes",
         "page_compare",
         "page_styles",
+        "page_run",
         "collection_bind",
     }:
         mounts.extend(["--ro-bind", HERE / script, f"/trial/{script}"])
@@ -107,6 +109,18 @@ def sandbox(launcher, projects, *, scenario="interrupt"):
             path = launcher.with_name(name)
             assert path.exists() and not path.is_symlink()
             mounts.extend(["--ro-bind", path, path])
+    if scenario == "page_run":
+        import greenlet
+        import playwright
+
+        assert chromium.name == "chrome-headless-shell" and chromium.is_file()
+        for path, target in [
+            (chromium.parent, "/trial/headless"),
+            (Path(greenlet.__file__).parent, "/trial/greenlet"),
+            (Path(playwright.__file__).parent, "/trial/playwright"),
+            (Path(sys.executable).resolve(), "/trial/python"),
+        ]:
+            mounts.extend(["--ro-bind", path, target])
     if scenario == "projection":
         mounts.extend(
             [
