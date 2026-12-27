@@ -36,6 +36,33 @@ double scaleOf(WidgetTester t, Finder f) =>
 
 void main() {
   testWidgets(
+    'A target size protects just the matching pane from shared drags',
+    (t) async {
+      await setup(t, {
+        ...box,
+        'variants': {
+          'narrow': {'width': 296},
+        },
+      });
+      expect(grip(1), findsNothing);
+      expect(
+        find.byTooltip(
+          'Target size active. Edit or reset it in Style → Target filters.',
+        ),
+        findsOneWidget,
+      );
+      final gesture = await t.startGesture(t.getCenter(grip(0)));
+      await gesture.moveBy(const Offset(70, 0));
+      await t.pumpAndSettle();
+      await gesture.up();
+      await t.pumpAndSettle();
+      expect(node(t)['max_width'], greaterThan(200));
+      expect(node(t)['variants']['narrow']['width'], 296);
+      expect(grip(1), findsNothing);
+    },
+  );
+
+  testWidgets(
     'Actual size drag preserves the other axis and target-specific padding',
     (t) async {
       final item = {

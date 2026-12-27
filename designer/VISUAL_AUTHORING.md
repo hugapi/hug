@@ -45,7 +45,31 @@ and metric. Clocks use the underlying timestamp text. Summaries always
 describe the loaded page and have no search box. The query lives in the
 widget and resets when the projected field names change.
 
-## Acceptance checklist through build am
+## Resize a component for one screen
+
+Select a column in the canvas. Drag its corner to resize it across
+previews, or click the grip to enter exact dimensions. Escape cancels
+a drag. One Undo reverses the entire gesture. With the grip focused,
+use the arrow keys for single pixels or Shift and an arrow for ten.
+
+For a phone layout, open **Style → Target filters**. Choose **Narrow**
+under **Width**, then **Target width → Fixed**. Enter `296` and choose
+**Apply**. The phone preview changes while the wide preview keeps its
+shared limits. A lock replaces the shared grip whenever that preview
+has a target width or height. Edit the target in Style or use the
+shared sizing controls in the inspector.
+
+- **Range** replaces both limits on one axis. For example, set only a
+  maximum of 310 to release a wider inherited minimum.
+- **Automatic** clears the limits on this target, even if the shared
+  size changes later. The parent and content still constrain layout.
+- **Reset target width** removes the override and follows inherited
+  width changes again. Height is independent.
+
+Review the diff in `hug.layout.toml`. Resize the running app across
+600 logical pixels to try both layouts with a draft still open.
+
+## Acceptance checklist through build ao
 
 ### Code first
 
@@ -791,7 +815,7 @@ python -IB flutter/rehearse_nested.py "$studio" --app-launcher "$runtime"
 The following independent workflows use the same two launchers.
 
 ```sh
-for trial in fields workshop views custom correction navigation elapsed reuse visibility \
+for trial in proportions resize target_size fields workshop views custom correction navigation elapsed reuse visibility \
     field_target hierarchy image website filters promotion bind gallery paging manual_visibility organization sections result_repairs search layers linked_sketch page_edges role_switch multi_bind layer_move flow
 do
     python -IB "flutter/rehearse_${trial}.py" "$studio" --app-launcher "$runtime" || exit 1
