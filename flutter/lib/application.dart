@@ -50,7 +50,14 @@ class ApplicationPage extends StatefulWidget {
 
 enum _Connection { ready, interrupted, checking, restored }
 
+class _ManualDraft {
+  final key = GlobalKey<State<HugForm>>();
+  bool pending = false;
+  bool review = false;
+}
+
 class _PageState extends State<ApplicationPage> {
+  final _manual = <String, _ManualDraft>{};
   final _editors = <String, GlobalKey<_RowEditorState>>{};
   final _drafts = <String, GlobalKey<State<HugForm>>>{};
   String? _access;
@@ -203,7 +210,15 @@ class _PageState extends State<ApplicationPage> {
   Data _index(Data data) {
     final forms = <String, int>{};
     final requested = <String>{};
-    void indexEditors(Data node) {
+    final manual = <String>{};
+    final linked = <String>{};
+    void indexEditors(Data node, {bool independent = true}) {
+      independent =
+          independent && node['kind'] != 'tabs' && node['kind'] != 'sidebar';
+      if (node['kind'] == 'table') {
+        linked.addAll((node['refresh'] as String? ?? '').split(' '));
+        if (node['invalidate'] case final String writer) linked.add(writer);
+      }
       if (node case {'kind': 'form', 'id': final String id}) {
         forms[id] = (forms[id] ?? 0) + 1;
       }
@@ -219,10 +234,26 @@ class _PageState extends State<ApplicationPage> {
       }
       if (node['kind'] == 'tool' && node['visual_block'] == true) {
         final control = node['control'];
-        if (control is Data) indexEditors(control);
+        if (control is Data) {
+          indexEditors(control, independent: independent);
+          // Eligibility comes from the checked live module. A target override
+          // alone cannot opt a form in, and never changes its event edges.
+          if (independent &&
+              node['manual_visibility'] == true &&
+              control['kind'] == 'form' &&
+              control['confirmation'] == null &&
+              control['focus_on_success'] == null &&
+              control['destructive'] != true &&
+              (control['clear_on_success'] as List? ?? []).isEmpty &&
+              !(control['fields'] as List? ?? []).any(
+                (f) => f['reference'] == true,
+              )) {
+            manual.add(control['id']);
+          }
+        }
       }
       for (final child in node['children'] ?? const []) {
-        indexEditors(child);
+        indexEditors(child, independent: independent);
       }
     }
 
@@ -233,6 +264,15 @@ class _PageState extends State<ApplicationPage> {
     for (final id in requested) {
       if (forms[id] == 1 && !_editors.containsKey(id)) {
         _drafts[id] = GlobalKey<State<HugForm>>();
+      }
+    }
+    _manual.clear();
+    for (final id in manual) {
+      if (forms[id] == 1 &&
+          !_editors.containsKey(id) &&
+          !requested.contains(id) &&
+          !linked.contains(id)) {
+        _manual[id] = _ManualDraft();
       }
     }
     return data;
@@ -266,6 +306,30 @@ class _PageState extends State<ApplicationPage> {
     node: node,
     spacing: context.findAncestorStateOfType<_SiteState>()?.spacing ?? 18,
     render: _control,
+    parkManual: _manual.isEmpty
+        ? null
+        : (tool) {
+            final control = tool['control'] as Data;
+            final draft = _manual[control['id']];
+            if (draft == null || draft.pending || draft.review) return null;
+            // A never-shown field must not be initialized or steal launch focus.
+            if (draft.key.currentState == null) return const SizedBox.shrink();
+            // A keyed field can keep primary focus when moved below ExcludeFocus.
+            // Drop just that parked focus, never a new choice in another tool.
+            WidgetsBinding.instance.addPostFrameCallback((_) {
+              final focus = FocusManager.instance.primaryFocus;
+              if (mounted &&
+                  focus != null &&
+                  !focus.canRequestFocus &&
+                  focus.context
+                          ?.findAncestorWidgetOfExactType<HugForm>()
+                          ?.key ==
+                      draft.key) {
+                focus.unfocus();
+              }
+            });
+            return _control(control);
+          },
   );
 
   Widget _control(Data node) {
@@ -274,7 +338,25 @@ class _PageState extends State<ApplicationPage> {
         final control = node['control'];
         if (node['visual_block'] == true && control is Data) {
           if (control['kind'] == 'form' || control['kind'] == 'table') {
-            return _control(control);
+            final child = _control(control);
+            final draft = _manual[control['id']];
+            if (node['_keepVisible'] != true ||
+                draft == null ||
+                draft.pending) {
+              return child;
+            }
+            return Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                child,
+                TextButton(
+                  onPressed: () {
+                    if (!draft.pending) setState(() => draft.review = false);
+                  },
+                  child: const Text('Hide form and keep draft'),
+                ),
+              ],
+            );
           }
         }
         return const Text('Unsupported component.');
@@ -292,23 +374,37 @@ class _PageState extends State<ApplicationPage> {
               'page': ?page,
             });
 
+        final draft = _manual[node['id']];
         Future<Data> submit(Data values) async {
-          final answer = await _request({
-            'action': 'submit',
-            'id': node['id'],
-            'values': values,
-          });
-          if (answer.containsKey('result') && mounted) {
-            _events.add(node['id']);
+          if (draft != null) setState(() => draft.pending = true);
+          try {
+            final answer = await _request({
+              'action': 'submit',
+              'id': node['id'],
+              'values': values,
+            });
+            if (answer.containsKey('result') && mounted) {
+              _events.add(node['id']);
+            }
+            return answer;
+          } finally {
+            // Do not let a breakpoint hide an in-flight action, its result,
+            // or an uncertain failure. Keep either outcome until dismissed.
+            if (mounted && draft != null) {
+              setState(() {
+                draft.pending = false;
+                draft.review = true;
+              });
+            }
           }
-          return answer;
         }
 
         final editor = _editors[node['id']];
         return _panel(
           editor == null
               ? HugForm(
-                  key: _drafts[node['id']] ?? ValueKey(node['id']),
+                  key:
+                      draft?.key ?? _drafts[node['id']] ?? ValueKey(node['id']),
                   form: node,
                   submit: submit,
                   lookup: lookup,

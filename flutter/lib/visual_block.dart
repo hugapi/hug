@@ -61,6 +61,7 @@ class HugVisualBlock extends StatelessWidget {
     required this.render,
     this.spacing = 18,
     this.decorate,
+    this.parkManual,
     this.gap,
     this.selected,
     this.onSelect,
@@ -69,6 +70,10 @@ class HugVisualBlock extends StatelessWidget {
   final Widget Function(VisualNode) render;
   final double spacing;
   final Widget Function(VisualNode, Widget)? decorate;
+
+  /// Only the live host can park an independent form. Null keeps the tool
+  /// visible, including an action in flight and the response to review.
+  final Widget? Function(VisualNode)? parkManual;
   final Widget Function(VisualNode, int, bool)? gap;
   final String? selected;
   final ValueChanged<String>? onSelect;
@@ -77,6 +82,7 @@ class HugVisualBlock extends StatelessWidget {
   Widget build(BuildContext context) {
     // Resolve the whole subtree before the parent measures flex and tab labels.
     final axes = HugAppearance.targets(context);
+    final parked = <Widget>[];
     VisualNode? project(VisualNode item) {
       final rules = item['variants'];
       final values = rules is Map
@@ -93,8 +99,22 @@ class HugVisualBlock extends StatelessWidget {
             'spacer',
             'icon',
             'divider',
-          }.contains(item['kind']))
+          }.contains(item['kind'])) {
         return null;
+      }
+      if (values['visible'] == false &&
+          item['kind'] == 'tool' &&
+          item['manual_visibility'] == true) {
+        if (decorate != null && item['form'] is VisualNode) return null;
+        if (item['control']?['kind'] == 'form' && parkManual != null) {
+          final draft = parkManual!(item);
+          if (draft != null) {
+            parked.add(draft);
+            return null;
+          }
+          item = {...item, '_keepVisible': true};
+        }
+      }
       // Apply only the three presentation properties to existing fields.
       // Neither the control identity nor its value changes on resize.
       if (item['kind'] == 'tool' && item['inputs'] is VisualNode) {
@@ -156,7 +176,24 @@ class HugVisualBlock extends StatelessWidget {
     }
 
     final root = project(node);
-    return root == null ? const SizedBox.shrink() : _build(context, root);
+    final visible = root == null
+        ? const SizedBox.shrink()
+        : _build(context, root);
+    if (parkManual == null) return visible;
+    // Keep the visible subtree at a stable index. Hidden drafts occupy no
+    // layout slot, cannot take focus and provide no semantics or tickers.
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.stretch,
+      children: [
+        visible,
+        for (final draft in parked)
+          Offstage(
+            child: ExcludeFocus(
+              child: TickerMode(enabled: false, child: draft),
+            ),
+          ),
+      ],
+    );
   }
 
   Widget _build(BuildContext context, VisualNode item) {
