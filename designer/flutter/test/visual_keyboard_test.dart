@@ -74,7 +74,19 @@ void main() {
           },
         ]);
         if (width < 1120) await click(t, find.text('Layers').last);
-        await click(t, find.widgetWithText(ListTile, 'Intro'));
+        final tile = find.widgetWithText(ListTile, 'Intro');
+        await t.ensureVisible(tile);
+        Focus.of(
+          t.element(find.descendant(of: tile, matching: find.text('Intro'))),
+        ).requestFocus();
+        await t.pumpAndSettle();
+        await t.sendKeyDownEvent(LogicalKeyboardKey.altLeft);
+        await t.sendKeyDownEvent(LogicalKeyboardKey.shiftLeft);
+        await press(t, LogicalKeyboardKey.keyP);
+        await t.sendKeyUpEvent(LogicalKeyboardKey.shiftLeft);
+        await t.sendKeyUpEvent(LogicalKeyboardKey.altLeft);
+        expect(find.text('card · east'), findsOneWidget);
+        await press(t, LogicalKeyboardKey.escape);
         expect(
           find.text('activities.py › Book › Room › Intro'),
           findsOneWidget,

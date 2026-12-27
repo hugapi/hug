@@ -38,6 +38,7 @@ class _CanvasState extends State<_Canvas> {
   // retain the active result width, both device settings and editor focus.
   // The inspected target is a viewing preference, outside draft history.
   final _resultTargets = <String, String>{};
+  final pathKey = GlobalKey<PopupMenuButtonState<String>>();
   final previewKey = GlobalKey<VisualPreviewState>();
   final inspectorKey = GlobalKey(), layersKey = GlobalKey();
 
@@ -701,6 +702,7 @@ class _CanvasState extends State<_Canvas> {
         : null;
     final names = [model.scope, for (final step in path) title(step.node)];
     return PopupMenuButton<String>(
+      key: pathKey,
       tooltip: 'Selection path',
       onSelected: (key) {
         if (key.isNotEmpty) {
@@ -1241,6 +1243,25 @@ class _CanvasState extends State<_Canvas> {
         child: CallbackShortcuts(
           bindings: {
             const SingleActivator(
+              LogicalKeyboardKey.keyP,
+              alt: true,
+              shift: true,
+              includeRepeats: false,
+            ): () {
+              if (busy) return;
+              final layerId = b['id'];
+              select(layerId);
+              // The toolbar is rebuilt for the focused placement first.
+              WidgetsBinding.instance.addPostFrameCallback((_) {
+                if (mounted &&
+                    !busy &&
+                    selection == layerId &&
+                    ModalRoute.of(context)?.isCurrent == true) {
+                  pathKey.currentState?.showButtonMenu();
+                }
+              });
+            },
+            const SingleActivator(
               LogicalKeyboardKey.keyM,
               alt: true,
               shift: true,
@@ -1297,7 +1318,7 @@ class _CanvasState extends State<_Canvas> {
           style: TextStyle(fontSize: 16, fontWeight: FontWeight.w600),
         ),
         const Text(
-          'Alt + ↑ ↓ to reorder. Alt + Shift + → to nest, ← to move out, M to choose a destination.',
+          'Alt + ↑ ↓ to reorder. Alt + Shift + → to nest, ← to move out, M to move, P for path.',
         ),
         const SizedBox(height: 6),
         VisualPalette(onInsert: (kind) => insert(kind)),

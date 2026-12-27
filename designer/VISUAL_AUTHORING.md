@@ -28,7 +28,7 @@ The fixture keeps a list in memory. Each new process starts empty. Python
 generates the timestamp. The exclusion changes this layout only. Opening
 `hug design activities.py:export_activity` still selects the function.
 
-## Acceptance checklist through build aj
+## Acceptance checklist through build ak
 
 ### Code first
 
@@ -94,8 +94,11 @@ generates the timestamp. The exclusion changes this layout only. Opening
   filters and refusal of an unavailable choice before calling the reader.
 - [x] Verify an explicitly mapped selection fills a form only after
   confirmation and preserves every unmapped input without submitting.
-- [ ] Show each read and write connection
-  at both ends and distinguish passive results from deliberate reads.
+- [x] Follow passive and declared refresh links from either end in the
+  inferred module on Chromium and Linux desktop. Distinguish calls from
+  snapshots. Inspect a prefill mapping at both ends in Chromium.
+- [ ] Check every authored connection in both directions, including
+  multiple writers, correction, invalidation and navigation across pages.
 - [x] Compare independently pinned desktop, tablet, iPhone, Android and
   browser sizes, light and dark appearance and enlarged text. Verify
   empty, single, many, long, loading, invalid, denied, offline and failed
@@ -549,6 +552,7 @@ expected by `rehearse_interrupt_native.py`.
 ```sh
 python -IB flutter/rehearse_multi_native.py "$studio"
 python -IB flutter/rehearse_move_native.py "$studio"
+python -IB flutter/rehearse_connections_native.py "$studio"
 ```
 
 The follow-up Layers widget test focuses a layer inside a card. Alt with
@@ -627,6 +631,41 @@ All 246 Flutter tests and 13 installed web host checks passed.
 * Canceling review returned focus to Gap. The keyboard-only palette
   trial inserted a paragraph, reviewed it with Ctrl+S, canceled with
   Escape and undid it with Ctrl+Z. No presentation file was created.
+
+The subsequent source shortcut **Alt+Shift+P** opens the path directly
+for the focused layer, even when the previous selection was elsewhere.
+A local web rebuild passed the additional shortcut test, including
+Escape and reopening via Shift+Tab. Use the matching revision of
+`rehearse_selection_path.py` with earlier wheels.
+
+### Reading a connection
+
+Select the form in Layers. **Show result** follows a refresh to its
+reader. A passive snapshot shows the list without a Python reader call.
+A declared reader calls a function. **Show form** returns to the writer.
+For a destination with an incoming prefill, check the listed column
+and input pairs and follow **Edit prefill from** to the source. The
+running application asks before replacing those draft values.
+
+Build ak used studio `152bde62` with core `d5181998`. Linux x86-64
+studio wheel SHA256
+`dde64b5546f0595520f8316f0ea09d28bdf08a25a0c8aad25d64dfdf3118734c`.
+All 246 Flutter tests and 13 installed web host checks passed.
+
+* Chromium and isolated KWin followed both kinds of refresh links
+  without importing Python. Chromium excluded the writer and reopened
+  the manual result. The two-way prefill review matched the exact field
+  pairs. Cancel kept the draft. Copy retained the unmapped author.
+  One explicit submission appended once. Disconnect removed the link.
+* Chromium repeated code-first activity creation with one write and
+  one refresh, wide table and narrow cards. The blank trial also passed
+  stale review refusal, source jump, external implementation, validation,
+  exclusion, reopen and the independent application. The editor adapter
+  and projects were disposable.
+* The desktop trial repeated parent selection, move, undo, redo and
+  independent rendering. Another desktop trial bound two forms from a
+  sketch and ran both actions independently. Browser contextual launches
+  covered function, action, field, table, scalar result and nested heading.
 
 ### Reproduce the browser checks
 
