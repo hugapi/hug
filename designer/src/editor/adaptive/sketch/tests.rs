@@ -445,6 +445,14 @@ fn occupied_filename_projects_only_the_new_record_and_never_grants_a_write() {
     preview["mode"] = json!("preview");
     let response = api(&project, preview.clone()).unwrap();
     assert_eq!(response["visual"]["attach_only"], true);
+    assert_eq!(
+        response["visual"]["results"]["activities.py:activities"]["output_only"],
+        json!(["recorded"])
+    );
+    assert_eq!(
+        response["visual"]["tools"]["activities.py:create_activity"]["record"]["name"],
+        "Activity"
+    );
     assert_eq!(response["visual"]["targets"].as_array().unwrap().len(), 2);
     for word in ["private_example", "Existing title", "sidebar"] {
         assert!(!response.to_string().contains(word), "{word}");

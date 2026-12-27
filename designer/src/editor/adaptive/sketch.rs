@@ -327,7 +327,7 @@ impl Sketch {
             .enumerate()
             .map(|(id, s)| (s.name.as_str(), id))
             .collect();
-        let mut visual = canvas::project(&symbols, &self.path, &layout, "", ids, "")?;
+        let mut visual = canvas::project(&symbols, &self.path, &layout, "", ids, "", &source)?;
         if visual["targets"].as_array().map(Vec::len) != Some(2)
             || (visual["sections"].as_array().is_some_and(Vec::is_empty)
                 && self.visual == visual::Design::default())
