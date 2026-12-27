@@ -54,7 +54,8 @@ class BoardWalkthrough(unittest.TestCase):
         snippets = re.findall(
             r'<code class="language-python">(.*?)</code>', manual, re.DOTALL
         )
-        self.multiline, self.source = map(unescape, snippets)
+        self.multiline, self.relationship, self.source = map(unescape, snippets)
+        self.assertIn("hug.Reference(", self.relationship)
         self.assertEqual(list(self.root.iterdir()), [])
         self.save()
 

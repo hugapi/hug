@@ -63,6 +63,46 @@ Future<void> _tap(WidgetTester t, Finder finder) async {
 }
 
 void main() {
+  testWidgets('launch visits only the reviewed tab in a sidebar, once', (
+    t,
+  ) async {
+    final session = _Session();
+    await session.open(t, {
+      'kind': 'sidebar',
+      'children': [
+        records,
+        {
+          'id': 'workflow',
+          'title': 'Workflow',
+          'kind': 'tabs',
+          'initial_path': true,
+          'children': [
+            _reader,
+            {
+              ..._writer,
+              'initial_path': true,
+              'control': {...writer, 'initial_field': 'activity.name'},
+            },
+          ],
+        },
+      ],
+    });
+    expect(session.reads, 0);
+    expect(session.writes, 0);
+    expect(find.text('Save'), findsOneWidget);
+    expect(
+      t.widget<EditableText>(find.byType(EditableText).last).focusNode.hasFocus,
+      isTrue,
+    );
+    await _tap(t, find.text('Review'));
+    expect(session.reads, 1);
+    expect(find.text('Drawing'), findsOneWidget);
+    expect(session.writes, 0);
+    await _tap(t, find.text('Entry'));
+    expect(find.text('Save'), findsOneWidget);
+    expect(session.reads, 1);
+  });
+
   testWidgets(
     'Nested card and weighted row keep draft, refresh identity and responsive view',
     (t) async {

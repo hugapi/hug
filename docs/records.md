@@ -91,13 +91,14 @@ validation. Look for `parcel.weight` in the error response. Check
 
 ## Choose a record shape
 
-- Use a required dataclass parameter. A nested dataclass such as
-  `Address` is also required. Omit record defaults, unions such as
+- Use a required dataclass parameter. For a nested dataclass such as
+  `Address`, use a required field or its own zero-argument factory as
+  shown below. Omit record instances as defaults, unions such as
   `Parcel | None` and recursive references.
 - Only public constructor fields become inputs. Give private constructor
   fields defaults. Each record needs at least one public constructor field.
-  Put public defaults on individual values. Public inputs cannot use
-  `default_factory`.
+  Put public defaults on individual values. Keep generated values out
+  of the constructor with `field(init=False, ...)`.
 - Individual values can use the ordinary scalar types, [enums](enums.md),
   [local dates and times](temporal.md) and [lists of strings](string-lists.md).
   A [nullable value](nullable.md) can appear inside a required record.
@@ -200,6 +201,51 @@ in the table. The same behavior works with `field(init=False)` and a
 final `__post_init__(self)` method containing the single assignment
 `self.added_on = datetime.now()`. Use the class from
 `from datetime import datetime` for the annotation.
+
+## Give each submission fresh defaults
+
+Save this in a separate file and run `hug inspect submit`. The inputs
+are `task.title`, `task.tags` and `task.details.station`. The day and
+initial state are generated outputs.
+
+```python
+from dataclasses import dataclass, field
+from datetime import date
+
+
+@dataclass
+class Details:
+    station: str = "Bench"
+
+
+@dataclass
+class Task:
+    title: str
+    tags: list[str] = field(default_factory=list)
+    details: Details = field(default_factory=Details)
+    day: date = field(init=False, default_factory=date.today)
+    state: str = field(init=False, default="Ready")
+
+
+def submit(task: Task) -> Task:
+    return task
+```
+
+Run `hug run submit --task.title Frame`. Omission gives each submission
+its own empty list and a new `Details` instance. To override both defaults,
+add `--task.tags oak --task.tags trim --task.details.station Lathe`.
+For JSON, send an object at each record level, for example
+`{"task":{"title":"Frame","details":{}}}`. A missing list uses its
+factory. An explicit empty array stays empty.
+
+The supported public input factories are the built-in `list` for
+`list[str]` and the nested dataclass itself when all its inputs have
+defaults. Keep other calculations in Python. Use a generated
+`init=False` field for a value such as today's date. Source inspection
+and preview never call the factory. Only successful input validation
+reaches construction. This example describes a form. The SQLite store
+accepts scalar fields, so choose a separate storage shape for lists
+or nested records.
 
 ## When tables refresh
 

@@ -264,6 +264,7 @@ fn dispatch() -> Result<u8, String> {
     let ui = matches!(action.as_str(), "ui" | "web");
     let mut native = (action == "web").then_some(false);
     let mut project_review = None;
+    let mut context_flags = std::collections::BTreeSet::new();
     let mut library_root = None;
     let mut project_alias = false;
     let mut trust_library = false;
@@ -276,6 +277,17 @@ fn dispatch() -> Result<u8, String> {
                          rest: &mut dyn Iterator<Item = String>|
      -> Result<(), String> {
         match flag {
+            "--focus-tool" | "--focus-block" | "--focus-node" | "--focus-field"
+            | "--focus-action" | "--focus-result" => {
+                if !context_flags.insert(flag.to_owned()) {
+                    return Err("Choose just one launch location.".into());
+                }
+                if !matches!(flag, "--focus-action" | "--focus-result") {
+                    rest.next()
+                        .filter(|s| !s.is_empty() && !s.starts_with('-') && s.len() <= 2048)
+                        .ok_or("Supply a reviewed launch location.")?;
+                }
+            }
             "--project-review" if project_review.is_none() => {
                 project_review = Some(rest.next().ok_or("Review a project module first.")?);
             }
@@ -327,6 +339,12 @@ fn dispatch() -> Result<u8, String> {
                 a.as_str(),
                 "--web"
                     | "--project-review"
+                    | "--focus-tool"
+                    | "--focus-block"
+                    | "--focus-node"
+                    | "--focus-field"
+                    | "--focus-action"
+                    | "--focus-result"
                     | "--native"
                     | "--preview"
                     | "--no-open"
@@ -359,6 +377,16 @@ fn dispatch() -> Result<u8, String> {
     if ui {
         while let Some(flag) = args.next() {
             ui_option(&flag, &mut args)?;
+        }
+        if !context_flags.is_empty()
+            && (preview_only
+                || html
+                || !target.ends_with(".py")
+                || (page.is_none() && project_review.is_none())
+                || library_root.is_some()
+                || trust_library)
+        {
+            return Err("Focus needs a reviewed Flutter module or an explicit page.".into());
         }
         if native == Some(true) && (no_open || preview_only) {
             return Err("Use --web for --preview or --no-open.".into());

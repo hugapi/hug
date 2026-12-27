@@ -33,7 +33,11 @@ def describe(cls, path, scalar_fields, converters, records, parents=()):
         constructor = shape(cls)
         constructor.bind(**dict.fromkeys(selected))
         required = {
-            f.name for f in declared if f.name in selected and f.default is MISSING
+            f.name
+            for f in declared
+            if f.name in selected
+            and f.default is MISSING
+            and f.default_factory is MISSING
         }
         constructor.bind(**dict.fromkeys(required))
     except (ValueError, TypeError):
@@ -46,15 +50,35 @@ def describe(cls, path, scalar_fields, converters, records, parents=()):
         key = f"{path}.{name}"
         members.append((name, key))
         hint = hints[name]
-        if field.default_factory is not MISSING:
-            raise ValueError(f"{key}: public default factories are unsupported")
+        factory = field.default_factory
+        if factory is list and hint == list[str]:
+            # This empty list describes omission only. Python allocates a
+            # new list per construction and never receives our plan default.
+            yield (key, "strings", [], [], True, False, False)
+            continue
         if isinstance(hint, type) and is_dataclass(hint):
-            if field.default is not MISSING:
-                raise ValueError(f"{key}: make the nested record required")
+            if field.default is not MISSING or (
+                factory is not MISSING and factory is not hint
+            ):
+                raise ValueError(
+                    f"{key}: make the nested record required or use its own class as default_factory"
+                )
+            if factory is hint:
+                try:
+                    shape(hint).bind()
+                except (TypeError, ValueError):
+                    raise ValueError(
+                        f"{key}: give every nested input a default or omit default_factory"
+                    ) from None
             yield from describe(
                 hint, key, scalar_fields, converters, records, (*parents, cls)
             )
             continue
+        if factory is not MISSING:
+            raise ValueError(
+                f"{key}: use a plain default, default_factory=list on list[str], "
+                "or init=False for a generated field"
+            )
 
         parameter = inspect.Parameter(
             name,

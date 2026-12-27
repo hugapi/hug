@@ -29,7 +29,7 @@ def _server(folder):
     with (
         address.open("w") as output,
         subprocess.Popen(
-            [binary, "web", "--no-open", "file.py"],
+            [binary, "web", "--html", "--no-open", "file.py"],
             cwd=folder,
             stdout=output,
             env=dict(os.environ, HUG_PYTHON=sys.executable),

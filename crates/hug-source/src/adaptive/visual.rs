@@ -116,6 +116,8 @@ pub struct View {
     #[serde(skip_serializing_if = "Option::is_none")]
     pub time: Option<String>,
     #[serde(skip_serializing_if = "Option::is_none")]
+    pub clock: Option<String>,
+    #[serde(skip_serializing_if = "Option::is_none")]
     pub metric: Option<String>,
 }
 
@@ -226,7 +228,15 @@ impl Views {
             } else if view.metric.is_some() {
                 return Err("Only charts and summaries can specify a metric.".into());
             }
-            if matches!(view.kind.as_str(), "timeline" | "calendar") || view.time.is_some() {
+            let running=match view.clock.as_deref().or_else(||base?.clock.as_deref()) {
+                None | Some("absolute")=>false,
+                Some("relative"|"elapsed"|"upcoming") if matches!(view.kind.as_str(),"auto"|"table"|"list"|"cards"|"grid"|"timeline")=>true,
+                _=>return Err("Choose relative, elapsed or upcoming for a record view, or absolute to reset the clock.".into())
+            };
+            if running
+                || matches!(view.kind.as_str(), "timeline" | "calendar")
+                || view.time.is_some()
+            {
                 let time = view
                     .time
                     .as_ref()
@@ -235,11 +245,13 @@ impl Views {
                 if !fields.contains(time)
                     || title == Some(time)
                     || subtitle == Some(time)
-                    || !shape
-                        .fields
-                        .iter()
-                        .any(|f| f.name == *time && matches!(f.kind.as_str(), "datetime" | "date"))
+                    || !shape.fields.iter().any(|f| {
+                        f.name == *time && (f.kind == "datetime" || (!running && f.kind == "date"))
+                    })
                 {
+                    if running {
+                        return Err("Choose a distinct visible datetime for a live clock.".into());
+                    }
                     return Err(
                         "Select a distinct date or datetime field from the visible columns.".into(),
                     );

@@ -14,8 +14,17 @@ class ToolBrowser extends StatefulWidget {
 
 class _BrowserState extends State<ToolBrowser> {
   String query = '';
-  int selected = 0;
-  final visited = <int>{0};
+  late int selected;
+  final visited = <int>{};
+
+  @override
+  void initState() {
+    super.initState();
+    final requested = widget.tools.indexWhere((t) => t['initial_path'] == true);
+    selected = requested < 0 ? 0 : requested;
+    visited.add(selected);
+  }
+
   late final index = [
     for (final t in widget.tools)
       [
