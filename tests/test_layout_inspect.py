@@ -139,7 +139,7 @@ def _guard(*, _actor): return _actor
                 self.cli("inspect", *args, "--layout", status=2)
         complete = ("completion", "--", "inspect", "file.py")
         self.assertEqual(
-            self.cli(*complete, "--").stdout.splitlines(), ["--json", "--layout"]
+            self.cli(*complete, "--").stdout.splitlines(), ["--data", "--json", "--layout"]
         )
         self.assertEqual(
             self.cli(*complete, "--layout", "--").stdout.splitlines(), ["--json"]

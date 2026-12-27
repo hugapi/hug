@@ -7,12 +7,9 @@ pub(super) fn result(symbol: &Symbol) -> Option<ResultShape> {
     if !symbol.public || crate::adaptive::exclusion(symbol).is_some() {
         return None;
     }
-    let row = match &symbol.visual_list {
-        Some(columns) => columns,
-        None if symbol.return_type.as_deref()?.starts_with("list[") => {
-            symbol.output_fields.as_ref()?
-        }
-        _ => return None,
+    let row = match &symbol.output_fields {
+        Some(fields) if symbol.return_type.as_deref()?.starts_with("list[") => fields,
+        _ => &symbol.display_rows()?.columns,
     };
     if row.is_empty()
         || row

@@ -861,6 +861,12 @@ fn analyze(
                 }
             }
             if check_records {
+                for range in std::mem::take(&mut checks.hints.records.unresolved_refresh) {
+                    checks.report("HUG-REFRESH-001","unresolved",range,None,
+                        "Cannot verify this record refresh from source.",
+                        "Use hug.refresh(recent, after=save) once with a parameterless list reader and distinct earlier public writers. Use after=(save, correct) for several writers.",
+                    );
+                }
                 record_types::check(
                     &mut checks,
                     body,

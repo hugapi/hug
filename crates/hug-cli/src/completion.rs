@@ -228,14 +228,29 @@ fn suggestions(root: &Path, context: &[String], prefix: &str) -> BTreeSet<String
                 }
             }
         }
-        ("inspect", Some("--runtime")) => {}
-        ("inspect", Some(file)) if file.ends_with(".py") => match &context[2..] {
-            [] => add("--json --layout"),
-            [flag] if flag == "--json" => add("--layout"),
-            [flag] if flag == "--layout" => add("--json"),
+        ("inspect", Some("--runtime")) => match &context[2..] {
+            [file] if file.ends_with(".py") => add("--json --openapi"),
+            [file, name] if file.ends_with(".py") && !name.starts_with('-') => {
+                add("--json --openapi --data")
+            }
+            [_, _, flag] if flag == "--data" => add("--json"),
             _ => {}
         },
+        ("inspect", Some(file)) if file.ends_with(".py") => match &context[2..] {
+            [] => add("--data --json --layout"),
+            [flag] if flag == "--json" => add("--data --layout"),
+            [flag] if flag == "--layout" || flag == "--data" => add("--json"),
+            _ => {}
+        },
+        ("inspect", Some(_)) if context.iter().any(|v| v == "--data") => {
+            if !context.iter().any(|v| v == "--json") {
+                add("--json");
+            }
+        }
         ("inspect", Some(name)) => {
+            if name != "." && context[2..].iter().all(|f| f == "--json") {
+                add("--data");
+            }
             add("--json --presentation --against --examples");
             if operation(name) {
                 add("--on --aws");
