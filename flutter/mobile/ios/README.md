@@ -6,7 +6,7 @@ Flutter, a host service or the Python subprocess adapter.
 
 From the checkout, choose a fresh output directory and a trusted matching
 Linux core wheel. The compiler test links and runs native code from that
-wheel. Use Clang, Linux CPython development files and a matching
+wheel. Use CMake 3.21 or later, Clang, Linux CPython development files and a matching
 `python3.X-config` on PATH.
 
 ```sh
@@ -44,12 +44,33 @@ for an iOS 15 arm64 device and two simulator targets (arm64, x86-64). The implem
 compiled against Linux headers only. No Swift compiler, Xcode, Apple SDK,
 iOS CPython distribution or Apple Rust targets were available here.
 
+## Build the bridge library
+
+[CMakeLists.txt](CMakeLists.txt) builds a static library and installs its
+header. The same target passed the Linux host exercise on CPython 3.12
+and 3.15 with core f618fec6. The following simulator configuration is
+pending a Mac with Xcode. Set `IOS_PYTHON_HEADERS` to the simulator
+distribution's directory containing both Python.h and pyconfig.h.
+
+```sh
+cmake -S flutter/mobile/ios -B "$out/simulator" -G Xcode \
+  -DCMAKE_SYSTEM_NAME=iOS -DCMAKE_OSX_SYSROOT=iphonesimulator \
+  -DCMAKE_OSX_DEPLOYMENT_TARGET=15.0 -DCMAKE_OSX_ARCHITECTURES=arm64 \
+  -DHUG_PYTHON_HEADERS="$IOS_PYTHON_HEADERS"
+cmake --build "$out/simulator" --config Release
+cmake --install "$out/simulator" --config Release --prefix "$out/staged"
+```
+
+For a device, use a separate build directory, device headers and
+`iphoneos`. Link the resulting library once in Runner. The archive
+still needs the Python and Rust symbols at final link time.
+
 ## Remaining Mac integration and acceptance
 
 1. Start a separate disposable Flutter Runner with
    [mobile_offline.dart](../../lib/mobile_offline.dart) as its entry.
    Keep the existing [connected simulator trial](../../../research/overnight-ios.md)
-   independent. Add the ZIP as a bundled resource. Compile `workshop.c`
+   independent. Add the ZIP as a bundled resource. Link `libhug_workshop.a`
    and expose `workshop.h` to the host. Leave [host.c](host.c) out of Runner.
 2. Embed a matching iOS CPython build and standard library. Provide Apple's
    signed extension layout including SQLite. Build the Rust extension for

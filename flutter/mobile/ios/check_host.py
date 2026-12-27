@@ -42,6 +42,21 @@ def compile_host(wheel, root):
     flags = subprocess.check_output(
         [config, "--includes", "--embed", "--ldflags"], text=True
     )
+    build = root / "bridge"
+    subprocess.run(
+        [
+            "cmake",
+            "-S",
+            HERE,
+            "-B",
+            build,
+            f"-DHUG_PYTHON_HEADERS={sysconfig.get_path('include')}",
+            "-DCMAKE_C_COMPILER=clang",
+            "-DCMAKE_C_FLAGS=-Wall -Wextra -Werror",
+        ],
+        check=True,
+    )
+    subprocess.run(["cmake", "--build", build], check=True)
     binary = root / "probe"
     subprocess.run(
         [
@@ -51,7 +66,7 @@ def compile_host(wheel, root):
             "-Wextra",
             "-Werror",
             HERE / "host.c",
-            HERE / "workshop.c",
+            build / "libhug_workshop.a",
             native,
             *shlex.split(flags),
             "-o",
