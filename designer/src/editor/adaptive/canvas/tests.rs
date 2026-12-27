@@ -855,6 +855,8 @@ fn shared_fields_only_does_not_create_layout_and_pins_absence_for_inverse() {
     assert!(!revised.contains("activity.title"));
     assert!(revised.contains("activity.author"));
     let check = api(&session, json!({"op":"adaptive_undo"})).unwrap();
+    assert_eq!(check["scope"], "file.py");
+    assert_eq!(check["layout_changed"], false);
     fs::write(layout, "# unrelated").unwrap();
     assert!(api(
         &session,
@@ -862,4 +864,56 @@ fn shared_fields_only_does_not_create_layout_and_pins_absence_for_inverse() {
     )
     .is_err());
     assert_eq!(fs::read_to_string(companion).unwrap(), revised);
+}
+
+#[test]
+fn shared_fields_omit_comment_text_even_on_changed_lines_in_both_directions() {
+    let (_temp, root) = project();
+    let companion = root.join("file.hug.toml");
+    let original = COMPANION
+        .replace(
+            "\"What happened?\"",
+            "\"Issue #42 {work}\" # private-canary",
+        )
+        .replace('\n', "\r\n");
+    fs::write(&companion, &original).unwrap();
+    let session = open(&root, false);
+    let mut request = shared_fields_edit(&session, &canvas(&session));
+    for step in 0..3 {
+        let reply = api(&session, request.clone()).unwrap();
+        assert_eq!(reply["scope"], "file.py");
+        assert_eq!(reply["layout_changed"], true);
+        assert_eq!(reply["shared_fields"], true);
+        let diff = reply["diff"].as_str().unwrap();
+        assert!(diff.contains("Issue #42 {work}") && diff.contains("Task"));
+        assert_eq!(diff.matches("# [comment 1]").count(), 2);
+        assert!(!reply.to_string().contains("private-canary"));
+        request["digest"] = reply["digest"].clone();
+        api(&session, request).unwrap();
+        let disk = fs::read_to_string(&companion).unwrap();
+        if step == 1 {
+            assert_eq!(disk, original);
+        } else {
+            assert!(disk.contains("\"Task\" # private-canary\r\n"));
+        }
+        request = json!({"op":"adaptive_undo"});
+    }
+}
+
+#[test]
+fn shared_fields_decline_inline_tables_with_neighbor_values() {
+    let (_temp, root) = project();
+    let companion = root.join("file.hug.toml");
+    let original = "[create_activity]\nfields = { \"activity.title\" = { label = 'Title', hint = 'Note' }, \"activity.author\" = { label = 'Neighbor' } }\n";
+    fs::write(&companion, original).unwrap();
+    let session = open(&root, true);
+    let mut request = shared_fields_edit(&session, &canvas(&session));
+    request["shared_fields"].as_array_mut().unwrap().truncate(1);
+    let error = api(&session, request).unwrap_err();
+    assert!(
+        error.contains("separate TOML sections") && !error.contains("Neighbor"),
+        "{error}"
+    );
+    assert_eq!(fs::read_to_string(companion).unwrap(), original);
+    assert!(!root.join("hug.layout.toml").exists());
 }

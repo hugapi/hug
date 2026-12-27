@@ -83,6 +83,99 @@ pub(super) fn plan(
     Ok(candidate.into_bytes())
 }
 
+/// Keep the original line numbering and file boundaries. A comment may be
+/// unrelated even on a changed line. Number comments so moves are visible
+/// and require identical contents in order, including during undo.
+struct Excerpt<'a> {
+    text: String,
+    comments: Vec<&'a str>,
+    mixed: Vec<bool>,
+}
+
+fn excerpt(source: &str) -> Excerpt<'_> {
+    use toml_parser::lexer::TokenKind;
+    let mut text = String::with_capacity(source.len());
+    let mut comments = vec![];
+    let mut mixed = vec![false];
+    let mut depth = 0_usize;
+    let mut start = 0;
+    for token in toml_parser::Source::new(source).lex() {
+        let span = token.span();
+        let raw = &source[span.start()..span.end()];
+        match token.kind() {
+            TokenKind::Comment => {
+                text.push_str(&source[start..span.start()]);
+                comments.push(raw);
+                text.push_str(&format!("# [comment {}]", comments.len()));
+                start = span.end();
+            }
+            TokenKind::LeftCurlyBracket => {
+                depth += 1;
+                // An inline table may contain several unrelated fields.
+                let line = mixed.len() - 1;
+                mixed[line] = true;
+            }
+            TokenKind::RightCurlyBracket => depth = depth.saturating_sub(1),
+            _ => {}
+        }
+        mixed.extend(raw.matches('\n').map(|_| depth > 0));
+    }
+    text.push_str(&source[start..]);
+    Excerpt {
+        text,
+        comments,
+        mixed,
+    }
+}
+
+fn shared_diff(tx: &Transaction) -> Result<String, String> {
+    use similar::{DiffTag, TextDiff};
+    let mut result = String::new();
+    for change in tx.changes() {
+        let file = change.path.to_str().ok_or(STALE)?;
+        let old = excerpt(
+            std::str::from_utf8(change.before.as_deref().unwrap_or_default()).map_err(|_| STALE)?,
+        );
+        let new = excerpt(
+            std::str::from_utf8(change.after.as_deref().unwrap_or_default()).map_err(|_| STALE)?,
+        );
+        if old.comments != new.comments {
+            return Err(
+                "Move comments to separate lines before reviewing these settings together.".into(),
+            );
+        }
+        let diff = TextDiff::from_lines(&old.text, &new.text);
+        if file.ends_with(".hug.toml")
+            && diff.ops().iter().any(|op| {
+                op.tag() != DiffTag::Equal
+                    && (op.old_range().any(|i| old.mixed.get(i) != Some(&false))
+                        || op.new_range().any(|i| new.mixed.get(i) != Some(&false)))
+            })
+        {
+            return Err("Put edited fields in separate TOML sections before reviewing them together with layout changes.".into());
+        }
+        result.push_str(
+            &diff
+                .unified_diff()
+                .context_radius(0)
+                .header(
+                    if change.before.is_some() {
+                        file
+                    } else {
+                        "/dev/null"
+                    },
+                    if change.after.is_some() {
+                        file
+                    } else {
+                        "/dev/null"
+                    },
+                )
+                .to_string(),
+        );
+    }
+    Ok(result)
+}
+
 /// Context can include unrelated functions in the same companion.
 pub(super) fn review(tx: &Transaction, response: &mut Value) -> Result<(), String> {
     if let Some(change) = tx
@@ -92,8 +185,16 @@ pub(super) fn review(tx: &Transaction, response: &mut Value) -> Result<(), Strin
     {
         let file = change.path.to_str().ok_or(STALE)?;
         response["shared_fields"] = json!(true);
-        response["review"]=json!([format!("Shared input settings in {file} also apply when opening the function directly. Screen-specific placement overrides still take precedence.")]);
-        response["diff"] = json!(super::super::creation::diff_with_context(tx, 0)?);
+        response["scope"] = json!(format!(
+            "{}.py",
+            file.strip_suffix(".hug.toml").ok_or(STALE)?
+        ));
+        response["layout_changed"] = json!(tx
+            .changes()
+            .iter()
+            .any(|item| item.path == Path::new(super::transaction::LAYOUT)));
+        response["review"]=json!([format!("Shared input settings in {file} also apply when opening the function directly. Screen-specific placement overrides still take precedence. Numbered comments keep their original text.")]);
+        response["diff"] = json!(shared_diff(tx)?);
     } else {
         response["diff"] = json!(super::diff(tx)?);
     }
