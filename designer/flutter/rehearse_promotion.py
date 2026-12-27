@@ -21,7 +21,7 @@ def approve(page):
     click(page, "Save changes")
 
 
-def design(root, browser, studio):
+def design(root, browser, studio, *, linked=False):
     path = root / "app.py"
     command = [studio, "hug", "design", "--web", "--no-open", "."]
     with visit(browser, root, command) as page:
@@ -35,6 +35,18 @@ def design(root, browser, studio):
         expect(button(page, "Select " + DETAIL)).to_have_count(2)
         assert not list(root.iterdir())
         click(page, "Create page from sketch")
+        if linked:
+            click(page, "Add linked page")
+            enter(page, "Destination title", "Repairs")
+            enter(page, "Page text", "Bring a lamp.")
+            click(page, "Add linked page")
+            enter(page, "Destination title", "Hours")
+            enter(page, "Destination route", "/times")
+            enter(page, "Page text", "Fridays at six")
+            click(page, "Move earlier")
+            click(page, "Remove destination")
+            click(page, "Keep page")
+            assert not list(root.iterdir())
         with exchange(page, "op", "create") as first:
             click(page, "Review Python")
         intent = first.value.request.post_data_json["intent"]
@@ -46,6 +58,14 @@ def design(root, browser, studio):
             ],
         }, intent
         diff = first.value.json()["result"]["diff"]
+        if linked:
+            assert len(first.value.json()["result"]["pages"]) == 3
+            assert first.value.request.post_data_json["navigation"] == [
+                ["Home", "/"],
+                ["Hours", "/times"],
+                ["Repairs", "/repairs"],
+            ]
+            assert diff.count("@hug.page") == 3 and "hug.site(" in diff
         assert TITLE in diff and DETAIL in diff and "@hug.page" in diff
         click(page, "Back")
         assert not list(root.iterdir())
@@ -65,6 +85,14 @@ def design(root, browser, studio):
     with visit(browser, root, command) as page:
         expect(button(page, "Open page home · app.py")).to_be_enabled()
         assert {path} == set(root.iterdir())
+        if linked:
+            click(page, "Open page home · app.py")
+            expect(page.get_by_role("menu", name="Popup menu")).to_be_attached()
+            page.get_by_role(
+                "menuitem", name="show_repairs · app.py", exact=True
+            ).dispatch_event("click")
+            expect(button(page, "Open page show_repairs · app.py")).to_be_enabled()
+            assert "Bring a lamp." in safe(page)
     return saved
 
 

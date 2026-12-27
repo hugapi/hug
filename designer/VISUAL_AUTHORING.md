@@ -28,7 +28,7 @@ The fixture keeps a list in memory. Each new process starts empty. Python
 generates the timestamp. The exclusion changes this layout only. Opening
 `hug design activities.py:export_activity` still selects the function.
 
-## Acceptance checklist through build aa
+## Acceptance checklist through build ab
 
 ### Code first
 
@@ -120,7 +120,8 @@ generates the timestamp. The exclusion changes this layout only. Opening
   bind a matching one. Generate a reviewed stub in a separate trial.
 - [x] Copy an unstyled display group into a public page. Extract and reuse
   a section, inspect its uses and customize one placement on that page.
-- [ ] Start with unbound navigation and multiple interactions. Preserve
+- [x] Sketch public display pages and try their navigation before creating Python.
+- [ ] Bind multiple unimplemented interactions in a single sketch. Preserve
   identities, overrides, opaque code and registrations across pages.
 - [x] Review and launch a tool, action, field, table, scalar result and
   nested heading in Chromium. Stop from a changed selection with a draft.
@@ -131,7 +132,7 @@ generates the timestamp. The exclusion changes this layout only. Opening
   editor and app host pairings. Verify parameters, dependencies, identity,
   credentials and refusal of unresolved or unsaved contexts.
 - [x] Coordinate one private update and verify rollback, QuickPython and
-  pinned sessions with core for build o. No later build installed in the beta.
+  pinned sessions with core for build o. Core handles subsequent laptop delivery.
 - [ ] Review the complete milestone independently. No public release or external trial.
 
 ## Interaction decisions
@@ -442,7 +443,7 @@ followed both directions with the import sentinel untouched.
 
 ### Saved sections, shared settings and recovery
 
-The installed private beta is core `a1de8d6c` and studio `f1df39b8`.
+The morning private beta used core `a1de8d6c` and studio `f1df39b8`.
 Core reported 1,338 passing checks and 310 skips, plus rollback to
 `be2eac09` and `81f678de` with existing sessions preserved. The following
 runs used separate installations with core and renderer `3c63505f`.
@@ -460,6 +461,34 @@ change the draft or cancel before saving. Inspect the fields in the
 inherited view before accepting. Reset preserves hand-written comments.
 A separate source regression covers returning from curated membership
 alone to automatic, after build aa.
+
+### Linked pages from a blank folder
+
+In either studio host choose **Blank canvas**, **Add heading**, then
+**Create page from sketch**. Choose **Add linked page** and type a title.
+Studio suggests a route and function name. Edit either to override it.
+Try the page links, review the entire Python diff and check the public
+routes before saving. Close studio and run `hug ui app.py` or
+`hug web app.py`. This flow creates two to sixteen public display pages
+in a new Python module. It does not infer authentication or register
+arbitrary functions. Add controls through the page editor separately.
+
+Build ab uses studio `59d9bef1`, core `d5181998` and protocol 28.
+The Linux x86-64 studio wheel SHA256 is
+`773c7c779531410bdddcf0f60b21f7360aad29b934c54559a02c1c61a9060105`.
+The release build passed 213 Flutter tests and analysis. Studio passed
+201 Rust tests, Clippy and 13 installed web host checks. Chromium exercised
+three pages, edited a route, reordered destinations, cancelled review,
+saved, undid and redid creation, reopened and traversed the independent
+app at 1280 and 390 pixels. KWin exercised two pages with title only,
+return navigation and separate app-only startup. That check focuses the
+destination before AT-SPI text entry. It does not cover the optional
+paragraph field or an actual phone.
+
+The same isolated installation exercised wide and compact Layer actions,
+shared sections, the activity write and refresh, stale mapping repair and
+project layout history. Keyboard menu item activation passed after opening
+the menu with a click. Tab-only operation after resize remains unverified.
 
 ### Reproduce the browser checks
 
@@ -482,7 +511,7 @@ The following independent workflows use the same two launchers.
 
 ```sh
 for trial in fields workshop views custom correction navigation elapsed reuse visibility \
-    field_target hierarchy image website filters promotion bind gallery paging manual_visibility organization sections result_repairs
+    field_target hierarchy image website filters promotion bind gallery paging manual_visibility organization sections result_repairs layers linked_sketch
 do
     python -IB "flutter/rehearse_${trial}.py" "$studio" --app-launcher "$runtime" || exit 1
 done

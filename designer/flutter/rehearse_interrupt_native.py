@@ -17,7 +17,7 @@ from pathlib import Path
 HERE = Path(__file__).resolve().parent
 
 
-def sandbox(launcher, projects, *, connections=False):
+def sandbox(launcher, projects, *, connections=False, linked=False):
     environment = launcher.with_name("start-env")
     assert not environment.is_symlink() and (environment / "pyvenv.cfg").is_file()
     mounts = []
@@ -34,6 +34,18 @@ def sandbox(launcher, projects, *, connections=False):
         (HERE.parents[1] / "flutter/native_smoke.py", "/trial/native_smoke.py"),
     ]:
         mounts.extend(["--ro-bind", path, destination])
+    script = (
+        "rehearse_connections_native.py"
+        if connections
+        else "rehearse_interrupt_native.py"
+    )
+    if linked:
+        script = "rehearse_linked_native.py"
+        mounts.extend(["--ro-bind", HERE / script, f"/trial/{script}"])
+        for name in ("app-only", "app-only-env"):
+            path = launcher.with_name(name)
+            assert path.exists() and not path.is_symlink()
+            mounts.extend(["--ro-bind", path, path])
     # fmt: off
     subprocess.run(
         [
@@ -48,7 +60,7 @@ def sandbox(launcher, projects, *, connections=False):
             "/projects",
             "--chdir", "/tmp", "--setenv", "PATH", "/usr/bin:/bin", "--setenv", "HOME", "/tmp",
             "--setenv", "LANG", "C.UTF-8", "--", "/usr/bin/python3", "-IB",
-            "/trial/rehearse_connections_native.py" if connections else "/trial/rehearse_interrupt_native.py",
+            f"/trial/{script}",
             launcher,
         ],
         timeout=100,
