@@ -981,6 +981,24 @@ def _visual_nodes(session, forms, presentation):
     visual = presentation["visual"]
     design = visual["design"]
     tools = {f"{presentation['scope']}:{form['id']}": form for form in forms}
+    for target, options in design.get("forms", {}).items():
+        if target not in tools:
+            continue
+        tool = tools[target]
+        fields = {field["name"] for field in tool.get("fields", [])}
+        clear = options.get("clear_on_success", [])
+        focus = options.get("focus_on_success")
+        if (
+            tool["kind"] != "form"
+            or not fields.issuperset(clear)
+            or (focus and focus not in fields)
+        ):
+            raise Unsupported(
+                f"{target} — inputs changed. Review form options in hug studio."
+            )
+        tool.update(clear_on_success=clear, focus_on_success=focus)
+        if "confirmation" in options:
+            tool["confirmation"] = options["confirmation"]
     for target, view in design.get("results", {}).items():
         if target not in tools:  # Retain settings for omitted tools only on disk.
             continue

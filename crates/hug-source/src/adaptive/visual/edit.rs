@@ -1,4 +1,4 @@
-use super::{Block, Design, Symbol, Views};
+use super::{Block, Design, FormOptions, Symbol, Views};
 use serde::Deserialize;
 use std::collections::BTreeMap;
 use toml::Spanned;
@@ -15,6 +15,7 @@ struct Section {
     version: u8,
     members: Option<Spanned<Vec<String>>>,
     blocks: Option<Spanned<Vec<Block>>>,
+    forms: Option<Spanned<BTreeMap<String, FormOptions>>>,
     results: Option<Spanned<BTreeMap<String, Views>>>,
 }
 
@@ -43,6 +44,7 @@ pub(super) fn read(text: &str, scope: &str) -> Result<Design, String> {
     Ok(Design {
         members: section.members.map(Spanned::into_inner),
         blocks: section.blocks.map(Spanned::into_inner).unwrap_or_default(),
+        forms: section.forms.map(Spanned::into_inner).unwrap_or_default(),
         results: section.results.map(Spanned::into_inner).unwrap_or_default(),
     })
 }
@@ -136,7 +138,7 @@ pub fn plan(
             if let Some(span) = span {
                 let old = &text[span.clone()];
                 if (old.contains('\n') && may_have_comment(old))
-                    || (key == "results" && !old.starts_with('{'))
+                    || (matches!(key, "results" | "forms") && !old.starts_with('{'))
                 {
                     return Err(format!(
                         "Edit {key} manually to preserve custom TOML or comments."
@@ -161,6 +163,13 @@ pub fn plan(
         }
         value.push(']');
         change("blocks", section.blocks.as_ref().map(Spanned::span), value)?;
+    }
+    if design.forms != original.forms {
+        change(
+            "forms",
+            section.forms.as_ref().map(Spanned::span),
+            inline(&serde_json::to_value(&design.forms).unwrap(), newline, 0),
+        )?;
     }
     if design.results != original.results {
         change(

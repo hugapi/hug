@@ -15,6 +15,7 @@ pub struct Description {
     pub version: u8,
     pub curated: bool,
     pub nested: bool,
+    pub form_options: bool,
     pub design: Design,
     pub results: BTreeMap<String, ResultShape>,
 }
@@ -39,6 +40,19 @@ pub struct Design {
     pub members: Option<Vec<String>>,
     pub blocks: Vec<Block>,
     pub results: BTreeMap<String, Views>,
+    #[serde(skip_serializing_if = "BTreeMap::is_empty")]
+    pub forms: BTreeMap<String, FormOptions>,
+}
+
+#[derive(Clone, Debug, Default, PartialEq, Serialize, Deserialize)]
+#[serde(default, deny_unknown_fields)]
+pub struct FormOptions {
+    #[serde(skip_serializing_if = "Vec::is_empty")]
+    pub clear_on_success: Vec<String>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub focus_on_success: Option<String>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub confirmation: Option<String>,
 }
 
 #[derive(Clone, Debug, Default, PartialEq, Serialize, Deserialize)]
@@ -103,6 +117,43 @@ pub struct View {
     pub time: Option<String>,
     #[serde(skip_serializing_if = "Option::is_none")]
     pub metric: Option<String>,
+}
+
+impl FormOptions {
+    fn check(&self, symbol: &Symbol) -> Result<(), &'static str> {
+        if self == &Self::default() {
+            return Err("Choose a form behavior or remove this override.");
+        }
+        if symbol.fields.is_empty() && shape::result(symbol).is_some() {
+            return Err("Choose an action instead of a record reader.");
+        }
+        if self.confirmation.as_ref().is_some_and(|text| {
+            text.trim().is_empty() || text.chars().count() > 256 || !crate::printable(text)
+        }) {
+            return Err("Choose a plain confirmation question of at most 256 characters.");
+        }
+        let inputs = symbol
+            .fields
+            .iter()
+            .filter(|f| f.control.is_some())
+            .map(|f| &f.name)
+            .collect::<BTreeSet<_>>();
+        let mut seen = BTreeSet::new();
+        if self
+            .clear_on_success
+            .iter()
+            .any(|name| !inputs.contains(name) || !seen.insert(name))
+            || self
+                .focus_on_success
+                .as_ref()
+                .is_some_and(|name| !inputs.contains(name))
+        {
+            return Err(
+                "Choose distinct public input fields for clearing and a public input for focus.",
+            );
+        }
+        Ok(())
+    }
 }
 
 impl Views {
@@ -246,6 +297,9 @@ fn describe_design(
             );
         }
     }
+    if !design.forms.keys().all(|id| eligible.contains(id)) {
+        return Err("Choose eligible forms from this module or reset stale form options.".into());
+    }
     let mut results = BTreeMap::new();
     for symbol in symbols.iter().filter(|s| {
         s.path
@@ -254,6 +308,11 @@ fn describe_design(
     }) {
         let target = format!("{scope}:{}", symbol.name);
         if eligible.contains(&target) {
+            if let Some(options) = design.forms.get(&target) {
+                options
+                    .check(symbol)
+                    .map_err(|e| format!("{target} — {e}"))?;
+            }
             if let Some(result) = shape::result(symbol) {
                 results.insert(target, result);
             }
@@ -268,6 +327,7 @@ fn describe_design(
         version: 1,
         curated: CURATED,
         nested: true,
+        form_options: true,
         design,
         results,
     })
