@@ -7,16 +7,26 @@ import sys
 from collections.abc import Callable
 from contextlib import closing, contextmanager
 from dataclasses import MISSING, dataclass, field, fields, is_dataclass
-from datetime import UTC, date, datetime
+from datetime import UTC, date, datetime, time
 from pathlib import Path
 from tempfile import TemporaryDirectory
 from threading import RLock
 from types import UnionType
-from typing import Generic, TypeVar, Union, get_args, get_origin, get_type_hints
+from typing import (
+    Annotated,
+    Generic,
+    TypeVar,
+    Union,
+    get_args,
+    get_origin,
+    get_type_hints,
+)
 from weakref import finalize
 
 from ._components import Page
-from ._invariants import evaluate, record_requirements
+from ._errors import InputError
+from ._invariants import Duration, evaluate, record_requirements, result_bounds
+from ._references import Reference
 
 __all__ = ["Conflict", "Migration", "Snapshot", "memory", "sqlite"]
 
@@ -79,6 +89,9 @@ def _validate(kind, value):
     valid = type(value) is kind
     if valid and kind is datetime:
         valid = value.utcoffset() is not None
+    elif valid and kind is time:
+        if value.tzinfo is not None or value.fold:
+            raise ValueError("Use a local wall time without an offset or fold.")
     elif valid and kind is float:
         valid = math.isfinite(value)
     elif valid and kind is int:
@@ -88,8 +101,35 @@ def _validate(kind, value):
         raise ValueError(f"Invalid record field. Expected {expected}.")
 
 
+def _stored_type(hint):
+    """Read Annotated on either side of a nullable scalar."""
+    metadata = []
+    nullable = False
+    while True:
+        origin = get_origin(hint)
+        if origin is Annotated:
+            hint, *extra = get_args(hint)
+            metadata.extend(extra)
+        elif origin in (Union, UnionType):
+            args = get_args(hint)
+            if len(args) != 2 or type(None) not in args:
+                break
+            hint = next(arg for arg in args if arg is not type(None))
+            nullable = True
+        else:
+            break
+    refs = [item for item in metadata if isinstance(item, Reference)]
+    if refs and (hint is not int or len(metadata) != 1):
+        raise TypeError("Use one Reference on a stored int or nullable int.")
+    rule = result_bounds(Annotated[hint, *metadata]) if metadata else None
+    unit = next((item.unit for item in metadata if isinstance(item, Duration)), None)
+    return hint, nullable, refs[0] if refs else None, rule, unit
+
+
 class _Collection(Generic[_T]):
-    def __init__(self, database, name: str, record: type[_T], check_update):
+    def __init__(
+        self, database, name: str, record: type[_T], check_update, reference_owner
+    ):
         if not isinstance(name, str) or not name:
             raise ValueError("Choose a nonempty collection name.")
         if not isinstance(record, type) or not is_dataclass(record):
@@ -102,23 +142,55 @@ class _Collection(Generic[_T]):
         self._record = record
         self._name = name
         self._check_update = check_update
-        hints = get_type_hints(record)
+        hints = get_type_hints(record, include_extras=True)
+        self._references = {}
+        self._reference_owner = reference_owner
+        self._bounds = {}
         self._fields = {}
         self._optional = set()
         schema = {}
         for f in fields(record):
-            kind = hints[f.name]
-            if get_origin(kind) in (Union, UnionType):
-                args = get_args(kind)
-                if len(args) == 2 and type(None) in args:
-                    kind = next(arg for arg in args if arg is not type(None))
-                    self._optional.add(f.name)
-            if kind not in (str, int, float, bool, date, datetime):
+            kind, nullable, reference, rule, unit = _stored_type(hints[f.name])
+            if nullable:
+                self._optional.add(f.name)
+            if kind not in (str, int, float, bool, date, datetime, time):
                 raise TypeError(
-                    "Use str, int, float, bool, date or aware datetime fields, optionally nullable."
+                    "Use str, int, float, bool, date, local time or aware datetime fields, optionally nullable."
                 )
             self._fields[f.name] = kind
-            schema[f.name] = kind.__name__ + ("?" if f.name in self._optional else "")
+            description = kind.__name__ if unit is None else f"duration:{unit}"
+            schema[f.name] = description + ("?" if nullable else "")
+            if reference is not None:
+                self._references[f.name] = reference
+            if rule is not None:
+                self._bounds[f.name] = rule[0]
+
+        scoped = False
+        for key, ref in self._references.items():
+            target = ref.collection
+            if target._database is not database or target._name == name:
+                raise ValueError(
+                    "Reference another collection on the same store handle."
+                )
+            if ref.owner is not None:
+                scoped = True
+                if (
+                    type(reference_owner) is not str
+                    or reference_owner in self._optional
+                    or self._fields.get(reference_owner)
+                    is not target._fields[ref.owner]
+                ):
+                    raise ValueError(
+                        "Choose reference_owner matching the target owner's type on a non-null field."
+                    )
+            schema[key] = {
+                "type": schema[key],
+                "reference": target._name,
+                "owner": ref.owner,
+                "source_owner": reference_owner if ref.owner is not None else None,
+            }
+        if not scoped and reference_owner is not None:
+            raise ValueError("Use reference_owner only with an owner-scoped Reference.")
         self._schema = json.dumps(schema, sort_keys=True)
         self._requirements = record_requirements(
             record, {f.name for f in fields(record) if f.init}
@@ -135,7 +207,7 @@ class _Collection(Generic[_T]):
         for key in self._fields:
             value = getattr(record, key)
             self._validate_field(key, value)
-            data[key] = value.isoformat() if isinstance(value, date) else value
+            data[key] = value.isoformat() if isinstance(value, (date, time)) else value
         return json.dumps(data, sort_keys=True)
 
     def add(self, record: _T, *, operation: str | None = None) -> int:
@@ -154,11 +226,68 @@ class _Collection(Generic[_T]):
             self._check_payload,
         )
 
-    def _check_payload(self, payload):
-        if self._requirements:
+    def _check_payload(self, db, payload):
+        if self._requirements or self._references or self._bounds:
             # Check exactly what will be stored, after stale/replay checks.
-            data = self._values(payload, json.loads)
-            evaluate(self._requirements, data.__getitem__)
+            self._check_write(db, self._values(payload, json.loads))
+
+    def _check_bound(self, key, value):
+        rule = self._bounds.get(key)
+        if rule is not None and value is not None and not rule.accepts(value):
+            if key.startswith("_"):
+                raise ValueError("Private record field outside its bounds.")
+            raise InputError(key, f"Must be {rule.requirement()}.")
+
+    def _check_write(self, db, data):
+        for key in self._bounds:
+            self._check_bound(key, data[key])
+        # A selection made during form validation may already be stale.
+        # Inspect the target on the writer's connection without constructors.
+        for key, ref in self._references.items():
+            identifier = data[key]
+            if identifier is None:
+                continue
+            target = ref.collection
+            _, payload = self._database._lookup(
+                db, target._name, target._schema, identifier
+            )
+            if ref.owner is not None:
+                values = target._values(
+                    payload, json.JSONDecoder(object_pairs_hook=_unique_fields).decode
+                )
+                if data[self._reference_owner] != values[ref.owner]:
+                    raise Conflict(_CONFLICT)
+        evaluate(self._requirements, data.__getitem__)
+
+    def _restrict_links(self, db, identifier, changes=None):
+        # Read persisted declarations even if this writer has never opened
+        # the referring collections. Scan rows only for deletion or owner changes.
+        decode = json.JSONDecoder(object_pairs_hook=_unique_fields).decode
+        try:
+            for name, definition in db.execute(
+                "SELECT name, definition FROM hug_collections"
+            ):
+                schema = decode(definition)
+                if type(schema) is not dict:
+                    raise ValueError
+                keys = [
+                    key
+                    for key, spec in schema.items()
+                    if isinstance(spec, dict)
+                    and spec["reference"] == self._name
+                    and (changes is None or spec["owner"] in changes)
+                ]
+                if keys:
+                    for (payload,) in db.execute(
+                        "SELECT payload FROM hug_records WHERE collection=?", (name,)
+                    ):
+                        row = decode(payload)
+                        if any(row[key] == identifier for key in keys):
+                            raise Conflict(
+                                "Unlink dependent records before removing this record or changing its owner."
+                            )
+        except (KeyError, ValueError, TypeError, RecursionError):
+            raise ValueError(_INCOMPLETE) from None
 
     def _values(self, payload, decode, additions=None):
         try:
@@ -177,7 +306,7 @@ class _Collection(Generic[_T]):
             if data.keys() != self._fields.keys():
                 raise ValueError
             for key, kind in self._fields.items():
-                if kind in (date, datetime) and data[key] is not None:
+                if kind in (date, datetime, time) and data[key] is not None:
                     data[key] = kind.fromisoformat(data[key])
                 self._validate_field(key, data[key])
             return data
@@ -234,7 +363,10 @@ class _Collection(Generic[_T]):
                     )
                 value = None
             self._validate_field(f.name, value)
-            additions[f.name] = value.isoformat() if isinstance(value, date) else value
+            self._check_bound(f.name, value)
+            additions[f.name] = (
+                value.isoformat() if isinstance(value, (date, time)) else value
+            )
         (count,) = db.execute(
             "SELECT COUNT(*) FROM hug_records WHERE collection=?", (self._name,)
         ).fetchone()
@@ -285,7 +417,7 @@ class _Collection(Generic[_T]):
                     last = _positive(identifier)
                     _positive(version)
                     data = self._values(payload, decode, additions)
-                    evaluate(self._requirements, data.__getitem__)
+                    self._check_write(db, data)
                     encoded = json.dumps(
                         data, default=lambda value: value.isoformat(), sort_keys=True
                     )
@@ -338,7 +470,10 @@ class _Collection(Generic[_T]):
             for key, value in changes.items():
                 object.__setattr__(proposed, key, value)
             encoded = self._encode(proposed)
-            self._check_payload(encoded)
+            self._check_payload(db, encoded)
+            changed = {k for k, v in changes.items() if getattr(previous, k) != v}
+            if changed:
+                self._restrict_links(db, identifier, changed)
             before = db.total_changes
             row = db.execute(
                 "UPDATE hug_records SET payload=?, revision=revision+1 "
@@ -364,6 +499,7 @@ class _Collection(Generic[_T]):
             db,
             _,
         ):
+            self._restrict_links(db, identifier)
             # Empty collection names cannot be bound. Retain just a vacant
             # slot so SQLite's INTEGER PRIMARY KEY never reuses the latest ID.
             before = db.total_changes
@@ -521,9 +657,14 @@ class _SQLite:
         record: type[_T],
         *,
         check_update: Callable[[_T, _T], None] | None = None,
+        reference_owner: str | None = None,
     ) -> _Collection[_T]:
-        """Bind a dataclass without I/O. A transition check raises to abort an update."""
-        return _Collection(self, name, record, check_update)
+        """Bind a dataclass without I/O. A transition check raises to abort an update.
+
+        For scoped Reference fields set reference_owner to the non-null field
+        storing the trusted owner. The store checks equality, not authorization.
+        """
+        return _Collection(self, name, record, check_update, reference_owner)
 
     @contextmanager
     def _transaction(self, *, write=False, create=False):
@@ -659,7 +800,7 @@ class _SQLite:
                     if revision != 1 or saved != payload:
                         raise Conflict(_CONFLICT)
                     return previous[0]
-            check(payload)
+            check(db, payload)
             if operation is None:
                 row = db.execute(
                     "INSERT INTO hug_records (collection, payload) VALUES (?, ?)",
