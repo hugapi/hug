@@ -168,6 +168,53 @@ def _destination(function, entries, arguments):
     return entry, _native.page_address(entry.name, plan, arguments)
 
 
+def _table_reader(function, signature, names, call, *, local_datetime=False):
+    if inspect.isfunction(function) and "__hug_ensure__" in vars(function):
+        raise ValueError("Use hug.ensure on a form action, not a table reader.")
+    if inspect.isfunction(function) and "__hug_require__" in vars(function):
+        raise ValueError("Use hug.require on a form action, not a table reader.")
+    filters = tuple(_table_filters(signature, names)) if names else ()
+    allowed = {name: choices for name, choices, _ in filters}
+    actor = _accepts_actor(signature, "table reader")
+    paged = {"cursor", "limit"}.issubset(signature.parameters)
+    inputs = {"cursor": None, "limit": 1} if paged else {}
+    if actor:
+        inputs["_actor"] = None
+    signature.bind(**inputs)
+    result = signature.return_annotation
+    if paged:
+        result = _page_shape(result)
+    project = compile_result(result, local_datetime=local_datetime)
+
+    def read(cursor, limit, selections, **scope):
+        for name, value in selections.items():
+            if type(value) is not str or value not in allowed.get(name, ()):
+                raise ValueError("hug.table: choose a declared filter and value")
+            scope[name] = value
+        if paged:
+            value = call(function, cursor=cursor, limit=limit, **scope)
+            return project(_bounded_page(value, limit))
+        if cursor is not None and (
+            not cursor.isascii()
+            or not cursor.isdecimal()
+            or len(cursor) > 16
+            or cursor.startswith("0")
+        ):
+            raise ValueError("Expected a valid offset")
+        offset = 0 if cursor is None else int(cursor)
+        values = call(function, **scope)
+        if type(values) not in (tuple, list) or offset < 0 or offset > len(values):
+            raise ValueError("Expected a bounded sequence and valid offset")
+        end = offset + limit
+        return {
+            "items": project(values[offset:end]),
+            "next_cursor": str(end) if end < len(values) else None,
+        }
+
+    declared = _declared_columns(result)
+    return read, declared, actor, filters
+
+
 def describe(
     factory,
     await_result,
@@ -247,54 +294,11 @@ def describe(
         return plan, frozenset(field[0] for field in fields)
 
     def reader(function, names, resources):
-        if inspect.isfunction(function) and "__hug_ensure__" in vars(function):
-            raise ValueError("Use hug.ensure on a form action, not a table reader.")
-        if inspect.isfunction(function) and "__hug_require__" in vars(function):
-            raise ValueError("Use hug.require on a form action, not a table reader.")
         inspect_reader = (
             cached_signature if stable_function(function) else resolved_signature
         )
         signature = unbound(inspect_reader(function), resources)
-        filters = tuple(_table_filters(signature, names)) if names else ()
-        allowed = {name: choices for name, choices, _ in filters}
-        actor = _accepts_actor(signature, "table reader")
-        paged = {"cursor", "limit"}.issubset(signature.parameters)
-        inputs = {"cursor": None, "limit": 1} if paged else {}
-        if actor:
-            inputs["_actor"] = None
-        signature.bind(**inputs)
-        result = signature.return_annotation
-        if paged:
-            result = _page_shape(result)
-        project = compile_result(result)
-
-        def read(cursor, limit, selections, **scope):
-            for name, value in selections.items():
-                if type(value) is not str or value not in allowed.get(name, ()):
-                    raise ValueError("hug.table: choose a declared filter and value")
-                scope[name] = value
-            if paged:
-                value = call(function, cursor=cursor, limit=limit, **scope)
-                return project(_bounded_page(value, limit))
-            if cursor is not None and (
-                not cursor.isascii()
-                or not cursor.isdecimal()
-                or len(cursor) > 16
-                or cursor.startswith("0")
-            ):
-                raise ValueError("Expected a valid offset")
-            offset = 0 if cursor is None else int(cursor)
-            values = call(function, **scope)
-            if type(values) not in (tuple, list) or offset < 0 or offset > len(values):
-                raise ValueError("Expected a bounded sequence and valid offset")
-            end = offset + limit
-            return {
-                "items": project(values[offset:end]),
-                "next_cursor": str(end) if end < len(values) else None,
-            }
-
-        declared = _declared_columns(result)
-        return read, declared, actor, filters
+        return _table_reader(function, signature, names, call)
 
     cached_action = lru_cache(maxsize=256)(action)
     # One reader can back several placements with different filter lists.

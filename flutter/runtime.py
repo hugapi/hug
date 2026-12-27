@@ -3,6 +3,7 @@
 import argparse
 import base64
 import hmac
+import inspect
 import json
 import mimetypes
 import os
@@ -15,6 +16,7 @@ import time
 from contextlib import ExitStack, suppress
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
+from typing import get_origin
 
 from hug import _adaptive, _native, _pages, _worker
 from hug._projection import ProjectionError
@@ -757,6 +759,7 @@ def select(target, *, reviewed=None):
         # Keep membership, visibility, order and grouping in one Rust plan.
         sections = review["module_sections"]
         presentation = {
+            "paged_readers": review.get("paged_readers", {}),
             "layout": review["module_layout"],
             "sections": sections,
             "appearance": appearance,
@@ -854,6 +857,10 @@ def select(target, *, reviewed=None):
             (
                 (f["control"] or "").removeprefix("nullable_") in controls
                 or f["name"] in selected_text
+                or (
+                    item["name"] in presentation.get("paged_readers", {})
+                    and f["name"] in ("cursor", "limit")
+                )
             )
             and (not selected_text or "." not in f["name"])
             for f in item["fields"]
@@ -1010,21 +1017,50 @@ def _direct_list(module, fn):
     return key
 
 
-def _records(session, module, forms, functions, presentation=None):
-    """Render declared public records. Link only verified passive lists to matching inputs."""
+def _records(
+    session, module, forms, functions, presentation=None, *, await_result=None
+):
+    """Automatic reads require explicit opt-in or a verified passive list."""
     from dataclasses import fields, is_dataclass
     from datetime import datetime
-    from typing import get_args, get_origin
+    from typing import get_args
 
     from hug._projection import _public_hints, compile_result
     from hug._signatures import _hide_default
+
+    def call(function, /, **kwargs):
+        value = function(**kwargs)
+        return await_result(value) if inspect.isawaitable(value) else value
 
     readers = {}
     for index, (fn, signature) in enumerate(functions):
         hint = signature.return_annotation
         declared = vars(fn).get("__hug_refresh__")
         filters = ()
-        if declared is not None and signature.parameters:
+        paged = declared is not None and get_origin(hint) is _pages.Page
+        page_size = 10
+        if paged:
+            try:
+                names = [
+                    n for n in signature.parameters if n not in ("cursor", "limit")
+                ]
+                page_size = signature.parameters["limit"].default
+                if (
+                    "cursor" not in signature.parameters
+                    or type(page_size) is not int
+                    or not 1 <= page_size <= 100
+                ):
+                    raise ValueError
+                read_page, _, actor, filters = _pages._table_reader(
+                    fn, signature, names, call, local_datetime=True
+                )
+                if actor:
+                    raise ValueError
+            except (KeyError, ValueError, TypeError):
+                raise Unsupported(
+                    f"{fn.__name__} — use cursor=None, limit=20 and optional keyword-only Literal filters on a hug.Page reader."
+                ) from None
+        elif declared is not None and signature.parameters:
             try:
                 filters = tuple(_pages._table_filters(signature, signature.parameters))
             except ValueError:
@@ -1032,21 +1068,24 @@ def _records(session, module, forms, functions, presentation=None):
                     f"{fn.__name__} — use only public keyword-only string Literal filters with defaults on a refresh reader."
                 ) from None
         if declared is not None and (
-            get_origin(hint) is not list
+            (not paged and get_origin(hint) is not list)
             or len(get_args(hint)) != 1
+            or not isinstance(get_args(hint)[0], type)
             or not is_dataclass(get_args(hint)[0])
             or any(hasattr(writer, "__hug_refresh__") for writer in declared)
         ):
             raise Unsupported(
-                f"{fn.__name__} — use hug.refresh on a list[Record] reader with distinct writers."
+                f"{fn.__name__} — use hug.refresh on a list[Record] or hug.Page[Record] reader with distinct writers."
             )
-        if get_origin(hint) is not list or len(get_args(hint)) != 1:
+        if not paged and (get_origin(hint) is not list or len(get_args(hint)) != 1):
             continue
         (record,) = get_args(hint)
         if not isinstance(record, type) or not is_dataclass(record):
             continue
         columns = [f.name for f in fields(record) if not f.name.startswith("_")]
         if not columns:
+            if paged:
+                raise Unsupported("Declare public record fields for a paged history.")
             continue
         generated = {f.name for f in fields(record) if not f.init}
         timestamps = {
@@ -1069,10 +1108,16 @@ def _records(session, module, forms, functions, presentation=None):
             ]
         safe = (
             writers
-            and (not signature.parameters or filters)
+            and (paged or not signature.parameters or filters)
             and not any(map(_hide_default, columns))
         )
-        if safe and declared:
+        if paged:
+            if not safe:
+                raise Unsupported(
+                    f"{fn.__name__} — open the module with a visible writer and public, nonsensitive columns."
+                )
+            read = _paged_reader(read_page, columns, timestamps)
+        elif safe and declared:
             read = _declared_reader(session.forms[key][0], columns, timestamps)
         elif safe and (source := _direct_list(module, fn)) is not None:
             read = _snapshot(
@@ -1088,8 +1133,9 @@ def _records(session, module, forms, functions, presentation=None):
             continue
         defaults = {name: default for name, _, default in filters}
         readers[key] = record
-        session.tables[key] = read, columns, 10, None, defaults
-        del session.forms[key]
+        session.tables[key] = read, columns, page_size, None, defaults
+        if not paged:
+            del session.forms[key]
         forms[index] = {
             "id": key,
             "kind": "table",
@@ -1156,6 +1202,18 @@ def _prefills(forms, readers, presentation):
                 f"{source} — plain text fields changed. Review the prefill in hug studio."
             )
         table["prefill"] = {"target": form["id"], "fields": mapping}
+
+
+def _paged_reader(read_page, columns, timestamps):
+    def read(cursor, limit, filters):
+        page = read_page(cursor, limit, filters)
+        page["items"] = [
+            {key: _cell(row[key], key in timestamps) for key in columns}
+            for row in page["items"]
+        ]
+        return page
+
+    return read
 
 
 def _declared_reader(prepared, columns, timestamps):
@@ -1255,6 +1313,12 @@ def _local_plan(fn, path, aw, text_review):
             if text_review
             else _worker.resolved_signature(fn)
         )
+        if (
+            "__hug_refresh__" in vars(fn)
+            and get_origin(signature.return_annotation) is _pages.Page
+        ):
+            # Only the table transport owns cursor and limit.
+            return signature, None
         return signature, _worker._handler(
             fn, signature, "ui", None, aw, local_form=True
         )
@@ -1308,7 +1372,6 @@ def _visible_block(presentation, names, location):
 def _manual_form(session, form, functions, forms):
     """Recheck the live counterpart of a statically independent placement."""
     from dataclasses import is_dataclass
-    from typing import get_origin
 
     from hug._signatures import _hide_default
 
@@ -1664,6 +1727,38 @@ def prepare(session, module, path, names, aw, text_review, presentation=None):
         for fn in _adaptive.select(module, names):
             signature, plan = _local_plan(fn, path, aw, text_review)
             functions.append((fn, signature))
+            size = (presentation or {}).get("paged_readers", {}).get(fn.__name__)
+            if (plan is None) != (size is not None) or (
+                size is not None
+                and (
+                    "limit" not in signature.parameters
+                    or signature.parameters["limit"].default != size
+                )
+            ):
+                raise Unsupported(
+                    "The paged reader changed. Review its signature and refresh declaration."
+                )
+            if plan is None:
+                name = fn.__name__
+                settings = json.loads(
+                    _native.presentation(
+                        path,
+                        name,
+                        [
+                            n
+                            for n in signature.parameters
+                            if n not in ("cursor", "limit")
+                        ],
+                    )
+                )
+                forms.append(
+                    {
+                        "id": name,
+                        "title": settings.get("title", title(name)),
+                        "description": (inspect.getdoc(fn) or "").split("\n\n")[0],
+                    }
+                )
+                continue
             _, name, doc, fields = plan
             settings = json.loads(
                 _native.presentation(path, name, [f[0] for f in fields])
@@ -1679,7 +1774,7 @@ def prepare(session, module, path, names, aw, text_review, presentation=None):
             if cases and (drafts := _form_examples(form, cases)):
                 form["examples"] = drafts
             forms.append(form)
-        _records(session, module, forms, functions, presentation)
+        _records(session, module, forms, functions, presentation, await_result=aw)
     presentation = presentation or {}
     groups = {
         name: s.get("label")
