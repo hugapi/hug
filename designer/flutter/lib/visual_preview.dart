@@ -869,7 +869,17 @@ class _Screen extends StatelessWidget {
     final String id = b['id'];
     final label = _label(b);
     final preview = context.findAncestorStateOfType<VisualPreviewState>()!;
-    final resizable = canvas.selected == id && canvas.onResize != null;
+    final selected = canvas.selected == id && canvas.onResize != null;
+    final rules = b['variants'];
+    final applied = selected && rules is Map
+        ? resolveAppearance([
+            {'rules': rules},
+          ], HugAppearance.targets(context))
+        : const <String, dynamic>{};
+    final resizable =
+        selected &&
+        !applied.containsKey('width') &&
+        !applied.containsKey('height');
     final grip = math.min(64.0, 28 / zoom);
     return CallbackShortcuts(
       bindings: {
@@ -934,6 +944,15 @@ class _Screen extends StatelessWidget {
                 ),
               ),
             ),
+            if (selected && !resizable)
+              const PositionedDirectional(
+                end: 0,
+                bottom: 0,
+                child: Tooltip(
+                  message: 'Target size active. Edit or reset it in Style → Target filters.',
+                  child: Icon(Icons.lock_outline, size: 20),
+                ),
+              ),
             if (resizable)
               Positioned.fill(
                 child: _ResizeGrip(

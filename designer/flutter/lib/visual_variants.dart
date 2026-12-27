@@ -152,6 +152,10 @@ extension _PlacementTarget on _VisualStyleState {
               'align': 'Alignment',
             },
             if (kind == 'row') 'wrap': 'Wrap',
+            if (kind != 'reuse') ...{
+              'width': 'Target width',
+              'height': 'Target height',
+            },
           };
     final inherited = resolveAppearance([
       {
@@ -187,12 +191,13 @@ extension _PlacementTarget on _VisualStyleState {
           Builder(
             builder: (context) {
               final key = prop.key;
+              final size = key == 'width' || key == 'height';
               final here = local.containsKey(key);
               final tie = conflict(key, variants);
               final ancestor = inherited[key];
               final base =
                   ancestor?.value ??
-                  (input ?? block)[key] ??
+                  (size ? _sharedAxis(block, key) : (input ?? block)[key]) ??
                   (key == 'visible' ? true : null);
               final value = local[key] ?? base;
               final enabled =
@@ -204,7 +209,9 @@ extension _PlacementTarget on _VisualStyleState {
                     children: [
                       Expanded(child: Text(prop.value)),
                       IconButton(
-                        tooltip: 'Reset target ${prop.value}',
+                        tooltip: size
+                            ? 'Reset target $key'
+                            : 'Reset target ${prop.value}',
                         onPressed: here ? () => patch(key, null) : null,
                         icon: const Icon(Icons.restart_alt),
                       ),
@@ -215,6 +222,26 @@ extension _PlacementTarget on _VisualStyleState {
                       tie == null
                           ? 'Reset one target before adding another.'
                           : '${_name(tie)} already supplies this property at equal specificity.',
+                    )
+                  else if (size)
+                    OutlinedButton(
+                      key: ValueKey('variant:$key'),
+                      onPressed: () async {
+                        final original = widget.scope, axis = target;
+                        final answer = await _editAxis(
+                          context,
+                          key,
+                          _name(axis),
+                          value,
+                        );
+                        if (mounted &&
+                            original == widget.scope &&
+                            axis == target &&
+                            field == null &&
+                            answer != null)
+                          patch(key, answer);
+                      },
+                      child: Text('${prop.value} · ${_axisSummary(value)}'),
                     )
                   else if (key == 'icon')
                     VisualIconPicker(
@@ -268,7 +295,7 @@ extension _PlacementTarget on _VisualStyleState {
                       ),
                     ),
                   Text(
-                    '${here ? 'Override · ' : ''}Inherits ${base ?? 'automatic'} from ${ancestor?.owner ?? 'Shared'}',
+                    '${here ? 'Override · ' : ''}Inherits ${size ? _axisSummary(base!) : base ?? 'automatic'} from ${ancestor?.owner ?? 'Shared'}',
                     maxLines: 3,
                     overflow: TextOverflow.ellipsis,
                     style: Theme.of(context).textTheme.bodySmall,
@@ -291,4 +318,133 @@ extension _PlacementTarget on _VisualStyleState {
       ],
     );
   }
+}
+
+Object _sharedAxis(Data block, String axis) {
+  final min = block['min_$axis'], max = block['max_$axis'];
+  if (min == max) return min ?? 'auto';
+  return <String, dynamic>{
+    if (min != null) 'min': min,
+    if (max != null) 'max': max,
+  };
+}
+
+String _axisSummary(Object value) {
+  if (value is int) return '$value px';
+  if (value is! Map) return 'Automatic';
+  final min = value['min'], max = value['max'];
+  if (min == null) return 'Up to $max px';
+  if (max == null) return 'At least $min px';
+  return '$min – $max px';
+}
+
+Future<Object?> _editAxis(
+  BuildContext context,
+  String axis,
+  String target,
+  Object previous,
+) {
+  var mode = previous is int
+      ? 'Fixed'
+      : previous is Map
+      ? 'Range'
+      : 'Automatic';
+  final values = {
+    'Fixed': previous is int ? '$previous' : '',
+    'Minimum': previous is Map ? previous['min']?.toString() ?? '' : '',
+    'Maximum': previous is Map ? previous['max']?.toString() ?? '' : '',
+  };
+  final form = GlobalKey<FormState>();
+  int? number(String name) => int.tryParse(values[name]!, radix: 10);
+  return showDialog<Object>(
+    context: context,
+    builder: (dialog) => StatefulBuilder(
+      builder: (context, update) => AlertDialog(
+        scrollable: true,
+        title: Text('Target $axis · $target'),
+        content: Form(
+          key: form,
+          child: Column(
+            mainAxisSize: MainAxisSize.min,
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              Wrap(
+                children: [
+                  for (final option in ['Automatic', 'Fixed', 'Range'])
+                    TextButton(
+                      onPressed: () => update(() => mode = option),
+                      style: TextButton.styleFrom(
+                        backgroundColor: mode == option
+                            ? Theme.of(context).colorScheme.secondaryContainer
+                            : null,
+                      ),
+                      child: Text(option),
+                    ),
+                ],
+              ),
+              const SizedBox(height: 12),
+              if (mode == 'Automatic')
+                Text(
+                  'Remove both $axis limits on this target. Use Reset in the inspector to inherit instead.',
+                ),
+              if (mode == 'Range')
+                const Text(
+                  'Set either limit or both. Blank limits replace inherited limits.',
+                ),
+              for (final name in values.keys)
+                if (mode == 'Fixed' && name == 'Fixed' ||
+                    mode == 'Range' && name != 'Fixed')
+                  Padding(
+                    padding: const EdgeInsets.only(top: 12),
+                    child: TextFormField(
+                      key: ValueKey(name),
+                      initialValue: values[name],
+                      keyboardType: TextInputType.number,
+                      decoration: InputDecoration(
+                        labelText: '$name $axis',
+                        suffixText: 'px',
+                      ),
+                      onChanged: (v) => values[name] = v.trim(),
+                      validator: (_) {
+                        final lower = name == 'Minimum' ? 0 : 1;
+                        if (values[name]!.isEmpty && mode == 'Range') {
+                          if (name == 'Minimum' && values['Maximum']!.isEmpty)
+                            return 'Set at least one limit.';
+                          return null;
+                        }
+                        final n = number(name);
+                        if (n == null || n < lower || n > 4096)
+                          return 'Enter a whole number from $lower to 4096.';
+                        if (name == 'Maximum' && n < (number('Minimum') ?? 0))
+                          return 'Maximum must be at least the minimum.';
+                        return null;
+                      },
+                    ),
+                  ),
+            ],
+          ),
+        ),
+        actions: [
+          TextButton(
+            onPressed: () => Navigator.pop(dialog),
+            child: const Text('Cancel'),
+          ),
+          FilledButton(
+            onPressed: () {
+              if (!form.currentState!.validate()) return;
+              Navigator.pop<Object>(dialog, switch (mode) {
+                'Fixed' => number('Fixed')!,
+                'Range' => <String, dynamic>{
+                  if (number('Minimum') case final min?) 'min': min,
+                  if (number('Maximum') case final max?) 'max': max,
+                },
+                _ => 'auto',
+              });
+            },
+            child: const Text('Apply'),
+          ),
+        ],
+      ),
+    ),
+  );
 }

@@ -73,6 +73,39 @@ class Panel {
 }
 
 void main() {
+  testWidgets('Target axis replaces both limits and resets independently', (
+    t,
+  ) async {
+    final panel = Panel(
+      t,
+      block: {'kind': 'column', 'min_width': 340, 'max_width': 440},
+    );
+    await panel.show();
+    await panel.tap(find.text('Target filters'));
+    await panel.choose('Width', 'Narrow');
+    final width = find.byKey(const ValueKey('variant:width'));
+    expect(find.text('Target width · 340 – 440 px'), findsOneWidget);
+    await panel.tap(width);
+    await panel.tap(find.text('Fixed').last);
+    await t.enterText(find.byType(TextFormField).last, '296');
+    await panel.tap(find.text('Apply'));
+    dynamic current() => panel.block!['variants']['narrow']['width'];
+    expect(current(), 296);
+    await panel.tap(width);
+    await panel.tap(find.text('Range').last);
+    await panel.tap(find.text('Apply'));
+    expect(find.text('Set at least one limit.'), findsOneWidget);
+    await t.enterText(find.byKey(const ValueKey('Maximum')), '310');
+    await panel.tap(find.text('Apply'));
+    expect(current(), {'max': 310});
+    await panel.tap(width);
+    await panel.tap(find.widgetWithText(TextButton, 'Automatic').last);
+    await panel.tap(find.text('Apply'));
+    expect(current(), 'auto');
+    await panel.tap(find.byTooltip('Reset target width'));
+    expect(panel.block, {'kind': 'column', 'min_width': 340, 'max_width': 440});
+  });
+
   testWidgets('Only independent forms offer target visibility', (t) async {
     final panel = Panel(t, block: {'kind': 'tool', 'id': 'manual'});
     await panel.show();
