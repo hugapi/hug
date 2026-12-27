@@ -588,6 +588,7 @@ class _RecentState extends State<_Recent> {
   bool _error = false;
   String? _page;
   String? _next;
+  int _navigation = 0;
   int _generation = 0;
   bool _visible = false;
   bool _stale = false;
@@ -677,6 +678,9 @@ class _RecentState extends State<_Recent> {
 
   void _go(String? page) {
     setState(() {
+      // A fast reply may replace the rows before the loading frame is drawn.
+      // Retire page-local search on navigation, independently of read timing.
+      _navigation++;
       _page = page;
       _next = null;
       _rows = null;
@@ -879,6 +883,7 @@ class _RecentState extends State<_Recent> {
           Padding(
             padding: const EdgeInsets.only(top: 8),
             child: HugRecords(
+              key: ValueKey(_navigation),
               columns: columns,
               rows: _rows!,
               fieldNames: widget.node['field_names'],
