@@ -41,6 +41,7 @@ class VisualPreview extends StatefulWidget {
     required this.selected,
     required this.onSelect,
     required this.onMove,
+    this.resultFooter,
     this.onMoveInto,
     this.onResize,
     this.canMove,
@@ -60,6 +61,7 @@ class VisualPreview extends StatefulWidget {
   final String layout;
   final String? selected;
   final ValueChanged<String> onSelect;
+  final Widget Function(String width, Set<String> axes)? resultFooter;
 
   /// A gap belongs to the original list, before removing the dragged item.
   final void Function(String id, int gap) onMove;
@@ -673,6 +675,8 @@ class _Pane extends StatelessWidget {
               ),
             ),
           ),
+          if (canvas.resultFooter case final footer?)
+            footer(options.width, options.axes),
         ],
       ),
     );

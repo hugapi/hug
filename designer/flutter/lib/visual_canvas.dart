@@ -1895,7 +1895,8 @@ class _CanvasState extends State<_Canvas> {
     final resultKey = '${model.scope}/${block['target']}';
     final panel = VisualInspector(
       initialResultTarget: _resultTargets[resultKey] ?? 'shared',
-      onResultTarget: (value) => _resultTargets[resultKey] = value,
+      onResultTarget: (value) =>
+          setState(() => _resultTargets[resultKey] = value),
       connections:
           !blank &&
               !creating &&
@@ -2015,7 +2016,22 @@ class _CanvasState extends State<_Canvas> {
       read: () => previewKey.currentState?.selectedSize,
       child: inspector(block),
     );
+    final result = block?['result'] as Data?;
+    final key = '${model.scope}/${block?['target']}';
     final center = VisualPreview(
+      resultFooter:
+          result == null || result['view_source'] != null || selection != id
+          ? null
+          : (width, axes) => ResultScope(
+              result: result,
+              width: width,
+              axes: axes,
+              editing: _resultTargets[key] ?? 'shared',
+              select: () => setState(() {
+                _resultTargets[key] = width;
+                if (!pinned) tab = 2;
+              }),
+            ),
       key: previewKey,
       blocks: blank ? sketchPreview(blocks) : blocks,
       layout: model.layout,

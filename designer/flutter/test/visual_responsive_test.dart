@@ -7,7 +7,12 @@ import 'package:material_ui/material_ui.dart';
 
 import 'visual_design_test.dart' show result, visualSource;
 
-Future<void> open(WidgetTester t, double width, List<Data> blocks) async {
+Future<void> open(
+  WidgetTester t,
+  double width,
+  List<Data> blocks, {
+  Data? presentation,
+}) async {
   t.view.devicePixelRatio = 1;
   t.view.physicalSize = Size(width, 940);
   addTearDown(t.view.reset);
@@ -18,6 +23,7 @@ Future<void> open(WidgetTester t, double width, List<Data> blocks) async {
       {'scope': 'activities.py', 'rules': <String, dynamic>{}},
     ];
   source['design']['blocks'] = blocks;
+  if (presentation != null) source['design']['results'][result] = presentation;
   await t.pumpWidget(
     Studio(
       request: (request) async {
@@ -49,6 +55,74 @@ Future<void> click(WidgetTester t, Finder finder) async {
 const intro = {'id': 'intro', 'kind': 'heading', 'text': 'Intro'};
 
 void main() {
+  testWidgets(
+    'Editing from a pane scopes only explicit changes, undo preserves the other width',
+    (t) async {
+      await open(t, 1460, [
+        {'id': 'reader', 'kind': 'tool', 'target': result},
+      ]);
+      Data rules() =>
+          preview(t).blocks.first['result']['presentation'] ??
+          <String, dynamic>{};
+      await click(t, find.byKey(const ValueKey('select:0:reader')));
+      expect(
+        find.text('Applies to both widths unless overridden.'),
+        findsOneWidget,
+      );
+      await click(t, find.text('Edit Wide result'));
+      expect(rules(), isEmpty);
+      await click(t, find.text('Table'));
+      expect(find.text('Table · Wide'), findsOneWidget);
+      await click(t, find.byKey(const ValueKey('select:1:reader')));
+      expect(find.text('Editing Wide'), findsOneWidget);
+      await click(t, find.text('Edit Narrow result'));
+      expect(find.text('Under 600 px'), findsOneWidget);
+      await click(t, find.text('Cards'));
+      expect(find.text('Cards · Narrow'), findsOneWidget);
+      expect(rules()['narrow']['kind'], 'cards');
+      expect(rules()['wide']['kind'], 'table');
+      await click(t, find.byTooltip('Undo'));
+      expect(rules().keys, ['wide']);
+      expect(find.text('Table · Wide'), findsOneWidget);
+      expect(find.text('Editing Narrow'), findsOneWidget);
+      await click(t, find.byTooltip('Redo'));
+      expect(find.text('Cards · Narrow'), findsOneWidget);
+    },
+  );
+
+  testWidgets(
+    'Pane shows the winning display even when editing a broader width',
+    (t) async {
+      await open(
+        t,
+        1460,
+        [
+          {'id': 'reader', 'kind': 'tool', 'target': result},
+        ],
+        presentation: <String, dynamic>{
+          'shared': {'kind': 'table'},
+          'targets': {
+            'narrow+ios': {'kind': 'cards'},
+          },
+        },
+      );
+      await click(t, find.byKey(const ValueKey('select:1:reader')));
+      expect(find.text('Table · Shared'), findsOneWidget);
+      expect(find.text('Cards · Narrow + iOS'), findsOneWidget);
+      await click(t, find.text('Edit Narrow result'));
+      await click(t, find.text('List'));
+      expect(
+        preview(t).blocks.first['result']['presentation']['narrow']['kind'],
+        'list',
+      );
+      expect(find.text('Cards · Narrow + iOS'), findsOneWidget);
+      expect(find.text('Editing Narrow'), findsOneWidget);
+      await click(t, find.text('Wide'));
+      expect(find.text('Editing Wide'), findsOneWidget);
+      expect(find.text('Edit Narrow result'), findsOneWidget);
+    },
+  );
+
   testWidgets(
     'Layer reorder follows focus across repeated moves and stays inside its group',
     (t) async {

@@ -2,6 +2,7 @@ import 'dart:convert';
 
 import 'package:material_ui/material_ui.dart';
 
+import 'appearance.dart' show resolveAppearance;
 import 'projection.dart';
 import 'visual_palette.dart';
 import 'visual_success.dart';
@@ -54,6 +55,79 @@ const _kinds = {
   'custom': 'Custom',
   'json': 'JSON',
 };
+
+Data _resultRules(Data presentation) => {
+  for (final key in _widths.keys)
+    if (presentation.containsKey(key)) key: presentation[key],
+  ...?presentation['targets'] as Data?,
+};
+
+/// A pane is a viewing context. Only an explicit edit action changes the
+/// inspector scope, even when the same result is selected in both panes.
+class ResultScope extends StatelessWidget {
+  const ResultScope({
+    super.key,
+    required this.result,
+    required this.width,
+    required this.axes,
+    required this.editing,
+    required this.select,
+  });
+
+  final Data result;
+  final String width, editing;
+  final Set<String> axes;
+  final VoidCallback select;
+
+  @override
+  Widget build(BuildContext context) {
+    final rules = _resultRules(result['presentation'] as Data? ?? const {});
+    final source =
+        resolveAppearance([
+              {
+                'rules': {
+                  for (final entry in rules.entries)
+                    if (entry.value['kind'] != null)
+                      entry.key: <String, dynamic>{'owner': entry.key},
+                },
+              },
+            ], axes)['owner']
+            as String?;
+    final display = source == null
+        ? 'Automatic by default'
+        : '${_kinds[rules[source]['kind']]} · ${OutputTarget.label(source)}';
+    return Padding(
+      padding: const EdgeInsets.symmetric(horizontal: 8),
+      child: Row(
+        children: [
+          Expanded(
+            child: Tooltip(
+              message: display,
+              excludeFromSemantics: true,
+              child: Text(
+                display,
+                maxLines: 2,
+                overflow: TextOverflow.ellipsis,
+                style: Theme.of(context).textTheme.bodySmall,
+              ),
+            ),
+          ),
+          Flexible(
+            flex: 2,
+            child: TextButton(
+              onPressed: select,
+              child: Text(
+                editing == width
+                    ? 'Editing ${_widths[width]}'
+                    : 'Edit ${_widths[width]} result',
+              ),
+            ),
+          ),
+        ],
+      ),
+    );
+  }
+}
 
 /// Edits one placement in the parent's reversible draft. The projection is
 /// already public. Neither sample records nor a request channel are needed.
@@ -432,11 +506,15 @@ class _ResultState extends State<_Result> {
   }
 
   Data get presentation => widget.result['presentation'] as Data? ?? const {};
-  Data get rules => {
-    for (final key in _widths.keys)
-      if (presentation.containsKey(key)) key: presentation[key],
-    ...?presentation['targets'] as Data?,
-  };
+  Data get rules => _resultRules(presentation);
+
+  @override
+  void didUpdateWidget(_Result oldWidget) {
+    super.didUpdateWidget(oldWidget);
+    if (oldWidget.initialTarget != widget.initialTarget)
+      width = widget.initialTarget;
+  }
+
   List<String> get parents => OutputTarget.ancestors(rules, width);
   String owner(String property) => OutputTarget.label(
     parents.reversed
