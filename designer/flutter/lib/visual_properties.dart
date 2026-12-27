@@ -3,6 +3,7 @@ import 'package:material_ui/material_ui.dart';
 
 import 'projection.dart';
 import 'visual_palette.dart';
+import 'visual_preview.dart' show PreviewSizing;
 
 const _symbols = {
   'home': Icons.home_outlined,
@@ -101,6 +102,7 @@ class VisualProperties extends StatelessWidget {
     final lo = block['min_$axis'], hi = block['max_$axis'];
     return _Number(
       name: label,
+      axis: axis,
       min: 1,
       value: lo == hi ? lo : null,
       hint: lo == hi ? 'Auto' : '${lo ?? 0} – ${hi ?? '∞'}',
@@ -204,7 +206,7 @@ class VisualProperties extends StatelessWidget {
                   CheckboxListTile(
                     contentPadding: EdgeInsets.zero,
                     title: const Text('Wrap items'),
-                    value: block['wrap'] == true,
+                    value: block['wrap'] != false,
                     onChanged: (v) => patch(['wrap'], v),
                   ),
               ],
@@ -228,6 +230,7 @@ class VisualProperties extends StatelessWidget {
 class _Number extends StatefulWidget {
   const _Number({
     required this.name,
+    this.axis,
     required this.value,
     required this.changed,
     required this.reset,
@@ -237,6 +240,7 @@ class _Number extends StatefulWidget {
     this.unit = 'px',
   });
   final String name, hint, unit;
+  final String? axis;
   final int? value;
   final bool reset;
   final ValueChanged<int?> changed;
@@ -287,8 +291,21 @@ class _NumberState extends State<_Number> {
     widget.changed(value);
   }
 
+  int? get baseline {
+    final saved = widget.value;
+    if (saved != null) return saved;
+    if (widget.axis == null) return widget.min;
+    final size = PreviewSizing.current(context);
+    if (size == null) {
+      setState(() => error = 'Enter a size or show the item in a preview.');
+      return null;
+    }
+    return (widget.axis == 'width' ? size.width : size.height).round();
+  }
+
   void step(int delta) {
-    final start = int.tryParse(text.text) ?? widget.value ?? widget.min;
+    final start = int.tryParse(text.text) ?? baseline;
+    if (start == null) return;
     text.text = (start + delta).clamp(widget.min, widget.max).toString();
     commit();
   }
@@ -305,16 +322,19 @@ class _NumberState extends State<_Number> {
             child: GestureDetector(
               excludeFromSemantics: true,
               onHorizontalDragStart: (_) {
-                drag = (widget.value ?? widget.min).toDouble();
+                drag = baseline?.toDouble();
+                if (drag == null) return;
                 if (error != null) setState(() => error = null);
               },
               onHorizontalDragUpdate: (event) {
+                if (drag == null) return;
                 drag = (drag! + event.delta.dx)
                     .clamp(widget.min, widget.max)
                     .toDouble();
                 text.text = drag!.round().toString();
               },
               onHorizontalDragEnd: (_) {
+                if (drag == null) return;
                 drag = null;
                 commit();
               },

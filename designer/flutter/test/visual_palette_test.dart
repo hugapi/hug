@@ -113,6 +113,14 @@ void main() {
       await value(t, 'Gap', '128');
       await click(t, 'Alignment');
       await tap(t, find.text('Center').last);
+      expect(
+        t
+            .widget<CheckboxListTile>(
+              find.widgetWithText(CheckboxListTile, 'Wrap items'),
+            )
+            .value,
+        isTrue,
+      );
       await click(t, 'Wrap items');
       expect(draft.block, {
         'id': 'tabs1',
@@ -120,7 +128,7 @@ void main() {
         'kind': 'row',
         'children': items,
         'align': 'center',
-        'wrap': true,
+        'wrap': false,
         'padding': 0,
         'gap': 128,
         'flex': 24,
