@@ -133,6 +133,27 @@ def local_search(page, kind, fragment, match):
             assert name.lower() in tree, tree
 
 
+def inspect_chart(page):
+    # The visual tooltip deliberately has no second accessibility label.
+    # Compare in-memory pixels against a settled canvas while also checking
+    # the single accessible caption and the complete request count.
+    bar = page.get_by_text("Hinge, Units, 72", exact=True)
+    expect(bar).to_have_count(1)
+    bar.scroll_into_view_if_needed()
+    page.mouse.move(1, 1)
+    page.wait_for_timeout(450)
+    original = page.screenshot()
+    box = bar.bounding_box()
+    page.mouse.move(box["x"] + box["width"] / 2, box["y"] + box["height"] / 2)
+    page.wait_for_timeout(850)
+    expect(bar).to_have_count(1)
+    assert projected(page).count("Hinge, Units, 72") == 1
+    assert page.screenshot() != original, "The hovered chart did not change"
+    page.mouse.move(1, 1)
+    page.wait_for_timeout(700)
+    assert page.screenshot() == original, "The chart tooltip did not dismiss"
+
+
 def check(page, kind, check_search_reset):
     resize(page, 1320)
     expect(button(page, "Older")).to_be_enabled()
@@ -150,6 +171,8 @@ def check(page, kind, check_search_reset):
     older = NAMES[2:]
     bench = (NAMES[0], NAMES[2])
     verify(page, kind, newest, 126)
+    if kind == "chart":
+        inspect_chart(page)
     if kind != "summary":
         local_search(page, kind, "cabi", None)
         clear = button(page, "Clear search")

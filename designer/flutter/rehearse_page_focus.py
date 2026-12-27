@@ -44,6 +44,9 @@ def trial(root, browser, launcher):
         ("field/task.code", "textbox", "Task · Code"),
         ("action", "button", "Record"),
         ("result", "heading", "Submit to see a result."),
+        ("form", None, "Record"),
+        ("heading", None, "Work orders"),
+        ("row", None, "Record"),
     ]:
         with visit(
             browser,
@@ -52,19 +55,29 @@ def trial(root, browser, launcher):
         ) as page:
             page.set_viewport_size({"width": 1550, "height": 1450})
             click(page, "Compare page sizes")
-            pick(
-                page, "Select layer", part.replace("/", " ") + " · form record · 0.1.0"
+            node = {"heading": "0.0", "row": "0.1"}.get(part, "0.1.0")
+            name = {"form": "form record", "heading": "heading", "row": "row"}.get(
+                part, part.replace("/", " ") + " · form record"
             )
+            pick(page, "Select layer", f"{name} · {node}")
             click(page, "Show in page")
-            launch = "Run from component 0.1.0 · " + part.replace("/", " ")
+            launch = f"Run from component {node}" + (
+                " · " + part.replace("/", " ") if role else ""
+            )
             expect(button(page, launch)).to_be_enabled()
             click(page, launch)
             with exchange(page, "op", "runreview") as event:
                 click(page, "Browser")
             data = event.value.json()["result"]
-            assert data["focus_node"] == "0.1.0/" + part and data["route"] == "/"
+            assert (
+                data["focus_node"] == node + ("/" + part if role else "")
+                and data["route"] == "/"
+            )
             focus = data["page_context"]["focus"]
-            assert focus["key"] == "log" and focus["part"] == part.split("/")[0]
+            assert focus["kind"] == ("form" if role else part)
+            if focus["kind"] == "form":
+                assert focus["key"] == "log"
+            assert focus.get("part") == (part.split("/")[0] if role else None)
             assert focus.get("field") == ("task.code" if role == "textbox" else None)
             expect(button(page, "Trust and run")).to_be_enabled()
             assert set(root.iterdir()) == {module}
@@ -80,9 +93,14 @@ def trial(root, browser, launcher):
                 try:
                     app.wait_for_load_state()
                     assert urlsplit(app.url).netloc == urlsplit(running["url"]).netloc
-                    expect(app.get_by_role(role, name=label)).to_be_focused(
-                        timeout=14000
-                    )
+                    if role:
+                        expect(app.get_by_role(role, name=label)).to_be_focused(
+                            timeout=14000
+                        )
+                    else:
+                        expect(app.locator("flt-semantics:focus")).to_contain_text(
+                            label, timeout=14000
+                        )
                     assert (root / "loaded").exists() and not (root / "called").exists()
                 finally:
                     app.close()

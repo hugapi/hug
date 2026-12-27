@@ -17,12 +17,19 @@ beta installation untouched during these checks.
    to add a paragraph. Insert a **Row**. Select **Create Activity Form**
    and choose **Nest in previous container**, then do the same for
    **Activities Result**.
-3. Choose **Wide**, then **Table**. Move timestamp up once so the order is
-   title, timestamp, author. Choose **Narrow**, then **Cards**. Map the
+3. Choose **Edit Wide result**, then **Table**. Move timestamp up once so the order is
+   title, timestamp, author. Choose **Edit Narrow result**, then **Cards**. Map the
    title to `title` and the subtitle to `author`. Compare both panes.
 4. Review the diff for `hug.layout.toml`, save and close studio. Run
    `hug ui .` or `hug web .` in the same folder. Enter a fictional title
    and author. Submit once, start another entry and resize.
+
+To change a field in the same draft, select it and choose **Edit field**.
+Change its label or hint and choose **Apply to draft**. Review both the
+layout and the shared settings before saving. Launching the function by
+name uses the shared label too. A more specific placement override wins.
+Open a nested module directly for a combined save, or save the project
+layout before editing the field separately.
 
 The fixture keeps a list in memory. Each new process starts empty. Python
 generates the timestamp. The exclusion changes this layout only. Opening
@@ -137,6 +144,13 @@ On an authored page choose **Compare page sizes**. Inspect the pending
 content at two widths with synthetic table rows. Close the comparison to
 continue editing the same draft. Actor values stay private.
 
+On a saved page, click an input or use **Select layer** and then **Show
+in page**. In the form, **Run focus** lets you switch between the whole
+form, an input, the submit button and the idle result. Review the route,
+placement, binding, key and provider where applicable. Run opens the saved
+page in that context without submitting. Unsupported shapes and shared
+section internals do not offer separate field launches.
+
 On an inferred module select a writer or its record list and open
 **Refresh connections**. Select the other function and choose **Review
 Python**. Check which public fields will appear and when the app will
@@ -146,7 +160,7 @@ snapshot. If that read fails, retry the read without submitting again.
 Disconnecting can restore an inferred relationship. Check the review
 before saving.
 
-## Acceptance checklist through build bo
+## Acceptance checklist through build bq
 
 ### Code first
 
@@ -1220,6 +1234,75 @@ only with the matching development installation.
 * bo (`f8157e38`) repeated the Chromium scale exercise with an external
   trailing comment. Reviews exclude the unchanged suffix and reversal
   restores exact CRLF bytes.
+
+### Run a page field and save a layout with its input settings
+
+bp (`b981021a`, wheel `c7b80be2`) and bq (`d1d4fb65`, `87895ab0`)
+used core `f6d75162` with Flutter renderer `1e44d042` (`531388bf`).
+
+* Chromium launched each of the nested form's field `task.code`,
+  submit button and idle result on page `/`, placement `0.1.0`,
+  key `log`. All three received focus without invoking the handler.
+  The native editor reviewed and canceled three launches on a separate
+  keyed placement. bq repeated guarded sign-in denial, stale rejection,
+  project and package picker cancellation in five and 262 file projects,
+  and inert comparison on a guarded page.
+* Both editors switched result editing scope explicitly from Wide to
+  Narrow. Undoing Cards kept the wide Table. Chromium verified the shared
+  view, ordering and narrow search after reopening and resizing.
+* Both bq editors staged field edits and a layout, canceled, saved,
+  reversed and reapplied the pair. Native restored CRLF and the initial
+  absence of the companion. Chromium refused undo after an outside edit.
+  Independent Chromium verified one submit and one refresh, plus a named
+  launch with the new field label and hint. Linux verified typing with
+  the saved label. No studio discovery imported the fictional module.
+* The bq checks include 240 Rust tests, 342 Flutter tests and 13 host
+  checks. Fault injection covered interruption after each publication
+  and retained recovery evidence when external edits prevented reversal.
+
+### Launch and interaction trials through bt
+
+* Both bq editor hosts launched both Linux and Chromium apps at a heading,
+  keyed form, nested field, action and idle result. Project and nested
+  package launch required separate review before import. Native studio
+  passed 14 launches twice. Chromium also tested the enclosing row.
+  The checks distinguished focus from submission. Missing accessible names
+  on the native picker were corrected in the subsequent core build.
+* The independent chart renderer (core 54255b33) passed twelve Chromium
+  gallery modes with six reads and no writes each. Chart hover changed
+  pixels and dismissal restored them without requests or duplicate
+  accessible names. Widget checks cover long press, replacement and search.
+* br (42d558ed) on core 632eab02 and renderer 298b51c4 exercised stronger
+  interaction outlines, inherited style reset and exact reversal. Chromium
+  checked the independent app. Linux checked seven decorative layer names,
+  selected paths, label undo and inert states through AT-SPI. Automated
+  accessibility checks do not establish speech output.
+* bs (3d88b8ad) rejected a changed provider and required a separate sign-in
+  before showing a protected destination. Canceling could lose the source
+  page selection. The regression failed against bs and passed against
+  bt (2d08ea94, wheel prefix 3143321e). Chromium reviewed the original
+  provider again. Both hosts verified denial and return. No credential,
+  draft or automatic in-app navigation crosses the boundary.
+* bt passed 242 Rust, 358 widget and 13 host checks. Linux and Chromium
+  verified shared field review and inverse scope, cancel, exact undo,
+  redo and independent use. Chromium also refused stale history, verified
+  one write and refresh, and repeated workshop target and page style checks.
+
+### Data model and relationships
+
+Coordinate HOPE 335 alongside HOPE 334. Keep schema review separate from
+approval to migrate any rows. A label is never an identity.
+
+- [ ] Inspect dataclasses, embedded values and typed references without
+  importing code. Follow a link and distinguish identical synthetic labels
+  in each installed editor.
+- [ ] Review changes to cardinality, labels, constraints and archive or
+  deletion policy with source diffs and conflict checks. Show migration
+  effects separately and require separate authorization to apply them.
+- [ ] Verify a fictional Activity, Person and Event across two disconnected
+  clients, rejected parents, lost responses, rename and stale correction.
+  Check membership denial and archive policy. Record local SQLite,
+  emulated AWS and physical-device evidence separately.
 
 ### Local journals and portable storage
 

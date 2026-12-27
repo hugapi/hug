@@ -19,9 +19,13 @@ from pathlib import Path
 
 Path("imported").touch()
 
+def store(note: str):
+    Path("called").touch()
+    return note
+
 @hug.page("/")
 def home():
-    return hug.heading("Workshop")
+    return hug.column(hug.heading("Workshop"),hug.form(store))
 """
 BASE = b"""# private configuration
 [appearance.project]
@@ -65,6 +69,10 @@ def trial(browser, root, studio, runtime):
         page.set_viewport_size({"width": 1450, "height": 1530})
         click(page, "Page styles")
         pick(page, "Text size 100%", "Text size 150%")
+        pick(page, "Interaction outlines Standard", "Interaction outlines Strong")
+        click(page, "Try outlines")
+        click(page, "Show example error")
+        assert "Example error" in safe(page)
         click(page, "Compare page sizes")
         click(page, "Preview 2 style sources")
         expect(button(page, "Close")).to_be_attached()
@@ -79,7 +87,7 @@ def trial(browser, root, studio, runtime):
         saved = layout.read_bytes()
         assert saved.startswith(BASE)
         assert tomllib.loads(saved.decode())["appearance"][SCOPE]["rules"] == {
-            "shared": {"scale": 150}
+            "shared": {"scale": 150, "interaction": "strong"}
         }
         save(page, "Undo")
         assert layout.read_bytes() == BASE
@@ -106,6 +114,15 @@ def trial(browser, root, studio, runtime):
             heading = page.get_by_role("heading", name="Workshop", exact=True)
             expect(heading).to_be_attached()
             heights.append(heading.bounding_box()["height"])
+            submit = button(page, "Store")
+            expect(submit).to_be_enabled()
+            submit.hover()
+            page.wait_for_timeout(350)
+            box = submit.bounding_box()
+            page.mouse.move(2, 2)
+            page.wait_for_timeout(350)
+            assert submit.bounding_box() == box
+            assert not (root / "called").exists()
     assert heights[0] > heights[1] * 1.35, heights
     assert source.read_bytes() == SOURCE
 
