@@ -47,14 +47,31 @@ class ApplicationPage extends StatefulWidget {
   State<ApplicationPage> createState() => _PageState();
 }
 
+enum _Connection { ready, interrupted, checking, restored }
+
 class _PageState extends State<ApplicationPage> {
   final _editors = <String, GlobalKey<_RowEditorState>>{};
   String? _access;
   String? _ended;
   bool _canSignOut = false;
+  _Connection _connection = _Connection.ready;
+
   Future<Data> _request(Data message) async {
     if (_ended != null) return {'denied': true};
-    final response = await widget.request({...message, 'access': ?_access});
+    if (message['action'] == 'submit' &&
+        (_connection == _Connection.interrupted ||
+            _connection == _Connection.checking)) {
+      return {'error': 'Not sent. Check connection before saving again.'};
+    }
+    final Data response;
+    try {
+      response = await widget.request({...message, 'access': ?_access});
+    } catch (_) {
+      if (mounted && _canSignOut && _ended == null) {
+        setState(() => _connection = _Connection.interrupted);
+      }
+      rethrow;
+    }
     if (_ended != null) return {'denied': true};
     if (response['denied'] == true && mounted) {
       setState(() {
@@ -64,6 +81,61 @@ class _PageState extends State<ApplicationPage> {
       });
     }
     return response;
+  }
+
+  Future<void> _checkConnection() async {
+    if (_connection != _Connection.interrupted || _ended != null) return;
+    setState(() => _connection = _Connection.checking);
+    try {
+      final result = await _request({'action': 'check_session'});
+      if (!mounted || _ended != null || _connection != _Connection.checking) {
+        return;
+      }
+      setState(() {
+        _connection = result['connected'] == true
+            ? _Connection.restored
+            : _Connection.interrupted;
+      });
+    } catch (_) {
+      // _request has already restored the paused state. Never resend.
+    }
+  }
+
+  Widget _connectionNotice() {
+    if (_connection == _Connection.ready) return const SizedBox.shrink();
+    final connected = _connection == _Connection.restored;
+    final checking = _connection == _Connection.checking;
+    return Material(
+      color: Theme.of(context).colorScheme.surfaceContainerHigh,
+      child: SingleChildScrollView(
+        padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 8),
+        child: Wrap(
+          crossAxisAlignment: WrapCrossAlignment.center,
+          spacing: 12,
+          children: [
+            Semantics(
+              liveRegion: true,
+              child: Text(
+                connected
+                    ? 'Connected. Refresh and check any earlier save before submitting again.'
+                    : 'Connection interrupted. Data may be stale. Keep this tab open for your draft. Nothing is queued.',
+              ),
+            ),
+            if (connected)
+              TextButton(
+                onPressed: () =>
+                    setState(() => _connection = _Connection.ready),
+                child: const Text('Dismiss'),
+              )
+            else
+              OutlinedButton(
+                onPressed: checking ? null : _checkConnection,
+                child: Text(checking ? 'Checking…' : 'Check connection'),
+              ),
+          ],
+        ),
+      ),
+    );
   }
 
   Future<void> _authenticate(String value) async {
@@ -280,35 +352,49 @@ class _PageState extends State<ApplicationPage> {
           ),
         );
       }
-      return styled(
-        SingleChildScrollView(
-          padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 24),
-          child: Center(
-            child: ConstrainedBox(
-              constraints: BoxConstraints(
-                maxWidth: root['kind'] == 'form' ? 600 : 1040,
-              ),
-              child: LayoutBuilder(
-                builder: (context, box) {
-                  final content = _node(root, box.maxWidth);
-                  if (!_canSignOut) return content;
-                  return Column(
-                    crossAxisAlignment: CrossAxisAlignment.stretch,
-                    children: [
-                      Align(
-                        alignment: AlignmentDirectional.centerEnd,
-                        child: TextButton.icon(
-                          onPressed: _signOut,
-                          icon: const Icon(Icons.logout),
-                          label: const Text('Sign out'),
-                        ),
-                      ),
-                      content,
-                    ],
-                  );
-                },
-              ),
+      final page = SingleChildScrollView(
+        padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 24),
+        child: Center(
+          child: ConstrainedBox(
+            constraints: BoxConstraints(
+              maxWidth: root['kind'] == 'form' ? 600 : 1040,
             ),
+            child: LayoutBuilder(
+              builder: (context, box) {
+                final content = _node(root, box.maxWidth);
+                if (!_canSignOut) return content;
+                return Column(
+                  crossAxisAlignment: CrossAxisAlignment.stretch,
+                  children: [
+                    Align(
+                      alignment: AlignmentDirectional.centerEnd,
+                      child: TextButton.icon(
+                        onPressed: _signOut,
+                        icon: const Icon(Icons.logout),
+                        label: const Text('Sign out'),
+                      ),
+                    ),
+                    content,
+                  ],
+                );
+              },
+            ),
+          ),
+        ),
+      );
+      if (!_canSignOut) return styled(page);
+      // Keep the page mounted while the notice changes, including any row
+      // revision and unsent form values. Never store private drafts on disk.
+      return styled(
+        LayoutBuilder(
+          builder: (context, box) => Column(
+            children: [
+              ConstrainedBox(
+                constraints: BoxConstraints(maxHeight: box.maxHeight * .45),
+                child: _connectionNotice(),
+              ),
+              Expanded(child: page),
+            ],
           ),
         ),
       );

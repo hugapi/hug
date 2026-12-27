@@ -1549,6 +1549,15 @@ class _WebAccounts:
                 self._drop(key)
                 return {"signed_out": True}
             session, joined, _ = self.clients[key]
+            if message == {"action": "check_session", "access": key}:
+                # Recheck the original identity only. Do not rebuild the page,
+                # refresh data, extend idle expiry or replay a pending write.
+                try:
+                    with session.account.authorized():
+                        return {"connected": True}
+                except PermissionError:
+                    self._drop(key)
+                    return {"denied": True}
             result = session.respond(message)
             if session.account.expired_or_closed:
                 self._drop(key)

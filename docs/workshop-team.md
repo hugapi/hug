@@ -72,10 +72,19 @@ for the current view. Tables with scheduled polling already refresh
 automatically. A return read checks access again and counts as activity.
 While you stay in the tab, choose **Refresh** to see new work.
 
-If a save is interrupted, use
-**Refresh** or reopen the original private URL and sign in again. Verify
-the revision and note before deciding whether another write is needed.
-Reopening loses unsaved drafts.
+## Recover from a brief interruption
+
+If the browser reports **Connection interrupted**, keep the tab open.
+You can keep editing text in that tab. Saves pause and nothing queues for
+later. Once the local server is reachable, choose **Check connection**.
+This checks the original session and member again without sending your draft,
+extending the session, or retrying an action.
+
+A lost reply can hide a successful save. Once connected, choose **Refresh**
+and compare the revision and note before deciding whether to save again.
+If access ended, reopen the current private link and sign in again.
+Closing the tab, reloading, or losing access discards the draft. File choices
+may need to be made again. There is no offline draft store.
 
 To test revocation, create an empty file called `Kim.revoked` beside
 `app.py`. Refresh as Kim. The next protected operation ends the session.

@@ -131,7 +131,15 @@ def exercise(browser, url, root, codes):
     expect(
         kim.locator("flt-semantics").get_by_text("Leave a handoff note", exact=False)
     ).to_be_attached()
-    type_in(kim, "Note (required)", "Ready")
+    # Wait for validation's focus transfer. When Chromium leaves the field
+    # inactive, focus the actual text input before typing.
+    note = kim.get_by_role("textbox", name="Note (required)")
+    frames(kim)
+    note.focus()
+    expect(note).to_be_focused()
+    frames(kim)
+    kim.keyboard.type("Ready", delay=30)
+    expect(note).to_have_value("Ready")
     click(kim, "Save changes")
     row(kim, 2, "Done", "Ready")
     type_in(jo, "Note (required)", "Draft")
@@ -153,6 +161,20 @@ def exercise(browser, url, root, codes):
     expect(
         jo.locator("flt-semantics").get_by_text("Could not confirm", exact=False)
     ).to_be_attached()
+    expect(jo.get_by_text("Connection interrupted.", exact=False)).to_be_attached()
+    # A blocked second save must not reach the wire, including after the
+    # connection returns. The check itself must contain no draft values.
+    click(jo, "Save changes")
+    expect(jo.get_by_text("Not sent.", exact=False)).to_be_attached()
+    jo.context.set_offline(True)
+    click(jo, "Check connection")
+    expect(jo.get_by_role("button", name="Check connection")).to_be_enabled()
+    jo.context.set_offline(False)
+    with jo.expect_request(lambda r: r.method == "POST") as probe:
+        click(jo, "Check connection")
+    assert set(probe.value.post_data_json) == {"action", "access"}
+    expect(jo.get_by_text("Connected. Refresh", exact=False)).to_be_attached()
+    click(jo, "Dismiss")
     click(jo, "Refresh")
     row(jo, 3, "Done", "Complete")
     (root / "Kim.revoked").touch()
@@ -167,12 +189,26 @@ def exercise(browser, url, root, codes):
     reopened, launched = join(360, "Jo")
     row(reopened, 3, "Done", "Complete")
     assert launched == ["open", "sign_in", "read"]
-    click(reopened, "Sign out")
+
+    # A new server on the same port rejects the original launch secret.
+    # Simulate losing a read, then seeing that rejection during the probe.
+    def replaced_server(route):
+        data = route.request.post_data_json
+        if data["action"] == "read":
+            route.abort()
+        else:
+            assert data["action"] == "check_session"
+            assert set(data) == {"action", "access"}
+            route.fulfill(status=403)
+
+    reopened.route("http://" + origin.netloc + "/session", replaced_server, times=2)
+    click(reopened, "Refresh")
+    click(reopened, "Check connection")
     expect(
-        reopened.locator("flt-semantics").get_by_text("Signed out.", exact=False)
+        reopened.locator("flt-semantics").get_by_text("Access ended.", exact=False)
     ).to_be_attached()
     assert not outbound and not interrupt
-    for page in (kim, jo):
+    for page in (kim, jo, reopened):
         check_retention(page)
         expect(page.get_by_role("heading", name="Team workshop")).to_have_count(0)
     assert ka == [
@@ -199,6 +235,8 @@ def exercise(browser, url, root, codes):
         "revise",
         "read",
         "revise",
+        "check_session",
+        "check_session",
         "read",
         "sign_out",
     ], ja
@@ -229,9 +267,11 @@ def history(browser, url, code, *, require_cache=False):
     expect(page.locator("input[type=password]")).to_be_focused()
     frames(page)
     page.keyboard.type(code, delay=25)
-    with page.expect_response(lambda r: r.url == host + "/session") as login:
+    with page.expect_request(
+        lambda r: r.url == host + "/session" and r.post_data_json["action"] == "read"
+    ) as first_read:
         click(page, "Sign in")
-    access = login.value.json()["access"]
+    access = first_read.value.post_data_json["access"]
     expect(page.get_by_role("heading", name="Team workshop")).to_be_attached()
     page.goto(host + "/version.json")
     # The document has gone away. Its keepalive request should retire the
