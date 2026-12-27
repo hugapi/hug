@@ -1860,6 +1860,7 @@ class _RecordView extends StatelessWidget {
       'chart',
       'json',
       'selection',
+      'custom',
     }.contains(kind)) {
       return null;
     }
@@ -1910,6 +1911,8 @@ class _RecordView extends StatelessWidget {
       [for (final i in indexes) names[i] as String],
     );
     final mode = props['clock'] ?? 'absolute';
+    if (kind == 'custom')
+      return mode == 'absolute' ? _customRecords(view, props) : null;
     if (mode == 'absolute') return view;
     final field = props['time'];
     if (!const {'relative', 'elapsed', 'upcoming'}.contains(mode) ||

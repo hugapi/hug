@@ -119,6 +119,16 @@ pub struct View {
     pub clock: Option<String>,
     #[serde(skip_serializing_if = "Option::is_none")]
     pub metric: Option<String>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub badge: Option<String>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub group: Option<String>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub icon: Option<String>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub format: Option<String>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub companion: Option<String>,
 }
 
 impl FormOptions {
@@ -180,6 +190,7 @@ impl Views {
                     | "chart"
                     | "json"
                     | "selection"
+                    | "custom"
             ) {
                 return Err("Choose a supported result view.".into());
             }
@@ -202,6 +213,46 @@ impl Views {
             }
             let title = view.title.as_ref().or_else(|| base?.title.as_ref());
             let subtitle = view.subtitle.as_ref().or_else(|| base?.subtitle.as_ref());
+            if view.kind == "custom" {
+                if title.is_none() {
+                    return Err("Choose a visible title field for the custom view.".into());
+                }
+                for field in [
+                    view.badge.as_ref().or_else(|| base?.badge.as_ref()),
+                    view.group.as_ref().or_else(|| base?.group.as_ref()),
+                ]
+                .into_iter()
+                .flatten()
+                {
+                    if !fields.contains(field) {
+                        return Err("Choose visible fields for grouping and badges.".into());
+                    }
+                }
+                if view
+                    .icon
+                    .as_deref()
+                    .is_some_and(|i| !matches!(i, "note" | "event" | "person" | "place" | "task"))
+                    || view
+                        .format
+                        .as_deref()
+                        .is_some_and(|f| !matches!(f, "plain" | "uppercase" | "lowercase"))
+                    || view
+                        .companion
+                        .as_deref()
+                        .is_some_and(|c| !matches!(c, "table" | "cards" | "list"))
+                {
+                    return Err("Choose a supported icon, title format and companion view.".into());
+                }
+            } else if view.badge.is_some()
+                || view.group.is_some()
+                || view.icon.is_some()
+                || view.format.is_some()
+                || view.companion.is_some()
+            {
+                return Err(
+                    "Only custom views support badge, group, icon, format and companion.".into(),
+                );
+            }
             if view.kind == "selection" && title.is_none() {
                 return Err("Select a visible title field for the local choice.".into());
             }
@@ -399,11 +450,17 @@ mod result_tests {
             r#"{"shared":{"kind":"calendar","time":"at"},"narrow":{"kind":"timeline"}}"#,
             r#"{"shared":{"kind":"json"},"wide":{"kind":"selection","title":"name"}}"#,
             r#"{"wide":{"kind":"summary"}}"#,
+            r#"{"shared":{"kind":"custom","title":"name","badge":"amount","group":"at","format":"uppercase","icon":"task","companion":"table"},"narrow":{"kind":"cards","fields":["name"]}}"#,
         ] {
             check(text).unwrap();
         }
         for text in [
             r#"{"wide":{"kind":"chart"}}"#,
+            r#"{"wide":{"kind":"custom"}}"#,
+            r#"{"shared":{"kind":"custom","title":"name","badge":"amount"},"wide":{"kind":"custom","fields":["name"]}}"#,
+            r#"{"wide":{"kind":"custom","title":"name","group":"_private"}}"#,
+            r#"{"wide":{"kind":"custom","title":"name","icon":"https://example.org"}}"#,
+            r#"{"wide":{"kind":"custom","title":"name","companion":"custom"}}"#,
             r#"{"wide":{"kind":"chart","metric":"name"}}"#,
             r#"{"wide":{"kind":"summary","metric":"_secret"}}"#,
             r#"{"wide":{"kind":"calendar","time":"amount"}}"#,
