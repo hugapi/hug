@@ -137,6 +137,7 @@ class HugVisualBlock extends StatelessWidget {
     // Resolve the whole subtree before the parent measures flex and tab labels.
     final axes = HugAppearance.targets(context);
     final parked = <Widget>[];
+    var hiddenTarget = false;
     VisualNode? project(VisualNode item) {
       final rules = item['variants'];
       final values = rules is Map
@@ -154,6 +155,7 @@ class HugVisualBlock extends StatelessWidget {
             'icon',
             'divider',
           }.contains(item['kind'])) {
+        if (item['initial_path'] == true) hiddenTarget = true;
         return null;
       }
       if (values['visible'] == false &&
@@ -163,6 +165,7 @@ class HugVisualBlock extends StatelessWidget {
         if (item['control']?['kind'] == 'form' && parkManual != null) {
           final draft = parkManual!(item);
           if (draft != null) {
+            if (item['initial_path'] == true) hiddenTarget = true;
             parked.add(draft);
             return null;
           }
@@ -236,12 +239,22 @@ class HugVisualBlock extends StatelessWidget {
     final visible = root == null
         ? const SizedBox.shrink()
         : _build(context, root);
-    if (parkManual == null) return visible;
+    final contextual = node['initial_path'] == true && decorate == null;
+    if (parkManual == null && !contextual) return visible;
     // Keep the visible subtree at a stable index. Hidden drafts occupy no
     // layout slot, cannot take focus and provide no semantics or tickers.
     return Column(
       crossAxisAlignment: CrossAxisAlignment.stretch,
       children: [
+        // Keep a stable first child even when a parked draft is also added
+        // or removed. Replacing both ends can remount the reader between them.
+        if (contextual)
+          Semantics(
+            liveRegion: hiddenTarget,
+            child: hiddenTarget
+                ? const Text('The requested item is hidden in this layout.')
+                : const SizedBox.shrink(),
+          ),
         visible,
         for (final draft in parked)
           Offstage(

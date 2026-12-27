@@ -64,6 +64,56 @@ Future<void> _tap(WidgetTester t, Finder finder) async {
 }
 
 void main() {
+  for (final manual in [false, true]) {
+    testWidgets(
+      'hidden launch target reports without dispatch (manual $manual)',
+      (t) async {
+        final session = _Session();
+        await session.open(t, {
+          'kind': 'column',
+          'initial_path': true,
+          'children': [
+            {
+              if (manual) ...{
+                ..._writer,
+                'manual_visibility': true,
+                'control': {
+                  ...writer,
+                  'id': 'unlinked',
+                  'initial_action': true,
+                },
+              } else ...{
+                'kind': 'heading',
+                'text': 'Wide heading',
+                'initial_target': true,
+              },
+              'initial_path': true,
+              'variants': {
+                'wide': {'visible': false},
+              },
+            },
+            _reader,
+          ],
+        });
+        final notice = find.text(
+          'The requested item is hidden in this layout.',
+        );
+        final target = find.text(manual ? 'Save' : 'Wide heading');
+        expect(notice, findsOneWidget);
+        expect(target, findsNothing);
+        t.view.physicalSize = const Size(390, 960);
+        await t.pumpAndSettle();
+        expect(notice, findsNothing);
+        expect(target, findsOneWidget);
+        t.view.physicalSize = const Size(1024, 960);
+        await t.pumpAndSettle();
+        expect(notice, findsOneWidget);
+        expect(session.reads, 1);
+        expect(session.writes, 0);
+      },
+    );
+  }
+
   testWidgets('authored and adaptive headings expose their visual hierarchy', (
     t,
   ) async {
