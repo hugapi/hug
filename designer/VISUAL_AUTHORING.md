@@ -115,6 +115,22 @@ shared sizing controls in the inspector.
 Review the diff in `hug.layout.toml`. Resize the running app across
 600 logical pixels to try both layouts with a draft still open.
 
+## Keep a collection sketch when Python arrives
+
+Start on **Blank canvas**, add a heading and choose **Add collection**.
+Name the record and fields. In **Open canvas**, choose a result layout.
+If Python already exists, use **Connect to existing module**. Review
+the writer and reader, then **Use these functions**. Check the preview.
+You can still choose **Back to sketch** before saving.
+
+The first version accepts a matching required dataclass parameter and
+a parameterless list reader in the same module. Use matching public
+field names and types, including the output-only timestamp. Both tools
+must be visible and unplaced. The connection keeps existing behavior,
+access and storage. Review the layout diff. An occupied Python filename
+cannot be overwritten. If the fields differ, edit the sketch or correct
+the implementation and reconnect.
+
 ## Compare pages and connect a reader
 
 On an authored page choose **Compare page sizes**. Inspect the pending
@@ -130,7 +146,7 @@ snapshot. If that read fails, retry the read without submitting again.
 Disconnecting can restore an inferred relationship. Check the review
 before saving.
 
-## Acceptance checklist through build bh
+## Acceptance checklist through build bj
 
 ### Code first
 
@@ -213,7 +229,7 @@ before saving.
 - [ ] Verify navigation between guarded pages without disclosing restricted routes.
 - [x] Compare unsaved heading text, level, caption and site styles in two
   authored previews. Verify synthetic table scenes without reader calls.
-- [ ] Bind a sketched collection to a compatible existing record reader
+- [x] Bind a sketched collection to a compatible existing record reader
   while keeping mappings and overrides. Review incompatible schema changes.
 - [x] Author an explicit reader refresh from its writer or its table,
   separate from passive snapshots. Check invocation, undo and failure.
@@ -259,7 +275,7 @@ before saving.
   desktop field launch without submission.
 - [x] Run a manual zero-input record action and tool from Chromium.
   Verify focus does not submit and automatic tables lack an action.
-- [ ] Verify an explanatory notice for focus hidden by the target viewport.
+- [x] Verify an explanatory notice for focus hidden by the target viewport.
 - [ ] Run each exact project, package, module, page, route, group, section,
   component, function, field, action and result context across the four
   editor and app host pairings. Verify parameters, dependencies, identity,
@@ -1145,6 +1161,37 @@ The bf build passed 290 Flutter tests, 217 Rust tests and 13 host checks.
 python -IB flutter/rehearse_placement.py "$studio"
 python3 -IB flutter/rehearse_section_routes_native.py "$studio"
 python -IB flutter/rehearse_manual_focus.py "$studio"
+```
+
+### Connect existing collections and review Python history
+
+Isolated bi used studio `4b1b4a9c` (wheel `82c37ced`), core `8f451812`
+and renderer `da157f3c`. KWin verified the occupied-name connection,
+cancellation and byte-exact undo and redo preserving the existing layout
+comment. Chromium refused the wrong field type, rescanned after repair,
+saved only the layout and reopened a table. The separate app rejected
+zero and displayed a corrected submission. The original Python stayed
+unchanged. Chromium also checked a contextual launch into a hidden
+action. At 390 px the app explained the hidden target. After widening
+and narrowing it kept the pending draft with only the open and initial
+read. All 12 paged gallery views passed with six reads and no writes
+each, including immediate search resets on page changes.
+
+Isolated bj used studio `e6e64172` (wheel `13981bb8`) with the same
+runtime. Both installed editors required separate consent before saving,
+undoing and redoing an explicit refresh declaration. The review names
+the affected module and describes the resulting automatic reads.
+Chromium repeated the schema repair and independent app check.
+The native fixture used CRLF and verified one initial read, one write
+and one subsequent refresh.
+
+```sh
+python -IB flutter/rehearse_collection_bind.py "$studio" --app-launcher "$runtime"
+python3 -IB flutter/rehearse_collection_bind_native.py "$studio"
+python -IB flutter/rehearse_refresh.py "$studio" --app-launcher "$runtime"
+python3 -IB flutter/rehearse_refresh_native.py "$studio"
+python -IB flutter/rehearse_manual_visibility.py "$studio" --app-launcher "$runtime"
+python -IB flutter/rehearse_paged_gallery.py "$runtime" --check-search-reset
 ```
 
 ### Local journals and portable storage
