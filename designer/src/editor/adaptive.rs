@@ -683,10 +683,15 @@ impl Project {
         transaction::begin_inverse(&mut state.reviewed, digest.as_deref(), digest.is_some())?;
         let tx = state.inverse.as_mut().ok_or(STALE)?;
         if digest.is_some() {
+            let removed_module = tx.changes().iter().any(|change| {
+                change.path.extension().is_some_and(|ext| ext == "py") && change.after.is_none()
+            });
             tx.commit_in_place()?;
             state.redo = !state.redo;
             state.pending = None;
-            return Ok(json!({"saved":true,"history":state.history()}));
+            return Ok(
+                json!({"saved":true,"history":state.history(),"removed_module":removed_module}),
+            );
         }
         tx.verify_current()?;
         let token = nonce()?;

@@ -351,9 +351,9 @@ fn sqlite_creates_reviewed_wired_python_only_and_reopens_ready_to_run() {
         fs::read_to_string(root.join("activities.py")).unwrap(),
         source
     );
-    reverse(&project);
+    assert_eq!(reverse(&project)["removed_module"], true);
     assert_eq!(fs::read_dir(&root).unwrap().count(), 0);
-    reverse(&project);
+    assert_eq!(reverse(&project)["removed_module"], false);
     let reopened = Project::discover(&root).unwrap().catalog(false).unwrap();
     let adaptive = &reopened["adaptive"];
     assert_eq!(adaptive["run_scope"], "activities.py");

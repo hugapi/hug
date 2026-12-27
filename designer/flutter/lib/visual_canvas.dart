@@ -607,7 +607,8 @@ class _CanvasState extends State<_Canvas> {
       sketch = null;
       model.saved = '';
     }
-    if (history && (blank || unfinished != null)) {
+    if (history &&
+        (blank || unfinished != null || response["removed_module"] == true)) {
       if (mounted) Navigator.of(context).pop();
       return;
     }
@@ -843,6 +844,24 @@ class _CanvasState extends State<_Canvas> {
           Wrap(
             crossAxisAlignment: WrapCrossAlignment.center,
             children: [
+              if (model.source['storage'] case final List collections
+                  when collections.isNotEmpty)
+                StorageInspector(
+                  collections: collections.cast<Data>(),
+                  tools: {
+                    for (final block in VisualDesign.flatten(model.visible))
+                      if (block['kind'] == 'tool' &&
+                          model.tools[block['target']]?['name'] is String)
+                        model.tools[block['target']]['name']: block['id'],
+                  },
+                  outputs: {
+                    for (final key in model.members)
+                      if (model.results[key]?['columns']
+                          case final List columns)
+                        key.split(':').last: columns.cast<String>(),
+                  },
+                  onSelect: select,
+                ),
               if (originalSketch != null)
                 TextButton(
                   onPressed: detachSketch,

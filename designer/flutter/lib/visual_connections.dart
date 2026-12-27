@@ -31,6 +31,12 @@ class _Connections extends StatelessWidget {
     return Column(
       crossAxisAlignment: CrossAxisAlignment.start,
       children: [
+        for (final collection in model.source['storage'] ?? const [])
+          for (final op in collection['operations'])
+            if (op['function'] == name(tool))
+              Text(
+                "${collection['model']} · ${storageEffect(collection['provider'], op)}",
+              ),
         if (updates.isNotEmpty)
           Text('On success, refresh ${updates.map(name).join(', ')}.'),
         for (final reader in updates) ...[

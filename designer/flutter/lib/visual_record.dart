@@ -72,7 +72,7 @@ class _RecordPlanState extends State<_RecordPlan> {
       path = _Input(''),
       stamp = _Input('timestamp');
   final fields = <_Input>[];
-  bool timestamp = true, details = false;
+  bool timestamp = true, details = false, sqlite = false;
   _Input? invalid;
   String? problem;
 
@@ -91,6 +91,7 @@ class _RecordPlanState extends State<_RecordPlan> {
         entry.value.controller.text = initial[entry.key] ?? '';
         entry.value.manual = true;
       }
+      sqlite = initial['storage'] == 'sqlite';
       timestamp = initial['timestamp'] != null;
       if (timestamp) stamp.controller.text = initial['timestamp'];
       for (final field in initial['fields'] ?? const []) {
@@ -118,7 +119,7 @@ class _RecordPlanState extends State<_RecordPlan> {
 
   void edit(_Input input) {
     input.manual = true;
-    if (invalid != null) setState(() => invalid = null);
+    if (invalid != null || input == path) setState(() => invalid = null);
     if (input == record) {
       final name = _snake(record.value);
       parameter.suggest(name);
@@ -188,6 +189,7 @@ class _RecordPlanState extends State<_RecordPlan> {
         return reject(field, 'Choose a supported field type.');
     }
     Navigator.pop<Data>(context, {
+      if (sqlite) 'storage': 'sqlite',
       'path': path.value,
       'record': record.value,
       'reader': reader.value,
@@ -419,6 +421,19 @@ class _RecordPlanState extends State<_RecordPlan> {
                           }),
                         ),
                         if (timestamp) name(stamp, 'Timestamp field'),
+                        CheckboxListTile(
+                          contentPadding: EdgeInsets.zero,
+                          controlAffinity: ListTileControlAffinity.leading,
+                          title: const Text('Keep records in SQLite'),
+                          subtitle: Text(
+                            sqlite
+                                ? 'Generate a working save action and recent history. The running app uses ${path.value.endsWith('.py') ? path.value.replaceFirst(RegExp(r'\.py$'), '.sqlite3') : 'a local database'} in its working folder. No sign-in or device sync.'
+                                : 'Start with a Python list and a writer to implement. Records disappear when the app closes.',
+                          ),
+                          value: sqlite,
+                          onChanged: (next) =>
+                              setState(() => sqlite = next == true),
+                        ),
                         ListTile(
                           contentPadding: EdgeInsets.zero,
                           title: const Text('Python names'),

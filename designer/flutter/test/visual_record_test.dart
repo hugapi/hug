@@ -75,6 +75,22 @@ const _existing = <String, dynamic>{
 };
 
 void main() {
+  testWidgets('Local storage is explicit and reversible before saving', (
+    t,
+  ) async {
+    final plans = await _start(t, width: 380);
+    await _enter(t, 'Record name', 'Activity');
+    await _tap(t, find.text('Keep records in SQLite'));
+    expect(find.textContaining('activities.sqlite3'), findsOneWidget);
+    await _tap(t, find.text('Open canvas'));
+    expect(plans.single!['storage'], 'sqlite');
+    final changed = await _start(t, initial: plans.single);
+    expect(find.textContaining('activities.sqlite3'), findsOneWidget);
+    await _tap(t, find.text('Keep records in SQLite'));
+    await _tap(t, find.text('Update canvas'));
+    expect(changed.single!.containsKey('storage'), isFalse);
+  });
+
   testWidgets(
     'Singular class and editable collection suggest linked Python names',
     (t) async {

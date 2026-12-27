@@ -180,6 +180,11 @@ class _Canvas extends StatelessWidget {
           Wrap(
             spacing: 6,
             children: [
+              if (_items(doc['storage']).isNotEmpty)
+                StorageInspector(
+                  collections: _items(doc['storage']),
+                  guarded: doc['actor'] != null,
+                ),
               if (editable) ...[
                 TextButton(
                   onPressed: () => edit!('route', base),
@@ -405,8 +410,7 @@ class _Canvas extends StatelessWidget {
         child: Column(
           crossAxisAlignment: CrossAxisAlignment.stretch,
           children: [
-            if (connections?.header(layer) case final Widget header)
-              header,
+            if (connections?.header(layer) case final Widget header) header,
             if (section != null)
               _placedSection(node, section)
             else if (_group(node)) ...[
