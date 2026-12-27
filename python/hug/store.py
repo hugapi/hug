@@ -16,6 +16,7 @@ from typing import Generic, TypeVar, Union, get_args, get_origin, get_type_hints
 from weakref import finalize
 
 from ._components import Page
+from ._invariants import evaluate, record_requirements
 
 __all__ = ["Conflict", "Migration", "Snapshot", "memory", "sqlite"]
 
@@ -119,6 +120,9 @@ class _Collection(Generic[_T]):
             self._fields[f.name] = kind
             schema[f.name] = kind.__name__ + ("?" if f.name in self._optional else "")
         self._schema = json.dumps(schema, sort_keys=True)
+        self._requirements = record_requirements(
+            record, {f.name for f in fields(record) if f.init}
+        )
 
     def _validate_field(self, key, value):
         if key not in self._fields:
@@ -143,8 +147,18 @@ class _Collection(Generic[_T]):
         ):
             raise ValueError("Choose an operation key of 1 to 128 characters.")
         return self._database._add(
-            self._name, self._schema, self._encode(record), operation
+            self._name,
+            self._schema,
+            self._encode(record),
+            operation,
+            self._check_payload,
         )
+
+    def _check_payload(self, payload):
+        if self._requirements:
+            # Check exactly what will be stored, after stale/replay checks.
+            data = self._values(payload, json.loads)
+            evaluate(self._requirements, data.__getitem__)
 
     def _values(self, payload, decode, additions=None):
         try:
@@ -231,16 +245,25 @@ class _Collection(Generic[_T]):
         with self._database._transaction() as db:
             return self._migration(db)[0]
 
-    def migrate(self, *, backup: str | Path | None = None) -> Migration:
+    def migrate(
+        self, *, backup: str | Path | None = None, check_requirements: bool = False
+    ) -> Migration:
         """Backfill nullable or constant fields in one transaction.
 
         For a file, choose a new private path for a complete backup. In memory,
         omit backup. A matching collection needs no changes or backup.
+        For records with hug.require, approve checking every existing row
+        explicitly with check_requirements=True.
         """
         with self._database._transaction(write=True) as db:
             plan, additions = self._migration(db)
             if not additions:
                 return plan
+            if plan.records and self._requirements and check_requirements is not True:
+                raise ValueError(
+                    "Review the record rules before migrating. Use check_requirements=True "
+                    "to run them on each backfilled record."
+                )
             if self._database._path is not None:
                 if backup is None:
                     raise ValueError("Choose a new backup path before migrating.")
@@ -262,6 +285,7 @@ class _Collection(Generic[_T]):
                     last = _positive(identifier)
                     _positive(version)
                     data = self._values(payload, decode, additions)
+                    evaluate(self._requirements, data.__getitem__)
                     encoded = json.dumps(
                         data, default=lambda value: value.isoformat(), sort_keys=True
                     )
@@ -314,6 +338,7 @@ class _Collection(Generic[_T]):
             for key, value in changes.items():
                 object.__setattr__(proposed, key, value)
             encoded = self._encode(proposed)
+            self._check_payload(encoded)
             before = db.total_changes
             row = db.execute(
                 "UPDATE hug_records SET payload=?, revision=revision+1 "
@@ -598,7 +623,7 @@ class _SQLite:
                 )
             yield db, payload
 
-    def _add(self, name, schema, payload, operation):
+    def _add(self, name, schema, payload, operation, check):
         with self._transaction(write=True, create=True) as db:
             if not self._initialized(db):
                 db.execute(
@@ -616,12 +641,7 @@ class _SQLite:
                 )
                 if definition.rowcount != 1:
                     raise ValueError("SQLite did not insert the collection definition.")
-            if operation is None:
-                row = db.execute(
-                    "INSERT INTO hug_records (collection, payload) VALUES (?, ?)",
-                    (name, payload),
-                )
-            else:
+            if operation is not None:
                 # The receipt lives on the record itself, even after deleting
                 # its payload. Preserve the original collection scope in the key.
                 if "operation" not in self._columns(db):
@@ -639,6 +659,13 @@ class _SQLite:
                     if revision != 1 or saved != payload:
                         raise Conflict(_CONFLICT)
                     return previous[0]
+            check(payload)
+            if operation is None:
+                row = db.execute(
+                    "INSERT INTO hug_records (collection, payload) VALUES (?, ?)",
+                    (name, payload),
+                )
+            else:
                 row = db.execute(
                     "INSERT INTO hug_records (collection, payload, operation) VALUES (?, ?, ?)",
                     (name, payload, key),

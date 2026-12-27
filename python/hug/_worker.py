@@ -913,6 +913,15 @@ def _select(target, action, name):
     return [(function, None)]
 
 
+def _record_checks(records):
+    # Report public dependencies only. Predicates and messages stay private.
+    return tuple(
+        tuple(f"{path}.{name}" for name in names)
+        for path, _, _, rules, _ in records
+        for _, names, _, _ in rules
+    )
+
+
 @planning()
 def _inspect(selected):
     from ._snapshot import output_shape
@@ -938,9 +947,10 @@ def _inspect(selected):
             for p in signature.parameters.values():
                 if p.name.startswith("_"):
                     continue
+                records = []
                 try:
                     fields = list(
-                        _fields(inspect.Signature([p]), entry.defaults, {}, [])
+                        _fields(inspect.Signature([p]), entry.defaults, {}, records)
                     )
                 except (ValueError, TypeError):
                     print(f"    {p.name}   unresolved")
@@ -958,6 +968,10 @@ def _inspect(selected):
                     if name in entry.defaults:
                         state += " (CLI override)"
                     print(f"    {name}   {label}   {state}")
+                for names in _record_checks(records):
+                    print(
+                        f"    Precondition on {', '.join(names)} (opaque Python predicate)"
+                    )
             if entry.kind == "cli":
                 print(f"    CLI output: {entry.cli_output}")
             if entry.title is not None:
@@ -1104,8 +1118,9 @@ def _adapter(
     references = {
         name: hint for name, hint in converters.items() if isinstance(hint, Reference)
     }
-    if references:
-        fields = InputFields(fields, references)
+    checks = _record_checks(records)
+    if references or checks:
+        fields = InputFields(fields, references, checks)
     check = preconditions(function, signature, fields, binding)
     positional = tuple(
         (p.name, p.default)

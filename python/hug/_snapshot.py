@@ -186,8 +186,10 @@ def _describe(fn, entry, handler, sensitive):
     }
     if rule := result_bounds(signature.return_annotation):
         binding["output_bounds"] = json.loads(rule[2][0])
-    if checks := requirements(fn):
-        binding["preconditions"] = [names for _, names, _, _ in checks]
+    checks = [names for _, names, _, _ in requirements(fn)]
+    checks.extend(getattr(fields, "record_checks", ()))
+    if checks:
+        binding["preconditions"] = checks
     if entry.kind == "cli":
         binding["cli_output"] = entry.cli_output
     if types:
