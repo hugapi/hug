@@ -82,6 +82,16 @@ def exercise(browser, launcher, work):
         expect(text("Pottery")).not_to_be_attached()
         expect(text("Painting")).to_be_attached()
         expect(page.get_by_role("group", name="1 of 2 on this page")).to_be_attached()
+        # Tab from the query to Clear. Enter should return focus to search.
+        page.keyboard.press("Tab")
+        frames(page)
+        page.keyboard.press("Enter")
+        expect(field).to_have_value("")
+        expect(text("Pottery")).to_be_attached()
+        frames(page)
+        page.keyboard.type("Pott", delay=45)
+        expect(field).to_have_value("Pott")
+        expect(text("Painting")).not_to_be_attached()
         assert actions == ["open", "read"], actions
 
 
