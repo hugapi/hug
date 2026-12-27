@@ -55,6 +55,9 @@ def design(page, layout):
     click(page, "Create Activity Form")
     protected(page, "tool")
     click(page, FORM + " Form")
+    # Both layers expose the same Style and Target filters controls. Wait for
+    # the previous writer's expanded inspector to leave the semantics tree.
+    expect(button(page, "Style target Narrow")).to_have_count(0)
     narrow(page, "tool")
     expect(visibility(page)).to_be_checked()
     assert "Access stays the same" in safe(page)
@@ -153,10 +156,15 @@ def submit(page, root):
     expect(result).to_have_count(0)
     resize(page, 1040)
     expect(result).to_be_attached()
-    # Use keyboard focus to read the restored input independently of its outcome.
-    phrase.focus()
+    # Click the restored input at the center of its accessible rectangle.
+    # A merged result once made this point land on Submit instead.
+    field = phrase.bounding_box()
+    submit = button(page, FORM).bounding_box()
+    assert field["y"] + field["height"] <= submit["y"], (field, submit)
+    page.mouse.click(field["x"] + field["width"] / 2, field["y"] + field["height"] / 2)
     expect(phrase).to_be_focused()
     expect(phrase).to_have_value(DRAFT)
+    expect(result).to_be_attached()
     assert requests == ["submit"] and (root / "exports").read_text() == "sent\n"
     assert not (root / "calls").exists()
 
