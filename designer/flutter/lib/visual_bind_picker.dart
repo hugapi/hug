@@ -1,7 +1,11 @@
 part of 'explorer.dart';
 
 /// A Python file and a presentation change have independent reviews.
-Future<String?> _pickBinding(BuildContext context, List<String> choices) async {
+Future<String?> _pickBinding(
+  BuildContext context,
+  List<String> choices, {
+  Data? signature,
+}) async {
   String query = '';
   return showDialog<String>(
     context: context,
@@ -20,9 +24,14 @@ Future<String?> _pickBinding(BuildContext context, List<String> choices) async {
               crossAxisAlignment: CrossAxisAlignment.start,
               spacing: 12,
               children: [
-                const Text(
-                  'Place your sketch before the selected module’s tools. Visibility, access and behavior stay in place. Review the layout before saving.',
-                ),
+                if (signature != null)
+                  Text(
+                    'Replace the unbound form with a matching function, or create ${signature['name']} from your inputs. Python decides the final controls and defaults.',
+                  )
+                else
+                  const Text(
+                    'Place your sketch before the selected module’s tools. Visibility, access and behavior stay in place. Review the layout before saving.',
+                  ),
                 if (choices.isEmpty)
                   const Text(
                     'Create a function or add ordinary Python in your editor. After implementing it, choose Bind Python again. Registered pages use the page editor.',

@@ -71,6 +71,9 @@ fn tool(symbol: &Symbol, target: usize, settings: &str) -> Result<Value, String>
             "nullable":field.nullable(), "choices":field.choices, "label":label,
             "hint":caption["hint"]["value"], "rows":caption["rows"]["value"].as_u64().or(field.rows.map(u64::from))
         });
+        if field.inferred_from_default {
+            input["inferred_from_default"] = json!(true);
+        }
         crate::pages::input_hints(field, &mut input);
         controls.push(input);
     }
@@ -80,6 +83,9 @@ fn tool(symbol: &Symbol, target: usize, settings: &str) -> Result<Value, String>
         "scalar_result":crate::run::Focus::scalar_result(symbol),
         "description":symbol.doc.chars().take(512).filter(|c| !c.is_control()).collect::<String>(),
     });
+    if crate::run::Focus::scalar_result(symbol) {
+        tool["result_type"] = json!(symbol.return_type);
+    }
     for key in ["result_label", "result_hint", "wrap_result"] {
         if let Some(property) = props.get(key) {
             tool[key] = property["value"].clone();

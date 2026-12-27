@@ -93,7 +93,20 @@ class _CanvasState extends State<_Canvas> {
 
   VisualDesign? originalSketch;
 
-  Future<void> bind() => guard(() async {
+  Future<void> sketchInputs() => guard(() async {
+    final spec = await sketchSignature(
+      context,
+      widget.request,
+      initial: model.unbound?['signature'],
+    );
+    if (!mounted || spec == null) return;
+    final key = model.sketchForm(spec, after: id);
+    if (model.rejection == null) select(key);
+  });
+
+  Future<void> bind() => guard(_bind);
+  Future<void> _bind() async {
+    final signature = model.unbound?['signature'] as Data?;
     final project = await widget.request({'op': 'rescan'});
     if (project['can_create'] != true ||
         (project['recovery'] as List? ?? const []).isNotEmpty) {
@@ -119,13 +132,18 @@ class _CanvasState extends State<_Canvas> {
           _key(entry): entry,
     };
     if (!mounted) return;
-    final chosen = await _pickBinding(context, candidates.keys.toList());
+    final chosen = await _pickBinding(
+      context,
+      candidates.keys.toList(),
+      signature: signature,
+    );
     if (!mounted || chosen == null) return;
     if (chosen.isEmpty) {
       final created = await newFunction(
         context,
         widget.request,
         fromSketch: true,
+        initial: signature,
       );
       if (!mounted || created == null) return;
       final document = await widget.request({'op': 'open', 'target': created});
@@ -171,7 +189,7 @@ class _CanvasState extends State<_Canvas> {
       tab = 1;
       generation++;
     });
-  });
+  }
 
   Future<void> detachSketch() async {
     final original = originalSketch;
@@ -377,6 +395,10 @@ class _CanvasState extends State<_Canvas> {
 
   Future<void> review({bool history = false}) => guard(() async {
     if (blank && !history) {
+      if (model.unbound != null || attachOnly) {
+        await _bind();
+        return;
+      }
       await _addRecord();
       return;
     }
@@ -583,13 +605,16 @@ class _CanvasState extends State<_Canvas> {
                   icon: const Icon(Icons.link),
                   label: const Text('Bind Python'),
                 ),
-              if (blank && !attachOnly && model.blocks.isNotEmpty)
+              if (blank &&
+                  !attachOnly &&
+                  model.unbound == null &&
+                  model.blocks.isNotEmpty)
                 OutlinedButton.icon(
                   onPressed: createPage,
                   icon: const Icon(Icons.article_outlined),
                   label: const Text('Create page from sketch'),
                 ),
-              if ((blank && !attachOnly) || creating)
+              if ((blank && !attachOnly && model.unbound == null) || creating)
                 FilledButton.icon(
                   onPressed: collection,
                   icon: const Icon(Icons.dataset_outlined),
@@ -672,6 +697,7 @@ class _CanvasState extends State<_Canvas> {
   String label(Data b) =>
       b['label'] ??
       switch (b['kind']) {
+        'draft' => b['signature']['name'],
         'tool' => b['form']['title'] ?? b['target'],
         'spacer' => 'Spacer',
         'reuse' => 'Copy of ${b['target']}',
@@ -765,6 +791,8 @@ class _CanvasState extends State<_Canvas> {
             ? 'Result'
             : b['kind'] == 'tool'
             ? 'Form'
+            : b['kind'] == 'draft'
+            ? 'Unbound form'
             : b['kind'] == 'reuse'
             ? 'Linked group'
             : b['kind'],
@@ -908,6 +936,14 @@ class _CanvasState extends State<_Canvas> {
         ),
         const SizedBox(height: 6),
         VisualPalette(onInsert: (kind) => insert(kind)),
+        if (blank)
+          OutlinedButton.icon(
+            onPressed: sketchInputs,
+            icon: const Icon(Icons.input),
+            label: Text(
+              model.unbound == null ? 'Sketch a form' : 'Edit inputs',
+            ),
+          ),
         const SizedBox(height: 12),
         DropdownButtonFormField<String>(
           key: ValueKey(model.draft['layout']),
@@ -1232,7 +1268,27 @@ class _CanvasState extends State<_Canvas> {
     final panel = VisualInspector(
       initialResultTarget: _resultTargets[resultKey] ?? 'shared',
       onResultTarget: (value) => _resultTargets[resultKey] = value,
-      connections: block['kind'] == 'tool'
+      connections: block['kind'] == 'draft'
+          ? Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                Text(
+                  '${block['signature']['name']} · ${block['signature']['result'] ?? "No return annotation"}',
+                ),
+                const Text(
+                  'Simulated only. Bind to matching Python or create a typed stub to keep this form.',
+                ),
+                TextButton(
+                  onPressed: sketchInputs,
+                  child: const Text('Edit signature'),
+                ),
+                FilledButton(
+                  onPressed: bind,
+                  child: const Text('Connect form'),
+                ),
+              ],
+            )
+          : block['kind'] == 'tool'
           ? _Connections(
               model,
               block['target'],
@@ -1319,7 +1375,7 @@ class _CanvasState extends State<_Canvas> {
     );
     final center = VisualPreview(
       key: previewKey,
-      blocks: blocks,
+      blocks: blank ? sketchPreview(blocks) : blocks,
       layout: model.layout,
       selected: selection,
       onSelect: select,

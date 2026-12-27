@@ -111,6 +111,8 @@ class VisualInspector extends StatelessWidget {
               : 'Tool')
         : kind == 'reuse'
         ? 'Linked group'
+        : kind == 'draft'
+        ? 'Unbound form'
         : visualItems[kind]?.$1 ?? 'Content';
     final textLabel = const {
       'heading': 'Heading text',
@@ -290,7 +292,7 @@ class VisualInspector extends StatelessWidget {
                       },
                     ),
                   VisualProperties(block: block, onChange: onChange),
-                  if (!tool)
+                  if (!tool && kind != 'draft')
                     TextButton.icon(
                       onPressed: onDuplicate,
                       icon: const Icon(Icons.copy_outlined, size: 18),

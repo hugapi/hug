@@ -383,7 +383,9 @@ class VisualDesign {
     if (item == null) return false;
     final subtree = flatten([item]);
     if (subtree.any((b) => b['id'] == parent)) return false;
-    final tool = subtree.any((b) => b['kind'] == 'tool');
+    final tool = subtree.any(
+      (b) => b['kind'] == 'tool' || b['kind'] == 'draft',
+    );
     if ((tool || subtree.any((b) => b['kind'] == 'reuse')) &&
         VisualGroups(root).ownersOf(parent).isNotEmpty)
       return false;
@@ -462,14 +464,30 @@ class VisualDesign {
     return rejection == null ? detached['id'] : null;
   }
 
+  Data? get unbound =>
+      flatten(blocks).where((b) => b['kind'] == 'draft').firstOrNull;
+
+  // This layer lives only in local undo history until an explicit binding.
+  String sketchForm(Data signature, {String? after}) {
+    if (source['blank'] != true) throw StateError('Start with a sketch.');
+    final current = unbound;
+    if (current != null) {
+      update({...current, 'signature': signature});
+      return current['id'];
+    }
+    return insert('draft', after: after, signature: signature);
+  }
+
   bool duplicable(Data b) {
     final raw = flatten(complete).firstWhere((x) => x['id'] == b['id']);
-    return !flatten([raw]).any((x) => x['kind'] == 'tool');
+    return !flatten([raw])
+        .any((x) => x['kind'] == 'tool' || x['kind'] == 'draft');
   }
 
   String insert(
     String kind, {
     String? after,
+    Data? signature,
     Data? copy,
     String? parent,
     int? gap,
@@ -497,6 +515,7 @@ class VisualDesign {
     final item = <String, dynamic>{
       'id': id,
       'kind': kind,
+      if (signature != null) 'signature': signature,
       if (kind == 'icon') 'icon': 'info',
       if ({'text', 'heading', 'label', 'help'}.contains(kind))
         'text': switch (kind) {
@@ -510,7 +529,19 @@ class VisualDesign {
       if (!duplicable(raw)) return raw['id'];
       item.addAll(_clone(raw, used));
     }
+    if (kind == 'draft' && signature == null) {
+      throw const FormatException('Design the inputs before adding this form.');
+    }
     dest.insert(index, item);
+    if (kind == 'draft') {
+      final parentId = flatten(list)
+          .where((b) => children(b).contains(item))
+          .firstOrNull?['id'];
+      if (!canPlace(list, id, parentId)) {
+        rejection = 'Choose a position outside stacks and shared groups.';
+        return id;
+      }
+    }
     edit(() => arrange(list));
     return id;
   }
@@ -802,8 +833,12 @@ class VisualGroups {
     final node = nodes[id];
     return node != null &&
         VisualDesign.containers.contains(node['kind']) &&
-        !VisualDesign.flatten([node])
-            .any((b) => b['kind'] == 'tool' || b['kind'] == 'reuse');
+        !VisualDesign.flatten([node]).any(
+          (b) =>
+              b['kind'] == 'tool' ||
+              b['kind'] == 'draft' ||
+              b['kind'] == 'reuse',
+        );
   }
 
   Iterable<Data> ownersOf(String id) sync* {
@@ -892,4 +927,48 @@ class VisualGroups {
 
     return tree.map((b) => expand(b)).toList();
   }
+}
+
+/// Project inert controls without copying the proposed stub's values, file
+/// name or field defaults. The editable tree still holds an unbound layer.
+List<Data> sketchPreview(List<Data> blocks) {
+  Data input(Data spec) {
+    final required = spec['initial']['kind'] == 'required';
+    final choices =
+        spec['choices'] ??
+        (spec['kind'] == 'bool' && required ? ['true', 'false'] : null);
+    return {
+      'name': spec['name'],
+      'label': spec['name'],
+      'kind': choices == null ? spec['kind'] : 'choice',
+      if (choices != null) 'choices': choices,
+      'required': required,
+    };
+  }
+
+  return [
+    for (final b in blocks)
+      if (b['kind'] == 'draft')
+        {
+          for (final pair in b.entries)
+            if (pair.key != 'signature') pair.key: pair.value,
+          'kind': 'tool',
+          'form': {
+            'id': b['id'],
+            'title': b['signature']['name'],
+            'description': 'Unbound form',
+            'button': 'Submit',
+            'fields': [for (final f in b['signature']['fields']) input(f)],
+            if (b['signature']['result'] case final String type) ...{
+              'scalar_result': true,
+              'result_label': 'Result · $type',
+              'result_hint': 'Connect Python to run this form.',
+            },
+          },
+        }
+      else if (b.containsKey('children'))
+        {...b, 'children': sketchPreview(VisualDesign.children(b))}
+      else
+        b,
+  ];
 }
