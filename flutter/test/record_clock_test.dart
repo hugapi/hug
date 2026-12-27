@@ -43,7 +43,123 @@ Widget host({
   ),
 );
 
+Widget sessions(
+  List<List<String>> rows, {
+  DateTime Function()? now,
+  String end = 'end',
+  String mode = 'elapsed',
+}) => MaterialApp(
+  home: Scaffold(
+    body: SingleChildScrollView(
+      child: HugRecords(
+        columns: const ['Internal', 'Started', 'Completed'],
+        fieldNames: const ['private', 'start', 'end'],
+        rows: [
+          for (final row in rows) ['hidden', ...row],
+        ],
+        presentation: {
+          'shared': {
+            'kind': 'table',
+            'time': 'start',
+            'end': end,
+            'clock': mode,
+            'fields': ['end', 'start'],
+          },
+        },
+        now: now,
+      ),
+    ),
+  ),
+);
+
 void main() {
+  testWidgets('An end stops a running clock without disturbing another row', (
+    t,
+  ) async {
+    t.binding.handleAppLifecycleStateChanged(AppLifecycleState.resumed);
+    var current = start;
+    var reads = 0;
+    DateTime now() {
+      reads++;
+      return current;
+    }
+
+    await t.pumpWidget(
+      sessions([
+        [first, '—'],
+        [first, second],
+      ], now: now),
+    );
+    expect(find.text('$first · 10 min elapsed'), findsOneWidget);
+    expect(find.text('$first · 15 min total'), findsOneWidget);
+    expect(find.text(second), findsOneWidget);
+    expect(find.text('hidden'), findsNothing);
+    current = current.add(const Duration(minutes: 1));
+    await t.pump(const Duration(minutes: 1));
+    expect(find.text('$first · 11 min elapsed'), findsOneWidget);
+    expect(find.text('$first · 15 min total'), findsOneWidget);
+    final prior = reads;
+    await t.pumpWidget(
+      sessions([
+        [first, first],
+        [first, second],
+      ], now: now),
+    );
+    await t.pump(const Duration(minutes: 4));
+    expect(reads, prior);
+    expect(find.text('$first · 0 sec total'), findsOneWidget);
+    expect(find.text('$first · 15 min total'), findsOneWidget);
+  });
+
+  testWidgets('Malformed and reversed ends never silently restart a timer', (
+    t,
+  ) async {
+    const later = '2028-03-01 00:01:00.000001+12:00';
+    await t.pumpWidget(
+      sessions([
+        [first, '2028-02-29 12:10:00'],
+        [first, ''],
+        [second, first],
+        [later, first],
+        [first, later],
+        [later, '2028-02-29T12:02:00Z'],
+      ], now: () => throw StateError('No live rows')),
+    );
+    expect(find.textContaining('Check timestamps'), findsNWidgets(2));
+    expect(find.textContaining('End before start'), findsNWidgets(2));
+    expect(find.textContaining('under 1 sec total'), findsOneWidget);
+    expect(find.textContaining('59 sec total'), findsOneWidget);
+    expect(find.textContaining('elapsed'), findsNothing);
+  });
+
+  testWidgets(
+    'End mappings require a distinct visible field and elapsed mode',
+    (t) async {
+      for (final field in ['private', 'start', 'missing']) {
+        await t.pumpWidget(
+          sessions([
+            [first, second],
+          ], end: field),
+        );
+        expect(find.textContaining('Check the result view'), findsOneWidget);
+        expect(find.text('hidden'), findsNothing);
+      }
+      await t.pumpWidget(
+        sessions([
+          [first, second],
+        ], mode: 'upcoming'),
+      );
+      expect(find.textContaining('Check the result view'), findsOneWidget);
+      await t.pumpWidget(
+        sessions([
+          [first, second],
+        ], mode: 'absolute'),
+      );
+      expect(find.text(first), findsOneWidget);
+      expect(find.text(second), findsOneWidget);
+    },
+  );
+
   testWidgets(
     'Offset arithmetic keeps the exact stamp, grouping and approved projection',
     (t) async {

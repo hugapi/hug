@@ -1971,7 +1971,22 @@ class _RecordView extends StatelessWidget {
         field == subtitle) {
       return null;
     }
-    return _RecordClock(view, fields.indexOf(field), mode, source.now);
+    final end = props['end'];
+    if (end != null &&
+        (mode != 'elapsed' ||
+            !fields.contains(end) ||
+            end == field ||
+            end == title ||
+            end == subtitle)) {
+      return null;
+    }
+    return _RecordClock(
+      view,
+      fields.indexOf(field),
+      mode,
+      source.now,
+      end: end == null ? null : fields.indexOf(end),
+    );
   }
 
   @override

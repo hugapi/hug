@@ -41,12 +41,37 @@ String _clockText(DateTime stamp, DateTime now, String mode) {
   };
 }
 
+// Web DateTime has millisecond precision. Preserve Python's remaining
+// microseconds when comparing two stored instants near a minute boundary.
+int _subMillis(String value) {
+  final fraction = RegExp(r'\.([0-9]{4,6})').firstMatch(value)?[1];
+  return fraction == null
+      ? 0
+      : int.parse(fraction.padRight(6, '0').substring(3));
+}
+
+String _completed(String start, String end) {
+  final from = _instant(start);
+  final to = _instant(end);
+  if (from == null || to == null) return 'Check timestamps and offsets';
+  final delta = Duration(
+    milliseconds: to.millisecondsSinceEpoch - from.millisecondsSinceEpoch,
+    microseconds: _subMillis(end) - _subMillis(start),
+  );
+  if (delta.isNegative) return 'End before start';
+  if (delta == Duration.zero) return '0 sec total';
+  if (delta.inSeconds == 0) return 'under 1 sec total';
+  if (delta.inMinutes == 0) return '${delta.inSeconds} sec total';
+  return '${_interval(delta)} total';
+}
+
 /// One foreground timer for the visible projection, never one per cell.
 /// Recompute from real instants after a pause rather than counting callbacks.
 class _RecordClock extends StatefulWidget {
-  const _RecordClock(this.view, this.field, this.mode, this.now);
+  const _RecordClock(this.view, this.field, this.mode, this.now, {this.end});
   final _RecordView view;
   final int field;
+  final int? end;
   final String mode;
   final DateTime Function()? now;
 
@@ -57,7 +82,7 @@ class _RecordClock extends StatefulWidget {
 class _RecordClockState extends State<_RecordClock> {
   Timer? _timer;
   late final AppLifecycleListener _lifecycle;
-  late List<DateTime?> _stamps;
+  late List<({DateTime? running, String? settled})> _stamps;
   late DateTime _now;
   bool _visible = false;
 
@@ -69,8 +94,17 @@ class _RecordClockState extends State<_RecordClock> {
   }
 
   void _parse() {
-    _stamps = [for (final row in widget.view.rows) _instant(row[widget.field])];
-    _now = (widget.now ?? DateTime.now)();
+    final end = widget.end;
+    _stamps = [
+      for (final row in widget.view.rows)
+        if (end != null && row[end] != '—')
+          (running: null, settled: _completed(row[widget.field], row[end]))
+        else
+          (running: _instant(row[widget.field]), settled: null),
+    ];
+    if (_stamps.any((s) => s.running != null)) {
+      _now = (widget.now ?? DateTime.now)();
+    }
   }
 
   @override
@@ -91,7 +125,7 @@ class _RecordClockState extends State<_RecordClock> {
     final state = WidgetsBinding.instance.lifecycleState;
     if (!_visible ||
         state != AppLifecycleState.resumed ||
-        !_stamps.any((s) => s != null)) {
+        !_stamps.any((s) => s.running != null)) {
       _timer?.cancel();
       _timer = null;
       return;
@@ -115,7 +149,10 @@ class _RecordClockState extends State<_RecordClock> {
     final view = widget.view;
     final rows = [
       for (final (i, row) in view.rows.indexed)
-        if (_stamps[i] case final instant?)
+        if (_stamps[i].settled case final label?)
+          (List<String>.of(row)
+            ..[widget.field] = '${row[widget.field]} · $label')
+        else if (_stamps[i].running case final instant?)
           (List<String>.of(row)
             ..[widget.field] =
                 '${row[widget.field]} · ${_clockText(instant, _now, widget.mode)}')
