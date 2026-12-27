@@ -9,19 +9,58 @@ Future<int?> newFunction(
   BuildContext context,
   Request call, {
   bool fromSketch = false,
+  Data? initial,
 }) async {
   int? saved;
   await showDialog<void>(
     context: context,
-    builder: (_) => _NewFunction(call, (target) => saved = target, fromSketch),
+    builder: (_) => _NewFunction(
+      call,
+      created: (target) => saved = target,
+      fromSketch: fromSketch,
+      initial: initial,
+    ),
   );
   return saved;
 }
+
+/// Validate a draft with the same planner as a real stub. Return only editable
+/// signature data. Generating Python later requires a new review and approval.
+Future<Data?> sketchSignature(
+  BuildContext context,
+  Request call, {
+  Data? initial,
+}) => showDialog<Data>(
+  context: context,
+  builder: (_) => _NewFunction(call, initial: initial),
+);
 
 const _types = ['str', 'int', 'float', 'bool'];
 const _noResult = 'No annotation';
 
 class _Input {
+  _Input();
+
+  // Sketches hold signatures created by this dialog. Rebuild the controls
+  // without sharing mutable fields or converting numeric default strings.
+  _Input.fromSignature(Data field) {
+    name = field['name'];
+    type = field['kind'];
+    if (field['choices'] case final List options) {
+      type = 'Choices';
+      choices = options.join('\n');
+    }
+    final initial = field['initial'];
+    optional = initial['kind'] == 'value';
+    if (optional) {
+      if (type == 'bool') {
+        flag = initial['value'];
+      } else {
+        value = initial['value'];
+      }
+    }
+  }
+
   final focus = FocusNode();
   String name = '', type = 'str', value = '', choices = '', flag = 'false';
   bool optional = false;
@@ -38,23 +77,46 @@ class _Input {
 }
 
 class _NewFunction extends StatefulWidget {
-  const _NewFunction(this.call, this.created, this.fromSketch);
+  const _NewFunction(
+    this.call, {
+    this.created,
+    this.fromSketch = false,
+    this.initial,
+  });
+  final Data? initial;
+  bool get sketchOnly => created == null;
   final bool fromSketch;
 
   final Request call;
-  final ValueChanged<int> created;
+  final ValueChanged<int>? created;
 
   @override
   State<_NewFunction> createState() => _NewFunctionState();
 }
 
 class _NewFunctionState extends State<_NewFunction> {
-  final fields = [_Input()];
+  final fields = <_Input>[];
   String file = 'actions.py', name = '', result = _noResult;
   String? problem;
   Data? review;
   Data? signature;
   bool busy = false, acknowledged = false, saved = false;
+
+  @override
+  void initState() {
+    super.initState();
+    final initial = widget.initial;
+    if (initial == null) {
+      fields.add(_Input());
+      return;
+    }
+    file = initial['path'];
+    name = initial['name'];
+    result = initial['result'] ?? _noResult;
+    fields.addAll(
+      (initial['fields'] as List).cast<Data>().map(_Input.fromSignature),
+    );
+  }
 
   @override
   void dispose() {
@@ -72,7 +134,7 @@ class _NewFunctionState extends State<_NewFunction> {
 
   Future<void> submit() async {
     if (busy || saved || (review != null && !acknowledged)) return;
-    final saving = review != null;
+    final saving = !widget.sketchOnly && review != null;
     final proposal =
         signature ??
         {
@@ -94,7 +156,7 @@ class _NewFunctionState extends State<_NewFunction> {
       });
       if (!mounted) return;
       if (saving) {
-        widget.created(response['target'] as int);
+        widget.created!(response['target'] as int);
         saved = true;
       } else {
         final source = response['source'];
@@ -111,6 +173,10 @@ class _NewFunctionState extends State<_NewFunction> {
             warnings.isEmpty ||
             warnings.any((w) => w is! String)) {
           throw const FormatException('Could not verify the proposed Python.');
+        }
+        if (widget.sketchOnly) {
+          Navigator.pop(context, proposal);
+          return;
         }
         signature = proposal;
         review = response;
@@ -221,9 +287,14 @@ class _NewFunctionState extends State<_NewFunction> {
   }
 
   List<Widget> editor() => [
-    const Text(
-      'Create one Python file in this project. You can implement the function in your code editor after saving.',
-    ),
+    if (widget.sketchOnly)
+      const Text(
+        'Try inputs and a result on the canvas. No files change until you review and save Python.',
+      )
+    else
+      const Text(
+        'Create one Python file in this project. You can implement the function in your code editor after saving.',
+      ),
     TextFormField(
       initialValue: file,
       decoration: const InputDecoration(labelText: 'New Python file'),
@@ -296,7 +367,9 @@ class _NewFunctionState extends State<_NewFunction> {
         scrollable: true,
         insetPadding: const EdgeInsets.symmetric(horizontal: 12, vertical: 18),
         title: Text(
-          saved
+          widget.sketchOnly
+              ? 'Sketch a function'
+              : saved
               ? 'Function created'
               : editing
               ? 'New function'
@@ -361,7 +434,13 @@ class _NewFunctionState extends State<_NewFunction> {
               ),
             FilledButton(
               onPressed: busy || (!editing && !acknowledged) ? null : submit,
-              child: Text(editing ? 'Review Python' : 'Save function'),
+              child: Text(
+                widget.sketchOnly
+                    ? (widget.initial == null
+                          ? 'Add to sketch'
+                          : 'Update sketch')
+                    : (editing ? 'Review Python' : 'Save function'),
+              ),
             ),
           ],
         ],
