@@ -54,7 +54,16 @@ def review(page, module):
     assert data["focus_node"] == "0.0" and data["sign_in"] is True
     assert data["kind"] == "flutter_web"
     expect(button(page, "Trust and run")).to_be_enabled()
-    assert "Sign-in required" in page.locator("body").aria_snapshot()
+    context = data["page_context"]
+    assert context["revision"] and context["opaque"] is False
+    assert (
+        context["actor"]["name"] == "identify"
+        and context["actor"]["path"] == "events.py"
+    )
+    assert context["focus"]["kind"] == "heading"
+    assert "Authorized content" not in str(context)
+    text = page.locator("body").aria_snapshot()
+    assert "Sign-in required. Provider identify in events.py" in text, text
     return data["approval"]
 
 
