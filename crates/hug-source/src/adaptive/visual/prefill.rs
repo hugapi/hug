@@ -60,17 +60,9 @@ pub(super) fn check(
     design: &Design,
     results: &BTreeMap<String, ResultShape>,
     bound: &BTreeMap<String, &Symbol>,
-    hidden: &[String],
+    visible: impl Fn(&String) -> bool,
     scope: &str,
 ) -> Result<(), String> {
-    let visible = |id: &str| {
-        bound.contains_key(id)
-            && !hidden.iter().any(|n| n == id)
-            && design
-                .members
-                .as_ref()
-                .is_none_or(|m| m.iter().any(|n| n == id))
-    };
     for (id, link) in &design.prefills {
         if !visible(id) || !visible(&link.target) || id == &link.target {
             return Err("Disconnect the prefill or restore both the result and its separate destination form.".into());

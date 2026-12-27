@@ -183,7 +183,7 @@ pub struct View {
 impl Block {
     fn check_inputs(&self, symbol: &Symbol) -> Result<(), String> {
         for (name, rules) in &self.inputs {
-            let field=symbol.fields.iter().find(|field| field.name==*name && field.control.is_some() && !name.split('.').any(|part|part.starts_with('_')))
+            let field=symbol.adaptive_fields().find(|field| field.name==*name && field.control.is_some() && !name.split('.').any(|part|part.starts_with('_')))
                 .ok_or_else(||format!("{} — a mapped input changed. Choose a public input or reset its appearance.",symbol.name))?;
             if rules.is_empty() || rules.len() > 96 || rules.contains_key("shared") {
                 return Err("Edit shared input settings on the function. Use up to 96 specific targets per field.".into());
@@ -220,7 +220,9 @@ impl FormOptions {
         if self == &Self::default() {
             return Err("Choose a form behavior or remove this override.");
         }
-        if symbol.fields.is_empty() && shape::result(symbol).is_some() {
+        if symbol.display_rows().is_some_and(|r| r.page_size.is_some())
+            || (symbol.fields.is_empty() && shape::result(symbol).is_some())
+        {
             return Err("Choose an action instead of a record reader.");
         }
         if self.confirmation.as_ref().is_some_and(|text| {
@@ -593,14 +595,32 @@ fn describe_design(
         let shape=results.get(target).ok_or("Choose an eligible local tool with a known public record list or reset its result mapping.")?;
         views.check(shape).map_err(|e| format!("{target} — {e}"))?;
     }
-    if !design.prefills.is_empty() {
-        prefill::check(
-            &design,
-            &results,
-            &bound,
-            &settings::organization(text, scope)?.hidden,
-            scope,
-        )?;
+    let mut paged = bound
+        .iter()
+        .filter_map(|(id, symbol)| {
+            let rows = symbol.display_rows()?;
+            rows.page_size.map(|_| (id, &rows.after))
+        })
+        .peekable();
+    if !design.prefills.is_empty() || paged.peek().is_some() {
+        let hidden = settings::organization(text, scope)?.hidden;
+        let visible = |id: &String| {
+            bound.contains_key(id)
+                && !hidden.contains(id)
+                && design.members.as_ref().is_none_or(|ids| ids.contains(id))
+        };
+        for (id, writers) in paged {
+            if visible(id)
+                && !writers
+                    .iter()
+                    .any(|name| visible(&format!("{scope}:{name}")))
+            {
+                return Err(format!(
+                    "{id} — keep a linked writer visible or hide the paged history too."
+                ));
+            }
+        }
+        prefill::check(&design, &results, &bound, visible, scope)?;
     }
     Ok(Description {
         version: 1,

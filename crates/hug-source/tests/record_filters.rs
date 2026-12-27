@@ -105,3 +105,130 @@ fn passive_candidates_need_a_direct_list_and_a_matching_record() {
     assert_eq!(rows.after, ["create_activity"]);
     assert!(rows.passive_after.is_empty());
 }
+
+const PAGED: &str = r#"from dataclasses import dataclass, field
+from datetime import datetime
+from typing import Literal
+import hug
+raise RuntimeError("imported")
+@dataclass
+class Task:
+    title: str
+    _internal: str = "private-canary"
+    created: datetime = field(default_factory=datetime.now, init=False)
+def record(task: Task): pass
+def recent(cursor=None, limit=20, *, station: Literal['All','Bench']='All') -> hug.Page[Task]:
+    return tasks.recent(cursor, limit)
+hug.refresh(recent, after=record)
+"#;
+
+#[test]
+fn explicitly_paged_reader_keeps_transport_out_of_adaptive_fields() {
+    use hug_source::adaptive::{exclusion, visual};
+    let file = Path::new("app.py");
+    for (args, size) in [
+        ("cursor=None, limit=20, *", 20),
+        ("*, cursor=None, limit=1", 1),
+        ("*, limit=100, cursor=None", 100),
+    ] {
+        let source = PAGED.replace("cursor=None, limit=20, *", args);
+        let symbols = symbols_from_text(file, &source).unwrap();
+        let reader = &symbols[1];
+        let rows = reader.display_rows().unwrap();
+        assert_eq!(rows.page_size, Some(size));
+        assert_eq!(rows.after, ["record"]);
+        assert_eq!(rows.output_only, ["created"]);
+        assert!(rows.passive_after.is_empty());
+        assert!(!serde_json::to_string(rows)
+            .unwrap()
+            .contains("private-canary"));
+        assert_eq!(reader.fields.len(), 3);
+        assert_eq!(
+            reader
+                .adaptive_fields()
+                .map(|f| f.name.as_str())
+                .collect::<Vec<_>>(),
+            ["station"]
+        );
+        assert_eq!(exclusion(reader), None);
+        assert!(!reader.example_eligible);
+        let shape = visual::describe(&symbols, "", "app.py").unwrap();
+        assert_eq!(shape.results["app.py:recent"].columns, ["title", "created"]);
+        assert!(!hug_source::check_text(file, &source)
+            .iter()
+            .any(|d| d.code == "HUG-REFRESH-001"));
+    }
+}
+
+#[test]
+fn malformed_paging_is_diagnosed_without_a_read_edge() {
+    for (old, new) in [
+        ("limit=20", "limit=0"),
+        ("limit=20", "limit=101"),
+        ("limit=20", "limit=20.0"),
+        ("limit=20", "limit=page_size()"),
+        ("limit=20", "limit:int=20"),
+        ("cursor=None", "cursor='1'"),
+        ("cursor=None", "cursor: str | None=None"),
+        ("cursor=None, ", ""),
+        ("limit=20, ", ""),
+        ("cursor=None", "cursor=None, /"),
+        ("*, station", "station"),
+        ("station: Literal", "_actor: Literal"),
+        ("station: Literal", "password: Literal"),
+        ("limit=20", "limit=20, extra=0"),
+        ("def recent", "@wrapper\ndef recent"),
+        ("after=record", "after=recent"),
+        ("after=record", "after=missing"),
+    ] {
+        let source = PAGED.replace(old, new);
+        let file = Path::new("app.py");
+        let symbols = symbols_from_text(file, &source).unwrap();
+        assert!(symbols[1].display_rows().is_none(), "{new}");
+        assert!(
+            hug_source::check_text(file, &source)
+                .iter()
+                .any(|d| d.code == "HUG-REFRESH-001"),
+            "{new}"
+        );
+    }
+}
+
+#[test]
+fn no_implicit_paged_reader_for_unlinked_or_ambiguous_returns() {
+    for source in [
+        PAGED.replace("hug.refresh(recent, after=record)", ""),
+        PAGED.replace("hug.Page", "other.Page"),
+        format!("{PAGED}\nhug = fake"),
+        format!("{PAGED}\nTask = fake"),
+    ] {
+        let symbols = symbols_from_text(Path::new("app.py"), &source).unwrap();
+        let reader = &symbols[1];
+        assert!(reader.display_rows().is_none());
+        assert_eq!(reader.adaptive_fields().count(), 3);
+        assert!(hug_source::adaptive::exclusion(reader).is_some());
+    }
+}
+
+#[test]
+fn page_links_are_unique_and_internal_inputs_cannot_be_edited() {
+    use hug_source::adaptive::visual::{plan, Design};
+    use serde_json::json;
+    let file = Path::new("app.py");
+    let duplicate = format!("{PAGED}\nhug.refresh(recent, after=record)");
+    assert!(symbols_from_text(file, &duplicate).unwrap()[1]
+        .display_rows()
+        .is_none());
+    let symbols = symbols_from_text(file, PAGED).unwrap();
+    let check = |value| {
+        let design = serde_json::from_value::<Design>(value).unwrap();
+        plan(&symbols, "", "app.py", &design)
+    };
+    assert!(check(json!({"members":["app.py:recent"]})).is_err());
+    assert!(check(json!({"members":["app.py:record"]})).is_ok());
+    assert!(check(json!({"members":["app.py:recent","app.py:record"]})).is_ok());
+    for name in ["cursor", "limit"] {
+        assert!(check(json!({"blocks":[{"id":"table","kind":"tool","target":"app.py:recent","inputs":{(name):{"narrow":{"label":"Change"}}}}]})).is_err());
+        assert!(check(json!({"forms":{"app.py:recent":{"focus_on_success":name}}})).is_err());
+    }
+}
