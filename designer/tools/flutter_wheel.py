@@ -1,6 +1,7 @@
 """Build an isolated Linux studio wheel from a revision and its paired Flutter release."""
 
 import argparse
+import json
 import subprocess
 import sys
 import tempfile
@@ -59,12 +60,20 @@ def assemble(commit, bundle, out):
     ):
         if not files.get(path):
             raise ValueError(path)
+    for asset in ("icon.png", "logo.png"):
+        expected_png = files["hug_studio/" + asset]
+        for folder in ("web/assets", "linux/data/flutter_assets"):
+            if files.get(f"hug_studio/{folder}/{asset}") != expected_png:
+                raise ValueError(
+                    "Rebuild both clients with the matching studio artwork."
+                )
+    if b'href="assets/icon.png"' not in files["hug_studio/web/index.html"]:
+        raise ValueError("The browser client is missing the studio favicon.")
     config = files["pyproject.toml"].decode()
     before, after = config.split("[tool.setuptools]")
     config = (
         before.split("[project.optional-dependencies]")[0] + "[tool.setuptools]" + after
     )
-    import json
 
     files["pyproject.toml"] = config.replace(
         '["icon.png", "logo.png"]', json.dumps(["icon.png", "logo.png", *assets])

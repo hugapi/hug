@@ -194,6 +194,13 @@ class _EditorState extends State<Editor> {
         ))
       return;
     if (!mounted) return;
+    if (refresh && project['deferred'] == true) {
+      final tree = await call({'op': 'project_tree', 'module': ''});
+      if (tree['deferred'] == true) {
+        project = {...tree, 'targets': <Data>[]};
+        return;
+      }
+    }
     await open(target: target, refresh: refresh);
     if (mounted && project['deferred'] == true) {
       await browse();
@@ -205,6 +212,13 @@ class _EditorState extends State<Editor> {
   Future<void> browse() async {
     final pick = await explore(context, call, project);
     if (!mounted) return;
+    if (pick == null && project['deferred'] == true) {
+      final tree = await call({'op': 'project_tree', 'module': ''});
+      if (tree['deferred'] == true) {
+        project = {...tree, 'targets': <Data>[]};
+        return;
+      }
+    }
     if (pick != null) selected = pick;
     await open();
     if (mounted && pick != null && pageDoc != null) await pages(selected);
@@ -231,6 +245,7 @@ class _EditorState extends State<Editor> {
 
   Future<void> open({int? target, bool refresh = false}) async {
     if (target == null) {
+      final first = project.isEmpty;
       final result = await call({'op': refresh ? 'rescan' : 'project'});
       project = result;
       canCreate = result['can_create'] == true;
@@ -240,9 +255,16 @@ class _EditorState extends State<Editor> {
         pageDoc = null;
         selected = null;
         targets = [];
-        throw const FormatException(
-          'An interrupted save needs attention. Keep a copy of the recovery files. Check the project files before restoring or completing the save, then refresh.',
-        );
+        return;
+      }
+      if (first &&
+          !refresh &&
+          project['adaptive'] != null &&
+          targets.length > 1 &&
+          !targets.any((t) => (t['surfaces'] as List).contains('page')) &&
+          mounted) {
+        await browse();
+        return;
       }
       if (!targets.any((t) => t['target'] == selected)) {
         final available = targets.where((t) => (t['surfaces'] as List).isEmpty);
@@ -446,6 +468,38 @@ class _EditorState extends State<Editor> {
     ),
   );
 
+  Widget recovery() => panel(
+    Column(
+      crossAxisAlignment: CrossAxisAlignment.start,
+      spacing: 12,
+      children: [
+        heading('Review interrupted saves'),
+        const Text(
+          'Wait for active saves to finish. Stop other writers, apps and automatic reload. Back up the entire project privately, including hidden files.',
+        ),
+        const Text(
+          'Check these project-relative names in your file manager. Never follow links, execute commands or automatically replay recovery files.',
+        ),
+        for (final name in project['recovery'])
+          SelectableText(
+            jsonEncode(name).replaceAllMapped(
+              RegExp(r'[\u061c\u200e\u200f\u202a-\u202e\u2066-\u2069]'),
+              (match) =>
+                  '\\u${match[0]!.codeUnitAt(0).toRadixString(16).padLeft(4, "0")}',
+            ),
+          ),
+        const Text(
+          'Compare temporary files to Python and TOML in the same folder. A temporary name does not identify the destination or the newest copy.',
+        ),
+        const Text(
+          'For grouped saves, compare all affected modules with trusted history. Treat review.json as a clue. Compare .old, .new and .retracted versions in a separate copy.',
+        ),
+        const Text(
+          'After reconciling every affected file, move the markers out of the project. Keep your backup. Refresh from disk to check again.',
+        ),
+      ],
+    ),
+  );
   Widget settings() {
     final names = orderOf(doc!, draft);
     final explanations = {
@@ -598,7 +652,9 @@ class _EditorState extends State<Editor> {
     final actions = Wrap(
       crossAxisAlignment: WrapCrossAlignment.center,
       children: [
-        if (canCreate || project['deferred'] == true)
+        if (canCreate ||
+            project['adaptive'] != null ||
+            project['deferred'] == true)
           TextButton.icon(
             onPressed: busy || dirty ? null : () => protect(browse),
             icon: const Icon(Icons.account_tree_outlined),
@@ -786,6 +842,18 @@ class _EditorState extends State<Editor> {
                             ),
                           ),
                         ),
+                      if ((project['recovery'] as List?)?.isNotEmpty == true)
+                        if (wide && !tiny)
+                          Expanded(child: scroll(recovery()))
+                        else
+                          recovery(),
+                      if (project['deferred'] == true)
+                        const Padding(
+                          padding: EdgeInsets.all(20),
+                          child: Text(
+                            'Choose Project to browse modules. Full discovery starts only when you choose to edit.',
+                          ),
+                        ),
                       if (targets.isNotEmpty)
                         Padding(
                           padding: EdgeInsets.symmetric(
@@ -831,7 +899,11 @@ class _EditorState extends State<Editor> {
                               children: [canvas(), settings()],
                             ),
                           )
-                      else if (!busy && targets.isEmpty && problem == null)
+                      else if (!busy &&
+                          targets.isEmpty &&
+                          project['deferred'] != true &&
+                          problem == null &&
+                          (project['recovery'] as List? ?? []).isEmpty)
                         Padding(
                           padding: const EdgeInsets.all(24),
                           child: panel(

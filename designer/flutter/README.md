@@ -1,101 +1,92 @@
 # hug studio on Flutter
 
-[HOPE 330](https://github.com/hugapi/HOPE/blob/aaab17c7d6289e2754d118e1a3bd4f5a15c10d3a/all/HOPE-330--Flutter-Application-Rendering.md)
-sets the direction for apps and studio. This private preview covers Linux
-desktop and web. The beta launcher supplies the renderer and a matched
-installed pair. The Python project needs no Dart files or Flutter SDK.
+The private Linux wheel includes the native window, the browser client
+and the Rust editor. Install it alongside the matching hug core and
+hug-flutter wheels in an isolated environment. A user's Python project
+needs no Flutter SDK or generated Dart. The current beta may use an
+earlier wheel. Check its revision before following this guide.
 
-## Try an existing untyped function
+## Try both editors
 
-For `def greeting(name): return f"Hello {name}!"`, open
-`hug design --flutter greeting` or `hug design --web --flutter greeting`.
-The preview explains why the field accepts text. Review a label change
-and save it to the sibling TOML file. To try the actual function in a
-trusted project, run `hug ui --flutter greeting` or
-`hug web --flutter greeting` and enter `007`. Expect `Hello 007!`.
+1. In an empty folder run `hug design .`. Choose **New function**, give it
+   a name and add inputs. Use **Choices** for text options. For optional
+   notes select **str**, check **Optional input** and leave the default blank.
+2. Review the proposed Python file, acknowledge the placeholder and save.
+   Implement the function in your preferred editor. Refresh from disk.
+   Studio flags a changed file and leaves an unsaved draft in place.
+3. Change a label, hint, input order, title or result guidance.
+   **Review changes** shows the exact sibling TOML diff. Saving requires
+   confirmation. Undo after saving prepares a reversal for review.
+4. Close the window. Run `hug design --web .` and open the private local
+   link. Check the same label. Keep this address private and use Ctrl+C
+   to stop the local host.
+5. For a trusted, saved function choose **Run app**, then **Desktop** or
+   **Browser**. Read the effect warning and confirm. **Stop app** cannot
+   roll back actions. After closing studio the application still runs with
+   `hug ui --flutter file.py:double` or `hug web --flutter file.py:double`
+   using your file and function name. The transition CLI requires these
+   explicit flags for Flutter app launches.
 
-## Try a blank project locally
+For `def greeting(name): return f"Hello {name}!"`, explicitly choose
+`hug design file.py:greeting`. Studio describes the provisional text
+input. Try `007` in the separate app to check the leading zeroes.
 
-The preview is installed in the private launcher. Use
-`~/Projects/hug-beta/start status` to check for **Flutter preview**.
-Run `~/Projects/hug-beta/start` for a fresh terminal in shipping. Type
-`hug-offline` for the short guide. Use a new directory if blank contains files
-you want to keep.
+## Projects and pages
 
-```sh
-cd ../blank
-hug design --flutter .
-```
+Use **Project** to explore a folder, inspect registrations, adjust the
+generated layout and organize functions. Large folders initially browse
+one module at a time. Choosing full project editing can require a scan.
+Use `hug design calendar` to explore a library. Static discovery is inert.
+Inspecting a live signature requires a separate trust decision.
 
-1. Choose **New function**, give it a name and add inputs. Use **Choices**
-   for one public text option per line. For optional notes, select **str**,
-   check **Optional input** and leave the default empty.
-2. **Review Python** shows the entire proposed new file. Check its path
-   and contents. Acknowledge the placeholder, then **Save function**.
-   Replace `raise NotImplementedError` in your editor and save the Python.
-3. Choose **Open form** and **Refresh from disk** if needed. Change a label,
-   hint, order, title or button. **Review changes** shows the exact difference
-   to the sibling `.hug.toml`. Save explicitly. Undo after a presentation
-   save prepares a reversal for review. It cannot delete a new Python file.
-4. Close studio. For trusted code, run `hug ui --flutter actions.py`
-   or `hug web --flutter actions.py` using your file name. To try the same
-   editor in a browser run `hug design --web --flutter .`. Open the private
-   local link printed in the terminal. Stop servers with Ctrl+C.
+**New page** can combine forms and tables. Drag a verified function or
+choose its role with the keyboard. Select columns and success events,
+check provider and data exposure, and review Python before saving.
+The [fictional exercise](../research/acceptance/offline-log.md) explains
+persistence and correction. These remain the author's Python decisions.
+An interrupted save blocks editing. Back up the folder including hidden
+files, reconcile it against trusted history and follow the recovery steps
+before refreshing. No automatic replay occurs.
 
-For a page with saved history, use `hug design .` and **New page** (Ctrl+N).
-Implement persistence and correction rules in Python. The
-[fictional inspection exercise](../research/acceptance/offline-log.md)
-shows the order of steps. Use fictional data and check access before
-running anything. Local storage does not make an unguarded page private.
+**Examples** loads a selected case without executing it. An expected
+result is simulated. Authorized tests run one saved assertion and can
+have effects. Use disposable data. Actual results require a separate
+disclosure choice. New regressions reuse inputs and leave the expected
+answer to the author. Review the exact companion file before saving.
 
-## What works here
+## Boundaries
 
-| Command | Renderer and scope |
-| --- | --- |
-| `hug design --flutter .` | Independent Linux Flutter window. Local typed functions and presentation edits. |
-| `hug design --web --flutter .` | Same Flutter studio with an origin-checked loopback session. |
-| `hug ui --flutter app.py` | Linux Flutter app. Supported scalar forms or a supported public root page. |
-| `hug web --flutter app.py` | Flutter web app using local Python. The server must stay running. |
-| `hug design .` and `hug design --web .` | Established Qt and HTML editors, including page composition, tables, reactive connections, library workflows and recovery. |
-| `hug ui app.py` and `hug web app.py` | Established Qt and semantic HTML applications. |
+Desktop uses child pipes. Browser access uses loopback, a private fragment
+and origin checks. Both hosts use the same Rust session, Flutter controls,
+bundled fonts and local assets. App previews stay inert and unbranded.
+The studio icon and web favicon use the supplied koala PNG.
 
-Choose the app host independently of the editor. Flutter studio has no Run
-button in this build. Launch a reviewed app separately. File, project and
-unambiguous local function targets are supported. Use the directory target
-to create a function. Refresh after external changes. If a draft conflicts,
-review the external file before discarding or reapplying edits. Use the
-established editor for authored pages, providers, unsupported controls,
-shared layouts or pending recovery.
+Managed Flutter runs initially support ordinary functions and public root
+pages. Unsupported registrations, library and module launches, unknown
+controls and opaque Python require review outside that flow. Page previews
+show layout and site facts without fetching data. Page reversal covers the
+last supported operation in this editing session. Keep version history.
+The standalone Linux wheel is independent of Qt. The original distribution
+and its tests remain available during the migration under
+[HOPE 330](https://github.com/hugapi/HOPE/blob/91f2d53359981499ec94f373adb420fbaa75c125/all/HOPE-330--Flutter-Application-Rendering.md).
 
-The desktop client talks to the private Python adapter over child pipes.
-Web uses a separate, random local address with a fragment secret, strict
-origin and host checks, and bundled fonts and CanvasKit. Keep the link
-private. Both connect to the same installed Rust editor. Neither bridge
-offers execution. The app runtime is a separate trust decision. A preview
-uses disabled shared `HugForm` widgets and synthetic inputs, so displayed
-values need not match application defaults. Website and documentation
-rendering remains semantic HTML.
+## Build and verify privately
 
-## Rehearse with a matched build
-
-From this directory, use the installed pair's Python for transport tests.
-The build needs the cached Linux and web tools, SDK fonts and offline Pub
-dependencies. It uses a temporary generated Flutter project and a fresh
-output directory, with analysis and widget tests before packaging.
+From a clean committed checkout in designer/, with cached SDK, fonts,
+offline Pub dependencies, Rust dependencies and Python build tools, choose
+new output directories. Use the same revision for the clients and wheel.
 
 ```sh
-"$PAIR_PYTHON" -IB test_web_host.py
-python3 -IB build.py --controls ../../flutter/lib/controls.dart --out "$NEW_BUNDLE"
+python3 -IB flutter/build.py --controls ../flutter/lib/controls.dart --out "$BUNDLE"
+python3 -B tools/flutter_wheel.py HEAD "$BUNDLE" "$WHEELS"
+"$PAIR_PYTHON" -IB flutter/test_web_host.py
+"$PAIR_PYTHON" -IB flutter/test_page_host.py
+python3 -IB flutter/rehearse.py "$TEST_LAUNCHER"
 ```
 
-After staging the pair and preview in a disposable copy of the beta
-launcher, use a Python environment containing Playwright and Chromium.
-
-```sh
-python3 -IB rehearse.py "$TEST_LAUNCHER"
-```
-
-These are development checks. Phone packaging, on-device Python and
-storage, platform permissions, desktop distribution, dependency licensing
-and full editing and accessibility parity remain open. A narrow browser
-window only exercises responsive layout.
+Install all three matching wheels into a disposable environment before
+the last three checks. TEST_LAUNCHER runs the supplied command using
+that environment. The rehearsal needs Chromium and Playwright. A narrow
+browser is not evidence of phone support. Other desktop platforms,
+phone installations, complete accessibility coverage and distribution
+licensing require separate verification.

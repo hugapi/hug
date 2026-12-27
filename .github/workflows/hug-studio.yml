@@ -8,6 +8,7 @@ on:
     paths:
       - .github/workflows/hug-studio.yml
       - designer/**
+      - flutter/lib/**
       - crates/hug-author/**
       - crates/hug-cli/src/designer.rs
       - crates/hug-render/**
@@ -102,6 +103,12 @@ jobs:
           venv.create(root, with_pip=True)
           with open(os.environ["GITHUB_PATH"], "a", encoding="utf-8") as paths:
               print(root / ("Scripts" if os.name == "nt" else "bin"), file=paths)
+      - name: Exercise Flutter editor transports before installing Qt
+        if: runner.os == 'Linux'
+        run: |
+          python -m pip install --no-index --only-binary=:all: --find-links designer/wheelhouse --pre hug-studio
+          python -IB designer/flutter/test_web_host.py -v
+          python -IB designer/flutter/test_page_host.py -v
       - name: Exercise the installed native editor with Qt Widgets
         env:
           QT_QPA_PLATFORM: offscreen

@@ -17,7 +17,7 @@ from hug_studio import PROTOCOL_TAG
 from hug_studio.session import Session, StudioError
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
-from launch import Forms
+from launch import Forms, native
 from web_host import _Server, serve
 
 SOURCE = b"""from pathlib import Path
@@ -116,6 +116,21 @@ class WebHost(unittest.TestCase):
         self.assertEqual(len(addresses), 2)
         self.pipe.close.assert_not_called()
         self.pipe.request.assert_not_called()
+
+    def test_window_closes_during_stop_once(self):
+        with (
+            patch.dict(os.environ, {"DISPLAY": ":94"}),
+            patch.object(Path, "is_file", return_value=True),
+            patch("subprocess.Popen") as start,
+        ):
+            child = start.return_value.__enter__.return_value
+            child.stdout = [b'hug:1 {"op":"stop","id":"once"}\n'] * 2
+            child.stdin.flush.side_effect = BrokenPipeError
+            child.stdin.close.side_effect = BrokenPipeError
+            child.wait.return_value = 0
+            self.assertEqual(native(Forms(self.pipe)), 0)
+            child.stdin.close.assert_called_once()
+            self.pipe.request.assert_called_once_with("stop", id="once")
 
     def test_packaged_flutter_assets_and_offline_policy(self):
         for path, mime in [

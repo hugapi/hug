@@ -178,6 +178,36 @@ def greeting(name):
     print("Verified named raw text, reviewed label, and leading zeroes.")
 
 
+def managed(browser, root, launcher):
+    """Cancel before import. Then authorize one launch and stop it."""
+    app = root / "app.py"
+    original = (
+        b'from pathlib import Path\nPath("opened").touch()\n'
+        b"def double(x: int) -> int:\n    return 2 * x\n"
+    )
+    app.write_bytes(original)
+    with visit(
+        browser,
+        root,
+        [launcher, "hug", "design", "--web", "--no-open", "app.py:double"],
+    ) as page:
+        for accept in (False, True):
+            button(page, "Run app").click()
+            button(page, "Browser").click()
+            button(page, "Trust and run").wait_for()
+            assert not (root / "opened").exists()
+            if not accept:
+                button(page, "Cancel").click()
+                continue
+            button(page, "Trust and run").click()
+            button(page, "Stop app").wait_for()
+            assert (root / "opened").is_file()
+            button(page, "Stop app").click()
+            button(page, "Browser").wait_for()
+        assert app.read_bytes() == original
+    print("Verified cancellation before import, reviewed browser launch and stop.")
+
+
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("launcher", type=Path)
@@ -191,6 +221,8 @@ def main():
             trial(browser, Path(tmp), editor, app)
             with tempfile.TemporaryDirectory() as empty:
                 greeting(browser, Path(empty), start)
+            with tempfile.TemporaryDirectory() as isolated:
+                managed(browser, Path(isolated), start)
         finally:
             browser.close()
 

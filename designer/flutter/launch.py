@@ -6,6 +6,7 @@ import os
 import subprocess
 import sys
 import sysconfig
+from contextlib import suppress
 from pathlib import Path
 
 from hug_studio import PROTOCOL_TAG
@@ -266,10 +267,17 @@ def native(forms):
                     reply = {"ok": False, "error": str(exc)}
                 except (TypeError, ValueError):
                     reply = {"ok": False, "error": "Invalid editor request."}
-                child.stdin.write(
-                    json.dumps(reply, ensure_ascii=False).encode() + b"\n"
-                )
-                child.stdin.flush()
+                try:
+                    child.stdin.write(
+                        json.dumps(reply, ensure_ascii=False).encode() + b"\n"
+                    )
+                    child.stdin.flush()
+                except BrokenPipeError:
+                    # A window can close while Stop or Save is in flight.
+                    # Preserve the client exit status and never replay a request.
+                    with suppress(BrokenPipeError):
+                        child.stdin.close()
+                    return child.wait()
             return child.wait()
         finally:
             if child.poll() is None:
