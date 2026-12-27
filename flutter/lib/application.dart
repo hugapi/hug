@@ -1,4 +1,5 @@
 import 'dart:async';
+import 'dart:convert';
 
 import 'package:material_ui/material_ui.dart';
 
@@ -10,6 +11,7 @@ import 'sign_in.dart';
 import 'tool_browser.dart';
 import 'visual_block.dart';
 
+part 'mounted_image.dart';
 part 'row_editor.dart';
 part 'site_navigation.dart';
 
@@ -151,6 +153,8 @@ class _PageState extends State<ApplicationPage> {
           }
         }
         return const Text('Unsupported component.');
+      case 'image':
+        return _MountedImage(node);
       case 'link':
         return _PageLink(link: node);
       case 'form':

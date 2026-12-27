@@ -707,7 +707,8 @@ class _HugFormState extends State<HugForm> {
       final value = _nulls.contains(source) ? null : _values[source];
       return switch (op) {
         'not_before' => message,
-        'true' when widget.inert || value == true => message,
+        // A required bool without a default uses an explicit choice.
+        'true' when widget.inert || value == true || value == 'true' => message,
         'equals'
             when field['requirement']['equals'] is String &&
                 (widget.inert || value == field['requirement']['equals']) =>
@@ -1979,10 +1980,16 @@ class _RecordView extends StatelessWidget {
         field == subtitle) {
       return null;
     }
-    final end = props['end'];
+    // An inherited completion column belongs to an elapsed clock only.
+    // A more specific relative or upcoming view need not project that column.
+    if (rules.values.any(
+      (v) => v['end'] != null && v['clock'] == mode && mode != 'elapsed',
+    )) {
+      return null;
+    }
+    final end = mode == 'elapsed' ? props['end'] : null;
     if (end != null &&
-        (mode != 'elapsed' ||
-            !fields.contains(end) ||
+        (!fields.contains(end) ||
             end == field ||
             end == title ||
             end == subtitle)) {

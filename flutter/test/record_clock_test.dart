@@ -48,6 +48,7 @@ Widget sessions(
   DateTime Function()? now,
   String end = 'end',
   String mode = 'elapsed',
+  bool mobile = false,
 }) => MaterialApp(
   home: Scaffold(
     body: SingleChildScrollView(
@@ -65,6 +66,12 @@ Widget sessions(
             'clock': mode,
             'fields': ['end', 'start'],
           },
+          if (mobile)
+            'narrow': {
+              'kind': 'table',
+              'fields': ['start'],
+              'clock': 'relative',
+            },
         },
         now: now,
       ),
@@ -73,6 +80,27 @@ Widget sessions(
 );
 
 void main() {
+  testWidgets('a local relative view drops the inherited end column', (
+    t,
+  ) async {
+    t.view.devicePixelRatio = 1;
+    t.view.physicalSize = const Size(375, 720);
+    addTearDown(t.view.reset);
+    await t.pumpWidget(
+      sessions(
+        [
+          [first, second],
+        ],
+        mobile: true,
+        now: () => start,
+      ),
+    );
+    expect(find.textContaining('10 min ago'), findsOneWidget);
+    expect(find.textContaining('Check the result view'), findsNothing);
+    expect(find.textContaining(second), findsNothing);
+    await t.pumpWidget(const SizedBox.shrink());
+  });
+
   testWidgets('An end stops a running clock without disturbing another row', (
     t,
   ) async {

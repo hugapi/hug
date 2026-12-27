@@ -61,10 +61,51 @@ def _row_inputs(children, row):
     return inputs
 
 
+def _still_png(data):
+    """Accept a bounded single PNG. Leave pixel decoding to Flutter."""
+    import zlib
+
+    if not data or len(data) > 1024 * 1024 or not data.startswith(b"\x89PNG\r\n\x1a\n"):
+        return None
+    offset = 8
+    pixels = 0
+    content = False
+    for _ in range(4096):
+        if offset + 12 > len(data):
+            return None
+        size = int.from_bytes(data[offset : offset + 4], "big")
+        tag = data[offset + 4 : offset + 8]
+        end = offset + 8 + size
+        if end + 4 > len(data) or zlib.crc32(data[offset + 4 : end]) != int.from_bytes(
+            data[end : end + 4], "big"
+        ):
+            return None
+        if offset == 8:
+            if tag != b"IHDR" or size != 13:
+                return None
+            width = int.from_bytes(data[16:20], "big")
+            height = int.from_bytes(data[20:24], "big")
+            pixels = width * height
+            if not pixels or pixels > 4194304 or max(width, height) > 8192:
+                return None
+        elif tag in (b"IHDR", b"acTL", b"fcTL", b"fdAT"):
+            return None
+        elif tag == b"IDAT":
+            content = True
+        elif tag == b"IEND":
+            return pixels if content and not size and end + 4 == len(data) else None
+        offset = end + 4
+    return None
+
+
 class Session:
     """Only selected placements are addressable. Python callables stay in the worker."""
 
-    def __init__(self):
+    def __init__(self, *, images=None):
+        self.images = images
+        self.image_reads = 0
+        self.image_bytes = 0
+        self.image_pixels = 0
         self.request_limit = LIMIT
         self.navigation = None
         self.link = None
@@ -218,6 +259,34 @@ class Session:
             controls.sort(key=lambda field: settings["order"].index(field["name"]))
         return controls
 
+    def _image(self, path, alt):
+        # Only authored nodes can request bytes. Never send the mount, URL
+        # or an open-ended lookup capability to the client.
+        item = {"kind": "image", "alt": alt}
+        if self.images is None or not path.lower().endswith(".png"):
+            raise Unsupported("Use a local .png under a declared hug.assets mount.")
+        try:
+            self.images.check(path)
+        except ValueError:
+            raise Unsupported(
+                "Use a local .png under a declared hug.assets mount."
+            ) from None
+        if (
+            self.image_reads >= 24
+            or self.image_bytes >= 4194304
+            or self.image_pixels >= 8388608
+        ):
+            return item
+        self.image_reads += 1
+        data = self.images.read(path)
+        if data:
+            self.image_bytes += len(data)
+            if self.image_bytes <= 4194304 and (pixels := _still_png(data)):
+                self.image_pixels += pixels
+                if self.image_pixels <= 8388608:
+                    item["png"] = base64.b64encode(data).decode("ascii")
+        return item
+
     def component(self, node):
         kind = node[0]
         if kind in ("column", "row"):
@@ -225,6 +294,8 @@ class Session:
                 "kind": kind,
                 "children": [self.component(child) for child in node[1]],
             }
+        if kind == "image":
+            return self._image(node[1], node[2])
         if kind in ("heading", "text"):
             return {"kind": kind, "text": node[1]}
         if kind in ("link", "page_link"):
@@ -1286,6 +1357,10 @@ def prepare(session, module, path, names, aw, text_review, presentation=None):
         if len(pages) != 1 or pages[0].template or "{" in route:
             raise Unsupported("Select an existing fixed component route with --page.")
         _worker.prepare_site(module)
+        session.images = _native.desktop_images(
+            vars(module).get("__hug_assets__", []),
+            [entry.name for entry in entries if entry.kind != "cli"],
+        )
         binding = pages[0]
         params = _worker.shape(binding.function).parameters
         if binding.provide or sign_in:
@@ -1308,7 +1383,7 @@ def prepare(session, module, path, names, aw, text_review, presentation=None):
 
         site = vars(module).get("__hug_site__")
         navigation = Navigation(
-            Session,
+            lambda images=session.images: Session(images=images),
             entries,
             site,
             aw,
@@ -1455,7 +1530,7 @@ class _WebAccounts:
             if message.get("action") == "sign_in":
                 if len(self.clients) >= self.MAX_CLIENTS:
                     return self.template._authorize(message, full=True)
-                session = Session()
+                session = Session(images=self.template.images)
                 session.protected = self.template.protected
                 session.destinations = self.template.destinations
                 session.appearance = self.template.appearance
