@@ -17,7 +17,7 @@ from pathlib import Path
 HERE = Path(__file__).resolve().parent
 
 
-def sandbox(launcher, projects, *, connections=False, linked=False, multi=False):
+def sandbox(launcher, projects, *, scenario="interrupt"):
     environment = launcher.with_name("start-env")
     assert not environment.is_symlink() and (environment / "pyvenv.cfg").is_file()
     mounts = []
@@ -31,16 +31,18 @@ def sandbox(launcher, projects, *, connections=False, linked=False, multi=False)
             "/trial/rehearse_connections_native.py",
         ),
         (HERE / "fixtures/activities.py", "/trial/activities.py"),
+        (HERE / "fixtures/layer_move.toml", "/trial/layer_move.toml"),
         (HERE.parents[1] / "flutter/native_smoke.py", "/trial/native_smoke.py"),
     ]:
         mounts.extend(["--ro-bind", path, destination])
-    script = (
-        "rehearse_connections_native.py"
-        if connections
-        else "rehearse_interrupt_native.py"
-    )
-    if linked or multi:
-        script = "rehearse_multi_native.py" if multi else "rehearse_linked_native.py"
+    script = {
+        "interrupt": "rehearse_interrupt_native.py",
+        "connections": "rehearse_connections_native.py",
+        "linked": "rehearse_linked_native.py",
+        "multi": "rehearse_multi_native.py",
+        "move": "rehearse_move_native.py",
+    }[scenario]
+    if scenario in {"linked", "multi", "move"}:
         mounts.extend(["--ro-bind", HERE / script, f"/trial/{script}"])
         for name in ("app-only", "app-only-env"):
             path = launcher.with_name(name)

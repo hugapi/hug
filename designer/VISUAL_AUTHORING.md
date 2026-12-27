@@ -28,7 +28,7 @@ The fixture keeps a list in memory. Each new process starts empty. Python
 generates the timestamp. The exclusion changes this layout only. Opening
 `hug design activities.py:export_activity` still selects the function.
 
-## Acceptance checklist through build af
+## Acceptance checklist through build ag
 
 ### Code first
 
@@ -65,6 +65,11 @@ generates the timestamp. The exclusion changes this layout only. Opening
 - [x] Author nested tabs, switch without losing a draft and verify a
   timeline. Link and detach a display-only card, change one copy, reset
   its narrow setting and reopen both saved versions.
+- [x] Move a responsive heading directly into a tab column in Chromium
+  by keyboard and by dragging. Compare saved bytes. Repeat with desktop
+  accessibility controls. Verify standalone apps.
+- [x] Include a pending numeric edit in shortcut review and block an invalid
+  entry. Reopen the corrected value in an installed browser editor.
 - [ ] Exercise rows, columns, stacks, grids, groups, cards and tabs with
   pointer and keyboard through insertion, nesting, move, duplication,
   removal and undo. Check reading order and overflow with wrapping,
@@ -542,11 +547,45 @@ expected by `rehearse_interrupt_native.py`.
 
 ```sh
 python -IB flutter/rehearse_multi_native.py "$studio"
+python -IB flutter/rehearse_move_native.py "$studio"
 ```
 
 The follow-up Layers widget test focuses a layer inside a card. Alt with
 Up or Down moves that same layer repeatedly, stopping at sibling boundaries.
 Installed host shortcut interception is still unverified.
+
+### Moving between containers
+
+Select a layer and use **Move layer** on the toolbar or press **Alt+Shift+M**
+on the focused layer. Choose a destination by path and its position.
+The numbers distinguish repeated names. Moving to a different column in
+a tab is one undoable edit. A heading with a visibility override can
+go inside the column but cannot become the tab itself. An interaction
+cannot enter a decorative stack. Excluded tools keep their placements.
+
+Build ag used studio `fceba7d9`, core `d5181998` and Linux x86-64
+studio wheel SHA256
+`e95659d723887709874a3363cbc8db29ae984f641afc2d47af4867326f9d08bb`.
+Flutter analysis, 229 tests and 13 installed web host checks passed.
+
+* Chromium used the mouse drag handle and the keyboard destination picker
+  in separate projects. The layouts were byte-identical after undo, redo
+  and save. Each app-only launch hid the heading at 390 pixels and showed
+  it at 1280 pixels. Source bytes stayed unchanged.
+* The KWin trial used AT-SPI actions to select the same nested destination,
+  undo, redo, review and save. The independent desktop app showed the heading.
+  Physical keystrokes were not tested there.
+* With Gap focused, Ctrl+S proposed 28. Cancel kept the draft. Entering
+  129 stopped review and left focus on Gap. Correcting it to 36 updated
+  the reviewed file and the focused field after reopening. The browser
+  reported an empty input value before Flutter attached its text editor.
+* The installed browser also passed the compact layer, multi-form, visibility
+  and nested timeline rehearsals. The timeline inspector needed scrolling
+  after the title origin appeared above the subtitle picker.
+
+A separate repeated Alt+Arrow check failed on ag. Chromium dropped focus
+after the first move. Reacquiring the keyed tile after layout passed with
+a locally rebuilt web client.
 
 ### Reproduce the browser checks
 
@@ -569,11 +608,11 @@ The following independent workflows use the same two launchers.
 
 ```sh
 for trial in fields workshop views custom correction navigation elapsed reuse visibility \
-    field_target hierarchy image website filters promotion bind gallery paging manual_visibility organization sections result_repairs layers linked_sketch page_edges role_switch multi_bind
+    field_target hierarchy image website filters promotion bind gallery paging manual_visibility organization sections result_repairs layers linked_sketch page_edges role_switch multi_bind layer_move
 do
     python -IB "flutter/rehearse_${trial}.py" "$studio" --app-launcher "$runtime" || exit 1
 done
-for trial in focus inputs recovery page_run schedule image_preview project_browser previews interrupt connections inheritance
+for trial in focus inputs recovery page_run schedule image_preview project_browser previews interrupt connections inheritance size_review
 do
     python -IB "flutter/rehearse_${trial}.py" "$studio" || exit 1
 done

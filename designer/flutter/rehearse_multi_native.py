@@ -135,4 +135,4 @@ if __name__ == "__main__":
         from rehearse_interrupt_native import sandbox
 
         with tempfile.TemporaryDirectory(dir=launcher.parent) as projects:
-            sandbox(launcher, projects, multi=True)
+            sandbox(launcher, projects, scenario="multi")

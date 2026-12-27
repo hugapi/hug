@@ -58,6 +58,10 @@ def design(page, root):
     click(page, "timestamp")
     expect(button(page, "Date field timestamp")).to_be_attached()
     pick(page, "Title field", "title")
+    # Mapping the title adds an origin row. Scroll the inspector to the next role.
+    expect(button(page, "Title field title")).to_be_attached()
+    page.mouse.move(page.viewport_size["width"] - 105, 610)
+    page.mouse.wheel(0, 470)
     pick(page, "Subtitle field", "author")
     expect(button(page, "Subtitle field author")).to_be_attached()
     with exchange(page, "op", "adaptive_layout") as approval:

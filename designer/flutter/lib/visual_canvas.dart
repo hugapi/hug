@@ -1081,6 +1081,34 @@ class _CanvasState extends State<_Canvas> {
     ];
   }
 
+  // Moving a focused semantics node can drop browser focus, even while
+  // Flutter still considers the keyed tile focused. Reacquire the same
+  // control after the new tree has been laid out, without moving to a peer.
+  void keyboardMove(VoidCallback? perform) {
+    if (busy || perform == null) return;
+    final focus = FocusManager.instance.primaryFocus;
+    focus?.unfocus();
+    perform();
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      final tile = focus?.context;
+      if (!mounted ||
+          busy ||
+          tile == null ||
+          !tile.mounted ||
+          ModalRoute.of(tile)?.isCurrent != true)
+        return;
+      focus!.requestFocus();
+      Scrollable.ensureVisible(
+        tile,
+        alignmentPolicy: ScrollPositionAlignmentPolicy.keepVisibleAtEnd,
+      );
+      Scrollable.ensureVisible(
+        tile,
+        alignmentPolicy: ScrollPositionAlignmentPolicy.keepVisibleAtStart,
+      );
+    });
+  }
+
   List<Widget> layerRows(
     List<Data> blocks, {
     String? parent,
@@ -1102,21 +1130,22 @@ class _CanvasState extends State<_Canvas> {
               alt: true,
               shift: true,
             ): () {
-              if (!busy) liftLayer(b['id'], parent)?.call();
+              keyboardMove(liftLayer(b['id'], parent));
             },
             const SingleActivator(
               LogicalKeyboardKey.arrowRight,
               alt: true,
               shift: true,
             ): () {
-              if (!busy) nestLayer(blocks, index)?.call();
+              keyboardMove(nestLayer(blocks, index));
             },
             const SingleActivator(LogicalKeyboardKey.arrowUp, alt: true): () {
-              if (!busy && index > 0) drop(b['id'], parent, index - 1);
+              if (index > 0)
+                keyboardMove(() => drop(b['id'], parent, index - 1));
             },
             const SingleActivator(LogicalKeyboardKey.arrowDown, alt: true): () {
-              if (!busy && index + 1 < blocks.length)
-                drop(b['id'], parent, index + 2);
+              if (index + 1 < blocks.length)
+                keyboardMove(() => drop(b['id'], parent, index + 2));
             },
           },
           child: layer(b, blocks, parent, index, depth),

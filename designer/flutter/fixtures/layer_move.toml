@@ -1,0 +1,6 @@
+[visual."activities.py"]
+version = 1
+blocks = [
+ {id="book",kind="tabs",label="Book",children=[{id="east",kind="column",label="East",children=[{id="label",kind="text",text="Right here"}]},{id="west",kind="column",label="West",children=[{id="other",kind="text",text="Somewhere else"}]}]},
+ {id="intro",kind="heading",text="Morning tasks",variants={narrow={visible=false}}},
+]
