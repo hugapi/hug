@@ -78,6 +78,10 @@ String _choiceLabel(String value, List<String> choices) {
     _ when value.replaceAll(' ', '').isEmpty => '(${value.length} spaces)',
     _ => '(${value.runes.map(escape).join()})',
   };
+  return _distinctCaption(base, choices);
+}
+
+String _distinctCaption(String base, List<String> choices) {
   final labels = choices
       .map((v) => v.trim().replaceAll(RegExp(r'\s+'), ' '))
       .toSet();
@@ -204,7 +208,7 @@ class _HugFormState extends State<HugForm> {
     final first = _groups[name]?.firstOrNull?.values.firstOrNull;
     if (first != null) name = first;
     final node = _nulls.contains(name)
-        ? _nullFocus[name]
+        ? _nullFocus[name] ?? _focus[name]
         : _items[name]?.firstOrNull?.focus ?? _focus[name];
     _focusNode(node);
   }
@@ -286,7 +290,7 @@ class _HugFormState extends State<HugForm> {
     _focus[name] = FocusNode();
     final value = field['default'];
     if (field['nullable'] == true) {
-      _nullFocus[name] = FocusNode();
+      if (field['kind'] != 'choice') _nullFocus[name] = FocusNode();
       if (field['required'] != true && value == null) _nulls.add(name);
     }
     switch (field['kind']) {
@@ -724,7 +728,7 @@ class _HugFormState extends State<HugForm> {
     final label = (field['label'] ?? name) as String;
     final checked = _nulls.contains(name);
     final input = _input(field, name, label, checked);
-    final nullable = field['nullable'] == true;
+    final nullable = field['nullable'] == true && field['kind'] != 'choice';
     final requirement = _requirement(field);
     if (!nullable && field['requirement'] == null) return input;
     final error = checked ? _errors[name] as String? : null;
@@ -1141,8 +1145,9 @@ class _HugFormState extends State<HugForm> {
     bool checked,
   ) {
     final hint = field['hint'] as String?;
-    final error = checked ? null : _errors[name] as String?;
-    final enabled = _enabled && !checked;
+    final inactive = checked && field['kind'] != 'choice';
+    final error = inactive ? null : _errors[name] as String?;
+    final enabled = _enabled && !inactive;
     final kind = field['kind'];
     if (field['reference'] == true) {
       final id = _text[name]!.text;
@@ -1365,12 +1370,20 @@ class _HugFormState extends State<HugForm> {
     );
     if (kind == 'choice') {
       final choices = (field['choices'] as List).cast<String>();
+      // An absent optional choice is a menu item. Keep None distinct from
+      // omission, the empty string and a literal option called “Not set”.
+      final absent = field['nullable'] == true
+          ? _distinctCaption('Not set', choices)
+          : null;
+      final selected = checked ? absent : _values[name];
       final choiceField = DropdownButtonFormField<String>(
         focusNode: _focus[name],
         decoration: decoration,
-        initialValue: _values[name],
+        initialValue: selected,
         isExpanded: true,
         items: [
+          if (absent != null)
+            DropdownMenuItem<String>(value: absent, child: Text(absent)),
           for (final choice in choices)
             DropdownMenuItem<String>(
               value: choice,
@@ -1380,21 +1393,28 @@ class _HugFormState extends State<HugForm> {
               ),
             ),
         ],
-        onChanged: enabled ? (value) => _edit(name, value!) : null,
+        onChanged: enabled
+            ? (value) {
+                if (value == null) return;
+                if (value == absent) {
+                  _edit(name, true, toggleNull: true);
+                } else {
+                  _nulls.remove(name);
+                  _edit(name, value);
+                }
+              }
+            : null,
       );
-      if (!widget.inert) return choiceField;
+      if (!widget.inert) return Semantics(container: true, child: choiceField);
       // A disabled dropdown can still expose its internal web button as
       // actionable. Give the preview one distinct, read-only description.
-      final selected = _values[name];
       return Semantics(
         container: true,
         excludeSemantics: true,
         button: true,
         enabled: false,
         label: decoration.labelText,
-        value: selected is String && !checked
-            ? _choiceLabel(selected, choices)
-            : null,
+        value: selected is String ? _choiceLabel(selected, choices) : null,
         hint: decoration.helperText,
         child: choiceField,
       );

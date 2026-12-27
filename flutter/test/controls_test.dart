@@ -80,6 +80,60 @@ void main() {
     );
   });
 
+  testWidgets('A literal Not set, empty, omitted and null remain distinct', (
+    t,
+  ) async {
+    final calls = <Map<String, dynamic>>[];
+    await t.pumpWidget(
+      host([
+        HugForm(
+          form: const {
+            'id': 'pick',
+            'title': 'Pick',
+            'button': 'Send',
+            'fields': [
+              {
+                'name': 'mode',
+                'label': 'Mode',
+                'kind': 'choice',
+                'required': true,
+                'nullable': true,
+                'choices': ['Not set', '', 'Not set 2'],
+              },
+            ],
+          },
+          submit: (values) async {
+            calls.add(values);
+            return {'result': 'Recorded'};
+          },
+        ),
+      ]),
+    );
+    Future<void> send([String? choice]) async {
+      if (choice != null) {
+        await t.tap(find.byType(DropdownButton<String>));
+        await t.pumpAndSettle();
+        await t.tap(find.text(choice).last);
+        await t.pumpAndSettle();
+      }
+      await t.tap(find.text('Send'));
+      await t.pumpAndSettle();
+    }
+
+    await send();
+    await send('Not set 3');
+    await send('Not set');
+    await send('(empty)');
+    await send('Not set 3');
+    expect(calls, [
+      {},
+      {'mode': null},
+      {'mode': 'Not set'},
+      {'mode': ''},
+      {'mode': null},
+    ]);
+  });
+
   final inputs = find.byType(TextField);
   TextField field(WidgetTester tester, int i) =>
       tester.widget<TextField>(inputs.at(i));
@@ -323,7 +377,7 @@ void main() {
       }
 
       Future<void> toggleAll() async {
-        for (final label in ['Count', 'Urgent', 'Mode']) {
+        for (final label in ['Count', 'Urgent']) {
           await tester.tap(find.text('Use null for $label'));
           await tester.pumpAndSettle();
         }
@@ -338,15 +392,18 @@ void main() {
       await toggleAll();
       expect(field(tester, 0).enabled, isFalse);
       expect(tester.widget<CheckboxListTile>(toggles.at(1)).onChanged, isNull);
-      expect(
-        tester
-            .widget<DropdownButton<String>>(find.byType(DropdownButton<String>))
-            .onChanged,
-        isNull,
-      );
+      Future<void> choose(String label) async {
+        await tester.tap(find.byType(DropdownButton<String>));
+        await tester.pumpAndSettle();
+        await tester.tap(find.text(label).last);
+        await tester.pumpAndSettle();
+      }
+
+      await choose('Not set');
       await apply();
       expect(requests.last, {'count': null, 'urgent': null, 'mode': null});
       await toggleAll();
+      await choose('Express');
       await apply();
       expect(requests.last, requests.first);
     },
