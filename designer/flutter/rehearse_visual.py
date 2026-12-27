@@ -130,6 +130,9 @@ def design(browser, root, launcher):
         click(page, "Move up")
         page.get_by_role("checkbox", name="Wide", exact=True).dispatch_event("click")
         click(page, "Table")
+        # Flutter exposes column controls as the inspector scrolls into view.
+        button(page, "Table").hover()
+        page.mouse.wheel(0, 290)
         click(page, "Move timestamp up")
         page.get_by_role("checkbox", name="Narrow", exact=True).dispatch_event("click")
         click(page, "Cards")

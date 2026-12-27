@@ -795,6 +795,43 @@ group badge filtered the companion too, and the query survived a
 switch to a narrow table with a live clock. Other installed presentations
 and desktop combinations remain open.
 
+### Resize the same column at two widths
+
+Build ao pairs studio `84c2656f` with core `eee5a44b` and renderer
+`eb76f079` on Linux x86-64. The frozen archive passed analysis and 261
+Flutter studio tests. All 13 host checks passed in the installed environment.
+A further widget check verified that the shared grip is replaced by a lock
+only in a pane with its own size.
+
+In Chromium, the end-aligned column in
+[the proportions fixture](flutter/fixtures/proportions.toml) moved from 440 to
+520 logical pixels. The drag was one undo step. Redo, reviewed save and
+reopen kept 520. The numeric editor accepted 480 and Undo restored 520.
+A separate run changed only the narrow width to 296 and kept the shared
+340–440 range. At 390, 840, 600, 599 and 390 the independent app showed
+an inner heading width of 276, 420, 420, 276 and 276 after padding.
+Typing continued in the same focused field without any additional POST.
+Two simultaneous browser trials stalled under a timeout. Both drivers
+passed twice in isolation after correcting the column selector in the
+target trial. Run these trials sequentially.
+
+The Linux desktop trial set 480, undid and redid it and set 296 for
+narrow screens. Across two runs the reopened previews measured 480/460
+and 296/276 for the column and padded child. The private KWin session
+checked the 2:1:1 row, both gaps and padding. Both editors left the
+Python file unchanged and never imported it during design. The separate
+desktop app exposed the three headings in order. Exact standalone native
+geometry is still open because AT-SPI extent queries timed out.
+
+```sh
+python -IB flutter/rehearse_resize_native.py "$studio"
+```
+
+The activities run on the same trio scrolled the inspector to the timestamp
+arrows, saved wide table and narrow cards and verified one write and one
+refresh. The automated Chromium trial took 0.90 seconds to open and 6.73
+seconds from canvas to save. These timings measure the driver only.
+
 ### Reproduce the browser checks
 
 Use the scripts in this checkout from the `designer` directory. The
