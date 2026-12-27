@@ -19,17 +19,17 @@ Add a fictional entry, select it for correction and check that its identity
 and the number of rows stay fixed. The active launcher selects Flutter in new
 terminals. The previous tools open with `~/Projects/hug-beta/start previous`
 without switching the active version. `~/Projects/hug-beta/start rollback`
-restores f618fec6 + 81f678de at this checkpoint.
+restores ed772023 + 81f678de at this checkpoint.
 A scratch installation rejected a protocol mismatch without switching and
 retained edits across rollback. Existing terminals keep their versions.
 
 | Active Linux wheels | Source | Bytes |
 | --- | --- | ---: |
-| hug 3.0.0a2 | ed772023 | 7,680,864 |
-| hug-flutter 0.1.0a1 | ed772023 | 18,256,184 |
+| hug 3.0.0a2 | be2eac09 | 7,684,652 |
+| hug-flutter 0.1.0a1 | 2f0fcb8e | 18,302,144 |
 | hug-studio 0.1.0a1 | 81f678de | 31,162,550 |
 
-Total 57,099,598 bytes compared with 98,417,873 for the earlier Qt set of four
+Total 57,149,346 bytes compared with 98,417,873 for the earlier Qt set of four
 wheels, excluding the unchanged optional SDK and separate preview assets.
 The active venv has no PySide6. The optional Qt source and older test
 adapters remain during migration. Use `hug web --html` for semantic HTML.
@@ -73,8 +73,8 @@ closed studio and submitted once for 12.5. The browser check opened
 studio without importing and returned 45 in the separate app. On b05cf2a8, Chromium
 at 375 pixels also passed [library review](flutter/LIBRARIES.md) with
 calendar and math including cancellation and trusted inspection. The
-release suite passed 261 checks with 10 skips. Dart analysis was clean
-and 45 Flutter tests passed.
+release suite passed 262 checks with 10 skips. Dart analysis was clean
+and 49 Flutter tests passed.
 
 1. Repeat library review on desktop. Verify first-key focus after validation.
 2. Compare desktop bridge fixtures with actual client behavior. Finish
@@ -88,8 +88,8 @@ and 45 Flutter tests passed.
 
 The studio source at 81f678de is now integrated on the framework branch.
 The [Flutter studio walkthrough](designer/flutter/README.md) covers
-starting blank, reviewing source, launching and stopping. The compiled Dart
-clients are unchanged from b05cf2a8. The Python bridge changed in ed772023. The fixture adapter in f618fec6
+starting blank, reviewing source, launching and stopping. The earlier Dart
+clients from b05cf2a8 have been replaced. The fixture adapter in f618fec6
 uses its session protocol and reports reset and focus as intent only.
 An intermittent missing first character after a Chromium validation
 failure remains under investigation. Recheck the field before submitting.
@@ -107,3 +107,15 @@ The loopback session tests also rejected an unknown choice and negative
 minutes before appending any rows. Tests for unsupported return fields
 and missing names check that diagnostics omit exception values. The
 installed beta retained its SDK, studio, QuickPython and rollback slot.
+
+## Automatic record tables on be2eac09 with Flutter 2f0fcb8e
+
+A fictional activity journal in an isolated Linux desktop and Chromium
+started with a passive list and a six-input form. A generated timestamp
+appeared only in the result. The Chromium session recorded open, one
+read, one submission and one linked read. At 1300 pixels the result was a
+table. At 375 pixels it became a labeled card with no additional read.
+All 40 session tests passed, including pagination and the manual action
+boundary for readers with effects. The updated [guide](docs/records.md)
+describes when automatic refresh is available. The passive check relies
+on CPython instruction shapes. Unrecognized readers stay manual.
