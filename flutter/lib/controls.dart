@@ -1683,6 +1683,9 @@ class _ReferenceSearchState extends State<_ReferenceSearch> {
   var _busy = false;
   String? _message;
   String? _next;
+  // Keep only temporary opaque cursors, never cached labels from past reads.
+  String? _cursor;
+  final _previous = <String?>[];
   List<(String, String)> _items = const [];
 
   @override
@@ -1699,7 +1702,7 @@ class _ReferenceSearchState extends State<_ReferenceSearch> {
     _message = null;
   }
 
-  Future<void> _search([String? page]) async {
+  Future<void> _search({String? page, bool back = false}) async {
     if (_busy) return;
     setState(() {
       _clear();
@@ -1732,11 +1735,24 @@ class _ReferenceSearchState extends State<_ReferenceSearch> {
       }
       setState(() {
         _busy = false;
+        if (back) {
+          _previous.removeLast();
+        } else if (page == null) {
+          _previous.clear();
+        } else {
+          if (_previous.length == 32) _previous.removeAt(0);
+          _previous.add(_cursor);
+        }
+        _cursor = page;
         _next = next;
         _items = [
           for (final option in options.entries) (option.key, option.value),
         ];
-        if (_items.isEmpty) _message = 'No matches.';
+        if (_items.isEmpty) {
+          _message = page != null || _query.isNotEmpty
+              ? 'No matches.'
+              : 'No choices yet. After adding a record, refresh choices.';
+        }
       });
     } catch (_) {
       if (mounted && request == _request) {
@@ -1773,6 +1789,8 @@ class _ReferenceSearchState extends State<_ReferenceSearch> {
           onChanged: (value) => setState(() {
             _clear();
             _query = value;
+            _previous.clear();
+            _cursor = null;
           }),
           onSubmitted: (_) {
             if (_query.runes.length <= 100) _search();
@@ -1784,7 +1802,7 @@ class _ReferenceSearchState extends State<_ReferenceSearch> {
               onPressed: _busy || _query.runes.length > 100
                   ? null
                   : () => _search(),
-              child: const Text('Search'),
+              child: Text(_query.isEmpty ? 'Refresh choices' : 'Search'),
             ),
             TextButton(
               onPressed: () => widget.close(null),
@@ -1803,10 +1821,21 @@ class _ReferenceSearchState extends State<_ReferenceSearch> {
             onPressed: () => widget.close(option),
             child: Text('${option.$2} · ID ${option.$1}'),
           ),
-        if (_next != null)
-          OutlinedButton(
-            onPressed: () => _search(_next),
-            child: const Text('Next page'),
+        if (!_busy && (_previous.isNotEmpty || _next != null))
+          Wrap(
+            spacing: 8,
+            children: [
+              if (_previous.isNotEmpty)
+                OutlinedButton(
+                  onPressed: () => _search(page: _previous.last, back: true),
+                  child: const Text('Previous page'),
+                ),
+              if (_next != null)
+                OutlinedButton(
+                  onPressed: () => _search(page: _next),
+                  child: const Text('Next page'),
+                ),
+            ],
           ),
       ],
     ),
