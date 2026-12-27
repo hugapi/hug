@@ -41,10 +41,12 @@ def exercise(browser, root, backup, launcher):
             assert MARKER in screen and "private-canary" not in screen
             expect(button(other, "Save changes")).to_have_count(0)
             # Simulate a manual comparison, preserving other work separately.
-            hand = b"# Recorded by another editor\n[project]\nlayout = 'stack'\n"
+            hand = b"# Recorded by another editor\n[modules.'activities.py']\nlayout = 'stack'\n"
             path.write_bytes(hand)
             marker.rename(backup / MARKER)
-            click(other, "Refresh from disk")
+            with exchange(other, "op", "rescan") as refreshed:
+                button(other, "Refresh from disk").click()
+            assert not refreshed.value.json()["result"].get("recovery")
             expect(
                 other.get_by_text("Review interrupted saves", exact=True)
             ).to_have_count(0)

@@ -673,6 +673,8 @@ class _EditorState extends State<Editor> {
           label: label,
           button: true,
           enabled: activate != null,
+          excludeSemantics: true,
+          onTap: activate,
           child: IconButton(onPressed: activate, icon: Icon(icon)),
         ),
       );
