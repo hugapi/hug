@@ -77,3 +77,25 @@ illustrates showing the source of a style at a selected width. In studio
 the first choice is shared across widths. A width-specific choice belongs
 only to that width range. Use the shared Rust planner for persisted meaning
 and the same Flutter controls for sample and application rendering.
+
+## Installed evidence
+
+All runs use disposable fictional data. The independent environment has
+the core and Flutter renderer installed without studio. These are private
+development builds, unrelated to the active beta slots.
+
+| Studio | Core and Flutter | Installed check |
+| --- | --- | --- |
+| e5c9eb78 | c39affd0 | Chromium opened the file and directory without importing Python. A reviewed layout excluded export, added content, rearranged tools and mapped the table and cards. Invalid input produced no write. Correction produced one write and one refresh. A resize preserved the draft. |
+| e5c9eb78 | c39affd0 | Isolated Linux desktop editor under KWin saved the fictional module layout and left the source and import sentinel untouched. Independent native app showed a generated timestamp, retained the unsent second entry through a 472 px window and back. No separate native refresh count in this check. |
+| 69aa6b84 | 564a8a71 | Installed Chromium repeated the activity workflow, then used a blank folder, typed record, stale-layout rejection, reviewed save, disposable Vim adapter at the stub, implementation, reopen and independent app correction. A third run nested the two tools in tabs, curated membership, added a new function, explicitly included and undid it, and kept a draft while switching tabs. |
+| 69aa6b84 | 564a8a71 | Native Linux editor started blank and saved a dataclass with generated timestamp, writer stub, process-local list, reader and a separate heading override. No native editor handoff or independent blank-project run in this check. |
+
+Reproduce with isolated launcher wrappers accepting `hug` followed by CLI
+arguments, one with studio and one with only the two runtime wheels.
+
+```sh
+python -IB flutter/rehearse_visual.py "$studio" --app-launcher "$runtime"
+python -IB flutter/rehearse_blank.py "$studio" --app-launcher "$runtime"
+python -IB flutter/rehearse_nested.py "$studio" --app-launcher "$runtime"
+```
