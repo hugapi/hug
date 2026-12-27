@@ -656,7 +656,9 @@ pub fn propose_result_reset(
 ) -> Option<(String, String, &'static str)> {
     let mut design = edit::read(text, scope).ok()?;
     let mappings = std::mem::take(&mut design.results);
-    // Validate everything except result mappings before examining any name.
+    // Prefills depend on the projected columns. Revalidate every connection
+    // with its view restored before returning a proposed change.
+    let prefills = std::mem::take(&mut design.prefills);
     let mut draft = describe_design(symbols, text, scope, design).ok()?;
     let mut repair = None;
     for (id, mut views) in mappings {
@@ -689,6 +691,7 @@ pub fn propose_result_reset(
         }
     }
     let (target, width) = repair?;
+    draft.design.prefills = prefills;
     // The regular writer refuses rewrites that would discard manual comments.
     let proposal = plan(symbols, text, scope, &draft.design).ok()?;
     Some((proposal, target, width))
