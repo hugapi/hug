@@ -1,15 +1,25 @@
 part of 'explorer.dart';
 
 class _Connections extends StatelessWidget {
-  const _Connections(this.model, this.tool, this.changed, this.visit);
+  const _Connections(
+    this.model,
+    this.tool,
+    this.changed,
+    this.linkView,
+    this.visit,
+  );
   final VisualDesign model;
   final String tool;
   final ValueChanged<Data?> changed;
   final ValueChanged<String> visit;
+  final ValueChanged<String?> linkView;
 
   @override
   Widget build(BuildContext context) {
     final result = model.results[tool];
+    final source = model.resultSources[tool] as String?;
+    final dependents = model.following(tool);
+    final choices = model.compatibleViews(tool);
     final writers = model.writers(tool).where(model.members.contains);
     final link = model.prefills[tool];
     final columns = model.copyColumns(tool, model.design['results']?[tool]);
@@ -61,6 +71,58 @@ class _Connections extends StatelessWidget {
             style: Theme.of(context).textTheme.bodySmall,
           ),
         ],
+        if (source != null) ...[
+          Text(
+            'View from ${name(source)} · all sizes and targets. This reader keeps its own data.',
+          ),
+          TextButton.icon(
+            icon: const Icon(Icons.edit_outlined),
+            label: Text('Edit view on ${name(source)}'),
+            onPressed: () => visit(source),
+          ),
+          OutlinedButton(
+            onPressed: () => linkView(null),
+            child: const Text('Detach and keep appearance'),
+          ),
+        ],
+        if (dependents.isNotEmpty) ...[
+          const Text('View changes also apply to'),
+          for (final target in dependents) jump(target, reader: true),
+        ],
+        if (choices.isNotEmpty)
+          OutlinedButton.icon(
+            icon: const Icon(Icons.link),
+            label: const Text('Use another result view'),
+            onPressed: () async {
+              final target = await showDialog<String>(
+                context: context,
+                builder: (ctx) => AlertDialog(
+                  title: Text('Choose a view for ${name(tool)}'),
+                  scrollable: true,
+                  content: Column(
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    children: [
+                      const Text(
+                        'Follow a reader with matching fields and types. This replaces all display settings for this result, including hidden fields and target overrides. Review data visibility before saving. Each reader keeps its own actions and records.',
+                      ),
+                      for (final id in choices)
+                        TextButton(
+                          onPressed: () => Navigator.pop(ctx, id),
+                          child: Text('Follow ${name(id)}'),
+                        ),
+                    ],
+                  ),
+                  actions: [
+                    TextButton(
+                      onPressed: () => Navigator.pop(ctx),
+                      child: const Text('Cancel'),
+                    ),
+                  ],
+                ),
+              );
+              if (context.mounted && target != null) linkView(target);
+            },
+          ),
         if (result?['page_size'] case final int size)
           Text(
             'Up to $size records per page. Older loads another page. A successful write returns to the newest records with the applied filters.',
@@ -93,7 +155,10 @@ class _Connections extends StatelessWidget {
               child: const Text('Disconnect'),
             ),
           ],
-          if (columns.isNotEmpty && destinations.isNotEmpty)
+          if ((source != null || dependents.isNotEmpty) &&
+              (result?['copy_columns'] as List? ?? const []).isNotEmpty)
+            const Text('Detach shared views before configuring prefill.')
+          else if (columns.isNotEmpty && destinations.isNotEmpty)
             OutlinedButton.icon(
               icon: const Icon(Icons.input),
               label: Text(link == null ? 'Prefill a form' : 'Edit prefill'),

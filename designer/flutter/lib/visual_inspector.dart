@@ -249,7 +249,7 @@ class VisualInspector extends StatelessWidget {
               padding: const EdgeInsets.symmetric(horizontal: 14),
               sliver: SliverToBoxAdapter(child: connections),
             ),
-          if (result != null)
+          if (result != null && result['view_source'] == null)
             _Result(
               initialTarget: initialResultTarget,
               onTarget: onResultTarget,

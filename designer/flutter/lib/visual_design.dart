@@ -97,6 +97,19 @@ class VisualDesign {
     try {
       apply();
       final shown = members.toSet();
+      for (final pair in resultSources.entries) {
+        if (!shown.contains(pair.key) ||
+            !shown.contains(pair.value) ||
+            usesPrefill(pair.key) ||
+            usesPrefill(pair.value) ||
+            design['results'][pair.key] != null ||
+            (design['results'][pair.value] as Data?)?.isNotEmpty != true) {
+          draft = jsonDecode(before);
+          rejection =
+              'Detach the view on ${pair.key} first. It follows ${pair.value}.';
+          return;
+        }
+      }
       for (final reader in shown) {
         if (results[reader]?['page_size'] != null &&
             !writers(reader).any(shown.contains)) {
@@ -335,7 +348,10 @@ class VisualDesign {
       if (result != null)
         'result': {
           ...result as Data,
-          'presentation': design['results']?[key] ?? <String, dynamic>{},
+          'presentation':
+              design['results']?[resultSources[key] ?? key] ??
+              <String, dynamic>{},
+          if (resultSources.containsKey(key)) 'view_source': resultSources[key],
         },
     };
   }
@@ -618,7 +634,7 @@ class VisualDesign {
         if (settings.isEmpty) design.remove('forms');
       }
       final value = item['result']?['presentation'] as Data?;
-      if (value != null) {
+      if (value != null && !resultSources.containsKey(item['target'])) {
         final views = design['results'] as Data;
         if (value.isEmpty) {
           views.remove(item['target']);
@@ -628,6 +644,69 @@ class VisualDesign {
       }
       if (jsonEncode(raw) != jsonEncode(peers[idx])) arrange(list);
     }, typing: item['text'] != raw['text'] ? id : null);
+  }
+
+  Data get resultSources => design['result_sources'] ?? <String, dynamic>{};
+
+  bool usesPrefill(String id) =>
+      prefills.containsKey(id) || prefills.values.any((p) => p['target'] == id);
+
+  List<String> following(String source) => [
+    for (final e in resultSources.entries)
+      if (e.value == source) e.key,
+  ];
+
+  // Match only the ordered, public result shape. Reader settings, paging
+  // and links to writers always stay with the original function.
+  List<String> compatibleViews(String destination) {
+    final result = results[destination];
+    if (result == null ||
+        usesPrefill(destination) ||
+        resultSources.containsKey(destination) ||
+        resultSources.containsValue(destination) ||
+        !members.contains(destination))
+      return [];
+    String shape(Data row) => jsonEncode([
+      row['columns'],
+      [
+        for (final f in row['fields'] ?? const []) [f['name'], f['kind']],
+      ],
+    ]);
+    final expected = shape(result);
+    return [
+      for (final key in members)
+        if (key != destination &&
+            !usesPrefill(key) &&
+            !resultSources.containsKey(key) &&
+            results[key] != null &&
+            (design['results'][key] as Data?)?.isNotEmpty == true &&
+            shape(results[key]) == expected)
+          key,
+    ];
+  }
+
+  void followView(String destination, String source) {
+    if (!compatibleViews(destination).contains(source)) {
+      rejection =
+          'Choose a visible reader with the same ordered fields and types.';
+      return;
+    }
+    edit(() {
+      design['results'].remove(destination);
+      (design['result_sources'] ??= <String, dynamic>{})[destination] = source;
+    });
+  }
+
+  void detachView(String destination) {
+    final source = resultSources[destination];
+    if (source == null) return;
+    edit(() {
+      design['results'][destination] = jsonDecode(
+        jsonEncode(design['results'][source]),
+      );
+      resultSources.remove(destination);
+      if (resultSources.isEmpty) design.remove('result_sources');
+    });
   }
 
   Data get prefills => design['prefills'] ?? <String, dynamic>{};
@@ -733,6 +812,11 @@ class VisualDesign {
       for (final link in links.values) {
         link['target'] = rename(link['target']);
       }
+    }
+    if (visual['result_sources'] case final Data linked) {
+      visual['result_sources'] = {
+        for (final e in linked.entries) rename(e.key): rename(e.value),
+      };
     }
     visual['results'] = remap(visual['results']);
     final org = updated['organization'] as Data;

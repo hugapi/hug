@@ -49,6 +49,56 @@ Data visualSource() => {
 };
 
 void main() {
+  test('Share a mapping without sharing reader facts, detach and undo', () {
+    final source = jsonDecode(jsonEncode(visualSource())) as Data;
+    source['results'][exportKey] = <String, dynamic>{
+      ...source['results'][result],
+      'after': [create],
+    };
+    source['design']['results'][result] = {
+      'shared': {'kind': 'cards', 'title': 'title'},
+    };
+    final model = VisualDesign(source);
+    expect(model.compatibleViews(exportKey), [result]);
+    model.followView(exportKey, result);
+    expect(model.resultSources, {exportKey: result});
+    expect(model.following(result), [exportKey]);
+    Data preview(String reader) =>
+        model.preview.firstWhere((b) => b['target'] == reader);
+    expect(preview(exportKey)['result']['after'], [create]);
+    expect(preview(result)['result']['after'], isNull);
+    void map(String kind) {
+      final block = preview(result);
+      block['result']['presentation'] = {
+        'shared': {'kind': kind},
+      };
+      model.update(block);
+    }
+
+    map('grid');
+    expect(
+      preview(exportKey)['result']['presentation']['shared']['kind'],
+      'grid',
+    );
+    model.exclude(result);
+    expect(model.rejection, contains('Detach'));
+    model.detachView(exportKey);
+    expect(model.resultSources, isEmpty);
+    map('list');
+    expect(
+      preview(exportKey)['result']['presentation']['shared']['kind'],
+      'grid',
+    );
+    model.step(redo: false);
+    model.step(redo: false);
+    expect(model.resultSources, {exportKey: result});
+    expect(model.design['results'].containsKey(exportKey), false);
+    model.step(redo: true);
+    expect(model.resultSources, isEmpty);
+    source['results'][exportKey]['columns'] = ['title'];
+    expect(model.compatibleViews(exportKey), isEmpty);
+  });
+
   test('Paged reader cannot outlive its last writer in a draft', () {
     final source = jsonDecode(jsonEncode(visualSource())) as Data;
     source['results'][result]['page_size'] = 2;

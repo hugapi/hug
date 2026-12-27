@@ -59,6 +59,13 @@ class _CanvasState extends State<_Canvas> {
   String? get repairNotice {
     final reset = model.source['result_reset'] as Data?;
     if (reset == null) return null;
+    if (reset['unlinks'] case final List links) {
+      final affected = [
+        for (final link in links)
+          '${link["target"]} followed ${link["source"]}',
+      ];
+      return 'These readers can no longer share a view. This draft removes only the links below. Check which fields become visible before saving.\n${affected.join("\n")}';
+    }
     if (reset['changes'] case final List changes) {
       final affected = [
         for (final item in changes) '${item["target"]} · ${item["width"]}',
@@ -583,6 +590,9 @@ class _CanvasState extends State<_Canvas> {
       message: [
         model.scope,
         ..._strings(reply["review"]),
+        if (!history)
+          for (final e in model.resultSources.entries)
+            '${e.key} follows the appearance of ${e.value}. Each reader still loads its own records.',
         if (repairNotice case final String notice) notice,
         if (reply['adaptive'] != null) _reason(reply['adaptive']),
         if (!creating && !history) 'Visibility changes only this interface. Python and access controls stay the same.',
@@ -1800,6 +1810,13 @@ class _CanvasState extends State<_Canvas> {
               model,
               block['target'],
               (link) => setState(() => model.prefill(block['target'], link)),
+              (source) => setState(() {
+                if (source == null) {
+                  model.detachView(block['target']);
+                } else {
+                  model.followView(block['target'], source);
+                }
+              }),
               (tool) {
                 final node = VisualDesign.flatten(model.visible)
                     .where((b) => b['target'] == tool)
