@@ -1427,6 +1427,48 @@ def _manual_form(session, form, functions, forms):
     return False
 
 
+def _result_views(visual, tools):
+    """Reuse only a checked presentation. Keep each reader’s own invocation and data."""
+    from copy import deepcopy
+
+    design = visual["design"]
+    views = dict(design.get("results", {}))
+    sources = design.get("result_sources", {})
+    shapes = visual.get("results", {})
+    links = design.get("prefills", {})
+    prefills = set(links).union(link.get("target") for link in links.values())
+    for target, source in sources.items():
+        if (
+            target not in tools
+            or source not in tools
+            or source in sources
+            or target in views
+            or not any(views.get(source, {}).values())
+            or target in prefills
+            or source in prefills
+        ):
+            raise Unsupported(
+                "Restore both visible readers and one original view or detach the shared view in hug studio."
+            )
+        original = shapes.get(source, {})
+        destination = shapes.get(target, {})
+        columns = original.get("columns")
+        fields = original.get("fields")
+        if (
+            not columns
+            or not fields
+            or columns != destination.get("columns")
+            or fields != destination.get("fields")
+            or columns != [field.get("name") for field in fields]
+            or any(not field.get("kind") for field in fields)
+        ):
+            raise Unsupported(
+                "Shared result fields changed. Review the reader columns and types in hug studio."
+            )
+        views[target] = deepcopy(views[source])
+    return views
+
+
 def _visual_nodes(session, forms, presentation, functions=()):
     """Place already approved controls. The design must never resolve a callable."""
     visual = presentation["visual"]
@@ -1450,7 +1492,7 @@ def _visual_nodes(session, forms, presentation, functions=()):
         tool.update(clear_on_success=clear, focus_on_success=focus)
         if "confirmation" in options:
             tool["confirmation"] = options["confirmation"]
-    for target, view in design.get("results", {}).items():
+    for target, view in _result_views(visual, tools).items():
         if target not in tools:  # Retain settings for omitted tools only on disk.
             continue
         tool = tools[target]

@@ -237,6 +237,99 @@ wide = { kind = "table", fields = ["timestamp", "title"] }
         reply = session.respond({"action": "submit", "id": "activities", "values": {}})
         self.assertEqual(reply["records"]["rows"], [])
 
+    def test_shared_view_keeps_reads_and_explicit_submissions_independent(self):
+        self.path.write_text(
+            ACTIVITIES
+            + """
+def archived() -> list[Activity]:
+    from pathlib import Path
+    Path("invoked").touch()
+    return [Activity("Hike", "Kim")]
+""",
+            encoding="utf-8",
+        )
+        path, names, text, settings = runtime.select(".")
+        visual = settings["visual"]
+        other = "activities.py:archived"
+        visual["design"]["result_sources"] = {other: HISTORY}
+        session = runtime.Session()
+        module = _worker._load(path)
+        _worker._async_worker(
+            lambda aw: runtime.prepare(session, module, path, names, aw, text, settings)
+        )
+        tools = {
+            n["id"]: n
+            for n in session.respond({"action": "open"})["root"]["children"]
+            if "id" in n
+        }
+        live = tools["activities"]
+        manual = tools["archived"]
+        self.assertEqual(live["presentation"], VIEW)
+        self.assertEqual(manual["presentation"], VIEW)
+        self.assertIsNot(live["presentation"]["wide"], manual["presentation"]["wide"])
+        self.assertEqual(live["kind"], "table")
+        self.assertEqual(manual["kind"], "form")
+        self.assertNotIn("refresh", manual)
+        self.assertNotIn(other, visual["design"]["results"])
+        self.assertIn("error", session.respond({"action": "read", "id": "archived"}))
+        self.assertEqual(session.respond(READ)["rows"], [])
+        self.assertFalse(Path("invoked").exists())
+        reply = session.respond({"action": "submit", "id": "archived", "values": {}})
+        self.assertEqual(reply["records"]["rows"][0][:2], ["Hike", "Kim"])
+        self.assertTrue(Path("invoked").exists())
+        self.assertEqual(session.respond(READ)["rows"], [])
+
+    def test_shared_views_require_both_active_readers_and_matching_public_shapes(self):
+        _, _, _, settings = runtime.select(".")
+        visual = settings["visual"]
+        other = "activities.py:archived"
+        src = visual["results"][HISTORY]
+        columns = src["columns"]
+        session = runtime.Session()
+        session.record_columns["archived"] = columns, set()
+        session.record_columns["activities"] = columns, set()
+        forms = [
+            {"id": "activities", "kind": "form"},
+            {"id": "archived", "kind": "form"},
+        ]
+        links = {other: HISTORY}
+        design = visual["design"] | {"result_sources": links, "blocks": []}
+        visual["design"] = design
+        shapes = visual["results"] = {HISTORY: src, other: src | {"after": ["record"]}}
+        self.assertEqual(
+            runtime._visual_nodes(session, forms, settings)[1]["presentation"], VIEW
+        )
+        for subset in ([], forms[:1], forms[1:]):
+            with self.assertRaises(runtime.Unsupported):
+                runtime._visual_nodes(session, subset, settings)
+        for change in (
+            {"results": {}},
+            {"results": {HISTORY: {}}},
+            {"results": {HISTORY: VIEW, other: VIEW}},
+            {"result_sources": {other: other}},
+            {"result_sources": {other: HISTORY, HISTORY: other}},
+            {"result_sources": {other: HISTORY, HISTORY: "activities.py:more"}},
+            {"prefills": {other: {}}},
+            {"prefills": {HISTORY: {}}},
+            {"prefills": {"activities.py:third": {"target": other}}},
+        ):
+            visual["design"] = design | change
+            with self.subTest(change=change), self.assertRaises(runtime.Unsupported):
+                runtime._visual_nodes(session, forms, settings)
+        visual["design"] = design
+        for stale in (
+            {},
+            src | {"columns": columns[::-1]},
+            src | {"fields": [f | {"kind": "int"} for f in src["fields"]]},
+        ):
+            shapes[other] = stale
+            with self.assertRaises(runtime.Unsupported):
+                runtime._visual_nodes(session, forms, settings)
+        shapes[other] = src
+        session.record_columns["archived"] = columns[::-1], set()
+        with self.assertRaisesRegex(runtime.Unsupported, "result fields changed"):
+            runtime._visual_nodes(session, forms, settings)
+
     def test_named_scope_isolation(self):
         self.assertNotIn("visual", runtime.select("create_activity")[3])
 
