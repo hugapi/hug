@@ -894,34 +894,71 @@ def _visual_nodes(session, forms, presentation):
 
     if not design.get("blocks"):
         return forms
-    children = []
-    for block in design["blocks"]:
-        if block["kind"] == "tool":
-            if tool := tools.pop(block["target"], None):
-                children.append(tool)
-        elif block["kind"] in ("heading", "text", "spacer"):
-            children.append(block)
-        else:
+
+    def place(block, nested=False):
+        kind = block["kind"]
+        if kind == "tool":
+            control = tools.pop(block["target"], None)
+            if control is None:
+                return None
+            if not nested and block.keys() <= {"id", "kind", "target"}:
+                return control
+            return dict(block, visual_block=True, control=control)
+        if kind in ("row", "column", "stack", "grid", "group", "card", "tabs"):
+            items = [
+                node
+                for child in block.get("children", [])
+                if (node := place(child, True)) is not None
+            ]
+            return dict(block, visual_block=True, children=items)
+        if kind in ("heading", "text", "spacer"):
+            if not nested and block.keys() <= {"id", "kind", "text"}:
+                return block
+        elif kind not in ("label", "help", "divider", "icon"):
             raise Unsupported("Update hug-flutter to render this layout block.")
+        return dict(block, visual_block=True)
+
+    children = [node for block in design["blocks"] if (node := place(block)) is not None]
     # Unplaced tools keep the inherited order from the reviewed module sections.
     children.extend(tools.values())
     if presentation["layout"] != "sidebar":
         return children
 
-    # Keep content beside its tool. Only tools are selectable sidebar destinations.
+    def controls(node):
+        if node["kind"] in ("form", "table"):
+            yield node
+        elif "control" in node:
+            yield node["control"]
+        else:
+            for child in node.get("children", []):
+                yield from controls(child)
+
+    # One sidebar destination per composed group. Never split a container
+    # across destinations or duplicate an interactive control.
     pages = []
     pending = []
     for node in children:
-        if node["kind"] not in ("form", "table"):
+        items = list(controls(node))
+        if not items:
             pending.append(node)
             continue
+        first = items[0]
         page = {
-            k: node[k]
+            k: first[k]
             for k in ("id", "title", "description", "group", "columns")
-            if k in node
+            if k in first
         }
-        if "fields" in node:
-            page["fields"] = [{"label": field["label"]} for field in node["fields"]]
+        if "fields" in first:
+            page["fields"] = [{"label": field["label"]} for field in first["fields"]]
+        if node.get("label") or len(items) > 1:
+            titles = [item.get("title", item["id"]) for item in items]
+            page["title"] = node.get("label") or " / ".join(titles)
+            page["description"] = " ".join(
+                value
+                for item in items
+                for value in (item["id"], item.get("title"), item.get("description"))
+                if value
+            )
         pages.append({**page, "kind": "column", "children": [*pending, node]})
         pending = []
     if not pages:
