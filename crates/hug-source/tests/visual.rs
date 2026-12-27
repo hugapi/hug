@@ -413,3 +413,32 @@ blocks=[{ id="head", kind="heading", text="Members only" }]
         assert_eq!(resolve(&hidden, file).0.layout, "single");
     }
 }
+
+#[test]
+fn repair_both_widths_without_discarding_the_shared_view() {
+    use hug_source::adaptive::visual::propose_result_resets;
+    let symbols = tools();
+    let mut saved = sample();
+    let target = "activities.py:activities";
+    let views = saved.results.get_mut(target).unwrap();
+    views.shared = Some(serde_json::from_value(json!({"kind":"list","title":"title"})).unwrap());
+    let before = plan(&symbols, BASE, SCOPE, &saved).unwrap();
+    let stale = before
+        .replace("timestamp", "old_time")
+        .replace("author", "old_author");
+    let repair = propose_result_resets(&symbols, &stale, SCOPE).unwrap();
+    assert_eq!(
+        repair.resets,
+        vec![(target.into(), "narrow"), (target.into(), "wide")]
+    );
+    let remaining = saved.results.get_mut(target).unwrap();
+    remaining.narrow = None;
+    remaining.wide = None;
+    assert_eq!(
+        describe(&symbols, &repair.proposal, SCOPE).unwrap().design,
+        saved
+    );
+    assert!(repair.proposal.starts_with(BASE));
+    assert!(propose_result_resets(&symbols, &before, SCOPE).is_none());
+    assert!(propose_result_resets(&symbols, &stale.replace("tool_42", "bad id"), SCOPE).is_none());
+}
