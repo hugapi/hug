@@ -39,7 +39,7 @@ fn public_facts_only() {
     for text in [JOURNAL.to_owned(), JOURNAL.replace('\n', "\r\n")] {
         assert_eq!(
             model(&text),
-            json!({"records":[
+            json!({"groups":[], "records":[
                 {"name":"Activity","line":8,"fields":[
                     {"name":"title","kind":"str","optional":false},
                     {"name":"archived","kind":"bool","optional":false},
@@ -132,7 +132,7 @@ fn avoid_claims_about_shadowed_or_unexported_records() {
     ] {
         assert_eq!(
             model(&format!("{JOURNAL}{suffix}\n")),
-            json!({"records":[]})
+            json!({"groups":[], "records":[]})
         );
     }
     for suffix in ["Activity = object", "__all__ = ['Appointment']"] {
@@ -165,4 +165,105 @@ fn references_require_an_earlier_collection_and_bound_expansion() {
     assert!(describe(Path::new("file.py"), &source)
         .unwrap_err()
         .contains("inspection limit"));
+}
+
+const LINKED: &str = r#"import hug
+from hug import sync
+from dataclasses import dataclass
+from datetime import datetime
+from typing import Annotated
+
+@dataclass
+class Activity:
+    title: str
+    archived: bool = False
+
+@dataclass
+class Person:
+    name: str
+
+db = hug.store.sqlite("sensitive-location.sqlite")
+_activities = db.collection("sensitive-table", Activity)
+people = db.collection("people", Person)
+ActivityID = Annotated[int, hug.Reference(_activities, label="title", archived="archived")]
+PersonID = Annotated[int, hug.Reference(people, label="name")]
+
+@dataclass
+class Event:
+    activity: ActivityID
+    person: PersonID
+    occurred: datetime
+    note: str = ""
+
+events = db.collection("events", Event)
+"#;
+
+const KEY: &str =
+    "model = sync.model(_activities, people, events, unique={Event: [('activity','person')]})\n";
+
+#[test]
+fn only_explicit_reference_keys_on_their_own_group() {
+    let data=model(&format!("{LINKED}ordinary = sync.model(_activities, people, events)\n{KEY}another = hug.sync.model(events, people, _activities, unique={{Event: (('person',), ('person','activity'))}})\n"));
+    assert_eq!(
+        data["groups"],
+        json!([
+            {"models":["Activity","Person","Event"],"unique":[]},
+            {"models":["Activity","Person","Event"],"unique":[{"model":"Event","fields":["activity","person"]}]},
+            {"models":["Event","Person","Activity"],"unique":[{"model":"Event","fields":["person"]},{"model":"Event","fields":["person","activity"]}]}
+        ])
+    );
+    for marker in [
+        "sensitive-",
+        "_activities",
+        "ordinary",
+        "ActivityID",
+        "another",
+    ] {
+        assert!(!data.to_string().contains(marker));
+    }
+}
+
+#[test]
+fn never_infer_a_partial_group() {
+    let source = format!("{LINKED}{KEY}");
+    for invalid in [
+        source.replace("from hug import sync", "from elsewhere import sync"),
+        source.replace("people, events, unique", "events, unique"),
+        source.replace(
+            "activities, people, events",
+            "activities, people, people, events",
+        ),
+        source.replace(
+            "people = db.",
+            "other = hug.store.sqlite('b')\npeople = other.",
+        ),
+        source.replace(
+            "model = sync.model(_activities",
+            "other = db.collection('other', Activity)\nmodel = sync.model(other",
+        ),
+        source.replace(
+            "model = sync.model(_activities",
+            "model = sync.model(*items",
+        ),
+        source.replace(
+            "\"people\", Person",
+            "\"people\", Person, check_update=rule",
+        ),
+        source.replace("note: str", "_note: str"),
+        source.replace("note: str", "note: Unknown"),
+        source.replace("note: str", "note: list[Activity]"),
+        source.replace("'activity','person'", "'activity','note'"),
+        source.replace("'activity','person'", "'activity','activity'"),
+        source.replace("'activity','person'", "'activity',lookup()"),
+        source.replace("('activity','person')", "['activity','person']"),
+        source.replace("unique=", "other="),
+        source.replace("Event: [", "Person: ["),
+        format!("{source}sync = other\n"),
+        format!("{source}sync.model = other\n"),
+        format!("{source}events = other\n"),
+        format!("{source}model = other\n"),
+        format!("{KEY}{LINKED}"),
+    ] {
+        assert_eq!(model(&invalid)["groups"], json!([]), "{invalid}");
+    }
 }
