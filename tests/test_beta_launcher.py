@@ -100,6 +100,21 @@ class BetaLauncher(unittest.TestCase):
         )
         return slot
 
+    def test_flutter_replaces_both_qt_wheels_and_rejects_mixed_receipts(self):
+        validate = self.switch.__globals__["validate"]
+        report = receipt(self.artifacts, "d")
+        wheels = report["previews"]["wheels"]
+        flutter = "hug_flutter-0.1.0a1-py3-none-linux_x86_64.whl"
+        wheels[flutter] = "e" * 64
+        for name in WHEELS[2:]:
+            with self.assertRaises(ValueError):
+                validate(report)
+            del wheels[name]
+        self.assertEqual(set(validate(report)), {*WHEELS[:2], flutter})
+        wheels[flutter] = "bad"
+        with self.assertRaises(ValueError):
+            validate(report)
+
     def test_unchanged_update_and_retested_rollback(self):
         first = self.activate()
         self.stage("b")

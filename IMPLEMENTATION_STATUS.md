@@ -1,8 +1,8 @@
 # Implementation status
 
-The [Flutter-first checkpoint](FLUTTER_FIRST.md) uses core 907fd808,
-studio b7a20553 and flutter-e88337d7ac56d771. Run `hug-flutter` in a
-fresh beta shell to select it for apps and studio. Qt retirement is pending.
+The [Flutter-first checkpoint](FLUTTER_FIRST.md) uses core 60c42d84 and
+studio 541bdde6. New beta terminals use Flutter for apps and studio.
+The installed environment is Qt-free. Source retirement remains open.
 
 The current priority is [private beta 1](PRIVATE_BETA.md). Production gates remain open.
 

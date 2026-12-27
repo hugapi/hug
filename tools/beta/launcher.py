@@ -84,10 +84,19 @@ def describe(report):
     )
 
 
+def packaged_flutter(report):
+    return any(name.startswith("hug_flutter-") for name in report["previews"]["wheels"])
+
+
 def validate(report):
     pair = report["previews"]
     core = report["candidate"]
     wheels = pair["wheels"]
+    expected = {"hug", "hug_studio"}
+    if packaged_flutter(report):
+        expected.add("hug_flutter")
+    else:
+        expected.update(("pyside6_essentials", "shiboken6"))
     if (
         report["platform"] != "linux-x86_64"
         or report["protocol_upgrade_and_rollback"] != "passed"
@@ -96,9 +105,8 @@ def validate(report):
         or pair["web"] != "ready"
         or not core["wheel"]["name"].startswith("hug-")
         or wheels.get(core["wheel"]["name"]) != core["wheel"]["sha256"]
-        or len(wheels) != 4
-        or {name.partition("-")[0] for name in wheels}
-        != {"hug", "hug_studio", "pyside6_essentials", "shiboken6"}
+        or len(wheels) != len(expected)
+        or {name.partition("-")[0] for name in wheels} != expected
         or not all(
             re.fullmatch(r"[A-Za-z0-9_.+-]+\.whl", name)
             and re.fullmatch("[a-f0-9]{64}", sha)
@@ -126,6 +134,7 @@ def environment(slot):
             "PYTHONPATH",
             "PYTHONHOME",
             "HUG_FLUTTER_PREVIEW",
+            "HUG_APP_RENDERER",
             "BASH_ENV",
             "ENV",
             "PROMPT_COMMAND",
@@ -295,12 +304,20 @@ def main(args):
     if args in (["update"], ["rollback"]):
         switch(args[0])
         return
-    if args and args != ["status"] and args[0] not in ("hug", "python"):
-        print("Use start [status | update | rollback | hug ... | python ...].")
+    previous = args[:1] == ["previous"]
+    if previous:
+        args = args[1:]
+    if args and args[0] not in ("hug", "python") and (previous or args != ["status"]):
+        print(
+            "Use start [status | update | rollback | previous | hug ... | python ...]."
+        )
         return 2
     check_home(HOME)
     state = active()
-    slot = HOME / "versions" / state["current"]
+    selected = state["previous" if previous else "current"]
+    if not selected:
+        raise ValueError("No previous installation available.")
+    slot = HOME / "versions" / selected
     report = read(slot / "pair.json")
     version = describe(report)
     preview = preview_for(slot)
@@ -314,17 +331,22 @@ def main(args):
         available = read(HOME / "next.json")
         if available != report:
             print("Available", describe(available))
-        if preview:
+        if packaged_flutter(report):
+            print("Flutter applications and studio")
+        elif preview:
             print("Flutter preview", preview.name)
         print("Projects", HOME / "projects")
         return
     env = environment(slot)
     env["HUG_BETA_VERSION"] = version
-    if preview:
+    if packaged_flutter(report):
+        env["HUG_APP_RENDERER"] = "flutter"
+    elif preview:
         env["HUG_FLUTTER_PREVIEW"] = str(preview)
     if args:
         if (
-            args[0] == "hug"
+            not packaged_flutter(report)
+            and args[0] == "hug"
             and args[1:2] in (["ui"], ["web"], ["design"])
             and (
                 args[2:3] == ["--flutter"]

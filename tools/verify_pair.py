@@ -142,9 +142,14 @@ def launch(command, project, env, *, native):
         raise RuntimeError("Studio did not start. Check the wheel pair and protocol.")
 
 
-def verify(core, studio, qt):
+def verify(core, studio, qt, *, flutter=None):
+    if flutter and (qt or sys.platform != "linux"):
+        raise ValueError("Use a dedicated Linux Flutter installation.")
     paths = [core, studio, *qt]
     names = ["hug", "hug_studio", *(["pyside6_essentials", "shiboken6"] if qt else [])]
+    if flutter:
+        paths.append(flutter)
+        names.append("hug_flutter")
     hashes = {}
     for path, name in zip(paths, names, strict=True):
         if path.suffix != ".whl" or path.name.split("-")[0].lower() != name:
@@ -196,7 +201,7 @@ def verify(core, studio, qt):
             "--only-binary=:all:",
             f"{core.resolve()}{extra}",
             f"{studio.resolve()}" + ("[native]" if qt else ""),
-            *(p.resolve() for p in qt),
+            *(p.resolve() for p in paths[2:]),
         )
         report = json.loads((root / "install.json").read_bytes())
         installed = [
@@ -210,7 +215,25 @@ def verify(core, studio, qt):
         tag = protocol.partition("+protocol.")[2]
         if tag not in {"24", "25", "26", "27", "28"}:
             raise RuntimeError("Expected Hug protocol 24, 25, 26, 27 or 28.")
-        launch([cli, "design", "--web", "--no-open", NAME], project, env, native=False)
+        if flutter:
+            subprocess.run(
+                [python, "-IB", ROOT / "tools/beta/smoke.py", protocol],
+                cwd=root,
+                env=env,
+                timeout=60,
+                check=True,
+            )
+            subprocess.run(
+                ["/usr/bin/python3", "-IB", ROOT / "flutter/check_native_pair.py", cli],
+                cwd=root,
+                env=env,
+                timeout=120,
+                check=True,
+            )
+        else:
+            launch(
+                [cli, "design", "--web", "--no-open", NAME], project, env, native=False
+            )
         if qt:
             env["PAIR_READY"] = str(root / "ready")
             site = Path(
@@ -231,7 +254,7 @@ def verify(core, studio, qt):
         "wheels": hashes,
         "protocol": protocol,
         "web": "ready",
-        "native": "ready" if qt else "not requested",
+        "native": "ready" if qt or flutter else "not requested",
     }
 
 

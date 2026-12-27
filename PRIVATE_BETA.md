@@ -1,8 +1,8 @@
 # hug 3 private beta 1
 
-The [Flutter-first checkpoint](FLUTTER_FIRST.md) uses core 907fd808,
-studio b7a20553 and flutter-e88337d7ac56d771. Run `hug-flutter` in a
-fresh beta shell to select it for apps and studio. Qt retirement is pending.
+The [Flutter-first checkpoint](FLUTTER_FIRST.md) uses core 60c42d84 and
+studio 541bdde6. New beta terminals use Flutter for apps and studio.
+The installed environment is Qt-free. Source retirement remains open.
 
 For [independent execution](MORNING.md), open a fresh beta terminal and
 type `hug-execution`. The separate worker and Lambda ZIP builder work

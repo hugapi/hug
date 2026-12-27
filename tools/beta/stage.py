@@ -18,8 +18,9 @@ def main():
         type=Path,
         help="Include the pinned SDK from this offline wheelhouse",
     )
-    for name in ("home", "report", "wheelhouse", "qt"):
+    for name in ("home", "report", "wheelhouse"):
         parser.add_argument(name, type=Path)
+    parser.add_argument("qt", type=Path, nargs="?")
     args = parser.parse_args()
     os.umask(0o077)
     launcher = runpy.run_path(str(HERE / "launcher.py"))
@@ -33,6 +34,8 @@ def main():
         directory = args.wheelhouse if name.startswith("hug") else args.qt
         if name in launcher["AWS_SDK"]:
             directory = args.aws_sdk
+        if directory is None:
+            parser.error("The previous preview requires a Qt wheelhouse.")
         source = directory / name
         # Maintainer wheelhouses may link to a local artifact cache.
         if launcher["digest"](source.resolve(strict=True)) != sha:
