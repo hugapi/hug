@@ -278,6 +278,7 @@ fn select_body(
             public: exports.includes(name),
             return_type: return_annotation(function, hints),
             output_fields: output.map(|(_, fields)| fields.to_vec()),
+            visual_list: hints.records.lists.remove(&function.start()),
             is_async: function.is_async,
             fields,
             requires_private_input: requires_private_input(function),

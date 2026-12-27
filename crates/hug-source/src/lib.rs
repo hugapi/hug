@@ -100,6 +100,10 @@ pub struct Symbol {
     pub return_type: Option<String>,
     #[serde(skip_serializing_if = "Option::is_none")]
     pub output_fields: Option<Vec<OutputField>>,
+    /// Scalar display kinds from a verified local dataclass. This omits
+    /// constraints and choice domains, so keep it out of API snapshots.
+    #[serde(skip)]
+    pub(crate) visual_list: Option<Vec<OutputField>>,
     pub is_async: bool,
     pub fields: Vec<StaticField>,
     /// A temporary command cannot supply these inputs. Keep their names private.

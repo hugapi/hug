@@ -3,17 +3,22 @@
 use super::{
     aliases::Aliases, bindings::Names, exports::Exports, parameter, redaction, simple_type,
 };
-use crate::StaticField;
+use crate::{OutputField, StaticField};
 use ruff_python_ast::{Expr, Number, Stmt, StmtClassDef};
 use ruff_text_size::{Ranged, TextSize};
 use std::collections::{BTreeMap, BTreeSet};
 
 #[derive(Default)]
-pub(super) struct Records<'a>(BTreeMap<&'a str, Record>);
+pub(super) struct Records<'a> {
+    types: BTreeMap<&'a str, Record>,
+    pub(super) lists: BTreeMap<TextSize, Vec<OutputField>>,
+}
 
 struct Record {
     end: TextSize,
     leaves: Vec<StaticField>,
+    columns: Vec<OutputField>,
+    list_cost: usize,
     records: usize,
     depth: usize,
 }
@@ -21,7 +26,24 @@ struct Record {
 impl Records<'_> {
     fn earlier(&self, ty: &Expr) -> Option<&Record> {
         let Expr::Name(id) = ty else { return None };
-        self.0.get(id.id.as_str()).filter(|r| r.end < ty.start())
+        self.types
+            .get(id.id.as_str())
+            .filter(|r| r.end < ty.start())
+    }
+
+    fn list(&self, expr: &Expr, budget: &mut usize) -> Option<Vec<OutputField>> {
+        let Expr::Subscript(sub) = expr else {
+            return None;
+        };
+        if !matches!(sub.value.as_ref(), Expr::Name(n) if n.id == "list") {
+            return None;
+        }
+        let record = self.earlier(&sub.slice)?;
+        if record.records != 1 || record.columns.len() > 512 {
+            return None;
+        }
+        *budget = budget.checked_sub(record.list_cost)?;
+        Some(record.columns.clone())
     }
 
     pub(super) fn expand(&self, ty: &Expr, root: &str) -> Option<Vec<StaticField>> {
@@ -121,6 +143,8 @@ fn describe(
     let mut record = Record {
         end: class.end(),
         leaves: Vec::new(),
+        columns: Vec::new(),
+        list_cost: 0,
         records: 1,
         depth: 1,
     };
@@ -150,17 +174,34 @@ fn describe(
             return None;
         }
         let ty = a.annotation.as_ref();
-        // An init=False timestamp never participates in constructor ordering.
+        // Neither generated timestamps nor private literal defaults
+        // with init=False participate in constructor ordering.
         if let Some(Expr::Call(call)) = a.value.as_deref() {
             if !field
-                || !datetime
-                || name.starts_with('_')
-                || redaction(name).1
-                || pending.is_some()
-                || !matches!(ty, Expr::Name(n) if n.id == "datetime")
                 || !matches!(call.func.as_ref(), Expr::Name(n) if n.id == "field")
                 || !call.arguments.args.is_empty()
                 || !matches!(call.arguments.find_keyword("init")?.value, Expr::BooleanLiteral(ref b) if !b.value)
+            {
+                return None;
+            }
+            if name.starts_with('_') {
+                // A plain private default is never a public input or output.
+                // Keep computed defaults and arbitrary factories unresolved.
+                if call.arguments.keywords.len() != 2
+                    || !matches!(ty, Expr::Name(n) if n.id == "str" && names.unbound("str"))
+                    || !matches!(
+                        call.arguments.find_keyword("default")?.value,
+                        Expr::StringLiteral(_)
+                    )
+                {
+                    return None;
+                }
+                continue;
+            }
+            if !datetime
+                || redaction(name).1
+                || pending.is_some()
+                || !matches!(ty, Expr::Name(n) if n.id == "datetime")
             {
                 return None;
             }
@@ -174,6 +215,11 @@ fn describe(
                 2 if now(&call.arguments.find_keyword("default_factory")?.value) => {}
                 _ => return None,
             }
+            record.columns.push(OutputField {
+                name: name.into(),
+                kind: "datetime".into(),
+                fields: None,
+            });
             continue;
         }
         optional |= a.value.is_some();
@@ -268,7 +314,13 @@ fn describe(
             &mut record.leaves,
         );
         record.leaves.last()?.control?;
+        record.columns.push(OutputField {
+            name: name.into(),
+            kind: if kind == "choice" { "str" } else { kind }.into(),
+            fields: None,
+        });
     }
+    record.list_cost = record.columns.iter().map(|f| 128 + f.name.len()).sum();
     (pending.is_none() && !record.leaves.is_empty()).then_some(record)
 }
 
@@ -300,6 +352,7 @@ pub(super) fn collect<'a>(
     let mut datetime = false;
     let mut field = false;
     let mut budget = 4 * 1024 * 1024usize;
+    let mut list_budget = 4 * 1024 * 1024usize;
     for stmt in body {
         match stmt {
             Stmt::ImportFrom(i) if i.level == 0 => {
@@ -336,11 +389,25 @@ pub(super) fn collect<'a>(
                         field && names.unique("field"),
                         &mut budget,
                     ) {
-                        found.0.insert(name, record);
+                        found.types.insert(name, record);
                     }
                 }
             }
-            Stmt::FunctionDef(f) if !found.0.is_empty() => {
+            Stmt::FunctionDef(f) if !found.types.is_empty() => {
+                // Prefer complete output evidence when available. For flat
+                // classes with defaults or generated members, retain only
+                // display facts using the same verified declaration above.
+                if !aliases.outputs.contains_key(&f.start())
+                    && bindings.as_ref().is_some_and(|n| n.unbound("list"))
+                {
+                    if let Some(columns) = f
+                        .returns
+                        .as_deref()
+                        .and_then(|ty| found.list(ty, &mut list_budget))
+                    {
+                        found.lists.insert(f.start(), columns);
+                    }
+                }
                 let mut count = 0;
                 let mut leaves = 0;
                 for arg in f.parameters.iter() {
