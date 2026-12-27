@@ -140,6 +140,8 @@ class _HugFormState extends State<HugForm> {
   final _referenceLabels = <String, String>{};
   final _focus = <String, FocusNode>{};
   final _button = FocusNode();
+  FocusNode? _idleResult;
+  bool _submitted = false;
   final _outcomeKey = GlobalKey();
   final _nullFocus = <String, FocusNode>{};
   final _nulls = <String>{};
@@ -171,19 +173,34 @@ class _HugFormState extends State<HugForm> {
     for (final field in _fields) {
       _initialize(field);
     }
-    if (widget.autofocusFirst && _enabled && _fields.isNotEmpty) {
-      WidgetsBinding.instance.addPostFrameCallback((_) {
-        if (mounted && _generation == 0 && _enabled) {
-          _focusField(_fields.first['name']);
-        }
-      });
-    }
+    if (!_enabled) return;
+    final target = widget.form['initial_field'];
+    final action = widget.form['initial_action'] == true;
+    if (widget.form['initial_result'] == true) _idleResult = FocusNode();
+    final first = widget.autofocusFirst && _fields.isNotEmpty;
+    if (target == null && !action && _idleResult == null && !first) return;
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      if (!mounted || _generation != 0 || !_enabled) return;
+      if (target is String) {
+        _focusField(target);
+      } else if (action) {
+        _focusNode(_button);
+      } else if (_idleResult != null) {
+        _focusNode(_idleResult);
+      } else if (first) {
+        _focusField(_fields.first['name']);
+      }
+    });
   }
 
   void _focusField(String name) {
     final node = _nulls.contains(name)
         ? _nullFocus[name]
         : _items[name]?.firstOrNull?.focus ?? _focus[name];
+    _focusNode(node);
+  }
+
+  void _focusNode(FocusNode? node) {
     node?.requestFocus();
     final target = node?.context;
     if (target != null) {
@@ -229,7 +246,10 @@ class _HugFormState extends State<HugForm> {
             old['required'] == field['required'] &&
             old['max_bytes'] == field['max_bytes'] &&
             old['accept'] == field['accept'] &&
-            old['default'] == field['default'] &&
+            (old['default'] == field['default'] ||
+                old['default'] is List &&
+                    field['default'] is List &&
+                    listEquals(old['default'], field['default'])) &&
             listEquals(old['choices'], field['choices'])) {
           continue;
         }
@@ -293,6 +313,7 @@ class _HugFormState extends State<HugForm> {
   @override
   void dispose() {
     _cancelReview();
+    _idleResult?.dispose();
     _button.dispose();
     _release();
     super.dispose();
@@ -521,6 +542,7 @@ class _HugFormState extends State<HugForm> {
     setState(() {
       _loaded = null;
       _files.clear();
+      _submitted = true;
       _pending = generation;
       _errors = {};
       _clearOutcome();
@@ -1188,7 +1210,46 @@ class _HugFormState extends State<HugForm> {
               textAlign: TextAlign.center,
             ),
           ),
-          if (_error != null || _result != null) _outcome(context),
+          if (_error != null || _result != null)
+            _outcome(context)
+          else if (_idleResult != null &&
+              widget.form['initial_result'] == true &&
+              !widget.inert &&
+              !_submitted)
+            Focus(
+              focusNode: _idleResult,
+              child: Builder(builder: _idleHeading),
+            ),
+        ],
+      ),
+    );
+  }
+
+  Widget _idleHeading(BuildContext context) {
+    final theme = Theme.of(context);
+    final focused = Focus.of(context).hasFocus;
+    return Container(
+      padding: const EdgeInsets.all(12),
+      decoration: BoxDecoration(
+        borderRadius: BorderRadius.circular(10),
+        border: Border.all(
+          color: focused
+              ? theme.colorScheme.primary
+              : theme.colorScheme.outlineVariant,
+          width: 2,
+        ),
+      ),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.stretch,
+        children: [
+          Semantics(
+            header: true,
+            child: Text(
+              widget.form['result_label'] ?? 'Result',
+              style: theme.textTheme.titleMedium,
+            ),
+          ),
+          const Text('Submit to see a result.'),
         ],
       ),
     );
