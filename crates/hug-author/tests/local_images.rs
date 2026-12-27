@@ -1,6 +1,6 @@
 use hug_author::{
-    asset_prefixes, attach_page, copy_component, duplicate_page, insert_component, move_component,
-    remove_component, set_image, Component, Intent, Target, Workspace,
+    asset_mounts, asset_prefixes, attach_page, copy_component, duplicate_page, insert_component,
+    move_component, remove_component, set_image, Component, Intent, Target, Workspace,
 };
 
 const APP: &str = r#"import hug
@@ -37,6 +37,13 @@ fn image(path: &str, alt: &str) -> Component {
 #[test]
 fn mount_discovery_and_authoring_need_no_files_or_directory_disclosure() {
     let files = app(APP);
+    assert_eq!(
+        asset_mounts(&files, "app.py").unwrap(),
+        [
+            ("/assets".into(), "not-on-disk".into()),
+            ("/gallery/media".into(), "public/photos".into())
+        ]
+    );
     assert_eq!(
         asset_prefixes(&files, "app.py").unwrap(),
         ["/assets", "/gallery/media"]

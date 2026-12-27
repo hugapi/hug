@@ -23,12 +23,21 @@ pub(super) fn validate(path: &str, alt: &str) -> Result<(), String> {
 
 /// Verified prefixes in source order. File existence and contents are unknown.
 pub fn asset_prefixes(files: &Workspace, path: &str) -> Result<Vec<String>, String> {
+    Ok(asset_mounts(files, path)?
+        .into_iter()
+        .map(|(prefix, _)| prefix)
+        .collect())
+}
+
+/// Trusted tooling only. Retain the literal source-relative directories on
+/// the host. No filesystem access or authorization to serve files is implied.
+pub fn asset_mounts(files: &Workspace, path: &str) -> Result<Vec<(String, String)>, String> {
     let text = site::source(files, path)?;
     let parsed = ruff_python_parser::parse_module(text).map_err(|_| "Check application syntax.")?;
     let body = &parsed.syntax().body;
     let claims = routes::inspect_body(path, text, body)?;
     let mut imported = false;
-    let mut prefixes = Vec::new();
+    let mut mounts = Vec::new();
     for stmt in body {
         if let Stmt::Import(i) = stmt {
             imported |= i
@@ -64,14 +73,14 @@ pub fn asset_prefixes(files: &Workspace, path: &str) -> Result<Vec<String>, Stri
         {
             return Err(MOUNT.into());
         }
-        prefixes.push(prefix.value.to_string());
+        mounts.push((prefix.value.to_string(), directory.value.to_string()));
     }
-    if prefixes.len() != claims.iter().filter(|c| c.asset_prefix).count()
-        || (!prefixes.is_empty() && !hug_source::stable_binding(text, "hug"))
+    if mounts.len() != claims.iter().filter(|c| c.asset_prefix).count()
+        || (!mounts.is_empty() && !hug_source::stable_binding(text, "hug"))
     {
         return Err(MOUNT.into());
     }
-    for prefix in &prefixes {
+    for (prefix, _) in &mounts {
         // One claim is the mount itself. A second would make the owner ambiguous.
         if claims
             .iter()
@@ -84,7 +93,7 @@ pub fn asset_prefixes(files: &Workspace, path: &str) -> Result<Vec<String>, Stri
             );
         }
     }
-    Ok(prefixes)
+    Ok(mounts)
 }
 
 pub(super) fn review(
