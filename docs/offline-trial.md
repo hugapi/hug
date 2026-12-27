@@ -92,7 +92,7 @@ def record(activity: Literal["Sketch", "Read"], minutes: Positive = 10, note: st
 
 
 def correct(entry: Positive, revision: Positive, minutes: Positive):
-    """Use the entry and revision shown below."""
+    """Only the practice time changes."""
     try:
         sessions.update(entry, revision, minutes=minutes)
         return f"Updated entry {entry}."
@@ -130,6 +130,9 @@ def practice():
             columns=["entry", "revision", "time", "activity", "minutes", "note"],
             page_size=5,
             refresh_on=(add.success, edit.success),
+            edit=edit.from_row(
+                identity="entry", revision="revision", fields={"minutes": "minutes"}
+            ),
         ),
     )
 ```

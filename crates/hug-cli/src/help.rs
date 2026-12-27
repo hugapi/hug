@@ -141,7 +141,8 @@ Read the offline Hug guides with hug docs --manual. No project needed.
 Try hug docs . --build site to export into a new directory."
         }
         "web" => {
-            "Usage: hug web [--no-open] [--preview | --page /PATH] TARGET
+            "Usage: hug web [--html] [--no-open] [--preview | --page /PATH] TARGET
+Use hug web --html TARGET for semantic HTML or hug web --flutter TARGET for the packaged Flutter client.
 Browse a library with hug web calendar. After reviewing it, try
 hug web calendar.isleap --trust-library --type year=int.
 Open a trusted function or page application in a local browser.
@@ -162,7 +163,8 @@ For an untyped helper, write a typed wrapper such as:
       return helper(text)"
         }
         "ui" => {
-            "Usage: hug ui [--preview] [--no-open] TARGET [--web | --native]
+            "Usage: hug ui --flutter TARGET (requires the matching hug-flutter package)
+       hug ui [--preview] [--no-open] TARGET [--web | --native]
 Open a native desktop window by default with hug[native]. Use hug web TARGET for a browser.
 Browse modules with hug ui calendar. Review one function and confirm its input types
 before importing it. Use --library-root DIRECTORY to select a specific source tree.

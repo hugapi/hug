@@ -48,6 +48,13 @@ class Session:
                 from hug._invariants import control
 
                 kind, choices, rule_hint = control(kind, choices)
+            options = settings.get("fields", {}).get(field, {})
+            rows = options.get("rows")
+            if rows is not None and (choices or kind not in ("str", "nonempty")):
+                raise Unsupported(f"{field}: use rows only with a plain text field.")
+            if kind in ("textarea", "nonempty_textarea"):
+                rows, choices = int(choices[0]), []
+                kind = "str" if kind == "textarea" else "nonempty"
             if kind not in (
                 "str",
                 "int",
@@ -64,7 +71,6 @@ class Session:
                 )
             if kind == "bool" and required:
                 kind, choices = "str", ["true", "false"]
-            options = settings.get("fields", {}).get(field, {})
             hint = options.get("hint")
             if rule_hint:
                 hint = f"{rule_hint} {hint}" if hint else rule_hint
@@ -76,6 +82,7 @@ class Session:
                     "name": field,
                     "label": options.get("label", title(field)),
                     "hint": hint,
+                    "rows": rows,
                     "required": required,
                     "nullable": nullable,
                     "kind": "choice" if choices else kind,
@@ -94,6 +101,11 @@ class Session:
             "kind": "form",
             "id": key,
             "title": settings.get("title", title(name)),
+            **{
+                k: settings[k]
+                for k in ("result_label", "result_hint", "wrap_result")
+                if k in settings
+            },
             "description": doc.split("\n\n")[0],
             "fields": controls,
             "button": settings.get("button") or title(name),
@@ -115,9 +127,21 @@ class Session:
             if not destructive:
                 return self.form(key, plan, {"button": button}, clear, focus)
         if kind == "table":
-            _, key, read, columns, limit, every, refresh, invalidate, filters = node
+            (
+                _,
+                key,
+                read,
+                columns,
+                limit,
+                every,
+                refresh,
+                invalidate,
+                filters,
+                *edits,
+            ) = node
             if columns and not invalidate and not filters:
-                self.tables[key] = read, columns, limit
+                edit = edits[0] if edits else None
+                self.tables[key] = read, columns, limit, edit
                 return {
                     "kind": kind,
                     "id": key,
@@ -125,6 +149,7 @@ class Session:
                     "columns": list(map(title, columns)),
                     "refresh": refresh,
                     "every": every,
+                    **({"edit": edit} if edit else {}),
                 }
         raise Unsupported(
             f"Unsupported {kind} configuration. Use the existing renderer without --flutter."
@@ -142,7 +167,7 @@ class Session:
             return {"root": self.root}
         key = message["id"]
         if message["action"] == "read" and message.keys() <= {"action", "id", "page"}:
-            read, columns, limit = self.tables[key]
+            read, columns, limit, edit = self.tables[key]
             # Keep application cursors private. A page reference belongs to
             # this placement and session. Unknown or expired pages fail closed.
             cursor = None
@@ -151,6 +176,14 @@ class Session:
                 cursor = self.cursors.pop(ref)
                 self.cursors[ref] = cursor
             page = read(cursor, limit, {})
+            # Selection uses the exact displayed snapshot. Never turn a missing
+            # value or a nested structure into an editable string.
+            if edit and any(
+                type(row[columns[index]]) not in (int, str, float)
+                for row in page["items"]
+                for index in edit["fields"].values()
+            ):
+                raise ValueError
             reply = {
                 "rows": [
                     [str(row[column]) for column in columns] for row in page["items"]
@@ -282,15 +315,15 @@ def select(target):
             ) from None
     capability = review.get("module_capability")
     if whole and capability == "page":
-        return path, None, ()
+        return path, None, (), {}
     if capability != "forms" and not selected_text:
         raise Unsupported(
             "Choose ordinary public functions or a file with an explicit root page."
         )
     layout = Path("hug.layout.toml")
-    if whole and layout.exists():
+    if whole and layout.exists() and "module_layout" not in review:
         raise Unsupported(
-            "Use a named function or the existing renderer for saved layouts."
+            "This core cannot describe saved layouts. Update the paired runtime."
         )
 
     # Named text forms and older catalogs lack automatic section membership.
@@ -348,6 +381,7 @@ def select(target):
         }
     controls = {
         "text",
+        "textarea",
         "email",
         "number",
         "checkbox",
@@ -381,10 +415,21 @@ def select(target):
         if selected_text
         else None
     )
-    return path, names, text_review
+    presentation = {}
+    if whole and "module_layout" in review:
+        # Keep membership, visibility, order and grouping in one Rust plan.
+        sections = review["module_sections"]
+        available = set(names)
+        names = [n for s in sections for n in s["names"] if n in available]
+        presentation = {"layout": review["module_layout"], "sections": sections}
+        if not names:
+            raise Unsupported(
+                "No supported visible tools. Review the module in hug studio."
+            )
+    return path, names, text_review, presentation
 
 
-def prepare(session, module, path, names, aw, text_review):
+def prepare(session, module, path, names, aw, text_review, presentation=None):
     if names is None:
         pages = [b for b in bindings(module) if b.kind == "page" and b.name == "/"]
         if (
@@ -399,7 +444,9 @@ def prepare(session, module, path, names, aw, text_review):
         _worker.prepare_site(module)
         if "__hug_site__" in vars(module):
             raise Unsupported("Use the existing renderer for authored sites.")
-        build = _pages.describe(pages[0].function, aw, _worker._handler, desktop=True)
+        build = _pages.describe(
+            pages[0].function, aw, _worker._handler, desktop=True, row_edits=True
+        )
         session.root = session.component(build())
         return
     forms = []
@@ -423,7 +470,23 @@ def prepare(session, module, path, names, aw, text_review):
                     selected_text=text_review[2] if text_review else (),
                 )
             )
-    session.root = forms[0] if len(forms) == 1 else {"kind": "grid", "children": forms}
+    if len(forms) == 1:
+        session.root = forms[0]
+        return
+    presentation = presentation or {}
+    groups = {
+        name: s.get("label")
+        for s in presentation.get("sections", ())
+        for name in s["names"]
+    }
+    for form in forms:
+        if group := groups.get(form["id"]):
+            form["group"] = group
+    layout = presentation.get("layout", "grid")
+    session.root = {
+        "kind": {"stack": "column", "sidebar": "sidebar"}.get(layout, "grid"),
+        "children": forms,
+    }
 
 
 def desktop(session):
@@ -596,7 +659,7 @@ def main():
             selected_text=reply["contract"]["text"],
         )
         return web(session, args.no_open) if args.web else desktop(session)
-    path, names, text_review = select(args.target)
+    path, names, text_review, presentation = select(args.target)
     # Match the on-disk pending-save barrier in hug dev before trusted import.
     for entry in path.parent.iterdir():
         if (
@@ -618,7 +681,7 @@ def main():
     def execute(aw):
         with _worker.resources(_worker.registered(module), aw):
             session = Session()
-            prepare(session, module, path, names, aw, text_review)
+            prepare(session, module, path, names, aw, text_review, presentation)
             return web(session, args.no_open) if args.web else desktop(session)
 
     return _worker._async_worker(execute)

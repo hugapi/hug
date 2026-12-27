@@ -5,6 +5,7 @@ mod design;
 mod designer;
 mod diff;
 mod docs;
+mod flutter;
 mod help;
 mod library;
 mod library_web;
@@ -183,6 +184,18 @@ fn interpreter() -> Result<PathBuf, String> {
 fn dispatch() -> Result<u8, String> {
     let mut args = env::args().skip(1).peekable();
     let action = args.next().unwrap_or_default();
+    if matches!(action.as_str(), "ui" | "web") {
+        let browser = action == "web";
+        let html = browser && args.next_if(|s| s == "--html").is_some();
+        if !html && !matches!(args.peek().map(String::as_str), Some("-h" | "--help")) {
+            // A paired rehearsal explicitly selects Flutter for this process.
+            if args.next_if(|s| s == "--flutter").is_some()
+                || env::var_os("HUG_APP_RENDERER").is_some_and(|v| v == "flutter")
+            {
+                return flutter::launch(browser, args);
+            }
+        }
+    }
     if action == "execution"
         || (matches!(
             action.as_str(),

@@ -169,7 +169,14 @@ def _destination(function, entries, arguments):
 
 
 def describe(
-    factory, await_result, handler, *, desktop=False, session=None, destinations=()
+    factory,
+    await_result,
+    handler,
+    *,
+    desktop=False,
+    session=None,
+    destinations=(),
+    row_edits=False,
 ):
     def call(function, /, **kwargs):
         value = function(**kwargs)
@@ -303,6 +310,9 @@ def describe(
                 return ("text", tree)
             root, events = flatten_with_events(tree)
 
+        editors = {}
+        forms = {}
+
         def adapt(node):
             kind = node[0]
             if kind == "page_link":
@@ -336,6 +346,8 @@ def describe(
                 plan, names = prepare(
                     component.function, "_actor" in kwargs, resources, placement
                 )
+                if row_edits:
+                    forms[key] = plan[3]
                 for name in (*component.clear_on_success, component.focus_on_success):
                     if name is not None and name not in names:
                         raise ValueError(
@@ -374,7 +386,7 @@ def describe(
 
             if component.columns:
                 read = partial(_read_columns, read, declared, component.columns)
-            return (
+            table = (
                 kind,
                 key,
                 read,
@@ -385,7 +397,44 @@ def describe(
                 events.get(component.invalidate_on),
                 [(name, list(choices), default) for name, choices, default in filters],
             )
+            if not row_edits or component.edit is None:
+                return table
+            edit = component.edit
+            target = events[edit.target]
+            editors[target] = edit
+            columns = component.columns
+            return (
+                *table,
+                {
+                    "id": target,
+                    "identity": edit.identity,
+                    "revision": edit.revision,
+                    "fields": {
+                        edit.identity: columns.index(edit.identity),
+                        edit.revision: columns.index(edit.revision),
+                        **{name: columns.index(column) for name, column in edit.fields},
+                    },
+                },
+            )
 
-        return adapt(root)
+        result = adapt(root)
+        for target, edit in editors.items():
+            from ._invariants import control
+
+            inputs = {edit.identity, edit.revision, *dict(edit.fields)}
+            fields = forms[target]
+            if inputs != {field[0] for field in fields}:
+                raise ValueError("Use simple inputs for row corrections.")
+            for _, kind, choices, _, _, nullable, _ in fields:
+                kind, choices, _ = control(kind, choices)
+                if (
+                    nullable
+                    or choices
+                    or kind not in ("str", "nonempty", "int", "float")
+                ):
+                    raise ValueError(
+                        "Use non-null text or numeric inputs for row corrections."
+                    )
+        return result
 
     return build

@@ -45,7 +45,7 @@ const BASH: &str = r#"_hug_complete() {
                             [[ ${COMP_WORDS[i+1]} == /* ]] || return 0
                             context+=(--page /)
                             i=$((i+1)) ;;
-                        --web|--native|--preview|--no-open|--sign-in) context+=("${COMP_WORDS[i]}") ;;
+                        --web|--native|--preview|--no-open|--sign-in|--html|--flutter) context+=("${COMP_WORDS[i]}") ;;
                         -*) return 0 ;;
                         *.py)
                             # Bash splits file.py:function at the colon by default.
@@ -314,6 +314,15 @@ fn suggestions(root: &Path, context: &[String], prefix: &str) -> BTreeSet<String
             let ui = command != "design";
             let browser = command == "web";
             let args = &context[1..];
+            let flutter = ui && args.first().is_some_and(|f| f == "--flutter");
+            let html = browser && args.first().is_some_and(|f| f == "--html");
+            if ui && args.is_empty() {
+                add("--flutter");
+                if browser {
+                    add("--html");
+                }
+            }
+            let args = if html || flutter { &args[1..] } else { args };
             let mut words = args.iter();
             let mut is_file = None;
             let mut flags = BTreeSet::new();
@@ -348,6 +357,20 @@ fn suggestions(root: &Path, context: &[String], prefix: &str) -> BTreeSet<String
             let native = has("--native") || (page && !browser);
             let web = has("--web") || has("--no-open") || has("--preview");
             if (native && web) || (page && (is_file == Some(false) || has("--preview"))) {
+                return out;
+            }
+            if flutter {
+                if (browser && flags.len() == 1) || (!browser && flags.is_empty()) {
+                    if browser {
+                        out.insert("--no-open".into());
+                    }
+                } else if !(browser && flags.len() == 2 && has("--no-open")) {
+                    return out;
+                }
+                if is_file.is_none() && !prefix.starts_with('-') {
+                    out.insert(".".into());
+                    targets(root, &mut out, Targets::FormsAndPages);
+                }
                 return out;
             }
             if ui

@@ -1,5 +1,7 @@
 # hug 3 private beta 1
 
+Current work follows the [Flutter-first acceptance ledger](FLUTTER_FIRST.md).
+
 For [independent execution](MORNING.md), open a fresh beta terminal and
 type `hug-execution`. The separate worker and Lambda ZIP builder work
 offline. See [private deployment](DEPLOYMENT.md) before using AWS.

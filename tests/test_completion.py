@@ -99,7 +99,15 @@ class LaunchCompletion(unittest.TestCase):
     def test_compatible_options_before_and_after_target(self):
         self.assertEqual(
             self.complete("ui", "--"),
-            ["--native", "--no-open", "--page", "--preview", "--sign-in", "--web"],
+            [
+                "--flutter",
+                "--native",
+                "--no-open",
+                "--page",
+                "--preview",
+                "--sign-in",
+                "--web",
+            ],
         )
         self.assertEqual(
             self.complete("design", "--"), ["--native", "--no-open", "--web"]
@@ -119,7 +127,8 @@ class LaunchCompletion(unittest.TestCase):
     def test_web_has_only_browser_flags(self):
         self.assertEqual(self.complete("we"), ["web"])
         self.assertEqual(
-            self.complete("web", "--"), ["--no-open", "--page", "--preview"]
+            self.complete("web", "--"),
+            ["--flutter", "--html", "--no-open", "--page", "--preview"],
         )
         self.assertEqual(
             self.complete("web", "desk.py", "--"), ["--no-open", "--page", "--preview"]
@@ -133,6 +142,13 @@ class LaunchCompletion(unittest.TestCase):
         self.assertEqual(self.complete("web", "--preview", "--preview", ""), [])
         for args in (["--native"], ["--web"], ["--sign-in"]):
             self.assertEqual(self.complete("web", *args, ""), [])
+
+    def test_explicit_renderers(self):
+        self.assertEqual(self.complete("web", "--flutter", "--"), ["--no-open"])
+        self.assertEqual(self.complete("ui", "--flutter", "--"), [])
+        self.assertEqual(
+            self.complete("web", "--html", "--"), ["--no-open", "--page", "--preview"]
+        )
 
     def test_web_page_needs_a_file_and_keeps_the_route_private(self):
         self.assertEqual(

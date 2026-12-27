@@ -1,4 +1,82 @@
+import 'package:flutter/foundation.dart' show listEquals;
 import 'package:material_ui/material_ui.dart';
+
+/// Shared application and preview styling. Derive paired foreground and
+/// background colours together so a custom accent works in either appearance.
+ThemeData hugTheme(
+  Brightness brightness, {
+  Color accent = const Color(0xFF225E98),
+}) {
+  final colors = ColorScheme.fromSeed(
+    seedColor: accent,
+    brightness: brightness,
+  );
+  final base = ThemeData(colorScheme: colors);
+  final text = base.textTheme;
+  return base.copyWith(
+    scaffoldBackgroundColor: brightness == Brightness.light
+        ? const Color(0xFFF3F7FC)
+        : const Color(0xFF101923),
+    textTheme: text.copyWith(
+      headlineMedium: text.headlineMedium?.copyWith(
+        fontWeight: FontWeight.w700,
+      ),
+      headlineSmall: text.headlineSmall?.copyWith(
+        fontWeight: FontWeight.w700,
+        letterSpacing: -0.4,
+      ),
+      bodyMedium: text.bodyMedium?.copyWith(height: 1.45),
+    ),
+    cardTheme: CardThemeData(
+      elevation: 0,
+      color: brightness == Brightness.light
+          ? colors.surfaceContainerLowest
+          : colors.surfaceContainer,
+      shape: RoundedRectangleBorder(
+        side: BorderSide(color: colors.outlineVariant),
+        borderRadius: BorderRadius.circular(18),
+      ),
+    ),
+    inputDecorationTheme: InputDecorationThemeData(
+      border: OutlineInputBorder(borderRadius: BorderRadius.circular(10)),
+      helperStyle: text.bodyMedium?.copyWith(color: colors.onSurfaceVariant),
+      errorStyle: text.bodyMedium?.copyWith(color: colors.error),
+    ),
+    filledButtonTheme: FilledButtonThemeData(
+      style: FilledButton.styleFrom(
+        minimumSize: const Size(48, 48),
+        shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(10)),
+        textStyle: text.titleSmall?.copyWith(fontWeight: FontWeight.w700),
+      ),
+    ),
+  );
+}
+
+// Caption whitespace-only values without changing the submitted Literal.
+// As in HTML, a real option named "(empty)" keeps its original caption.
+String _choiceLabel(String value, List<String> choices) {
+  if (value.trim().isNotEmpty) return value;
+  String escape(int rune) => switch (rune) {
+    9 => r'\t',
+    10 => r'\n',
+    13 => r'\r',
+    _ => '\\u${rune.toRadixString(16).padLeft(4, '0')}',
+  };
+  final base = switch (value) {
+    '' => '(empty)',
+    ' ' => '(space)',
+    _ when value.replaceAll(' ', '').isEmpty => '(${value.length} spaces)',
+    _ => '(${value.runes.map(escape).join()})',
+  };
+  final labels = choices
+      .map((v) => v.trim().replaceAll(RegExp(r'\s+'), ' '))
+      .toSet();
+  var caption = base;
+  for (var n = 2; labels.contains(caption); n++) {
+    caption = '$base $n';
+  }
+  return caption;
+}
 
 /// One independent draft. Only the submit button sends values to the adapter.
 class HugForm extends StatefulWidget {
@@ -7,12 +85,14 @@ class HugForm extends StatefulWidget {
     required this.form,
     required this.submit,
     this.inert = false,
+    this.autofocusFirst = false,
   });
 
   final Map<String, dynamic> form;
   final Future<Map<String, dynamic>> Function(Map<String, dynamic> values)
   submit;
   final bool inert;
+  final bool autofocusFirst;
 
   @override
   State<HugForm> createState() => _HugFormState();
@@ -20,6 +100,8 @@ class HugForm extends StatefulWidget {
 
 class _HugFormState extends State<HugForm> {
   final _focus = <String, FocusNode>{};
+  final _button = FocusNode();
+  final _outcomeKey = GlobalKey();
   final _nullFocus = <String, FocusNode>{};
   final _nulls = <String>{};
   final _text = <String, TextEditingController>{};
@@ -27,7 +109,8 @@ class _HugFormState extends State<HugForm> {
   Map<String, dynamic> _errors = {};
   String? _error;
   String? _result;
-  bool _busy = false;
+  int? _pending;
+  bool get _busy => _pending != null;
   int _generation = 0;
   final _resets = <String, int>{};
 
@@ -38,7 +121,25 @@ class _HugFormState extends State<HugForm> {
   @override
   void initState() {
     super.initState();
-    _initialize();
+    for (final field in _fields) {
+      _initialize(field);
+    }
+    if (widget.autofocusFirst && _enabled && _fields.isNotEmpty) {
+      WidgetsBinding.instance.addPostFrameCallback((_) {
+        if (mounted && _generation == 0 && _enabled) {
+          _focusField(_fields.first['name']);
+        }
+      });
+    }
+  }
+
+  void _focusField(String name) {
+    final node = (_nulls.contains(name) ? _nullFocus : _focus)[name];
+    node?.requestFocus();
+    final target = node?.context;
+    if (target != null) {
+      Scrollable.ensureVisible(target, alignment: 0.25);
+    }
   }
 
   @override
@@ -47,56 +148,93 @@ class _HugFormState extends State<HugForm> {
     if (oldWidget.form['id'] != widget.form['id'] ||
         oldWidget.inert != widget.inert) {
       _release();
-      _initialize();
+      _pending = null;
+      _errors = {};
+      for (final field in _fields) {
+        _initialize(field);
+      }
+    } else {
+      // Label, help and order edits keep the draft, selection and errors.
+      // Never submit a deleted input or a value from an incompatible control.
+      final previous = {
+        for (final field in oldWidget.form['fields']) field['name']: field,
+      };
+      var changed = false;
+      for (final field in _fields) {
+        final name = field['name'] as String;
+        final old = previous.remove(name);
+        if (old != null &&
+            old['kind'] == field['kind'] &&
+            old['nullable'] == field['nullable'] &&
+            old['required'] == field['required'] &&
+            old['default'] == field['default'] &&
+            listEquals(old['choices'], field['choices'])) {
+          continue;
+        }
+        _remove(name);
+        _initialize(field);
+        changed = true;
+      }
+      if (!changed && previous.isEmpty) return;
+      for (final name in previous.keys) {
+        _remove(name);
+      }
+    }
+    _generation++;
+    _error = _result = null;
+  }
+
+  void _initialize(Map<String, dynamic> field) {
+    final name = field['name'] as String;
+    _focus[name] = FocusNode();
+    final value = field['default'];
+    if (field['nullable'] == true) {
+      _nullFocus[name] = FocusNode();
+      if (field['required'] != true && value == null) _nulls.add(name);
+    }
+    switch (field['kind']) {
+      case 'bool':
+        _values[name] = value ?? false;
+      case 'choice':
+        if (value != null) _values[name] = value;
+      default:
+        _text[name] = TextEditingController(text: value?.toString());
     }
   }
 
-  void _initialize() {
-    _generation++;
-    _busy = false;
-    _errors = {};
-    _error = _result = null;
-    for (final field in _fields) {
-      final name = field['name'] as String;
-      _focus[name] = FocusNode();
-      final value = field['default'];
-      if (field['nullable'] == true) {
-        _nullFocus[name] = FocusNode();
-        if (field['required'] != true && value == null) _nulls.add(name);
-      }
-      switch (field['kind']) {
-        case 'bool':
-          _values[name] = value ?? false;
-        case 'choice':
-          if (value != null) _values[name] = value;
-        default:
-          _text[name] = TextEditingController(text: value?.toString());
-      }
-    }
+  void _remove(String name) {
+    _focus.remove(name)?.dispose();
+    _nullFocus.remove(name)?.dispose();
+    _text.remove(name)?.dispose();
+    _errors.remove(name);
+    _nulls.remove(name);
+    _resets.remove(name);
+    _values.remove(name);
   }
 
   void _release() {
-    for (final node in [..._focus.values, ..._nullFocus.values]) {
-      node.dispose();
+    for (final name in _focus.keys.toList()) {
+      _remove(name);
     }
-    for (final controller in _text.values) {
-      controller.dispose();
-    }
-    _focus.clear();
-    _nullFocus.clear();
-    _nulls.clear();
-    _resets.clear();
-    _text.clear();
-    _values.clear();
   }
 
   @override
   void dispose() {
+    _button.dispose();
     _release();
     super.dispose();
   }
 
   void _edit(String name, Object value, {bool toggleNull = false}) {
+    // TextEditingController already holds the user's draft. Avoid rebuilding
+    // every other control on each keystroke.
+    if (!toggleNull &&
+        _text.containsKey(name) &&
+        _error == null &&
+        _result == null &&
+        !_errors.containsKey(name)) {
+      return;
+    }
     setState(() {
       if (toggleNull) {
         value == true ? _nulls.add(name) : _nulls.remove(name);
@@ -121,7 +259,7 @@ class _HugFormState extends State<HugForm> {
       for (final name in _nulls) name: null,
     };
     setState(() {
-      _busy = true;
+      _pending = generation;
       _errors = {};
       _error = _result = null;
     });
@@ -133,14 +271,22 @@ class _HugFormState extends State<HugForm> {
         'error': 'Could not confirm the result. Check before trying again.',
       };
     }
-    if (!mounted || generation != _generation) return;
+    if (!mounted || generation != _pending) return;
+    if (generation != _generation) {
+      setState(() {
+        _pending = null;
+        _error = 'The form changed. Check the outcome before submitting again.';
+      });
+      return;
+    }
     String? focus;
     setState(() {
-      _busy = false;
+      _pending = null;
       _errors = Map<String, dynamic>.from(reply['errors'] ?? {});
       _error = reply['error'] as String?;
       if (_errors.isNotEmpty || _error != null) {
-        for (final name in _focus.keys) {
+        for (final field in _fields) {
+          final name = field['name'] as String;
           if (_errors.containsKey(name)) {
             focus = name;
             break;
@@ -167,21 +313,28 @@ class _HugFormState extends State<HugForm> {
         _error = 'Could not confirm the result. Check before trying again.';
       }
     });
-    if (focus != null) {
-      WidgetsBinding.instance.addPostFrameCallback((_) {
-        // An earlier request must not interrupt work on another form.
-        final current = FocusManager.instance.primaryFocus;
-        if (current != null &&
-            current is! FocusScopeNode &&
-            current != originalFocus) {
-          return;
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      if (!mounted || generation != _generation || !_enabled) return;
+      // An earlier request must not interrupt work on another form.
+      final current = FocusManager.instance.primaryFocus;
+      if (current != null &&
+          current is! FocusScopeNode &&
+          current != originalFocus) {
+        return;
+      }
+      if (focus != null) {
+        _focusField(focus!);
+      } else {
+        if (originalFocus == _button) _button.requestFocus();
+        final outcome = _outcomeKey.currentContext;
+        if (outcome != null) {
+          Scrollable.ensureVisible(
+            outcome,
+            alignmentPolicy: ScrollPositionAlignmentPolicy.keepVisibleAtEnd,
+          );
         }
-        if (mounted && generation == _generation && _enabled) {
-          final nodes = _nulls.contains(focus) ? _nullFocus : _focus;
-          nodes[focus]?.requestFocus();
-        }
-      });
-    }
+      }
+    });
   }
 
   Widget _control(Map<String, dynamic> field) {
@@ -311,42 +464,55 @@ class _HugFormState extends State<HugForm> {
             ),
       labelText: field['required'] == true ? '$label (required)' : label,
       helperText: hint,
-      helperMaxLines: 5,
+      helperMaxLines: 12,
       errorText: error,
-      errorMaxLines: 8,
-      border: const OutlineInputBorder(),
+      errorMaxLines: 12,
+      border:
+          Theme.of(context).inputDecorationTheme.border ??
+          const OutlineInputBorder(),
     );
     if (kind == 'choice') {
+      final choices = (field['choices'] as List).cast<String>();
       return DropdownButtonFormField<String>(
         focusNode: _focus[name],
         decoration: decoration,
         initialValue: _values[name],
         isExpanded: true,
         items: [
-          for (final choice in field['choices'])
+          for (final choice in choices)
             DropdownMenuItem<String>(
               value: choice,
-              child: Text(choice, overflow: TextOverflow.ellipsis),
+              child: Text(
+                _choiceLabel(choice, choices),
+                overflow: TextOverflow.ellipsis,
+              ),
             ),
         ],
         onChanged: enabled ? (value) => _edit(name, value!) : null,
       );
     }
+    final rows = field['rows'] as int?;
     return TextField(
       autofillHints: null,
+      autocorrect: false,
       key: ValueKey((name, _resets[name])),
       focusNode: _focus[name],
       controller: _text[name],
       decoration: decoration,
       enabled: enabled,
-      keyboardType: switch (kind) {
-        'float' => const TextInputType.numberWithOptions(
-          signed: true,
-          decimal: true,
-        ),
-        'int' => const TextInputType.numberWithOptions(signed: true),
-        _ => TextInputType.text,
-      },
+      maxLines: rows ?? 1,
+      minLines: rows,
+      keyboardType: rows != null
+          ? TextInputType.multiline
+          : switch (kind) {
+              'float' => const TextInputType.numberWithOptions(
+                signed: true,
+                decimal: true,
+              ),
+              'int' => const TextInputType.numberWithOptions(signed: true),
+              'email' => TextInputType.emailAddress,
+              _ => TextInputType.text,
+            },
       onChanged: (value) => _edit(name, value),
     );
   }
@@ -369,24 +535,74 @@ class _HugFormState extends State<HugForm> {
               style: Theme.of(context).textTheme.headlineSmall,
             ),
           ),
-          if (description != null && description.isNotEmpty) Text(description),
-          for (final field in _fields) _control(field),
-          FilledButton(
-            style: FilledButton.styleFrom(minimumSize: const Size(48, 48)),
-            onPressed: _enabled ? _submit : null,
-            child: Text(_busy ? 'Submitting…' : widget.form['button'] ?? title),
-          ),
-          if (_error != null || _result != null)
-            Semantics(
-              liveRegion: true,
-              child: Text(
-                _error ?? _result!,
-                style: _error == null
-                    ? null
-                    : TextStyle(color: Theme.of(context).colorScheme.error),
+          if (description != null && description.isNotEmpty)
+            Text(
+              description,
+              style: TextStyle(
+                color: Theme.of(context).colorScheme.onSurfaceVariant,
               ),
             ),
+          for (final field in _fields)
+            KeyedSubtree(
+              key: ObjectKey(_focus[field['name']]),
+              child: _control(field),
+            ),
+          FilledButton(
+            focusNode: _button,
+            style: FilledButton.styleFrom(minimumSize: const Size(48, 48)),
+            onPressed: _enabled ? _submit : null,
+            child: Text(
+              _busy ? 'Submitting…' : widget.form['button'] ?? title,
+              textAlign: TextAlign.center,
+            ),
+          ),
+          if (_error != null || _result != null) _outcome(context),
         ],
+      ),
+    );
+  }
+
+  Widget _outcome(BuildContext context) {
+    final colors = Theme.of(context).colorScheme;
+    final text = Theme.of(context).textTheme;
+    final failed = _error != null;
+    final label = widget.form['result_label'] as String?;
+    final hint = widget.form['result_hint'] as String?;
+    final unwrapped = widget.form['wrap_result'] == false;
+    final body = text.bodyLarge!.copyWith(color: colors.onSecondaryContainer);
+    return Semantics(
+      key: _outcomeKey,
+      liveRegion: true,
+      child: Container(
+        padding: const EdgeInsets.all(14),
+        decoration: BoxDecoration(
+          color: failed ? colors.errorContainer : colors.secondaryContainer,
+          borderRadius: BorderRadius.circular(10),
+        ),
+        child: Column(
+          mainAxisSize: MainAxisSize.min,
+          crossAxisAlignment: CrossAxisAlignment.stretch,
+          spacing: 6,
+          children: [
+            if (failed)
+              Text(_error!, style: TextStyle(color: colors.onErrorContainer))
+            else ...[
+              if (label != null)
+                Text(label, style: body.copyWith(fontWeight: FontWeight.w700)),
+              if (hint != null) Text(hint, style: body),
+              if (unwrapped)
+                SingleChildScrollView(
+                  scrollDirection: Axis.horizontal,
+                  child: SelectableText(
+                    _result!,
+                    style: body.copyWith(fontFamily: 'monospace'),
+                  ),
+                )
+              else
+                Text(_result!, style: body),
+            ],
+          ],
+        ),
       ),
     );
   }

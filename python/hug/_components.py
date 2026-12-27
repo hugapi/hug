@@ -91,6 +91,14 @@ _Bound = tuple[tuple[str, int | str], ...]
 
 
 @dataclass(frozen=True, slots=True)
+class _RowEdit:
+    target: _Success
+    identity: str
+    revision: str
+    fields: tuple[tuple[str, str], ...]
+
+
+@dataclass(frozen=True, slots=True)
 class Form:
     function: Callable[..., object]
     key: str | None
@@ -100,6 +108,26 @@ class Form:
     destructive: bool = False
     _bound: _Bound = field(default=(), repr=False)
     success: _Success = field(default_factory=_Success, init=False, repr=False)
+
+    def from_row(
+        self, *, identity: str, revision: str, fields: dict[str, str]
+    ) -> _RowEdit:
+        """Prefill a correction from displayed columns. Map input names to columns.
+
+        Identity and revision use the same names on the row and form. Their
+        values are public input. Recheck permission and revision in the writer.
+        """
+        if not isinstance(fields, dict) or not fields:
+            raise ValueError("Map at least one editable form input to a column.")
+        inputs = _names((identity, revision, *fields), "from_row")
+        _names(tuple(fields.values()), "from_row columns")
+        if self.destructive or set(inputs) != set(_names_for_form(self.function)):
+            raise ValueError(
+                "Map each public input of a non-destructive form exactly once."
+            )
+        if identity in fields.values() or revision in fields.values():
+            raise ValueError("Keep identity and revision out of editable fields.")
+        return _RowEdit(self.success, identity, revision, tuple(fields.items()))
 
 
 @dataclass(frozen=True, slots=True)
@@ -113,6 +141,7 @@ class Table:
     refresh_every: int | None
     filters: tuple[str, ...] = ()
     _bound: _Bound = field(default=(), repr=False)
+    edit: _RowEdit | None = None
 
 
 @dataclass(frozen=True, slots=True)
@@ -336,6 +365,7 @@ def table(
     refresh_on: _Success | tuple[_Success, ...] | None = None,
     invalidate_on: _Success | None = None,
     refresh_every: int | None = None,
+    edit: _RowEdit | None = None,
 ) -> Table:
     """Describe a public projection and optional read-only updates.
 
@@ -363,11 +393,22 @@ def table(
     def books(*, category: Literal["all", "fiction"] = "all"). Filter
     choices and defaults are visible. Keep permissions in the reader.
     Bind a record with partial(history, _book_id=book_id) as for a form.
+
+    To populate an existing form from a selected Flutter row, add
+    edit=editor.from_row(identity="entry", revision="revision",
+                         fields={"new_quantity": "quantity"}).
+    Only displayed columns can supply values. Selection never submits.
     """
     reader, bound = _resource(reader)
     if not callable(reader):
         raise TypeError("Pass a callable to table")
     selected = None if columns is None else _names(columns, "columns")
+    if edit is not None:
+        if not isinstance(edit, _RowEdit):
+            raise TypeError("Use a form's .from_row(...) for edit.")
+        required = {edit.identity, edit.revision, *dict(edit.fields).values()}
+        if not selected or not required.issubset(selected):
+            raise ValueError("Include all correction columns in the displayed columns.")
     names = _names(filters, "filters")
     if any(not name.isidentifier() or name in ("cursor", "limit") for name in names):
         raise ValueError("Use simple filter names other than cursor and limit")
@@ -399,6 +440,7 @@ def table(
         refresh_every,
         names,
         bound,
+        edit,
     )
 
 
@@ -470,6 +512,8 @@ def flatten_with_events(tree) -> tuple:
         event = node.refresh_on or node.invalidate_on
         if event is not None:
             links.append((path, event))
+        if node.edit:
+            links.append((path, node.edit.target))
         return ("table", path, node)
 
     result = visit(tree, "")
