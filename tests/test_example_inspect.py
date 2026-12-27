@@ -46,6 +46,20 @@ def quote(weight: float, international: bool = False):
 
         plain = json.loads(cli("inspect", "quote", "--json"))
         self.assertNotIn("examples", plain)
+        self.assertNotIn("form_examples", plain)
+        form = json.loads(cli("inspect", "quote", "--json", "--form-examples"))
+        self.assertNotIn("examples", form)
+        self.assertEqual(
+            form["form_examples"],
+            [
+                {
+                    "name": "International",
+                    "inputs": {"weight": 10, "international": True},
+                },
+                {"name": "Negative weight", "inputs": {"weight": -1}},
+                {"name": None, "inputs": {"weight": 10}},
+            ],
+        )
         cases = json.loads(cli("inspect", "quote", "--json", "--examples"))["examples"]
         self.assertEqual(cases["version"], 1)
         self.assertEqual(cases["issues"], [])
@@ -60,3 +74,32 @@ def quote(weight: float, international: bool = False):
         self.assertFalse((root / "called").exists())
         self.assertIn("3 examples, 0 failed", cli("test", "quote"))
         self.assertTrue((root / "called").exists())
+
+    def test_private_protected_and_unresolved_inputs_never_supply_drafts(self):
+        root = Path(self.enterContext(tempfile.TemporaryDirectory()))
+        (root / "file.py").write_text(
+            """import hug
+from pathlib import Path
+Path("imported").touch()
+
+@hug.example(note="private-canary")
+def private(note: str, _actor=None): pass
+
+@hug.example(password="private-canary")
+def sensitive(password: str): pass
+
+@hug.ui("/edit")
+@hug.example(note="private-canary")
+def registered(note: str): pass
+
+@hug.example(note="private-canary")
+def unknown(note): pass
+""",
+            encoding="utf-8",
+        )
+        data = subprocess.check_output(
+            [HUG, "inspect", "file.py", "--json", "--form-examples"], cwd=root
+        )
+        self.assertNotIn(b"private-canary", data)
+        self.assertNotIn(b"form_examples", data)
+        self.assertFalse((root / "imported").exists())

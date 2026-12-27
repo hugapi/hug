@@ -1,0 +1,130 @@
+import 'package:flutter_test/flutter_test.dart';
+import 'package:hug_flutter/application.dart';
+import 'package:material_ui/material_ui.dart';
+
+void main() {
+  testWidgets('browse, search and review before importing a module', (
+    tester,
+  ) async {
+    tester.view.devicePixelRatio = 1;
+    tester.view.physicalSize = const Size(340, 680);
+    addTearDown(tester.view.reset);
+    final messages = <Data>[];
+    var version = 0;
+    Future<Data> request(Data msg) async {
+      messages.add(msg);
+      switch (msg['action']) {
+        case 'open':
+          return {
+            'project': {
+              'module': '',
+              'modules': [
+                {'name': 'shop', 'kind': 'package'},
+              ],
+            },
+          };
+        case 'search':
+          expect(msg['query'], 'quote');
+          return {
+            'project': {
+              'query': 'quote',
+              'matches': [
+                for (final module in ['other', 'shop.billing'])
+                  {
+                    'name': 'quote',
+                    'module': module,
+                    'signature': '(weight: float)',
+                    'doc': 'Postage',
+                  },
+              ],
+            },
+          };
+        case 'browse':
+          if (msg['module'] == 'shop') {
+            return {
+              'project': {
+                'module': 'shop',
+                'modules': [
+                  {'name': 'shop.billing', 'kind': 'source'},
+                ],
+              },
+            };
+          }
+          expect(msg['module'], 'shop.billing');
+          return {
+            'project': {
+              'module': 'shop.billing',
+              'file': 'shop/billing.py',
+              'initializers': ['shop/__init__.py'],
+              'modules': [],
+              'review': 'ticket-${++version}',
+              'capability': 'forms',
+              'callables': [
+                {
+                  'name': 'quote',
+                  'signature': '(weight: float)',
+                  'doc': 'Postage',
+                  'evidence': 'source',
+                },
+              ],
+              'sections': [
+                {
+                  'names': ['quote'],
+                },
+              ],
+            },
+          };
+        case 'activate':
+          expect(msg, {
+            'action': 'activate',
+            'review': 'ticket-$version',
+            'trusted': true,
+          });
+          if (version == 2) {
+            return {'error': 'Source changed. Refresh and review it again.'};
+          }
+          return {
+            'root': {'kind': 'text', 'text': 'Opened billing'},
+          };
+        default:
+          throw StateError('Unexpected message $msg');
+      }
+    }
+
+    Future<void> press(Finder finder) async {
+      await tester.ensureVisible(finder);
+      await tester.tap(finder);
+      await tester.pumpAndSettle();
+    }
+
+    await tester.pumpWidget(Application(request: request));
+    await tester.pumpAndSettle();
+    await press(find.text('shop'));
+    await press(find.text('shop.billing'));
+    await press(find.byTooltip('Up to parent'));
+    await tester.enterText(find.byType(TextField), 'quote');
+    await tester.pumpAndSettle();
+    await tester.testTextInput.receiveAction(TextInputAction.search);
+    await tester.pumpAndSettle();
+    expect(find.text('other.quote(weight: float)'), findsOneWidget);
+    await press(find.text('shop.billing.quote(weight: float)'));
+    final review = find.text('Review shop/billing.py');
+    await press(review);
+    expect(find.textContaining('shop/__init__.py'), findsOneWidget);
+    expect(find.text('Tools: quote'), findsOneWidget);
+    await press(find.text('Cancel'));
+    expect(messages.where((msg) => msg['action'] == 'activate'), isEmpty);
+    await press(review);
+    await press(find.text('Trust and open'));
+    expect(find.textContaining('Source changed'), findsOneWidget);
+    expect(
+      tester.widget<FilledButton>(find.byType(FilledButton)).onPressed,
+      isNull,
+    );
+    await press(find.byTooltip('Refresh'));
+    await press(review);
+    await press(find.text('Trust and open'));
+    expect(find.text('Opened billing'), findsOneWidget);
+    expect(messages.where((msg) => msg['action'] == 'activate').length, 2);
+  });
+}

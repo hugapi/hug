@@ -181,6 +181,8 @@ class _HugFormState extends State<HugForm> {
       }
     }
     _generation++;
+    _edited = false;
+    _loaded = null;
     _error = _result = null;
   }
 
@@ -225,10 +227,97 @@ class _HugFormState extends State<HugForm> {
     super.dispose();
   }
 
+  bool _edited = false;
+  String? _loaded;
+
+  Future<void> _loadExample() async {
+    if (!_enabled) return;
+    final generation = _generation;
+    final examples = (widget.form['examples'] as List)
+        .cast<Map<String, dynamic>>();
+    final selected = await showDialog<Map<String, dynamic>>(
+      context: context,
+      builder: (context) => SimpleDialog(
+        title: const Text('Load example'),
+        children: [
+          for (final example in examples)
+            TextButton(
+              onPressed: () => Navigator.pop(context, example),
+              child: Text(example['name']),
+            ),
+          TextButton(
+            onPressed: () => Navigator.pop(context),
+            child: const Text('Cancel'),
+          ),
+        ],
+      ),
+    );
+    if (selected == null ||
+        !mounted ||
+        generation != _generation ||
+        !_enabled) {
+      return;
+    }
+    if (_edited) {
+      final confirm = await showDialog<bool>(
+        context: context,
+        builder: (context) => AlertDialog(
+          title: const Text('Replace current inputs?'),
+          content: Text(
+            'Loading ${selected['name']} replaces this draft without submitting.',
+          ),
+          actions: [
+            TextButton(
+              onPressed: () => Navigator.pop(context, false),
+              child: const Text('Keep draft'),
+            ),
+            FilledButton(
+              onPressed: () => Navigator.pop(context, true),
+              child: const Text('Replace draft'),
+            ),
+          ],
+        ),
+      );
+      if (confirm != true ||
+          !mounted ||
+          generation != _generation ||
+          !_enabled) {
+        return;
+      }
+    }
+    final inputs = selected['inputs'] as Map<String, dynamic>;
+    setState(() {
+      // Rebuild from the form's own defaults. An omitted value must never
+      // inherit a previous case's true, null, choice or text.
+      _release();
+      for (final field in _fields) {
+        final name = field['name'] as String;
+        if (inputs.containsKey(name)) {
+          _initialize({...field, 'default': inputs[name]});
+          if (inputs[name] == null) _nulls.add(name);
+        } else {
+          _initialize(field);
+        }
+      }
+      _generation++;
+      _edited = false;
+      _error = _result = null;
+      _errors = {};
+      _loaded = selected['name'];
+    });
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      if (mounted && _enabled && _fields.isNotEmpty) {
+        _focusField(_fields.first['name']);
+      }
+    });
+  }
+
   void _edit(String name, Object value, {bool toggleNull = false}) {
+    _edited = true;
     // TextEditingController already holds the user's draft. Avoid rebuilding
     // every other control on each keystroke.
-    if (!toggleNull &&
+    if (_loaded == null &&
+        !toggleNull &&
         _text.containsKey(name) &&
         _error == null &&
         _result == null &&
@@ -236,6 +325,7 @@ class _HugFormState extends State<HugForm> {
       return;
     }
     setState(() {
+      _loaded = null;
       if (toggleNull) {
         value == true ? _nulls.add(name) : _nulls.remove(name);
       } else if (!_text.containsKey(name)) {
@@ -259,6 +349,7 @@ class _HugFormState extends State<HugForm> {
       for (final name in _nulls) name: null,
     };
     setState(() {
+      _loaded = null;
       _pending = generation;
       _errors = {};
       _error = _result = null;
@@ -545,6 +636,18 @@ class _HugFormState extends State<HugForm> {
                   color: Theme.of(context).colorScheme.onSurfaceVariant,
                 ),
               ),
+            ),
+          if (!widget.inert &&
+              (widget.form['examples'] as List?)?.isNotEmpty == true)
+            OutlinedButton.icon(
+              onPressed: _enabled ? _loadExample : null,
+              label: const Text('Load example'),
+              icon: const Icon(Icons.edit_note),
+            ),
+          if (_loaded != null)
+            Semantics(
+              liveRegion: true,
+              child: Text('Loaded $_loaded. No submission yet.'),
             ),
           for (final field in _fields)
             KeyedSubtree(

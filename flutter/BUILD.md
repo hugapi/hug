@@ -110,6 +110,7 @@ python3.12 -IB tools/beta/install_preview.py "$trial" "$studio"
 "$trial/start" status
 "$trial/start" python -IB flutter/test_runtime.py
 python -IB flutter/test_browser.py --launcher "$trial/start"
+python -IB flutter/test_example_loading.py --launcher "$trial/start"
 python -IB flutter/test_pair.py "$trial/start"
 /usr/bin/python3 -IB flutter/native_smoke.py "$trial/start" --installed
 ```

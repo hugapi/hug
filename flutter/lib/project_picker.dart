@@ -1,0 +1,277 @@
+import 'package:material_ui/material_ui.dart';
+
+typedef ProjectData = Map<String, dynamic>;
+
+/// Navigation reads source. Only explicit review can transition to a live app.
+class ProjectPicker extends StatefulWidget {
+  const ProjectPicker({
+    super.key,
+    required this.initial,
+    required this.request,
+    required this.opened,
+  });
+  final ProjectData initial;
+  final Future<ProjectData> Function(ProjectData) request;
+  final void Function(ProjectData) opened;
+
+  @override
+  State<ProjectPicker> createState() => _PickerState();
+}
+
+class _PickerState extends State<ProjectPicker> {
+  late ProjectData _view = widget.initial;
+  final _search = TextEditingController();
+  bool _busy = false;
+  String? _error;
+  String get _module => _view['module'] ?? '';
+  bool get _results => _view.containsKey('query');
+
+  @override
+  void dispose() {
+    _search.dispose();
+    super.dispose();
+  }
+
+  Future<void> _send(ProjectData message) async {
+    if (_busy) return;
+    setState(() => _busy = true);
+    try {
+      final response = await widget.request(message);
+      if (!mounted) return;
+      if (response['project'] case final ProjectData project) {
+        _view = project;
+        _error = null;
+        _search.clear();
+      } else if (response['root'] != null || response['sign_in'] != null) {
+        widget.opened(response);
+      } else {
+        _error = response['error'] ?? 'Refresh the project and try again.';
+      }
+    } catch (_) {
+      _error = 'Could not confirm the result. Check the app before reopening.';
+    } finally {
+      if (mounted) setState(() => _busy = false);
+    }
+  }
+
+  void _browse(String module) => _send({'action': 'browse', 'module': module});
+
+  void _find(String text) {
+    if (text.trim().isNotEmpty) {
+      _send({'action': 'search', 'query': text.trim()});
+    }
+  }
+
+  Future<void> _confirm() async {
+    final approved = await showDialog<bool>(
+      context: context,
+      builder: (context) => AlertDialog(
+        title: Text('Open ${_view['file']}?'),
+        scrollable: true,
+        content: Column(
+          mainAxisSize: MainAxisSize.min,
+          crossAxisAlignment: CrossAxisAlignment.start,
+          spacing: 10,
+          children: [
+            const Text(
+              'Opening runs Python code, including imports, with your local permissions.',
+            ),
+            if ((_view['initializers'] as List).isNotEmpty)
+              Text('Package files: ${_view['initializers'].join(', ')}'),
+            if (_view['capability'] == 'page')
+              const Text('This opens the authored root page and its readers.')
+            else
+              for (final section in _view['sections'])
+                Text(
+                  "${section['label'] ?? 'Tools'}: ${section['names'].join(', ')}",
+                ),
+            const Text(
+              'Open only if you trust the module and its dependencies.',
+            ),
+          ],
+        ),
+        actions: [
+          TextButton(
+            autofocus: true,
+            onPressed: () => Navigator.pop(context, false),
+            child: const Text('Cancel'),
+          ),
+          FilledButton(
+            onPressed: () => Navigator.pop(context, true),
+            child: const Text('Trust and open'),
+          ),
+        ],
+      ),
+    );
+    if (!mounted || approved != true) return;
+    await _send({
+      'action': 'activate',
+      'review': _view['review'],
+      'trusted': true,
+    });
+  }
+
+  Widget _entries() {
+    final query = _search.text.trim().toLowerCase();
+    final entries =
+        <ProjectData>[
+          for (final item in _view['modules'] ?? const [])
+            {
+              'title': item['name'],
+              'detail': item['kind'],
+              if (const [
+                'source',
+                'package',
+                'namespace',
+              ].contains(item['kind']))
+                'module': item['name'],
+            },
+          for (final item in _view['matches'] ?? const [])
+            {
+              'title':
+                  "${item['module']}.${item['name']}${item['signature'] ?? ''}",
+              'detail': item['doc'],
+              'module': item['module'],
+            },
+          for (final item in _view['callables'] ?? const [])
+            {
+              'title': "${item['name']}${item['signature'] ?? ''}",
+              'detail': [
+                if (item['evidence'] != 'source')
+                  "${item['evidence']} · ${item['origin']}",
+                if (item['authored_surfaces'] != null)
+                  item['authored_surfaces'].join(', '),
+                if ((item['doc'] ?? '').isNotEmpty) item['doc'],
+              ].join('\n'),
+            },
+        ]..removeWhere(
+          (item) => !"${item['title']} ${item['detail']}"
+              .toLowerCase()
+              .contains(query),
+        );
+    if (entries.isEmpty) {
+      return const Center(child: Text('No matching public declarations.'));
+    }
+    return ListView.builder(
+      key: ValueKey((_module, _view['query'])),
+      itemCount: entries.length,
+      itemBuilder: (context, index) {
+        final entry = entries[index];
+        final target = entry['module'];
+        return ListTile(
+          title: Text(entry['title']),
+          subtitle: (entry['detail'] ?? '') == ''
+              ? null
+              : Text(entry['detail']),
+          trailing: target == null ? null : const Icon(Icons.chevron_right),
+          onTap: target == null || _busy ? null : () => _browse(target),
+        );
+      },
+    );
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final title = _results
+        ? 'Search · ${_view['query']}'
+        : _module.isEmpty
+        ? 'Project'
+        : _module.replaceAll('.', ' / ');
+    final up = _module.split('.')..removeLast();
+    return Center(
+      child: ConstrainedBox(
+        constraints: const BoxConstraints(maxWidth: 840),
+        child: Padding(
+          padding: const EdgeInsets.all(16),
+          child: Column(
+            spacing: 12,
+            crossAxisAlignment: CrossAxisAlignment.stretch,
+            children: [
+              Row(
+                children: [
+                  if (_results || _module.isNotEmpty)
+                    IconButton(
+                      onPressed: _busy ? null : () => _browse(up.join('.')),
+                      tooltip: 'Up to parent',
+                      icon: const Icon(Icons.arrow_back),
+                    ),
+                  Expanded(
+                    child: Semantics(
+                      header: true,
+                      child: Text(
+                        title,
+                        maxLines: 2,
+                        overflow: TextOverflow.ellipsis,
+                        style: Theme.of(context).textTheme.headlineSmall,
+                      ),
+                    ),
+                  ),
+                  IconButton(
+                    tooltip: 'Refresh',
+                    onPressed: _busy
+                        ? null
+                        : () => _results
+                              ? _find(_view['query'])
+                              : _browse(_module),
+                    icon: const Icon(Icons.refresh),
+                  ),
+                ],
+              ),
+              const Text('Browse source without running Python.'),
+              TextField(
+                controller: _search,
+                enabled: !_busy,
+                textInputAction: TextInputAction.search,
+                onChanged: (_) => setState(() {}),
+                onSubmitted: _find,
+                decoration: InputDecoration(
+                  labelText: 'Filter this list',
+                  suffixIcon: IconButton(
+                    tooltip: 'Search whole project',
+                    icon: const Icon(Icons.search),
+                    onPressed: _busy || _search.text.trim().isEmpty
+                        ? null
+                        : () => _find(_search.text),
+                  ),
+                ),
+              ),
+              if (_busy) const LinearProgressIndicator(),
+              if (_error != null)
+                Semantics(
+                  liveRegion: true,
+                  child: Text(
+                    _error!,
+                    style: TextStyle(
+                      color: Theme.of(context).colorScheme.error,
+                    ),
+                  ),
+                ),
+              if (_view['truncated'] == true || (_view['skipped'] ?? 0) != 0)
+                const Text(
+                  'Partial results. Narrow your search or check skipped files.',
+                ),
+              if ((_view['warnings'] ?? const []).isNotEmpty)
+                Text(
+                  _view['warnings'].join('\n'),
+                  maxLines: 3,
+                  overflow: TextOverflow.ellipsis,
+                ),
+              Expanded(child: _entries()),
+              if (_view['review'] != null)
+                FilledButton(
+                  onPressed: _busy || _error != null ? null : _confirm,
+                  child: Text('Review ${_view['file']}'),
+                )
+              else if (!_results &&
+                  _module.isNotEmpty &&
+                  (_view['modules'] as List).isEmpty)
+                const Text(
+                  'Browse only. Choose a source module with supported public tools or an authored page.',
+                ),
+            ],
+          ),
+        ),
+      ),
+    );
+  }
+}

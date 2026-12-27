@@ -67,11 +67,11 @@ pub fn run(action: &str, args: impl Iterator<Item = String>) -> Result<u8, Strin
         let root = env::current_dir()
             .and_then(|p| p.canonicalize())
             .map_err(|e| e.to_string())?;
-        list(&root, target.as_deref().unwrap_or("."), json)
+        list(&root, target.as_deref().unwrap_or("."), json, false)
     }
 }
 
-pub fn list(root: &Path, target: &str, json: bool) -> Result<u8, String> {
+pub fn list(root: &Path, target: &str, json: bool, form_drafts: bool) -> Result<u8, String> {
     let source::Inventory {
         functions: symbols,
         classes,
@@ -89,6 +89,9 @@ pub fn list(root: &Path, target: &str, json: bool) -> Result<u8, String> {
             .map(|s| {
                 let mut value = json!(s);
                 value["target"] = super::location(root, s).into();
+                if form_drafts {
+                    super::add_form_drafts(s, &mut value);
+                }
                 value
             })
             .collect();

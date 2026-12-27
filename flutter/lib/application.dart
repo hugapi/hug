@@ -3,6 +3,7 @@ import 'dart:async';
 import 'package:material_ui/material_ui.dart';
 
 import 'controls.dart';
+import 'project_picker.dart';
 import 'sign_in.dart';
 import 'tool_browser.dart';
 
@@ -172,6 +173,15 @@ class _PageState extends State<ApplicationPage> {
       }
       if (snapshot.data?['sign_in'] case final String route) {
         return SignIn(route: route, authenticate: _authenticate);
+      }
+      if (snapshot.data?['project'] case final Data project) {
+        return ProjectPicker(
+          initial: project,
+          request: widget.request,
+          opened: (response) => setState(() {
+            _model = Future.value(_index(response));
+          }),
+        );
       }
       if (snapshot.hasError ||
           snapshot.data?['root'] == null && snapshot.hasData) {

@@ -200,6 +200,49 @@ def event(day: date, at: time, happened: datetime):
         self.assertIn("revision", submit(edit, **values)["errors"])
         self.assertEqual(rows(), [updated])
 
+    def test_form_examples_project_only_reviewed_inputs_and_keep_numbers_exact(self):
+        self.source.write_text(
+            """import hug
+from pathlib import Path
+
+@hug.example(count=9007199254740993, flag=True).named("Large").returns(9135722268345)
+def measure(count: int, flag: bool=False):
+    Path("calls").touch()
+    return count
+""",
+            encoding="utf-8",
+        )
+        (self.root / "file.measure.examples.json").write_text(
+            '{"version":1,"cases":[{"id":"zero","inputs":{"count":0},'
+            '"expectation":{"kind":"returns","value":123456789}}]}',
+            encoding="utf-8",
+        )
+        self.start("file.py")
+        form = self.send(OPEN)["root"]
+        self.assertEqual(
+            form["examples"],
+            [
+                {
+                    "name": "Large",
+                    "inputs": {"count": "9007199254740993", "flag": True},
+                },
+                {"name": "Example 2", "inputs": {"count": "0"}},
+            ],
+        )
+        self.assertNotIn("9135722268345", json.dumps(form))
+        self.assertNotIn("123456789", json.dumps(form))
+        self.assertFalse(self.calls.exists())
+
+    def test_stale_companion_withholds_entire_form_catalog(self):
+        (self.root / "file.quote.examples.json").write_text(
+            '{"version":1,"cases":[{"id":"old","inputs":{"mass":1},'
+            '"name":"private-canary","expectation":{"kind":"input"}}]}',
+            encoding="utf-8",
+        )
+        self.start("quote")
+        self.assertNotIn("examples", self.send(OPEN)["root"])
+        self.assertFalse(self.calls.exists())
+
     def test_correction_selection_is_not_authority(self):
         self.source.write_text(
             """from pathlib import Path

@@ -17,6 +17,14 @@ After reviewing the Python, try either `hug ui quote_shipping` or
 is 10 and the box is checked. Submit to calculate 45. Try **Domestic**
 for 12.5. The expected price is a test assertion, never a saved live quote.
 
+In Flutter, **Load example** fills the form without submitting. If you have
+edited an input, choose **Keep draft** to cancel or **Replace draft** to
+load the case. Loading **Empty** clears the last result, sets the weight
+to 0 and restores the default domestic setting. Submit to calculate 0.
+Open the function directly for this exercise. A module selected through
+the project browser omits examples because its review excludes companion
+files.
+
 Run the checks on your machine.
 
 ```sh
