@@ -61,6 +61,7 @@ class VisualInspector extends StatelessWidget {
   const VisualInspector({
     super.key,
     required this.block,
+    this.tab = false,
     this.ancestors = const [],
     this.field,
     this.onEditField,
@@ -74,6 +75,7 @@ class VisualInspector extends StatelessWidget {
   });
 
   final Data block;
+  final bool tab;
   final List<Data> ancestors;
   final String? field;
   final VoidCallback? onEditField, onUndoField;
@@ -257,6 +259,7 @@ class VisualInspector extends StatelessWidget {
                     ),
                   if (ancestors.isNotEmpty)
                     VisualStyle(
+                      tab: tab,
                       block: block,
                       onBlock: onChange,
                       scope: block['id'],

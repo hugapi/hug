@@ -76,6 +76,12 @@ void main() {
     await panel.show();
     await panel.tap(find.text('Target filters'));
     await panel.choose('Width', 'Narrow');
+    await panel.tap(find.text('Visible'));
+    expect(panel.block!['variants'], {
+      'narrow': {'visible': false},
+    });
+    await panel.tap(find.byTooltip('Reset target Show on target'));
+    expect(panel.block!.containsKey('variants'), isFalse);
     await panel.tap(find.byKey(const ValueKey('variant:text')));
     await t.enterText(find.byType(TextFormField).last, 'Log');
     await panel.tap(find.text('Apply'));

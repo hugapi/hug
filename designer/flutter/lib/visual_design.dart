@@ -657,6 +657,16 @@ class VisualGroups {
               return 'Check $axis limits on the original and its linked copy.';
           }
         }
+        if (node['kind'] == 'tabs' &&
+            VisualDesign.children(node).any(
+              (child) =>
+                  (child['variants'] as Data?)?.values.any(
+                    (rule) => rule['visible'] != null,
+                  ) ==
+                  true,
+            )) {
+          return 'Wrap content with target visibility in a column before moving it into tabs.';
+        }
         final error = visit(VisualDesign.children(node), depth + 1);
         if (error != null) return error;
       }

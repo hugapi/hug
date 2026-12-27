@@ -93,6 +93,17 @@ extension _PlacementTarget on _VisualStyleState {
   Widget placement() {
     final kind = block['kind'];
     final props = {
+      if (!widget.tab &&
+          const {
+            'heading',
+            'text',
+            'label',
+            'help',
+            'icon',
+            'divider',
+            'spacer',
+          }.contains(kind))
+        'visible': 'Show on target',
       if (block['text'] != null) 'text': 'Content',
       if (kind == 'icon') 'icon': 'Symbol',
       'label': 'Label',
@@ -130,7 +141,10 @@ extension _PlacementTarget on _VisualStyleState {
               final here = local.containsKey(key);
               final tie = conflict(key, variants);
               final ancestor = inherited[key];
-              final base = ancestor?.value ?? block[key];
+              final base =
+                  ancestor?.value ??
+                  block[key] ??
+                  (key == 'visible' ? true : null);
               final value = local[key] ?? base;
               final enabled =
                   tie == null && (variants.length < 96 || local.isNotEmpty);
@@ -173,6 +187,20 @@ extension _PlacementTarget on _VisualStyleState {
                         ])
                           DropdownMenuItem(value: option, child: Text(option)),
                       ],
+                      onChanged: (v) => patch(key, v),
+                    )
+                  else if (key == 'visible')
+                    SwitchListTile(
+                      contentPadding: EdgeInsets.zero,
+                      title: Text(
+                        value == false
+                            ? 'Hidden · select in Layers to restore'
+                            : 'Visible',
+                      ),
+                      subtitle: const Text(
+                        'Presentation only. The content remains in the application.',
+                      ),
+                      value: value,
                       onChanged: (v) => patch(key, v),
                     )
                   else if (key == 'wrap')

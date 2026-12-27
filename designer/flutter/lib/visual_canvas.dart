@@ -1035,6 +1035,12 @@ class _CanvasState extends State<_Canvas> {
       key: ValueKey('$generation-${block['id']}'),
       block: block,
       ancestors: model.ancestors(block['id']),
+      tab: groups.nodes.values.any(
+        (node) =>
+            node['kind'] == 'tabs' &&
+            VisualDesign.children(node)
+                .any((child) => child['id'] == block['id']),
+      ),
       field: selection?.contains('/') == true
           ? selection!.split('/').last
           : null,

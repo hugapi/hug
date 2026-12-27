@@ -84,10 +84,12 @@ class VisualStyle extends StatefulWidget {
     required this.ancestors,
     required this.scope,
     this.block,
+    this.tab = false,
     this.onBlock,
   });
   final Data rules;
   final Data? block;
+  final bool tab;
   final ValueChanged<Data>? onBlock;
   final ValueChanged<Data> onChange;
   final List<Data> ancestors;
