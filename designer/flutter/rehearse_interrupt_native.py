@@ -43,6 +43,7 @@ def sandbox(launcher, projects, *, scenario="interrupt"):
         "move": "rehearse_move_native.py",
         "measure": "rehearse_measure_native.py",
         "search": "rehearse_search_native.py",
+        "select": "rehearse_select_native.py",
         "resize": "rehearse_resize_native.py",
         "geometry": "rehearse_geometry_native.py",
     }[scenario]
@@ -50,13 +51,22 @@ def sandbox(launcher, projects, *, scenario="interrupt"):
         "geometry",
         "resize",
         "search",
+        "select",
         "linked",
         "multi",
         "move",
         "measure",
     }:
         mounts.extend(["--ro-bind", HERE / script, f"/trial/{script}"])
-    if scenario in {"geometry", "resize", "search", "linked", "multi", "move"}:
+    if scenario in {
+        "geometry",
+        "resize",
+        "select",
+        "search",
+        "linked",
+        "multi",
+        "move",
+    }:
         for name in ("app-only", "app-only-env"):
             path = launcher.with_name(name)
             assert path.exists() and not path.is_symlink()
