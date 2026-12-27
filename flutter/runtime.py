@@ -981,15 +981,22 @@ def _records(session, module, forms, functions):
     for index, (fn, signature) in enumerate(functions):
         hint = signature.return_annotation
         declared = vars(fn).get("__hug_refresh__")
+        filters = ()
+        if declared is not None and signature.parameters:
+            try:
+                filters = tuple(_pages._table_filters(signature, signature.parameters))
+            except ValueError:
+                raise Unsupported(
+                    f"{fn.__name__} — use only public keyword-only string Literal filters with defaults on a refresh reader."
+                ) from None
         if declared is not None and (
-            signature.parameters
-            or get_origin(hint) is not list
+            get_origin(hint) is not list
             or len(get_args(hint)) != 1
             or not is_dataclass(get_args(hint)[0])
             or any(hasattr(writer, "__hug_refresh__") for writer in declared)
         ):
             raise Unsupported(
-                f"{fn.__name__} — use hug.refresh on a parameterless list[Record] reader with distinct writers."
+                f"{fn.__name__} — use hug.refresh on a list[Record] reader with distinct writers."
             )
         if get_origin(hint) is not list or len(get_args(hint)) != 1:
             continue
@@ -1020,7 +1027,7 @@ def _records(session, module, forms, functions):
             ]
         safe = (
             writers
-            and not signature.parameters
+            and (not signature.parameters or filters)
             and not any(map(_hide_default, columns))
         )
         if safe and declared:
@@ -1037,7 +1044,8 @@ def _records(session, module, forms, functions):
             # No reviewed read edge. Format only an explicit submission.
             session.record_columns[key] = columns, timestamps
             continue
-        session.tables[key] = read, columns, 10, None, {}
+        defaults = {name: default for name, _, default in filters}
+        session.tables[key] = read, columns, 10, None, defaults
         del session.forms[key]
         forms[index] = {
             "id": key,
@@ -1047,7 +1055,15 @@ def _records(session, module, forms, functions):
             "description": form["description"],
             "columns": list(map(title, columns)),
             "refresh": " ".join(writers),
-            "filters": [],
+            "filters": [
+                {
+                    "name": name,
+                    "label": title(name),
+                    "choices": choices,
+                    "default": default,
+                }
+                for name, choices, default in filters
+            ],
         }
 
 
@@ -1055,7 +1071,7 @@ def _declared_reader(prepared, columns, timestamps):
     """One explicit read through the reviewed handler and public projection."""
 
     def read(cursor, limit, filters):
-        reply = prepared.submit({})
+        reply = prepared.submit(filters)
         if reply["status"] != "ok" or len(reply["value"]) > 100:
             raise ValueError
         return {
