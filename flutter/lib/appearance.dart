@@ -106,13 +106,26 @@ class HugAppearance extends StatelessWidget {
       fontFamily: family,
       fontSizeFactor: factor,
     );
-    if (tokens['emphasis'] == 'bold') {
-      const weight = FontWeight.bold;
+    // Unset retains the role-specific weights in hugTheme (including bold
+    // headings). An explicit normal also cancels a parent's bold setting.
+    if (tokens['emphasis'] case final String emphasis) {
+      final weight = emphasis == 'bold' ? FontWeight.bold : FontWeight.normal;
       text = text.copyWith(
-        bodyMedium: text.bodyMedium?.copyWith(fontWeight: weight),
-        bodyLarge: text.bodyLarge?.copyWith(fontWeight: weight),
+        displayLarge: text.displayLarge?.copyWith(fontWeight: weight),
+        displayMedium: text.displayMedium?.copyWith(fontWeight: weight),
+        displaySmall: text.displaySmall?.copyWith(fontWeight: weight),
+        headlineLarge: text.headlineLarge?.copyWith(fontWeight: weight),
+        headlineMedium: text.headlineMedium?.copyWith(fontWeight: weight),
+        headlineSmall: text.headlineSmall?.copyWith(fontWeight: weight),
+        titleLarge: text.titleLarge?.copyWith(fontWeight: weight),
         titleMedium: text.titleMedium?.copyWith(fontWeight: weight),
+        titleSmall: text.titleSmall?.copyWith(fontWeight: weight),
+        bodyLarge: text.bodyLarge?.copyWith(fontWeight: weight),
+        bodyMedium: text.bodyMedium?.copyWith(fontWeight: weight),
+        bodySmall: text.bodySmall?.copyWith(fontWeight: weight),
         labelLarge: text.labelLarge?.copyWith(fontWeight: weight),
+        labelMedium: text.labelMedium?.copyWith(fontWeight: weight),
+        labelSmall: text.labelSmall?.copyWith(fontWeight: weight),
       );
     }
 
