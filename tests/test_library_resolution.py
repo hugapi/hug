@@ -255,6 +255,7 @@ def quote(n: int): return n
             [
                 HUG,
                 "web",
+                "--html",
                 "receipt.quote",
                 "--library-root",
                 str(self.root),

@@ -97,7 +97,7 @@ proxy must terminate HTTPS, preserve Host and enforce the intended access policy
         "design" => {
             "Usage: hug design [TARGET | FILE.py | .] [--no-open] [--native | --web]
 Open hug studio for a public function, a Python file or the current project.
-Native is the default with hug[native,studio]. Use hug design --web TARGET for a browser.
+Flutter desktop is the default with hug[studio]. Use hug design --web TARGET for a browser.
 Pass a module such as calendar to browse a library in a compatible studio.
 Use --library MODULE.FUNCTION [--library-root DIRECTORY] for a read-only
 library selection even when a local project function matches.
@@ -142,49 +142,24 @@ Try hug docs . --build site to export into a new directory."
         }
         "web" => {
             "Usage: hug web [--html] [--no-open] [--preview | --page /PATH] TARGET
-Use hug web --html TARGET for semantic HTML or hug web --flutter TARGET for the packaged Flutter client.
-Browse a library with hug web calendar. After reviewing it, try
-hug web calendar.isleap --trust-library --type year=int.
-Open a trusted function or page application in a local browser.
-Try hug web calculate_shipping or hug web board.py.
-Use hug web . for the tools in one trusted module, together on one page.
-With multiple files or nested modules, browse first and trust a module to open it.
-Use hug web --page /review FILE.py to start at a registered fixed page.
-This changes the initial URL only. Other pages retain their access rules.
-FILE.py serves registered pages and mounted assets on loopback. The default start is /.
-Use FILE.py:FUNCTION for one form. Stop the server with Ctrl+C.
---no-open prints the URL without launching a browser.
---preview selects a function even for a file and shows it with sample data, without importing or submitting.
-Options can go before or after TARGET. For desktop apps use hug ui.
-Use hug serve for a JSON endpoint. This command does not publish your app.
-For an untyped helper, write a typed wrapper such as:
-
-  def clean(text: str):
-      return helper(text)"
+Open a trusted Flutter app on loopback with hug[app]. Try hug web calculate_shipping.
+Use hug web --html TARGET for server-rendered HTML from the base wheel.
+Use --no-open to print the private URL. Stop the server with Ctrl+C.
+Use hug web . to open local tools or browse modules before choosing one.
+Use --page /review FILE.py to select a fixed page and --sign-in for a protected page.
+--preview shows a source-only HTML sample without importing or submitting.
+For a website with mounted assets use hug web --html FILE.py.
+Use hug serve for JSON endpoints. This command does not publish your app."
         }
         "ui" => {
-            "Usage: hug ui --flutter TARGET (requires the matching hug-flutter package)
-       hug ui [--preview] [--no-open] TARGET [--web | --native]
-Open a native desktop window by default with hug[native]. Use hug web TARGET for a browser.
-Browse modules with hug ui calendar. Review one function and confirm its input types
-before importing it. Use --library-root DIRECTORY to select a specific source tree.
-A bare FILE.py opens a declared page app or its public tools.
-Use hug ui . to open the forms in one trusted module together.
-With multiple files or nested modules, browse first and trust a module to open it.
-For a trusted page app, use hug web FILE.py or hug ui --native FILE.py.
-hug web FILE.py serves registered pages and mounted assets only on loopback.
-Use FILE.py:FUNCTION to select a single function.
-For a protected root page use hug ui --native --sign-in FILE.py.
-Choose a fixed desktop route with --page /review. It defaults to /.
-Try hug ui --native --page /review --sign-in FILE.py for a protected page.
-Supply authorization only in the window.
-Use --no-open to serve on the web and print the URL without opening a browser.
---preview uses source and sample data without importing or submitting.
-Otherwise the target must be trusted. A valid submission calls it.
-For an untyped helper, write a typed wrapper such as:
-
-  def clean(text: str):
-      return helper(text)"
+            "Usage: hug ui [--page /PATH] [--sign-in] TARGET
+Open a trusted Flutter desktop application with hug[app]. Try hug ui calculate_shipping.
+Use hug web TARGET for a browser. A bare FILE.py opens a declared page app or its public tools.
+Use hug ui . to browse local modules, or FILE.py:FUNCTION to select one function.
+Try hug ui --page /review --sign-in FILE.py for a protected page.
+Use hug web FILE.py for a browser app or hug web --html FILE.py for a website.
+--preview shows a source-only HTML sample without importing or submitting.
+Use hug design . to edit your project or hug library TARGET to inspect a library."
         }
         _ => super::HELP,
     }

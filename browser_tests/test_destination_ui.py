@@ -23,7 +23,7 @@ class BrowserDestination(unittest.TestCase):
     def launch(self, operation):
         client, args, self.calls = self.enterContext(destination(operation))
         self.endpoint = Path(args[2])
-        url = self.enterContext(listening(client, "web", "--no-open", *args))
+        url = self.enterContext(listening(client, "web", "--html", "--no-open", *args))
         self.assertRegex(url, r"^http://127\.0\.0\.1:\d+/")
         driver = self.enterContext(sync_playwright())
         browser = self.enterContext(launch_browser(driver))

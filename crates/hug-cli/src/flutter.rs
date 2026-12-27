@@ -3,12 +3,15 @@ use std::process::Command;
 
 const LAUNCH: &str = r#"
 import importlib.util, runpy, sys
+def refuse(message):
+    print(message, file=sys.stderr)
+    raise SystemExit(2)
 tag = sys.argv.pop(1)
 if importlib.util.find_spec('hug_flutter') is None:
-    sys.exit('Flutter client missing. Install the matching hug-flutter wheel in the selected Python environment.')
+    refuse('Flutter client missing. Install hug[app] with the matching hug-flutter wheel or use hug web --html TARGET for a semantic form.')
 import hug_flutter
 if getattr(hug_flutter, 'PROTOCOL_TAG', None) != tag:
-    sys.exit('Incompatible Flutter client. Reinstall matching hug and hug-flutter wheels.')
+    refuse('Incompatible Flutter client. Reinstall matching hug and hug-flutter wheels.')
 from hug._worker import _handshake
 _handshake(tag)
 runpy.run_module('hug_flutter.runtime', run_name='__main__', alter_sys=True)

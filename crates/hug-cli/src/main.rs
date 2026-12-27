@@ -100,9 +100,7 @@ fn pick(root: &Path, target: &str, preview_only: bool) -> Result<Symbol, String>
                 .iter()
                 .any(|s| s.authored_surfaces.contains(&"page")));
     let mut message = match options.len() {
-        0 if target == "." => String::from(
-            "No public functions found. To create a function or page with hug studio, try\n  hug design .\n  hug design --web .",
-        ),
+        0 if target == "." => String::from(EMPTY_PROJECT),
         0 => String::from("No public functions found."),
         1 if page_hint => String::from("The only public function declares a page."),
         1 => return Ok(options.remove(0)),
@@ -181,20 +179,17 @@ fn interpreter() -> Result<PathBuf, String> {
     Err("Cannot locate Python. Activate the environment containing Hug or set HUG_PYTHON.".into())
 }
 
+const EMPTY_PROJECT: &str = "No public functions found. To create a function or page with hug studio, try\n  hug design .\n  hug design --web .";
+
 fn dispatch() -> Result<u8, String> {
     let mut args = env::args().skip(1).peekable();
     let action = args.next().unwrap_or_default();
-    if matches!(action.as_str(), "ui" | "web") {
-        let browser = action == "web";
-        let html = browser && args.next_if(|s| s == "--html").is_some();
-        if !html && !matches!(args.peek().map(String::as_str), Some("-h" | "--help")) {
-            // A paired rehearsal explicitly selects Flutter for this process.
-            if args.next_if(|s| s == "--flutter").is_some()
-                || env::var_os("HUG_APP_RENDERER").is_some_and(|v| v == "flutter")
-            {
-                return flutter::launch(browser, args);
-            }
-        }
+    let html = action == "web" && args.next_if(|s| s == "--html").is_some();
+    if !html
+        && matches!(action.as_str(), "ui" | "web")
+        && args.next_if(|s| s == "--flutter").is_some()
+    {
+        return flutter::launch(action == "web", args);
     }
     if action == "execution"
         || (matches!(
@@ -232,6 +227,9 @@ fn dispatch() -> Result<u8, String> {
             "run" | "ui" | "web" | "serve" | "inspect" | "test"
         ))
     {
+        if !html && matches!(action.as_str(), "ui" | "web") {
+            return flutter::launch(action == "web", args);
+        }
         let mut cmd = Command::new(interpreter()?);
         cmd.args(["-I", "-B", "-m", "hug._execution", PROTOCOL_TAG, &action]);
         return launch(cmd, args);
@@ -374,6 +372,28 @@ fn dispatch() -> Result<u8, String> {
             }
         } else if page.is_some() && !(desktop && target.ends_with(".py")) {
             return Err("Use --page with hug ui --native FILE.py only.".into());
+        }
+        if !preview_only && !html && (desktop || action == "web") {
+            if sign_in && !target.ends_with(".py") {
+                return Err("Use --sign-in with a local page file.".into());
+            }
+            if target == "."
+                && matches!(
+                    source::adaptive::roots(Path::new("."))?,
+                    source::adaptive::Roots::Empty
+                )
+            {
+                return Err(EMPTY_PROJECT.into());
+            }
+            if let Some(module) = target.strip_suffix(".py") {
+                if project_review.is_none() && !source::library::public_identifier(module) {
+                    return Err("Choose a public module such as file.py. Open an app with hug web FILE.py or a website with hug web --html FILE.py.".into());
+                }
+            } else if target != "." && !trust_library && !target.contains('.') {
+                source::resolve(Path::new("."), &target)?;
+            }
+            let options = env::args().skip(2).filter(|s| s != "--native");
+            return flutter::launch(action == "web", options);
         }
         if sign_in && !(desktop && target.ends_with(".py")) {
             return Err("Use --sign-in with hug ui --native FILE.py only.".into());

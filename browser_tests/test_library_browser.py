@@ -32,7 +32,7 @@ def library_browser(target, *, project=None):
     with tempfile.TemporaryDirectory(prefix="hug library ") as folder:
         out, err = Path(folder) / "url", Path(folder) / "errors"
         with server_process(
-            [binary, "web", "--no-open", target],
+            [binary, "web", "--html", "--no-open", target],
             cwd=project or folder,
             output=out,
             errors=err,

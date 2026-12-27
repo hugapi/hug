@@ -83,7 +83,7 @@ class LibraryInspection(unittest.TestCase):
             "@hug.page('/')\ndef home(): return hug.text('Hi')\n"
         )
         self.assertEqual(
-            self.child([HUG, "web", "--no-open", "app.py"], expected=2), ""
+            self.child([HUG, "web", "--html", "--no-open", "app.py"], expected=2), ""
         )
 
     def test_check_the_exact_review_before_import(self):

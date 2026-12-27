@@ -109,9 +109,7 @@ class BrowserZoom(unittest.TestCase):
     def test_board_keyboard_save_and_linked_refresh(self):
         root = Path(self.enterContext(tempfile.TemporaryDirectory()))
         shutil.copy(BOARD, root)
-        page = self.zoomed(
-            self.enterContext(ui_server(root, "--web", target="board.py"))
-        )
+        page = self.zoomed(self.enterContext(ui_server(root, target="board.py")))
         email = page.get_by_label("Email")
         text = page.get_by_label("Text")
         self.tab_to(page, email)

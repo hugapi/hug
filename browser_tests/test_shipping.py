@@ -32,14 +32,14 @@ def shipping_server():
 
 @contextmanager
 def ui_server(folder, *options, target="calculate_shipping"):
-    """Run the installed UI for an explicitly chosen local target."""
+    """Use the semantic HTML renderer regardless of the default app renderer."""
     binary = shutil.which("hug")
     if not binary:
         raise RuntimeError("Install the Hug wheel and activate its environment.")
     with tempfile.TemporaryDirectory() as log_dir:
         out, err = Path(log_dir) / "url", Path(log_dir) / "errors"
         with server_process(
-            [binary, "ui", "--no-open", *options, target],
+            [binary, "web", "--html", "--no-open", *options, target],
             cwd=folder,
             output=out,
             errors=err,
@@ -85,11 +85,10 @@ def home():
             )
             log = root / "calls"
             for enhanced in (False, True):
-                options = ("--web",) if enhanced else ()
                 target = "app.py" if enhanced else "app.py:quote"
                 with (
                     self.subTest(enhanced=enhanced),
-                    ui_server(root, *options, target=target) as url,
+                    ui_server(root, target=target) as url,
                 ):
                     log.unlink(missing_ok=True)
                     page = browser.new_page(java_script_enabled=enhanced)

@@ -3,6 +3,7 @@ import 'dart:async';
 import 'package:material_ui/material_ui.dart';
 
 import 'controls.dart';
+import 'file_native.dart' if (dart.library.js_interop) 'file_web.dart';
 import 'project_picker.dart';
 import 'sign_in.dart';
 import 'tool_browser.dart';
@@ -142,7 +143,12 @@ class _PageState extends State<ApplicationPage> {
         final editor = _editors[node['id']];
         return _panel(
           editor == null
-              ? HugForm(key: ValueKey(node['id']), form: node, submit: submit)
+              ? HugForm(
+                  key: ValueKey(node['id']),
+                  form: node,
+                  submit: submit,
+                  chooseFile: chooseFile,
+                )
               : _RowEditor(key: editor, form: node, submit: submit),
         );
       case 'table':

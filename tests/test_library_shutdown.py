@@ -72,7 +72,7 @@ class LibraryShutdown(unittest.TestCase):
         output, errors = root / "url", root / "errors"
         blocked = root / "blocked"
         with server_process(
-            [HUG, "web", "--no-open", target],
+            [HUG, "web", "--html", "--no-open", target],
             cwd=root,
             env=dict(os.environ, HUG_PYTHON=sys.executable),
             output=output,

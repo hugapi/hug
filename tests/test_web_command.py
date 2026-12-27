@@ -17,6 +17,13 @@ from test_runtime import FIXTURE, HUG, request, server_process
 from test_web_application import APP
 
 
+def semantic_command(args):
+    """These tests exercise server-rendered HTML and no-script submissions."""
+    if args[0] == "web" and "--html" not in args:
+        return (HUG, "web", "--html", *args[1:])
+    return (HUG, *args)
+
+
 class WebCommand(unittest.TestCase):
     def setUp(self):
         self.root = Path(
@@ -31,7 +38,7 @@ class WebCommand(unittest.TestCase):
         self.assertIn("--no-open", args)
         out, err = self.root / "stdout", self.root / "stderr"
         with server_process(
-            [HUG, *args], cwd=self.root, env=self.env, output=out, errors=err
+            semantic_command(args), cwd=self.root, env=self.env, output=out, errors=err
         ) as child:
             deadline = time.monotonic() + 10
             while b"\n" not in out.read_bytes():
@@ -229,7 +236,11 @@ class WebCommand(unittest.TestCase):
     def command(self, *args, env=None, expected=2):
         out, err = self.root / "stdout", self.root / "stderr"
         with server_process(
-            [HUG, *args], cwd=self.root, env=env or self.env, output=out, errors=err
+            semantic_command(args),
+            cwd=self.root,
+            env=env or self.env,
+            output=out,
+            errors=err,
         ) as child:
             code = child.wait(timeout=10)
         output = out.read_text(errors="replace")

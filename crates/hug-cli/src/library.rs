@@ -110,6 +110,7 @@ pub(super) struct ModuleOptions {
     pub layout_reason: Option<String>,
     aliases: bool,
     selected_text: Option<(String, Vec<String>)>,
+    selected_files: Vec<String>,
 }
 
 // Python's trusted library resolver requires a concrete initializer for
@@ -158,6 +159,22 @@ pub(super) fn module_options(root: &Path, module: &str) -> ModuleOptions {
             if symbols.is_empty() {
                 return options;
             }
+            // A picker requires a deliberate standalone launch. Never place
+            // it in an automatic project, even if all other inputs are simple.
+            options.selected_files = symbols
+                .iter()
+                .filter(|s| {
+                    s.public
+                        && s.library_bindable
+                        && s.warnings.is_empty()
+                        && s.placeholder_line.is_none()
+                        && s.fields.iter().any(|f| f.control == Some("file"))
+                        && s.fields.iter().all(|f| {
+                            f.control.is_some() && (f.required || f.literal_default.is_some())
+                        })
+                })
+                .map(|s| s.name.clone())
+                .collect();
             let Ok(tools) = crate::adaptive::tools(root, &review.path, &mut symbols, false) else {
                 return options;
             };
@@ -446,6 +463,9 @@ pub fn run(mut args: impl Iterator<Item = String>) -> Result<u8, String> {
                 if let Some((revision, names)) = options.selected_text {
                     data["selected_text_review"] = json!(revision);
                     data["selected_text_functions"] = json!(names);
+                }
+                if !options.selected_files.is_empty() {
+                    data["selected_file_functions"] = json!(options.selected_files);
                 }
                 if !options.sections.is_empty() {
                     data["module_sections"] = json!(options.sections);
