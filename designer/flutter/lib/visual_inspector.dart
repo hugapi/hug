@@ -8,6 +8,8 @@ import 'visual_success.dart';
 import 'visual_style.dart';
 import 'visual_properties.dart';
 
+export 'visual_field.dart';
+
 const _widths = {'shared': 'Shared', 'narrow': 'Narrow', 'wide': 'Wide'};
 const _kinds = {
   'auto': 'Automatic',
@@ -31,6 +33,10 @@ class VisualInspector extends StatelessWidget {
     required this.block,
     this.ancestors = const [],
     this.field,
+    this.onEditField,
+    this.onUndoField,
+    this.reviewLayoutFirst = false,
+    this.redoField = false,
     required this.onChange,
     required this.onEditFunction,
     required this.onRemove,
@@ -40,6 +46,8 @@ class VisualInspector extends StatelessWidget {
   final Data block;
   final List<Data> ancestors;
   final String? field;
+  final VoidCallback? onEditField, onUndoField;
+  final bool reviewLayoutFirst, redoField;
   final ValueChanged<Data> onChange;
   final VoidCallback? onEditFunction, onDuplicate;
   final VoidCallback onRemove;
@@ -121,6 +129,34 @@ class VisualInspector extends StatelessWidget {
                         ),
                       if (input['hint']?.isNotEmpty == true)
                         Text(input['hint']),
+                      if (onEditField != null) ...[
+                        if (reviewLayoutFirst)
+                          const Text(
+                            'Save the layout before editing field presentation.',
+                          ),
+                        FilledButton.tonalIcon(
+                          icon: const Icon(Icons.edit_outlined, size: 18),
+                          label: Text(
+                            reviewLayoutFirst
+                                ? 'Review layout first'
+                                : 'Edit field',
+                          ),
+                          onPressed: onEditField,
+                        ),
+                      ],
+                      if (onUndoField != null)
+                        TextButton.icon(
+                          icon: Icon(
+                            redoField ? Icons.redo : Icons.undo,
+                            size: 18,
+                          ),
+                          label: Text(
+                            redoField
+                                ? 'Redo field change'
+                                : 'Undo field change',
+                          ),
+                          onPressed: onUndoField,
+                        ),
                     ],
                     if (onEditFunction != null)
                       OutlinedButton.icon(

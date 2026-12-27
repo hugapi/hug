@@ -2,6 +2,9 @@ import 'dart:convert';
 
 import 'projection.dart';
 
+/// The target comes from the current module, never from a canvas index.
+typedef VisualInput = ({String tool, int target, String name, String control});
+
 /// Edit only the sparse presentation. The source facts never travel back in
 /// the change, and no synthetic sample can become a saved default.
 class VisualDesign {
@@ -194,6 +197,51 @@ class VisualDesign {
   ];
   List<Data> get visible => filtered(complete);
   List<Data> get preview => visible.map(enrich).toList();
+
+  VisualInput? inputAt(String? selection) {
+    final path = selection?.split('/');
+    if (path == null || path.length != 2) return null;
+    final block = flatten(visible)
+        .where((b) => b['id'] == path.first)
+        .firstOrNull;
+    if (block?['kind'] != 'tool') return null;
+    final key = block!['target'] as String;
+    final tool = tools[key];
+    final field = (tool['fields'] as List)
+        .where((f) => f['name'] == path.last)
+        .firstOrNull;
+    if (field == null ||
+        tool['target'] is! int ||
+        field['control'] is! String ||
+        path.last
+            .split('.')
+            .any((part) => part.isEmpty || part.startsWith('_')))
+      return null;
+    return (
+      tool: key,
+      target: tool['target'] as int,
+      name: path.last,
+      control: field['control'] as String,
+    );
+  }
+
+  // Enrichment allocates new input maps. Keep this edit out of layout diffs,
+  // form behaviour, the source snapshot and the layout undo stack.
+  List<Data> fieldPreview(VisualInput input, Data presentation) {
+    final result = preview;
+    for (final block in flatten(result)) {
+      if (block['target'] != input.tool) continue;
+      for (final field in block['form']['fields']) {
+        if (field['name'] == input.name) {
+          for (final key in ['label', 'hint', 'rows']) {
+            if (presentation.containsKey(key)) field[key] = presentation[key];
+          }
+        }
+      }
+    }
+    return result;
+  }
+
   Data enrich(Data item) {
     final key = item['target'];
     if (key == null)

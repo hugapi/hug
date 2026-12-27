@@ -25,6 +25,8 @@ class _CanvasState extends State<_Canvas> {
   late Data plan = widget.plan;
   late VisualDesign model = VisualDesign(plan['visual']);
   String? selection, problem;
+  FieldDraft? fieldDraft;
+  FieldUndo? fieldUndo;
   bool busy = false;
   int tab = 1, generation = 0;
   // Move the same trees between split and compact layouts. In particular
@@ -784,6 +786,72 @@ class _CanvasState extends State<_Canvas> {
       ],
     ),
   );
+  Future<void> editInput(VisualInput input, {FieldUndo? undo}) => guard(
+    () async {
+      if (model.dirty || creating || model.inputAt(selection) != input) return;
+      final doc = await widget.request({'op': 'open', 'target': input.target});
+      if (!mounted || model.dirty || model.inputAt(selection) != input) return;
+      final field = FieldDraft.read(input, doc);
+      final shown = (model.tools[input.tool]['fields'] as List).singleWhere(
+        (f) => f['name'] == input.name,
+      );
+      if ((undo != null &&
+              (undo.input != input || undo.revision != field.revision)) ||
+          shown['label'] != field.presentation['label'] ||
+          (shown['hint'] ?? '') != (field.presentation['hint'] ?? '') ||
+          shown['rows'] != field.presentation['rows']) {
+        throw const FormatException(
+          'The input changed on disk. Refresh the canvas before editing.',
+        );
+      }
+      if (undo != null) {
+        field.inverse = undo;
+        field.values = undo.before;
+      }
+      fieldDraft = field;
+    },
+  );
+
+  Widget editField(FieldDraft field) => VisualFieldEditor(
+    draft: field,
+    request: widget.request,
+    preview: (values) => VisualPreview(
+      key: previewKey,
+      blocks: model.fieldPreview(field.input, values),
+      layout: model.layout,
+      layers: model.layers,
+      selected: selection,
+      onSelect: (_) {},
+      onMove: (_, _) {},
+      canMove: (_, _) => false,
+    ),
+    close: () => setState(() => fieldDraft = null),
+    confirm: (diff) => diff == null
+        ? _confirm(
+            context,
+            title: 'Discard field changes?',
+            message: 'Cancel to keep editing ${field.input.name}.',
+            accept: 'Discard edits',
+          )
+        : _confirm(
+            context,
+            title: 'Review ${field.settings}',
+            message:
+                '${field.input.tool} · ${field.input.name}\n\nOnly the presentation file changes. The function may be shown in other views.',
+            diff: diff,
+            accept: 'Save field change',
+          ),
+    onSaved: (undo) async {
+      await reload();
+      if (!mounted) return;
+      setState(() {
+        fieldUndo = undo;
+        fieldDraft = null;
+        if (model.inputAt(selection) != field.input) selection = null;
+      });
+    },
+  );
+
   Widget inspector(Data? block) {
     if (block == null)
       return Material(
@@ -822,13 +890,26 @@ class _CanvasState extends State<_Canvas> {
         ),
       );
     final target = model.tools[block['target']]?['target'] as int?;
+    final input = creating ? null : model.inputAt(selection);
     return Material(
       color: Colors.white,
       child: VisualInspector(
         key: ValueKey('$generation-${block['id']}'),
         block: block,
         ancestors: model.ancestors(block['id']),
-        field: selection?.split('/').last,
+        field: selection?.contains('/') == true
+            ? selection!.split('/').last
+            : null,
+        reviewLayoutFirst: model.dirty,
+        redoField: fieldUndo?.redo == true,
+        onEditField: input == null
+            ? null
+            : model.dirty
+            ? () => review()
+            : () => editInput(input),
+        onUndoField: input != null && !model.dirty && fieldUndo?.input == input
+            ? () => editInput(input, undo: fieldUndo)
+            : null,
         onChange: (value) => setState(() => model.update(value)),
         onEditFunction: creating || target == null ? null : () => leave(target),
         onRemove: () => setState(() {
@@ -845,6 +926,7 @@ class _CanvasState extends State<_Canvas> {
 
   @override
   Widget build(BuildContext context) {
+    if (fieldDraft case final FieldDraft field) return editField(field);
     final blocks = model.preview;
     final block = VisualDesign.flatten(blocks)
         .where((b) => b['id'] == id)
