@@ -57,6 +57,32 @@ Widget host(List<Widget> forms) => MaterialApp(
 );
 
 void main() {
+  testWidgets('Only an inert preview can wrap the submit action', (t) async {
+    for (final inert in [true, false]) {
+      await t.pumpWidget(
+        host([
+          HugForm(
+            key: ValueKey(inert),
+            form: shipping,
+            inert: inert,
+            actionBuilder: (child) =>
+                KeyedSubtree(key: const Key('inspected'), child: child),
+            submit: (_) => fail('unexpected submission'),
+          ),
+        ]),
+      );
+      await t.pumpAndSettle();
+      expect(
+        find.byKey(const Key('inspected')),
+        inert ? findsOneWidget : findsNothing,
+      );
+      expect(
+        t.widget<FilledButton>(find.byType(FilledButton)).onPressed == null,
+        inert,
+      );
+    }
+  });
+
   testWidgets('An inert choice announces the selected value without a tap', (
     t,
   ) async {

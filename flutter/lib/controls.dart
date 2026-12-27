@@ -168,6 +168,7 @@ class HugForm extends StatefulWidget {
     required this.submit,
     this.inert = false,
     this.fieldBuilder,
+    this.actionBuilder,
     this.autofocusFirst = false,
     this.chooseFile,
     this.lookup,
@@ -181,6 +182,9 @@ class HugForm extends StatefulWidget {
 
   /// Wrap disabled controls in studio selection affordances only.
   final Widget Function(String name, Widget input)? fieldBuilder;
+
+  /// Inspect the disabled action without intercepting live submissions.
+  final Widget Function(Widget button)? actionBuilder;
   final bool autofocusFirst;
   final Future<Uint8List?> Function(int, String?)? chooseFile;
 
@@ -1614,23 +1618,7 @@ class _HugFormState extends State<HugForm> {
               'Destructive action',
               style: TextStyle(color: Theme.of(context).colorScheme.error),
             ),
-          FilledButton(
-            focusNode: _button,
-            style: FilledButton.styleFrom(
-              minimumSize: const Size(48, 48),
-              backgroundColor: widget.form['destructive'] == true
-                  ? Theme.of(context).colorScheme.error
-                  : null,
-              foregroundColor: widget.form['destructive'] == true
-                  ? Theme.of(context).colorScheme.onError
-                  : null,
-            ),
-            onPressed: _enabled ? _submit : null,
-            child: Text(
-              _busy ? 'Submitting…' : widget.form['button'] ?? title,
-              textAlign: TextAlign.center,
-            ),
-          ),
+          _action(context, title),
           if (_error != null || _result != null)
             _outcome(context)
           else if (_idleResult != null &&
@@ -1647,6 +1635,29 @@ class _HugFormState extends State<HugForm> {
         ],
       ),
     );
+  }
+
+  Widget _action(BuildContext context, String title) {
+    final button = FilledButton(
+      focusNode: _button,
+      style: FilledButton.styleFrom(
+        minimumSize: const Size(48, 48),
+        backgroundColor: widget.form['destructive'] == true
+            ? Theme.of(context).colorScheme.error
+            : null,
+        foregroundColor: widget.form['destructive'] == true
+            ? Theme.of(context).colorScheme.onError
+            : null,
+      ),
+      onPressed: _enabled ? _submit : null,
+      child: Text(
+        _busy ? 'Submitting…' : widget.form['button'] ?? title,
+        textAlign: TextAlign.center,
+      ),
+    );
+    return widget.inert && widget.actionBuilder != null
+        ? widget.actionBuilder!(button)
+        : button;
   }
 
   Widget _idleHeading(BuildContext context) {
