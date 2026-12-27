@@ -442,3 +442,22 @@ fn repair_both_widths_without_discarding_the_shared_view() {
     assert!(propose_result_resets(&symbols, &before, SCOPE).is_none());
     assert!(propose_result_resets(&symbols, &stale.replace("tool_42", "bad id"), SCOPE).is_none());
 }
+
+#[test]
+fn repair_never_guesses_between_individually_valid_overrides() {
+    use hug_source::adaptive::visual::propose_result_resets;
+    let symbols = tools();
+    let base = "[visual.'activities.py']\nversion=1\n[visual.'activities.py'.results.'activities.py:activities']\n";
+    let shared = "shared = {kind='cards', title='title'}\n";
+    let narrow = "narrow = {kind='cards', fields=['author']}\n";
+    for layer in [shared, narrow] {
+        describe(&symbols, &format!("{base}{layer}"), SCOPE).unwrap();
+    }
+    // Either reset resolves the conflict. A separate stale wide mapping
+    // must not make this look like a uniquely repairable design.
+    for wide in ["", "wide = {kind='table', fields=['old_time']}\n"] {
+        let text = format!("{base}{shared}{narrow}{wide}");
+        assert!(describe(&symbols, &text, SCOPE).is_err());
+        assert!(propose_result_resets(&symbols, &text, SCOPE).is_none());
+    }
+}
