@@ -133,6 +133,38 @@ def more(): return hug.link("Other label", "/archive")
     }
 
     #[test]
+    fn appearance_is_scoped_to_the_selected_page_and_ancestors() {
+        let dir = tempfile::tempdir().unwrap();
+        let file = dir.path().canonicalize().unwrap().join("site_app.py");
+        let layout = file.with_file_name("hug.layout.toml");
+        std::fs::write(&file, INCOMING).unwrap();
+        std::fs::write(
+            &layout,
+            r##"[appearance.project]
+version=1
+rules={shared={scale=110}}
+[appearance."site_app.py:archive"]
+version=1
+rules={narrow={scale=120}}
+[appearance."site_app.py:other_private_page"]
+version=1
+rules={wide={accent="#123456"}}
+"##,
+        )
+        .unwrap();
+        let project = Project::one(&file, "archive").unwrap();
+        let doc = project.open_target(0).unwrap();
+        assert_eq!(doc["appearance"][0]["rules"]["shared"]["scale"], 110);
+        assert_eq!(doc["appearance"][2]["rules"]["narrow"]["scale"], 120);
+        assert!(!doc.to_string().contains("other_private_page"));
+        std::fs::write(&layout, "[appearance.other_private_page]\nbad=0").unwrap();
+        let doc = project.open_target(0).unwrap();
+        assert!(doc["appearance_error"].is_string() && doc.get("appearance").is_none());
+        assert!(!doc.to_string().contains("other_private_page"));
+        assert!(!file.with_extension("ran").exists());
+    }
+
+    #[test]
     fn incoming_navigation_only_shares_visible_same_module_addresses() {
         use serde_json::json;
         let dir = tempfile::tempdir().unwrap();

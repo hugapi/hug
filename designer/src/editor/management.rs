@@ -568,6 +568,28 @@ impl Project {
                 }
             }
         }
+        if document.get("page").is_some() {
+            // Include only this page and its ancestors. Parse errors could
+            // disclose unrelated page names or values from other scopes.
+            let layers = crate::transaction::read_layout(&self.root).and_then(|bytes| {
+                let file = target.source.strip_prefix(&self.root).map_err(|_| STALE)?;
+                let file = file
+                    .to_str()
+                    .ok_or(STALE)?
+                    .replace(std::path::MAIN_SEPARATOR, "/");
+                let text =
+                    std::str::from_utf8(bytes.as_deref().unwrap_or_default()).map_err(|_| STALE)?;
+                hug_source::adaptive::appearance::cascade(text, &file, Some(&target.name))
+            });
+            match layers {
+                Ok(layers) => document["appearance"] = json!(layers),
+                Err(_) => {
+                    document["appearance_error"] = json!(
+                    "Cannot verify hug.layout.toml. The comparison omits its appearance settings."
+                )
+                }
+            }
+        }
         let mut slot = self.page_baseline.lock().map_err(|_| STALE)?;
         let previous = slot.take().filter(|b| Arc::ptr_eq(&b.target, &target));
         if document.get("page").is_none() || document.get("actor").is_some() {
