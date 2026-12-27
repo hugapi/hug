@@ -2,7 +2,7 @@ import 'dart:async' show Timer;
 import 'dart:convert';
 import 'dart:typed_data';
 
-import 'package:flutter/foundation.dart' show listEquals;
+import 'package:flutter/foundation.dart' show listEquals, mapEquals;
 import 'package:flutter/services.dart' show LogicalKeyboardKey;
 import 'package:material_ui/material_ui.dart';
 
@@ -432,6 +432,43 @@ class _HugFormState extends State<HugForm> {
         _focusField(_fields.first['name']);
       }
     });
+  }
+
+  // Only copy into top-level controls that accept plain display text. A
+  // dotted name is one field, never an instruction to traverse a record.
+  Map<String, ({String label, String draft})>? _inspectDraft(
+    Map<String, String> values,
+  ) {
+    if (!mounted || !_enabled || values.isEmpty) return null;
+    final inputs = <String, ({String label, String draft})>{};
+    for (final entry in values.entries) {
+      final name = entry.key;
+      final field = _fields.where((f) => f['name'] == name).singleOrNull;
+      final controller = _text[name];
+      if (controller == null ||
+          field == null ||
+          field['kind'] != 'str' ||
+          field['reference'] == true ||
+          field['nullable'] == true ||
+          (field['choices'] as List?)?.isNotEmpty == true ||
+          entry.value.contains(RegExp(r'[\r\u2028\u2029]')) ||
+          field['rows'] == null && entry.value.contains('\n')) {
+        return null;
+      }
+      inputs[name] = (
+        label: field['label'] as String? ?? name,
+        draft: controller.text,
+      );
+    }
+    return inputs;
+  }
+
+  void _replaceDraft(Map<String, String> values) {
+    for (final entry in values.entries) {
+      _text[entry.key]!.text = entry.value;
+      _edit(entry.key, entry.value);
+    }
+    _focusField(values.keys.first);
   }
 
   void _edit(String name, Object value, {bool toggleNull = false}) {
@@ -1932,6 +1969,54 @@ class _ReferenceSearchState extends State<_ReferenceSearch> {
   );
 }
 
+/// A local form and the exact public source name for each draft input.
+/// No lookup, submit callback, record identity or adapter token is carried.
+typedef HugPrefill = ({
+  GlobalKey<State<HugForm>> form,
+  Map<String, String> fields,
+});
+
+// Never turn a public label into a record identity or access decision.
+bool _draftField(String name) {
+  // Match copyable_text and hide_default at the display boundary. The
+  // reviewed application is responsible for verifying the Python types.
+  const hidden = [
+    'password',
+    'token',
+    'secret',
+    'credential',
+    'api_key',
+    'apikey',
+    'passphrase',
+    'passcode',
+    'passwd',
+  ];
+  const excluded = {
+    'id',
+    'identity',
+    'revision',
+    'version',
+    'key',
+    'actor',
+    'owner',
+    'role',
+    'permission',
+    'pin',
+    'otp',
+    'pwd',
+  };
+  return name
+      .toLowerCase()
+      .split('.')
+      .every(
+        (part) =>
+            part.isNotEmpty &&
+            !part.startsWith('_') &&
+            !hidden.any(part.contains) &&
+            !part.split('_').any(excluded.contains),
+      );
+}
+
 /// A page of public display values in the order supplied by the adapter.
 /// Rendering records never requests data or invokes the source function.
 class HugRecords extends StatelessWidget {
@@ -1942,7 +2027,10 @@ class HugRecords extends StatelessWidget {
     this.fieldNames,
     this.presentation,
     this.now,
+    this.prefill,
   });
+
+  final HugPrefill? prefill;
 
   /// Stable field names, supplied separately when columns are display labels.
   final List<dynamic>? fieldNames;
@@ -1985,8 +2073,11 @@ class _RecordView extends StatelessWidget {
     this.subtitle,
     this.time,
     this.metric,
-    this.names,
-  );
+    this.names, {
+    this.prefill,
+  });
+
+  final HugPrefill? prefill;
 
   final String kind;
   final List<String> columns;
@@ -2067,6 +2158,20 @@ class _RecordView extends StatelessWidget {
         ? List.generate(names.length, (i) => i)
         : [for (final field in fields) names.indexOf(field)];
     if (indexes.contains(-1)) return null;
+    // Mappings are authorized against one shared projection only. Never
+    // read from source rows to recover a missing or hidden column.
+    final link = source.prefill;
+    final canCopy =
+        link != null &&
+        source.fieldNames != null &&
+        kind == 'selection' &&
+        rules['shared']?['kind'] == 'selection' &&
+        !presentation.containsKey('narrow') &&
+        !presentation.containsKey('wide') &&
+        (extra == null || extra.isEmpty) &&
+        link.fields.isNotEmpty &&
+        link.fields.values.every(fields.contains) &&
+        link.fields.keys.followedBy(link.fields.values).every(_draftField);
     final view = _RecordView(
       kind,
       [for (final i in indexes) source.columns[i]],
@@ -2078,6 +2183,7 @@ class _RecordView extends StatelessWidget {
       time == null ? null : fields.indexOf(time),
       metric == null ? null : fields.indexOf(metric),
       [for (final i in indexes) names[i] as String],
+      prefill: canCopy ? link : null,
     );
     final mode = props['clock'] ?? 'absolute';
     if (kind == 'custom') {
