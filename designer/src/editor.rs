@@ -79,6 +79,8 @@ pub enum Action {
     #[serde(rename = "adaptive_undo")]
     AdaptiveUndo {
         digest: Option<String>,
+        #[serde(default)]
+        acknowledged: bool,
     },
     Library {
         module: Option<String>,
@@ -795,9 +797,12 @@ impl Project {
                 let _guard = grouped()?;
                 return self.arrange(edit);
             }
-            Action::AdaptiveUndo { digest } => {
+            Action::AdaptiveUndo {
+                digest,
+                acknowledged,
+            } => {
                 let _guard = grouped()?;
-                return self.reverse_arrangement(digest);
+                return self.reverse_arrangement(digest, acknowledged);
             }
             Action::ProjectTree { module } if module.is_empty() => {
                 return Ok(json!({"deferred":false}))

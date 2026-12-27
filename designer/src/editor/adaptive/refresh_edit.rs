@@ -63,8 +63,9 @@ impl Project {
         let snapshot = Snapshot::read(&selected.path)?;
         let bytes = snapshot.source_bytes()?;
         let source = std::str::from_utf8(&bytes).map_err(|_| STALE)?;
-        let settings = transaction::read_layout(&self.root)?.unwrap_or_default();
-        let layout = std::str::from_utf8(&settings).map_err(|_| STALE)?;
+        let settings = transaction::read_layout(&self.root)?;
+        let layout =
+            std::str::from_utf8(settings.as_deref().unwrap_or_default()).map_err(|_| STALE)?;
         let path = Path::new(scope);
         let plan = crate::refresh::plan(path, source, layout, &edit.reader, &edit.writers)?;
         let tx = Transaction::sketched_functions(
@@ -76,6 +77,9 @@ impl Project {
             },
             vec![(path.with_extension("hug.toml"), snapshot.companion_bytes())],
         )?;
+        if tx.reviewed_layout()? != settings.as_deref() {
+            return Err(STALE.into());
+        }
         canvas::verify(&self.root, scope, &edit.visual_revision)?;
         let token = nonce()?;
         let response = json!({"review":plan.review,"digest":token,"diff":super::super::creation::diff_with_context(&tx,0)?});

@@ -604,6 +604,16 @@ impl Transaction {
         &self.changes
     }
 
+    /// Use the exact layout bound to a Python change for its effects and history.
+    /// An absent file is a reviewed dependency, distinct from no dependency.
+    pub(crate) fn reviewed_layout(&self) -> Result<Option<&[u8]>, String> {
+        self.dependencies
+            .iter()
+            .find(|(path, _)| path == Path::new(LAYOUT))
+            .map(|(_, bytes)| bytes.as_deref())
+            .ok_or_else(|| STALE.into())
+    }
+
     pub fn digest(&self) -> &str {
         &self.digest
     }

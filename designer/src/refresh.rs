@@ -40,6 +40,7 @@ struct Module {
     insert_import: Option<usize>,
     declarations: BTreeMap<String, Declaration>,
     symbols: Vec<Symbol>,
+    visible: BTreeSet<String>,
     choices: Choices,
 }
 
@@ -266,6 +267,7 @@ fn inspect(path: &Path, source: &str, settings: &str) -> Result<Module, String> 
         insert_import,
         declarations,
         symbols,
+        visible,
         choices: Choices {
             readers,
             writers,
@@ -385,21 +387,73 @@ pub(crate) fn plan(
     {
         return Err(DECLARATION.into());
     }
+    let review = effects(&module, &updated, reader)?;
+    Ok(Plan { text, review })
+}
+
+// Recompute effects in the actual direction of the exact pending inverse.
+// A replay can restore a comment-free declaration without restoring the
+// canonical formatting produced by a new plan.
+pub(crate) fn history(
+    path: &Path,
+    source: &str,
+    destination: &str,
+    settings: &str,
+) -> Result<Vec<String>, String> {
+    let module = inspect(path, source, settings)?;
+    let updated = inspect(path, destination, settings)?;
+    let mut changed = module
+        .choices
+        .readers
+        .iter()
+        .filter(|name| module.choices.current.get(*name) != updated.choices.current.get(*name));
+    let reader = changed.next().ok_or(DECLARATION)?;
+    if changed.next().is_some() {
+        return Err(DECLARATION.into());
+    }
+    effects(&module, &updated, reader)
+}
+
+fn effects(module: &Module, updated: &Module, reader: &str) -> Result<Vec<String>, String> {
+    let before = module
+        .symbols
+        .iter()
+        .find(|s| s.name == reader)
+        .and_then(Symbol::display_rows)
+        .ok_or(ELIGIBLE)?;
+    let symbol = updated
+        .symbols
+        .iter()
+        .find(|s| s.name == reader)
+        .ok_or(ELIGIBLE)?;
+    let rows = symbol.display_rows().ok_or(ELIGIBLE)?;
+    let writers = &rows.after;
+    let visible = |names: &[String]| {
+        names
+            .iter()
+            .filter(|n| updated.visible.contains(*n))
+            .cloned()
+            .collect::<Vec<_>>()
+            .join(", ")
+    };
     let mut review = Vec::new();
-    if module.insert_import.is_some() {
+    if module.insert_import.is_some() && updated.insert_import.is_none() {
         review.push("Add import hug. Running the module will import the installed framework. No project code ran during review.".into());
+    } else if updated.insert_import.is_some() && module.insert_import.is_none() {
+        review.push("Remove the import hug added with the declaration.".into());
     }
     if writers.is_empty() {
         review.push(format!(
-            "Remove the explicit read of {reader} after {}. Leave imports unchanged.",
-            previous.ok_or(DECLARATION)?.join(", ")
+            "Remove the explicit read of {reader} after {}.",
+            before.after.join(", ")
         ));
-        if rows.passive_after.is_empty() {
+        let passive = visible(&rows.passive_after);
+        if passive.is_empty() {
             review.push(format!(
                 "The reader becomes a manual form. Only deliberate submission calls {reader}."
             ));
         } else {
-            review.push(format!("Automatic snapshots can still appear on open and after {} when visible. Flutter checks the direct list at runtime without invoking {reader}.",rows.passive_after.join(", ")));
+            review.push(format!("Automatic snapshots can still appear on open and after {passive} when visible. Flutter checks the direct list at runtime without invoking {reader}."));
         }
     } else {
         review.push(format!(
@@ -408,10 +462,10 @@ pub(crate) fn plan(
              Retrying a failed refresh calls the reader without repeating the write.",
             writers.join(", ")
         ));
-        if !before.passive_after.is_empty() {
+        let passive = visible(&before.passive_after);
+        if !passive.is_empty() {
             review.push(format!(
-                "Replace inferred list snapshots after {} with a call to the Python reader.",
-                before.passive_after.join(", ")
+                "Replace inferred list snapshots after {passive} with a call to the Python reader."
             ));
         }
         if let Some(size) = rows.page_size {
@@ -437,7 +491,7 @@ pub(crate) fn plan(
         .collect::<Vec<_>>()
         .join(", ");
     review.push(format!("Public result fields of {reader}: {fields}. A hidden column is still returned. This change grants no access."));
-    Ok(Plan { text, review })
+    Ok(review)
 }
 
 #[cfg(test)]
@@ -576,6 +630,22 @@ def filtered(*, station: Literal['Bench', 'Desk'] = 'Desk') -> list[Task]:
                 assert!(!failure.contains("private-canary"));
             }
         }
+    }
+
+    #[test]
+    fn history_and_review_only_describe_active_snapshot_writers() {
+        let settings = "[modules.'file.py']\nhidden=['file.py:save']\n";
+        let added = plan(path(), BASE, settings, "recent", &["correct".into()]).unwrap();
+        assert!(!added.review.join(" ").contains("inferred"));
+        assert_eq!(
+            history(path(), BASE, &added.text, settings).unwrap(),
+            added.review
+        );
+        let undo = history(path(), &added.text, BASE, settings)
+            .unwrap()
+            .join(" ");
+        assert!(undo.contains("manual") && undo.contains("Remove the import"));
+        assert!(!undo.contains("snapshots"));
     }
 
     #[test]

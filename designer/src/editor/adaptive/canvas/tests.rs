@@ -693,8 +693,28 @@ fn refresh_is_reviewed_python_with_fresh_inputs_and_byte_exact_history() {
             let mut undo = json!({"op":"adaptive_undo"});
             let proposed = api(&project, undo.clone()).unwrap();
             assert_eq!(proposed["refresh_history"], true);
+            assert_eq!(proposed["scope"], "file.py");
+            let effects = proposed["review"].to_string();
+            assert!(effects.contains("activities") && effects.contains("timestamp"));
+            if expected == source.as_bytes() {
+                assert!(effects.contains("snapshots") && effects.contains("Remove the import"));
+            } else {
+                assert!(
+                    effects.contains("Call activities on open") && effects.contains("100 records")
+                );
+            }
             assert!(!proposed.to_string().contains("canary"));
             undo["digest"] = proposed["digest"].clone();
+            assert!(api(&project, undo.clone()).is_err());
+            undo["acknowledged"] = json!(true);
+            let before = fs::read(&path).unwrap();
+            fs::write(&settings, "# external").unwrap();
+            assert!(api(&project, undo.clone()).is_err());
+            assert_eq!(fs::read(&path).unwrap(), before);
+            fs::remove_file(&settings).unwrap();
+            assert!(api(&project, undo.clone()).is_err());
+            undo["digest"] =
+                api(&project, json!({"op":"adaptive_undo"})).unwrap()["digest"].clone();
             api(&project, undo).unwrap();
             assert_eq!(fs::read(&path).unwrap(), expected);
         }

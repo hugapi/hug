@@ -681,11 +681,35 @@ impl Project {
         Ok(response)
     }
 
-    pub(super) fn reverse_arrangement(&self, digest: Option<String>) -> Result<Value, String> {
+    pub(super) fn reverse_arrangement(
+        &self,
+        digest: Option<String>,
+        acknowledged: bool,
+    ) -> Result<Value, String> {
         let mut state = self.arrangement.lock().map_err(|_| STALE)?;
         state.pending_sketch = None;
         state.pending_refresh = None;
-        transaction::begin_inverse(&mut state.reviewed, digest.as_deref(), digest.is_some())?;
+        // Only refresh history replaces an existing Python module.
+        let refresh = state
+            .inverse
+            .as_ref()
+            .ok_or(STALE)?
+            .changes()
+            .iter()
+            .position(|change| {
+                change.before.is_some()
+                    && change.after.is_some()
+                    && change.path.extension().is_some_and(|v| v == "py")
+            });
+        transaction::begin_inverse(
+            &mut state.reviewed,
+            digest.as_deref(),
+            if refresh.is_some() {
+                acknowledged
+            } else {
+                digest.is_some()
+            },
+        )?;
         let tx = state.inverse.as_mut().ok_or(STALE)?;
         if digest.is_some() {
             let removed_module = tx.changes().iter().any(|change| {
@@ -700,17 +724,20 @@ impl Project {
         }
         tx.verify_current()?;
         let token = nonce()?;
-        // Layout edits and new modules do not replace existing Python.
-        let refresh = tx.changes().iter().any(|change| {
-            change.before.is_some()
-                && change.after.is_some()
-                && change.path.extension().is_some_and(|v| v == "py")
-        });
-        let mut response = json!({"diff":if refresh { super::creation::diff_with_context(tx,0)? } else { diff(tx)? },"digest":token});
-        if refresh {
-            response["refresh_history"] = json!(true);
-            response["review"] = json!(["Changing a Python refresh declaration can change which readers run at startup and after successful writes. Check the reader, every linked writer and any import before restoring."]);
-        }
+        let response = if let Some(index) = refresh {
+            let change = &tx.changes()[index];
+            let settings = tx.reviewed_layout()?.unwrap_or_default();
+            let review = crate::refresh::history(
+                &change.path,
+                std::str::from_utf8(change.before.as_deref().ok_or(STALE)?).map_err(|_| STALE)?,
+                std::str::from_utf8(change.after.as_deref().ok_or(STALE)?).map_err(|_| STALE)?,
+                std::str::from_utf8(settings).map_err(|_| STALE)?,
+            )?;
+            json!({"diff":super::creation::diff_with_context(tx,0)?, "digest":token,
+                "refresh_history":true, "scope":slash(&change.path).ok_or(STALE)?, "review":review})
+        } else {
+            json!({"diff":diff(tx)?,"digest":token})
+        };
         state.reviewed = Some(token);
         Ok(response)
     }
