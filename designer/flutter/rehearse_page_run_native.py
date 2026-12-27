@@ -42,6 +42,32 @@ def home():
     writer = hug.form(store, key="entry", button="Store part")
     return hug.column(hug.heading("Fictional stock"), writer)
 """
+GUARDED = b"""from pathlib import Path
+
+import hug
+
+Path("loaded").touch()
+
+
+def front(request) -> str:
+    Path("wrong-provider").touch()
+    raise PermissionError
+
+
+def vault(request) -> str:
+    Path("denials").open("a").write("1")
+    raise PermissionError
+
+
+@hug.page("/desk", provide={"_actor": front})
+def home(*, _actor):
+    return hug.column(hug.heading("Service desk"), hug.link("Check inventory", "/stock"))
+
+
+@hug.page("/stock", provide={"_actor": vault})
+def stock(*, _actor):
+    return hug.heading("Private inventory")
+"""
 CASES = {
     "heading": (None, None, "Fictional stock"),
     "form": ("Whole form", None, "Store part"),
@@ -77,6 +103,21 @@ def browser(target):
         page = chrome.new_page(service_workers="block")
         page.route("**/*", local)
         page.goto(url)
+        if target == "guarded":
+            expect(page.get_by_text("Sign in to /stock", exact=True)).to_be_attached()
+            entry = page.get_by_role("textbox", name="Authorization")
+            expect(entry).to_be_attached()
+            assert not Path("/projects/guarded/denials").exists()
+            entry.click()
+            expect(entry).to_be_focused()
+            page.keyboard.type("denial-fixture", delay=25)
+            page.get_by_role("button", name="Sign in", exact=True).click()
+            expect(
+                page.get_by_text("Sign-in failed.", exact=False).first
+            ).to_be_attached()
+            assert "Private inventory" not in page.locator("body").aria_snapshot()
+            assert not blocked and "submit" not in actions
+            return
         if target not in CASES:
             title = "Project" if target == "project" else "pkg / nested"
             expect(page.get_by_role("heading", name=title, exact=True)).to_be_attached()
@@ -309,6 +350,85 @@ def desktop(launcher):
             close_window(next(ui.nodes()).get_process_id())
             assert child.wait(timeout=10) == 0
             check()
+
+        guarded = root / "guarded"
+        guarded.mkdir()
+        path = guarded / "access.py"
+        path.write_bytes(GUARDED)
+        os.chdir(guarded)
+        with running(launcher, "hug", "design", path.name) as child:
+            os.chdir(tmp)
+
+            def source():
+                wait(
+                    lambda: ui.find("button", "Review separate sign-in"),
+                    "Protected link",
+                )
+                text = labels(ui)
+                assert "Identity provider · front in access.py" in text, text
+                assert "Service desk" in text and "Private inventory" not in text
+                assert not ui.find("button", "Design stock")
+                assert path.read_bytes() == GUARDED
+
+            def review(surface):
+                source()
+                click("Review separate sign-in")
+                wait(lambda: ui.find("button", "Run app"), "Separate review")
+                text = labels(ui)
+                assert (
+                    "stock · /stock" in text and "Provider vault · access.py" in text
+                ), text
+                assert "No credentials or drafts are transferred." in text
+                click("Run app")
+                click(surface)
+                wait(lambda: ui.find("button", "Trust and run"), "Destination review")
+                text = labels(ui)
+                assert "Page /stock" in text and "access.py / stock" in text, text
+                assert "Provider vault in access.py" in text and "front" not in text, (
+                    text
+                )
+                assert set(guarded.iterdir()) == {path}
+
+            try:
+                started = time.monotonic()
+                source()
+                path.write_bytes(
+                    GUARDED.replace(b'"_actor": vault', b'"_actor": front')
+                )
+                click("Review separate sign-in")
+                wait(
+                    lambda: "The protected link changed" in labels(ui), "Stale provider"
+                )
+                assert not ui.find("button", "Run app")
+                click("Back to link")
+                path.write_bytes(GUARDED)
+                review("Desktop")
+                click("Cancel")
+                click("Back to link")
+                source()
+                assert set(guarded.iterdir()) == {path}
+                review("Browser")
+                click("Trust and run")
+                wait(lambda: ui.find("button", "Stop app"), "Separate app")
+                port = web("guarded")
+                stop(port)
+                click("Back to link")
+                source()
+                assert set(guarded.iterdir()) == {
+                    path,
+                    guarded / "loaded",
+                    guarded / "denials",
+                }
+                assert (guarded / "denials").read_bytes() == b"1"
+                print(
+                    f"Desktop cancel and Browser denial: {time.monotonic() - started:.2f}s through return",
+                    flush=True,
+                )
+            except Exception:
+                print(labels(ui)[-600:], list(guarded.iterdir()), flush=True)
+                raise
+            close_window(next(ui.nodes()).get_process_id())
+            assert child.wait(timeout=10) == 0
 
         # A separate project for import-free project and nested package Run.
         project = root / "picker"
