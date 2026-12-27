@@ -5,6 +5,7 @@ shipping calculation are confined to a disposable copy of examples/shipping.
 """
 
 import argparse
+import base64
 import re
 import sys
 import tempfile
@@ -168,17 +169,24 @@ def design(page, root):
     page.set_viewport_size({"width": 1390, "height": 1470})
     expect(button(page, "Open page quote · app.py")).to_be_enabled()
     button(page, "Website CSS").click()
-    bad = "p { position: fixed; }"
-    enter(page, "Scoped CSS", bad)
-    with exchange(page, "op", "website") as refused:
-        button(page, "Review CSS").click()
-    denial = refused.value.json()
-    assert refused.value.status == 409 and denial["ok"] is False
-    expect(
-        page.locator("flt-semantics").get_by_text(denial["error"], exact=False).first
-    ).to_be_attached()
-    expect(button(page, "Save changes")).to_have_count(0)
-    assert not path.exists()
+    for bad in (
+        "p { position: fixed; }",
+        'p { background-image: url("/unexpected.png"); }',
+    ):
+        enter(page, "Scoped CSS", bad)
+        with exchange(page, "op", "website") as refused:
+            button(page, "Review CSS").click()
+        denial = refused.value.json()
+        assert refused.value.status == 409 and denial["ok"] is False
+        if "url(" in bad:
+            assert "URLs" in denial["error"] and "unexpected.png" not in denial["error"]
+        expect(
+            page.locator("flt-semantics")
+            .get_by_text(denial["error"], exact=False)
+            .first
+        ).to_be_attached()
+        expect(button(page, "Save changes")).to_have_count(0)
+        assert not path.exists()
     enter(page, "Scoped CSS", CSS)
     preview(page)
     review(page, "Review CSS")
@@ -220,6 +228,122 @@ def website(page, root):
     expect(page.locator("main")).to_contain_text("Weekday pickup closes at 4 pm.")
     page.get_by_role("link", name="Quote").click()
     appearance(page, "Shipping calculator")
+
+
+def without_styles(browser, address):
+    # Use the same running server in a new session with page JavaScript off.
+    # A page.route handler alone misses the GET after a form's 303. Add a
+    # stricter CSP on each document response using Chromium's network layer,
+    # preserving every server policy and the original HTML body.
+    with browser.new_context(
+        java_script_enabled=False, service_workers="block"
+    ) as context:
+        page = context.new_page()
+        page.set_default_timeout(9000)
+        session = context.new_cdp_session(page)
+        seen = []
+        denied = []
+
+        def local(route):
+            request = route.request
+            if request.resource_type == "document" and request.url in {
+                address,
+                address + "packing",
+            }:
+                route.continue_()
+            else:
+                denied.append(request.resource_type)
+                route.abort()
+
+        def restrict(event):
+            request = event["request"]
+            token = {"requestId": event["requestId"]}
+            headers = event["responseHeaders"]
+            status = event["responseStatusCode"]
+            seen.append((request["method"], urlsplit(request["url"]).path, status))
+            if status == 303:
+                if any(
+                    h["name"].lower() == "location" and h["value"] == "/"
+                    for h in headers
+                ):
+                    session.send("Fetch.continueRequest", token)
+                else:
+                    session.send(
+                        "Fetch.failRequest", {**token, "errorReason": "BlockedByClient"}
+                    )
+                return
+            payload = session.send("Fetch.getResponseBody", token)
+            body = payload["body"]
+            if not payload["base64Encoded"]:
+                body = base64.b64encode(body.encode()).decode()
+            session.send(
+                "Fetch.fulfillRequest",
+                {
+                    **token,
+                    "responseCode": status,
+                    "responseHeaders": [
+                        *headers,
+                        {
+                            "name": "Content-Security-Policy",
+                            "value": "style-src 'none'",
+                        },
+                    ],
+                    "body": body,
+                },
+            )
+
+        page.route("**/*", local)
+        session.on("Fetch.requestPaused", restrict)
+        session.send(
+            "Fetch.enable",
+            {"patterns": [{"resourceType": "Document", "requestStage": "Response"}]},
+        )
+
+        def plain(title):
+            expect(
+                page.get_by_role("heading", name=title, level=1, exact=True)
+            ).to_be_visible()
+            assert page.evaluate("document.styleSheets.length") == 0
+            expect(page.get_by_role("link")).to_have_count(2)
+
+        page.goto(address)
+        plain("Shipping calculator")
+        quote = page.get_by_role("link", name="Quote")
+        packing = page.get_by_role("link", name="Packing guide")
+        form = page.get_by_role("form", name="Calculate shipping")
+        weight = form.get_by_role("textbox", name="Weight")
+        international = form.get_by_role("checkbox", name="International")
+        page.keyboard.press("Tab")
+        expect(quote).to_be_focused()
+        page.keyboard.press("Tab")
+        expect(packing).to_be_focused()
+        page.keyboard.press("Tab")
+        expect(weight).to_be_focused()
+        page.keyboard.type("10")
+        page.keyboard.press("Tab")
+        expect(international).to_be_focused()
+        expect(international).not_to_be_checked()
+        page.keyboard.press("Tab")
+        expect(button(form, "Calculate shipping")).to_be_focused()
+        page.keyboard.press("Enter")
+        expect(form.get_by_role("heading", name="Result")).to_be_visible()
+        expect(form).to_contain_text("12.5")
+        plain("Shipping calculator")
+        packing.press("Enter")
+        plain("Packing guide")
+        expect(page.get_by_role("main")).to_contain_text(
+            "Weekday pickup closes at 4 pm."
+        )
+        expect(page.get_by_role("form")).to_have_count(0)
+        quote.press("Enter")
+        plain("Shipping calculator")
+        assert not denied and seen == [
+            ("GET", "/", 200),
+            ("POST", "/", 303),
+            ("GET", "/", 200),
+            ("GET", "/packing", 200),
+            ("GET", "/", 200),
+        ], (denied, seen)
 
 
 def main():
@@ -267,6 +391,7 @@ def main():
                 ],
             ) as page:
                 website(page, root)
+                without_styles(browser, page.url)
             assert all(
                 (root / name).read_bytes() == source
                 for name, source in original.items()
@@ -275,7 +400,7 @@ def main():
         finally:
             browser.close()
     print(
-        "Verified scoped CSS, private preview, rejection, exact reviewed save, undo, redo, both HTML routes and a live shipping calculation."
+        "Verified scoped CSS, private preview, rejection, exact reviewed save, undo, redo, both HTML routes and keyboard submission with CSS and JavaScript disabled."
     )
 
 
