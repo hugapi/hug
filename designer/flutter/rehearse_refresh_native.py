@@ -95,7 +95,10 @@ def desktop(launcher):
                 check(before)
                 if button == "Save changes":
                     assert "Call stock on open" in labels()
-                    click("I reviewed the Python and reader calls.", "check box")
+                assert "Review refresh connections" in labels()
+                assert not ui.find("button", button).get_n_actions(), button
+                click("I reviewed the Python and reader calls.", "check box")
+                check(before)
                 click(button)
                 wait(lambda: source.read_bytes() == after, "Reviewed Python")
                 check(after)
