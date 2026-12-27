@@ -188,3 +188,65 @@ fn excess_depth_and_repetition_stay_unresolved() {
         assert_eq!(values[0].control, None);
     }
 }
+
+const ACTIVITIES: &str = r#"from dataclasses import dataclass
+from datetime import datetime
+from typing import Annotated, Literal
+import hug
+
+FamilyMember = Literal["Alex", "Sam"]
+Positive = Annotated[int, hug.Range(ge=0)]
+
+@dataclass
+class Activity:
+    added_by: FamilyMember
+    added_on: datetime
+    timed_minutes: Positive = 0
+    confirmed: bool = False
+    notes: str = ""
+
+def record(activity: Activity): pass
+"#;
+
+#[test]
+fn adaptive_record_uses_verified_choice_timestamp_and_bounds() {
+    let source = symbols_from_text(Path::new("activities.py"), ACTIVITIES).unwrap();
+    let model = hug_source::adaptive::project(&source);
+    assert!(model.entries[0].eligible, "{:?}", model.entries);
+    let leaves = &source[0].fields;
+    assert_eq!(
+        leaves
+            .iter()
+            .map(|f| (f.name.as_str(), f.control.unwrap()))
+            .collect::<Vec<_>>(),
+        [
+            ("activity.added_by", "select"),
+            ("activity.added_on", "datetime-local"),
+            ("activity.timed_minutes", "number"),
+            ("activity.confirmed", "checkbox"),
+            ("activity.notes", "text")
+        ]
+    );
+    assert_eq!(leaves[0].choices, ["Alex", "Sam"]);
+    assert_eq!(leaves[2].default.as_deref(), Some("0"));
+    assert_eq!(leaves[2].bounds.as_ref().unwrap().schema()["minimum"], 0);
+    assert_eq!(leaves[3].default.as_deref(), Some("False"));
+}
+
+#[test]
+fn adaptive_record_with_uncertain_leaf_stays_opaque() {
+    for source in [
+        ACTIVITIES.replace("from datetime", "from fake"),
+        ACTIVITIES.replace("from typing", "from fake"),
+        ACTIVITIES.replace("ge=0", "ge=compute()"),
+        ACTIVITIES.replace("import hug", "import fake as hug"),
+        ACTIVITIES.replace("Positive = 0", "Positive = now()"),
+        ACTIVITIES.replace("FamilyMember = Literal", "FamilyMember = choose"),
+        format!("{ACTIVITIES}\nFamilyMember = other"),
+        format!("{ACTIVITIES}\ndatetime = other"),
+    ] {
+        let symbols = symbols_from_text(Path::new("activities.py"), &source).unwrap();
+        assert_eq!(symbols[0].fields[0].name, "activity", "{source}");
+        assert!(!hug_source::adaptive::project(&symbols).entries[0].eligible);
+    }
+}

@@ -70,6 +70,7 @@ fn describe(
     known: &Records,
     names: &Names,
     aliases: &Aliases,
+    datetime: bool,
     budget: &mut usize,
 ) -> Option<Record> {
     let mut record = Record {
@@ -120,17 +121,47 @@ fn describe(
             Expr::BinOp(_) => super::nullable_member(ty)?,
             _ => ty,
         };
-        let kind = match base {
-            Expr::Name(kind) => kind.id.as_str(),
-            _ if aliases.trusted_text(base) && super::text_metadata(base).is_some() => "str",
-            _ => return None,
+        // Resolve only the same earlier, unique aliases as ordinary inputs.
+        // Charge each expansion before copying potentially large choice lists.
+        let resolved = match base {
+            Expr::Name(n) => {
+                if seen.contains(n.id.as_str()) {
+                    return None;
+                }
+                let value = aliases
+                    .values
+                    .get(n.id.as_str())
+                    .copied()
+                    .filter(|value| value.end() < n.start());
+                if let Some(value) = value {
+                    *budget = budget.checked_sub(value.range().len().to_usize())?;
+                }
+                value.unwrap_or(base)
+            }
+            _ => base,
         };
-        if !matches!(kind, "str" | "int" | "float" | "bool") || !names.unbound(kind) {
-            return None;
-        }
+        let kind = match resolved {
+            Expr::Name(n) if n.id == "datetime" && datetime => "datetime",
+            Expr::Name(n)
+                if matches!(n.id.as_str(), "str" | "int" | "float" | "bool")
+                    && names.unbound(n.id.as_str()) =>
+            {
+                n.id.as_str()
+            }
+            _ if aliases.trusted_literal(resolved)
+                && super::literal_choices(resolved).is_some() =>
+            {
+                "choice"
+            }
+            _ if aliases.trusted_text(base) && super::text_metadata(base).is_some() => "str",
+            _ => super::bounds::read(base, aliases)?.scalar,
+        };
         if let Some(default) = a.value.as_deref() {
             let valid = match (kind, default) {
                 (_, Expr::NoneLiteral(_)) => matches!(ty, Expr::BinOp(_)),
+                ("choice", Expr::StringLiteral(lit)) => super::literal_choices(resolved)?
+                    .iter()
+                    .any(|s| s == lit.value.to_str()),
                 ("str", Expr::StringLiteral(_)) | ("bool", Expr::BooleanLiteral(_)) => true,
                 ("int", Expr::NumberLiteral(n)) => n.value.is_int(),
                 ("float", Expr::NumberLiteral(n)) => {
@@ -169,7 +200,14 @@ fn cost(record: &Record, prefix: &str) -> usize {
     record
         .leaves
         .iter()
-        .map(|f| 256 + prefix.len() + f.name.len() + f.default.as_ref().map_or(0, String::len))
+        .map(|f| {
+            256 + prefix.len()
+                + f.name.len()
+                + f.default.as_ref().map_or(0, String::len)
+                + f.reason.len()
+                + f.annotation.as_ref().map_or(0, String::len)
+                + f.choices.iter().map(|s| 24 + s.len()).sum::<usize>()
+        })
         .sum()
 }
 
@@ -181,6 +219,7 @@ pub(super) fn collect<'a>(
 ) -> Records<'a> {
     let mut found = Records::default();
     let mut imported = false;
+    let mut datetime = false;
     let mut budget = 4 * 1024 * 1024usize;
     for stmt in body {
         match stmt {
@@ -193,6 +232,15 @@ pub(super) fn collect<'a>(
             {
                 imported = true
             }
+            Stmt::ImportFrom(i)
+                if i.level == 0
+                    && i.module.as_deref() == Some("datetime")
+                    && i.names
+                        .iter()
+                        .any(|a| a.name.as_str() == "datetime" && a.asname.is_none()) =>
+            {
+                datetime = true
+            }
             Stmt::ClassDef(class) if imported && plain(class) => {
                 let names = bindings.get_or_insert_with(|| Names::collect(body));
                 let name = class.name.as_str();
@@ -203,7 +251,14 @@ pub(super) fn collect<'a>(
                     && simple_type(name).is_none()
                     && !redaction(name).1
                 {
-                    if let Some(record) = describe(class, &found, names, aliases, &mut budget) {
+                    if let Some(record) = describe(
+                        class,
+                        &found,
+                        names,
+                        aliases,
+                        datetime && names.unique("datetime"),
+                        &mut budget,
+                    ) {
                         found.0.insert(name, record);
                     }
                 }

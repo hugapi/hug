@@ -16,6 +16,7 @@ from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
 
 from hug import _adaptive, _native, _pages, _worker
+from hug._projection import ProjectionError
 from hug._registry import bindings
 
 ROOT = Path(__file__).resolve().parent
@@ -612,7 +613,8 @@ def select(target, *, reviewed=None):
     ]
     if not names:
         raise Unsupported(
-            "Choose a public function with supported scalar inputs and literal defaults."
+            f"{filename} has no eligible form for this selection. Check the public "
+            "parameters, local dataclass fields and literal defaults with hug inspect."
         )
     text_review = (
         (data["line"], [f["name"] for f in data["fields"]], selected_text)
@@ -700,6 +702,31 @@ def _form_examples(form, cases):
     return drafts
 
 
+def _local_plan(fn, path, aw, text_review):
+    location = f"{path.name}:{fn.__name__}"
+    try:
+        signature = (
+            _worker.selected_signature(fn, path, fn.__name__, text_review)
+            if text_review
+            else _worker.resolved_signature(fn)
+        )
+        return _worker._handler(fn, signature, "ui", None, aw, local_form=True)
+    except ProjectionError as exc:
+        # Permit only public paths and fixed framework advice.
+        reason = str(exc)
+        if not re.fullmatch(
+            r"result(?:\[\]|\.[a-zA-Z]\w*)*: (?:use a plain dataclass, list, dict or scalar|"
+            r"use string Literal choices|cannot resolve annotation)",
+            reason,
+        ):
+            reason = "Check the return type and its public field annotations."
+        raise Unsupported(f"{location} — {reason}") from None
+    except (TypeError, ValueError, NameError):
+        raise Unsupported(
+            f"{location} — check the parameter annotations, defaults and validation rules."
+        ) from None
+
+
 def prepare(session, module, path, names, aw, text_review, presentation=None):
     if names is None:
         route = (presentation or {}).get("page") or "/"
@@ -738,12 +765,7 @@ def prepare(session, module, path, names, aw, text_review, presentation=None):
     forms = []
     with _worker.planning():
         for fn in _adaptive.select(module, names):
-            signature = (
-                _worker.selected_signature(fn, path, names[0], text_review)
-                if text_review
-                else _worker.resolved_signature(fn)
-            )
-            plan = _worker._handler(fn, signature, "ui", None, aw)
+            plan = _local_plan(fn, path, aw, text_review)
             _, name, doc, fields = plan
             settings = json.loads(
                 _native.presentation(path, name, [f[0] for f in fields])
@@ -1091,7 +1113,23 @@ def main():
                     if directory == Path.cwd():
                         break
                 print(f"Flutter · running trusted {path.name}", file=sys.stderr)
-                module = _worker._load(path)
+                try:
+                    module = _worker._load(path)
+                except Exception as exc:  # noqa: BLE001 - no application text
+                    line = ""
+                    frame = exc.__traceback__
+                    while frame:
+                        if frame.tb_frame.f_code.co_filename == str(path):
+                            line = f" at line {frame.tb_lineno}"
+                        frame = frame.tb_next
+                    advice = (
+                        "Check for a misspelled or undefined name."
+                        if isinstance(exc, NameError)
+                        else "Check imports and top-level code."
+                    )
+                    raise Unsupported(
+                        f"Could not import {path.name}{line}. {advice}"
+                    ) from None
                 stack.enter_context(_worker.resources(_worker.registered(module), aw))
                 session = Session()
                 prepare(session, module, path, names, aw, text_review, presentation)

@@ -65,6 +65,7 @@ class InstalledBridge(unittest.TestCase):
         self.assertEqual(run.returncode, 2)
         self.assertEqual(run.stdout, b"")
         self.assertTrue(run.stderr)
+        self.refusal = run.stderr.decode()
         self.assertNotIn(b"private-canary", run.stderr)
         self.assertNotIn(b"Traceback", run.stderr)
         self.assertFalse(self.calls.exists())
@@ -118,6 +119,105 @@ class InstalledBridge(unittest.TestCase):
             self.assertEqual(body, b"")
         finally:
             conn.close()
+
+    def test_activity_forms_share_records_and_keep_local_wall_time(self):
+        self.source.write_text("""from dataclasses import dataclass
+from datetime import datetime
+from typing import Annotated, Literal
+import hug
+Positive = Annotated[int, hug.Range(ge=0)]
+FamilyMember = Literal["Alex","Sam"]
+@dataclass
+class Activity:
+    name: str
+    added_by: FamilyMember
+    added_on: datetime
+    description: str = ""
+    timed_minutes: Positive = 0
+    repeats_every_minutes: Positive = 0
+    alarm: bool = False
+@dataclass
+class Event:
+    activity: Activity
+    completed_by: FamilyMember
+    started: datetime
+    completed: datetime
+    notes: str = ""
+_activities: list[Activity] = []
+def activities() -> list[Activity]:
+    return _activities
+def create_activity(activity: Activity):
+    _activities.append(activity)
+""")
+        self.start(".")
+        forms = self.send(OPEN)["root"]["children"]
+        self.assertEqual([f["id"] for f in forms], ["activities", "create_activity"])
+        fields = forms[1]["fields"]
+        self.assertEqual(len(fields), 7)
+        self.assertEqual(fields[1]["choices"], ["Alex", "Sam"])
+        self.assertEqual(fields[2]["kind"], "datetime")
+        self.assertEqual(fields[6]["kind"], "bool")
+        values = {
+            "activity.name": "Walk",
+            "activity.added_by": "Sam",
+            "activity.added_on": "2026-12-26T12:30",
+            "activity.timed_minutes": "0",
+        }
+
+        def submit(**changes):
+            return self.send(
+                {
+                    "action": "submit",
+                    "id": "create_activity",
+                    "values": values | changes,
+                }
+            )
+
+        read = {"action": "submit", "id": "activities", "values": {}}
+        for field, invalid in [
+            ("activity.added_by", "unknown"),
+            ("activity.timed_minutes", "-1"),
+        ]:
+            self.assertIn(field, submit(**{field: invalid})["errors"])
+        self.assertEqual(self.send(read)["result"], "[]")
+        self.assertEqual(submit(), {"result": "Saved."})
+        self.assertEqual(
+            json.loads(self.send(read)["result"]),
+            [
+                {
+                    "name": "Walk",
+                    "added_by": "Sam",
+                    "added_on": "2026-12-26T12:30:00",
+                    "description": "",
+                    "timed_minutes": 0,
+                    "repeats_every_minutes": 0,
+                    "alarm": False,
+                }
+            ],
+        )
+
+    def test_bad_result_reports_public_field_before_dispatch(self):
+        self.refuse(
+            ".",
+            """from dataclasses import dataclass
+@dataclass
+class Entry:
+    owner: set[str]
+def entries() -> list[Entry]:
+    raise AssertionError("private-canary")
+""",
+        )
+        self.assertIn("file.py:entries", self.refusal)
+        self.assertIn("result[].owner", self.refusal)
+
+    def test_missing_name_reports_line_without_values(self):
+        self.source.write_text("def entries(): return _missing\n")
+        self.start(".")
+        self.assertIn(
+            "error", self.send({"action": "submit", "id": "entries", "values": {}})
+        )
+        self.assertIn("entries at line 1", self.errors.read_text())
+        self.assertNotIn("_missing", self.errors.read_text())
 
     def test_local_clock_fields_use_the_worker_before_invocation(self):
         self.source.write_text(

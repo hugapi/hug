@@ -145,7 +145,49 @@ before its first use in the same module. Keep any explicit `__all__`
 consistent with those public names. The initial subset covers plain
 `@dataclass` definitions with optional literal `frozen` and `slots` settings,
 required nested records and fields of type `str`, `int`, `float` or `bool`,
-including `| None`. Private fields need defaults and stay out of the paths.
+including `| None`. A direct `from datetime import datetime`, string
+`Literal` choices and supported numeric `Annotated` bounds also work.
+Declare simple type aliases above the class. Private fields need
+defaults and stay out of the paths.
+
+For example, put these two functions and their shared type in a new
+module and run `hug ui .` or `hug web .`.
+
+```python
+from dataclasses import dataclass
+from datetime import datetime
+from typing import Annotated, Literal
+
+import hug
+
+Member = Literal["Alex", "Sam"]
+Minutes = Annotated[int, hug.Range(ge=0)]
+
+
+@dataclass
+class Activity:
+    name: str
+    added_by: Member
+    added_on: datetime
+    minutes: Minutes = 0
+
+
+_entries: list[Activity] = []
+
+
+def create_activity(activity: Activity):
+    _entries.append(activity)
+
+
+def activities() -> list[Activity]:
+    return _entries
+```
+
+Submit **Create Activity**, then **Activities** in the same app. The
+second action returns the public fields in a list. Closing the process
+discards this in-memory collection. Plain local Flutter forms preserve
+wall-clock times without adding an offset. Use a timezone-aware datetime
+when storing or publishing a timestamp.
 
 The live worker supports additional Python shapes. With imported classes,
 inheritance, custom methods, computed defaults, ambiguous bindings or an

@@ -975,7 +975,16 @@ def _inspect(selected):
     return 0
 
 
-def _handler(function, signature, action, binding, await_result, *, destinations=()):
+def _handler(
+    function,
+    signature,
+    action,
+    binding,
+    await_result,
+    *,
+    destinations=(),
+    local_form=False,
+):
     from ._providers import bind, partition
 
     providers = binding.provide if binding else {}
@@ -1015,6 +1024,7 @@ def _handler(function, signature, action, binding, await_result, *, destinations
         binding,
         await_result,
         scoped=bool(asynchronous),
+        local_form=local_form,
         destinations=destinations,
     )
     if binding and binding.kind != "cli":
@@ -1039,7 +1049,15 @@ def _handler(function, signature, action, binding, await_result, *, destinations
 
 @planning()
 def _adapter(
-    function, signature, action, binding, await_result, *, scoped=False, destinations=()
+    function,
+    signature,
+    action,
+    binding,
+    await_result,
+    *,
+    scoped=False,
+    destinations=(),
+    local_form=False,
 ):
     overrides = binding.defaults if binding else {}
     include = binding.include if binding else None
@@ -1130,7 +1148,9 @@ def _adapter(
         )
         return produce, function.__name__, inspect.getdoc(function) or "", fields
 
-    project = compile_result(signature.return_annotation, include=include)
+    project = compile_result(
+        signature.return_annotation, include=include, local_datetime=local_form
+    )
 
     # Classify only an explicit refusal from the operation. A provider,
     # converter, result projection or cleanup may fail after a write.
@@ -1154,6 +1174,20 @@ def _adapter(
             args, named = arguments(kwargs)
             try:
                 value = await_result(function(*args, **named))
+            except NameError as error:
+                if local_form:
+                    frame = error.__traceback__
+                    while frame:
+                        if frame.tb_frame.f_code is function.__code__:
+                            print(
+                                f"{function.__name__} at line {frame.tb_lineno}: "
+                                "check for a misspelled or undefined name. "
+                                "Check the outcome before trying again.",
+                                file=sys.stderr,
+                            )
+                            break
+                        frame = frame.tb_next
+                raise
             except Busy as error:
                 refuse(error)
             return project(value)
