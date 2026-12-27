@@ -678,9 +678,14 @@ class _CanvasState extends State<_Canvas> {
     if (block['result'] != null) {
       yield {'kind': 'result', 'name': name};
       // A linked table has filters but no form action to focus.
-      if (model.writers(block['target']).any(model.members.contains)) return;
+      if (block['result']['page_size'] != null ||
+          model.writers(block['target']).any(model.members.contains))
+        return;
     }
+    // Like the preview, show the manual submit action even when a reader
+    // takes no inputs. An empty copy_columns list still identifies a reader.
     if (block['result'] == null ||
+        block['result']['copy_columns'] != null ||
         (block['form']?['fields'] as List? ?? []).isNotEmpty) {
       yield {'kind': 'tool', 'name': name};
       yield {'kind': 'action', 'name': name};
