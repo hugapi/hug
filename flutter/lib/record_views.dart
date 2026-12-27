@@ -286,20 +286,30 @@ class _SelectedRecordsState extends State<_SelectedRecords> {
           Text(loc.formatMonthYear(month), style: style.titleMedium),
         if (month != null) _grid(context, month, days, chosen!),
         Semantics(
-          header: true,
+          container: true,
+          headingLevel: 3,
           child: Text(
             chosen == null ? 'Undated' : loc.formatFullDate(chosen),
             style: style.titleMedium,
           ),
         ),
-        for (final i in days[chosen]!) ...[
-          if (chosen != null)
-            Text(
-              view.rows[i][time],
-              semanticsLabel: '${view.columns[time]}, ${view.rows[i][time]}',
+        for (final i in days[chosen]!)
+          Semantics(
+            container: true,
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.stretch,
+              spacing: 6,
+              children: [
+                if (chosen != null)
+                  Text(
+                    view.rows[i][time],
+                    semanticsLabel:
+                        '${view.columns[time]}, ${view.rows[i][time]}',
+                  ),
+                widget.entry(view.rows[i]),
+              ],
             ),
-          widget.entry(view.rows[i]),
-        ],
+          ),
       ],
     );
   }
@@ -347,35 +357,51 @@ class _SelectedRecordsState extends State<_SelectedRecords> {
       );
     }
 
-    return SingleChildScrollView(
-      primary: false,
-      scrollDirection: Axis.horizontal,
-      child: Table(
-        defaultColumnWidth: FixedColumnWidth(
-          MediaQuery.textScalerOf(context).scale(44).clamp(46, 110).toDouble(),
-        ),
-        defaultVerticalAlignment: TableCellVerticalAlignment.middle,
-        children: [
-          TableRow(
+    final width = MediaQuery.textScalerOf(context)
+        .scale(44)
+        .clamp(48, 110)
+        .toDouble();
+    return LayoutBuilder(
+      builder: (context, box) {
+        // Do not hide the end of the week offscreen on a phone or in a
+        // narrow pane. Give each populated date a complete touch target.
+        if (box.maxWidth < width * 7) {
+          return Wrap(
+            spacing: 4,
+            runSpacing: 4,
             children: [
-              for (var i = 0; i < 7; i++)
-                Center(
-                  child: ExcludeSemantics(
-                    child: Text(
-                      loc.narrowWeekdays[(i + loc.firstDayOfWeekIndex) % 7],
-                    ),
-                  ),
-                ),
+              for (var n = 1; n <= count; n++)
+                if (days.containsKey(DateTime.utc(month.year, month.month, n)))
+                  SizedBox(width: width, child: cell(n)),
             ],
-          ),
-          for (var start = 1 - first; start <= count; start += 7)
+          );
+        }
+        return Table(
+          defaultColumnWidth: FixedColumnWidth(width),
+          defaultVerticalAlignment: TableCellVerticalAlignment.middle,
+          children: [
             TableRow(
               children: [
-                for (var offset = 0; offset < 7; offset++) cell(start + offset),
+                for (var i = 0; i < 7; i++)
+                  Center(
+                    child: ExcludeSemantics(
+                      child: Text(
+                        loc.narrowWeekdays[(i + loc.firstDayOfWeekIndex) % 7],
+                      ),
+                    ),
+                  ),
               ],
             ),
-        ],
-      ),
+            for (var start = 1 - first; start <= count; start += 7)
+              TableRow(
+                children: [
+                  for (var offset = 0; offset < 7; offset++)
+                    cell(start + offset),
+                ],
+              ),
+          ],
+        );
+      },
     );
   }
 }
@@ -417,8 +443,9 @@ Widget? _customRecords(_RecordView view, Map props) {
       (props['icon'] != null && icon == null) ||
       !const {'plain', 'uppercase', 'lowercase'}.contains(format) ||
       companion != null &&
-          !const {'table', 'list', 'cards'}.contains(companion))
+          !const {'table', 'list', 'cards'}.contains(companion)) {
     return null;
+  }
   for (final role in ['group', 'badge']) {
     if (props[role] != null && !view.names.contains(props[role])) return null;
   }
@@ -499,7 +526,8 @@ Widget? _customRecords(_RecordView view, Map props) {
           for (final section in groups.entries) ...[
             if (group != null)
               Semantics(
-                header: true,
+                container: true,
+                headingLevel: 3,
                 child: Text(
                   '${view.columns[group]} · ${section.key} (${section.value.length})',
                   style: theme.textTheme.titleMedium,
