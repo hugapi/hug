@@ -90,3 +90,60 @@ For generated instants use `field(init=False, default_factory=lambda:
 datetime.now(UTC))` with `from datetime import UTC, datetime`. When the
 offset matters, store the aware instant and choose the display zone in
 application code. See [dataclass records](records.md).
+
+## From a local form to a stored instant
+
+Choose a zone explicitly. A naive form value by itself cannot identify
+an instant when clocks turn back. This workshop uses the workshop's
+zone for both operators. Python needs local time-zone data for ZoneInfo.
+
+```python
+from datetime import datetime, timedelta
+from typing import Literal
+from zoneinfo import ZoneInfo
+
+import hug
+
+shop = ZoneInfo("America/Los_Angeles")
+
+
+def next_check(started: datetime, occurrence: Literal["earlier", "later"] | None = None):
+    """Calculate the first inspection after a shift starts."""
+    try:
+        start = hug.schedule.instant(started, zone=shop, occurrence=occurrence)
+    except ValueError as error:
+        raise hug.InputError("started", str(error)) from None
+    due = hug.schedule.next_due(start, every=timedelta(hours=2), after=start)
+    return due.astimezone(shop).isoformat()
+```
+
+Try `2026-11-01T01:15`. Choose **earlier** or **later** to resolve the
+repeated time. The first inspection falls at 02:15 or 03:15 local time,
+respectively. A skipped time such as `2026-03-08T02:15` always needs
+correction. `instant` returns an aware UTC datetime for storage. Store
+the zone name separately if future local calendar rules matter.
+
+For two date controls use `first: date` and `last: date`. Query a workshop
+collection with a timezone-aware `started` field like this.
+
+```python
+bounds = hug.schedule.date_range(first, last, zone=shop)
+page = sessions.recent(between={"started": bounds}, order_by="started")
+```
+
+Both selected days are included. The upper bound is the next local
+midnight, excluded. A local day can last 23 or 25 hours. Choose explicit
+boundaries if either midnight is skipped or repeated. For local calendar
+grouping, return times converted with `.astimezone(shop)` in a public
+display record. The calendar uses the date in each displayed timestamp.
+
+`next_due` returns the first scheduled instant **strictly after** its
+`after` argument. Pass the original anchor and a later observation time
+to skip missed intervals without drift. To show an overdue check, keep
+its outstanding due time until someone acknowledges it. For a daily
+wall-clock appointment resolve each local date separately. A repeating
+24-hour interval follows elapsed time across clock changes.
+
+These helpers perform arithmetic when called. They never wake a sleeping
+phone, send alerts, retry a missed action or ask for permissions. Reliable
+background reminders need an OS scheduler or a separately managed service.
