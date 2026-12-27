@@ -80,7 +80,7 @@ class _Host {
         previous = rules;
         rules = next;
         writes++;
-        return {'saved': true};
+        return {'saved': true, 'reverse': 'undo$writes'};
       default:
         throw StateError('Unexpected request');
     }
@@ -175,7 +175,11 @@ void main() {
       expect(host.rules, rules);
       for (final action in ['Undo', 'Redo']) {
         await click(t, action);
-        const inverse = {'op': 'page_style_undo', 'target': 3};
+        final inverse = {
+          'op': 'page_style_undo',
+          'target': 3,
+          'reverse': 'undo${host.writes}',
+        };
         expect(host.calls.last, inverse);
         final digest = 'plan${host.writes}';
         await approve(t);

@@ -1,0 +1,316 @@
+//! An authored page edits only its own sparse Flutter appearance rules.
+use super::{creation::diff_with_context, reversal::nonce, Project, Target, STALE};
+use crate::{
+    pages,
+    storage::Snapshot,
+    transaction::{self, Transaction},
+};
+use hug_source::adaptive::appearance;
+use serde::Deserialize;
+use serde_json::{json, Value};
+use sha2::{Digest, Sha256};
+use std::sync::Arc;
+
+#[derive(Deserialize, PartialEq)]
+#[serde(deny_unknown_fields)]
+pub struct Edit {
+    target: usize,
+    revision: String,
+    layout_revision: String,
+    rules: appearance::Rules,
+    digest: Option<String>,
+    #[serde(default)]
+    acknowledged: bool,
+}
+
+#[derive(Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct Undo {
+    reverse: String,
+    target: usize,
+    digest: Option<String>,
+    #[serde(default)]
+    acknowledged: bool,
+}
+
+struct History {
+    scope: String,
+    reverse: String,
+    target: Arc<Target>,
+    revision: String,
+    tx: Transaction,
+    reviewed: Option<String>,
+}
+
+#[derive(Default)]
+pub(super) struct State {
+    pending: Option<(Edit, History)>,
+    inverse: Option<History>,
+}
+
+pub(super) fn stamp(bytes: Option<&[u8]>) -> String {
+    match bytes {
+        None => "absent".into(),
+        Some(data) => format!("{:x}", Sha256::digest(data)),
+    }
+}
+
+impl History {
+    fn verify(&self, target: &Arc<Target>) -> Result<(), String> {
+        if !Arc::ptr_eq(target, &self.target)
+            || pages::revision(&target.source, &Snapshot::read(&target.source)?)? != self.revision
+        {
+            return Err(STALE.into());
+        }
+        self.tx.verify_current()
+    }
+
+    fn preview(&mut self) -> Result<Value, String> {
+        let token = nonce()?;
+        let result = json!({"digest":token,"diff":diff_with_context(&self.tx,0)?,
+        "review":[self.scope,"Only this page’s Flutter appearance changes in hug.layout.toml. Existing site settings can override page styles. Python, access and website CSS stay unchanged."]});
+        self.reviewed = Some(token);
+        Ok(result)
+    }
+    fn commit(mut self, target: &Arc<Target>, token: String) -> Result<Self, String> {
+        if self.reviewed.take() != Some(token) {
+            return Err(STALE.into());
+        }
+        self.verify(target)?;
+        self.tx = self.tx.commit()?;
+        Ok(self)
+    }
+}
+
+impl Project {
+    pub(super) fn page_style(&self, mut edit: Edit) -> Result<Value, String> {
+        let target = self.target(edit.target)?;
+        let mut state = self.page_styles.lock().map_err(|_| STALE)?;
+
+        if edit.acknowledged != edit.digest.is_some() {
+            return Err(STALE.into());
+        }
+        if let Some(token) = edit.digest.take() {
+            edit.acknowledged = false;
+            if state
+                .pending
+                .as_ref()
+                .and_then(|(_, h)| h.reviewed.as_ref())
+                != Some(&token)
+            {
+                return Err(STALE.into());
+            }
+            let (approved, history) = state.pending.take().ok_or(STALE)?;
+            if approved != edit {
+                return Err(STALE.into());
+            }
+            let result = json!({"saved":true,"reverse":history.reverse});
+            state.inverse = Some(history.commit(&target, token)?);
+            return Ok(result);
+        }
+        state.pending = None;
+        if let Some(history) = &mut state.inverse {
+            history.reviewed = None;
+        }
+        let snapshot = Snapshot::read(&target.source)?;
+        let doc = pages::describe(&target.source, &target.name, &snapshot)?.ok_or(STALE)?;
+        if doc["revision"] != edit.revision
+            || doc["page"]["root"]["kind"]
+                .as_str()
+                .is_none_or(|k| k == "opaque")
+        {
+            return Err(STALE.into());
+        }
+        let path = target.source.strip_prefix(&self.root).map_err(|_| STALE)?;
+        let file = path
+            .to_str()
+            .ok_or(STALE)?
+            .replace(std::path::MAIN_SEPARATOR, "/");
+        let before = transaction::read_layout(&self.root)?;
+        if stamp(before.as_deref()) != edit.layout_revision {
+            return Err(STALE.into());
+        }
+        let text = std::str::from_utf8(before.as_deref().unwrap_or_default()).map_err(|_| STALE)?;
+        let scope = format!("{file}:{}", target.name);
+        let candidate = appearance::plan(text, &scope, &edit.rules)?;
+        // Even a zero-context line diff would echo the last unrelated line
+        // when the append also supplies its missing newline.
+        if candidate.starts_with(text)
+            && !text.is_empty()
+            && !text.ends_with('\n')
+            && candidate != text
+        {
+            return Err(
+                "Add a final newline to hug.layout.toml before appending a page style.".into(),
+            );
+        }
+        if !candidate.starts_with(text) {
+            let (old, _) = text
+                .lines()
+                .zip(candidate.lines())
+                .find(|(a, b)| a != b)
+                .ok_or(STALE)?;
+            let isolated = toml_edit::Document::parse(old)
+                .ok()
+                .and_then(|doc| doc.get("rules")?.span())
+                .is_some_and(|range| range.end == old.trim_end().len());
+            if !isolated {
+                return Err("Place page rules on their own line without a trailing comment before editing styles.".into());
+            }
+        }
+        let after = Some(candidate.into_bytes());
+        let tx = if self.scope.recursive() {
+            let mut files = transaction::layout_sources(&self.root)?;
+            files.push((path.with_extension("hug.toml"), snapshot.companion_bytes()));
+            Transaction::layout(&self.root, before, after, files)?
+        } else {
+            Transaction::module_layout(
+                &self.root,
+                path,
+                before,
+                after,
+                snapshot.source_bytes()?,
+                snapshot.companion_bytes(),
+            )?
+        };
+        let mut history = History {
+            reverse: nonce()?,
+            scope,
+            target: target.clone(),
+            revision: edit.revision.clone(),
+            tx,
+            reviewed: None,
+        };
+        history.verify(&target)?;
+        let result = history.preview()?;
+        state.pending = Some((edit, history));
+        Ok(result)
+    }
+    pub(super) fn page_style_undo(&self, edit: Undo) -> Result<Value, String> {
+        let target = self.target(edit.target)?;
+        let mut state = self.page_styles.lock().map_err(|_| STALE)?;
+        let history = state.inverse.as_mut().ok_or(STALE)?;
+        if history.reverse != edit.reverse || !Arc::ptr_eq(&history.target, &target) {
+            return Err(STALE.into());
+        }
+        transaction::begin_inverse(
+            &mut history.reviewed,
+            edit.digest.as_deref(),
+            edit.acknowledged,
+        )?;
+        history.verify(&target)?;
+        if edit.digest.is_some() {
+            let next = nonce()?;
+            history.tx.commit_in_place()?;
+            history.reverse = next;
+            return Ok(json!({"saved":true,"reverse":history.reverse}));
+        }
+        history.preview()
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::run::Runner;
+    use std::{fs, path::Path, sync::Mutex};
+
+    const APP:&str="import hug\nfrom pathlib import Path\nPath('imported').touch()\n@hug.page('/')\ndef home():return hug.heading('Tools')\n";
+    const BASE: &str =
+        "# private note\r\n[appearance.project]\r\nversion=1\r\nrules={shared={scale=110}}\r\n";
+    fn call(project: &Project, action: Value) -> Result<Value, String> {
+        project.handle(
+            serde_json::from_value(action).unwrap(),
+            &Mutex::new(Runner::new(Path::new("unused"))),
+        )
+    }
+    fn edit(project: &Project) -> Value {
+        let doc = project.open_target(0).unwrap();
+        json!({"op":"page_style","target":0,"revision":doc["revision"],"layout_revision":doc["layout_revision"],"rules":{"narrow":{"scale":125}}})
+    }
+    fn approve(project: &Project, mut command: Value) -> Value {
+        let reviewed = call(project, command.clone()).unwrap();
+        assert!(!reviewed.to_string().contains("private"));
+        command["digest"] = reviewed["digest"].clone();
+        command["acknowledged"] = json!(true);
+        command
+    }
+    #[test]
+    fn reviewed_page_rules_are_local_and_reversible_in_file_and_folder() {
+        for folder in [false, true] {
+            let d = tempfile::tempdir().unwrap();
+            let root = d.path().canonicalize().unwrap();
+            let file = root.join("board.py");
+            let layout = root.join("hug.layout.toml");
+            fs::write(&file, APP).unwrap();
+            fs::write(&layout, BASE).unwrap();
+            let project = if folder {
+                Project::discover(&root)
+            } else {
+                Project::file(&file)
+            }
+            .unwrap();
+            let save = approve(&project, edit(&project));
+            assert_eq!(fs::read_to_string(&layout).unwrap(), BASE);
+            let saved = call(&project, save.clone()).unwrap();
+            assert_eq!(saved["saved"], true);
+            assert!(call(&project, save).is_err());
+            let new = fs::read_to_string(&layout).unwrap();
+            assert!(
+                new.starts_with(BASE)
+                    && new.contains("board.py:home")
+                    && new.contains("scale = 125")
+            );
+            let mut undo = json!({"op":"page_style_undo","target":0,"reverse":saved["reverse"]});
+            let stale = approve(&project, undo.clone());
+            fs::write(&layout, "# changed").unwrap();
+            assert!(call(&project, stale.clone()).is_err());
+            fs::write(&layout, &new).unwrap();
+            assert!(call(&project, stale).is_err());
+            for expected in [BASE, &new] {
+                let next = call(&project, approve(&project, undo.clone())).unwrap();
+                assert!(call(&project, undo.clone()).is_err());
+                undo["reverse"] = next["reverse"].clone();
+                assert_eq!(fs::read_to_string(&layout).unwrap(), expected);
+            }
+            let mut reset = edit(&project);
+            reset["rules"] = json!({});
+            call(&project, approve(&project, reset)).unwrap();
+            assert_eq!(
+                project.open_target(0).unwrap()["appearance"][2]["rules"],
+                json!({})
+            );
+            assert_eq!(fs::read_to_string(&file).unwrap(), APP);
+            assert!(!root.join("imported").exists());
+        }
+    }
+    #[test]
+    fn refuse_stale_unreviewed_or_disclosing_page_rule_changes() {
+        let d = tempfile::tempdir().unwrap();
+        let root = d.path().canonicalize().unwrap();
+        let file = root.join("board.py");
+        let layout = root.join("hug.layout.toml");
+        fs::write(&file, APP).unwrap();
+        let project = Project::file(&file).unwrap();
+        let first = edit(&project);
+        let mut pending = approve(&project, first.clone());
+        pending["rules"] = json!({});
+        assert!(call(&project, pending).is_err());
+        let pending = approve(&project, first.clone());
+        fs::write(&layout, BASE).unwrap();
+        assert!(call(&project, pending).is_err());
+        assert!(call(&project, first).is_err());
+        let pending = approve(&project, edit(&project));
+        fs::write(&file, format!("{APP}# changed")).unwrap();
+        assert!(call(&project, pending).is_err());
+        assert_eq!(fs::read_to_string(&layout).unwrap(), BASE);
+        for content in [
+            "# private",
+            "[appearance.\"board.py:home\"]\nversion=1\nrules={shared={scale=110}} # private }\n",
+        ] {
+            fs::write(&layout, content).unwrap();
+            let err = call(&project, edit(&project)).unwrap_err();
+            assert!(!err.contains("private"));
+        }
+    }
+}

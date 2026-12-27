@@ -579,7 +579,16 @@ impl Project {
                     .replace(std::path::MAIN_SEPARATOR, "/");
                 let text =
                     std::str::from_utf8(bytes.as_deref().unwrap_or_default()).map_err(|_| STALE)?;
-                hug_source::adaptive::appearance::cascade(text, &file, Some(&target.name))
+                let layers =
+                    hug_source::adaptive::appearance::cascade(text, &file, Some(&target.name))?;
+                if document["page"]["root"]["kind"]
+                    .as_str()
+                    .is_some_and(|kind| kind != "opaque")
+                {
+                    document["layout_revision"] =
+                        json!(super::page_styles::stamp(bytes.as_deref()));
+                }
+                Ok::<_, String>(layers)
             });
             match layers {
                 Ok(layers) => document["appearance"] = json!(layers),

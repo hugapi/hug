@@ -15,6 +15,7 @@ mod filters;
 #[cfg(unix)]
 mod image;
 mod management;
+mod page_styles;
 pub(crate) use management::{check_imports, preview_page, provider, workspace_inputs};
 mod rescan;
 mod reversal;
@@ -108,6 +109,10 @@ pub enum Action {
         approval: String,
         trust: bool,
     },
+    #[serde(rename = "page_style")]
+    PageStyle(page_styles::Edit),
+    #[serde(rename = "page_style_undo")]
+    PageStyleUndo(page_styles::Undo),
     Website(website::Edit),
     WebsiteUndo(website::Reverse),
     Project,
@@ -310,6 +315,7 @@ pub struct Project {
     history: Mutex<Option<creation::History>>,
     reversal: Mutex<Option<reversal::Reversal>>,
     example_undo: Mutex<Option<examples::Undo>>,
+    page_styles: Mutex<page_styles::State>,
     website: Mutex<website::State>,
     stub_reversal: Mutex<Option<stub_save::Reversal>>,
     functions: Mutex<sketch_functions::State>,
@@ -399,6 +405,7 @@ impl Project {
             history: Mutex::default(),
             reversal: Mutex::default(),
             example_undo: Mutex::default(),
+            page_styles: Mutex::default(),
             website: Mutex::default(),
             stub_reversal: Mutex::default(),
             functions: Mutex::default(),
@@ -435,6 +442,7 @@ impl Project {
             history: Mutex::default(),
             reversal: Mutex::default(),
             example_undo: Mutex::default(),
+            page_styles: Mutex::default(),
             website: Mutex::default(),
             stub_reversal: Mutex::default(),
             functions: Mutex::default(),
@@ -459,6 +467,7 @@ impl Project {
             history: Mutex::default(),
             reversal: Mutex::default(),
             example_undo: Mutex::default(),
+            page_styles: Mutex::default(),
             website: Mutex::default(),
             stub_reversal: Mutex::default(),
             functions: Mutex::default(),
@@ -653,6 +662,14 @@ impl Project {
                     return self.reverse_stub(&token, digest, acknowledged);
                 }
                 return self.reverse(&token, digest, acknowledged);
+            }
+            Action::PageStyle(edit) => {
+                let _guard = grouped()?;
+                return self.page_style(edit);
+            }
+            Action::PageStyleUndo(edit) => {
+                let _guard = grouped()?;
+                return self.page_style_undo(edit);
             }
             Action::Website(edit) => {
                 let _guard = if matches!(edit.mode, pages::Mode::Save) {

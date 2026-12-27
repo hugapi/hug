@@ -409,7 +409,16 @@ class _PagesState extends State<_Pages> {
       }
       redo = reversing && !redo;
       if (styles) {
-        inverse = {'op': 'page_style_undo', 'target': target};
+        if (result['reverse'] is! String || result['reverse'].isEmpty) {
+          throw const FormatException(
+            'Reopen the saved page before editing again.',
+          );
+        }
+        inverse = {
+          'op': 'page_style_undo',
+          'target': target,
+          'reverse': result['reverse'],
+        };
       } else if (op == 'create' || op == 'history') {
         inverse = {'op': 'history', 'target': target};
       } else if ((op == 'website' || op == 'websiteundo') &&
