@@ -104,15 +104,28 @@ class _PageState extends State<ApplicationPage> {
         final spacing =
             context.findAncestorStateOfType<_SiteState>()?.spacing ?? 18.0;
         final children = (node['children'] as List).cast<Data>();
-        final across =
-            node['kind'] != 'column' && width >= 740 && children.length > 1;
-        final size = across ? (width - 20) / 2 : width;
+        // Content blocks introduce the following tools and span the grid.
+        // Keep a stable widget ancestry as the available width changes.
+        double childWidth(Data child) {
+          if (node['kind'] == 'column' || width < 740 || children.length == 1) {
+            return width;
+          }
+          if (node['kind'] == 'grid' &&
+              const {'heading', 'text', 'spacer'}.contains(child['kind'])) {
+            return width;
+          }
+          return (width - 20) / 2;
+        }
+
         return Wrap(
           spacing: 20,
           runSpacing: spacing,
           children: [
             for (final child in children)
-              SizedBox(width: size, child: _node(child, size)),
+              SizedBox(
+                width: childWidth(child),
+                child: _node(child, childWidth(child)),
+              ),
           ],
         );
       case 'heading':
@@ -125,6 +138,8 @@ class _PageState extends State<ApplicationPage> {
         );
       case 'text':
         return Text(node['text']);
+      case 'spacer':
+        return const SizedBox(height: 16);
       case 'link':
         return _PageLink(link: node);
       case 'form':
@@ -430,7 +445,12 @@ class _RecentState extends State<_Recent> {
         else if (widget.node['automatic'] == true)
           Padding(
             padding: const EdgeInsets.only(top: 8),
-            child: HugRecords(columns: columns, rows: _rows!),
+            child: HugRecords(
+              columns: columns,
+              rows: _rows!,
+              fieldNames: widget.node['field_names'],
+              presentation: widget.node['presentation'],
+            ),
           )
         else if (_rows!.isEmpty)
           const Text('No entries yet.')
