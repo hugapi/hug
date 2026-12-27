@@ -13,10 +13,12 @@ ROOT = Path(__file__).resolve().parents[1]
 
 class WorkshopRecovery(unittest.TestCase):
     def setUp(self):
-        self.work = Path(self.enterContext(TemporaryDirectory()))
+        root = Path(self.enterContext(TemporaryDirectory()))
+        self.work = root / "workshop"
+        self.work.mkdir()
         self.app = self.work / "app.py"
         shutil.copy(ROOT / "examples/workshop_team/app.py", self.app)
-        self.original = self.work / "original"
+        self.original = root / "original"
         self.original.mkdir()
         shutil.copy(self.app, self.original / "app.py")
 
@@ -80,7 +82,7 @@ from app import sessions
 from hug.store import Migration
 assert sessions.plan_migration() == Migration(("finish",), 2)
 try:
-    sessions.migrate(backup="original/app.py")
+    sessions.migrate(backup="../original/app.py")
 except FileExistsError:
     pass
 else:
@@ -103,7 +105,7 @@ sessions.update(item.id,item.revision,finish="wax")
         migrated = database.read_bytes()
         self.execute("""
 from hug import store
-store.sqlite("before-finish.sqlite3").backup("original/workshop.sqlite3")
+store.sqlite("before-finish.sqlite3").backup("../original/workshop.sqlite3")
 """)
         self.assertEqual(json.loads(self.execute(display, original=True)), before)
         self.execute(
@@ -126,3 +128,107 @@ revise(latest.id, latest.revision, "Done", "Handoff", _actor="Jo")
             ),
             "wax",
         )
+
+    def test_verified_restore_then_upgrade_both_collections_before_switching(self):
+        self.execute("""
+from app import create_project, projects, start, sessions, revise
+create_project("Cabinet", _actor="Kim")
+create_project("Shelf", _actor="Jo")
+ids = [item.id for item in projects.snapshots().items]
+for i in range(7):
+    start(ids[i % 2], "Cut", f"Batch {i}", _actor="Jo")
+oldest = sessions.snapshots(limit=7).items[-1]
+revise(oldest.id, 1, "Done", "Corrected", _actor="Kim")
+""")
+        # Compare every saved field, including timestamps, across a page boundary.
+        inspect = """
+import json
+from dataclasses import asdict
+from app import db, projects, sessions
+assert db.verify(projects, sessions) == {"projects": 2, "sessions": 7}
+print(json.dumps([
+    [asdict(item) for item in collection.snapshots(limit=10).items]
+    for collection in (projects, sessions)
+], default=str))
+"""
+        history = json.loads(self.execute(inspect))
+        self.assertEqual(history[1][-1]["revision"], 2)
+        self.assertEqual(history[1][-1]["record"]["note"], "Corrected")
+        database = self.work / "workshop.sqlite3"
+        frozen = database.read_bytes()
+        self.execute("""
+from hug import store
+from app import db, projects, sessions
+declarations = (projects, sessions)
+archive = db.backup("verified.sqlite3", verify=declarations)
+store.sqlite(archive).backup("../original/workshop.sqlite3", verify=declarations)
+""")
+        archive = self.work / "verified.sqlite3"
+        saved = archive.read_bytes()
+        self.assertEqual(json.loads(self.execute(inspect, original=True)), history)
+
+        copy = self.original / "app.py"
+        code = copy.read_text()
+        for field, addition in (
+            ("created_by: str", 'location: str = "Bench"'),
+            ("completed: datetime | None = None", "finish: str | None = None"),
+        ):
+            self.assertEqual(code.count(field), 1)
+            code = code.replace(field, field + "\n    " + addition)
+        copy.write_text(code)
+        self.execute(
+            """
+from app import db, projects, sessions
+from hug.store import Migration
+assert projects.plan_migration() == Migration(("location",), 2)
+assert sessions.plan_migration() == Migration(("finish",), 7)
+# Check every link against its target in the upgraded schema.
+assert projects.migrate(backup="before-location.sqlite3").records == 2
+assert sessions.migrate(backup="before-finish.sqlite3").records == 7
+assert projects.count(where={"location": "Bench"}) == 2
+assert sessions.count(where={"finish": None}) == 7
+""",
+            original=True,
+        )
+        current = json.loads(self.execute(inspect, original=True))
+        for items, field in zip(current, ("location", "finish"), strict=True):
+            for item in items:
+                del item["record"][field]
+        self.assertEqual(current, history)
+
+        self.execute(
+            """
+from app import projects, sessions, revise, start
+from hug import InputError, store
+latest = sessions.snapshots().items[0]
+project = projects.get(latest.record.project)
+try:
+    projects.delete(project.id, project.revision)
+except store.Conflict:
+    pass
+else:
+    raise AssertionError("deleted a referenced project")
+revise(latest.id, latest.revision, "Done", "Handoff", _actor="Kim")
+try:
+    revise(latest.id, latest.revision, "Done", "Older draft", _actor="Jo")
+except InputError:
+    pass
+else:
+    raise AssertionError("accepted a stale correction")
+start(project.id, "Sand", _actor="Jo")
+""",
+            original=True,
+        )
+        self.execute(
+            """
+from app import db, projects, sessions
+assert db.verify(projects, sessions) == {"projects": 2, "sessions": 8}
+new, corrected = sessions.snapshots(limit=2).items
+assert new.record.project == corrected.record.project and new.record.task == "Sand"
+assert corrected.revision == 2 and corrected.record.note == "Handoff"
+""",
+            original=True,
+        )
+        self.assertEqual(database.read_bytes(), frozen)
+        self.assertEqual(archive.read_bytes(), saved)
+        self.assertEqual(json.loads(self.execute(inspect)), history)
