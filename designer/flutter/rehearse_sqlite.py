@@ -40,7 +40,7 @@ def review(page):
     return change, info
 
 
-def sketch(page, root):
+def sketch(page, root, *, collision=False):
     page.set_viewport_size({"width": 1470, "height": 1170})
     button(page, "Blank canvas").first.dispatch_event("click")
     click(page, "Add heading")
@@ -83,6 +83,21 @@ def sketch(page, root):
     change, info = review(page)
     assert first["diff"] == info["diff"] and info["source"] == source
     assert not list(root.iterdir())
+    if collision:
+        # Another program creates a database after review. Do not attach to
+        # it, parse it, replace it, or install part of the Python proposal.
+        path = root / DATABASE
+        path.write_bytes(b"unrelated database")
+        refused = save(page, change, info)
+        assert not refused["ok"] and "SQLite database" in refused["error"], refused
+        expect(
+            page.get_by_text("Existing data stays untouched.", exact=False).first
+        ).to_be_attached()
+        assert (
+            list(root.iterdir()) == [path]
+            and path.read_bytes() == b"unrelated database"
+        )
+        return
     assert save(page, change, info)["result"]["saved"]
     expect(button(page, "Run app")).to_be_enabled()
     assert (root / MODULE).read_bytes() == source.encode()
@@ -112,6 +127,11 @@ def journal(root):
 
 def trial(browser, root, studio, app):
     editor = [studio, "hug", "design", "--web", "--no-open", "."]
+    with (
+        tempfile.TemporaryDirectory() as collision,
+        visit(browser, Path(collision), editor) as page,
+    ):
+        sketch(page, Path(collision), collision=True)
     with visit(browser, root, editor) as page:
         sketch(page, root)
     files = {p.name: p.read_bytes() for p in root.iterdir()}

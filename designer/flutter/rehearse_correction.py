@@ -78,7 +78,34 @@ def design(browser, launcher, root):
         }
         expect(button(page, "Undo")).to_be_enabled()
         saved = module.read_bytes()
-        assert set(root.iterdir()) == {module}
+        expect(button(page, "Show table recent · 0.4")).to_have_count(2)
+        expect(button(page, "Show form change · 0.5")).to_have_count(1)
+        click(page, "Show form begin · 0.3.1")
+        expect(
+            page.get_by_role("heading", name="form begin · 0.3.1")
+        ).to_be_in_viewport()
+        button(page, "Show table recent · 0.4").first.dispatch_event("click")
+        expect(
+            page.get_by_role("heading", name="table recent · 0.4")
+        ).to_be_in_viewport()
+        click(page, "Show form change · 0.5")
+        expect(
+            page.get_by_role("heading", name="form change · 0.5")
+        ).to_be_in_viewport()
+        click(page, "Data and sync")
+        expect(
+            page.get_by_text("declares an identity provider", exact=False).first
+        ).to_be_attached()
+        tree = page.get_by_role("alertdialog").aria_snapshot()
+        for method in (
+            "recent → .get_many",
+            "recent → .snapshots",
+            "revise → .update",
+            "revise → .get",
+        ):
+            assert method in tree, tree
+        assert "workshop.sqlite3" not in tree
+        assert module.read_bytes() == saved and set(root.iterdir()) == {module}
         assert b"edit=change.from_row(" in saved
         assert b"refresh_on=(begin.success, change.success)" in saved
         assert b'provide={"_actor": identify}' in saved

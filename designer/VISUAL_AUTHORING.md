@@ -28,6 +28,46 @@ The fixture keeps a list in memory. Each new process starts empty. Python
 generates the timestamp. The exclusion changes this layout only. Opening
 `hug design activities.py:export_activity` still selects the function.
 
+## Keep a new collection on this computer
+
+In an **empty disposable folder** run `hug design .` or `hug design --web .`
+with development build az. Choose **Blank canvas → Add collection**,
+name the record **Activity**, keep the generated timestamp and select
+**Keep records in SQLite**. Choose **Open canvas**. Select **Activities
+Result** to change the table or cards. **Review changes** shows the
+ordinary dataclass, a working writer, the reader and its refresh declaration.
+Check the database name and access implications before **Save changes**.
+
+Close studio. From that same folder, start `hug ui activities.py` or
+`hug web activities.py`. Add a fictional entry and restart. SQLite uses
+`activities.sqlite3` relative to the process working directory. Switching
+folders can open a different database. This local example has no login
+or device sync. The latest twenty entries refresh on opening and after a
+successful submission with both tools visible. Undo creation before the
+database exists. Studio refuses to remove the module through that undo
+once it finds the database or a SQLite sidecar. It never deletes the data.
+
+Leave SQLite unchecked for the previous list and Python implementation
+stub. Storage choice only generates new modules. Changing a layout does
+not migrate an existing database.
+
+### Inspect a connection
+
+In a supported module open **Data and sync** to see storage declarations
+and direct public calls. Select a visible function to locate its form or
+result. Review its refresh connections separately. The available public
+result fields can differ from the subset chosen for a card or table.
+A hidden field may still be stored or transferred. On an authored page
+the inspector describes its own Python module. It does not follow imports
+or guess which function with a matching name a placement calls.
+
+**Explore offline sync** shows fictional states. Compare the time of the
+event, the server record and the phone update. A pending change may have
+lost its acknowledgement. Retry with the same operation identity. A
+conflicting correction needs a fresh decision on the latest revision.
+This simulation never queues a real write, reads a record or contacts
+a service.
+
 ## Search a loaded page of records
 
 In a development build with result search, select **Activities Result**,
@@ -75,7 +115,7 @@ shared sizing controls in the inspector.
 Review the diff in `hug.layout.toml`. Resize the running app across
 600 logical pixels to try both layouts with a draft still open.
 
-## Acceptance checklist through build ax
+## Acceptance checklist through build az
 
 ### Code first
 
@@ -931,6 +971,68 @@ python -IB flutter/rehearse_projection.py "$runtime"
 python -IB flutter/rehearse_projection_native.py "$studio"
 python -IB flutter/rehearse_select_native.py "$studio"
 python -IB ../flutter/test_record_search_live.py --launcher "$runtime"
+```
+
+### Trace authored page connections
+
+A form and table linked by refresh, invalidation or row editing now
+offer **Show table** and **Show form**. Follow the component address
+to distinguish repeated readers. Focus moves to a highlighted heading.
+The link does not run or edit the page. A shared or dynamic connection
+can still require a Python edit.
+
+Build az verified the board in both installed studio hosts. Linux used
+AT-SPI to check focus in each direction. Chromium used a small viewport
+to check the exact heading and counted no POSTs from navigation. After
+disconnect and undo, the independent board confirmed one write and
+one refresh. The protected workshop in Chromium traced both writers,
+the same reader and the correction mapping. Its module inspector
+identified the two collections, lookup, snapshots and revision-checked
+update without displaying the SQLite path. The independent two-session
+trial retained the second user's accepted edit after a stale correction.
+Multiple writers and invalidation remain read-only in the connection
+editor. Repeated placements and ambiguous bindings have widget coverage.
+
+### Local journals and portable storage
+
+[HOPE 334](https://github.com/hugapi/HOPE/blob/bed5b7a5cce0add9b7b1b3bd854322b3701b1018/all/HOPE-334--Portable-Persistence-and-Synchronization.md)
+shares its [acceptance checklist](https://github.com/hugapi/hug/blob/c6a99b1a30b3b3f29529eba4bfac78d7fc823acb/docs/portable-persistence.md) with core.
+Linux development build az used studio `53c5fca0` (wheel `88f07335`),
+the isolated core sync trial (`36bccb50`) and Flutter renderer `0ece109c`
+(`0713853b`). No changes to the active beta or laptop installer.
+
+- [x] In both installed hosts, cancel a new SQLite journal review, save
+  the reviewed Python and settings and reopen the design without a database.
+  Independently launch each app without studio, add one entry, close and
+  restart. Verify the same sole identifier, payload and revision on disk.
+  Chromium counted one submission and one refresh.
+- [x] In both hosts inspect the shared journal with an import sentinel,
+  then a copy extended with a DynamoDB declaration and a replica. Verify
+  the local append, revision update, snapshot, public title and occurrence
+  fields, unknown access, redacted provider details, queue and explicit
+  exchange. Select pending, confirmed, conflict and failed in the simulator
+  and follow the local writer. Neither test loaded the module.
+- [x] Exercise the reviewed authoring transaction against existing databases
+  and sidecars, changed storage consent and grouped undo and redo in Rust.
+  The Chromium rehearsal also introduced a database between review and
+  save. Studio refused the stale approval and left only the original bytes.
+- [ ] Verify lifecycle and migration decisions for existing data. The
+  inspector cannot guarantee authorization, deployment, data protection
+  or retention. Direct calls do not establish a complete effect list.
+- [ ] Separately verify real authenticated services and physical Android
+  and iPhone clients after authorization. These studio exercises use
+  synthetic states only. They do not provision AWS or simulate transport.
+
+From the designer directory with the paired studio and app launchers,
+use the core example at `689fb93e` or specify its path with `--fixture`
+for the last two checks. Linux desktop checks need system Python with
+GI, bubblewrap and KWin.
+
+```sh
+python -IB flutter/rehearse_sqlite.py "$studio" --app-launcher "$runtime"
+python3 -IB flutter/rehearse_sqlite_native.py "$studio"
+python -IB flutter/rehearse_storage_native.py "$studio" --web
+python3 -IB flutter/rehearse_storage_native.py "$studio"
 ```
 
 ### Reproduce the browser checks
