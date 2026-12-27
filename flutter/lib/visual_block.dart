@@ -175,6 +175,11 @@ class HugVisualBlock extends StatelessWidget {
     if (inset > 0) body = Padding(padding: EdgeInsets.all(inset), child: body);
     if (kind == 'card') body = Card(margin: EdgeInsets.zero, child: body);
     body = _size(item, body);
+    if (decorate == null &&
+        (item['initial_target'] == true ||
+            item['control']?['initial_target'] == true)) {
+      body = _LaunchLocation(child: body);
+    }
     if (decorate != null && item['id'] != null) body = decorate!(item, body);
     return body;
   }
@@ -425,6 +430,10 @@ class _TabsState extends State<_Tabs> {
   @override
   Widget build(BuildContext context) {
     final nodes = widget.nodes;
+    if (active == null) {
+      final initial = nodes.indexWhere((node) => node['initial_path'] == true);
+      if (initial >= 0) active = _id(initial);
+    }
     final selected = widget.selected;
     if (selected != null) {
       final match = nodes.indexWhere((n) => _contains(n, selected));
@@ -467,4 +476,26 @@ class _TabsState extends State<_Tabs> {
       ],
     );
   }
+}
+
+/// Request focus exactly once. Rebuilds must not steal a later selection.
+class _LaunchLocation extends StatefulWidget {
+  const _LaunchLocation({required this.child});
+  final Widget child;
+  @override
+  State<_LaunchLocation> createState() => _LaunchLocationState();
+}
+
+class _LaunchLocationState extends State<_LaunchLocation> {
+  @override
+  void initState() {
+    super.initState();
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      if (mounted) Scrollable.ensureVisible(context, alignment: 0.1);
+    });
+  }
+
+  @override
+  Widget build(BuildContext context) =>
+      Focus(autofocus: true, skipTraversal: true, child: widget.child);
 }

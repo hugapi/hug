@@ -53,6 +53,7 @@ class Session:
         self.link = None
         self.destinations = ()
         self.appearance = {}
+        self.focus = None
         self.protected = None
         self.reply_pipe = None
         self.account = None
@@ -293,6 +294,7 @@ class Session:
             self.guard = guard
             self.root = self.component(build(_actor=guard.actor))
             _style(self.root, self.appearance, binding.function.__name__)
+            _initial(self.root, self.focus)
             guard.check(layout=False)
             check_client()
         except Exception:  # noqa: BLE001 - keep provider errors private
@@ -590,10 +592,9 @@ def select(target, *, reviewed=None):
     if script := items[0].get("script"):
         try:
             verify(script["requires_python"], script["dependencies"])
-        except ValueError:
-            raise Unsupported(
-                "Check the script requirements and hug[scripts] in the selected environment."
-            ) from None
+        except ValueError as exc:
+            # verify() reports interpreter and dependency metadata only.
+            raise Unsupported(f"{filename}:{script['line']} — {exc}") from None
     capability = review.get("module_capability")
     appearance = review.get("appearance", {}) if whole else {}
     if appearance and appearance.get("version") != 1:
@@ -1033,7 +1034,11 @@ def _visual_nodes(session, forms, presentation):
             control = tools.pop(block["target"], None)
             if control is None:
                 return None
-            if not nested and block.keys() <= {"id", "kind", "target"}:
+            if (
+                not nested
+                and block.keys() <= {"id", "kind", "target"}
+                and presentation.get("focus_block") != block["id"]
+            ):
                 return control
             return dict(block, visual_block=True, control=control)
         if kind in ("row", "column", "stack", "grid", "group", "card", "tabs"):
@@ -1099,6 +1104,69 @@ def _visual_nodes(session, forms, presentation):
         return [{"kind": "column", "children": pending}]
     pages[-1]["children"].extend(pending)
     return pages
+
+
+def _initial(root, focus):
+    """Mark the path to exactly one live placement. Do not visit other pages."""
+    if not focus:
+        return
+    path = [root]
+    if focus.focus_node is not None:
+        for part in focus.focus_node.split(".")[1:]:
+            children = path[-1].get("children", ())
+            if int(part) >= len(children):
+                raise Unsupported("The page location changed. Reopen the page.")
+            path.append(children[int(part)])
+    else:
+
+        def find(node):
+            if (
+                focus.focus_tool
+                and node.get("kind") in ("table", "form")
+                and node.get("id") == focus.focus_tool
+            ):
+                return [node]
+            if (
+                focus.focus_block
+                and node.get("id") == focus.focus_block
+                and (
+                    node.get("visual_block")
+                    or node.get("kind") in ("heading", "text", "spacer")
+                )
+            ):
+                return [node]
+            children = (
+                node.get("children", ())
+                if "control" not in node
+                else (node["control"],)
+            )
+            for child in children:
+                if found := find(child):
+                    return [node, *found]
+            return None
+
+        path = find(root)
+        if path is None:
+            raise Unsupported(
+                "Choose a visible tool or block from the reviewed module."
+            )
+    item = path[-1]
+    for parent in path:
+        parent["initial_path"] = True
+    if focus.focus_field is not None:
+        if item.get("kind") != "form" or focus.focus_field not in {
+            f["name"] for f in item["fields"]
+        }:
+            raise Unsupported("Choose a public input from the reviewed form.")
+        item["initial_field"] = focus.focus_field
+    elif focus.focus_action:
+        if item.get("kind") != "form":
+            raise Unsupported("Choose a form action to focus.")
+        item["initial_action"] = True
+    elif focus.focus_result and item.get("kind") == "form":
+        item["initial_result"] = True
+    else:
+        item["initial_target"] = True
 
 
 def _style(root, appearance, page=None):
@@ -1290,6 +1358,7 @@ class _WebAccounts:
                 session.protected = self.template.protected
                 session.destinations = self.template.destinations
                 session.appearance = self.template.appearance
+                session.focus = self.template.focus
                 result = session.respond(message)
                 if session.access is not None:
                     now = time.monotonic()
@@ -1496,6 +1565,14 @@ def main():
     )
     parser.add_argument("--page", help="Select a fixed local page route.")
     parser.add_argument("--project-review", help=argparse.SUPPRESS)
+    locations = parser.add_mutually_exclusive_group()
+    locations.add_argument("--focus-tool", help=argparse.SUPPRESS)
+    locations.add_argument("--focus-node", help=argparse.SUPPRESS)
+    locations.add_argument("--focus-block", help=argparse.SUPPRESS)
+    inside = parser.add_mutually_exclusive_group()
+    inside.add_argument("--focus-field", help=argparse.SUPPRESS)
+    inside.add_argument("--focus-action", action="store_true", help=argparse.SUPPRESS)
+    inside.add_argument("--focus-result", action="store_true", help=argparse.SUPPRESS)
     parser.add_argument("--browse-library", type=Path, help=argparse.SUPPRESS)
     parser.add_argument(
         "--trust-library",
@@ -1510,6 +1587,21 @@ def main():
         "--type", action="append", dest="types", default=[], metavar="NAME=int"
     )
     args = parser.parse_args()
+    focus = None
+    if (
+        args.focus_field is not None or args.focus_action or args.focus_result
+    ) and not args.focus_tool:
+        parser.error("Choose --focus-tool with a field, action or result.")
+    if args.focus_tool is not None or args.focus_block is not None:
+        if not args.project_review or not (args.focus_tool or args.focus_block):
+            parser.error("Choose a reviewed module for this launch location.")
+        focus = args
+    if args.focus_node is not None:
+        if not args.page or not re.fullmatch(
+            r"0(?:\.(?:0|[1-9][0-9]{0,5})){0,64}", args.focus_node
+        ):
+            parser.error("Choose --page with a location such as 0.1.")
+        focus = args
     library = (
         args.trust_library or args.library_root or args.library_review or args.types
     )
@@ -1616,6 +1708,13 @@ def main():
                     _check_pending(directory)
                     if directory == Path.cwd():
                         break
+                if focus:
+                    if focus.focus_tool and focus.focus_tool not in (names or []):
+                        raise Unsupported(
+                            "Choose a visible tool in the reviewed module."
+                        )
+                    if focus.focus_block:
+                        presentation["focus_block"] = focus.focus_block
                 if names == []:
                     session = Session()
                     session.root = {
@@ -1623,6 +1722,7 @@ def main():
                         "children": _visual_nodes(session, [], presentation),
                     }
                     _style(session.root, presentation.get("appearance", {}))
+                    _initial(session.root, focus)
                     return session
                 print(f"Flutter · running trusted {path.name}", file=sys.stderr)
                 try:
@@ -1645,6 +1745,19 @@ def main():
                 stack.enter_context(_worker.resources(_worker.registered(module), aw))
                 session = Session()
                 prepare(session, module, path, names, aw, text_review, presentation)
+                if focus:
+                    if session.protected is not None:
+                        session.focus = focus
+                    elif session.navigation is not None:
+                        view = session.navigation
+                        _initial(
+                            view.root
+                            if isinstance(view, Session)
+                            else view.pages[view.route].root,
+                            focus,
+                        )
+                    else:
+                        _initial(session.root, focus)
                 return session
 
             if selection is None:
