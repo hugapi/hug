@@ -43,12 +43,9 @@ Data projection(Data doc, Data draft) {
         ? ['true', 'false']
         : (field['choices'] as List).cast<String>();
     final selected = doc['preview_choices']?[name] ?? 0;
-    if (kind == null ||
-        props?['rows'] != null ||
-        name.startsWith('_') ||
-        name.contains('.')) {
+    if (kind == null || name.startsWith('_') || name.contains('.')) {
       throw const FormatException(
-        'Open this form with hug design to preview all its controls.',
+        'Flutter cannot preview this control yet. Check its Python annotation.',
       );
     }
     fields.add({
@@ -56,6 +53,8 @@ Data projection(Data doc, Data draft) {
       'label': props?['label'] ?? inferred['label']['value'],
       'hint': props?['hint'] ?? inferred['hint']['value'],
       'kind': kind,
+      if (props?['rows'] != null) 'rows': props['rows'],
+      if (field['bounds'] != null) 'bounds': field['bounds'],
       'required': field['required'],
       'nullable': nullable,
       'choices': choices,
@@ -75,5 +74,7 @@ Data projection(Data doc, Data draft) {
     'description': doc['description'],
     'button': draft['button'] ?? title,
     'fields': fields,
+    for (final key in ['result_label', 'result_hint', 'wrap_result'])
+      if (draft.containsKey(key)) key: draft[key],
   };
 }

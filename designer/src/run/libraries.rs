@@ -36,6 +36,9 @@ impl Runner {
         let kind = match surface {
             Surface::Native => "native",
             Surface::Web => "web",
+            Surface::FlutterNative | Surface::FlutterWeb => {
+                return Err(super::flutter::UNSUPPORTED.into())
+            }
             Surface::Dev => {
                 return Err("Choose desktop or web for a single library function.".into())
             }

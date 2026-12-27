@@ -1,0 +1,381 @@
+part of 'pages.dart';
+
+String _describe(Data node) {
+  final name =
+      _property(node, 'text') ?? _property(node, 'section') ?? node['target'];
+  return name == null ? node['kind'] : '${node['kind']} · $name';
+}
+
+Widget _identity(Data doc) {
+  final actor = doc['actor'];
+  return _banner(
+    'Identity provider · ${actor['name']} in ${actor['path']} at line ${actor['line']}. Verify authorization in each action and reader.',
+  );
+}
+
+class _Sources extends StatelessWidget {
+  const _Sources(this.sources, this.select);
+  final List<Data> sources;
+  final ValueChanged<_Function> select;
+
+  @override
+  Widget build(BuildContext context) => ExpansionTile(
+    tilePadding: EdgeInsets.zero,
+    title: const Text('Project functions'),
+    subtitle: const Text(
+      'Drag a function to a matching slot or choose its role.',
+    ),
+    children: [
+      for (final target in sources)
+        Padding(
+          padding: const EdgeInsets.only(bottom: 12),
+          child: Row(
+            children: [
+              Expanded(child: Text(_title(target))),
+              Flexible(
+                child: Wrap(
+                  alignment: WrapAlignment.end,
+                  children: [
+                    for (final role in ['form', if (_reader(target)) 'table'])
+                      _chip(target, role),
+                  ],
+                ),
+              ),
+            ],
+          ),
+        ),
+    ],
+  );
+
+  Widget _chip(Data target, String role) {
+    final item = (target: target, role: role);
+    final label = 'Use ${_title(target)} as $role';
+    return Draggable<_Function>(
+      data: item,
+      feedback: Material(
+        elevation: 3,
+        borderRadius: BorderRadius.circular(8),
+        child: Padding(
+          padding: const EdgeInsets.all(12),
+          child: Text('$role · ${target['name']}'),
+        ),
+      ),
+      child: Tooltip(
+        message: label,
+        child: TextButton.icon(
+          onPressed: () => select(item),
+          icon: const Icon(Icons.drag_indicator),
+          label: Text(role == 'form' ? 'Form' : 'Table', semanticsLabel: label),
+        ),
+      ),
+    );
+  }
+}
+
+class _Drop extends StatelessWidget {
+  const _Drop({required this.child, required this.accept, this.role});
+  final String? role;
+  final Widget child;
+  final ValueChanged<_Function> accept;
+  @override
+  Widget build(BuildContext context) => DragTarget<_Function>(
+    onWillAcceptWithDetails: (d) => role == null || d.data.role == role,
+    onAcceptWithDetails: (d) => accept(d.data),
+    builder: (context, hits, _) => ColoredBox(
+      color: hits.isEmpty ? Colors.transparent : const Color(0xffc9e4ff),
+      child: child,
+    ),
+  );
+}
+
+class _Canvas extends StatelessWidget {
+  const _Canvas(this.doc, {this.catalog, this.edit});
+  final Data doc;
+  final Data? catalog;
+  final _EditPage? edit;
+  bool get editable =>
+      edit != null &&
+      doc['site_repair'] == null &&
+      (doc['readonly'] == null ||
+          doc['actor'] != null ||
+          doc['edit_display'] == true);
+  Data get root => doc['page']['root'];
+  bool get display =>
+      editable && (doc['readonly'] == null || doc['edit_display'] == true);
+
+  void _add(_Layer parent, _Function choice) => edit!(
+    'insert',
+    parent,
+    function: {'role': choice.role, 'target': choice.target},
+  );
+
+  @override
+  Widget build(BuildContext context) {
+    final page = doc['page'];
+    final base = (node: root, path: <int>[]);
+    final site = doc['site'];
+    final links = site?['navigation'] as List? ?? [];
+    final settings = catalog == null
+        ? null
+        : _items(catalog!['targets'])
+              .where(
+                (t) =>
+                    t['name'] == page['name'] && t['file'] == doc['settings'],
+              )
+              .firstOrNull;
+    final functions = settings == null
+        ? <Data>[]
+        : _sources(catalog!, settings['file']);
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.stretch,
+      children: [
+        if (edit != null) ...[
+          Text('${doc['settings']} · ${page['route'] ?? 'Route unavailable'}'),
+          if (doc['readonly'] != null) _banner(doc['readonly']),
+          if (doc['actor'] != null) _identity(doc),
+          for (final c in _items(doc['controls']))
+            Text(
+              "${c['kind']} · ${c['target']} in ${c['path']} · ${c['receives_actor'] == true ? 'receives identity' : 'no identity parameter'}",
+            ),
+          if (doc['site_error'] != null)
+            _banner(doc['site_error'], error: true),
+          if (doc['site_unavailable'] != null) Text(doc['site_unavailable']),
+          Wrap(
+            spacing: 6,
+            children: [
+              if (editable) ...[
+                TextButton(
+                  onPressed: () => edit!('route', base),
+                  child: const Text('Change route'),
+                ),
+                if (catalog?['can_create'] == true)
+                  TextButton(
+                    onPressed: () => edit!('attach', base),
+                    child: const Text('Add page to file'),
+                  ),
+              ],
+              if ((editable || doc['site_repair'] != null) &&
+                  doc['site_routes'] != null)
+                TextButton(
+                  onPressed: () => edit!('site', base),
+                  child: const Text('Appearance and navigation'),
+                ),
+            ],
+          ),
+          if (editable && functions.isNotEmpty && _group(root))
+            _Sources(functions, (choice) => _add(base, choice)),
+        ],
+        if (site != null) ...[
+          if (links.isNotEmpty)
+            Wrap(
+              spacing: 10,
+              children: [
+                for (final link in links)
+                  Chip(label: Text('${link[0]} · ${link[1]}')),
+              ],
+            ),
+          Text(
+            'Accent ${site['accent'] ?? 'default'} · Font ${site['font'] ?? 'default'} · Spacing ${site['spacing'] ?? 'default'}',
+          ),
+        ],
+        const Padding(
+          padding: EdgeInsets.symmetric(vertical: 8),
+          child: Text(
+            'Static preview · Forms are disabled. Readers do not run.',
+          ),
+        ),
+        _layer(base),
+      ],
+    );
+  }
+
+  Widget _layer(_Layer layer) {
+    final node = layer.node;
+    final kind = node['kind'];
+    final actions = <Widget>[];
+    final names = _names(doc['success_inputs']?[_address(layer.path)]);
+    final clear = _property(node, 'clear_on_success') ?? '';
+    final focus = _property(node, 'focus_on_success');
+    final columns = _names(node['fields']);
+    final event = _property(node, 'refresh_on');
+    final binding = event?.replaceFirst(RegExp(r'\.success$'), '');
+    final connections = [
+      for (final l in _layers(root))
+        if (l.node['kind'] == 'form' && l.node['binding'] != null)
+          l.node['binding'],
+    ];
+    void action(String op, String label) => actions.add(
+      TextButton(onPressed: () => edit!(op, layer), child: Text(label)),
+    );
+    if (editable && kind != 'opaque') {
+      if (display &&
+          (kind == 'text' || kind == 'heading') &&
+          _property(node, 'text') != null) {
+        action('text', 'Edit text');
+      }
+      if (kind == 'form') {
+        if (display && _property(node, 'button') != null)
+          action('button', 'Edit button');
+        if (names.isNotEmpty &&
+            names.every(columns.contains) &&
+            (clear.isEmpty || clear.split(', ').every(names.contains)) &&
+            (focus == null || names.contains(focus))) {
+          action('set_form_success', 'After success');
+        }
+      }
+      if (kind == 'table' &&
+          columns.isNotEmpty &&
+          columns.toSet().length == columns.length) {
+        action('set_table_options', 'Table settings');
+        if (connections.isNotEmpty &&
+            (binding == null || connections.contains(binding))) {
+          action('connect', 'Connect form');
+        }
+      }
+      if (_group(node)) {
+        if (_items(doc['sections']).isNotEmpty)
+          action('insert_section', 'Insert shared section');
+        if (layer.path.isNotEmpty &&
+            doc['actor'] == null &&
+            _layers(node).every(
+              (l) => const [
+                'row',
+                'column',
+                'text',
+                'heading',
+              ].contains(l.node['kind']),
+            )) {
+          action('extract_section', 'Create shared section');
+        }
+      }
+      if (layer.path.isNotEmpty) {
+        action('move_component', 'Move');
+        action('remove_component', 'Remove');
+      }
+    }
+    return Card(
+      margin: const EdgeInsets.symmetric(vertical: 6),
+      child: Padding(
+        padding: EdgeInsets.all(layer.path.isEmpty ? 10 : 8),
+        child: Column(
+          crossAxisAlignment: CrossAxisAlignment.stretch,
+          children: [
+            if (_group(node)) ...[
+              if (editable)
+                _Drop(
+                  accept: (item) => _add(layer, item),
+                  child: OutlinedButton.icon(
+                    icon: const Icon(Icons.add),
+                    onPressed: () => edit!('insert', layer),
+                    label: Text('Insert in $kind ${_address(layer.path)}'),
+                  ),
+                ),
+              _groupPreview(layer),
+            ] else if (kind == 'text' || kind == 'heading')
+              Text(
+                _property(node, 'text') ?? 'Dynamic text · inspect in Python',
+                style: kind == 'heading'
+                    ? const TextStyle(fontSize: 23, fontWeight: FontWeight.w600)
+                    : null,
+              )
+            else if (kind == 'form') ...[
+              _form(layer),
+              if (node['binding'] != null)
+                Text('Success event · ${node['binding']}.success'),
+              if (clear.isNotEmpty) Text('Clear · $clear'),
+              if (focus != null) Text('Focus · $focus'),
+            ] else if (kind == 'table') ...[
+              _heading('Table · ${node['target']}'),
+              Wrap(
+                spacing: 6,
+                children: [
+                  for (final column in columns) Chip(label: Text(column)),
+                ],
+              ),
+              Text('Rows per page · ${_property(node, 'page_size') ?? '20'}'),
+              if (event != null) Text('Refresh after $event'),
+              if (_property(node, 'refresh_every') != null)
+                Text(
+                  'Refresh every ${_property(node, 'refresh_every')} seconds',
+                ),
+              for (final filter in _items(node['preview_filters']))
+                Text("Filter · ${filter['name']} (${filter['default']})"),
+            ] else if (kind == 'link')
+              Text('${_property(node, 'label')} · ${_property(node, 'path')}')
+            else if (kind == 'image')
+              Text('Image · ${_property(node, 'alt') ?? 'No text alternative'}')
+            else
+              Text('${_describe(node)} · inspect in Python'),
+            if (actions.isNotEmpty) Wrap(spacing: 4, children: actions),
+          ],
+        ),
+      ),
+    );
+  }
+
+  Widget _groupPreview(_Layer layer) {
+    final children = [
+      for (final (index, node) in _items(layer.node['children']).indexed)
+        _layer((node: node, path: [...layer.path, index])),
+    ];
+    return LayoutBuilder(
+      builder: (context, size) {
+        if (layer.node['kind'] == 'row' &&
+            children.isNotEmpty &&
+            size.maxWidth >= 300 * children.length) {
+          return Row(
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [for (final child in children) Expanded(child: child)],
+          );
+        }
+        return Column(
+          crossAxisAlignment: CrossAxisAlignment.stretch,
+          children: children,
+        );
+      },
+    );
+  }
+
+  Widget _form(_Layer layer) {
+    final node = layer.node;
+    final inputs = _items(node['preview_inputs']);
+    final names = _names(node['fields']);
+    final fields = <Data>[];
+    for (final (index, input) in inputs.indexed) {
+      final kind = inputKind({
+        ...input,
+        if (input['integer'] == true) 'type': 'int',
+        'choices': input['choices'] ?? [],
+      });
+      if (kind == null ||
+          index >= names.length ||
+          names[index] != input['name'])
+        break;
+      fields.add({
+        'name': input['name'],
+        'label': input['name'],
+        'required': input['required'] == true,
+        'kind': kind,
+        'nullable': input['control'].startsWith('nullable_'),
+        'choices': _names(input['choices']),
+        'default': null,
+      });
+    }
+    if (fields.length != names.length || fields.length != inputs.length) {
+      return Text(
+        'Form · ${node['target']} (${names.join(', ')}) · inspect controls in Python',
+      );
+    }
+    return HugForm(
+      key: ObjectKey(node),
+      inert: true,
+      form: {
+        'id': _address(layer.path),
+        'title': node['target'] ?? 'Form',
+        'button': _property(node, 'button') ?? node['target'],
+        'fields': fields,
+      },
+      submit: (_) => throw StateError('Disabled editor preview'),
+    );
+  }
+}

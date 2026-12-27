@@ -1,0 +1,370 @@
+import 'package:flutter/services.dart';
+import 'package:flutter_test/flutter_test.dart';
+import 'package:hug_studio_flutter/controls.dart';
+import 'package:hug_studio_flutter/explorer.dart';
+import 'package:hug_studio_flutter/projection.dart';
+import 'package:material_ui/material_ui.dart';
+
+Future<void> tap(WidgetTester t, Finder finder) async {
+  await t.ensureVisible(finder);
+  await t.pumpAndSettle();
+  await t.tap(finder);
+  await t.pumpAndSettle();
+}
+
+Future<void> click(WidgetTester t, String label) => tap(t, find.text(label));
+void size(WidgetTester t, {double width = 1080, double height = 820}) {
+  t.view.devicePixelRatio = 1;
+  t.view.physicalSize = Size(width, height);
+  addTearDown(t.view.resetPhysicalSize);
+  addTearDown(t.view.resetDevicePixelRatio);
+}
+
+Future<List<int?>> start(WidgetTester t, Data project, Request request) async {
+  final chosen = <int?>[];
+  await t.pumpWidget(
+    MaterialApp(
+      home: Scaffold(
+        body: Builder(
+          builder: (context) => TextButton(
+            onPressed: () async {
+              chosen.add(await explore(context, request, project));
+            },
+            child: const Text('Start'),
+          ),
+        ),
+      ),
+    ),
+  );
+  await click(t, 'Start');
+  return chosen;
+}
+
+const prices = 'parcel/prices.py';
+const targets = [
+  {'file': prices, 'target': 17, 'name': 'quote', 'surfaces': <String>[]},
+  {'file': prices, 'target': 2, 'name': 'discount', 'surfaces': <String>[]},
+  {'file': prices, 'target': 8, 'name': 'collect', 'surfaces': <String>[]},
+  {
+    'file': 'api.py',
+    'target': 3,
+    'name': 'quote',
+    'surfaces': ['post'],
+  },
+];
+Data plan({String scope = 'project', String? history}) => {
+  'scope': scope,
+  'scope_revision': 'private',
+  'layout': 'grid',
+  'editable': true,
+  'order': <int>[],
+  'history': history,
+  'preference': scope == 'project' ? 'auto' : 'inherit',
+  'origins': <String, dynamic>{
+    'order': <String>[],
+    'layout_reason': 'Small public forms',
+  },
+  'scopes': [
+    {'scope': 'project', 'kind': 'project'},
+    {'scope': 'parcel', 'kind': 'package'},
+    {'scope': prices, 'kind': 'module'},
+  ],
+  'entries': [
+    for (final target in targets)
+      if (scope == 'project' || target['file'] == prices)
+        <String, dynamic>{
+          ...target,
+          'eligible': target['file'] == prices,
+          'signature': '(weight: float)',
+          'doc': 'Parcel weight',
+        },
+  ],
+};
+
+Data catalog({String? history}) => {
+  'targets': targets,
+  'recovery': <Data>[],
+  'adaptive': plan(history: history),
+};
+Data model(int target) {
+  final name = targets.firstWhere((item) => item['target'] == target)['name'];
+  return {
+    'name': name,
+    'description': 'Example',
+    'overrides': <String, dynamic>{},
+    'fields': [
+      {
+        'name': 'weight',
+        'control': 'number',
+        'required': true,
+        'type': 'float',
+        'choices': <String>[],
+      },
+    ],
+    'defaults': {
+      'button': {'value': 'Calculate $name'},
+      'order': {
+        'value': ['weight'],
+      },
+      'fields': {
+        'weight': {
+          'label': {'value': 'Weight'},
+          'hint': {'value': 'kg'},
+        },
+      },
+    },
+  };
+}
+
+const lazy = {
+  'deferred': true,
+  'module': '',
+  'module_kind': 'project',
+  'modules': [
+    {'name': 'parcel', 'kind': 'package'},
+  ],
+};
+
+const view = {
+  'deferred': true,
+  'module': 'parcel.prices',
+  'module_kind': 'source',
+  'callables': [
+    {
+      'name': 'quote',
+      'origin': 'parcel.prices.quote',
+      'evidence': 'source',
+      'signature': '(weight)',
+      'doc': 'Shipping',
+    },
+    {
+      'name': 'submit',
+      'origin': 'parcel.prices.submit',
+      'evidence': 'source',
+      'authored_surfaces': ['post'],
+    },
+    {
+      'name': 'alias',
+      'origin': 'parcel.prices.quote',
+      'evidence': 'alias',
+      'authored_surfaces': ['cli'],
+    },
+  ],
+};
+
+void main() {
+  testWidgets('Grid previews are inert, wrap on resize and keep target IDs', (
+    t,
+  ) async {
+    size(t);
+    final ops = <String>[];
+    final chosen = await start(t, catalog(), (action) async {
+      ops.add(action['op']);
+      return model(action['target']);
+    });
+    expect(ops, everyElement('open'));
+    final cards = find.byType(HugForm);
+    expect(cards, findsNWidgets(3));
+    expect(t.widgetList<HugForm>(cards).every((form) => form.inert), isTrue);
+    expect(t.getTopLeft(cards.first).dy, t.getTopLeft(cards.at(1)).dy);
+    t.view.physicalSize = const Size(360, 900);
+    await t.pumpAndSettle();
+    expect(t.takeException(), isNull);
+    expect(
+      t.getTopLeft(cards.first).dy,
+      lessThan(t.getTopLeft(cards.at(1)).dy),
+    );
+    await click(t, 'Edit discount');
+    expect(chosen, [2]);
+  });
+
+  testWidgets('Search matches descriptions and filters direct registrations', (
+    t,
+  ) async {
+    size(t);
+    final chosen = await start(t, catalog(), (a) async => model(a['target']));
+    await t.sendKeyDownEvent(LogicalKeyboardKey.controlLeft);
+    await t.sendKeyEvent(LogicalKeyboardKey.keyF);
+    await t.sendKeyUpEvent(LogicalKeyboardKey.controlLeft);
+    await t.pumpAndSettle();
+    expect(
+      t.widget<TextField>(find.byType(TextField).first).focusNode!.hasFocus,
+      isTrue,
+    );
+    await t.enterText(find.byType(TextField).first, 'Parcel weight');
+    await t.pumpAndSettle();
+    expect(find.textContaining('POST'), findsNothing);
+    await tap(t, find.byTooltip('Clear search'));
+    await click(t, 'All entries');
+    await tap(t, find.text('POST').last);
+    expect(find.byType(HugForm), findsNothing);
+    await click(t, 'quote');
+    expect(chosen, [3]);
+  });
+
+  testWidgets('Moving two items pins only that prefix, with review and undo', (
+    t,
+  ) async {
+    size(t);
+    final changes = <Data>[];
+    final chosen = await start(t, catalog(), (action) async {
+      switch (action['op']) {
+        case 'open':
+          return model(action['target']);
+        case 'rescan':
+          return catalog(history: changes.length == 2 ? 'undo' : 'redo');
+        case 'adaptive_layout':
+        case 'adaptive_undo':
+          changes.add(action);
+          if (action['digest'] == null)
+            return {'digest': 'once', 'diff': 'diff hug.layout.toml'};
+          return {'saved': true};
+        default:
+          throw StateError('Unexpected operation');
+      }
+    });
+    await click(t, 'Edit layout');
+    await tap(t, find.byTooltip('Move $prices:quote down'));
+    await click(t, 'Review layout');
+    expect(changes, [
+      {
+        'op': 'adaptive_layout',
+        'layout': 'auto',
+        'order': [2, 17],
+      },
+    ]);
+    expect(find.text('diff hug.layout.toml'), findsOneWidget);
+    await click(t, 'Save layout');
+    expect(changes.last, {...changes.first, 'digest': 'once'});
+    await click(t, 'Undo layout');
+    expect(changes.last, {'op': 'adaptive_undo'});
+    await tap(t, find.text('Undo layout').last);
+    expect(changes.last, {'op': 'adaptive_undo', 'digest': 'once'});
+    expect(find.text('Redo layout'), findsOneWidget);
+    expect(chosen, isEmpty);
+  });
+
+  testWidgets(
+    'Scoped groups retain hidden tools and a stale review keeps the draft',
+    (t) async {
+      size(t, height: 1000);
+      final changes = <Data>[];
+      await start(t, catalog(), (action) async {
+        switch (action['op']) {
+          case 'open':
+            return model(action['target']);
+          case 'adaptive_scope':
+            return {'adaptive': plan(scope: action['scope'])};
+          case 'adaptive_layout':
+            changes.add(action);
+            if (action['digest'] != null)
+              throw const FormatException('Source changed');
+            return {'digest': 'once', 'diff': 'Change the layout'};
+          default:
+            throw StateError('Unexpected operation');
+        }
+      });
+      await click(t, 'Packages and modules (1)');
+      await click(t, 'parcel');
+      await click(t, 'Packages and modules (1)');
+      await click(t, prices);
+      await click(t, 'Edit layout');
+      await t.enterText(
+        find.widgetWithText(TextFormField, 'Group for quote'),
+        'Pricing',
+      );
+      await click(t, 'Show quote');
+      await click(t, 'Show discount');
+      expect(
+        t
+            .widget<CheckboxListTile>(
+              find.widgetWithText(CheckboxListTile, 'Show collect'),
+            )
+            .onChanged,
+        isNull,
+      );
+      await click(t, 'Review layout');
+      expect(changes.single, {
+        'op': 'adaptive_layout',
+        'scope': prices,
+        'layout': 'inherit',
+        'order': <int>[],
+        'organization': {
+          'hidden': ['$prices:quote', '$prices:discount'],
+          'groups': {'$prices:quote': 'Pricing'},
+        },
+      });
+      await click(t, 'Save layout');
+      expect(find.text('Source changed'), findsOneWidget);
+      expect(find.text('Pricing'), findsOneWidget);
+      await click(t, 'Review reset');
+      expect(changes.last['organization'], isNull);
+      await tap(t, find.text('Cancel').last);
+    },
+  );
+
+  testWidgets(
+    'Deferred search rechecks the module, then a failed full scan can retry',
+    (t) async {
+      size(t, width: 360);
+      final ops = <String>[];
+      final chosen = await start(t, lazy, (action) async {
+        ops.add(action['op']);
+        switch (action['op']) {
+          case 'project_search':
+            return {
+              'matches': [
+                {'module': 'parcel.prices', 'name': 'quote'},
+              ],
+              'skipped': 3,
+            };
+          case 'project_tree':
+            return view;
+          case 'project':
+            if (ops.length == 3)
+              throw const FormatException('Try the full scan again');
+            return catalog();
+          default:
+            throw StateError('Unexpected operation');
+        }
+      });
+      expect(ops, isEmpty);
+      await t.enterText(find.byType(TextField), 'quote');
+      await t.pumpAndSettle();
+      await click(t, 'Search project');
+      expect(find.textContaining('Skipped 3'), findsOneWidget);
+      await click(t, 'parcel.prices.quote');
+      expect(ops, ['project_search', 'project_tree']);
+      await click(t, 'Edit function');
+      expect(find.text('Try the full scan again'), findsOneWidget);
+      await click(t, 'Edit function');
+      expect(chosen, [17]);
+      expect(ops, ['project_search', 'project_tree', 'project', 'project']);
+    },
+  );
+
+  testWidgets(
+    'Alias and registered function are read-only, renamed hit never opens a sibling',
+    (t) async {
+      size(t);
+      final chosen = await start(t, view, (action) async {
+        if (action['op'] == 'project')
+          return {
+            'targets': [targets.last],
+          };
+        throw StateError('Unexpected operation');
+      });
+      await click(t, 'alias');
+      expect(find.text('Edit function'), findsNothing);
+      await click(t, 'submit');
+      expect(find.text('Edit function'), findsNothing);
+      await click(t, 'quote');
+      await click(t, 'Edit function');
+      expect(chosen, isEmpty);
+      expect(
+        find.textContaining('no longer an eligible function'),
+        findsOneWidget,
+      );
+    },
+  );
+}

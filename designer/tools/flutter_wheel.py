@@ -43,6 +43,8 @@ def assemble(commit, bundle, out):
             if item.is_dir():
                 continue
             path = item.relative_to(bundle).as_posix()
+            if path in {"web/.last_build_id", "web/flutter.js.map"}:
+                continue
             if path.endswith((".map", ".pyc")) or any(
                 part.startswith(".") for part in Path(path).parts
             ):

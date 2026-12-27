@@ -33,7 +33,7 @@ pub(super) fn sign_in(
 }
 
 #[cfg(target_os = "linux")]
-fn local_x11(display: &str) -> bool {
+pub(super) fn local_x11(display: &str) -> bool {
     let digits = |s: &str| !s.is_empty() && s.bytes().all(|b| b.is_ascii_digit());
     let Some(number) = display.strip_prefix(':') else {
         return false;

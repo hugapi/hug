@@ -204,7 +204,14 @@ void main() {
     );
     expect(tester.widget<FilledButton>(submit).onPressed, isNull);
     expect(
-      tester.widget<CheckboxListTile>(find.byType(CheckboxListTile)).onChanged,
+      tester
+          .widget<CheckboxListTile>(
+            find.descendant(
+              of: preview,
+              matching: find.byType(CheckboxListTile),
+            ),
+          )
+          .onChanged,
       isNull,
     );
     await tester.tap(submit);

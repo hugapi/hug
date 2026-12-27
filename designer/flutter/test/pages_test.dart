@@ -1,0 +1,526 @@
+import 'package:flutter/services.dart';
+import 'package:flutter_test/flutter_test.dart';
+import 'package:hug_studio_flutter/controls.dart';
+import 'package:hug_studio_flutter/pages.dart';
+import 'package:hug_studio_flutter/projection.dart';
+import 'package:material_ui/material_ui.dart';
+
+const _writer = {
+  'name': 'create_post',
+  'file': 'posts.py',
+  'target': 0,
+  'surfaces': [],
+  'fields': ['email', 'text'],
+  'success_inputs': ['email', 'text'],
+};
+const _reader = {
+  'name': 'recent_posts',
+  'file': 'posts.py',
+  'target': 1,
+  'surfaces': [],
+  'fields': ['cursor', 'limit'],
+  'table_columns': ['text', 'created'],
+};
+const _page = {
+  'name': 'home',
+  'file': 'app.py',
+  'target': 4,
+  'surfaces': ['page'],
+};
+const _site = {'name': 'home', 'route': '/', 'guarded': false};
+const _doc = {
+  'revision': 'r1',
+  'name': 'home',
+  'settings': 'app.py',
+  'site_routes': [_site],
+  'success_inputs': {
+    '0.1': ['email', 'text'],
+  },
+  'page': {
+    'name': 'home',
+    'route': '/',
+    'root': {
+      'kind': 'column',
+      'children': [
+        {
+          'kind': 'heading',
+          'properties': {
+            'text': {'value': 'Community board'},
+          },
+        },
+        {
+          'kind': 'form',
+          'target': 'create_post',
+          'fields': ['email', 'text'],
+          'binding': 'create_post_form',
+          'preview_inputs': [
+            {
+              'name': 'email',
+              'control': 'email',
+              'required': true,
+              'choices': [],
+            },
+            {
+              'name': 'text',
+              'control': 'text',
+              'required': true,
+              'choices': [],
+            },
+          ],
+          'properties': {
+            'button': {'value': 'Post'},
+            'clear_on_success': {'value': 'text'},
+            'focus_on_success': {'value': 'text'},
+          },
+        },
+        {
+          'kind': 'table',
+          'target': 'recent_posts',
+          'fields': ['created', 'text'],
+          'properties': {
+            'page_size': {'value': '20'},
+            'refresh_on': {'value': 'create_post_form.success'},
+          },
+        },
+      ],
+    },
+  },
+};
+const _review = {
+  'digest': 'checked',
+  'diff': '--- app.py\n+++ app.py\n+    composer = hug.form(create_post)',
+  'review': ['No access provider is attached.', 'Check the writer.'],
+  'settings': 'app.py',
+};
+const _project = {
+  'can_create': true,
+  'actors': [],
+  'targets': [_writer, _reader, _page],
+};
+const _ack = 'I reviewed the Python, access and effects.';
+
+Finder _control(String label) => find.byWidgetPredicate(
+  (w) => w is TextField && w.decoration?.labelText == label,
+);
+Future<void> _tap(WidgetTester tester, Finder finder) async {
+  await tester.pumpAndSettle();
+  await tester.ensureVisible(finder);
+  await tester.pumpAndSettle();
+  await tester.tap(finder);
+  await tester.pumpAndSettle();
+}
+
+Future<void> _click(WidgetTester t, String text) => _tap(t, find.text(text));
+Future<void> _pick(WidgetTester t, String label, String choice) async {
+  await _click(t, label);
+  await _tap(t, find.text(choice).last);
+}
+
+Future<void> _open(
+  WidgetTester t,
+  Request request, {
+  int? target = 4,
+  ValueChanged<bool?>? done,
+}) async {
+  await t.pumpWidget(
+    MaterialApp(
+      home: Builder(
+        builder: (context) => Scaffold(
+          body: TextButton(
+            onPressed: () async {
+              final wrote = await editPages(
+                context,
+                request,
+                _project,
+                target: target,
+              );
+              done?.call(wrote);
+            },
+            child: const Text('Start'),
+          ),
+        ),
+      ),
+    ),
+  );
+  await _click(t, 'Start');
+}
+
+Future<void> _save(WidgetTester t) async {
+  final button = find.widgetWithText(FilledButton, 'Save changes');
+  expect(t.widget<FilledButton>(button).onPressed, isNull);
+  await _click(t, _ack);
+  await _click(t, 'Save changes');
+}
+
+void main() {
+  testWidgets('A typed board, a review, a save and a separate undo and redo', (
+    t,
+  ) async {
+    final calls = <Data>[];
+    final results = <bool?>[];
+    var exists = false;
+    Future<Data> call(Data data) async {
+      calls.add(data);
+      switch (data['op']) {
+        case 'actors':
+          return {
+            ..._project,
+            'targets': [_writer, _reader, if (exists) _page],
+          };
+        case 'create':
+          if (data['mode'] == 'review')
+            return {..._review, 'page': _doc['page']};
+          exists = true;
+          return {'target': 4};
+        case 'history':
+          if (data['digest'] == null)
+            return {..._review, 'target': 4, 'removing': exists};
+          exists = !exists;
+          return {'removed': !exists, 'target': 4};
+        case 'open':
+          return _doc;
+      }
+      throw StateError('Unexpected operation');
+    }
+
+    await _open(t, call, target: null, done: results.add);
+    await t.enterText(_control('Page heading'), 'Community board');
+    await _pick(t, 'Form action', 'create_post · posts.py');
+    await t.enterText(_control('Button caption'), 'Post');
+    await _click(t, 'Clear text');
+    await _pick(t, 'Focus after success', 'text');
+    await _pick(t, 'Table reader', 'recent_posts · posts.py');
+    await _tap(t, find.widgetWithText(FilterChip, 'created'));
+    await _tap(t, find.widgetWithText(FilterChip, 'text'));
+    await _click(t, 'Refresh table after success');
+    expect(calls, [
+      {'op': 'actors'},
+    ]);
+    await _click(t, 'Review Python');
+    final review = calls.last;
+    expect(review['mode'], 'review');
+    expect(review['intent'], {
+      'kind': 'create_page',
+      'name': 'home',
+      'path': 'app.py',
+      'route': '/',
+      'root': {
+        'kind': 'column',
+        'children': [
+          {'kind': 'heading', 'level': 1, 'text': 'Community board'},
+          {
+            'kind': 'form',
+            'binding': 'create_post_form',
+            'button': 'Post',
+            'target': {'name': 'create_post', 'path': 'posts.py'},
+            'clear_on_success': ['text'],
+            'focus_on_success': 'text',
+          },
+          {
+            'kind': 'table',
+            'target': {'name': 'recent_posts', 'path': 'posts.py'},
+            'columns': ['created', 'text'],
+            'page_size': 20,
+            'refresh_every': null,
+            'refresh_on': 'create_post_form',
+          },
+        ],
+      },
+    });
+    expect(find.text(_review['diff'] as String), findsOneWidget);
+    expect(find.text('No access provider is attached.'), findsOneWidget);
+    await _click(t, 'Preview home');
+    expect(t.widget<HugForm>(find.byType(HugForm)).inert, isTrue);
+    await _click(t, 'Back');
+    expect(
+      t.widget<TextField>(_control('Page heading')).controller!.text,
+      'Community board',
+    );
+    expect(exists, isFalse);
+    await _click(t, 'Review Python');
+    await _save(t);
+    expect(calls.where((d) => d['mode'] == 'save').single, {
+      ...review,
+      'mode': 'save',
+      'digest': 'checked',
+      'acknowledged': true,
+    });
+    expect(find.text('Refresh after create_post_form.success'), findsOneWidget);
+    await _click(t, 'Undo');
+    expect(calls.last, {'op': 'history', 'target': 4});
+    await _save(t);
+    expect(exists, isFalse);
+    await _click(t, 'Redo');
+    await _save(t);
+    expect(exists, isTrue);
+    await _tap(t, find.byTooltip('Close pages'));
+    expect(results, [true]);
+  });
+
+  testWidgets('Connection review survives conflict and keeps fresh consent', (
+    t,
+  ) async {
+    final calls = <Data>[];
+    Future<Data> call(Data data) async {
+      calls.add(data);
+      if (data['op'] == 'actors') return _project;
+      if (data['op'] == 'open') return _doc;
+      if (data['mode'] == 'save')
+        throw const FormatException('Source changed. Reopen the page.');
+      return _review;
+    }
+
+    await _open(t, call);
+    await _click(t, 'Connect form');
+    await _pick(t, 'Refresh after', 'No connection');
+    await _click(t, 'Review Python');
+    expect(calls.last, {
+      'op': 'manage',
+      'target': 4,
+      'revision': 'r1',
+      'mode': 'review',
+      'operation': {
+        'kind': 'connect',
+        'path': [2],
+        'binding': null,
+      },
+    });
+    await _save(t);
+    expect(find.textContaining('Source changed.'), findsOneWidget);
+    expect(find.text('No connection'), findsOneWidget);
+    await _tap(t, find.byTooltip('Reload from disk'));
+    await _click(t, 'Keep editing');
+    expect(calls.where((d) => d['mode'] == 'save'), hasLength(1));
+    await _click(t, 'Review Python');
+    expect(
+      t
+          .widget<FilledButton>(
+            find.widgetWithText(FilledButton, 'Save changes'),
+          )
+          .onPressed,
+      isNull,
+    );
+    await _click(t, 'Back');
+    await _tap(t, find.byTooltip('Reload from disk'));
+    await _click(t, 'Discard');
+    expect(calls.last, {'op': 'open', 'target': 4});
+  });
+
+  testWidgets('Guarded page carries the exact provider into a text edit', (
+    t,
+  ) async {
+    final calls = <Data>[];
+    Future<Data> call(Data data) async {
+      calls.add(data);
+      if (data['op'] == 'actors') return _project;
+      if (data['op'] == 'open')
+        return {
+          ..._doc,
+          'readonly': 'Check access.',
+          'edit_display': true,
+          'actor': {'path': 'auth.py', 'name': 'identify', 'line': 5},
+        };
+      throw const FormatException('Access could not be verified.');
+    }
+
+    await _open(t, call);
+    await _click(t, 'Edit text');
+    await t.enterText(_control('Text'), 'Announcements');
+    await _click(t, 'Review Python');
+    expect(calls.last, {
+      'op': 'layout',
+      'mode': 'review',
+      'target': 4,
+      'revision': 'r1',
+      'actor': {'path': 'auth.py', 'name': 'identify'},
+      'edits': [
+        {
+          'op': 'text',
+          'path': [0],
+          'value': 'Announcements',
+        },
+      ],
+    });
+    expect(find.text('Access could not be verified.'), findsOneWidget);
+    expect(find.text('Save changes'), findsNothing);
+  });
+
+  testWidgets('Unknown page bodies and partial reviews cannot be saved', (
+    t,
+  ) async {
+    await _open(
+      t,
+      (data) async => data['op'] == 'actors'
+          ? _project
+          : {
+              ..._doc,
+              'readonly': 'Edit this page in Python.',
+              'page': {
+                'name': 'home',
+                'root': {'kind': 'opaque'},
+              },
+            },
+    );
+    expect(find.text('Edit this page in Python.'), findsOneWidget);
+    expect(find.text('Remove'), findsNothing);
+    await _tap(t, find.byTooltip('Close pages'));
+    await _open(
+      t,
+      (data) async =>
+          data['op'] == 'actors' ? _project : {..._review, 'digest': ''},
+      target: null,
+    );
+    await _click(t, 'Review Python');
+    expect(find.textContaining('No verified change'), findsOneWidget);
+    expect(find.text('Save changes'), findsNothing);
+  });
+
+  testWidgets(
+    'Drag a verified writer, then choose its reader using the keyboard alternative',
+    (t) async {
+      await t.binding.setSurfaceSize(const Size(1100, 1400));
+      addTearDown(() => t.binding.setSurfaceSize(null));
+      final calls = <Data>[];
+      await _open(t, (data) async {
+        calls.add(data);
+        return _project;
+      }, target: null);
+      await _click(t, 'Project functions');
+      final writer = find.byTooltip('Use create_post · posts.py as form');
+      final slot = find.text('No form');
+      await t.dragFrom(
+        t.getCenter(writer),
+        t.getCenter(slot) - t.getCenter(writer),
+      );
+      await t.pumpAndSettle();
+      expect(find.text('Public inputs · email, text'), findsOneWidget);
+      expect(calls, hasLength(1));
+      final reader = t.element(
+        find.byTooltip('Use recent_posts · posts.py as table'),
+      );
+      var reached = false;
+      for (var n = 0; n < 32 && !reached; n++) {
+        await t.sendKeyEvent(LogicalKeyboardKey.tab);
+        await t.pumpAndSettle();
+        FocusManager.instance.primaryFocus?.context?.visitAncestorElements((
+          ancestor,
+        ) {
+          reached = identical(ancestor, reader);
+          return !reached;
+        });
+      }
+      expect(reached, isTrue);
+      await t.sendKeyEvent(LogicalKeyboardKey.enter);
+      await t.pumpAndSettle();
+      expect(find.text('Public columns'), findsOneWidget);
+      await _click(t, 'Review Python');
+      expect(
+        find.textContaining('Choose distinct public columns'),
+        findsOneWidget,
+      );
+      expect(calls, hasLength(1));
+    },
+  );
+
+  testWidgets(
+    'Narrow saved page reorders columns without losing its connection',
+    (t) async {
+      await t.binding.setSurfaceSize(const Size(340, 660));
+      addTearDown(() => t.binding.setSurfaceSize(null));
+      final calls = <Data>[];
+      await _open(t, (data) async {
+        calls.add(data);
+        if (data['op'] == 'actors') return _project;
+        if (data['op'] == 'open') return _doc;
+        if (data['mode'] == 'save')
+          return {'target': 4, 'reverse': 'server-undo', 'redo': false};
+        return _review;
+      });
+      await _click(t, 'Table settings');
+      await _tap(t, find.byTooltip('Move text up'));
+      await t.enterText(_control('Rows per page'), '12');
+      await t.enterText(_control('Refresh interval in seconds'), '30');
+      await _click(t, 'Review Python');
+      expect(calls.last['operation'], {
+        'kind': 'set_table_options',
+        'path': [2],
+        'columns': ['text', 'created'],
+        'page_size': 12,
+        'refresh_every': 30,
+      });
+      await _save(t);
+      await _click(t, 'Undo');
+      expect(calls.last, {'op': 'reverse', 'token': 'server-undo'});
+      await _click(t, 'Back');
+      expect(find.text('Undo'), findsOneWidget);
+    },
+  );
+
+  testWidgets(
+    'Site changes preserve unedited links and disclose protected destinations',
+    (t) async {
+      final calls = <Data>[];
+      await _open(t, (data) async {
+        calls.add(data);
+        if (data['op'] == 'actors') return _project;
+        if (data['op'] == 'open')
+          return {
+            ..._doc,
+            'site_routes': [
+              _site,
+              {'name': 'desk', 'route': '/desk', 'guarded': true},
+            ],
+            'site': {
+              'navigation': [
+                ['Home', '/'],
+              ],
+              'font': 'system',
+              'accent': '#245c90',
+            },
+          };
+        return _review;
+      });
+      await _click(t, 'Appearance and navigation');
+      await _click(t, 'desk · /desk · protected');
+      await t.enterText(_control('Label for /desk'), 'Staff');
+      await _pick(t, 'Spacing', 'Compact');
+      await _click(t, 'Review Python');
+      expect(calls.last['operation'], {
+        'kind': 'site',
+        'site': {
+          'navigation': [
+            ['Home', '/'],
+            ['Staff', '/desk'],
+          ],
+          'font': 'system',
+          'accent': '#245c90',
+          'spacing': 'compact',
+        },
+      });
+    },
+  );
+
+  testWidgets(
+    'Reviewing a move uses the original gap and leaves Python unchanged on Back',
+    (t) async {
+      final calls = <Data>[];
+      await _open(t, (data) async {
+        calls.add(data);
+        if (data['op'] == 'actors') return _project;
+        if (data['op'] == 'open') return _doc;
+        return _review;
+      });
+      await _tap(t, find.text('Move').last);
+      await _pick(t, 'Move to', 'column 0 · Before heading · Community board');
+      await _click(t, 'Review Python');
+      expect(calls.last['operation'], {
+        'kind': 'move_component',
+        'path': [2],
+        'parent': [],
+        'index': 0,
+      });
+      await _click(t, 'Back');
+      expect(calls, hasLength(3));
+    },
+  );
+}

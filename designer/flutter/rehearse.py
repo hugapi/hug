@@ -156,7 +156,7 @@ def greeting(name):
     with visit(
         browser,
         root,
-        [launcher, "hug", "design", "--web", "--flutter", "--no-open", "greeting"],
+        [launcher, "hug", "design", "--web", "--no-open", "greeting"],
     ) as page:
         expect(page.get_by_role("textbox", name="Name (required)")).to_be_disabled()
         expect(page.get_by_text("raw text", exact=False)).to_be_visible()
@@ -183,7 +183,7 @@ def main():
     parser.add_argument("launcher", type=Path)
     args = parser.parse_args()
     start = args.launcher.resolve()
-    editor = [start, "hug", "design", "--web", "--flutter", "--no-open", "."]
+    editor = [start, "hug", "design", "--web", "--no-open", "."]
     app = [start, "hug", "web", "--flutter", "--no-open", "."]
     with tempfile.TemporaryDirectory() as tmp, sync_playwright() as driver:
         browser = driver.chromium.launch()

@@ -59,6 +59,9 @@ impl Runner {
         let kind = match surface {
             Surface::Native => "native",
             Surface::Web => "web",
+            Surface::FlutterNative | Surface::FlutterWeb => {
+                return Err(super::flutter::UNSUPPORTED.into())
+            }
             Surface::Dev => return Err("Choose a desktop or browser application.".into()),
         };
         let stem = file

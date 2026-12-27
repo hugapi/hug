@@ -20,19 +20,55 @@ PREFIX = b"hug:1 "
 # Rust strictly decodes each request, validates revision/approval and owns writes.
 # Only operations with a Flutter workflow are reachable through these transports.
 LIBRARY = frozenset(
-    """
-    library libraryinspectreview libraryinspect librarypages libraryform libraryundo
-    libraryreview libraryrun runstatus stop
-""".split()
+    [
+        "library",
+        "libraryinspectreview",
+        "libraryinspect",
+        "librarypages",
+        "libraryform",
+        "libraryundo",
+        "libraryreview",
+        "libraryrun",
+        "runstatus",
+        "stop",
+    ]
 )
 PROJECT = frozenset(
-    """
-    project rescan actors open status review preview save stub
-    project_tree project_search adaptive_scope adaptive_layout adaptive_undo
-    adaptive_run_review adaptive_run
-    create suggest manage layout reverse history
-    examplepreview examplechange exampleundo exampletest interfacetest
-""".split()
+    [
+        "project",
+        "rescan",
+        "actors",
+        "open",
+        "status",
+        "review",
+        "preview",
+        "save",
+        "stub",
+        "location",
+        "jump",
+        "runreview",
+        "run",
+        "runstatus",
+        "stop",
+        "project_tree",
+        "project_search",
+        "adaptive_scope",
+        "adaptive_layout",
+        "adaptive_undo",
+        "adaptive_run_review",
+        "adaptive_run",
+        "create",
+        "suggest",
+        "manage",
+        "layout",
+        "reverse",
+        "history",
+        "examplepreview",
+        "examplechange",
+        "exampleundo",
+        "exampletest",
+        "interfacetest",
+    ]
 )
 RESTRICTED = {"run", "libraryrun", "adaptive_run", "libraryinspect"}
 
@@ -133,7 +169,7 @@ class Forms:
             payload.get("trust") is not True or not payload.get("approval")
         ):
             raise StudioError("Review this action and confirm trust first.")
-        if op in ("libraryreview", "adaptive_run_review") and payload.get(
+        if op in ("libraryreview", "adaptive_run_review", "runreview") and payload.get(
             "surface"
         ) not in ("flutter_web", "flutter_native"):
             raise StudioError("Select a Flutter application surface.")
@@ -155,7 +191,17 @@ class Forms:
                 for key in ("target", "body_line", "review", "source", "diff", "digest")
                 if key in result
             }
-        if op not in ("open", "preview", "review", "save", "status"):
+        if op not in (
+            "open",
+            "preview",
+            "review",
+            "save",
+            "status",
+            "location",
+            "jump",
+            "runreview",
+            "run",
+        ):
             return self.session.request(op, **payload)
         target = payload.get("target")
         if type(target) is not int or (op != "open" and target not in self.opened):

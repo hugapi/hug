@@ -1,0 +1,565 @@
+import 'dart:async';
+
+import 'package:flutter/foundation.dart' show mapEquals, setEquals;
+import 'package:flutter/services.dart';
+import 'package:material_ui/material_ui.dart';
+
+import 'app_link.dart' if (dart.library.js_interop) 'app_link_web.dart';
+import 'projection.dart' show Data, Request;
+
+const _desktop = 'flutter_native';
+const _web = 'flutter_web';
+
+/// Keep one pair of controls in the toolbar. Nothing opens or runs at startup.
+class LaunchActions extends StatefulWidget {
+  LaunchActions({
+    super.key,
+    required this.call,
+    required int? target,
+    required Data? document,
+    this.enableRun = true,
+    this.busy = false,
+    this.dirty = false,
+  }) : _selection = target == null || document == null
+           ? null
+           : _Selection(
+               'runreview',
+               'run',
+               {'target': target, 'revision': document['revision']},
+               document['name'],
+               file: document['file'],
+             );
+
+  LaunchActions.module({
+    super.key,
+    required this.call,
+    required String scope,
+    required List<String> functions,
+    this.enableRun = false,
+    this.busy = false,
+    this.dirty = false,
+  }) : _selection = _Selection(
+         'adaptive_run_review',
+         'adaptive_run',
+         {'scope': scope},
+         scope.replaceAll('/', '.').replaceFirst(RegExp(r'\.py$'), ''),
+         functions: List.of(functions),
+       );
+
+  LaunchActions.library({
+    super.key,
+    required this.call,
+    required String module,
+    required String name,
+    required String revision,
+    required Map<String, String> types,
+    this.enableRun = false,
+    this.busy = false,
+    this.dirty = false,
+  }) : _selection = _Selection('libraryreview', 'libraryrun', {
+         'module': module,
+         'name': name,
+         'revision': revision,
+         'types': Map.of(types),
+       }, '$module.$name');
+
+  final Request call;
+  final bool enableRun;
+  final bool busy;
+  final bool dirty;
+  final _Selection? _selection;
+
+  @override
+  State<LaunchActions> createState() => _LaunchActionsState();
+}
+
+class _Selection {
+  const _Selection(
+    this.review,
+    this.launch,
+    this.fields,
+    this.name, {
+    this.functions,
+    this.file,
+  });
+  final String review, launch, name;
+  final Data fields;
+  final List<String>? functions;
+  final String? file;
+
+  bool get source => launch == 'run';
+
+  bool matches(Data result) {
+    if (source) {
+      return result['name'] == name &&
+          result['target'] == fields['target'] &&
+          (file == null || file == result['file']) &&
+          result['file'] is String &&
+          (result['file'] as String).isNotEmpty;
+    }
+    if (functions case final names?) {
+      final listed = (result['functions'] as List).cast<String>();
+      return result['name'] == name &&
+          result['file'] == fields['scope'] &&
+          names.isNotEmpty &&
+          names.length == listed.length &&
+          listed.toSet().length == listed.length &&
+          setEquals(names.toSet(), listed.toSet());
+    }
+    return result['target'] == name &&
+        result['origin'] is String &&
+        result['review'] is String &&
+        mapEquals(fields['types'] as Map, result['types'] as Map);
+  }
+
+  Data start(String approval) => {
+    'op': launch,
+    if (launch != 'libraryrun') ...fields,
+    'approval': approval,
+    'trust': true,
+  };
+}
+
+class _LaunchActionsState extends State<LaunchActions> {
+  bool active = false;
+
+  @override
+  Widget build(BuildContext context) {
+    final selected = widget._selection;
+    return Wrap(
+      crossAxisAlignment: WrapCrossAlignment.center,
+      children: [
+        if (selected != null && selected.source)
+          IconButton(
+            tooltip: 'View Python location',
+            icon: const Icon(Icons.code),
+            onPressed: widget.busy
+                ? null
+                : () => showDialog<void>(
+                    context: context,
+                    builder: (_) => _SourceDialog(widget.call, selected.fields),
+                  ),
+          ),
+        if (widget.enableRun && (selected != null || active))
+          TextButton.icon(
+            icon: Icon(active ? Icons.stop_circle_outlined : Icons.play_arrow),
+            label: Text(active ? 'Running app' : 'Run app'),
+            onPressed: widget.busy
+                ? null
+                : () => showDialog<void>(
+                    context: context,
+                    builder: (_) => _RunDialog(
+                      widget.call,
+                      selected,
+                      widget.dirty,
+                      (value) {
+                        if (mounted && value != active)
+                          setState(() => active = value);
+                      },
+                    ),
+                  ),
+          ),
+      ],
+    );
+  }
+}
+
+String _message(Object error) => error is FormatException
+    ? error.message
+    : 'Lost contact with hug studio. Check the project before trying again.';
+
+Widget _notice(String text) => Semantics(liveRegion: true, child: Text(text));
+
+class _Copy extends StatefulWidget {
+  const _Copy(this.label, this.value);
+  final String label, value;
+
+  @override
+  State<_Copy> createState() => _CopyState();
+}
+
+class _CopyState extends State<_Copy> {
+  String? result;
+
+  @override
+  Widget build(BuildContext context) => TextButton.icon(
+    icon: const Icon(Icons.copy),
+    label: Text(result ?? widget.label),
+    onPressed: () async {
+      try {
+        await Clipboard.setData(ClipboardData(text: widget.value));
+        if (mounted) setState(() => result = 'Copied');
+      } catch (_) {
+        if (mounted) setState(() => result = 'Copy failed. Try again');
+      }
+    },
+  );
+}
+
+class _SourceDialog extends StatefulWidget {
+  const _SourceDialog(this.call, this.selection);
+  final Request call;
+  final Data selection;
+
+  @override
+  State<_SourceDialog> createState() => _SourceState();
+}
+
+class _SourceState extends State<_SourceDialog> {
+  String? location, editor, message;
+  bool busy = true;
+
+  @override
+  void initState() {
+    super.initState();
+    request('location');
+  }
+
+  Future<void> request(String op) async {
+    try {
+      final reply = await widget.call({'op': op, ...widget.selection});
+      if (!mounted) return;
+      final file = reply['file'];
+      final line = reply['line'];
+      if (file is! String || file.isEmpty || line is! int || line < 1) {
+        throw const FormatException(
+          'Refresh the project to check the Python location.',
+        );
+      }
+      if (op == 'location') {
+        location = '$file:$line';
+        editor = reply['editor'] as String?;
+      } else {
+        if (reply['opened'] != true || '$file:$line' != location) {
+          throw const FormatException(
+            'Could not confirm this location. Check your editor.',
+          );
+        }
+        message =
+            'Sent to $editor. Refresh from disk after saving your Python.';
+        editor = null;
+      }
+    } catch (error) {
+      message = _message(error);
+    } finally {
+      if (mounted) setState(() => busy = false);
+    }
+  }
+
+  @override
+  Widget build(BuildContext context) => AlertDialog(
+    title: const Text('Python source'),
+    scrollable: true,
+    content: SizedBox(
+      width: 420,
+      child: Column(
+        mainAxisSize: MainAxisSize.min,
+        crossAxisAlignment: CrossAxisAlignment.start,
+        spacing: 12,
+        children: [
+          if (location != null) ...[
+            SelectableText(
+              location!,
+              style: Theme.of(context).textTheme.titleMedium,
+            ),
+            _Copy('Copy location', location!),
+            if (editor != null)
+              const Text(
+                'Your editor can load project settings and plugins. Only open projects you trust.',
+              )
+            else if (message == null)
+              const SelectableText(
+                'Open this location in your editor. To enable direct opening, set HUG_DESIGNER_EDITOR to a trusted executable outside the project and HUG_DESIGNER_EDITOR_KIND to its adapter, then restart hug studio.',
+              ),
+          ],
+          if (busy) const LinearProgressIndicator(),
+          if (message != null) _notice(message!),
+        ],
+      ),
+    ),
+    actions: [
+      TextButton(
+        autofocus: true,
+        onPressed: Navigator.of(context).pop,
+        child: const Text('Close'),
+      ),
+      if (editor != null)
+        FilledButton(
+          onPressed: busy
+              ? null
+              : () {
+                  if (busy) return;
+                  setState(() => busy = true);
+                  request('jump');
+                },
+          child: Text('Open in $editor'),
+        ),
+    ],
+  );
+}
+
+// The fragment authorizes a live local session. Never render or log it.
+String? _privateLink(Data running) {
+  final value = running['url'];
+  if (value is! String || running['kind'] != _web) return null;
+  final match = RegExp(r'^http://127\.0\.0\.1:([1-9][0-9]{3,4})/#[0-9a-f]{64}$')
+      .firstMatch(value);
+  if (match == null || match.end != value.length) return null;
+  final port = int.parse(match[1]!);
+  return port >= 1024 && port <= 65535 ? value : null;
+}
+
+class _RunDialog extends StatefulWidget {
+  const _RunDialog(this.call, this.selection, this.dirty, this.onActive);
+  final Request call;
+  final _Selection? selection;
+  final bool dirty;
+  final ValueChanged<bool> onActive;
+
+  @override
+  State<_RunDialog> createState() => _RunState();
+}
+
+class _RunState extends State<_RunDialog> {
+  Timer? poll;
+  Data? review, active;
+  String? message;
+  bool busy = false, retry = false;
+  int sequence = 0;
+
+  @override
+  void initState() {
+    super.initState();
+    request({'op': 'runstatus'});
+  }
+
+  @override
+  void dispose() {
+    poll?.cancel();
+    super.dispose();
+  }
+
+  Future<void> request(Data action, {bool background = false}) async {
+    if (busy) return;
+    poll?.cancel();
+    final serial = ++sequence;
+    final op = action['op'];
+    if (!background) {
+      setState(() {
+        message = null;
+        retry = false;
+        busy = true;
+        review = null;
+      });
+    }
+    try {
+      final reply = await widget.call(action);
+      if (!mounted || sequence != serial) return;
+      if (action.containsKey('surface')) {
+        if (reply['kind'] != action['surface'] ||
+            reply['approval'] is! String ||
+            (reply['approval'] as String).isEmpty ||
+            !widget.selection!.matches(reply)) {
+          throw const FormatException(
+            'The review does not match this selection. Refresh from disk.',
+          );
+        }
+        review = reply;
+      } else if (reply['running'] == false) {
+        if (active != null)
+          message = op == 'stop' ? 'App stopped.' : 'App closed.';
+        active = null;
+        widget.onActive(false);
+      } else {
+        if (reply['running'] != true ||
+            reply['id'] is! String ||
+            (reply['id'] as String).isEmpty ||
+            !const [_desktop, _web].contains(reply['kind'])) {
+          throw const FormatException(
+            'Could not verify the running app. Check its status before trying again.',
+          );
+        }
+        if (background && active?['id'] != reply['id']) {
+          throw const FormatException(
+            'The running app changed. Check its status again.',
+          );
+        }
+        active = reply;
+        widget.onActive(true);
+        poll = Timer(
+          const Duration(seconds: 2),
+          () => request({'op': 'runstatus'}, background: true),
+        );
+      }
+    } catch (error) {
+      if (!mounted || sequence != serial) return;
+      message = _message(error);
+      retry = true;
+      // A lost reply can follow a successful launch or stop. Only query status.
+      active = null;
+    } finally {
+      if (mounted && sequence == serial) setState(() => busy = false);
+    }
+  }
+
+  Widget surface(String kind, String text, IconData icon) =>
+      OutlinedButton.icon(
+        icon: Icon(icon),
+        label: Text(text),
+        onPressed: () {
+          final selected = widget.selection!;
+          request({'op': selected.review, ...selected.fields, 'surface': kind});
+        },
+      );
+
+  List<Widget> consent(Data info) => [
+    Text(
+      info['kind'] == _desktop ? 'Desktop window' : 'Private browser app',
+      style: Theme.of(context).textTheme.titleMedium,
+    ),
+    SelectableText(
+      info['file'] == null
+          ? info['target']
+          : "${info['file']}  /  ${info['name']}",
+    ),
+    if (info['functions'] case final List names)
+      Text('Opens ${names.join(', ')}.'),
+    if (info['route'] case final String route) Text('Page $route'),
+    if (info['libraries'] case final List libraries)
+      Text('Imports ${libraries.join(', ')}.'),
+    if (info['origin'] case final String origin) Text('Defined by $origin'),
+    if (info['types'] case final Map types when types.isNotEmpty)
+      Text(types.entries.map((e) => '${e.key} as ${e.value}').join(', ')),
+    if (info['unfinished'] case final String warning) _notice(warning),
+    Text(
+      info['review'] ?? 'Opening imports saved Python, package initializers and dependencies. This can read or change files, use the network or start programs with your permissions.',
+    ),
+    const Text(
+      'Live data may load on open. Submitting runs real code. Stopping cannot undo completed actions.',
+    ),
+  ];
+
+  List<Widget> running(Data info) {
+    final url = _privateLink(info);
+    return [
+      Text(
+        info['name'] ?? info['target'] ?? 'Local app',
+        style: Theme.of(context).textTheme.titleMedium,
+      ),
+      if (info['file'] case final String file) Text(file),
+      if (info['kind'] == _desktop)
+        const Text('Desktop process started. Check the application window.')
+      else if (url == null)
+        _notice(
+          'The private app address could not be verified. Stop the app and check the installation.',
+        )
+      else ...[
+        const Text(
+          'Keep the private address secret. Anyone with the link on this computer can use the app.',
+        ),
+        Wrap(
+          children: [
+            if (openAppLink != null)
+              FilledButton.icon(
+                icon: const Icon(Icons.open_in_new),
+                onPressed: () => openAppLink!(url),
+                label: const Text('Open app in browser'),
+              ),
+            _Copy('Copy private link', url),
+          ],
+        ),
+      ],
+      const Text(
+        'Close this dialog to continue editing. Stop the app here before restarting to pick up changes.',
+      ),
+    ];
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final selected = widget.selection;
+    return PopScope(
+      canPop: !busy,
+      child: AlertDialog(
+        scrollable: true,
+        insetPadding: const EdgeInsets.symmetric(horizontal: 12, vertical: 18),
+        title: Text(
+          active != null
+              ? 'Running app'
+              : review != null
+              ? 'Trust this app?'
+              : 'Run app',
+        ),
+        content: SizedBox(
+          width: 460,
+          child: Column(
+            mainAxisSize: MainAxisSize.min,
+            crossAxisAlignment: CrossAxisAlignment.start,
+            spacing: 12,
+            children: [
+              if (message != null) _notice(message!),
+              if (busy)
+                const LinearProgressIndicator()
+              else if (active != null)
+                ...running(active!)
+              else if (review != null)
+                ...consent(review!)
+              else if (!retry)
+                if (selected == null)
+                  const Text('Open a saved function or page first.')
+                else if (widget.dirty)
+                  const Text(
+                    'Review and save your changes or undo them before running the saved app.',
+                  )
+                else ...[
+                  const Text(
+                    'Choose where to run the saved app on this computer. Review the code and its effects before starting.',
+                  ),
+                  Wrap(
+                    spacing: 8,
+                    runSpacing: 8,
+                    children: [
+                      surface(
+                        _desktop,
+                        'Desktop',
+                        Icons.desktop_windows_outlined,
+                      ),
+                      surface(_web, 'Browser', Icons.language),
+                    ],
+                  ),
+                ],
+            ],
+          ),
+        ),
+        actions: [
+          TextButton(
+            autofocus: true,
+            onPressed: busy ? null : Navigator.of(context).pop,
+            child: Text(review == null ? 'Close' : 'Cancel'),
+          ),
+          if (!busy && retry)
+            OutlinedButton(
+              onPressed: () => request({'op': 'runstatus'}),
+              child: const Text('Check status'),
+            ),
+          if (!busy && active != null)
+            FilledButton(
+              onPressed: () {
+                if (active != null)
+                  request({'op': 'stop', 'id': active!['id']});
+              },
+              child: const Text('Stop app'),
+            ),
+          if (!busy && review != null)
+            FilledButton(
+              onPressed: () {
+                if (review != null)
+                  request(selected!.start(review!['approval']));
+              },
+              child: const Text('Trust and run'),
+            ),
+        ],
+      ),
+    );
+  }
+}

@@ -1,0 +1,189 @@
+part of 'pages.dart';
+
+extension _Settings on _EditorState {
+  List<Widget> settings() {
+    final node = d.layer!.node;
+    return [
+      _heading(_describe(node)),
+      ...switch (d.kind) {
+        'site' => site(),
+        'text' || 'button' => [
+          input(
+            d.kind == 'button' ? 'Button caption' : 'Text',
+            d.text,
+            (s) => d.text = s,
+            multiline: d.kind == 'text',
+          ),
+        ],
+        'route' => [
+          input('Route', d.route, (s) => d.route = s),
+          const Text('Check callers and links before changing the address.'),
+        ],
+        'set_form_success' => success(),
+        'set_table_options' => columns([]),
+        'connect' => [
+          const Text(
+            'Refresh the visible rows when the selected form succeeds. This calls the reader again.',
+          ),
+          ...refresh(),
+        ],
+        'move_component' => destinations(),
+        'remove_component' => [
+          const Text(
+            'Remove this placement and its contents from the page. Check callers and connections in the review.',
+          ),
+        ],
+        'extract_section' => [
+          const Text(
+            'Replace this group with a call to a new public helper in the same file. Its shared definition stays in Python.',
+          ),
+          input('Section function name', d.text, (s) => d.text = s),
+        ],
+        'insert_section' => shared(),
+        _ => throw StateError('Unknown page operation'),
+      },
+    ];
+  }
+
+  List<Widget> destinations() {
+    final choices = <_Place, String>{};
+    for (final l in _layers(d.doc!['page']['root'])) {
+      if (!_group(l.node)) continue;
+      final location = _address(l.path);
+      final source = _address(d.path);
+      if (location == source || location.startsWith('$source.')) continue;
+      final children = _items(l.node['children']);
+      for (int i = 0; i <= children.length; i++) {
+        if (location == _address(d.path.sublist(0, d.path.length - 1)) &&
+            (i == d.path.last || i == d.path.last + 1))
+          continue;
+        final label = i == children.length
+            ? 'At end'
+            : 'Before ${_describe(children[i])}';
+        final dest = (parent: l.path, index: i);
+        choices[dest] = '${l.node['kind']} $location · $label';
+      }
+    }
+    if (choices.isEmpty)
+      return [
+        const Text('Insert a group or sibling before moving this component.'),
+      ];
+    // Paths are lists. Reuse the record from this build for dropdown identity.
+    final selected = choices.keys
+        .where(
+          (v) =>
+              v.index == d.move?.index &&
+              _address(v.parent) == _address(d.move!.parent),
+        )
+        .firstOrNull;
+    return [
+      _pick('Move to', selected, choices, (v) => update(() => d.move = v)),
+    ];
+  }
+
+  List<Widget> shared() {
+    final sections = _items(d.doc!['sections']);
+    return [
+      position(),
+      _pick<String>(
+        'Shared section',
+        d.section?['name'],
+        {
+          for (final s in sections)
+            s['name']: '${s['name']} · line ${s['line']}',
+        },
+        (name) => update(() {
+          d.section = sections.firstWhere((s) => s['name'] == name);
+          d.arguments.clear();
+        }),
+      ),
+      if (d.section != null) ...[
+        for (final role in ['writer', 'reader'])
+          if (d.section![role] != null)
+            Text(
+              'Uses $role ${d.section![role]['target']} from ${d.section![role]['path']}. Verify its effects and access.',
+            ),
+        for (final p in _items(d.section!['parameters']))
+          input(
+            p['name'],
+            d.arguments[p['name']] ?? '',
+            (s) => d.arguments[p['name']] = s,
+            key: (d.section!['name'], p['name']),
+          ),
+      ],
+    ];
+  }
+
+  List<Widget> site() {
+    final routes = _items(d.doc!['site_routes']);
+    final labels = d.navigation;
+    final known = {for (final item in routes) item['route']: item};
+    return [
+      const Text(
+        'These settings apply to pages in this module. Naming a protected destination exposes its label and address. Access stays in Python.',
+      ),
+      if (d.doc!['site'] != null)
+        check(
+          'Remove theme and navigation',
+          d.resetSite,
+          (v) => d.resetSite = v,
+        ),
+      if (!d.resetSite) ...[
+        input(
+          'Accent color',
+          d.accent,
+          (v) => d.accent = v,
+          hint: 'Use a dark six-digit color such as #225e98. Leave blank for the default.',
+        ),
+        _pick('Font', d.font, const {
+          '': 'Default',
+          'system': 'System',
+          'serif': 'Serif',
+          'serif-headings': 'Serif headings',
+          'mono': 'Monospace',
+        }, (v) => update(() => d.font = v)),
+        _pick('Spacing', d.spacing, const {
+          '': 'Default',
+          'compact': 'Compact',
+          'comfortable': 'Comfortable',
+          'spacious': 'Spacious',
+        }, (v) => update(() => d.spacing = v)),
+        _heading('Navigation'),
+        const Text(
+          'Choose the destinations to show. Enter a label for each link.',
+        ),
+        for (final route in <String>{
+          ...known.keys.cast<String>(),
+          ...labels.keys,
+        }) ...[
+          check(
+            known[route] == null
+                ? 'Missing · $route'
+                : '${known[route]!['name']} · $route${known[route]!['guarded'] == true ? ' · protected' : ''}',
+            labels.containsKey(route),
+            (v) {
+              if (v) {
+                labels[route] = '';
+              } else {
+                labels.remove(route);
+              }
+            },
+          ),
+          if (labels.containsKey(route))
+            input('Label for $route', labels[route]!, (v) => labels[route] = v),
+        ],
+        if (labels.length > 1) ...[
+          _heading('Link order'),
+          ..._reorder(
+            labels.keys.toList(),
+            (from, to) => update(() {
+              final entries = labels.entries.toList();
+              entries.insert(to, entries.removeAt(from));
+              d.navigation = Map.fromEntries(entries);
+            }),
+          ),
+        ],
+      ],
+    ];
+  }
+}
