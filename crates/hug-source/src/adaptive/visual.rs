@@ -181,6 +181,10 @@ pub struct View {
     pub format: Option<String>,
     #[serde(skip_serializing_if = "Option::is_none")]
     pub companion: Option<String>,
+    /// Filter the current display rows locally, using only projected fields.
+    /// Omission inherits the parent setting. Explicit false switches it off.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub search: Option<bool>,
 }
 
 impl Block {
@@ -753,6 +757,56 @@ pub fn propose_result_resets(symbols: &[Symbol], text: &str, scope: &str) -> Opt
 #[cfg(test)]
 mod result_tests {
     use super::*;
+
+    #[test]
+    fn local_search_round_trips_without_expanding_the_projection() {
+        const FILE: &str = "activities.py";
+        const ID: &str = "activities.py:activities";
+        let symbols = crate::symbols_from_text(
+            std::path::Path::new(FILE),
+            include_str!("../../tests/fixtures/activities.py"),
+        )
+        .unwrap();
+        let base = "# keep\r\n";
+        let mut design: Design = serde_json::from_value(serde_json::json!({
+            "results": {ID: {
+                "shared": {"kind":"table", "fields":["title"], "search":true},
+                "narrow": {"kind":"cards", "search":false},
+                "wide": {"kind":"list"},
+                "targets": {"web+narrow": {"kind":"grid", "search":true}}
+            }}
+        }))
+        .unwrap();
+        let saved = plan(&symbols, base, FILE, &design).unwrap();
+        assert_eq!(saved.matches("search = true").count(), 2);
+        assert_eq!(saved.matches("search = false").count(), 1);
+        let reopened = describe(&symbols, &saved, FILE).unwrap();
+        assert_eq!(reopened.design, design);
+        let views = &reopened.design.results[ID];
+        assert_eq!(views.wide.as_ref().unwrap().search, None);
+        assert_eq!(views.narrow.as_ref().unwrap().search, Some(false));
+        assert_eq!(views.targets["web+narrow"].search, Some(true));
+
+        let edit = design.results.get_mut(ID).unwrap();
+        edit.targets.get_mut("web+narrow").unwrap().search = None;
+        let reset = plan(&symbols, &saved, FILE, &design).unwrap();
+        assert_eq!(reset.matches("search = true").count(), 1);
+        assert_eq!(describe(&symbols, &reset, FILE).unwrap().design, design);
+        assert_eq!(
+            plan(&symbols, &reset, FILE, &Design::default()).unwrap(),
+            base
+        );
+
+        let tied = saved.replace("web+narrow", "web");
+        assert!(describe(&symbols, &tied, FILE).unwrap_err().contains("tie"));
+        for invalid in [
+            saved.replace("search = true", "search = 'true'"),
+            saved.replace("title", "_internal"),
+        ] {
+            assert!(describe(&symbols, &invalid, FILE).is_err(), "{invalid}");
+        }
+    }
+
     #[test]
     fn inherited_roles_use_only_selected_typed_columns() {
         let shape = ResultShape {
