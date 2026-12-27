@@ -46,6 +46,7 @@ def sandbox(launcher, projects, *, scenario="interrupt"):
         "search": "rehearse_search_native.py",
         "storage": "rehearse_storage_native.py",
         "table_events": "rehearse_table_events_native.py",
+        "navigation": "rehearse_navigation_native.py",
         "sqlite": "rehearse_sqlite_native.py",
         "projection": "rehearse_projection_native.py",
         "select": "rehearse_select_native.py",
@@ -65,6 +66,7 @@ def sandbox(launcher, projects, *, scenario="interrupt"):
         "measure",
         "storage",
         "table_events",
+        "navigation",
     }:
         mounts.extend(["--ro-bind", HERE / script, f"/trial/{script}"])
     if scenario in {
