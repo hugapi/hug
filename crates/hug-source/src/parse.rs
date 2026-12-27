@@ -229,6 +229,11 @@ fn select_body(
         if function.decorator_list.iter().any(|d| matches!(&d.expression, Expr::Call(call) if checks::member(call) == Some("require"))) {
             warnings.push("A hug.require predicate is opaque to source inspection. Hug checks it only on submission.".into());
         }
+        if function.decorator_list.iter().any(
+            |d| matches!(&d.expression, Expr::Call(call) if checks::member(call) == Some("ensure")),
+        ) {
+            warnings.push("A hug.ensure postcondition is opaque to source inspection. Review the result check before trusted execution.".into());
+        }
         // Only resolved examples and fixed relationships preserve the
         // signature. Opaque wrappers still need a trusted check.
         let dependencies = dependencies::count(&fields);

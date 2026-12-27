@@ -10,9 +10,10 @@ const INVALID: &str =
     "Invalid runtime snapshot. Export it with hug inspect --runtime app.py --json.";
 const SCOPE: &str = "Runtime registrations only. Provider counts and actor bindings do not establish equivalent protection. Access rules, side effects and actual response bytes remain unverified.";
 
-#[derive(Deserialize)]
+#[derive(Deserialize, PartialEq)]
 #[serde(deny_unknown_fields)]
 struct Input {
+    items: Option<Vec<Input>>,
     name: String,
     #[serde(rename = "type")]
     kind: String,
@@ -38,6 +39,7 @@ struct Binding {
     output_kind: Option<String>,
     output_bounds: Option<BTreeMap<String, serde_json::Number>>,
     preconditions: Option<Vec<Vec<String>>>,
+    postconditions: Option<Vec<Vec<String>>>,
     output_types: Option<BTreeMap<String, String>>,
     providers: u64,
     // Older snapshots omit these declarations. An explicit null is invalid.
@@ -187,6 +189,14 @@ impl Input {
         let name = Some(self.name.as_str());
         let (old_type, old_nullable) = old.shape();
         let (new_type, new_nullable) = self.shape();
+        if old.items != self.items {
+            report.add(
+                "row_shape",
+                name,
+                "record list fields changed, review inputs and examples",
+                true,
+            );
+        }
         if old.bounds != self.bounds {
             report.add(
                 "bounds",
@@ -292,6 +302,22 @@ impl Binding {
         }
         let mut names = BTreeSet::new();
         for field in &self.inputs {
+            if let Some(items) = &field.items {
+                let mut children = BTreeSet::new();
+                if field.kind != "records"
+                    || !(1..=hug_core::MAX_COLUMNS).contains(&items.len())
+                    || items.iter().any(|child| {
+                        child.items.is_some()
+                            || child.name.contains('.')
+                            || !public_path(&child.name)
+                            || !children.insert(child.name.as_str())
+                            || !public_path(child.shape().0)
+                            || child.choices.as_ref().is_some_and(|v| !unique(v))
+                    })
+                {
+                    return false;
+                }
+            }
             if !public_path(&field.name)
                 || !names.insert(field.name.as_str())
                 || !public_path(field.shape().0)
@@ -299,6 +325,19 @@ impl Binding {
             {
                 return false;
             }
+        }
+        if self.postconditions.as_ref().is_some_and(|rules| {
+            rules.is_empty()
+                || rules.iter().any(|names_used| {
+                    !unique(names_used)
+                        || names_used.first().map(String::as_str) != Some("result")
+                        || names_used
+                            .iter()
+                            .skip(1)
+                            .any(|field| field.contains('.') || !names.contains(field.as_str()))
+                })
+        }) {
+            return false;
         }
         // An input cannot be both a scalar and the parent of another input.
         if names.iter().any(|path| {
@@ -333,6 +372,14 @@ impl Binding {
 
     fn compare(&self, old: Option<&Self>, report: &mut Report) {
         if let Some(old) = old {
+            if self.postconditions.is_some() || old.postconditions.is_some() {
+                report.add(
+                    "postcondition",
+                    None,
+                    "review opaque Python output guarantees in source",
+                    true,
+                );
+            }
             if self.preconditions.is_some() || old.preconditions.is_some() {
                 report.add(
                     "precondition",

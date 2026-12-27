@@ -15,6 +15,7 @@ from typing import Annotated, Literal, Union, get_args, get_origin
 from ._components import Page
 from ._invariants import bounds, control, requirements, result_bounds
 from ._lifespan import registered
+from ._postconditions import guarantees
 from ._projection import _public_hints, _selection, planning
 from ._registry import prepare_site
 from ._signatures import signature as resolved_signature
@@ -208,6 +209,8 @@ def _describe(fn, entry, handler, sensitive):
     checks.extend(getattr(fields, "record_checks", ()))
     if checks:
         binding["preconditions"] = checks
+    if rules := guarantees(fn):
+        binding["postconditions"] = [["result", *names] for _, names in rules]
     if entry.kind == "cli":
         binding["cli_output"] = entry.cli_output
     if types:

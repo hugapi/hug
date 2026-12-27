@@ -219,6 +219,24 @@ impl Report {
 
     fn compare(&mut self, name: &str, old: &Value, new: &Value) {
         let field = Some(name);
+        if old.get("item_fields") != new.get("item_fields") {
+            self.add(
+                "row_shape",
+                field,
+                "record list fields changed, review inputs and examples",
+                true,
+            );
+        }
+        if old.get("requirement") != new.get("requirement")
+            || old.get("requires_positive") != new.get("requires_positive")
+        {
+            self.add(
+                "precondition",
+                field,
+                "field relationship changed, review defaults and examples",
+                true,
+            );
+        }
         if old.get("bounds") != new.get("bounds") {
             self.add(
                 "bounds",

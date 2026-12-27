@@ -24,6 +24,7 @@ from ._invariants import (
     result_bounds,
 )
 from ._lifespan import registered, resources
+from ._postconditions import guarantees, postconditions
 from ._projection import ProjectionError, compile_result, planning
 from ._references import InputFields, Reference
 from ._registry import prepare_site
@@ -1011,6 +1012,10 @@ def _inspect(selected):
                 print(
                     f"    Precondition on {', '.join(names)} (opaque Python predicate)"
                 )
+            for _, names in guarantees(function):
+                print(
+                    f"    Postcondition on {', '.join(('result', *names))} (opaque Python predicate)"
+                )
             if entry.kind != "page":
                 kind, fields, _ = output_shape(signature, entry)
                 label = "Stream item" if entry.kind == "stream" else "Returns"
@@ -1167,6 +1172,7 @@ def _adapter(
         fields.available = switches
         fields.requirements = conditions
     check = preconditions(function, signature, fields, binding)
+    ensure = postconditions(function, signature, fields, binding, converters)
     positional = tuple(
         (p.name, p.default)
         for p in signature.parameters.values()
@@ -1248,7 +1254,8 @@ def _adapter(
                 value = await function(*args, **named)
             except Busy as error:
                 refuse(error)
-            return project(value)
+            public = project(value)
+            return ensure(public, args, named) if ensure else public
     else:
 
         def invoke(**kwargs):
@@ -1271,7 +1278,8 @@ def _adapter(
                 raise
             except Busy as error:
                 refuse(error)
-            return project(value)
+            public = project(value)
+            return ensure(public, args, named) if ensure else public
 
     if binding and binding.kind == "cli" and callable(binding.output):
         # A formatter can fail after a write. Never report this as a refusal.
