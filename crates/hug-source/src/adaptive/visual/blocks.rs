@@ -1,6 +1,6 @@
 //! A visual placement names a previously eligible tool or contains other
 //! placements. Never grant a new call or an additional copy of a writer.
-use super::Block;
+use super::{AxisSize, Block};
 use std::collections::BTreeSet;
 
 const CONTAINERS: &[&str] = &["row", "column", "stack", "grid", "card", "group", "tabs"];
@@ -15,6 +15,14 @@ fn text(value: &str, limit: usize) -> bool {
 fn bounds(min: Option<u16>, max: Option<u16>) -> bool {
     let hi = max.unwrap_or(4096);
     (1..=4096).contains(&hi) && min.unwrap_or(0) <= hi
+}
+
+fn valid_size(size: &AxisSize) -> bool {
+    match size {
+        AxisSize::Keyword(word) => word == "auto",
+        AxisSize::Fixed(value) => (1..=4096).contains(value),
+        AxisSize::Range { min, max } => (min.is_some() || max.is_some()) && bounds(*min, *max),
+    }
 }
 
 pub(super) fn check(
@@ -54,7 +62,14 @@ pub(super) fn check(
                 return Err(invalid("Set shared values directly and use up to 96 targets on the original placement."));
             }
             super::super::appearance::check_targets(&b.variants)?;
-            for variant in b.variants.values() {
+            for (target, variant) in &b.variants {
+                for (axis, size) in [("width", &variant.width), ("height", &variant.height)] {
+                    if size.as_ref().is_some_and(|s| !valid_size(s)) {
+                        return Err(invalid(&format!(
+                            "For {target} {axis}, use auto, a size from 1 to 4096, or min and/or max bounds with 0 ≤ min ≤ max and 1 ≤ max ≤ 4096."
+                        )));
+                    }
+                }
                 if variant.visible.is_some() {
                     if tab || container {
                         return Err(invalid("Change visibility on a leaf inside a column so its container or tab stays available."));
@@ -279,6 +294,87 @@ mod tests {
             assert!(!valid(rules));
         }
     }
+    #[test]
+    fn target_sizes_round_trip_as_independent_complete_axes() {
+        let symbols = crate::symbols_from_text(
+            std::path::Path::new("file.py"),
+            "def total(n: int): return n",
+        )
+        .unwrap();
+        let rules = json!({
+            "web":{"width":{"max":320}},
+            "narrow":{"height":1},
+            "web+narrow":{"width":{"min":360}, "height":"auto"},
+            "web+wide":{"width":"auto"},
+            "native":{"width":4096},
+            "native+wide":{"height":{"min":0, "max":4096}}
+        });
+        let mut design: Design = serde_json::from_value(json!({"blocks":[{
+            "id":"intro","kind":"heading","text":"Welcome","min_width":600,"max_height":120,
+            "variants":rules
+        }]}))
+        .unwrap();
+        let saved = plan(&symbols, "", "file.py", &design).unwrap();
+        let reopened = describe(&symbols, &saved, "file.py").unwrap().design;
+        assert_eq!(
+            serde_json::to_value(&reopened.blocks[0].variants).unwrap(),
+            rules
+        );
+        assert_eq!(reopened, design);
+
+        // A reset removes just this axis and restores the less specific rule.
+        design.blocks[0]
+            .variants
+            .get_mut("web+narrow")
+            .unwrap()
+            .width = None;
+        let reset = plan(&symbols, &saved, "file.py", &design).unwrap();
+        assert_eq!(
+            describe(&symbols, &reset, "file.py").unwrap().design,
+            design
+        );
+        assert!(!reset.contains("360"));
+    }
+
+    #[test]
+    fn target_sizes_reject_ambiguous_axes_and_invalid_bounds() {
+        let valid = |rules| {
+            serde_json::from_value::<Block>(json!({
+                "id":"intro","kind":"heading","text":"Welcome","variants":rules
+            }))
+            .is_ok_and(|b| check(&[b], &BTreeSet::new(), "file.py", &BTreeSet::new()).is_ok())
+        };
+        for axis in ["width", "height"] {
+            assert!(!valid(
+                json!({"native":{(axis):{"min":100}}, "wide":{(axis):{"max":200}}})
+            ));
+            for bad in [
+                json!(null),
+                json!(true),
+                json!("inherit"),
+                json!("23"),
+                json!(0),
+                json!(-1),
+                json!(4097),
+                json!(1.5),
+                json!([]),
+                json!([4, 5]),
+                json!({}),
+                json!({"min":null, "max":5}),
+                json!({"min":4097}),
+                json!({"max":4097}),
+                json!({"max":0}),
+                json!({"min":2, "max":1}),
+                json!({"min":0, "extra":1}),
+            ] {
+                assert!(
+                    !valid(json!({"wide":{"padding":1,(axis):bad}})),
+                    "{axis} accepted {bad}"
+                );
+            }
+        }
+    }
+
     #[test]
     fn display_visibility_cannot_change_membership_or_switch_tabs() {
         let allowed = BTreeSet::from(["a.py:f".into()]);
