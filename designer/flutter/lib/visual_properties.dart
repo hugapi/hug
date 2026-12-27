@@ -86,6 +86,14 @@ class VisualProperties extends StatelessWidget {
   final Data block;
   final ValueChanged<Data> onChange;
 
+  /// Validate and apply a pending size before the canvas snapshots a review.
+  /// A keyboard shortcut does not move focus like a tap on the toolbar does.
+  static bool commitFocused() {
+    final context = FocusManager.instance.primaryFocus?.context;
+    if (context == null || !context.mounted) return true;
+    return context.findAncestorStateOfType<_NumberState>()?.commit() ?? true;
+  }
+
   void patch(List<String> keys, Object? value) {
     final next = {...block};
     for (final key in keys) {
@@ -275,8 +283,9 @@ class _NumberState extends State<_Number> {
     super.dispose();
   }
 
-  void commit() {
-    if (drag != null || text.text == current) return;
+  bool commit() {
+    if (drag != null) return false;
+    if (text.text == current) return true;
     final raw = text.text.trim();
     final value = int.tryParse(raw, radix: 10);
     if (raw.isNotEmpty &&
@@ -285,10 +294,11 @@ class _NumberState extends State<_Number> {
         error = 'Use ${widget.min} to ${widget.max}.';
         if (!focus.hasFocus) text.text = current;
       });
-      return;
+      return false;
     }
     setState(() => error = null);
     widget.changed(value);
+    return true;
   }
 
   int? get baseline {
