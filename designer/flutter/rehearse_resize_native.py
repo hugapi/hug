@@ -1,4 +1,4 @@
-"""Measure a saved width in native studio and reopen the standalone app."""
+"""Measure shared and target widths in native studio and reopen the standalone app."""
 
 import argparse
 import os
@@ -83,6 +83,38 @@ def desktop(launcher):
                 assert measure("edge")[0] == 480
                 assert measure("fixed")[0] == 460
                 ui.tap("button", "· edge ·")
+                time.sleep(0.5)
+                before = layout.read_bytes()
+                ui.tap("panel", "Style")
+                ui.tap("panel", "Target filters")
+                ui.tap("button", "Width")
+                ui.tap("button", "Narrow")
+                narrow = wait(
+                    lambda: ui.find("panel", "Content and layout · Narrow"),
+                    "Narrow target",
+                )
+                time.sleep(0.5)
+                if not ui.find("button", "Target width ·"):
+                    panel = narrow.get_parent()
+                    actions = [
+                        panel.get_action_name(i) for i in range(panel.get_n_actions())
+                    ]
+                    assert panel.do_action(actions.index("ScrollUp")), actions
+                    time.sleep(0.5)
+                ui.tap("button", "Target width ·")
+                ui.tap("button", "Fixed")
+                ui.enter("Fixed width", "296")
+                ui.tap("button", "Apply")
+                time.sleep(0.4)
+                ui.tap("button", "Review changes")
+                wait(lambda: ui.find("button", "Save changes"), "Review width override")
+                assert layout.read_bytes() == before
+                ui.tap("button", "Save changes")
+                wait(lambda: layout.read_bytes() != before, "Save width override")
+                expected["visual"]["activities.py"]["blocks"][1]["variants"] = {
+                    "narrow": {"width": 296}
+                }
+                assert tomllib.loads(layout.read_text()) == expected
             except Exception:
                 print(
                     [
@@ -94,6 +126,21 @@ def desktop(launcher):
                 )
                 raise
             time.sleep(0.85)
+            close_window(pid)
+            assert child.wait(timeout=10) == 0
+        wait(lambda: not list(ui.nodes()), "Close first editor")
+        os.chdir(root)
+        with running(launcher, "hug", "design", ".") as child:
+            os.chdir(tmp)
+            wait(lambda: ui.find("button", "Close canvas"), "Reopen width override")
+            pid = next(ui.nodes()).get_process_id()
+            for pane, width in ((2, 296), (1, 480)):
+                ui.tap("button", f"Preview {pane} display options")
+                ui.tap("button", "Reading order & overflow")
+                assert measure("edge")[0] == width
+                assert measure("fixed")[0] == width - 20
+                ui.tap("button", "· edge ·")
+                time.sleep(0.5)
             close_window(pid)
             assert child.wait(timeout=10) == 0
         assert set(root.iterdir()) == {source, layout}
@@ -121,7 +168,9 @@ def desktop(launcher):
         assert source.read_bytes() == data
         assert tomllib.loads(layout.read_text()) == expected
         assert (root / "imported").exists()
-    print("Verified native preview dimensions and standalone app heading order.")
+    print(
+        "Verified reopened narrow and wide native preview dimensions and standalone app heading order."
+    )
 
 
 if __name__ == "__main__":
