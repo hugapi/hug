@@ -1576,9 +1576,12 @@ class _HugFormState extends State<HugForm> {
               widget.form['initial_result'] == true &&
               !widget.inert &&
               !_submitted)
-            Focus(
-              focusNode: _idleResult,
-              child: Builder(builder: _idleHeading),
+            Semantics(
+              container: true,
+              child: Focus(
+                focusNode: _idleResult,
+                child: Builder(builder: _idleHeading),
+              ),
             ),
         ],
       ),
