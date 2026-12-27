@@ -51,6 +51,7 @@ class Session:
         self.link = None
         self.destinations = ()
         self.protected = None
+        self.reply_pipe = None
         self.account = None
         self.access = None
         self.forms = {}
@@ -226,9 +227,24 @@ class Session:
             or not value.isprintable()
         ):
             return {"denied": True}
+
+        reply_pipe = self.reply_pipe
+
+        def check_client():
+            if reply_pipe is not None and reply_pipe.poll(0):
+                raise PermissionError
+
+        def open_page(*, _actor):
+            # A slow provider may finish after the user closed the window.
+            # Do not start the page factory for a disconnected client.
+            check_client()
+            return binding.function(_actor=_actor)
+
         account = PageAccount(binding.provide["_actor"], value, aw)
         try:
-            guard = account.open(binding.function, {})
+            check_client()
+            guard = account.open(open_page, {})
+            check_client()
             build = _pages.describe(
                 binding.function,
                 aw,
@@ -240,6 +256,7 @@ class Session:
             )
             self.root = self.component(build(_actor=guard.actor))
             guard.check(layout=False)
+            check_client()
         except Exception:  # noqa: BLE001 - keep provider errors private
             account.close()
             self.forms.clear()
@@ -393,6 +410,15 @@ class Session:
 
 def select(target, *, reviewed=None):
     """Use project discovery before importing even a named function."""
+    if (
+        target != "."
+        and "." in target
+        and not target.endswith(".py")
+        and ":" not in target
+    ):
+        raise Unsupported(
+            "Review this library with hug design or select a local function as FILE.py:FUNCTION."
+        )
     import ast
 
     from hug._flutter_project import catalog, module_name
@@ -761,6 +787,14 @@ def desktop(session):
         stdout=subprocess.PIPE,
     ) as child:
         try:
+            if isinstance(session, Session) and session.protected is not None:
+                # Linux reports hangup/error even with no requested events.
+                # Observe a closed reader without writing credentials or
+                # consuming another message from the request stream.
+                from select import poll
+
+                session.reply_pipe = poll()
+                session.reply_pipe.register(child.stdin, 0)
             limit = getattr(session, "request_limit", LIMIT)
             while line := child.stdout.readline(limit + 1):
                 if len(line) > limit:
@@ -973,8 +1007,12 @@ def main():
     _worker._handshake("3.0.0-alpha.2+protocol.28")
     if not args.web:
         if not (os.getenv("WAYLAND_DISPLAY") or os.getenv("DISPLAY")):
+            flags = (" --page /PATH" if args.page else "") + (
+                " --sign-in" if args.sign_in else ""
+            )
+            target = "FILE.py" if flags else "TARGET"
             raise Unsupported(
-                "No desktop display. Use hug web --flutter --no-open TARGET."
+                f"No desktop display. Use hug web --no-open{flags} {target}."
             )
         if not os.access(ROOT / "build/linux/x64/release/bundle/hug_flutter", os.X_OK):
             raise Unsupported(

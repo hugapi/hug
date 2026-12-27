@@ -1,9 +1,10 @@
 # Turn a PNG into a text thumbnail
 
-From this directory, run `hug web upload_thumbnail` to choose a file in
-the browser. Use Python 3.11 or later with Hug 3, its `scripts` extra and
-Pillow. If you already have the development wheel, add the dependencies
-and start the form with these commands.
+From this directory, run `hug ui upload_thumbnail` for a Linux desktop
+window or `hug web upload_thumbnail` for the local browser app. Both
+use Flutter. Use Python 3.11 or later with hug 3 and its matching
+`hug-flutter` wheel (the `app` extra). If the pair is already installed,
+add the `scripts` dependency and Pillow before starting the form.
 
 ```sh
 python -m pip install packaging pillow
@@ -11,19 +12,19 @@ hug web upload_thumbnail
 ```
 
 Choose a small, non-sensitive PNG and press **Send PNG and convert**.
-Selecting a file alone does not send it.
-Submission sends the entire file, embedded metadata and filename to the
-local worker. Hug ignores the filename and passes the bytes to the
-adapter in `app.py`. The example saves nothing to disk.
+The picker reads a bounded snapshot on your device. **Clear** discards
+the selection. Only submitting sends the contents, including any
+metadata embedded in the PNG, to the local worker. The filename and
+path stay out of the Flutter request. The adapter in `app.py` receives
+only the file bytes and the chosen settings. This example saves
+nothing to disk. Choose a file again after each submission attempt.
 
-For a desktop window install the native extra and run
-`hug ui upload_thumbnail`. The picker reads a bounded snapshot
-of the chosen file. Only its bytes reach the function when you submit.
-Clear removes a selection. After each attempt, choose a file again.
+For the semantic HTML form, run `hug web --html upload_thumbnail`.
+The browser includes the filename in the multipart submission. The
+worker ignores it and passes the same bytes to the adapter.
 
 The picker suggests PNG images. The converter checks the actual data
 and accepts a single still PNG up to 24,000 bytes and one megapixel.
-If you get a correction, choose the file again before submitting.
 
 Run `hug inspect upload_thumbnail` to see the limits without importing
 Pillow. The browser sends the original bytes on submission. Both the

@@ -389,7 +389,15 @@ fn dispatch() -> Result<u8, String> {
                 if project_review.is_none() && !source::library::public_identifier(module) {
                     return Err("Choose a public module such as file.py. Open an app with hug web FILE.py or a website with hug web --html FILE.py.".into());
                 }
-            } else if target != "." && !trust_library && !target.contains('.') {
+            } else if target != "." && target.contains('.') && !target.contains(':') {
+                // A dotted spelling denotes a library even if a project file matches.
+                // Resolve ambiguity before starting the renderer or importing Python.
+                let root = env::current_dir().map_err(|e| e.to_string())?;
+                let selected = library::select(&root, &target, library_root.as_deref())?;
+                if let Some(expected) = &review {
+                    selected.verify(expected)?;
+                }
+            } else if target != "." && !trust_library {
                 source::resolve(Path::new("."), &target)?;
             }
             let options = env::args().skip(2).filter(|s| s != "--native");

@@ -89,6 +89,13 @@ class Upload(unittest.TestCase):
             (
                 "length",
                 UPLOAD.replace(
+                    "offset: int=0", "second: Annotated[bytes, hug.File(max_bytes=8)]"
+                ),
+            ),
+            ("length", UPLOAD.replace("offset: int=0", "tags: list[str]")),
+            (
+                "length",
+                UPLOAD.replace(
                     'Annotated[bytes, hug.File(max_bytes=49_152, accept="image/png")]',
                     "bytes",
                 ),
