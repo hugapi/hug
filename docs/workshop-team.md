@@ -161,15 +161,26 @@ Stay in the disposable copy with all app processes stopped. These commands
 import your reviewed `app.py` as the local database operator. They bypass
 sign-in. Keep the directory private, outside published assets.
 
-Save a small report and keep the old code for recovery.
+Save a small report and a verified backup, then restore into a new folder
+**before editing Python**. Use a local filesystem supporting hard links.
+These steps assume you have saved at least one project and session. Keep
+the matching code and the original database together. Use a fresh sibling
+folder for the trial so discovery never finds two copies of the same app.
 
 ```sh
-mkdir original
-cp app.py original/app.py
-python - <<'PY'
-from app import projects, sessions
+python -B - <<'PY'
+from pathlib import Path
+from shutil import copyfile
+from hug import store
+from app import db, projects, sessions
 
-print(projects.count(), sessions.count())
+trial = Path("../workshop-upgrade")
+trial.mkdir(mode=0o700)
+copyfile("app.py", trial / "app.py")
+tables = (projects, sessions)
+archive = db.backup("verified.sqlite3", verify=tables)
+store.sqlite(archive).backup(trial / "workshop.sqlite3", verify=tables)
+print(db.verify(*tables))
 print(sessions.export_json(
     "tasks.json",
     columns=["task", "started", "completed"],
@@ -179,63 +190,59 @@ PY
 ```
 
 Open `tasks.json`. Expect Jo's tasks oldest first, including the original
-timestamps, without notes or member fields. The number printed last is
-the exported row count. The JSON file is a report. Recover the database
-from a full backup, which also holds names, notes, IDs and revisions.
+timestamps, without notes or member fields. The last number printed is
+the exported row count. Recover from `verified.sqlite3`, which also holds
+names, notes, IDs and revisions. The JSON report cannot restore them.
 
-In the working `app.py`, add this line at the end of `class Session`.
-Leave `original/app.py` unchanged.
+Stop if any step fails. Inspect the restored IDs, revisions and
+timestamps privately.
+
+```sh
+cd ../workshop-upgrade && python -B - <<'PY'
+from app import db, projects, sessions
+
+print(db.verify(projects, sessions))
+for item in sessions.snapshots(limit=5).items:
+    print(item.id, item.revision, item.record.task, item.record.started)
+PY
+```
+
+Compare both counts and the last correction with the original. Stay in
+`workshop-upgrade`. In **that copy** of `app.py`, add this line at the end
+of `class Session`.
 
 ```python
     finish: str | None = None
 ```
 
-Inspect the plan. Expect just `finish` and the same number of sessions.
+Inspect the plan. Expect just `finish` and the previous session count.
 
 ```sh
-python -c 'from app import sessions; print(sessions.plan_migration())'
+python -B -c 'from app import sessions; print(sessions.plan_migration())'
 ```
 
-After reviewing the plan, run the migration. It creates a complete backup
-before changing any rows. Choose new filenames for repeated rehearsals.
-Keep backups and exports on a filesystem supporting hard links.
+If the plan matches, apply it. This saves a complete pre-change backup
+under a new name. Keep all SQLite files and sidecars in place.
 
 ```sh
-python - <<'PY'
-from app import sessions
+python -B - <<'PY'
+from app import db, projects, sessions
 
 print(sessions.migrate(backup="before-finish.sqlite3"))
+print(db.verify(projects, sessions))
 print(sessions.count(where={"finish": None}))
 PY
 ```
 
-The second number should match the previous session count. The existing
-app still works. Showing or editing the new value is a separate decision.
+Expect the same counts, with `finish` unset on every existing session.
+Showing or editing the new value is a separate decision. When adding
+fields to both classes, plan both changes and migrate `projects` first
+with its own backup. Migrating `sessions` rechecks its project links
+against the new project declaration. Each migration commits separately.
+If either fails, keep the original intact and rehearse on a fresh copy.
 
-To test recovery, create a separate working database from the backup.
-Keep the migrated database, the backup and any SQLite sidecars in place.
-
-```sh
-python - <<'PY'
-from hug import store
-
-store.sqlite("before-finish.sqlite3").backup("original/workshop.sqlite3")
-PY
-(
-    cd original || exit
-    python - <<'PY'
-from app import projects, sessions
-
-print(projects.count(), sessions.count())
-for item in sessions.snapshots(limit=5).items:
-    print(item.id, item.revision, item.record.task, item.record.started)
-PY
-)
-```
-
-Compare both counts, IDs, revisions and timestamps. If you want to try the
-previous app, run it from `original` with fresh temporary codes. Access keys
-and revocation files live outside SQLite. Reapply access decisions separately
+To try the restored app, use fresh temporary codes. Access keys and
+revocation files live outside SQLite. Reapply access decisions separately
 before allowing anyone in. Keep one writable history and discard clients'
 old drafts before switching. A restored copy lacks later edits and cannot
 detect every stale draft from a different history.

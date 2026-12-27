@@ -1,7 +1,7 @@
 # Implementation status
 
 **27 December 2026 · [Personal application platform](PERSONAL_PLATFORM.md).**
-In scratch installations, core d8f4bcd6 and studio 5308a576 passed paired
+In scratch installations, core fd80b9c0 and studio a4b15275 passed paired
 acceptance and standalone activity replay. See the
 [private proxy rehearsal](research/flutter-private-proxy.md),
 [reviewed page launch checks](research/flutter-reviewed-launch.md) and

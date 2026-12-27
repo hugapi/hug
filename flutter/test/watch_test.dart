@@ -117,4 +117,120 @@ void main() {
       expect(find.text('unsent'), findsNothing);
     },
   );
+
+  testWidgets(
+    'hidden subscriptions resume once without replaying readers or losing drafts',
+    (t) async {
+      t.view.devicePixelRatio = 1;
+      t.view.physicalSize = const Size(360, 760);
+      addTearDown(t.view.reset);
+      final waits = <Completer<Data>>[];
+      final probes = <Completer<Data>>[];
+      var reads = 0;
+      Future<Data> request(Data data) async {
+        switch (data['action']) {
+          case 'open':
+            return {'sign_in': '/'};
+          case 'sign_in':
+            return {
+              'can_sign_out': true,
+              'wait_changes': true,
+              'access': 'active',
+              'root': {
+                'kind': 'column',
+                'children': [
+                  writer,
+                  {...table, 'check_changes': true, 'filters': []},
+                ],
+              },
+            };
+          case 'read':
+            reads++;
+            return {
+              'rows': [
+                ['paper'],
+              ],
+            };
+          case 'wait_changes':
+            waits.add(Completer<Data>());
+            return waits.last.future;
+          case 'check_changes':
+            probes.add(Completer<Data>());
+            return probes.last.future;
+          case 'sign_out':
+            return {'signed_out': true};
+          default:
+            fail('Unexpected action');
+        }
+      }
+
+      Future<void> tap(String name) async {
+        final button = find.text(name);
+        await t.ensureVisible(button);
+        await t.pumpAndSettle();
+        await t.tap(button);
+        await t.pumpAndSettle();
+      }
+
+      final state = t.binding.handleAppLifecycleStateChanged;
+      void hide() {
+        state(AppLifecycleState.inactive);
+        state(AppLifecycleState.hidden);
+      }
+
+      void show() {
+        state(AppLifecycleState.inactive);
+        state(AppLifecycleState.resumed);
+      }
+
+      state(AppLifecycleState.resumed);
+      await t.pumpWidget(Application(request: request));
+      await t.pumpAndSettle();
+      await t.enterText(find.byType(TextField), 'temporary');
+      await tap('Sign in');
+      await t.enterText(find.byType(TextField), 'unsent');
+      await tap('Watch for changes');
+      hide();
+      waits.single.complete({'changed': []});
+      await t.idle();
+      expect(waits, hasLength(1));
+      show();
+      await t.pump();
+      expect(waits, hasLength(2));
+      expect(probes, hasLength(1));
+      hide();
+      state(AppLifecycleState.paused);
+      state(AppLifecycleState.hidden);
+      show();
+      await t.pump();
+      expect(waits, hasLength(2));
+      expect(probes, hasLength(1));
+      waits.last.complete({
+        'changed': ['left'],
+      });
+      await t.pump();
+      probes.single.complete({'stale': false});
+      await t.pumpAndSettle();
+      expect(
+        find.text('New data available. Refresh to update.'),
+        findsOneWidget,
+      );
+      expect(find.text('unsent'), findsOneWidget);
+      expect(reads, 1);
+      await tap('Refresh');
+      expect(reads, 2);
+      expect(waits, hasLength(3));
+      await tap('Sign out');
+      waits.last.complete({
+        'changed': ['left'],
+      });
+      hide();
+      show();
+      await t.pumpAndSettle();
+      expect(waits, hasLength(3));
+      expect(probes, hasLength(1));
+      expect(find.text('unsent'), findsNothing);
+      expect(reads, 2);
+    },
+  );
 }

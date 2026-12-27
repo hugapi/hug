@@ -44,8 +44,9 @@ changed in the journal and team app. The configured table order held in
 the [Chromium journal](../flutter/test_journal.py) and
 [team exercise](../flutter/test_workshop_team_live.py) with `--watch`.
 The installed [shared exercise](../tests/test_workshop_shared.py) checked
-two local clients, expiry, revocation and restart. These checks did not
-rerun the mobile builds.
+two local clients, expiry, revocation and restart. A separate
+[Android in-place upgrade](mobile-offline.md#snapshot-row-upgrade-27-december-2026)
+checked the same journal change and its stored row across cold launches.
 
 ## Decisions and boundaries
 
