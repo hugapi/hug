@@ -516,3 +516,27 @@ fn stale_views_together_still_require_current_source_and_explicit_save() {
     assert_eq!(fs::read(path).unwrap(), before);
     assert!(!root.join("file.imported").exists());
 }
+
+#[test]
+fn storage_is_static_and_never_exposes_provider_arguments() {
+    let (_temp, root) = project();
+    let source = SOURCE
+        .replace("_activities: list[Activity] = []", "import hug\n_activities = hug.store.sqlite('location-canary.db').collection('collection-canary', Activity)")
+        .replace("_activities.append", "_activities.add")
+        .replace("return _activities", "return list(_activities.recent().items)");
+    fs::write(root.join("file.py"), source).unwrap();
+    let view = canvas(&open(&root, true));
+    let info = &view["storage"][0];
+    assert_eq!(info["provider"], "sqlite");
+    assert_eq!(info["model"], "Activity");
+    assert_eq!(
+        info["operations"],
+        json!([
+            {"function":"create_activity","method":"add","effect":"write"},
+            {"function":"activities","method":"recent","effect":"read"}
+        ])
+    );
+    assert!(!view.to_string().contains("canary"));
+    assert!(!root.join("file.imported").exists());
+    assert!(!root.join("location-canary.db").exists());
+}

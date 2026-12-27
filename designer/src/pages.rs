@@ -301,6 +301,13 @@ fn include_site(
 ) -> Result<(), String> {
     let name = path.to_str().ok_or("Use a UTF-8 module name.")?;
     files.insert(name.to_owned(), source.to_owned());
+    // Scope these facts to this module. A matching function name in a
+    // sibling file does not establish an association with a placement.
+    if let Ok(collections) = hug_source::storage::describe(source) {
+        if !collections.is_empty() {
+            result["storage"] = json!(collections);
+        }
+    }
     if let Ok(prefixes) = hug_author::asset_prefixes(&files, name) {
         if !prefixes.is_empty() {
             result["asset_prefixes"] = json!(prefixes);

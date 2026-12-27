@@ -174,8 +174,27 @@ pub(super) fn describe(
     if let Some(line) = generated {
         result["unfinished"] = json!({"name":symbols[0].name,"body_line":line});
     }
+    storage(&mut result, file, source);
     verify(root, file, &selected.revision)?;
     Ok(result)
+}
+
+/// Attach facts only to the inspected projection. Never include them in
+/// editable settings or infer a refresh declaration from a method name.
+pub(super) fn storage(view: &mut Value, file: &str, source: &str) {
+    let Ok(mut collections) = hug_source::storage::describe(source) else {
+        return;
+    };
+    for collection in &mut collections {
+        collection.operations.retain(|operation| {
+            view["tools"]
+                .get(format!("{file}:{}", operation.function))
+                .is_some()
+        });
+    }
+    if !collections.is_empty() {
+        view["storage"] = json!(collections);
+    }
 }
 
 // A result shape alone does not imply a read edge. Expose only direct
