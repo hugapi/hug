@@ -187,7 +187,13 @@ class VisualProperties extends StatelessWidget {
               number('padding', 'Padding', max: 128),
               number('flex', 'Flex', min: 1, max: 24, unit: ''),
               if (container) ...[
-                number('gap', 'Gap', max: 128),
+                if (kind != 'stack')
+                  number('gap', 'Gap', max: 128)
+                else if (block.containsKey('gap'))
+                  TextButton(
+                    onPressed: () => patch(['gap'], null),
+                    child: const Text('Remove unused stack gap'),
+                  ),
                 DropdownButtonFormField<String>(
                   initialValue: block['align'] ?? '',
                   isExpanded: true,

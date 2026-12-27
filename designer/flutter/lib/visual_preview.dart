@@ -1,5 +1,6 @@
 import 'dart:math' as math;
 
+import 'package:flutter/foundation.dart' show kIsWeb;
 import 'package:flutter/rendering.dart' show RenderAbstractViewport;
 import 'package:flutter/services.dart';
 import 'package:material_ui/material_ui.dart';
@@ -9,6 +10,8 @@ import 'controls.dart';
 import 'projection.dart';
 import 'visual_block.dart';
 import 'visual_design.dart';
+
+part 'visual_measure.dart';
 
 // Unlike a public Python input name, this suffix cannot denote an argument.
 const scalarResultSlot = '@result';
@@ -125,7 +128,9 @@ class VisualPreviewState extends State<VisualPreview> {
           mark.attached &&
           mark.hasSize &&
           !mark.size.isEmpty) {
-        return mark.size;
+        final layer = _marks[index].currentContext
+            ?.findAncestorWidgetOfExactType<_Select>();
+        return _Measurement.viewport(layer?.placement, mark.size);
       }
     }
     return null;
@@ -218,7 +223,7 @@ class VisualPreviewState extends State<VisualPreview> {
   );
 }
 
-enum _Action { dark, large, zoom }
+enum _Action { dark, large, zoom, inspect }
 
 class _Pane extends StatelessWidget {
   const _Pane({
@@ -461,7 +466,16 @@ class _Pane extends StatelessWidget {
                 ),
                 PopupMenuButton<_Action>(
                   tooltip: '$label display options',
+                  // Flutter web already exposes the tooltip as the button name.
+                  icon: Icon(
+                    Icons.more_vert,
+                    semanticLabel: kIsWeb ? null : '$label display options',
+                  ),
                   itemBuilder: (_) => [
+                    const PopupMenuItem(
+                      value: _Action.inspect,
+                      child: Text('Reading order & overflow'),
+                    ),
                     CheckedPopupMenuItem(
                       value: _Action.dark,
                       checked: options.dark,
@@ -480,6 +494,8 @@ class _Pane extends StatelessWidget {
                   ],
                   onSelected: (action) {
                     switch (action) {
+                      case _Action.inspect:
+                        _inspectLayout(context, this);
                       case _Action.dark:
                         change(() => options.dark = !options.dark);
                       case _Action.large:
@@ -686,7 +702,18 @@ class _Screen extends StatelessWidget {
       blocks.length,
       blocks.length == 1 &&
               blocks.first['result'] == null &&
-              blocks.first['kind'] == 'tool'
+              blocks.first['kind'] == 'tool' &&
+              // Only a plain top-level tool becomes a bare runtime form.
+              blocks.first.keys.every(
+                const {
+                  'id',
+                  'kind',
+                  'target',
+                  'form',
+                  'options',
+                  'manual_visibility',
+                }.contains,
+              )
           ? 600
           : 1040,
     );
@@ -818,6 +845,7 @@ class _Screen extends StatelessWidget {
       },
       child: _Select(
         key: ValueKey('select:$pane:$id'),
+        placement: b,
         label: b['result'] != null ? '$label result' : label,
         selected: canvas.selected == id,
         onTap: () {
@@ -1001,12 +1029,14 @@ class _Select extends StatefulWidget {
   const _Select({
     required super.key,
     required this.label,
+    this.placement,
     this.field = false,
     required this.selected,
     required this.onTap,
     required this.child,
   });
   final String label;
+  final Data? placement;
   final bool field;
   final bool selected;
   final VoidCallback onTap;

@@ -148,7 +148,7 @@ extension _PlacementTarget on _VisualStyleState {
             'padding': 'Padding',
             'flex': 'Proportion',
             if (visualContainers.contains(kind)) ...{
-              'gap': 'Gap',
+              if (kind != 'stack') 'gap': 'Gap',
               'align': 'Alignment',
             },
             if (kind == 'row') 'wrap': 'Wrap',
@@ -177,6 +177,11 @@ extension _PlacementTarget on _VisualStyleState {
         if (props.containsKey('visible') && kind == 'tool')
           const Text(
             'Hiding a form changes this view only. Access stays the same. Drafts are kept, and pending work stays visible.',
+          ),
+        if (kind == 'stack' && local.containsKey('gap'))
+          TextButton(
+            onPressed: () => patch('gap', null),
+            child: const Text('Remove unused target stack gap'),
           ),
         for (final prop in props.entries)
           Builder(

@@ -114,6 +114,95 @@ Future<void> _menu(WidgetTester t, String tooltip, String item) async {
 }
 
 void main() {
+  testWidgets(
+    'Measure the active pane at logical width and select the overflow owner',
+    (t) async {
+      final host = _Host();
+      host.blocks
+        ..clear()
+        ..addAll([
+          {
+            'kind': 'column',
+            'label': 'Shelf',
+            'id': 'shelf',
+            'children': <Data>[
+              {
+                'kind': 'text',
+                'id': 'capped',
+                'text': 'Narrow caption',
+                'max_width': 180,
+              },
+              {
+                'kind': 'text',
+                'id': 'long',
+                'text': 'Fictional history ' * 80,
+                'min_width': 550,
+                'max_height': 64,
+              },
+              {
+                'kind': 'heading',
+                'id': 'onlyWide',
+                'text': 'Desktop only',
+                'variants': {
+                  'narrow': {'visible': false},
+                },
+              },
+            ],
+          },
+        ]);
+      await host.show(t);
+      await _menu(t, 'Preview 2 display options', 'Reading order & overflow');
+      expect(find.text('1 layer scrolls internally.'), findsOneWidget);
+      expect(find.text('1. Shelf'), findsOneWidget);
+      expect(find.text('2. Narrow caption'), findsOneWidget);
+      expect(find.textContaining('text · capped · 180 ×'), findsOneWidget);
+      expect(find.textContaining('Horizontal overflow 192 px'), findsOneWidget);
+      expect(find.textContaining('Vertical overflow'), findsOneWidget);
+      expect(find.textContaining('4. Desktop only'), findsNothing);
+      await t.tap(find.text('2. Narrow caption'));
+      await t.pumpAndSettle();
+      expect(host.selected, 'capped');
+      expect(
+        t
+            .state<VisualPreviewState>(find.byType(VisualPreview))
+            .selectedSize!
+            .width,
+        180,
+      );
+      await _menu(t, 'Preview 1 display options', 'Reading order & overflow');
+      expect(find.textContaining('Horizontal overflow'), findsNothing);
+      expect(find.textContaining('4. Desktop only'), findsOneWidget);
+      await t.tap(find.text('Close'));
+      await t.pumpAndSettle();
+      expect(host.moves, isEmpty);
+      expect(host.nested, isEmpty);
+      expect(t.takeException(), isNull);
+    },
+  );
+
+  testWidgets(
+    'Single form caps match bare and visually wrapped runtime roots',
+    (t) async {
+      final host = _Host();
+      final writer = host.blocks[2];
+      host.blocks
+        ..clear()
+        ..add(writer);
+      await host.show(t);
+      double width(int pane) => t.getSize(_select(pane, 'writer')).width;
+      expect(width(0), 600);
+      expect(width(1), 358);
+      host.update(() => writer['padding'] = 8);
+      await t.pumpAndSettle();
+      expect(width(0), 808);
+      expect(width(1), 358);
+      host.update(() => writer.remove('padding'));
+      await t.pumpAndSettle();
+      expect(width(0), 600);
+      expect(t.takeException(), isNull);
+    },
+  );
+
   testWidgets('Linked result filters stay inert and need a visible writer', (
     t,
   ) async {

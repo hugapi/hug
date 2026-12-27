@@ -24,6 +24,23 @@ Future<void> press(WidgetTester t, LogicalKeyboardKey key) async {
 
 void main() {
   testWidgets(
+    'A stack can remove an old gap but never offers spacing between overlapping children',
+    (t) async {
+      final draft = Draft({
+        'id': 'deck',
+        'kind': 'stack',
+        'gap': 32,
+        'padding': 8,
+      });
+      await draft.show(t);
+      await click(t, 'Size & spacing');
+      expect(box('Gap'), findsNothing);
+      await click(t, 'Remove unused stack gap');
+      expect(draft.block, {'id': 'deck', 'kind': 'stack', 'padding': 8});
+      expect(find.text('Remove unused stack gap'), findsNothing);
+    },
+  );
+  testWidgets(
     'Open by keyboard, choose a paragraph or cancel without adding a tool',
     (t) async {
       final inserts = <String>[];
