@@ -21,12 +21,17 @@ pub(super) fn check(
     blocks: &[Block],
     eligible: &BTreeSet<String>,
     scope: &str,
+    manual: &BTreeSet<String>,
 ) -> Result<(), String> {
     let mut ids = std::collections::BTreeMap::new();
     let mut links = Vec::new();
     let mut tools = BTreeSet::new();
-    let mut queue: Vec<_> = blocks.iter().rev().map(|b| (b, 1, false, false)).collect();
-    while let Some((b, depth, layered, tab)) = queue.pop() {
+    let mut queue: Vec<_> = blocks
+        .iter()
+        .rev()
+        .map(|b| (b, 1, false, false, false))
+        .collect();
+    while let Some((b, depth, layered, tab, inside_tabs)) = queue.pop() {
         if depth > 12 || ids.len() >= 512 {
             return Err("Use at most 12 nested levels and 512 placements per module.".into());
         }
@@ -50,8 +55,15 @@ pub(super) fn check(
             }
             super::super::appearance::check_targets(&b.variants)?;
             for variant in b.variants.values() {
-                if variant.visible.is_some() && (tab || container || kind == "tool") {
-                    return Err(invalid("Only display content can change visibility. Inside tabs, put the content in a column so the tab stays available."));
+                if variant.visible.is_some() {
+                    if tab || container {
+                        return Err(invalid("Change visibility on a leaf inside a column so its container or tab stays available."));
+                    }
+                    if kind == "tool"
+                        && (inside_tabs || !b.target.as_ref().is_some_and(|id| manual.contains(id)))
+                    {
+                        return Err(invalid("Reset target visibility. Hide only independent manual forms with scalar inputs outside tabs and sidebar. Review linked readers, lookups, prefill and success behavior."));
+                    }
                 }
                 if variant == &super::Variant::default()
                     || variant.padding.is_some_and(|n| n > 128)
@@ -121,11 +133,15 @@ pub(super) fn check(
             }
             ("tool", None, Some(target)) if eligible.contains(target) && tools.insert(target) => {}
             (_, None, None) if container => {
-                queue.extend(
-                    b.children.iter().rev().map(|child| {
-                        (child, depth + 1, layered || kind == "stack", kind == "tabs")
-                    }),
-                );
+                queue.extend(b.children.iter().rev().map(|child| {
+                    (
+                        child,
+                        depth + 1,
+                        layered || kind == "stack",
+                        kind == "tabs",
+                        inside_tabs || kind == "tabs",
+                    )
+                }));
             }
             _ => {
                 return Err(invalid(
@@ -210,8 +226,15 @@ mod tests {
             {"kind":"reuse","id":"again","target":"address","padding":8},
             {"kind":"card","id":"address","max_width":420,"children":[{"id":"street","kind":"label","text":"Studio"}]}
         ])).unwrap();
-        let valid =
-            |items: &[Block]| check(items, &BTreeSet::from(["a.py:f".to_string()]), "a.py").is_ok();
+        let valid = |items: &[Block]| {
+            check(
+                items,
+                &BTreeSet::from(["a.py:f".to_string()]),
+                "a.py",
+                &BTreeSet::new(),
+            )
+            .is_ok()
+        };
         assert!(valid(&b));
         assert!(!valid(&b[..1]));
         b[0].min_width = Some(480);
@@ -234,7 +257,15 @@ mod tests {
                 json!({"id":"intro","kind":"heading","text":"Welcome","variants":rules}),
             )
         };
-        let valid = |rules| check(&[parse(rules).unwrap()], &BTreeSet::new(), "file.py").is_ok();
+        let valid = |rules| {
+            check(
+                &[parse(rules).unwrap()],
+                &BTreeSet::new(),
+                "file.py",
+                &BTreeSet::new(),
+            )
+            .is_ok()
+        };
         assert!(valid(
             json!({"web":{"text":"Web"},"native":{"text":"App"},"narrow":{"padding":4},"web+narrow":{"text":"Short"}})
         ));
@@ -254,7 +285,14 @@ mod tests {
         let visible = json!({"narrow":{"visible":false},"web+narrow":{"visible":true}});
         let heading = json!({"id":"help","kind":"heading","text":"Help","variants":visible});
         let tool = json!({"id":"write","kind":"tool","target":"a.py:f"});
-        let validate = |item| check(&[serde_json::from_value(item).unwrap()], &allowed, "a.py");
+        let validate = |item| {
+            check(
+                &[serde_json::from_value(item).unwrap()],
+                &allowed,
+                "a.py",
+                &BTreeSet::new(),
+            )
+        };
         assert!(validate(heading.clone()).is_ok());
         let mut action = tool.clone();
         action["variants"] = visible.clone();
@@ -272,7 +310,8 @@ mod tests {
             json!({"kind":"row","id":"r","children":[{"kind":"tool","id":"a","target":"a.py:f"}]}),
         )
         .unwrap();
-        let valid = |b: &Block| check(std::slice::from_ref(b), &allowed, "a.py").is_ok();
+        let valid =
+            |b: &Block| check(std::slice::from_ref(b), &allowed, "a.py", &BTreeSet::new()).is_ok();
         assert!(valid(&b));
         for k in ["stack", "label", "unknown"] {
             b.kind = k.into();
