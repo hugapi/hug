@@ -1,6 +1,7 @@
 """Run with the selected beta interpreter via python -IB flutter/test_runtime.py."""
 
 import json
+import os
 import runpy
 import shutil
 import subprocess
@@ -1293,6 +1294,98 @@ def greeting(name):
             set(self.send({**QUOTE, "values": {"weight": "-1"}})), {"error"}
         )
         self.assertEqual(self.calls.read_text().splitlines(), ["-1.0 False"])
+
+    def test_browser_launch_restricted_bind_or_listen(self):
+        for method in ("server_bind", "server_activate"):
+            patch = f"""
+import runpy, socketserver, sys
+def blocked(self):
+    raise PermissionError("private-canary")
+socketserver.TCPServer.{method} = blocked
+sys.argv.pop(0)
+runpy.run_path(sys.argv[0], run_name="__main__")
+"""
+            run = subprocess.run(
+                [*self.command[:2], "-c", patch, *self.command[2:], "quote"],
+                check=False,
+                cwd=self.root,
+                capture_output=True,
+                timeout=8,
+            )
+            self.assertEqual(run.returncode, 2)
+            self.assertEqual(run.stdout, b"")
+            self.assertIn(b"127.0.0.1", run.stderr)
+            self.assertNotIn(b"private-canary", run.stderr)
+            self.assertNotIn(b"Traceback", run.stderr)
+            self.assertFalse(self.calls.exists())
+
+    def opener_failure(self, missing):
+        patch = f"""
+import runpy, subprocess, sys
+original = subprocess.Popen
+def launch(args, **options):
+    if args[0] != "/usr/bin/xdg-open":
+        return original(args, **options)
+    if {missing}:
+        raise FileNotFoundError("private-canary " + args[1])
+    return original(["/bin/sh", "-c", 'echo private-canary "$1" >&2; exit 9', "test", args[1]], **options)
+subprocess.Popen = launch
+sys.argv.pop(0)
+runpy.run_path(sys.argv[0], run_name="__main__")
+"""
+        self.command = [*self.command[:2], "-c", patch, *self.command[2:-1]]
+        self.start("quote")
+        deadline = time.monotonic() + 4
+        while (
+            "still running" not in self.errors.read_text()
+            and time.monotonic() < deadline
+        ):
+            time.sleep(0.02)
+        message = self.errors.read_text()
+        self.assertIn("still running", message)
+        self.assertNotIn(self.headers["X-Hug-Session"], message)
+        self.assertFalse(self.calls.exists())
+        self.assertEqual(self.send(QUOTE), {"result": "45.0"})
+        self.assertEqual(self.calls.read_text().splitlines(), ["10.0 True"])
+
+    def test_browser_launch_missing_opener(self):
+        self.opener_failure(True)
+
+    def test_browser_launch_failed_opener(self):
+        self.opener_failure(False)
+
+    def test_desktop_launch_failure_and_post_dispatch_close(self):
+        binary = self.root / ".client/build/linux/x64/release/bundle/hug_flutter"
+        binary.parent.mkdir(parents=True)
+
+        def launch(script):
+            binary.write_text(script)
+            binary.chmod(0o700)
+            return subprocess.run(
+                [*self.command[:3], "quote"],
+                check=False,
+                env={**os.environ, "DISPLAY": "private-canary"},
+                cwd=self.root,
+                capture_output=True,
+                timeout=8,
+            )
+
+        for script, guidance in (
+            ("#!/missing/private-canary\n", b"executable permissions"),
+            ("#!/bin/sh\necho private-canary >&2\nexit 4\n", b"graphical session"),
+        ):
+            run = launch(script)
+            self.assertEqual(run.returncode, 2)
+            self.assertIn(guidance, run.stderr)
+            self.assertNotIn(b"private-canary", run.stderr)
+            self.assertNotIn(bytes(self.root), run.stderr)
+            self.assertFalse(self.calls.exists())
+        closed = launch(
+            f"#!/bin/sh\necho 'hug:1 {json.dumps(QUOTE)}'\nread reply\nexit 4\n"
+        )
+        self.assertEqual(closed.returncode, 4)
+        self.assertNotIn(b"Could not start", closed.stderr)
+        self.assertEqual(self.calls.read_text().splitlines(), ["10.0 True"])
 
     def shell_get(self, path, expected, **headers):
         connection = HTTPConnection("127.0.0.1", self.port, timeout=3)
