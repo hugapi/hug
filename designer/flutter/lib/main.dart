@@ -386,7 +386,13 @@ class _EditorState extends State<Editor> {
     final defaults = doc!['defaults'];
     final fallback = field == null
         ? (key == 'title' || key == 'button' ? defaults['button']['value'] : '')
-        : defaults['fields'][field][key]['value'] ?? '';
+        : (key == 'label'
+                  ? (doc!['fields'] as List).firstWhere(
+                      (f) => f['name'] == field,
+                    )['record_label']
+                  : null) ??
+              defaults['fields'][field][key]['value'] ??
+              '';
     final value = field == null ? draft[key] : draft['fields']?[field]?[key];
     final path = '$field/$key';
     return TextFormField(

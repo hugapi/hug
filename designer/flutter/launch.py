@@ -224,19 +224,38 @@ class Forms:
                 raise StudioError("This registration has no editable standalone form.")
             if result.get("warnings") or any(
                 (field.get("control") or "").removeprefix("nullable_")
-                not in ("text", "email", "number", "integer", "checkbox", "select")
-                or "." in field["name"]
-                or field["name"].startswith("_")
+                not in (
+                    "text",
+                    "email",
+                    "number",
+                    "integer",
+                    "checkbox",
+                    "select",
+                    "repeatable_text",
+                )
+                or any(
+                    not part or part.startswith("_")
+                    for part in field["name"].split(".")
+                )
                 for field in result["fields"]
             ):
                 raise StudioError(
-                    "This editor supports scalar inputs and text choices. "
-                    "Check the source for nested fields, uploads or unresolved controls."
+                    "This editor supports scalar inputs, text choices, string lists and supported records. "
+                    "Check the source for uploads or unresolved controls."
                 )
             # The default can contain a secret. Keep only the reviewed
             # static metadata needed by the inert form.
             for field in result["fields"]:
                 field.pop("default", None)
+                if field["control"].removeprefix("nullable_") == "repeatable_text":
+                    from hug import _native
+
+                    field["max_items"] = _native.MAX_ITEMS
+                if "." in field["name"]:
+                    field["record_label"] = " · ".join(
+                        part.replace("_", " ").title()
+                        for part in field["name"].split(".")
+                    )
             self.opened.add(target)
         return result
 

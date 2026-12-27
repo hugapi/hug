@@ -15,6 +15,7 @@ String? inputKind(Data field) {
     'integer' => 'int',
     'text' || 'email' => 'str',
     'checkbox' => 'bool',
+    'repeatable_text' when field['max_items'] is int => 'strings',
     'select'
         when (field['choices'] as List).isNotEmpty ||
             (field['type'] == 'bool' || field['type'] == 'bool | None') =>
@@ -43,16 +44,21 @@ Data projection(Data doc, Data draft) {
         ? ['true', 'false']
         : (field['choices'] as List).cast<String>();
     final selected = doc['preview_choices']?[name] ?? 0;
-    if (kind == null || name.startsWith('_') || name.contains('.')) {
+    if (kind == null ||
+        name.split('.').any((part) => part.isEmpty || part.startsWith('_'))) {
       throw const FormatException(
         'Flutter cannot preview this control yet. Check its Python annotation.',
       );
     }
     fields.add({
       'name': name,
-      'label': props?['label'] ?? inferred['label']['value'],
+      'label':
+          props?['label'] ??
+          field['record_label'] ??
+          inferred['label']['value'],
       'hint': props?['hint'] ?? inferred['hint']['value'],
       'kind': kind,
+      if (kind == 'strings') 'max_items': field['max_items'],
       if (props?['rows'] != null) 'rows': props['rows'],
       if (field['bounds'] != null) 'bounds': field['bounds'],
       'required': field['required'],
@@ -62,6 +68,7 @@ Data projection(Data doc, Data draft) {
           ? null
           : switch (kind) {
               'bool' => false,
+              'strings' => ['Example'],
               'choice' => choices[selected],
               'int' || 'float' => 10,
               _ => 'Example',

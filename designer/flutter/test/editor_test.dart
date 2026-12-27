@@ -1,3 +1,5 @@
+import 'dart:convert';
+
 import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:hug_studio_flutter/controls.dart';
@@ -125,6 +127,61 @@ Future<void> _review(WidgetTester tester) async {
 }
 
 void main() {
+  testWidgets(
+    'Public record leaves and repeatable text use inert sample controls',
+    (tester) async {
+      final doc = jsonDecode(jsonEncode(_Session().shipping({}))) as Data;
+      final defaults = doc['defaults'];
+      defaults['order']['value'] = ['parcel.weight', 'tags'];
+      final sample = defaults['fields']['weight'];
+      defaults['fields'] = <String, dynamic>{
+        'parcel.weight': sample,
+        'tags': sample,
+      };
+      doc['fields'] = <Data>[
+        {
+          ...doc['fields'][0] as Data,
+          'name': 'parcel.weight',
+          'record_label': 'Parcel · Weight',
+        },
+        {
+          ...doc['fields'][0] as Data,
+          'name': 'tags',
+          'control': 'repeatable_text',
+          'max_items': 128,
+          'type': 'list[str]',
+        },
+      ];
+      final form = projection(doc, {
+        'fields': {
+          'tags': {'label': 'Tags'},
+        },
+      });
+      expect(form['fields'][0]['label'], 'Parcel · Weight');
+      expect(form['fields'][1]['default'], ['Example']);
+      await tester.pumpWidget(
+        MaterialApp(
+          home: Scaffold(
+            body: HugForm(
+              form: form,
+              inert: true,
+              submit: (_) => throw StateError('no submit'),
+            ),
+          ),
+        ),
+      );
+      await tester.pumpAndSettle();
+      expect(find.textContaining('Add item to Tags'), findsOneWidget);
+      for (final input in tester.widgetList<TextField>(
+        find.byType(TextField),
+      )) {
+        expect(input.enabled, isFalse);
+      }
+      doc['fields'][0]['name'] = 'parcel._weight';
+      defaults['order']['value'] = ['parcel._weight', 'tags'];
+      expect(() => projection(doc, {}), throwsFormatException);
+    },
+  );
   testWidgets('selected text displays its source reason and remains inert', (
     tester,
   ) async {
@@ -159,7 +216,7 @@ void main() {
   testWidgets(
     'nullable text stays distinct from empty text in the inert form',
     (tester) async {
-      final doc = _Session().shipping({});
+      final doc = jsonDecode(jsonEncode(_Session().shipping({}))) as Data;
       doc['fields'][0] = {
         'name': 'weight',
         'control': 'nullable_text',

@@ -362,7 +362,18 @@ class WebHost(unittest.TestCase):
         self.assertEqual(nullable["fields"][0]["control"], "nullable_text")
         source.write_text("def distance(steps: list[str]): pass\n")
         self.api("rescan")
-        self.assertIn("scalar", self.api("open", target=saved["target"], expected=409))
+        listed = self.api("open", target=saved["target"])
+        self.assertEqual(listed["fields"][0]["control"], "repeatable_text")
+        self.assertGreater(listed["fields"][0]["max_items"], 0)
+        source.write_text(
+            "from dataclasses import dataclass\n@dataclass\nclass Parcel:\n    mass: float\ndef distance(parcel: Parcel): pass\n"
+        )
+        self.api("rescan")
+        record = self.api("open", target=saved["target"])
+        self.assertEqual(record["fields"][0]["record_label"], "Parcel · Mass")
+        source.write_text("def distance(steps: object): pass\n")
+        self.api("rescan")
+        self.api("open", target=saved["target"], expected=409)
         self.api("review", target=saved["target"], expected=409)
 
     def test_project_approval_recovery_and_deferred_discovery(self):

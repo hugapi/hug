@@ -54,3 +54,20 @@ human trial was verified here. Module and library Run support is subsequent
 work. The prior Qt implementation remains in source while the remaining
 replacement workflows are verified. These checks do not authorize a
 public release.
+
+## Follow-up for reviewed launches
+
+A separate clean installation paired core and app renderer d8e9a665 with
+studio 84b358dc (wheel SHA-256
+`cdef0ca1050aa0d03d2a65fba54d699f6312284143086d94223ed71de61e06e6`).
+All 16 Python checks passed. Chromium exercised label and example review,
+cancellation before import, browser launch and Stop. The module and library
+checks rejected stale revisions and denied launches, accepted a single
+approval and stopped the process. A direct Chromium launch with
+`hug design --web --no-open --library rates.quote --library-root .`
+opened the selected function. Choosing float for weight enabled Run app,
+then Browser, Trust and run and Stop app.
+
+The subsequent source changes for inert record fields and string lists
+passed Flutter analysis, 52 Flutter tests and 16 Python checks against
+the same environment. The 84b358dc wheel predates these preview changes.
