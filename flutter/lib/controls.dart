@@ -1654,6 +1654,7 @@ class _HugFormState extends State<HugForm> {
                   rows: records['rows'],
                   fieldNames: widget.form['field_names'],
                   presentation: widget.form['presentation'],
+                  searchTitle: widget.form['title'],
                 ),
               ] else if (unwrapped)
                 SingleChildScrollView(
@@ -2032,8 +2033,12 @@ class HugRecords extends StatelessWidget {
     this.presentation,
     this.now,
     this.prefill,
+    this.inert = false,
+    this.searchTitle,
   });
 
+  final bool inert;
+  final String? searchTitle;
   final HugPrefill? prefill;
 
   /// Stable field names, supplied separately when columns are display labels.
@@ -2190,10 +2195,35 @@ class _RecordView extends StatelessWidget {
       prefill: canCopy ? link : null,
     );
     final mode = props['clock'] ?? 'absolute';
-    if (kind == 'custom') {
-      return mode == 'absolute' ? _customRecords(view, props) : null;
+    final search = props['search'] ?? false;
+    if (search is! bool) return null;
+    Widget display(Widget Function(_RecordView) render) {
+      if (!search || kind == 'summary') return render(view);
+      return _PageSearch(
+        key: ValueKey((
+          source.searchTitle,
+          jsonEncode(view.names),
+          source.inert,
+          kind == 'chart' ? (view.title, view.metric) : null,
+        )),
+        page: ObjectKey(source.rows),
+        view: view,
+        render: render,
+        inert: source.inert,
+        title: source.searchTitle,
+      );
     }
-    if (mode == 'absolute') return view;
+
+    if (kind == 'custom') {
+      final full = mode == 'absolute' ? _customRecords(view, props) : null;
+      if (full == null) return null;
+      return display(
+        (filtered) => identical(filtered.rows, view.rows)
+            ? full
+            : _customRecords(filtered, props)!,
+      );
+    }
+    if (mode == 'absolute') return display((filtered) => filtered);
     final field = props['time'];
     if (!const {'relative', 'elapsed', 'upcoming'}.contains(mode) ||
         !const {
@@ -2224,12 +2254,15 @@ class _RecordView extends StatelessWidget {
             end == subtitle)) {
       return null;
     }
-    return _RecordClock(
-      view,
-      fields.indexOf(field),
-      mode,
-      source.now,
-      end: end == null ? null : fields.indexOf(end),
+    final now = source.now;
+    return display(
+      (filtered) => _RecordClock(
+        filtered,
+        fields.indexOf(field),
+        mode,
+        now,
+        end: end == null ? null : fields.indexOf(end),
+      ),
     );
   }
 

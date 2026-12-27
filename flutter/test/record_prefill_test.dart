@@ -90,6 +90,38 @@ Future<void> _open(
 
 void main() {
   testWidgets(
+    'Search uses the filtered row and drops review on fresh snapshot',
+    (t) async {
+      final calls = <Data>[];
+      await _open(
+        t,
+        calls,
+        reader: {
+          ..._reader,
+          'every': 30,
+          'presentation': {
+            'shared': {..._selection, 'search': true},
+          },
+        },
+        read: () => [..._rows],
+      );
+      await t.enterText(find.byType(TextField).last, 'large');
+      await t.testTextInput.receiveAction(TextInputAction.search);
+      await t.pumpAndSettle();
+      await _tap(t, find.byType(DropdownButton<int>));
+      await _tap(t, find.text('1 · Pack').last);
+      await _tap(t, find.text('Prefill form'));
+      expect(find.textContaining(r'Large\nbag'), findsOneWidget);
+      expect(calls.map((m) => m['action']), ['open', 'read']);
+      await t.pump(const Duration(seconds: 30));
+      await t.pumpAndSettle();
+      expect(find.byType(AlertDialog), findsNothing);
+      expect(find.text('Prefill form'), findsNothing);
+      expect(_values(t), ['', '', '', 'large']);
+      await t.pumpWidget(const SizedBox());
+    },
+  );
+  testWidgets(
     'Review a visible row and copy only mapped text without a request',
     (t) async {
       t.view.devicePixelRatio = 1;

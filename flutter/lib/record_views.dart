@@ -2,6 +2,123 @@ part of 'controls.dart';
 
 // Rendering starts after projection. Never use the input rows again, even
 // for accessibility text, labels, identity or local selection.
+// Filter only the already projected page. Neither the caller's raw cells
+// nor a reader callback are available to this widget.
+class _PageSearch extends StatefulWidget {
+  const _PageSearch({
+    required super.key,
+    required this.view,
+    required this.page,
+    required this.render,
+    required this.inert,
+    required this.title,
+  });
+  final _RecordView view;
+  final Key page;
+  final Widget Function(_RecordView) render;
+  final bool inert;
+  final String? title;
+  @override
+  State<_PageSearch> createState() => _PageSearchState();
+}
+
+class _PageSearchState extends State<_PageSearch> {
+  final input = TextEditingController();
+  final focus = FocusNode();
+
+  @override
+  void dispose() {
+    input.dispose();
+    focus.dispose();
+    super.dispose();
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final view = widget.view;
+    final query = input.text.trim().toLowerCase();
+    final rows = query.isEmpty
+        ? view.rows
+        : [
+            for (final row in view.rows)
+              if (row.indexed.any(
+                (cell) =>
+                    (view.kind != 'chart' ||
+                        cell.$1 == view.title ||
+                        cell.$1 == view.metric) &&
+                    cell.$2.toLowerCase().contains(query),
+              ))
+                row,
+          ];
+    final label = widget.title;
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.stretch,
+      spacing: 8,
+      children: [
+        TextField(
+          controller: input,
+          focusNode: focus,
+          enabled: !widget.inert,
+          autocorrect: false,
+          enableSuggestions: false,
+          autofillHints: null,
+          textInputAction: TextInputAction.search,
+          maxLength: 128,
+          decoration: InputDecoration(
+            label: Text(
+              label == null || label.isEmpty
+                  ? 'Search this page'
+                  : 'Search this page · $label',
+              overflow: TextOverflow.ellipsis,
+            ),
+            prefixIcon: const Icon(Icons.search),
+            counterText: '',
+            suffixIcon: input.text.isEmpty
+                ? null
+                : IconButton(
+                    tooltip: 'Clear search',
+                    icon: const Icon(Icons.clear),
+                    onPressed: () {
+                      setState(input.clear);
+                      focus.requestFocus();
+                    },
+                  ),
+          ),
+          onChanged: (_) => setState(() {}),
+        ),
+        if (query.isNotEmpty)
+          Semantics(
+            liveRegion: true,
+            child: Text(
+              rows.isEmpty
+                  ? 'No matches on this page.'
+                  : '${rows.length} of ${view.rows.length} on this page',
+            ),
+          ),
+        if (query.isEmpty || rows.isNotEmpty)
+          // Invalidate local selection and pending copy on a new snapshot,
+          // even if the filtered rows happen to have identical display text.
+          KeyedSubtree(
+            key: widget.page,
+            child: widget.render(
+              _RecordView(
+                view.kind,
+                view.columns,
+                rows,
+                view.title,
+                view.subtitle,
+                view.time,
+                view.metric,
+                view.names,
+                prefill: view.prefill,
+              ),
+            ),
+          ),
+      ],
+    );
+  }
+}
+
 Widget _jsonRecords(_RecordView view) {
   final text = const JsonEncoder.withIndent(
     '  ',
