@@ -201,7 +201,9 @@ VisualDesign bindSketch(VisualDesign blank, Data visual, String target) {
       'Add display content to a blank canvas before binding.',
     );
   }
-  if (blank.draft['layout'] != 'inherit' || blank.draft['appearance'] != null) {
+  final layout = blank.draft['layout'];
+  if (!const {'inherit', 'grid', 'stack', 'sidebar', 'auto'}.contains(layout) ||
+      blank.draft['appearance'] != null) {
     throw const FormatException(
       'Choose Inherit and reset sketch-wide styles to keep the module layout and appearance.',
     );
@@ -337,7 +339,10 @@ VisualDesign bindSketch(VisualDesign blank, Data visual, String target) {
     ...module.blocks,
   ];
   _check(combined);
-  module.edit(() => module.design['blocks'] = combined);
+  module.edit(() {
+    module.design['blocks'] = combined;
+    if (layout != 'inherit') module.draft['layout'] = layout;
+  });
   if (module.rejection case final String reason) throw FormatException(reason);
   return module;
 }

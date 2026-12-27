@@ -159,10 +159,9 @@ def typed_form(page, root):
     enter(page, "Function name", NEW.writer)
     enter(page, "Input 1 name", "sheets")
     pick(page, "Input 1 type", "int")
-    with exchange(page, "op", "stub") as check:
+    with exchange(page, "op", "sketch_signature") as check:
         click(page, "Add to sketch")
-    assert check.value.request.post_data_json["mode"] == "review"
-    assert check.value.json()["result"]["source"] == STUB
+    assert check.value.json()["result"] == {"valid": True}
     forms = button(page, "Select price")
     expect(forms).to_have_count(2)
     for form in forms.all():
@@ -253,6 +252,12 @@ def trial(browser, root, studio, standalone, *, multiple, typed):
         else:
             create(page, root, signature)
         assert set(root.iterdir()) == {source} and source.read_bytes() == python
+        if typed:
+            click(page, "Edit inputs")
+            with exchange(page, "op", "sketch_signature") as checked:
+                click(page, "Update sketch")
+            assert checked.value.json()["result"] == {"valid": True}
+            assert source.read_bytes() == python
         bind(page, module, multiple)
         saved = save(page, source, python)
         if typed:

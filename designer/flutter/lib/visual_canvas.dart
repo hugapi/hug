@@ -135,6 +135,7 @@ class _CanvasState extends State<_Canvas> {
     final chosen = await _pickBinding(
       context,
       candidates.keys.toList(),
+      layout: model.draft['layout'],
       signature: signature,
     );
     if (!mounted || chosen == null) return;
@@ -144,6 +145,11 @@ class _CanvasState extends State<_Canvas> {
         widget.request,
         fromSketch: true,
         initial: signature,
+        onSavedSignature: signature == null
+            ? null
+            : (saved) {
+                if (mounted) setState(() => model.sketchForm(saved));
+              },
       );
       if (!mounted || created == null) return;
       final document = await widget.request({'op': 'open', 'target': created});
@@ -317,7 +323,9 @@ class _CanvasState extends State<_Canvas> {
         !await _confirm(
           context,
           title: 'Discard canvas edits?',
-          message: 'Review and save first to keep these changes.',
+          message: blank
+              ? 'The sketch lives only on this canvas. Bind Python and save the layout to keep it. Files already saved will stay on disk.'
+              : 'Review and save first to keep these changes.',
           accept: 'Discard edits',
         ))
       return;

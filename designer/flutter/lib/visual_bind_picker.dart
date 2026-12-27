@@ -5,6 +5,7 @@ Future<String?> _pickBinding(
   BuildContext context,
   List<String> choices, {
   Data? signature,
+  required String layout,
 }) async {
   String query = '';
   return showDialog<String>(
@@ -31,6 +32,10 @@ Future<String?> _pickBinding(
                 else
                   const Text(
                     'Place your sketch before the selected module’s tools. Visibility, access and behavior stay in place. Review the layout before saving.',
+                  ),
+                if (layout != 'inherit')
+                  Text(
+                    'Your layout choice (${_layouts[layout]}) will apply to the whole module after review. Choose Inherited on the canvas to keep the existing layout.',
                   ),
                 if (choices.isEmpty)
                   const Text(

@@ -538,8 +538,13 @@ class VisualDesign {
           .where((b) => children(b).contains(item))
           .firstOrNull?['id'];
       if (!canPlace(list, id, parentId)) {
-        rejection = 'Choose a position outside stacks and shared groups.';
-        return id;
+        // Keep all entered fields. Place the form after the outer group
+        // instead of inserting interactive content into a linked definition.
+        dest.remove(item);
+        final group = list.indexWhere(
+          (node) => flatten([node]).any((b) => b['id'] == parentId),
+        );
+        list.insert(group < 0 ? list.length : group + 1, item);
       }
     }
     edit(() => arrange(list));

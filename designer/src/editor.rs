@@ -107,6 +107,10 @@ pub enum Action {
     WebsiteUndo(website::Reverse),
     Project,
     Rescan {},
+    #[serde(rename = "sketch_signature")]
+    SketchSignature {
+        signature: signature::Signature,
+    },
     Stub {
         signature: signature::Signature,
         page: Option<stub_save::Page>,
@@ -518,6 +522,12 @@ impl Project {
             }
             Action::RunStatus => return control()?.status(),
             Action::Stop { id } => return control()?.stop(&id),
+            Action::SketchSignature { signature } => {
+                // No path reservation or save receipt until an explicit stub review.
+                let stub = signature::generate(&signature)?;
+                signature::symbol(&signature, &stub)?;
+                return Ok(serde_json::json!({"valid":true}));
+            }
             Action::Stub {
                 signature,
                 page,

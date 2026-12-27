@@ -101,6 +101,36 @@ void main() {
     return jsonDecode(jsonEncode(source));
   }
 
+  test('Bind and undo the chosen layout and placement together', () {
+    final blank = sketch()..draft['layout'] = 'grid';
+    final source = module()..['preference'] = 'stack';
+    final bound = bindSketch(blank, source, exportKey);
+    expect(bound.draft['layout'], 'grid');
+    bound.step(redo: false);
+    expect(bound.draft['layout'], 'stack');
+    expect(bound.dirty, isFalse);
+    bound.step(redo: true);
+    expect(bound.draft['layout'], 'grid');
+  });
+
+  test('Keep a completed form outside decorative and shared layers', () {
+    for (final kind in ['stack', 'column']) {
+      final blank = sketch([
+        {
+          'kind': kind,
+          'id': 'holder',
+          'children': [heading],
+        },
+        if (kind == 'column')
+          {'kind': 'reuse', 'id': 'copy', 'target': 'holder'},
+      ]);
+      blank.sketchForm(signature, after: 'heading_1');
+      expect(blank.blocks[1]['signature'], signature);
+      expect(blank.blocks.first['children'], [heading]);
+      expect(blank.rejection, isNull);
+    }
+  });
+
   test('Bind the form inserted from the blank canvas without storing the signature', () {
     final blank = sketch();
     final id = blank.sketchForm(signature, after: 'heading_1');
@@ -508,7 +538,7 @@ void main() {
     ];
     for (final blank in [
       sketch([]),
-      sketch()..draft['layout'] = 'stack',
+      sketch()..draft['layout'] = 'unsupported',
       sketch()..draft['appearance'] = {'project': {}},
       sketch()..curate(true),
       sketch([

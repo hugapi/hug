@@ -458,6 +458,22 @@ def decorated() -> list[Entry]: pass
     }
 
     #[test]
+    fn signature_checks_do_not_reserve_or_replace_files() {
+        let (_dir, file) = directory();
+        let project = Project::one(&file, "quote").unwrap();
+        let before = fs::read(&file).unwrap();
+        let mut request = json!({"op":"sketch_signature","signature":{
+            "path":file.file_name().unwrap().to_str().unwrap(),"name":"order","fields":[]}});
+        assert_eq!(
+            api(&project, request.clone()).unwrap(),
+            json!({"valid":true})
+        );
+        request["signature"]["name"] = json!("not valid");
+        assert!(api(&project, request).is_err());
+        assert_eq!(fs::read(&file).unwrap(), before);
+    }
+
+    #[test]
     fn session_authored_names_survive_single_function_rescan_without_discovering_their_siblings() {
         let (_dir, file) = directory();
         let project = Project::one(&file, "quote").unwrap();
