@@ -16,7 +16,7 @@ PRIVATE = b"# private-canary\x00\xff"
 HEADING = "Keep this draft"
 
 
-def exercise(browser, root, backup, launcher):
+def exercise(browser, root, backup, launcher, scope):
     original = fixture(root)
     command = [launcher, "hug", "design", "--web", "--no-open", "."]
     path = root / "hug.layout.toml"
@@ -41,7 +41,9 @@ def exercise(browser, root, backup, launcher):
             assert MARKER in screen and "private-canary" not in screen
             expect(button(other, "Save changes")).to_have_count(0)
             # Simulate a manual comparison, preserving other work separately.
-            hand = b"# Recorded by another editor\n[modules.'activities.py']\nlayout = 'stack'\n"
+            hand = (
+                f"# Recorded by another editor\n[{scope}]\nlayout = 'stack'\n".encode()
+            )
             path.write_bytes(hand)
             marker.rename(backup / MARKER)
             with exchange(other, "op", "rescan") as refreshed:
@@ -58,6 +60,8 @@ def exercise(browser, root, backup, launcher):
         click(editor, "Compare draft with disk")
         expect(button(editor, "Reload from disk")).to_be_enabled()
         screen = safe(editor)
+        if scope == "project":
+            assert "Resolved layout" in screen
         assert "stack" in screen and HEADING in screen and "Disk" in screen
         click(editor, "Cancel")
         expect(button(editor, "Select " + HEADING)).to_have_count(2)
@@ -72,11 +76,14 @@ def main():
     parser.add_argument("launcher", type=Path)
     with tempfile.TemporaryDirectory() as temp, sync_playwright() as playwright:
         base = Path(temp)
-        root = base / "project"
-        root.mkdir()
+        launcher = parser.parse_args().launcher.resolve()
         browser = playwright.chromium.launch()
         try:
-            exercise(browser, root, base, parser.parse_args().launcher.resolve())
+            for index, scope in enumerate(["modules.'activities.py'", "project"]):
+                backup = base / str(index)
+                root = backup / "project"
+                root.mkdir(parents=True)
+                exercise(browser, root, backup, launcher, scope)
         finally:
             browser.close()
     print(

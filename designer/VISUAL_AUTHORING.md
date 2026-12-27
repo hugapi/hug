@@ -14,7 +14,9 @@ beta installation untouched during these checks.
    folder. Run `hug design .` or `hug design --web .` there with a matched
    development build.
 2. Exclude **Export Activity**. Add a heading and use **Insert content**
-   to add a paragraph. Select **Activities Result** and choose **Move up**.
+   to add a paragraph. Insert a **Row**. Select **Create Activity Form**
+   and choose **Nest in previous container**, then do the same for
+   **Activities Result**.
 3. Choose **Wide**, then **Table**. Move timestamp up once so the order is
    title, timestamp, author. Choose **Narrow**, then **Cards**. Map the
    title to `title` and the subtitle to `author`. Compare both panes.
@@ -26,7 +28,7 @@ The fixture keeps a list in memory. Each new process starts empty. Python
 generates the timestamp. The exclusion changes this layout only. Opening
 `hug design activities.py:export_activity` still selects the function.
 
-## Acceptance checklist through build m
+## Acceptance checklist through build n
 
 ### Code first
 
@@ -80,8 +82,9 @@ generates the timestamp. The exclusion changes this layout only. Opening
 - [x] Verify confirmation, clear, retain, focus, success navigation,
   guarded row correction and stale refusal. Check applied versus draft
   filters and refusal of an unavailable choice before calling the reader.
-- [ ] Verify an explicitly mapped selection fills another form without
-  submitting or overwriting a draft. Show each read and write connection
+- [x] Verify an explicitly mapped selection fills a form only after
+  confirmation and preserves every unmapped input without submitting.
+- [ ] Show each read and write connection
   at both ends and distinguish passive results from deliberate reads.
 - [ ] Compare independently pinned desktop, tablet, iPhone, Android and
   browser sizes, light and dark appearance and enlarged text. Verify
@@ -273,6 +276,38 @@ limit is 1 MiB, 4,194,304 pixels and 8,192 pixels on either side. The
 thumbnail is at most 384 by 384 pixels, with up to 768 KiB of base64
 pixel data. A page guard does not protect a public asset mount.
 
+### Matched Linux build n
+
+Studio `a4b15275` with core and renderer `fd80b9c0` used separate
+installed studio and app-only environments. The studio wheel SHA-256 was
+`2fadeeef695f08a1aaf29a57afed1fa944f3f6712779ef05b3a22fb9e18878c4`.
+
+* In Chromium the form and table occupied two 510-pixel columns at a
+  viewport width of 1,350. At 390 the cards followed the form with an
+  18-pixel gap. Resizing back retained both unsent values. The app made
+  one write and one refresh. The editor showed both arrangements again
+  after reopening. Measurements used Flutter accessibility bounds.
+* On a fresh activity module choose **Activities Result**, **Selection**
+  and `title`. Choose **Prefill a form**, select `create_activity` and
+  map `activity.title` from `title`. The browser rehearsal cancelled the
+  first review, saved the mapping, then submitted one record independently.
+  Selecting a row and cancelling left the draft intact. **Replace fields**
+  copied the title, retained the unsent author and focused the title.
+  Clearing the selection issued no request. Disconnecting required a
+  separate reviewed change. Only visible plain text on a shared selection
+  with no width or target variants can feed this draft.
+* The workshop browser rehearsal measured a 14-pixel spacing change,
+  a label override and a hidden paragraph. The title, station and notes
+  survived the breakpoint without requests. The station choices were
+  fixed. No live lookup provider was exercised here.
+* The interrupted-save simulation covered an inherited project layout
+  as well as a module setting. The comparison showed the resolved change
+  and cancellation preserved both the draft and the external edit.
+* A private Linux desktop opened the schedule, timeline and calendar
+  without changing settings or creating the schedule database. The
+  optional occurrence showed **Not set** in both simulated panes.
+  This is desktop evidence only. The phone sizes above are simulations.
+
 ### Reproduce the browser checks
 
 Use the scripts in this checkout from the `designer` directory. The
@@ -283,6 +318,9 @@ and its Flutter renderer for `$runtime`. The checks use temporary projects.
 
 ```sh
 python -IB flutter/rehearse_visual.py "$studio" --app-launcher "$runtime"
+python -IB flutter/rehearse_activity_row.py "$studio" --app-launcher "$runtime"
+python -IB flutter/rehearse_prefill.py "$studio" --app-launcher "$runtime"
+python -IB flutter/rehearse_workshop_targets.py "$studio" --app-launcher "$runtime"
 python -IB flutter/rehearse_blank.py "$studio" --app-launcher "$runtime"
 python -IB flutter/rehearse_nested.py "$studio" --app-launcher "$runtime"
 ```
