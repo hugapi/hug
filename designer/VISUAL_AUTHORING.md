@@ -90,6 +90,12 @@ development builds, unrelated to the active beta slots.
 | e5c9eb78 | c39affd0 | Isolated Linux desktop editor under KWin saved the fictional module layout and left the source and import sentinel untouched. Independent native app showed a generated timestamp, retained the unsent second entry through a 472 px window and back. No separate native refresh count in this check. |
 | 69aa6b84 | 564a8a71 | Installed Chromium repeated the activity workflow, then used a blank folder, typed record, stale-layout rejection, reviewed save, disposable Vim adapter at the stub, implementation, reopen and independent app correction. A third run nested the two tools in tabs, curated membership, added a new function, explicitly included and undid it, and kept a draft while switching tabs. |
 | 69aa6b84 | 564a8a71 | Native Linux editor started blank and saved a dataclass with generated timestamp, writer stub, process-local list, reader and a separate heading override. No native editor handoff or independent blank-project run in this check. |
+| 56796e21 | 6dc3118e | KWin desktop started empty, created a record, opened the exact placeholder line in a disposable Vim adapter, picked up the one-line implementation and closed. The independent desktop app submitted Welding by Ari and displayed one timestamped entry. The generated list is process-local. |
+| 6e32c8e6 | 2ca0796c | Chromium cancelled a field launch without importing the module, then reviewed and ran it. Author received focus with no writes. Stop closed the app. Other trials covered a multiline input, rejected mappings, chart, summary, local selection, calendar and structured output. |
+| 597a36b6 | a26563a8 | A reviewed guarded correction bound identity, revision and public fields. Two fictional sessions selected without submitting. One saved and the stale draft stayed intact in the other. A separate trial changed label, hint and rows in both previews, restored comments byte for byte with undo and rejected a stale inverse. |
+| 597a36b6 | a26563a8 | A custom presentation and companion table shared a snapshot. One simulated clock minute preserved the draft and issued no requests. The next submission caused a single read. |
+| 985d4cb9 | 7485ea6f | Chromium repeated the guarded correction. A public form stayed put on invalid input and navigated once after success. Back returned to a cleared field. The test used a semantics event to refocus after Back. A separate narrow result mapping kept a completed interval at 15 minutes while an open interval advanced from 10 to 11 without rereading. |
+| 985d4cb9 | 7485ea6f | Twice linked and detached a shared card, changed only one heading, reset its narrow override and verified both saved states in an independent browser app at 390 and 1300 pixels. |
 
 Reproduce with isolated launcher wrappers accepting `hug` followed by CLI
 arguments, one with studio and one with only the two runtime wheels.
@@ -99,3 +105,19 @@ python -IB flutter/rehearse_visual.py "$studio" --app-launcher "$runtime"
 python -IB flutter/rehearse_blank.py "$studio" --app-launcher "$runtime"
 python -IB flutter/rehearse_nested.py "$studio" --app-launcher "$runtime"
 ```
+
+The following independent workflows use the same two launchers.
+
+```sh
+for trial in fields workshop views custom correction navigation elapsed reuse
+do
+    python -IB "flutter/rehearse_${trial}.py" "$studio" --app-launcher "$runtime" || exit 1
+done
+python -IB flutter/rehearse_focus.py "$studio"
+```
+
+The reference preview originally filled a numeric example ID before a
+record was chosen. A reference now starts empty. Keep that distinction
+when projecting controls in a page, module or selected function. A
+required boolean selector carries string choices. A checkbox carries a
+boolean. Neither projection runs application validation.
