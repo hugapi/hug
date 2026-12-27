@@ -28,7 +28,7 @@ The fixture keeps a list in memory. Each new process starts empty. Python
 generates the timestamp. The exclusion changes this layout only. Opening
 `hug design activities.py:export_activity` still selects the function.
 
-## Acceptance checklist through build n
+## Acceptance checklist through build r
 
 ### Code first
 
@@ -75,7 +75,9 @@ generates the timestamp. The exclusion changes this layout only. Opening
 - [x] Exercise tables, cards, timeline, calendar, chart, summary, local
   selection and projected JSON. Share a custom view and companion table
   without an extra read. Reject incompatible mappings.
-- [ ] Verify Automatic, list and grid as installed choices. Check every
+- [x] Verify Automatic, list and grid in installed Chromium studio and the
+  independent app, including a shared list and explicit width overrides.
+- [ ] Check every
   view against the same public projection including search, tooltips and
   accessible text. Preserve selection and pagination by identity. Check
   limits, number formats, badges, grouping and reuse across both hosts.
@@ -110,6 +112,9 @@ generates the timestamp. The exclusion changes this layout only. Opening
   a desktop-created module through a browser edit and back to desktop.
 - [x] Promote a blank heading and paragraph into a Python page. Cancel
   before writing, then save, undo, redo, reopen and run independently.
+- [x] Start a layout without Python, retain the sketch while selecting
+  an existing function or creating and implementing a typed stub, and
+  review a layout-only edit. Verify the independent browser app.
 - [ ] Start with unbound inputs, results and navigation. Bind existing
   code or generate typed stubs. Promote a working group to a page and
   to a reusable section. Preserve identities, overrides, opaque code and
@@ -308,6 +313,84 @@ installed studio and app-only environments. The studio wheel SHA-256 was
   optional occurrence showed **Not set** in both simulated panes.
   This is desktop evidence only. The phone sizes above are simulations.
 
+### Project and package Run
+
+Studio `f1df39b8` with core `30ef4669` passed installed Chromium
+checks for both a five-file and a 262-file project. Review the project or
+package, then select and review a module in the running application. Search
+stayed inside the chosen package. Cancelling module review left import and
+call sentinels untouched. The editor refused a stale catalog. The catalog
+check compares the immediate entries and does not certify all transitive
+dependencies. Guarded pages use a dedicated sign-in launch. A private Linux
+desktop trial opened the package picker and showed its two child packages.
+
+The core team activated studio wheel
+`7570cd237664064a65db4e02544d45e87a88a0e3786796f8c53bfb658ecfd994`
+with core `a1de8d6c` after a separate rehearsal including rollback. The
+previous installation remains available. Later builds below are isolated.
+
+In the gallery rehearsal, the independent Chromium application showed a
+horizontal grid at 1390 logical pixels, an automatic table at 599 and
+automatic cards at 370. Resetting the wide view restored the inherited
+list. Resizing made no additional POST requests. The omitted shelf and
+private fields stayed out of the tested projection.
+
+### Bind a sketch to Python
+
+Studio `d180e317` with core `a1de8d6c`, protocol 28, wheel
+`c9839cc330fef23903c7bdc160a038188cc5079bddda31007111f09a68fb553b`,
+passed 188 widget tests. In a scratch directory, sketch a heading and a
+paragraph. Choose **Bind Python** to rescan for a function or choose
+**New function**. Review and save the typed stub before opening it in the
+configured editor. Implement its body and bind again. Going back restores
+the sketch, with a discard decision for edits since binding. The reviewed
+layout places the selected tool after the sketch and retains other tools
+and membership.
+
+The installed Chromium rehearsal exercised both routes, closed studio and
+ran both apps without studio installed. The activity, responsive row,
+hierarchy, blank collection, workshop targets, recovery marker and project
+browser checks also passed. The prefill test mixed pointer and synthetic
+input during focus changes. Using a pointer for Clear selection passed
+three consecutive trials without delays or extra submissions.
+
+### Desktop and recovery checks
+
+On private Linux desktop p, a file and the same module in a project with
+two nested packages both opened the canvas. The file exercise excluded
+Export, added Workshop and Record each visit, moved Activities and saved a
+wide table and narrow cards with title and author. Reopening preserved
+ten lines of settings and the Python bytes. After submit the independent
+app kept a second draft across 1280 → 450 → 1280. Request counts were
+measured separately in Chromium.
+
+In Chromium the preview exercise changed six sizes, platform, renderer,
+appearance, text scale and ten synthetic states without invoking an app.
+During grouped save and undo we interrupted the installed backend between
+file changes. Both p and q retained the journal, blocked saves and Run
+review and recognized manual restoration preserving a concurrent edit.
+
+### Independent manual forms and paged history
+
+Studio q at `5e7f8c96` and core `4fc0620a` allowed a manual form to hide
+by viewport after checking for dependencies. A pending form crossing 600
+pixels stayed visible for the reply. Explicit dismissal kept the draft.
+This setting does not change authority. The center of a single input's
+accessibility box could overlap Submit in the active beta and in q.
+Use keyboard focus there. The field boundary in `09f4f30e` passed pointer
+checks at 390, 600 and 1040 pixels. Initial result focus still needed a
+separate boundary.
+
+Studio r at `e20c986c`, wheel
+`3854852e5b381f91b6eab831e81c458d7ed3e998277e92d1db763be19d3056da`,
+with core and renderer from `09f4f30e`, passed two Chromium paging trials.
+The Station filter, two synthetic records and a disabled Older action
+appeared without cursor or limit inputs. Excluding the last writer was
+refused. Review, save and reopen left the import marker and database absent.
+After studio closed the independent app paged backward and forward, kept
+the applied filter distinct from the draft and made one write and one
+filtered refresh on submit.
+
 ### Reproduce the browser checks
 
 Use the scripts in this checkout from the `designer` directory. The
@@ -329,11 +412,11 @@ The following independent workflows use the same two launchers.
 
 ```sh
 for trial in fields workshop views custom correction navigation elapsed reuse visibility \
-    field_target hierarchy image website filters promotion
+    field_target hierarchy image website filters promotion bind gallery paging manual_visibility
 do
     python -IB "flutter/rehearse_${trial}.py" "$studio" --app-launcher "$runtime" || exit 1
 done
-for trial in focus inputs recovery page_run schedule image_preview
+for trial in focus inputs recovery page_run schedule image_preview project_browser previews interrupt
 do
     python -IB "flutter/rehearse_${trial}.py" "$studio" || exit 1
 done
