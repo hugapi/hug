@@ -6,6 +6,8 @@ import 'package:flutter/foundation.dart' show listEquals;
 import 'package:flutter/services.dart' show LogicalKeyboardKey;
 import 'package:material_ui/material_ui.dart';
 
+import 'appearance.dart' show HugAppearance, resolveAppearance;
+
 part 'record_views.dart';
 part 'record_clock.dart';
 
@@ -1844,7 +1846,7 @@ class HugRecords extends StatelessWidget {
         )) {
       return const Text('Cannot display these entries.');
     }
-    final view = _RecordView.resolve(this, MediaQuery.sizeOf(context).width);
+    final view = _RecordView.resolve(this, HugAppearance.targets(context));
     if (view == null) {
       // Never fall back to displaying every column after a stale field edit.
       return const Text('Check the result view and its fields in studio.');
@@ -1875,19 +1877,25 @@ class _RecordView extends StatelessWidget {
   final int? metric;
   final List<String> names;
 
-  static Widget? resolve(HugRecords source, double width) {
+  static Widget? resolve(HugRecords source, Set<String> axes) {
     final names = source.fieldNames ?? source.columns;
     if (names.length != source.columns.length ||
         names.any((c) => c is! String) ||
         (source.presentation != null && names.toSet().length != names.length)) {
       return null;
     }
-    final shared = source.presentation?['shared'];
-    final target = source.presentation?[width < 600 ? 'narrow' : 'wide'];
-    if (shared != null && shared is! Map || target != null && target is! Map) {
-      return null;
-    }
-    final props = {if (shared is Map) ...shared, if (target is Map) ...target};
+    final presentation = source.presentation ?? const <String, dynamic>{};
+    final extra = presentation['targets'];
+    if (extra != null && extra is! Map<String, dynamic>) return null;
+    final rules = {
+      for (final key in ['shared', 'narrow', 'wide'])
+        if (presentation[key] != null) key: presentation[key],
+      if (extra is Map<String, dynamic>) ...extra,
+    };
+    if (rules.values.any((v) => v is! Map<String, dynamic>)) return null;
+    final props = resolveAppearance([
+      {'rules': rules},
+    ], axes);
     final kind = props['kind'] ?? 'auto';
     if (!const {
       'auto',

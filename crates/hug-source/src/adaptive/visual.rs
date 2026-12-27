@@ -125,6 +125,8 @@ pub struct Views {
     pub narrow: Option<View>,
     #[serde(skip_serializing_if = "Option::is_none")]
     pub wide: Option<View>,
+    #[serde(skip_serializing_if = "BTreeMap::is_empty")]
+    pub targets: BTreeMap<String, View>,
 }
 
 #[derive(Clone, Debug, Default, PartialEq, Serialize, Deserialize)]
@@ -200,9 +202,94 @@ impl Views {
         if self == &Self::default() {
             return Err("Choose a result view or remove this override.".into());
         }
-        for view in [&self.shared, &self.narrow, &self.wide]
-            .into_iter()
-            .flatten()
+        if self.targets.is_empty() {
+            for view in [&self.shared, &self.narrow, &self.wide]
+                .into_iter()
+                .flatten()
+            {
+                Self::check_view(shape, view, self.shared.as_ref())?;
+            }
+            return Ok(());
+        }
+        let mut rules = self.targets.clone();
+        if rules.len() > 48
+            || ["shared", "narrow", "wide"]
+                .iter()
+                .any(|name| rules.contains_key(*name))
+        {
+            return Err(
+                "Keep width and shared settings outside targets and use at most 48 result targets."
+                    .into(),
+            );
+        }
+        for (key, view) in [
+            ("shared", &self.shared),
+            ("narrow", &self.narrow),
+            ("wide", &self.wide),
+        ] {
+            if let Some(view) = view {
+                rules.insert(key.into(), view.clone());
+            }
+        }
+        super::appearance::check_targets(&rules)?;
+        // Every intersection must remain valid, including less specific
+        // properties inherited across different axes (web vs narrow+dark).
+        let mut combinations = BTreeSet::new();
+        let mut candidates = vec![BTreeSet::<&str>::new()];
+        for axis in [
+            &["native", "web"][..],
+            &["narrow", "wide"],
+            &["light", "dark"],
+            &["linux", "android", "ios", "macos", "windows"],
+        ] {
+            let old = candidates.clone();
+            for token in axis {
+                for base in &old {
+                    let mut axes = base.clone();
+                    axes.insert(*token);
+                    candidates.push(axes);
+                }
+            }
+        }
+        for axes in candidates {
+            let mut matching: Vec<_> = rules
+                .keys()
+                .filter(|key| *key == "shared" || key.split('+').all(|a| axes.contains(a)))
+                .collect();
+            matching.sort_by_key(|key| {
+                if *key == "shared" {
+                    0
+                } else {
+                    key.split('+').count()
+                }
+            });
+            if matching.is_empty() || !combinations.insert(matching.clone()) {
+                continue;
+            }
+            let view = &rules[matching.pop().unwrap()];
+            let mut inherited = serde_json::Map::new();
+            for key in matching {
+                inherited.extend(
+                    serde_json::to_value(&rules[key])
+                        .unwrap()
+                        .as_object()
+                        .unwrap()
+                        .clone(),
+                );
+            }
+            let parent = if inherited.is_empty() {
+                None
+            } else {
+                Some(
+                    serde_json::from_value::<View>(serde_json::Value::Object(inherited))
+                        .map_err(|_| "Check inherited result settings.")?,
+                )
+            };
+            Self::check_view(shape, view, parent.as_ref())?;
+        }
+        Ok(())
+    }
+    fn check_view(shape: &ResultShape, view: &View, base: Option<&View>) -> Result<(), String> {
         {
             if !matches!(
                 view.kind.as_str(),
@@ -221,7 +308,7 @@ impl Views {
             ) {
                 return Err("Choose a supported result view.".into());
             }
-            let base = self.shared.as_ref();
+
             let fields = view
                 .fields
                 .as_ref()
@@ -499,12 +586,16 @@ mod result_tests {
             r#"{"shared":{"kind":"calendar","time":"at"},"narrow":{"kind":"timeline"}}"#,
             r#"{"shared":{"kind":"json"},"wide":{"kind":"selection","title":"name"}}"#,
             r#"{"wide":{"kind":"summary"}}"#,
+            r#"{"narrow":{"kind":"cards","title":"name"},"targets":{"web+narrow":{"kind":"selection"}}}"#,
             r#"{"shared":{"kind":"custom","title":"name","badge":"amount","group":"at","format":"uppercase","icon":"task","companion":"table"},"narrow":{"kind":"cards","fields":["name"]}}"#,
         ] {
             check(text).unwrap();
         }
         for text in [
             r#"{"wide":{"kind":"chart"}}"#,
+            r#"{"wide":{"kind":"table"},"targets":{"web":{"kind":"cards"}}}"#,
+            r#"{"targets":{"native":{"kind":"list","fields":["amount"]},"narrow+dark":{"kind":"cards","title":"name"}}}"#,
+            r#"{"targets":{"narrow":{"kind":"cards"}}}"#,
             r#"{"wide":{"kind":"custom"}}"#,
             r#"{"shared":{"kind":"custom","title":"name","badge":"amount"},"wide":{"kind":"custom","fields":["name"]}}"#,
             r#"{"wide":{"kind":"custom","title":"name","group":"_private"}}"#,
