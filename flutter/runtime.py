@@ -1305,7 +1305,66 @@ def _visible_block(presentation, names, location):
     return True
 
 
-def _visual_nodes(session, forms, presentation):
+def _manual_form(session, form, functions, forms):
+    """Recheck the live counterpart of a statically independent placement."""
+    from dataclasses import is_dataclass
+    from typing import get_origin
+
+    from hug._signatures import _hide_default
+
+    key = form["id"]
+    fields = form.get("fields")
+    if (
+        form["kind"] != "form"
+        or not fields
+        or key not in session.forms
+        or key in session.tables
+        or key in session.record_columns
+        or key in session.channels
+        or any(key in f.get("refresh", "").split() for f in forms)
+        or any(f.get("prefill", {}).get("target") == key for f in forms)
+    ):
+        return False
+    for field in fields:
+        name = field["name"]
+        if (
+            "." in name
+            or name.startswith("_")
+            or _hide_default(name)
+            or (key, name) in session.references
+            or field["kind"]
+            not in {
+                "str",
+                "nonempty",
+                "int",
+                "float",
+                "bool",
+                "choice",
+                "email",
+                "date",
+                "time",
+                "datetime",
+            }
+            or any(k in field for k in ("requirement", "available_if", "reference"))
+        ):
+            return False
+    for fn, signature in functions:
+        if fn.__name__ == key:
+            result = signature.return_annotation
+            return (
+                not is_dataclass(result)
+                and get_origin(result) is not list
+                and not hasattr(fn, "__hug_refresh__")
+                and not any(
+                    fn in vars(other).get("__hug_refresh__", ())
+                    for other, _ in functions
+                )
+                and set(signature.parameters) == {f["name"] for f in fields}
+            )
+    return False
+
+
+def _visual_nodes(session, forms, presentation, functions=()):
     """Place already approved controls. The design must never resolve a callable."""
     visual = presentation["visual"]
     design = visual["design"]
@@ -1385,7 +1444,7 @@ def _visual_nodes(session, forms, presentation):
                 result[key] = placement[key]
         return result
 
-    def place(block, nested=False):
+    def place(block, nested=False, in_tabs=False):
         if block["kind"] == "reuse":
             block = expand(block)
         kind = block["kind"]
@@ -1393,6 +1452,21 @@ def _visual_nodes(session, forms, presentation):
             control = tools.pop(block["target"], None)
             if control is None:
                 return None
+            if any("visible" in v for v in block.get("variants", {}).values()):
+                target = block["target"]
+                if (
+                    in_tabs
+                    or presentation["layout"] == "sidebar"
+                    or target in design.get("forms", {})
+                    or target in design.get("results", {})
+                    or not _manual_form(session, control, functions, forms)
+                ):
+                    raise Unsupported(
+                        "Reset target visibility in hug studio. Only independent manual forms can be hidden."
+                    )
+                return dict(
+                    block, visual_block=True, control=control, manual_visibility=True
+                )
             if (
                 not nested
                 and block.keys() <= {"id", "kind", "target"}
@@ -1404,7 +1478,7 @@ def _visual_nodes(session, forms, presentation):
             items = [
                 node
                 for child in block.get("children", [])
-                if (node := place(child, True)) is not None
+                if (node := place(child, True, in_tabs or kind == "tabs")) is not None
             ]
             return dict(block, visual_block=True, children=items)
         if kind in ("heading", "text", "spacer"):
@@ -1616,7 +1690,7 @@ def prepare(session, module, path, names, aw, text_review, presentation=None):
         if group := groups.get(form["id"]):
             form["group"] = group
     if "visual" in presentation:
-        forms = _visual_nodes(session, forms, presentation)
+        forms = _visual_nodes(session, forms, presentation, functions)
     if len(forms) == 1:
         session.root = forms[0]
         _style(session.root, session.appearance)

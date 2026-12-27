@@ -32,7 +32,7 @@ mod script;
 mod surfaces;
 pub use checks::{
     analyze_editor, analyze_editor_workspace, check, check_text, check_with_examples, Diagnostic,
-    EditorAnalysis, Span,
+    EditorAnalysis, Span, StorageField,
 };
 pub use hover::FieldHover;
 pub use imports::local_imports;
@@ -121,6 +121,32 @@ fn declarations_from_text(path: &Path, text: &str) -> Result<(Vec<Symbol>, Regis
     let body = &parsed.syntax().body;
     let symbols = select_body(path, text, body, script, false, |_| true, None)?;
     Ok((symbols, surfaces::registration(body)))
+}
+
+/// File-level input and storage declarations from the same parsed revision.
+pub fn inspect_data(
+    root: &Path,
+    file: &Path,
+) -> Result<(Vec<crate::Symbol>, Vec<StorageField>), String> {
+    let path = crate::python_file(root, file)?;
+    let text = source::read(&path)?;
+    let (parsed, script) = parse_source(&path, &text)?;
+    let body = &parsed.syntax().body;
+    let symbols = select_body(&path, &text, body, script, false, |_| true, None)?;
+    let mut fields = vec![];
+    if text.contains("collection") && text.contains("dataclass") {
+        let exports = exports::read(body).map_err(|e| e.reason.to_string())?;
+        let mut bindings = None;
+        let hints = aliases::collect(body, &exports, &mut bindings);
+        fields = checks::storage::collect(
+            body,
+            &exports,
+            &hints,
+            bindings.get_or_insert_with(|| bindings::Names::collect(body)),
+            |_, _, _, _| {},
+        );
+    }
+    Ok((symbols, fields))
 }
 
 pub(super) fn index(

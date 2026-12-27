@@ -114,19 +114,36 @@ pub fn print_rules(f: &StaticField, indent: &str) {
     }
 }
 
-pub fn inspect(symbols: &[Symbol], named: bool, json: bool) -> Result<u8, String> {
+pub fn inspect(
+    symbols: &[Symbol],
+    storage: &[source::StorageField],
+    named: bool,
+    json: bool,
+) -> Result<u8, String> {
     if symbols.iter().any(|s| !s.public) {
         return Err("Choose a public function for data inspection.".into());
     }
     if json {
         let functions: Vec<_> = symbols.iter().map(|s| report(s, named)).collect();
-        println!(
-            "{}",
-            json!({"version":1,"evidence":"source","functions":functions})
-        );
+        let mut summary = json!({"version":1,"evidence":"source","functions":functions});
+        if !storage.is_empty() {
+            summary["storage_fields"] = json!(storage);
+        }
+        println!("{summary}");
         return Ok(0);
     }
     println!("Source only. No imports or calls. Check exposure and effects separately.");
+    if !storage.is_empty() {
+        println!("Public storage declarations (partial). Check field support with hug check --strict FILE.py.");
+        for f in storage {
+            let nullable = if f.nullable { " | None" } else { "" };
+            let generated = if f.init_false { "   init=False" } else { "" };
+            println!(
+                "  {}.{}   {}{nullable}{generated}",
+                f.record, f.name, f.kind
+            );
+        }
+    }
     if symbols.is_empty() {
         println!("No public functions found. Check __all__ and names beginning with _.");
     }

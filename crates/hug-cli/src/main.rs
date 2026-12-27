@@ -795,11 +795,8 @@ fn dispatch() -> Result<u8, String> {
             return adaptive::inspect(&root, &target, json);
         }
         if data {
-            return data::inspect(
-                &source::discover_file(&root, Path::new(&target))?,
-                false,
-                json,
-            );
+            let (symbols, storage) = source::inspect_data(&root, Path::new(&target))?;
+            return data::inspect(&symbols, &storage, false, json);
         }
         return static_tools::list(&root, &target, json, form_drafts);
     }
@@ -834,7 +831,7 @@ fn dispatch() -> Result<u8, String> {
         })?,
     };
     if data {
-        return data::inspect(&[s], true, json);
+        return data::inspect(&[s], &[], true, json);
     }
     let label = location(&root, &s);
     let named = target != "." && !target.ends_with(".py");
