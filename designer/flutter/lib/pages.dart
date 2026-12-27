@@ -21,10 +21,11 @@ Future<bool?> editPages(
   Data project, {
   int? target,
   ValueChanged<int>? onSelected,
+  Data? sketchRoot,
 }) => Navigator.of(context).push<bool>(
   MaterialPageRoute(
     fullscreenDialog: true,
-    builder: (_) => _Pages(request, project, target, onSelected),
+    builder: (_) => _Pages(request, project, target, onSelected, sketchRoot),
   ),
 );
 
@@ -49,10 +50,17 @@ Iterable<_Layer> _layers(Data node, [List<int> path = const []]) sync* {
 }
 
 class _Pages extends StatefulWidget {
-  const _Pages(this.request, this.project, this.target, this.onSelected);
+  const _Pages(
+    this.request,
+    this.project,
+    this.target,
+    this.onSelected,
+    this.sketchRoot,
+  );
   final Request request;
   final Data project;
   final int? target;
+  final Data? sketchRoot;
   final ValueChanged<int>? onSelected;
 
   @override
@@ -63,6 +71,8 @@ class _PagesState extends State<_Pages> {
   final scroll = ScrollController();
   late int? selected = widget.target;
   late Data catalog = widget.project;
+  // Keep the sketch across retries, but never seed another new page with it.
+  late Data? pendingSketch = widget.sketchRoot;
   Data? opened;
   _Draft? draft;
   bool busy = true, wrote = false;
@@ -100,6 +110,7 @@ class _PagesState extends State<_Pages> {
     setState(() {
       draft = null;
       selected = target;
+      if (target != null) pendingSketch = null;
       opened = null;
       problem = null;
       busy = true;
@@ -141,7 +152,7 @@ class _PagesState extends State<_Pages> {
         }
         opened = doc;
       } else if (creating && canCreate) {
-        draft = _Draft('create', catalog);
+        draft = _Draft('create', catalog, sketchRoot: pendingSketch);
       }
     } catch (e) {
       problem = _message(e);

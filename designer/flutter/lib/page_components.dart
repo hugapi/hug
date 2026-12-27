@@ -89,6 +89,7 @@ class _Draft {
     this.catalog, {
     this.doc,
     this.layer,
+    this.sketchRoot,
     int? gap,
     Data? function,
   }) {
@@ -158,6 +159,7 @@ class _Draft {
   final String kind;
   final Data catalog;
   final Data? doc;
+  final Data? sketchRoot;
   final _Layer? layer;
   bool changed = false;
   String heading = 'Welcome',
@@ -316,19 +318,21 @@ class _Draft {
       'path': _filename(_required(filename, 'a file name')),
       'name': _required(name, 'a page function'),
       'route': _required(route, 'a route'),
-      'root': {
-        'kind': 'column',
-        'children': [
+      'root':
+          sketchRoot ??
           {
-            'kind': 'heading',
-            'level': 1,
-            'text': _required(heading, 'a page heading'),
+            'kind': 'column',
+            'children': [
+              {
+                'kind': 'heading',
+                'level': 1,
+                'text': _required(heading, 'a page heading'),
+              },
+              if (text.trim().isNotEmpty) _component('text'),
+              if (writer != null) _component('form'),
+              if (reader != null) _component('table'),
+            ],
           },
-          if (text.trim().isNotEmpty) _component('text'),
-          if (writer != null) _component('form'),
-          if (reader != null) _component('table'),
-        ],
-      },
     },
     if (actor != null) 'actor': _source(actor!),
   };
@@ -507,8 +511,10 @@ class _EditorState extends State<_Editor> {
     final actors = _items(d.catalog['actors']);
     return [
       _heading('Page details'),
-      input('Page heading', d.heading, (s) => d.heading = s),
-      input('Introduction', d.text, (s) => d.text = s, multiline: true),
+      if (d.sketchRoot == null) ...[
+        input('Page heading', d.heading, (s) => d.heading = s),
+        input('Introduction', d.text, (s) => d.text = s, multiline: true),
+      ],
       if (d.kind == 'create')
         input('New Python file', d.filename, (s) => d.filename = s),
       input('Page function', d.name, (s) => d.name = s),
@@ -525,25 +531,63 @@ class _EditorState extends State<_Editor> {
             () => d.actor = actors.where((a) => a['target'] == v).firstOrNull,
           ),
         ),
-      _banner(
-        d.actor == null
-            ? 'Anyone who reaches this route can use its controls and see the displayed data.'
-            : 'Verify that ${_title(d.actor!)} authenticates requests. Check access inside the writer and reader.',
-      ),
-      _heading('Add a form or table'),
-      if (d.sources.isEmpty)
-        const Text(
-          'No eligible sibling functions. You can save the page now and add controls after implementing functions in Python.',
-        )
-      else ...[
-        _Sources(
-          d.sources,
-          (choice) => update(() => d.select(choice.role, choice.target)),
+      if (d.sketchRoot case final root?) ...[
+        _banner(
+          d.actor == null
+              ? 'Anyone who reaches this route can read this content.'
+              : 'Verify that ${_title(d.actor!)} authenticates requests before showing this content.',
         ),
-        ...role('form'),
-        ...role('table'),
+        _heading('Canvas content'),
+        const Text('Return to the canvas to edit this content before saving.'),
+        for (final layer in _layers(root)) _sketchLayer(layer),
+      ] else ...[
+        _banner(
+          d.actor == null
+              ? 'Anyone who reaches this route can use its controls and see the displayed data.'
+              : 'Verify that ${_title(d.actor!)} authenticates requests. Check access inside the writer and reader.',
+        ),
+        _heading('Add a form or table'),
+        if (d.sources.isEmpty)
+          const Text(
+            'No eligible sibling functions. You can save the page now and add controls after implementing functions in Python.',
+          )
+        else ...[
+          _Sources(
+            d.sources,
+            (choice) => update(() => d.select(choice.role, choice.target)),
+          ),
+          ...role('form'),
+          ...role('table'),
+        ],
       ],
     ];
+  }
+
+  Widget _sketchLayer(_Layer layer) {
+    final node = layer.node;
+    final label = switch (node['kind']) {
+      'heading' => 'Heading ${node['level']}',
+      'text' => 'Paragraph',
+      'column' => 'Column',
+      'row' => 'Row',
+      _ => '${node['kind']}',
+    };
+    return Padding(
+      padding: EdgeInsetsDirectional.only(
+        start: layer.path.length.clamp(0, 4) * 14.0,
+        top: 12,
+      ),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          Text(
+            '${_address(layer.path)} · $label',
+            style: Theme.of(context).textTheme.labelLarge,
+          ),
+          if (node['text'] case final String text) Text(text),
+        ],
+      ),
+    );
   }
 
   List<Widget> insert() => [

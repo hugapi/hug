@@ -88,6 +88,26 @@ class _CanvasState extends State<_Canvas> {
   bool get creating => sketch != null;
   Data? get unfinished => model.source['unfinished'];
 
+  Future<void> createPage() => guard(() async {
+    final root = model.pageSketch();
+    final project = await widget.request({'op': 'rescan'});
+    if (project['can_create'] != true ||
+        (project['targets'] as List).isNotEmpty ||
+        (project['recovery'] as List? ?? []).isNotEmpty) {
+      throw const FormatException(
+        'The blank project changed. Check the folder before creating a page.',
+      );
+    }
+    if (!mounted) return;
+    final wrote = await editPages(
+      context,
+      widget.request,
+      project,
+      sketchRoot: root,
+    );
+    if (mounted && wrote == true) Navigator.of(context).pop();
+  });
+
   Future<void> collection() => guard(_addRecord);
   Future<void> _addRecord() async {
     final values = await recordPlan(context, initial: retryRecord ?? sketch);
@@ -431,6 +451,12 @@ class _CanvasState extends State<_Canvas> {
           Wrap(
             crossAxisAlignment: WrapCrossAlignment.center,
             children: [
+              if (blank && model.blocks.isNotEmpty)
+                OutlinedButton.icon(
+                  onPressed: createPage,
+                  icon: const Icon(Icons.article_outlined),
+                  label: const Text('Create page from sketch'),
+                ),
               if (blank || creating)
                 FilledButton.icon(
                   onPressed: collection,

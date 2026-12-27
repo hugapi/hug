@@ -6,6 +6,7 @@ import 'package:material_ui/material_ui.dart';
 import 'controls.dart';
 import 'launch_actions.dart';
 import 'projection.dart';
+import 'pages.dart' show editPages;
 import 'visual_design.dart';
 import 'visual_inspector.dart';
 import 'visual_preview.dart';
