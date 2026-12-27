@@ -273,29 +273,25 @@ class _EditorState extends State<Editor> {
         targets = [];
         return;
       }
-      if (first && !refresh && canDesign(project['adaptive']) && mounted) {
-        await openCanvas();
-        return;
-      }
-      if (first &&
-          !refresh &&
-          project['adaptive'] != null &&
-          targets.length > 1 &&
-          targets
-                  .where((t) => (t['surfaces'] as List).contains('page'))
-                  .length !=
-              1 &&
-          mounted) {
-        await browse(enterPage: false);
-        return;
+      final authored = targets.where(
+        (t) => (t['surfaces'] as List).contains('page'),
+      );
+      if (first && !refresh && mounted && authored.isEmpty) {
+        if (canDesign(project['adaptive'])) {
+          await openCanvas();
+          return;
+        }
+        if (project['adaptive'] != null && targets.length > 1) {
+          await browse(enterPage: false);
+          return;
+        }
       }
       if (!targets.any((t) => t['target'] == selected)) {
+        // Keep all page choices in the page editor, even when a helper
+        // function appears before the first page in this module.
         final available = targets.where((t) => (t['surfaces'] as List).isEmpty);
-        final authored = targets.where(
-          (t) => (t['surfaces'] as List).contains('page'),
-        );
         selected =
-            ((authored.length == 1 ? authored.first : null) ??
+            (authored.firstOrNull ??
             available.firstOrNull ??
             targets.firstOrNull)?['target'];
       }

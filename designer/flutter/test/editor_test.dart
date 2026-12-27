@@ -128,6 +128,94 @@ Future<void> _review(WidgetTester tester) async {
 
 void main() {
   testWidgets(
+    'A helper before two pages opens the page picker, while explicit helper selection stays put',
+    (t) async {
+      final session = _Session();
+      const project = {
+        'targets': [
+          {
+            'target': 3,
+            'file': 'rates.py',
+            'name': 'calculate_shipping',
+            'surfaces': [],
+          },
+          {
+            'target': 6,
+            'file': 'rates.py',
+            'name': 'quote',
+            'surfaces': ['page'],
+          },
+          {
+            'target': 9,
+            'file': 'rates.py',
+            'name': 'packing',
+            'surfaces': ['page'],
+          },
+        ],
+      };
+      Future<Data> call(Data request) async {
+        if (request['op'] == 'open' && request['target'] == 3)
+          return session.request(request);
+        session.calls.add(request);
+        if (const ['project', 'actors', 'rescan'].contains(request['op']))
+          return {'ok': true, 'result': project};
+        final first = request['target'] == 6;
+        final name = first ? 'quote' : 'packing';
+        return {
+          'ok': true,
+          'result': {
+            'name': name,
+            'settings': 'rates.py',
+            'revision': 'v1',
+            'page': {
+              'name': name,
+              'route': first ? '/' : '/packing',
+              'root': {
+                'kind': 'heading',
+                'properties': {
+                  'text': {
+                    'value': first ? 'Shipping calculator' : 'Packing guide',
+                  },
+                },
+              },
+            },
+          },
+        };
+      }
+
+      await t.pumpWidget(Studio(request: call));
+      await t.pumpAndSettle();
+      expect(find.text('Open page'), findsOneWidget);
+      expect(find.text('Shipping calculator'), findsOneWidget);
+      expect(
+        session.calls
+            .where((r) => r['op'] == 'open')
+            .map((e) => e['target'])
+            .toSet(),
+        {6},
+      );
+      await t.tap(find.text('Open page'));
+      await t.pumpAndSettle();
+      await t.tap(find.text('packing · rates.py').last);
+      await t.pumpAndSettle();
+      expect(find.text('Packing guide'), findsOneWidget);
+      expect(session.calls.last, {'op': 'open', 'target': 9});
+      await t.tap(find.byTooltip('Close pages'));
+      await t.pumpAndSettle();
+      await t.tap(find.text('Python function'));
+      await t.pumpAndSettle();
+      await t.tap(find.text('rates.py  /  calculate_shipping').last);
+      await t.pumpAndSettle();
+      expect(session.calls.last, {'op': 'open', 'target': 3});
+      expect(find.byType(HugForm), findsOneWidget);
+      await t.tap(find.byIcon(Icons.refresh));
+      await t.pumpAndSettle();
+      expect(session.calls.last, {'op': 'open', 'target': 3});
+      expect(find.byType(HugForm), findsOneWidget);
+    },
+  );
+
+  testWidgets(
     'Public record leaves and repeatable text use inert sample controls',
     (tester) async {
       final doc = jsonDecode(jsonEncode(_Session().shipping({}))) as Data;

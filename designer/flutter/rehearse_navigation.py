@@ -56,7 +56,7 @@ def design(browser, launcher, root):
     command = [launcher, "hug", "design", "--web", "--no-open", MODULE]
     with visit(browser, root, command) as page:
         page.set_viewport_size({"width": 1450, "height": 1450})
-        pick(page, "Python function", "app.py / book")
+        expect(button(page, "Open page book · app.py")).to_be_enabled()
         click(page, "Success destination")
         pick(page, "Destination after success", "thanks · /thanks")
         with exchange(page, "op", "manage") as review:
