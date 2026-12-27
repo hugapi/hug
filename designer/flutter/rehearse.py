@@ -1,6 +1,7 @@
 """From an empty folder to a reviewed Python stub and an independent Flutter app."""
 
 import argparse
+import re
 import signal
 import subprocess
 import tempfile
@@ -237,9 +238,157 @@ def example(browser, root, launcher):
     print("Verified inert example loading, test review and disclosed result.")
 
 
+def board(browser, root, launcher, app_launcher):
+    """Create a real linked page, refuse a conflict, reverse a change and run it independently."""
+    actions = root / "posts.py"
+    app = root / "app.py"
+    marker = root / "imported"
+    source = Path(__file__).resolve().parents[2] / "examples/board/board.py"
+    actions.write_bytes(
+        b'from pathlib import Path\nPath(__file__).with_name("imported").touch()\n'
+        + source.read_bytes().split(b"@hug.page")[0]
+    )
+
+    def host(browser, studio=True):
+        return visit(
+            browser,
+            root,
+            [launcher, "hug", "design", "--web", "--no-open", "."]
+            if studio
+            else [app_launcher, "hug", "web", "--flutter", "--no-open", "app.py"],
+        )
+
+    def click(name, role="button"):
+        p.get_by_role(role, name=name, exact=True).click()
+
+    def choose(name, role="button"):
+        p.get_by_role(role, name=name).first.dispatch_event("click")
+
+    def edit(name, value):
+        el = p.get_by_role("textbox", name=name).first
+        expect(el).to_be_enabled()
+        el.dispatch_event("click")
+        expect(el).to_be_focused()
+        p.evaluate(
+            "()=>new Promise(done=>requestAnimationFrame(()=>requestAnimationFrame(()=>requestAnimationFrame(()=>done()))))"
+        )
+        p.keyboard.press("Control+a")
+        p.keyboard.type(value, delay=35)
+        expect(el).to_have_value(value)
+
+    with host(browser) as p:
+        expect(p.get_by_text("Project overview", exact=True)).to_be_attached()
+        click("Close")
+        click("New page")
+        edit("Page heading", "Community board")
+
+        def pick(field, option):
+            choose(field)
+            item = p.get_by_role("menuitem", name=option, exact=True)
+            expect(item).to_be_attached()
+            item.dispatch_event("click")
+
+        def check(label):
+            el = p.get_by_role("checkbox", name=label, exact=True)
+            expect(el).to_be_attached()
+            el.dispatch_event("click")
+            expect(el).to_be_checked()
+
+        pick("Form action", "create_post · posts.py")
+        edit("Button caption", "Post")
+        check("Clear text")
+        pick("Focus after success", "text")
+        pick("Table reader", "recent_posts · posts.py")
+        check("created")
+        check("text")
+        check("Refresh table after success")
+        pick("Table reader", "recent_posts · posts.py")
+        pick("Form action", "create_post · posts.py")
+        click("Review Python")
+        expect(p.get_by_role("button", name="Save changes")).to_be_disabled()
+        snap = p.locator("body").aria_snapshot()
+        assert "from posts import create_post, recent_posts" in snap
+        assert "refresh_on=create_post_form.success" in snap
+        assert "clear_on_success" in snap
+        assert "No access provider" in snap
+        assert not marker.exists() and not app.exists()
+        choose("Preview home")
+        expect(p.get_by_role("button", name="Post", exact=True)).to_be_disabled()
+        expect(
+            p.get_by_text("Public columns · created, text", exact=False)
+        ).to_be_attached()
+        assert "Public columns · created, text" in p.locator("body").aria_snapshot()
+        check("I reviewed the Python, access and effects.")
+        click("Save changes")
+        expect(p.get_by_role("button", name="Undo", exact=True)).to_be_attached()
+        assert app.exists() and not marker.exists()
+        original = app.read_text()
+        assert 'clear_on_success=["text"]' in original
+        assert 'columns=["created", "text"]' in original
+        assert "refresh_on=create_post_form.success" in original
+        p.set_viewport_size({"width": 375, "height": 850})
+        click("Edit text")
+        expect(p.get_by_role("heading", name="Edit text")).to_be_attached()
+        edit("Text", "Community notices")
+        click("Review Python")
+        check("I reviewed the Python, access and effects.")
+        changed = "# Edited in Python\n" + original
+        app.write_text(changed)
+        click("Save changes")
+        expect(
+            p.get_by_text("The page or companion changed", exact=False).first
+        ).to_be_attached()
+        assert app.read_text() == changed
+        click("Reload from disk")
+        click("Discard")
+        click("Edit text")
+        edit("Text", "Community notices")
+        click("Review Python")
+        check("I reviewed the Python, access and effects.")
+        click("Save changes")
+        expect(p.get_by_role("button", name="Undo", exact=True)).to_be_attached()
+        assert app.read_text() == changed.replace(
+            "Community board", "Community notices"
+        )
+        click("Undo")
+        check("I reviewed the Python, access and effects.")
+        click("Save changes")
+        expect(p.get_by_role("button", name="Redo", exact=True)).to_be_attached()
+        assert app.read_text() == changed
+        assert not marker.exists()
+    assert not marker.exists()
+    assert sorted(f.name for f in root.iterdir()) == ["app.py", "posts.py"]
+    before = {f.name: f.read_bytes() for f in root.glob("*.py")}
+    assert before["app.py"].startswith(b"# Edited in Python")
+    message = "Bring extra chair"
+    with host(browser, False) as p:
+        expect(p.get_by_role("textbox", name="Text").first).to_be_attached()
+        assert marker.exists()
+        edit("Text", message)
+        click("Post")
+        expect(p.get_by_role("textbox", name="Text").first).to_have_value(message)
+        edit("Email", "marin@example.test")
+        click("Post")
+        expect(p.get_by_role("group", name=re.compile(".*" + message))).to_be_attached()
+        expect(p.get_by_role("textbox", name="Text")).to_be_focused()
+        expect(p.get_by_role("textbox", name="Text")).to_have_value("")
+    with host(browser, False) as p:
+        expect(p.get_by_role("group", name=re.compile(".*" + message))).to_be_attached()
+        assert "marin@example.test" not in p.locator("body").aria_snapshot()
+    assert before == {f.name: f.read_bytes() for f in root.glob("*.py")}
+    print(
+        "Verified linked board, conflict, undo, validation, refresh and independent restart."
+    )
+
+
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("launcher", type=Path)
+    parser.add_argument(
+        "--app-launcher",
+        type=Path,
+        help="Also rehearse the board using a separate app-only environment.",
+    )
     args = parser.parse_args()
     start = args.launcher.resolve()
     editor = [start, "hug", "design", "--web", "--no-open", "."]
@@ -247,6 +396,9 @@ def main():
     with tempfile.TemporaryDirectory() as tmp, sync_playwright() as driver:
         browser = driver.chromium.launch()
         try:
+            if args.app_launcher:
+                with tempfile.TemporaryDirectory() as project:
+                    board(browser, Path(project), start, args.app_launcher.resolve())
             trial(browser, Path(tmp), editor, app)
             with tempfile.TemporaryDirectory() as empty:
                 greeting(browser, Path(empty), start)

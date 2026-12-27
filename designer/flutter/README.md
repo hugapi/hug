@@ -81,12 +81,15 @@ python3 -IB flutter/build.py --controls ../flutter/lib/controls.dart --out "$BUN
 python3 -B tools/flutter_wheel.py HEAD "$BUNDLE" "$WHEELS"
 "$PAIR_PYTHON" -IB flutter/test_web_host.py
 "$PAIR_PYTHON" -IB flutter/test_page_host.py
-python3 -IB flutter/rehearse.py "$TEST_LAUNCHER"
+"$PAIR_PYTHON" -IB flutter/test_installed_run.py
+python3 -IB flutter/rehearse.py "$TEST_LAUNCHER" --app-launcher "$APP_LAUNCHER"
 ```
 
 Install all three matching wheels into a disposable environment before
-the last three checks. TEST_LAUNCHER runs the supplied command using
-that environment. The rehearsal needs Chromium and Playwright. A narrow
+the last four checks. TEST_LAUNCHER runs the supplied command using
+that environment. APP_LAUNCHER must point to a separate environment with
+only hug and hug-flutter installed. The extra board rehearsal verifies a
+reviewed page, stale refusal, undo and an independent app restart. The rehearsal needs Chromium and Playwright. A narrow
 browser is not evidence of phone support. Other desktop platforms,
 phone installations, complete accessibility coverage and distribution
 licensing require separate verification.
