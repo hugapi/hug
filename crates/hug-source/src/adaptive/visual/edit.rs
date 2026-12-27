@@ -236,6 +236,43 @@ pub fn plan(
         }
         candidate.insert_str(position, &missing);
     }
+    // A reset can retire the entire generated table. Restrict cleanup to
+    // the parser's exact span and canonical empty lines. Leave hand-written
+    // tables, nested settings, trailing notes and surrounding bytes alone.
+    if *design == Design::default() {
+        if let Some(table) = parse(&candidate, scope)? {
+            // The enclosing span can cover just the header. Include each
+            // parsed value so a later key cannot change its owning table.
+            let section = table.get_ref();
+            let end = [
+                section.blocks.as_ref().map(Spanned::span),
+                section.forms.as_ref().map(Spanned::span),
+                section.results.as_ref().map(Spanned::span),
+                section.prefills.as_ref().map(Spanned::span),
+            ]
+            .into_iter()
+            .flatten()
+            .map(|r| r.end)
+            .max()
+            .unwrap_or(table.span().end);
+            let span = table.span().start..end;
+            let mut lines = candidate[span.clone()].lines();
+            let tail = &candidate[span.end..];
+            if lines.next() == Some(header.as_str())
+                && lines.next() == Some("version = 1")
+                && lines.all(|line| {
+                    matches!(
+                        line,
+                        "blocks = []" | "forms = {  }" | "results = {  }" | "prefills = {  }"
+                    )
+                })
+                && (tail.is_empty() || tail.starts_with(newline))
+            {
+                let end = span.end + if tail.is_empty() { 0 } else { newline.len() };
+                candidate.replace_range(span.start..end, "");
+            }
+        }
+    }
     if super::describe(symbols, &candidate, scope)?.design != *design {
         return Err("Review the visual layout manually. Its effective values differ.".into());
     }

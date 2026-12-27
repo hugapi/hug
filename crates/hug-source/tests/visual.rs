@@ -33,6 +33,7 @@ fn review_preserves_unrelated_text_and_hidden_placements() {
     assert!(!serde_json::to_string(&desc).unwrap().contains("_internal"));
     assert_eq!(plan(&symbols, &saved, SCOPE, &design).unwrap(), saved);
     let cleared = plan(&symbols, &saved, SCOPE, &Design::default()).unwrap();
+    assert_eq!(cleared, BASE);
     assert_eq!(
         describe(&symbols, &cleared, SCOPE).unwrap().design,
         Design::default()
@@ -441,4 +442,35 @@ fn repair_both_widths_without_discarding_the_shared_view() {
     assert!(repair.proposal.starts_with(BASE));
     assert!(propose_result_resets(&symbols, &before, SCOPE).is_none());
     assert!(propose_result_resets(&symbols, &stale.replace("tool_42", "bad id"), SCOPE).is_none());
+}
+
+#[test]
+fn reset_retires_only_generated_visual_lines() {
+    let symbols = tools();
+    for prefix in [String::new(), BASE.to_owned(), BASE.replace("\r\n", "\n")] {
+        let saved = plan(&symbols, &prefix, SCOPE, &sample()).unwrap();
+        let sibling = "[visual.\"other.py\"]\nversion = 1\nblocks = []\n";
+        let reset = |text: &str| plan(&symbols, text, SCOPE, &Design::default()).unwrap();
+        assert_eq!(
+            reset(&format!("{saved}{sibling}")),
+            format!("{prefix}{sibling}")
+        );
+        for marked in [
+            saved.replace("version = 1", "version = 1 # preserve"),
+            format!("{} # preserve\n", saved.trim_end()),
+        ] {
+            let result = reset(&marked);
+            assert!(result.contains("# preserve"));
+            assert!(result.contains("[visual.\"activities.py\"]"));
+        }
+        let mut curated = sample();
+        curated.members = Some(vec![]);
+        let before = plan(&symbols, &prefix, SCOPE, &curated).unwrap();
+        let empty = Design {
+            members: Some(vec![]),
+            ..Design::default()
+        };
+        let after = plan(&symbols, &before, SCOPE, &empty).unwrap();
+        assert_eq!(describe(&symbols, &after, SCOPE).unwrap().design, empty);
+    }
 }
