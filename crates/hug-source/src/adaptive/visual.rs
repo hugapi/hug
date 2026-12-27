@@ -55,6 +55,28 @@ pub struct FormOptions {
     pub confirmation: Option<String>,
 }
 
+/// Presentation differences only. A breakpoint cannot rebind or execute a tool.
+#[derive(Clone, Debug, Default, PartialEq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct Variant {
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub text: Option<String>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub label: Option<String>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub padding: Option<u16>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub flex: Option<u16>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub gap: Option<u16>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub wrap: Option<bool>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub align: Option<String>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub icon: Option<String>,
+}
+
 #[derive(Clone, Debug, Default, PartialEq, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
 pub struct Block {
@@ -68,6 +90,8 @@ pub struct Block {
     pub children: Vec<Block>,
     #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
     pub style: super::appearance::Rules,
+    #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
+    pub variants: BTreeMap<String, Variant>,
     #[serde(skip_serializing_if = "Option::is_none")]
     pub label: Option<String>,
     #[serde(skip_serializing_if = "Option::is_none")]

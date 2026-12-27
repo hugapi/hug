@@ -1,5 +1,6 @@
 import 'package:flutter_test/flutter_test.dart';
 import 'package:hug_flutter/application.dart';
+import 'package:hug_flutter/appearance.dart';
 import 'package:hug_flutter/visual_block.dart';
 import 'package:material_ui/material_ui.dart';
 
@@ -63,6 +64,52 @@ Future<void> _tap(WidgetTester t, Finder finder) async {
 }
 
 void main() {
+  testWidgets(
+    'Resolve nested content by simulated renderer and width without rebinding',
+    (t) async {
+      Future<void> show(String renderer, double width) => t.pumpWidget(
+        MaterialApp(
+          home: Scaffold(
+            body: MediaQuery(
+              data: MediaQueryData(size: Size(width, 600)),
+              child: HugAppearance(
+                layers: const [],
+                renderer: renderer,
+                child: HugVisualBlock(
+                  node: const {
+                    'kind': 'column',
+                    'id': 'main',
+                    'children': [
+                      {
+                        'kind': 'heading',
+                        'id': 'intro',
+                        'text': 'Default',
+                        'variants': {
+                          'web': {'text': 'Browser'},
+                          'web+narrow': {
+                            'text': 'Short',
+                            'kind': 'tool',
+                            'target': 'untrusted',
+                          },
+                        },
+                      },
+                    ],
+                  },
+                  render: (_) => throw StateError('Never bind on resize'),
+                ),
+              ),
+            ),
+          ),
+        ),
+      );
+      await show('web', 480);
+      expect(find.text('Short'), findsOneWidget);
+      await show('web', 840);
+      expect(find.text('Browser'), findsOneWidget);
+      await show('native', 480);
+      expect(find.text('Default'), findsOneWidget);
+    },
+  );
   testWidgets('launch visits only the reviewed tab in a sidebar, once', (
     t,
   ) async {
