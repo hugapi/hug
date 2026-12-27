@@ -194,7 +194,7 @@ void main() {
         },
         intro,
       ]);
-      await click(t, find.byTooltip('Insert content'));
+      await click(t, find.bySemanticsLabel('Insert content'));
       final drag = await t.startGesture(t.getCenter(find.text('Heading')));
       await drag.moveBy(const Offset(50, 0));
       await t.pumpAndSettle();

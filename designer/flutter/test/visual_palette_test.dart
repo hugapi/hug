@@ -32,6 +32,7 @@ void main() {
           home: Scaffold(body: VisualPalette(onInsert: inserts.add)),
         ),
       );
+      expect(find.bySemanticsLabel('Insert content'), findsOneWidget);
       await press(t, LogicalKeyboardKey.tab);
       await press(t, LogicalKeyboardKey.enter);
       expect(find.text('Heading'), findsOneWidget);
@@ -43,7 +44,7 @@ void main() {
       await press(t, LogicalKeyboardKey.arrowDown);
       await press(t, LogicalKeyboardKey.enter);
       expect(inserts, ['text']);
-      await t.tap(find.byTooltip('Insert content'));
+      await t.tap(find.bySemanticsLabel('Insert content'));
       await t.pumpAndSettle();
       await t.ensureVisible(find.text('Tabs'));
       await t.pumpAndSettle();
@@ -77,7 +78,7 @@ void main() {
           ),
         ),
       );
-      await t.tap(find.byTooltip('Insert content'));
+      await t.tap(find.bySemanticsLabel('Insert content'));
       await t.pumpAndSettle();
       final drag = await t.startGesture(t.getCenter(find.text('Heading')));
       await drag.moveBy(const Offset(50, 0));
