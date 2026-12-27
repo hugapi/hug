@@ -73,9 +73,10 @@ class Progression(unittest.TestCase):
         return shared, members
 
     def start(self):
-        self.command(
+        result = self.command(
             HUG, "run", "record", "--task.title", "Hinge", "--task.station", "Bench"
         )
+        self.assertIn("Saved task 1.", result)
         return json.loads(self.command(HUG, "run", "recent"))
 
     def migrate(self):
@@ -111,7 +112,7 @@ class Progression(unittest.TestCase):
                 sum(bool(line.strip()) for line in source.splitlines())
                 for source in (SOLO.read_text(), shared, members)
             ],
-            [23, 40, 17],
+            [23, 40, 6],
         )
         for args in (("file.py",), ("--runtime", "file.py", "record")):
             report = self.command(HUG, "inspect", *args, "--data")

@@ -5,6 +5,9 @@ Try this offline with **two separate browser profiles on the same computer**.
 Use fictional data. Both members may see and change every row.
 Anyone with file access can read the database directly.
 
+To add members to an existing single-user notebook, follow
+[Grow a notebook into a shared workshop](workshop-progression.md).
+
 ## Start in a fresh folder
 
 In the Flutter beta shell, type `hug-try team` for a fresh copy and follow
@@ -89,6 +92,24 @@ may need to be made again. There is no offline draft store.
 To test revocation, create an empty file called `Kim.revoked` beside
 `app.py`. Refresh as Kim. The next protected operation ends the session.
 Jo still has access. This cannot erase data already seen by Kim.
+
+## What the provider decides
+
+The example passes `{"Kim": "WORKSHOP_KIM", "Jo": "WORKSHOP_JO"}` to
+`request.member_from_env`. The values name environment variables. Keep
+the actual tokens out of Python, URLs, screenshots and shared logs. Use
+a different `secrets.token_hex(32)` for each person. Paste the token
+alone. The helper checks every configured value on each request and
+rejects the whole roster if any value is missing, repeated or malformed.
+It accepts lowercase hexadecimal tokens of 16 to 64 bytes. It cannot
+tell whether a token was randomly generated.
+
+The provider still decides whether to honor a match. Here it checks a
+local revocation file and both members have the same privileges.
+Restart the process to change its environment. Use this with disposable
+local examples. Anyone able to inspect the server's environment can
+obtain its tokens. This helper does not manage invitations, password
+resets, secure device enrollment or remote access.
 
 ## Leave a session cleanly
 

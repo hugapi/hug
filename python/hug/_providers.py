@@ -15,6 +15,51 @@ class Request:
     def authorization(self):
         return self._authorization
 
+    def member_from_env(self, members: dict[str, str]) -> str:
+        """Identify a member by a personal token for a small private trial.
+
+        Map names to environment variable names. Generate each value with
+        secrets.token_hex(32). Supply the exact token at sign-in. Missing,
+        malformed or duplicate credentials deny the entire configuration.
+        Check membership and permissions in the application on every call.
+        """
+        import os
+        import re
+        import secrets
+
+        supplied = self.authorization
+        if (
+            type(members) is not dict
+            or not members
+            or type(supplied) is not str
+            or not supplied.isascii()
+        ):
+            raise PermissionError
+        matched = None
+        seen = set()
+        for name, key in members.items():
+            if (
+                type(name) is not str
+                or not name.isprintable()
+                or not name.strip()
+                or type(key) is not str
+                or not re.fullmatch("[a-zA-Z_][a-zA-Z_0-9]*", key)
+            ):
+                raise PermissionError
+            token = os.environ.get(key, "")
+            if (
+                not re.fullmatch("(?:[0-9a-f]{2}){16,64}", token)
+                or token in seen
+                or token in members
+            ):
+                raise PermissionError
+            seen.add(token)
+            if secrets.compare_digest(supplied, token):
+                matched = name
+        if matched is None:
+            raise PermissionError
+        return matched
+
 
 def partition(providers, *, async_route):
     """Keep blocking acquisition on the callback thread and preserve order."""

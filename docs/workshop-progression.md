@@ -25,7 +25,7 @@ hug run recent
 ```
 
 The first call should fail at `task.remind` with “Choose a duration first.”
-The second saves Hinge. A bare save returns `null` in this example. Verify one entry and its generated timestamp with
+The second saves Hinge. The command returns `Saved task 1.`. Verify one entry and its generated timestamp with
 `recent`. Try `hug ui .` to see the automatic form and results. Close it
 before editing and leave the database in place.
 
@@ -88,25 +88,14 @@ Create `members.py` with the identity check from the
 save. A member cannot submit someone else's name through the form.
 
 ```python
-import os
-import secrets
 from pathlib import Path
 
 
 def identify(request) -> str:
-    keys = {
-        name: os.environ.get(f"WORKSHOP_{name.upper()}", "") for name in ("Kim", "Jo")
-    }
-    supplied = request.authorization or ""
-    if not supplied.isascii() or keys["Kim"] == keys["Jo"]:
+    member = request.member_from_env({"Kim": "WORKSHOP_KIM", "Jo": "WORKSHOP_JO"})
+    if Path(f"{member}.revoked").exists():
         raise PermissionError
-    if all(key and key.isascii() for key in keys.values()):
-        for member, key in keys.items():
-            if secrets.compare_digest(supplied, key):
-                if Path(f"{member}.revoked").exists():
-                    raise PermissionError
-                return member
-    raise PermissionError
+    return member
 ```
 
 ## Review and migrate the one saved task
@@ -160,8 +149,8 @@ hug web --no-open --sign-in file.py
 ## What changed
 
 The solo example owns 23 nonblank Python lines, counting imports and
-docstrings. The shared version owns 40 in `file.py` and 17 in `members.py`.
-Of the 34 additional lines, half express the membership policy. The
+docstrings. The shared version owns 40 in `file.py` and six in `members.py`.
+The six lines name two authorized members and describe how to revoke access. The
 dataclass still defines form inputs, storage and rows. The page adds
 column choices, a filter and refresh behavior. For linked projects,
 corrections and concurrent edits, continue with the [team workshop](workshop-team.md).
