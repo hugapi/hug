@@ -925,6 +925,44 @@ class _CanvasState extends State<_Canvas> {
     );
   }
 
+  // Layers and the compact Properties panel must offer the same moves,
+  // including the placement checks for a linked group or hidden tool.
+  List<(String, IconData, VoidCallback?)> layerMoves(
+    List<Data> blocks,
+    String? parent,
+    int index,
+  ) {
+    final String key = blocks[index]['id'];
+    final previous = index > 0 ? blocks[index - 1] : null;
+    return [
+      (
+        'Move up',
+        Icons.arrow_upward,
+        index > 0 ? () => drop(key, parent, index - 1) : null,
+      ),
+      (
+        'Move down',
+        Icons.arrow_downward,
+        index + 1 < blocks.length ? () => drop(key, parent, index + 2) : null,
+      ),
+      if (parent != null)
+        (
+          'Move to top level',
+          Icons.unfold_less,
+          () => drop(key, null, model.visible.length),
+        ),
+      if (previous != null &&
+          VisualDesign.containers.contains(previous['kind']) &&
+          model.canMove(key, previous['id']))
+        (
+          'Nest in previous container',
+          Icons.subdirectory_arrow_right,
+          () =>
+              drop(key, previous['id'], VisualDesign.children(previous).length),
+        ),
+    ];
+  }
+
   List<Widget> layerRows(
     List<Data> blocks, {
     String? parent,
@@ -936,36 +974,12 @@ class _CanvasState extends State<_Canvas> {
         Wrap(
           alignment: WrapAlignment.center,
           children: [
-            action(
-              'Move up',
-              Icons.arrow_upward,
-              index > 0 ? () => drop(id!, parent, index - 1) : null,
-            ),
-            action(
-              'Move down',
-              Icons.arrow_downward,
-              index + 1 < blocks.length
-                  ? () => drop(id!, parent, index + 2)
-                  : null,
-            ),
-            if (parent != null)
-              action(
-                'Move to top level',
-                Icons.unfold_less,
-                () => drop(id!, null, model.visible.length),
-              ),
-            if (index > 0 &&
-                VisualDesign.containers.contains(blocks[index - 1]['kind']) &&
-                model.canMove(id!, blocks[index - 1]['id']))
-              action(
-                'Nest in previous container',
-                Icons.subdirectory_arrow_right,
-                () => drop(
-                  id!,
-                  blocks[index - 1]['id'],
-                  VisualDesign.children(blocks[index - 1]).length,
-                ),
-              ),
+            for (final (name, icon, perform) in layerMoves(
+              blocks,
+              parent,
+              index,
+            ))
+              action(name, icon, perform),
           ],
         ),
       ...layerRows(VisualDesign.children(b), parent: b['id'], depth: depth + 1),
@@ -1170,13 +1184,19 @@ class _CanvasState extends State<_Canvas> {
     select(newId);
   }
 
-  Widget? groupActions(Data block, VisualGroups groups) {
+  Widget? groupActions(
+    Data block,
+    VisualGroups groups,
+    VoidCallback? duplicate,
+    VoidCallback? remove,
+  ) {
     final id = block['id'] as String;
     final usage = block['kind'] == 'reuse';
     final source = usage ? groups.nodes[block['target']] : null;
     final originals = groups.ownersOf(id).toList();
     final canLink = groups.canLink(id);
-    if (!usage && !canLink && originals.isEmpty) return null;
+    final container = VisualDesign.containers.contains(block['kind']);
+    if (!container && !usage && originals.isEmpty) return null;
     String name(Data group) => group['label'] == null
         ? group['id']
         : '${group['label']} · ${group['id']}';
@@ -1228,6 +1248,56 @@ class _CanvasState extends State<_Canvas> {
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
+          if (container)
+            PopupMenuButton<VoidCallback>(
+              tooltip: 'Layer actions',
+              onSelected: (perform) => perform(),
+              itemBuilder: (_) {
+                final siblings = model.owner(model.visible, id)!;
+                final index = siblings.indexWhere((item) => item['id'] == id);
+                final parent = groups.nodes.values
+                    .where(
+                      (b) =>
+                          VisualDesign.children(b)
+                              .any((child) => child['id'] == id),
+                    )
+                    .firstOrNull;
+                final empty = VisualDesign.children(groups.nodes[id]!).isEmpty;
+                return [
+                  for (final (name, icon, perform) in [
+                    ...layerMoves(siblings, parent?['id'], index),
+                    ('Duplicate', Icons.copy_outlined, duplicate),
+                    (
+                      empty ? 'Remove container' : 'Ungroup and keep children',
+                      empty ? Icons.delete_outline : Icons.unarchive_outlined,
+                      remove,
+                    ),
+                  ])
+                    PopupMenuItem(
+                      enabled: perform != null,
+                      value: perform,
+                      child: Row(
+                        children: [
+                          Icon(icon, size: 18),
+                          const SizedBox(width: 10),
+                          Flexible(child: Text(name)),
+                        ],
+                      ),
+                    ),
+                ];
+              },
+              child: const Padding(
+                padding: EdgeInsets.symmetric(vertical: 10),
+                child: Row(
+                  children: [
+                    Icon(Icons.layers_outlined, size: 18),
+                    SizedBox(width: 8),
+                    Flexible(child: Text('Layer actions')),
+                    Icon(Icons.arrow_drop_down),
+                  ],
+                ),
+              ),
+            ),
           if (source != null) ...[
             Text(
               'Linked to ${name(source)}',
@@ -1309,7 +1379,17 @@ class _CanvasState extends State<_Canvas> {
     final target = model.tools[block['target']]?['target'] as int?;
     final input = creating ? null : model.inputAt(selection);
     final groups = VisualGroups(model.complete);
-    final actions = groupActions(block, groups);
+    final VoidCallback? remove = groups.copies.containsKey(block['id'])
+        ? null
+        : () => setState(() {
+            model.remove(block);
+            selection = null;
+            tab = 1;
+          });
+    final VoidCallback? duplicate = !model.duplicable(block)
+        ? null
+        : () => insert(block['kind'], copy: block);
+    final actions = groupActions(block, groups, duplicate, remove);
     final resultKey = '${model.scope}/${block['target']}';
     final panel = VisualInspector(
       initialResultTarget: _resultTargets[resultKey] ?? 'shared',
@@ -1381,16 +1461,8 @@ class _CanvasState extends State<_Canvas> {
           : null,
       onChange: (value) => setState(() => model.update(value)),
       onEditFunction: creating || target == null ? null : () => leave(target),
-      onRemove: groups.copies.containsKey(block['id'])
-          ? null
-          : () => setState(() {
-              model.remove(block);
-              selection = null;
-              tab = 1;
-            }),
-      onDuplicate: !model.duplicable(block)
-          ? null
-          : () => insert(block['kind'], copy: block),
+      onRemove: remove,
+      onDuplicate: duplicate,
     );
     return Material(
       color: Colors.white,
