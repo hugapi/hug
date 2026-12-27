@@ -1730,6 +1730,7 @@ class _WebAccounts:
     """A launch link opens the prompt. Each successful sign-in owns one page."""
 
     MAX_CLIENTS = 8
+    WAIT_SECONDS = 20
     IDLE_SECONDS = 30 * 60
     MAX_SECONDS = 8 * 60 * 60  # Polling is activity, never a permanent lease.
 
@@ -1739,9 +1740,12 @@ class _WebAccounts:
         self.closed = False
         # Preserve the launcher's serialized access to application resources.
         self.lock = threading.Lock()
+        self.waiters = {}
 
     def _drop(self, key):
         session, _, _ = self.clients.pop(key)
+        if pending := self.waiters.get(key):
+            pending[1].notify()
         session.account.close()
 
     def _expire(self):
@@ -1763,6 +1767,55 @@ class _WebAccounts:
             self.closed = True
             for key in list(self.clients):
                 self._drop(key)
+
+    def _can_observe(self, key):
+        # Check both identity and page audience without reading the table.
+        self._expire()
+        if key not in self.clients:
+            return False
+        try:
+            self.clients[key][0].guard.check()
+        except PermissionError:
+            self._drop(key)
+            return False
+        # A slow authority check may cross an expiry boundary.
+        self._expire()
+        return key in self.clients
+
+    def _wait_changes(self, key, message):
+        session, joined, last = self.clients[key]
+        ids = message.get("ids")
+        if (
+            set(message) != {"action", "access", "ids"}
+            or type(ids) is not list
+            or not 0 < len(ids) <= len(session.changed)
+            or any(type(i) is not str or i not in session.changed for i in ids)
+            or len(set(ids)) != len(ids)
+        ):
+            return {"denied": True}
+        # Only a successful authorized read creates a changed bit. No wait
+        # consumes it, advances last activity or reserves a second thread.
+        if key in self.waiters or len(self.waiters) >= self.MAX_CLIENTS:
+            return {"busy": True}
+        deadline = min(
+            time.monotonic() + self.WAIT_SECONDS,
+            joined + self.MAX_SECONDS,
+            last + self.IDLE_SECONDS,
+        )
+        if not self._can_observe(key):
+            return {"denied": True}
+        if not any(session.changed[i] for i in ids):
+            signal = threading.Condition(self.lock)
+            self.waiters[key] = (set(ids), signal)
+            try:
+                # Release the shared lock while asleep, including during
+                # sign-out and shutdown. Only relevant writes signal us.
+                signal.wait(max(0, deadline - time.monotonic()))
+            finally:
+                del self.waiters[key]
+            if not self._can_observe(key):
+                return {"denied": True}
+        return {"changed": [i for i in ids if session.changed[i]]}
 
     def respond(self, message):
         with self.lock:
@@ -1786,6 +1839,8 @@ class _WebAccounts:
                     now = time.monotonic()
                     self.clients[session.access] = session, now, now
                     result["can_sign_out"] = True
+                    if session.channels:
+                        result["wait_changes"] = True
                 return result
 
             key = message.get("access")
@@ -1795,6 +1850,8 @@ class _WebAccounts:
                 self._drop(key)
                 return {"signed_out": True}
             session, joined, _ = self.clients[key]
+            if message.get("action") == "wait_changes":
+                return self._wait_changes(key, message)
             if message.get("action") == "check_changes":
                 table = message.get("id")
                 if (
@@ -1803,12 +1860,7 @@ class _WebAccounts:
                     or table not in session.channels
                 ):
                     return {"denied": True}
-                try:
-                    # Recheck both the account and its current audience without
-                    # calling a reader, extending idle time or consuming a notice.
-                    session.guard.check()
-                except PermissionError:
-                    self._drop(key)
+                if not self._can_observe(key):
                     return {"denied": True}
                 return {"stale": session.changed.get(table, False)}
             if message == {"action": "check_session", "access": key}:
@@ -1835,7 +1887,7 @@ class _WebAccounts:
                     for table, links in session.channels.items():
                         if writer not in links:
                             continue
-                        for peer, _, _ in self.clients.values():
+                        for peer_key, (peer, _, _) in self.clients.items():
                             if peer is session or table not in peer.changed:
                                 continue
                             if (
@@ -1843,6 +1895,9 @@ class _WebAccounts:
                                 == links[writer]
                             ):
                                 peer.changed[table] = True
+                                pending = self.waiters.get(peer_key)
+                                if pending and table in pending[0]:
+                                    pending[1].notify()
             return result
 
 
@@ -1924,7 +1979,11 @@ def web(session, no_open):
                 message = json.loads(data, object_pairs_hook=_unique)
             except (ValueError, TypeError, RecursionError):
                 return self.send(b"", "text/plain", 400)
-            self.send(json.dumps(session.respond(message)).encode(), "application/json")
+            reply = json.dumps(session.respond(message)).encode()
+            # A tab may leave during a wait. A disconnected response socket
+            # cannot receive an error and must never trigger another dispatch.
+            with suppress(ConnectionError):
+                self.send(reply, "application/json")
 
     accounts = None
     if isinstance(session, Session) and session.protected is not None:
@@ -1976,8 +2035,6 @@ def web(session, no_open):
                 accounts.expire()
 
     with ExitStack() as cleanup:
-        if accounts is not None:
-            cleanup.callback(accounts.close)
         try:
             server = cleanup.enter_context(Server(("127.0.0.1", 0), Handler))
         except OSError:
@@ -1985,6 +2042,9 @@ def web(session, no_open):
                 "Cannot listen on a local browser port. Check loopback socket "
                 "permissions for 127.0.0.1 in this environment."
             ) from None
+        if accounts is not None:
+            # Wake parked requests before server_close joins their threads.
+            cleanup.callback(accounts.close)
         server.daemon_threads = False
         host = f"127.0.0.1:{server.server_port}"
         origin = "http://" + host
