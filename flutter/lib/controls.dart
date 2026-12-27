@@ -62,6 +62,70 @@ ThemeData hugTheme(
   );
 }
 
+/// Spacing for authored pages and their inert studio previews.
+double hugSiteSpacing(Map<String, dynamic> style) => switch (style['spacing']) {
+  'compact' => 10,
+  'spacious' => 28,
+  _ => 18,
+};
+
+/// Apply validated site settings without overriding high-contrast colors.
+ThemeData hugSiteTheme(BuildContext context, Map<String, dynamic> style) {
+  final current = Theme.of(context);
+  final accent = style['accent'];
+  final theme = accent is String && !MediaQuery.highContrastOf(context)
+      ? hugTheme(
+          current.brightness,
+          accent: Color(0xff000000 | int.parse(accent.substring(1), radix: 16)),
+        )
+      : current;
+  final text = theme.textTheme;
+  return theme.copyWith(
+    textTheme: switch (style['font']) {
+      'mono' => text.apply(fontFamily: 'monospace'),
+      'serif' => text.apply(fontFamily: 'serif'),
+      'serif-headings' => text.copyWith(
+        headlineMedium: text.headlineMedium?.copyWith(fontFamily: 'serif'),
+        headlineSmall: text.headlineSmall?.copyWith(fontFamily: 'serif'),
+      ),
+      _ => text,
+    },
+  );
+}
+
+/// A single authored row. The live page owns any edit action separately.
+class HugRecordFields extends StatelessWidget {
+  const HugRecordFields({super.key, required this.columns, required this.row});
+  final List<dynamic> columns;
+  final List<dynamic> row;
+
+  @override
+  Widget build(BuildContext context) => Column(
+    crossAxisAlignment: CrossAxisAlignment.stretch,
+    children: [
+      const Divider(),
+      for (int i = 0; i < columns.length; i++)
+        Padding(
+          padding: const EdgeInsets.symmetric(vertical: 3),
+          child: Row(
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              Expanded(
+                flex: 1,
+                child: Text(
+                  columns[i],
+                  style: const TextStyle(fontWeight: FontWeight.bold),
+                ),
+              ),
+              const SizedBox(width: 12),
+              Expanded(flex: 3, child: Text(row[i])),
+            ],
+          ),
+        ),
+    ],
+  );
+}
+
 // Caption whitespace-only values without changing the submitted Literal.
 // As in HTML, a real option named "(empty)" keeps its original caption.
 String _choiceLabel(String value, List<String> choices) {

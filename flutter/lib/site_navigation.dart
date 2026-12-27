@@ -24,11 +24,8 @@ class _SiteState extends State<_Site> {
   int _writes = 0;
   String? _error;
 
-  double get spacing => switch (_nav['theme']['spacing']) {
-    'compact' => 10,
-    'spacious' => 28,
-    _ => 18,
-  };
+  Data get _style => (_nav['theme'] as Map).cast<String, dynamic>();
+  double get spacing => hugSiteSpacing(_style);
 
   Future<Data> _request(String page, Data message) async {
     if (message['action'] == 'open') return {'root': _pages[page]};
@@ -88,35 +85,9 @@ class _SiteState extends State<_Site> {
     }
   }
 
-  ThemeData _theme(BuildContext context) {
-    final current = Theme.of(context);
-    final style = _nav['theme'];
-    final accent = style['accent'];
-    final theme = accent is String && !MediaQuery.highContrastOf(context)
-        ? hugTheme(
-            current.brightness,
-            accent: Color(
-              0xff000000 | int.parse(accent.substring(1), radix: 16),
-            ),
-          )
-        : current;
-    final text = theme.textTheme;
-    return theme.copyWith(
-      textTheme: switch (style['font']) {
-        'mono' => text.apply(fontFamily: 'monospace'),
-        'serif' => text.apply(fontFamily: 'serif'),
-        'serif-headings' => text.copyWith(
-          headlineMedium: text.headlineMedium?.copyWith(fontFamily: 'serif'),
-          headlineSmall: text.headlineSmall?.copyWith(fontFamily: 'serif'),
-        ),
-        _ => text,
-      },
-    );
-  }
-
   @override
   Widget build(BuildContext context) => Theme(
-    data: _theme(context),
+    data: hugSiteTheme(context, _style),
     child: Column(
       children: [
         if (_nav['back'] || (_nav['menu'] as List).isNotEmpty)
