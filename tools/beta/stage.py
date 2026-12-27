@@ -14,6 +14,11 @@ def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--init", action="store_true")
     parser.add_argument(
+        "--sample-archive",
+        type=Path,
+        help="Stage the matching checked source archive for offline hug-try projects",
+    )
+    parser.add_argument(
         "--aws-sdk",
         type=Path,
         help="Include the pinned SDK from this offline wheelhouse",
@@ -41,6 +46,20 @@ def main():
         if launcher["digest"](source.resolve(strict=True)) != sha:
             parser.error(f"Checksum mismatch for {name}")
         sources[source] = sha
+    # The archive is optional. No older pair depends on having examples.
+    samples = launcher["sample_archive"](report)
+    if samples:
+        name, sha = samples
+        source = args.sample_archive or args.wheelhouse / name
+        if args.sample_archive is not None or source.exists():
+            if (
+                source.name != name
+                or launcher["digest"](source.resolve(strict=True)) != sha
+            ):
+                parser.error("Expected the matching verified source archive.")
+            sources[source] = sha
+    elif args.sample_archive is not None:
+        parser.error("This pair has no pinned Flutter source archive.")
     home = args.home
     try:
         launcher["check_home"](home, init=args.init)
