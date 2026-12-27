@@ -104,6 +104,7 @@ impl Selection {
 /// to import a project or to bypass the worker's live registration checks.
 #[derive(Default)]
 pub(super) struct ModuleOptions {
+    root_requires_context: bool,
     pub launch: Option<(&'static str, hug_source::adaptive::ReviewedModule)>,
     pub sections: Vec<hug_source::adaptive::Section>,
     pub layout: Option<String>,
@@ -165,7 +166,22 @@ pub(super) fn module_options(root: &Path, module: &str) -> ModuleOptions {
         options.appearance = appearance;
     }
     match registration {
-        adaptive::Registration::Page => options.launch = Some(("page", review)),
+        adaptive::Registration::Page => {
+            // This is only a reason to decline a picker launch. The live
+            // page must always check its provider and the requested route.
+            if symbols.iter().any(|s| s.has_private_input) {
+                options.root_requires_context =
+                    hug_source::pages(&review.path).is_ok_and(|pages| {
+                        pages.iter().any(|p| {
+                            p.route.as_deref() == Some("/")
+                                && symbols
+                                    .iter()
+                                    .any(|s| s.name == p.name && s.has_private_input)
+                        })
+                    });
+            }
+            options.launch = Some(("page", review));
+        }
         adaptive::Registration::Other => (),
         adaptive::Registration::Undeclared => {
             options.aliases = true;
@@ -367,6 +383,7 @@ pub fn run(mut args: impl Iterator<Item = String>) -> Result<u8, String> {
     let mut root = None;
     let mut json = false;
     let mut scoped = false;
+    let mut package = None;
     let mut only = false;
     let mut review = None;
     let (mut inspect, mut trust, mut builtin) = (false, false, false);
@@ -376,6 +393,9 @@ pub fn run(mut args: impl Iterator<Item = String>) -> Result<u8, String> {
             "--trust-library" if !trust => trust = true,
             "--builtin" if !builtin => builtin = true,
             "--library-review" if review.is_none() => review = Some(args.next().ok_or(usage)?),
+            "--package" if query.is_some() && package.is_none() => {
+                package = Some(args.next().filter(|s| !s.is_empty()).ok_or(usage)?);
+            }
             "--project" if !scoped => scoped = true,
             "--only" if !only => only = true,
             "--json" if !json => json = true,
@@ -405,7 +425,12 @@ pub fn run(mut args: impl Iterator<Item = String>) -> Result<u8, String> {
                     .into(),
             );
         }
-        return search(root.as_deref().unwrap_or(&project), &query, json);
+        return search(
+            root.as_deref().unwrap_or(&project),
+            package.as_deref().unwrap_or_default(),
+            &query,
+            json,
+        );
     }
     if builtin && (!inspect || !trust || only || root.is_some() || review.is_some()) {
         return Err("Use hug library MODULE.FUNCTION --builtin --inspect --trust-library [--json] only after trusting the interpreter and module. This imports code. Omit --only, --root and --library-review.".into());
@@ -504,6 +529,9 @@ pub fn run(mut args: impl Iterator<Item = String>) -> Result<u8, String> {
                     }
                 }
             }
+            if options.root_requires_context {
+                data["root_requires_context"] = json!(true);
+            }
             if let Some((kind, review)) = options.launch {
                 data["module_capability"] = json!(kind);
                 data["module_review"] = json!(review.revision);
@@ -557,9 +585,9 @@ pub fn run(mut args: impl Iterator<Item = String>) -> Result<u8, String> {
     )
 }
 
-fn search(root: &Path, query: &str, json: bool) -> Result<u8, String> {
+fn search(root: &Path, package: &str, query: &str, json: bool) -> Result<u8, String> {
     use std::fmt::Write;
-    let results = hug_source::adaptive::search(root, query)?;
+    let results = hug_source::adaptive::search_in(root, package, query)?;
     let output = if json {
         let mut value = serde_json::to_value(&results).map_err(|e| e.to_string())?;
         value["version"] = json!(1);

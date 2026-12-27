@@ -6,7 +6,7 @@ pub use review::{review, ReviewedModule};
 mod roots;
 pub use roots::{roots, Roots};
 mod search;
-pub use search::{search, SearchMatch, SearchResults};
+pub use search::{search, search_in, SearchMatch, SearchResults};
 pub mod appearance;
 pub mod settings;
 pub mod visual;

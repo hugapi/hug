@@ -265,6 +265,8 @@ fn dispatch() -> Result<u8, String> {
     let ui = matches!(action.as_str(), "ui" | "web");
     let mut native = (action == "web").then_some(false);
     let mut project_review = None;
+    let mut project_browser = false;
+    let mut package = None;
     let mut context_flags = std::collections::BTreeSet::new();
     let mut library_root = None;
     let mut project_alias = false;
@@ -288,6 +290,14 @@ fn dispatch() -> Result<u8, String> {
                         .filter(|s| !s.is_empty() && !s.starts_with('-') && s.len() <= 2048)
                         .ok_or("Supply a reviewed launch location.")?;
                 }
+            }
+            "--project-browser" if !project_browser => project_browser = true,
+            "--package" if package.is_none() => {
+                package = Some(
+                    rest.next()
+                        .filter(|p| !p.is_empty())
+                        .ok_or("Choose a dotted project package.")?,
+                );
             }
             "--project-review" if project_review.is_none() => {
                 project_review = Some(rest.next().ok_or("Review a project module first.")?);
@@ -340,6 +350,8 @@ fn dispatch() -> Result<u8, String> {
                 a.as_str(),
                 "--web"
                     | "--project-review"
+                    | "--project-browser"
+                    | "--package"
                     | "--focus-tool"
                     | "--focus-block"
                     | "--focus-node"
@@ -378,6 +390,34 @@ fn dispatch() -> Result<u8, String> {
     if ui {
         while let Some(flag) = args.next() {
             ui_option(&flag, &mut args)?;
+        }
+        if project_browser || package.is_some() {
+            if !project_browser
+                || target != "."
+                || !context_flags.is_empty()
+                || preview_only
+                || html
+                || page.is_some()
+                || sign_in
+                || project_review.is_some()
+                || library_root.is_some()
+                || review.is_some()
+                || trust_library
+                || builtin
+                || !types.is_empty()
+                || (action == "ui" && (no_open || native == Some(false)))
+            {
+                return Err("Use hug ui --project-browser . or hug web --project-browser . [--no-open] with an optional --package NAME.".into());
+            }
+            if let Some(package) = package.as_deref() {
+                let catalog = source::adaptive::browse(Path::new("."), package)?;
+                if !catalog
+                    .selected
+                    .is_some_and(|item| matches!(item.kind, "package" | "namespace"))
+                {
+                    return Err("Choose a public project package, not a file.".into());
+                }
+            }
         }
         if !context_flags.is_empty()
             && (preview_only

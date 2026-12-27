@@ -2135,6 +2135,8 @@ def main():
         help="Prompt inside the client for one protected page.",
     )
     parser.add_argument("--page", help="Select a fixed local page route.")
+    parser.add_argument("--project-browser", action="store_true")
+    parser.add_argument("--package", help="Start in a public project package.")
     parser.add_argument("--project-review", help=argparse.SUPPRESS)
     locations = parser.add_mutually_exclusive_group()
     locations.add_argument("--focus-tool", help=argparse.SUPPRESS)
@@ -2199,6 +2201,18 @@ def main():
         parser.error(
             "Use --trust-library, --library-root and --library-review together with one qualified local function."
         )
+    if args.package is not None and (not args.project_browser or not args.package):
+        parser.error("Choose a package with --project-browser .")
+    if args.project_browser and (
+        args.target != "."
+        or args.project_review is not None
+        or remote
+        or args.sign_in
+        or args.page is not None
+        or library
+        or args.browse_library is not None
+    ):
+        parser.error("Browse a local project without execution options.")
     if args.project_review is not None and (
         remote or (args.sign_in and args.page is None)
     ):
@@ -2260,7 +2274,11 @@ def main():
     from hug._diagnostics import record_hint
 
     try:
-        selection = select(args.target, reviewed=args.project_review)
+        selection = (
+            None
+            if args.project_browser
+            else select(args.target, reviewed=args.project_review)
+        )
     except ChooseModule:
         if args.sign_in or args.page is not None:
             raise Unsupported("Choose one file for a fixed page or sign-in.") from None
@@ -2357,7 +2375,8 @@ def main():
                 from hug._flutter_project import Project
 
                 session = Project(
-                    lambda file, revision: activate(select(file, reviewed=revision))
+                    lambda file, revision: activate(select(file, reviewed=revision)),
+                    package=args.package or "",
                 )
             else:
                 session = activate(selection)

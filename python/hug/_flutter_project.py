@@ -77,7 +77,13 @@ def catalog(module):
 
 
 class Project:
-    def __init__(self, activate):
+    def __init__(self, activate, *, package=""):
+        if package and (catalog(package).get("selected") or {}).get("kind") not in (
+            "package",
+            "namespace",
+        ):
+            raise ValueError("Choose a public project package.")
+        self.package = package
         self.activate = activate
         self.session = None
         self.review = None
@@ -92,7 +98,7 @@ class Project:
             review, self.review = self.review, None
             try:
                 if message == {"action": "open"}:
-                    return self._browse("")
+                    return self._browse(self.package)
                 if (
                     set(message) == {"action", "module"}
                     and message["action"] == "browse"
@@ -109,10 +115,12 @@ class Project:
                         and query.isprintable()
                         and len(query) <= 128
                     ):
-                        results = _catalog("--search", query)
+                        options = ("--package", self.package) if self.package else ()
+                        results = _catalog("--search", query, *options)
                         return {
                             "project": {
                                 "query": query,
+                                "scope": self.package,
                                 "matches": results["matches"],
                                 "skipped": results["skipped"],
                                 "truncated": results["truncated"],
@@ -148,10 +156,20 @@ class Project:
                 "error": "Cannot read that selection. Refresh the project and review it again."
             }
 
+    def _inside(self, name):
+        return type(name) is str and (
+            not self.package
+            or name == self.package
+            or name.startswith(self.package + ".")
+        )
+
     def _browse(self, module):
+        if not self._inside(module):
+            raise ValueError
         data = catalog(module)
         view = {
             "module": module,
+            "scope": self.package,
             "modules": data["modules"],
             "warnings": data["warnings"],
             "callables": [
@@ -167,9 +185,12 @@ class Project:
                     )
                 }
                 for call in data["callables"]
+                if self._inside(call.get("origin", ""))
             ],
         }
-        if (
+        if data.get("root_requires_context"):
+            view["requires_context"] = True
+        elif (
             (data["selected"] or {}).get("kind") == "source"
             and data.get("module_review")
             and data.get("module_capability") in ("forms", "page")

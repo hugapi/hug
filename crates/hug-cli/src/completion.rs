@@ -45,7 +45,12 @@ const BASH: &str = r#"_hug_complete() {
                             [[ ${COMP_WORDS[i+1]} == /* ]] || return 0
                             context+=(--page /)
                             i=$((i+1)) ;;
-                        --web|--native|--preview|--no-open|--sign-in|--html|--flutter) context+=("${COMP_WORDS[i]}") ;;
+                        --package)
+                            (( i+1 < COMP_CWORD )) || return 0
+                            context+=(--package pkg)
+                            i=$((i+1)) ;;
+                        .) context+=(.) ;;
+                        --project-browser|--web|--native|--preview|--no-open|--sign-in|--html|--flutter) context+=("${COMP_WORDS[i]}") ;;
                         -*) return 0 ;;
                         *.py)
                             # Bash splits file.py:function at the colon by default.
@@ -332,7 +337,7 @@ fn suggestions(root: &Path, context: &[String], prefix: &str) -> BTreeSet<String
             let flutter = ui && args.first().is_some_and(|f| f == "--flutter");
             let html = browser && args.first().is_some_and(|f| f == "--html");
             if ui && args.is_empty() {
-                add("--flutter");
+                add("--flutter --project-browser");
                 if browser {
                     add("--html");
                 }
@@ -347,6 +352,8 @@ fn suggestions(root: &Path, context: &[String], prefix: &str) -> BTreeSet<String
             }
             while let Some(arg) = words.next() {
                 match arg.as_str() {
+                    "--project-browser" if ui && !html && !flutter => {}
+                    "--package" if ui && words.next().is_some() => {}
                     "--page" if ui => {
                         if !words.next().is_some_and(|path| {
                             hug_core::route::parameters(path).is_ok_and(|args| args.is_empty())
@@ -368,6 +375,27 @@ fn suggestions(root: &Path, context: &[String], prefix: &str) -> BTreeSet<String
                 }
             }
             let has = |flag: &str| flags.contains(flag);
+            if has("--project-browser") {
+                if flags.iter().any(|flag| {
+                    !matches!(*flag, "--project-browser" | "--package")
+                        && !(browser && matches!(*flag, "--web" | "--no-open"))
+                }) {
+                    return out;
+                }
+                if !has("--package") {
+                    add("--package");
+                }
+                if browser && !has("--no-open") {
+                    add("--no-open");
+                }
+                if is_file.is_none() {
+                    add(".");
+                }
+                return out;
+            }
+            if has("--package") {
+                return out;
+            }
             let page = has("--page") || has("--sign-in");
             let native = has("--native") || (page && !browser);
             let web = has("--web") || has("--no-open") || has("--preview");
