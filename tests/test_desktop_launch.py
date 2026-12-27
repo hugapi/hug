@@ -75,11 +75,13 @@ def quote(x: int):
     open("called", "w").close()
     return x
 """)
-        with client("""
+        marker = self.root / "opened"
+        with client(f"""
 form = send('open')['root']
 assert form['id'] == 'quote'
 assert [field['name'] for field in form['fields']] == ['x']
-print("Opened quote", file=sys.stderr)
+Path({str(marker)!r}).touch()
+print("private-client-message", file=sys.stderr)
 """) as env:
             for args in (["quote"], ["--native", "app.py:quote"], ["app.py"]):
                 with self.subTest(args=args):
@@ -93,7 +95,9 @@ print("Opened quote", file=sys.stderr)
                         text=True,
                     )
                     self.assertEqual(result.returncode, 0, result.stderr)
-                    self.assertIn("Opened quote", result.stderr)
+                    self.assertTrue(marker.exists())
+                    marker.unlink()
+                    self.assertNotIn("private-client-message", result.stderr)
                     self.assertFalse((self.root / "called").exists())
                     self.assertNotIn("http://", result.stdout + result.stderr)
 

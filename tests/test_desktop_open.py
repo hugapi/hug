@@ -65,7 +65,7 @@ PEER = """
 import os
 import time
 
-project = Path(os.environ['TEST_PROJECT'])
+assert 'TEST_PROJECT' not in os.environ
 opened = send('open')
 if opened.get('sign_in'):
     assert opened == {'sign_in': '/'}
@@ -99,7 +99,9 @@ class DesktopOpen(unittest.TestCase):
         selection = ["--page", "/review"] if public else ["--sign-in"]
         setup = f"CASE = {case!r}\n"
         (root / "app.py").write_text(setup + APP, encoding="utf-8")
-        env = self.enterContext(client(setup + PEER))
+        env = self.enterContext(
+            client(setup + f"project = Path({str(root)!r})\n" + PEER)
+        )
         env["TEST_PROJECT"] = str(root)
         out, err = root / "out", root / "err"
         with server_process(
