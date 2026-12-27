@@ -1,7 +1,9 @@
 """Compare authored page drafts in two isolated native Flutter panes."""
 
 import argparse
+import ctypes
 import os
+import re
 import socket
 import sys
 import tempfile
@@ -142,6 +144,12 @@ def desktop(launcher):
                 click("Close")
                 wait(lambda: ui.find("button", "Close page preview"), "Back to preview")
 
+            def select(placement):
+                click("Select layer")
+                option(placement)
+                assert f"Selected · {placement}" in labels()
+                inert()
+
             def compare(
                 title="Parts desk", navigation="Workshop index", *, configure=False
             ):
@@ -161,6 +169,8 @@ def desktop(launcher):
                 sources(1, "Web · Linux · Light", False)
                 sources(2, "Native · iOS · Light", True)
                 if configure:
+                    assert not ui.find("button", "Show in page").get_n_actions()
+                    select("form writer · 0.1")
                     click("iOS")
                     option("Android")
                     sources(2, "Native · Android · Light", True)
@@ -191,10 +201,24 @@ def desktop(launcher):
                     assert text.count("Example 1") == 1 and "No entries yet." in text, (
                         text
                     )
+                    assert "Selected · form writer · 0.1" in text
+                    select("table recent · 0.2")
                     sources(2, "Native · Android · Dark", True)
                     sources(1, "Web · Linux · Light", False)
                     inert()
-                click("Close page preview")
+                    click("Show in page")
+
+                    def focused():
+                        node = ui.find("heading", "table recent · 0.2")
+                        return node and node.get_state_set().contains(
+                            Atspi.StateType.FOCUSED
+                        )
+
+                    wait(focused, "Selected table has keyboard focus")
+                    unchanged()
+                else:
+                    assert "Show in page" not in text and "Select layer" not in text
+                    click("Close page preview")
                 wait(lambda: ui.find("button", "Compare page sizes"), "Back in editor")
 
             try:
@@ -226,9 +250,60 @@ def desktop(launcher):
             time.sleep(0.85)
             close_window(pid)
             assert child.wait(timeout=10) == 0
+
+        # Check the painted outlines themselves in a second private window.
+        # Only inspect the synthetic app on this nested Xwayland display.
+        from PIL import ImageChops, ImageGrab
+
+        display = ":97"
+        stack.enter_context(
+            running("Xwayland", display, "-geometry", "1440x960", "-nolisten", "tcp")
+        )
+        wait(Path("/tmp/.X11-unix/X97").is_socket, "Private Xwayland")
+        os.environ.update(DISPLAY=display, GDK_BACKEND="x11")
+        x = ctypes.CDLL("libX11.so.6")
+        x.XOpenDisplay.restype = ctypes.c_void_p
+        conn = ctypes.c_void_p(
+            wait(lambda: x.XOpenDisplay(display.encode()), "Private display")
+        )
+        stack.callback(x.XCloseDisplay, conn)
+
+        def outlines():
+            # The only long, saturated blue runs in this light theme are the
+            # top and bottom strokes of each selected component. Group each
+            # antialiased stroke by its left edge and first scanline.
+            with ImageGrab.grab(xdisplay=display) as frame:
+                blue = ImageChops.subtract(frame.getchannel("B"), frame.getchannel("R"))
+                pixels = blue.point(lambda c: 255 if c > 35 else 0).tobytes()
+                bands = {}
+                for line in re.finditer(b"\xff{240,}", pixels):
+                    y, left = divmod(line.start(), frame.width)
+                    ys = bands.setdefault(left, [])
+                    if not ys or y > ys[-1] + 4:
+                        ys.append(y)
+                return bands
+
+        os.chdir(root)
+        with running(launcher, "hug", "design", module.name) as child:
+            os.chdir(tmp)
+            ui = controls("com.example.hug_studio_flutter")
+            click("Compare page sizes")
+            assert not outlines(), outlines()
+            heights = []
+            for address in ["heading · 0.0", "form writer · 0.1"]:
+                select(address)
+                bands = outlines()
+                assert len(bands) == 2 and all(len(ys) == 2 for ys in bands.values()), (
+                    bands
+                )
+                heights.append(
+                    [bottom - top for _, (top, bottom) in sorted(bands.items())]
+                )
+            assert all(form > heading for heading, form in zip(*heights)), heights
+            click("Close page preview")
         unchanged()
         print(
-            "Verified project and page style inheritance, independent device simulations and unsaved title and navigation comparisons without imports or application effects."
+            "Verified layer selection and focus, project and page style inheritance, independent device simulations and unsaved title and navigation comparisons without imports or application effects."
         )
 
 
