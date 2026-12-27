@@ -8,9 +8,11 @@ mod blocks;
 mod edit;
 mod prefill;
 mod shape;
+mod visibility;
 pub(super) use edit::inline;
 pub use edit::plan;
 pub use prefill::{copyable_text, draft_inputs, Prefill};
+pub use visibility::manual_visibility;
 
 #[derive(Clone, Debug, PartialEq, Serialize)]
 pub struct Description {
@@ -63,7 +65,8 @@ pub struct FormOptions {
 #[derive(Clone, Debug, Default, PartialEq, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
 pub struct Variant {
-    /// A display leaf can disappear without removing or activating a control.
+    /// A display leaf or an independent manual form may be hidden on one target.
+    /// Membership and runtime permissions remain unchanged.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub visible: Option<bool>,
     #[serde(skip_serializing_if = "Option::is_none")]
@@ -574,7 +577,12 @@ fn describe_design(
             }
         }
     }
-    blocks::check(&design.blocks, &eligible, scope)?;
+    let manual = if model.layout == "sidebar" {
+        BTreeSet::new()
+    } else {
+        manual_visibility(symbols, scope, &design)
+    };
+    blocks::check(&design.blocks, &eligible, scope, &manual)?;
     let mut pending = design.blocks.iter().collect::<Vec<_>>();
     while let Some(block) = pending.pop() {
         pending.extend(&block.children);
