@@ -20,10 +20,10 @@ def module_name(filename):
     return ".".join(parts)
 
 
-def _catalog(*args):
+def _catalog(*args, root="."):
     cli = Path(sys.executable).with_name("hug")
     result = subprocess.check_output(
-        [cli, "library", *args, "--root", ".", "--json"],
+        [cli, "library", *args, "--root", root, "--json"],
         stdin=subprocess.DEVNULL,
         stderr=subprocess.DEVNULL,
         timeout=15,
@@ -32,6 +32,34 @@ def _catalog(*args):
     if data["version"] != 1:
         raise ValueError
     return data
+
+
+def reviewed_library(root, target, review, types):
+    """Resolve exactly one trusted library member in this process."""
+    from . import _library, _worker
+
+    module, name = _library._selection(target)
+    base = Path(root).resolve(strict=True)
+    data = _catalog(target, root=base)
+    if (
+        not review
+        or data["target"] != target
+        or data["module"] != module
+        or data["function"] != name
+        or data["kind"] not in ("project", "stdlib", "installed")
+    ):
+        raise ValueError
+    (entry,) = (c for c in data["callables"] if c["name"] == name)
+    if entry.get("review") != review:
+        raise ValueError
+    if entry.get("requires_own_interface") is not False:
+        raise PermissionError
+    if data["kind"] == "project":
+        _worker._use_live_source(base)
+        sys.path.insert(0, str(base))
+    # resolve rechecks live origins, re-exports, registrations and scalar
+    # types. The selected callable also rechecks registrations on each use.
+    return _library.resolve(base, target, types=types, origin=entry["origin"])
 
 
 def catalog(module):

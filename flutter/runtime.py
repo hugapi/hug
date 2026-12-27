@@ -787,6 +787,37 @@ def web(session, no_open):
     return 0
 
 
+def _library_session(args, aw):
+    from hug._flutter_project import reviewed_library
+
+    types = {}
+    for pair in args.types:
+        name, _, kind = pair.partition("=")
+        if name in types or kind not in ("str", "int", "bool", "float"):
+            raise Unsupported("Use one --type NAME=str|int|bool|float per input.")
+        types[name] = kind
+    try:
+        function = reviewed_library(
+            args.library_root[0], args.target, args.library_review[0], types
+        )
+    except PermissionError:
+        raise Unsupported("Use the application's own registered interfaces.") from None
+    except (OSError, ValueError, subprocess.SubprocessError):
+        raise Unsupported(
+            "The library changed or the input types do not match. Review the selected function and --type choices again."
+        ) from None
+    with _worker.planning():
+        plan = _worker._handler(
+            function, _worker.resolved_signature(function), "ui", None, aw
+        )
+        _, name, doc, fields = plan
+        session = Session()
+        session.root = session.form(
+            name, (_native.desktop_form(plan), name, doc, fields), {}
+        )
+    return session
+
+
 def main():
     browser = "--web" in sys.argv[1:]
     parser = argparse.ArgumentParser(
@@ -822,7 +853,36 @@ def main():
     )
     parser.add_argument("--page", help="Select a fixed local page route.")
     parser.add_argument("--project-review", help=argparse.SUPPRESS)
+    parser.add_argument(
+        "--trust-library",
+        action="store_true",
+        help="Import one trusted function with --library-root and --library-review.",
+    )
+    parser.add_argument(
+        "--library-root", action="append", default=[], metavar="DIRECTORY"
+    )
+    parser.add_argument("--library-review", action="append", default=[], metavar="ID")
+    parser.add_argument(
+        "--type", action="append", dest="types", default=[], metavar="NAME=int"
+    )
     args = parser.parse_args()
+    library = (
+        args.trust_library or args.library_root or args.library_review or args.types
+    )
+    if library and (
+        not args.trust_library
+        or len(args.library_root) != 1
+        or not args.library_root[0]
+        or len(args.library_review) != 1
+        or not args.library_review[0]
+        or args.project_review is not None
+        or remote
+        or args.sign_in
+        or args.page is not None
+    ):
+        parser.error(
+            "Use --trust-library, --library-root and --library-review together with one qualified local function."
+        )
     if args.project_review is not None and (
         remote or args.sign_in or args.page is not None
     ):
@@ -859,6 +919,13 @@ def main():
             selected_text=reply["contract"]["text"],
         )
         return web(session, args.no_open) if args.web else desktop(session)
+    if library:
+
+        def launch_library(aw):
+            session = _library_session(args, aw)
+            return web(session, args.no_open) if args.web else desktop(session)
+
+        return _worker._async_worker(launch_library)
     try:
         selection = select(args.target, reviewed=args.project_review)
     except ChooseModule:

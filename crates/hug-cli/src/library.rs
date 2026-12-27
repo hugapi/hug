@@ -19,6 +19,14 @@ pub struct Selection {
 
 const MAX_BROWSE_REVIEWS: usize = 128;
 
+// A source refusal also applies to reviewed launches through other clients.
+// Passing this check says nothing about the live callable or its registrations.
+fn requires_own_interface(call: &library::Callable) -> bool {
+    call.symbol
+        .as_ref()
+        .is_some_and(|s| s.requires_private_input || !s.authored_surfaces.is_empty())
+}
+
 impl Selection {
     pub fn kind(&self) -> &'static str {
         self.root.kind()
@@ -58,6 +66,9 @@ impl Selection {
             .iter_mut()
             .zip(&self.catalog.callables)
         {
+            if self.function.as_ref() == Some(&call.name) {
+                entry["requires_own_interface"] = json!(requires_own_interface(call));
+            }
             if !only
                 && (self.catalog.callables.len() <= MAX_BROWSE_REVIEWS
                     || self.function.as_ref() == Some(&call.name))
@@ -597,11 +608,7 @@ pub(super) fn worker(
             .iter()
             .find(|c| &c.name == member)
             .ok_or("The selected function is no longer available.")?;
-        if call
-            .symbol
-            .as_ref()
-            .is_some_and(|s| s.requires_private_input || !s.authored_surfaces.is_empty())
-        {
+        if requires_own_interface(call) {
             return Err(
                 "Use the application's own registered interfaces for this function.".into(),
             );
