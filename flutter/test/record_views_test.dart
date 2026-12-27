@@ -297,6 +297,11 @@ void main() {
       expect(find.text('Inspect'), findsOneWidget);
       expect(find.text('Polish'), findsOneWidget);
       expect(find.text('Ship'), findsNothing);
+      expect(find.byType(Table), findsOneWidget);
+      expect(
+        find.bySemanticsLabel("Saturday, February 28, 2026"),
+        findsOneWidget,
+      );
       expect(
         find.bySemanticsLabel(RegExp('February 28, 2026, 2 records')),
         findsOneWidget,
@@ -319,7 +324,9 @@ void main() {
           scale: 1.8,
         ),
       );
+      expect(find.byType(Table), findsNothing);
       await _tap(t, find.text('March 2026'));
+      expect(find.text('26'), findsNothing);
       await _tap(t, find.widgetWithText(TextButton, '27'));
       expect(find.text('Ship'), findsOneWidget);
     },

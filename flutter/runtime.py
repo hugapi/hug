@@ -1507,14 +1507,64 @@ def prepare(session, module, path, names, aw, text_review, presentation=None):
     _style(session.root, session.appearance)
 
 
+def _client_environment():
+    # Match hug-launch's desktop session boundary. The Python worker keeps
+    # its configuration. Neither client needs application credentials,
+    # language/plugin paths or custom browser commands.
+    env = {"PATH": "/usr/bin:/bin:/run/current-system/sw/bin"}
+    for name in (
+        "HOME",
+        "USER",
+        "LANG",
+        "LANGUAGE",
+        "LC_ALL",
+        "LC_CTYPE",
+        "LC_MESSAGES",
+        "LC_MONETARY",
+        "LC_NUMERIC",
+        "LC_TIME",
+        "TZ",
+        "DISPLAY",
+        "WAYLAND_DISPLAY",
+        "XAUTHORITY",
+        "XDG_RUNTIME_DIR",
+        "XDG_CURRENT_DESKTOP",
+        "XDG_SESSION_TYPE",
+        "DBUS_SESSION_BUS_ADDRESS",
+        "AT_SPI_BUS_ADDRESS",
+        "GDK_SCALE",
+        "GDK_DPI_SCALE",
+    ):
+        if name in os.environ:
+            env[name] = os.environ[name]
+    for name, choices in (
+        ("GDK_BACKEND", {"wayland", "x11"}),
+        ("GSETTINGS_BACKEND", {"memory"}),
+        ("LIBGL_ALWAYS_SOFTWARE", {"1"}),
+    ):
+        if os.environ.get(name) in choices:
+            env[name] = os.environ[name]
+    return env
+
+
 def desktop(session):
     bundle = ROOT / "build/linux/x64/release/bundle"
-    with subprocess.Popen(
-        [bundle / "hug_flutter"],
-        cwd=bundle,
-        stdin=subprocess.PIPE,
-        stdout=subprocess.PIPE,
-    ) as child:
+    try:
+        process = subprocess.Popen(
+            [bundle / "hug_flutter"],
+            cwd=bundle,
+            env=_client_environment(),
+            stdin=subprocess.PIPE,
+            stdout=subprocess.PIPE,
+            stderr=subprocess.DEVNULL,
+        )
+    except OSError:
+        raise Unsupported(
+            "Cannot launch the desktop client. Check executable permissions and "
+            "the matching hug-flutter installation."
+        ) from None
+    with process as child:
+        connected = False
         try:
             if isinstance(session, Session) and session.protected is not None:
                 # Linux reports hangup/error even with no requested events.
@@ -1529,6 +1579,7 @@ def desktop(session):
                 if len(line) > limit:
                     raise Unsupported("Request too large.")
                 if line.startswith(b"hug:1 "):
+                    connected = True
                     reply = session.respond(
                         json.loads(line[6:], object_pairs_hook=_unique)
                     )
@@ -1541,7 +1592,13 @@ def desktop(session):
                         with suppress(BrokenPipeError):
                             child.stdin.close()
                         return child.wait()
-            return child.wait()
+            status = child.wait()
+            if status and not connected:
+                raise Unsupported(
+                    "The desktop client closed before connecting. Check access to "
+                    "your graphical session and the installed Flutter desktop libraries."
+                )
+            return status
         finally:
             if child.poll() is None:
                 child.terminate()
@@ -1758,7 +1815,15 @@ def web(session, no_open):
         accounts = _WebAccounts(session)
         session = accounts
 
+    def open_warning():
+        print(
+            "Could not open the browser. The local app is still running. "
+            "Open the printed private link in a browser on this computer.",
+            file=sys.stderr,
+        )
+
     class Server(ThreadingHTTPServer):
+        opener = None
         # A paused local tab or stalled handler must not build an unbounded
         # queue of credentials and pending actions. Never replay a rejected POST.
         slots = threading.BoundedSemaphore(32)
@@ -1780,19 +1845,41 @@ def web(session, no_open):
                 self.slots.release()
 
         def service_actions(self):
+            # Never wait for a browser to close before serving its first request.
+            if self.opener is not None and (status := self.opener.poll()) is not None:
+                self.opener = None
+                if status:
+                    open_warning()
             if accounts is not None:
                 accounts.expire()
 
-    with ExitStack() as cleanup, Server(("127.0.0.1", 0), Handler) as server:
+    with ExitStack() as cleanup:
         if accounts is not None:
             cleanup.callback(accounts.close)
+        try:
+            server = cleanup.enter_context(Server(("127.0.0.1", 0), Handler))
+        except OSError:
+            raise Unsupported(
+                "Cannot listen on a local browser port. Check loopback socket "
+                "permissions for 127.0.0.1 in this environment."
+            ) from None
         server.daemon_threads = False
         host = f"127.0.0.1:{server.server_port}"
         origin = "http://" + host
         url = origin + "/#" + token
         print(url, flush=True)
         if not no_open:
-            subprocess.Popen(["/usr/bin/xdg-open", url], cwd=ROOT)
+            try:
+                server.opener = subprocess.Popen(
+                    ["/usr/bin/xdg-open", url],
+                    cwd=ROOT,
+                    env=_client_environment(),
+                    stdin=subprocess.DEVNULL,
+                    stdout=subprocess.DEVNULL,
+                    stderr=subprocess.DEVNULL,
+                )
+            except OSError:
+                open_warning()
         server.serve_forever()
     return 0
 

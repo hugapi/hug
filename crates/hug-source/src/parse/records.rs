@@ -102,6 +102,7 @@ impl Records<'_> {
                 .map(|f| f.name.clone())
                 .collect(),
             after: vec![],
+            passive_after: vec![],
         })
     }
 
@@ -670,6 +671,11 @@ pub(super) fn collect<'a>(
     if hug && !found.lists.is_empty() && bindings.as_ref().is_some_and(|n| n.unique("hug")) {
         refreshes(body, exports, &mut found, aliases);
     }
+    if !found.lists.is_empty() && found.unresolved_refresh.is_empty() {
+        if let Some(names) = bindings {
+            snapshots(body, exports, names, &mut found, list_budget);
+        }
+    }
     found
 }
 
@@ -742,6 +748,86 @@ fn refreshes(
                 }
             }
             _ => {}
+        }
+    }
+}
+
+/// Static candidates only. The live worker verifies the callable and list
+/// separately. Never evaluate an expression or assume a read permission.
+fn snapshots(
+    body: &[Stmt],
+    exports: &Exports,
+    names: &Names,
+    records: &mut Records,
+    mut budget: usize,
+) {
+    let mut lists = BTreeSet::new();
+    let mut writers = BTreeMap::<&str, Vec<&str>>::new();
+    let mut reads = Vec::new();
+    for stmt in body {
+        let target = match stmt {
+            Stmt::Assign(a) if matches!(&*a.value, Expr::List(_)) && a.targets.len() == 1 => {
+                a.targets.first()
+            }
+            Stmt::AnnAssign(a) if matches!(a.value.as_deref(), Some(Expr::List(_))) => {
+                Some(&*a.target)
+            }
+            _ => None,
+        };
+        if let Some(Expr::Name(n)) = target {
+            if names.unique(n.id.as_str()) {
+                lists.insert(n.id.as_str());
+            }
+        }
+        let Stmt::FunctionDef(f) = stmt else { continue };
+        let name = f.name.as_str();
+        if !exports.includes(name)
+            || !exports.remains_function(name)
+            || !names.unique(name)
+            || !f.decorator_list.is_empty()
+            || f.parameters.iter().any(|p| p.name().starts_with('_'))
+        {
+            continue;
+        }
+        if f.parameters.iter().next().is_none() && !f.is_async {
+            let ret = match f.body.as_slice() {
+                [Stmt::Return(r)] => r,
+                [Stmt::Expr(d), Stmt::Return(r)] if matches!(&*d.value, Expr::StringLiteral(_)) => {
+                    r
+                }
+                _ => continue,
+            };
+            if let Some(Expr::Name(global)) = ret.value.as_deref() {
+                reads.push((f.start(), global.id.as_str()));
+            }
+        } else {
+            for arg in f.parameters.iter() {
+                if let Some(Expr::Name(n)) = arg.annotation() {
+                    let group = writers.entry(n.id.as_str()).or_default();
+                    if group.last().copied() != Some(name) {
+                        group.push(name);
+                    }
+                }
+            }
+        }
+    }
+    for (id, global) in reads {
+        let Some(row) = records.lists.get_mut(&id) else {
+            continue;
+        };
+        if !row.after.is_empty() || !lists.contains(global) {
+            continue;
+        }
+        let Some(group) = writers.get(row.record.as_str()) else {
+            continue;
+        };
+        for name in group {
+            let Some(left) = budget.checked_sub(32 + name.len()) else {
+                row.passive_after.clear();
+                return;
+            };
+            budget = left;
+            row.passive_after.push((*name).to_owned());
         }
     }
 }
