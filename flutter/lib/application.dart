@@ -46,13 +46,17 @@ class ApplicationPage extends StatefulWidget {
 class _PageState extends State<ApplicationPage> {
   final _editors = <String, GlobalKey<_RowEditorState>>{};
   String? _access;
-  bool _expired = false;
+  String? _ended;
+  bool _canSignOut = false;
   Future<Data> _request(Data message) async {
+    if (_ended != null) return {'denied': true};
     final response = await widget.request({...message, 'access': ?_access});
+    if (_ended != null) return {'denied': true};
     if (response['denied'] == true && mounted) {
       setState(() {
-        _expired = true;
+        _ended = 'Access ended. Check the outcome of any pending action before reopening.';
         _access = null;
+        _model = Future.value({});
       });
     }
     return response;
@@ -69,8 +73,36 @@ class _PageState extends State<ApplicationPage> {
     }
     setState(() {
       _access = result['access'];
+      _canSignOut = result['can_sign_out'] == true;
       _model = Future.value(_index({'root': result['root']}));
     });
+  }
+
+  Future<void> _signOut() async {
+    final access = _access;
+    if (access == null) return;
+    setState(() {
+      _access = null;
+      _ended = 'Signing out…';
+      _model = Future.value({});
+    });
+    var confirmed = false;
+    try {
+      final reply = await widget.request({
+        'action': 'sign_out',
+        'access': access,
+      });
+      confirmed = reply['signed_out'] == true;
+    } catch (_) {
+      // Never restore the prior view after an unconfirmed sign out.
+    }
+    if (mounted) {
+      setState(() {
+        _ended = confirmed
+            ? 'Signed out. Check any pending changes before submitting again.'
+            : 'Could not confirm sign out. Stop the local server to end all sessions.';
+      });
+    }
   }
 
   late Future<Data> _model = widget.request({'action': 'open'}).then(_index);
@@ -205,12 +237,8 @@ class _PageState extends State<ApplicationPage> {
   Widget build(BuildContext context) => FutureBuilder<Data>(
     future: _model,
     builder: (context, snapshot) {
-      if (_expired) {
-        return const Center(
-          child: Text(
-            'Access ended. Check the outcome of any pending action before reopening.',
-          ),
-        );
+      if (_ended case final message?) {
+        return Center(child: Semantics(liveRegion: true, child: Text(message)));
       }
       if (snapshot.data?['sign_in'] case final String route) {
         return SignIn(route: route, authenticate: _authenticate);
@@ -258,7 +286,24 @@ class _PageState extends State<ApplicationPage> {
               maxWidth: root['kind'] == 'form' ? 600 : 1040,
             ),
             child: LayoutBuilder(
-              builder: (context, box) => _node(root, box.maxWidth),
+              builder: (context, box) {
+                final content = _node(root, box.maxWidth);
+                if (!_canSignOut) return content;
+                return Column(
+                  crossAxisAlignment: CrossAxisAlignment.stretch,
+                  children: [
+                    Align(
+                      alignment: AlignmentDirectional.centerEnd,
+                      child: TextButton.icon(
+                        onPressed: _signOut,
+                        icon: const Icon(Icons.logout),
+                        label: const Text('Sign out'),
+                      ),
+                    ),
+                    content,
+                  ],
+                );
+              },
             ),
           ),
         ),
