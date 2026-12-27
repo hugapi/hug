@@ -173,28 +173,145 @@ def create_activity(activity: Activity):
                 }
             )
 
-        read = {"action": "submit", "id": "activities", "values": {}}
+        read = {"action": "read", "id": "activities"}
+        self.assertEqual(forms[0]["refresh"], "create_activity")
         for field, invalid in [
             ("activity.added_by", "unknown"),
             ("activity.timed_minutes", "-1"),
         ]:
             self.assertIn(field, submit(**{field: invalid})["errors"])
-        self.assertEqual(self.send(read)["result"], "[]")
+        self.assertEqual(self.send(read)["rows"], [])
         self.assertEqual(submit(), {"result": "Saved."})
         self.assertEqual(
-            json.loads(self.send(read)["result"]),
-            [
-                {
-                    "name": "Walk",
-                    "added_by": "Sam",
-                    "added_on": "2026-12-26T12:30:00",
-                    "description": "",
-                    "timed_minutes": 0,
-                    "repeats_every_minutes": 0,
-                    "alarm": False,
-                }
-            ],
+            self.send(read)["rows"],
+            [["Walk", "Sam", "2026-12-26T12:30:00", "", "0", "0", "No"]],
         )
+
+    def test_generated_timestamp_auto_table_only_reads_the_projected_list(self):
+        self.source.write_text("""from dataclasses import dataclass, field
+from datetime import datetime
+from typing import Annotated, Literal
+import hug
+Positive = Annotated[int, hug.Range(ge=0)]
+FamilyMember = Literal["Alex","Sam"]
+@dataclass
+class Activity:
+    name: str
+    added_by: FamilyMember
+    added_time: datetime = field(init=False)
+    description: str = ""
+    timed_minutes: Positive = 0
+    repeats_every_minutes: Positive = 0
+    alarm: bool = False
+    def __post_init__(self):
+        self.added_time = datetime.now()
+
+@dataclass
+class Event:
+    activity: Activity
+    completed_by: FamilyMember
+    started: datetime
+    completed: datetime
+    notes: str = ""
+_activities: list[Activity] = []
+def activities() -> list[Activity]:
+    return _activities
+def create_activity(activity: Activity):
+    _activities.append(activity)
+
+""")
+        self.start(".")
+        table, form = self.send(OPEN)["root"]["children"]
+        self.assertEqual(table["kind"], "table")
+        self.assertTrue(table["automatic"])
+        self.assertEqual(table["refresh"], form["id"])
+        self.assertEqual(len(form["fields"]), 6)
+        self.assertNotIn("activity.added_time", [f["name"] for f in form["fields"]])
+        self.assertEqual(table["columns"][2], "Added Time")
+        read = {"action": "read", "id": "activities"}
+        self.assertEqual(self.send(read), {"rows": []})
+
+        def create(name, **changes):
+            return self.send(
+                {
+                    "action": "submit",
+                    "id": "create_activity",
+                    "values": {
+                        "activity.name": name,
+                        "activity.added_by": "Sam",
+                        **changes,
+                    },
+                }
+            )
+
+        self.assertIn(
+            "error", create("forged", **{"activity.added_time": "2000-01-01"})
+        )
+        self.assertEqual(self.send(read), {"rows": []})
+        for index in range(11):
+            self.assertIn("result", create(f"Walk {index}"))
+        first = self.send(read)
+        self.assertEqual(len(first["rows"]), 10)
+        self.assertEqual(first["rows"][0][:2], ["Walk 10", "Sam"])
+        self.assertRegex(first["rows"][0][2], r"^\d{4}-\d\d-\d\dT")
+        self.assertEqual(first["rows"][0][3:], ["", "0", "0", "No"])
+        older = self.send(read | {"page": first["next"]})
+        self.assertEqual(older["rows"][0][0], "Walk 0")
+        self.assertNotIn("next", older)
+
+    def test_reader_with_effects_is_a_manual_table_and_hides_private_fields(self):
+        self.source.write_text("""from dataclasses import dataclass
+from pathlib import Path
+@dataclass
+class Entry:
+    name: str
+    _secret: str = "private-canary"
+_entries = []
+def entries() -> list[Entry]:
+    Path("calls").touch()
+    return _entries
+def save(entry: Entry):
+    _entries.append(entry)
+""")
+        self.start(".")
+        reader, writer = self.send(OPEN)["root"]["children"]
+        self.assertEqual(reader["kind"], "form")
+        self.assertIn(
+            "result",
+            self.send(
+                {
+                    "action": "submit",
+                    "id": writer["id"],
+                    "values": {"entry.name": "Blue"},
+                }
+            ),
+        )
+        self.assertIn("error", self.send({"action": "read", "id": reader["id"]}))
+        self.assertFalse(self.calls.exists())
+        reply = self.send({"action": "submit", "id": reader["id"], "values": {}})
+        self.assertEqual(reply["records"], {"columns": ["Name"], "rows": [["Blue"]]})
+        self.assertTrue(self.calls.exists())
+
+    def test_timestamp_annotation_needs_class_instead_of_module_or_factory(self):
+        for annotation in (
+            "datetime",
+            "datetime.datetime.now",
+            "datetime.datetime.now()",
+        ):
+            self.refuse(
+                ".",
+                f"""from dataclasses import dataclass
+import datetime
+@dataclass
+class Entry:
+    added_time: {annotation}
+def entries() -> list[Entry]:
+    return []
+""",
+            )
+            self.assertIn(
+                "result[].added_time: annotate with the datetime class", self.refusal
+            )
 
     def test_bad_result_reports_public_field_before_dispatch(self):
         self.refuse(

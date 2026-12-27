@@ -56,6 +56,7 @@ class Session:
         self.account = None
         self.access = None
         self.forms = {}
+        self.record_columns = {}
         self.tables = {}
         self.cursors = {}
         self.lock = threading.Lock()
@@ -400,6 +401,14 @@ class Session:
         if reply["status"] != "ok":
             return {"error": UNKNOWN}
         value = reply["value"]
+        if columns := self.record_columns.get(key):
+            return {
+                "result": "1 entry" if len(value) == 1 else f"{len(value)} entries",
+                "records": {
+                    "columns": list(map(title, columns)),
+                    "rows": [[_cell(row[c]) for c in columns] for row in value],
+                },
+            }
         return {
             "result": "Saved."
             if value is None
@@ -702,6 +711,109 @@ def _form_examples(form, cases):
     return drafts
 
 
+def _cell(value):
+    if value is None:
+        return "—"
+    if type(value) is bool:
+        return "Yes" if value else "No"
+    if isinstance(value, (list, dict)):
+        return json.dumps(value, ensure_ascii=False)
+    return str(value)
+
+
+def _direct_list(module, fn):
+    """Only a direct global list load is passive. Never execute a reader to find out."""
+    import dis
+
+    if fn.__globals__ is not vars(module) or hasattr(fn, "__wrapped__"):
+        return None
+    ops = [op for op in dis.get_instructions(fn) if op.opname not in ("RESUME", "NOP")]
+    if [op.opname for op in ops] != ["LOAD_GLOBAL", "RETURN_VALUE"]:
+        return None
+    key = ops[0].argval
+    if type(vars(module).get(key)) is not list:
+        return None
+    return key
+
+
+def _records(session, module, forms, functions):
+    """Render declared public records. Link only verified passive lists to matching inputs."""
+    from dataclasses import fields, is_dataclass
+    from typing import get_args, get_origin
+
+    from hug._projection import compile_result
+    from hug._signatures import _hide_default
+
+    for index, (fn, signature) in enumerate(functions):
+        hint = signature.return_annotation
+        if get_origin(hint) is not list or len(get_args(hint)) != 1:
+            continue
+        (record,) = get_args(hint)
+        if not isinstance(record, type) or not is_dataclass(record):
+            continue
+        columns = [f.name for f in fields(record) if not f.name.startswith("_")]
+        if not columns:
+            continue
+        form = forms[index]
+        key = form["id"]
+        writers = [
+            forms[i]["id"]
+            for i, (_, other) in enumerate(functions)
+            if any(p.annotation is record for p in other.parameters.values())
+        ]
+        source = None
+        if (
+            writers
+            and not signature.parameters
+            and not any(map(_hide_default, columns))
+        ):
+            source = _direct_list(module, fn)
+        if source is None:
+            # Arbitrary readers may have effects. Format only an explicit submission.
+            session.record_columns[key] = columns
+            continue
+
+        session.tables[key] = (
+            _snapshot(
+                module, source, compile_result(hint, local_datetime=True), columns
+            ),
+            columns,
+            10,
+            None,
+            {},
+        )
+        del session.forms[key]
+        forms[index] = {
+            "id": key,
+            "kind": "table",
+            "automatic": True,
+            "title": form["title"],
+            "description": form["description"],
+            "columns": list(map(title, columns)),
+            "refresh": " ".join(writers),
+            "filters": [],
+        }
+
+
+def _snapshot(module, source, project, columns):
+    def read(cursor, limit, filters):
+        items = vars(module).get(source)
+        if type(items) is not list:
+            raise ValueError
+        end = len(items) if cursor is None else int(cursor)
+        if end > len(items):
+            raise ValueError
+        start = max(0, end - limit)
+        # Project only this page through the same public contract as a submission.
+        rows = project(items[start:end][::-1])
+        return {
+            "items": [{key: _cell(row[key]) for key in columns} for row in rows],
+            "next_cursor": str(start) if start else None,
+        }
+
+    return read
+
+
 def _local_plan(fn, path, aw, text_review):
     location = f"{path.name}:{fn.__name__}"
     try:
@@ -710,13 +822,16 @@ def _local_plan(fn, path, aw, text_review):
             if text_review
             else _worker.resolved_signature(fn)
         )
-        return _worker._handler(fn, signature, "ui", None, aw, local_form=True)
+        return signature, _worker._handler(
+            fn, signature, "ui", None, aw, local_form=True
+        )
     except ProjectionError as exc:
         # Permit only public paths and fixed framework advice.
         reason = str(exc)
         if not re.fullmatch(
             r"result(?:\[\]|\.[a-zA-Z]\w*)*: (?:use a plain dataclass, list, dict or scalar|"
-            r"use string Literal choices|cannot resolve annotation)",
+            r"use string Literal choices|cannot resolve annotation|"
+            r"annotate with the datetime class and assign the timestamp separately)",
             reason,
         ):
             reason = "Check the return type and its public field annotations."
@@ -763,9 +878,11 @@ def prepare(session, module, path, names, aw, text_review, presentation=None):
         session.navigation = navigation if site or page.links else page
         return
     forms = []
+    functions = []
     with _worker.planning():
         for fn in _adaptive.select(module, names):
-            plan = _local_plan(fn, path, aw, text_review)
+            signature, plan = _local_plan(fn, path, aw, text_review)
+            functions.append((fn, signature))
             _, name, doc, fields = plan
             settings = json.loads(
                 _native.presentation(path, name, [f[0] for f in fields])
@@ -781,6 +898,7 @@ def prepare(session, module, path, names, aw, text_review, presentation=None):
             if cases and (drafts := _form_examples(form, cases)):
                 form["examples"] = drafts
             forms.append(form)
+        _records(session, module, forms, functions)
     if len(forms) == 1:
         session.root = forms[0]
         return

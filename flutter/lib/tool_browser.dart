@@ -23,7 +23,8 @@ class _BrowserState extends State<ToolBrowser> {
         t['title'],
         t['group'],
         t['description'],
-        for (final field in t['fields']) field['label'],
+        for (final field in t['fields'] ?? const []) field['label'],
+        ...?t['columns'] as List?,
       ].whereType<String>().join(' ').toLowerCase(),
   ];
 

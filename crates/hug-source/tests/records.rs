@@ -250,3 +250,63 @@ fn adaptive_record_with_uncertain_leaf_stays_opaque() {
         assert!(!hug_source::adaptive::project(&symbols).entries[0].eligible);
     }
 }
+
+fn stamped(factory: bool) -> String {
+    ACTIVITIES.replace("import dataclass\n", "import dataclass, field\n")
+        .replace("added_on: datetime", if factory {"added_time: datetime = field(init=False, default_factory=datetime.now)"} else {"added_time: datetime = field(init=False)"})
+        .replace("def record", if factory {"def record"} else {"    def __post_init__(self):\n        self.added_time = datetime.now()\n\ndef record"})
+}
+
+#[test]
+fn timestamp_is_not_a_constructor_input() {
+    for factory in [true, false] {
+        let source =
+            stamped(factory).replace("    timed_minutes", "    category: str\n    timed_minutes");
+        let symbols = symbols_from_text(Path::new("events.py"), &source).unwrap();
+        assert!(
+            hug_source::adaptive::project(&symbols).entries[0].eligible,
+            "{source}"
+        );
+        let leaves = &symbols[0].fields;
+        assert_eq!(
+            leaves.iter().map(|f| f.name.as_str()).collect::<Vec<_>>(),
+            [
+                "activity.added_by",
+                "activity.category",
+                "activity.timed_minutes",
+                "activity.confirmed",
+                "activity.notes"
+            ]
+        );
+        assert_eq!(leaves[0].choices, ["Alex", "Sam"]);
+        assert!(leaves[2].bounds.is_some());
+    }
+}
+
+#[test]
+fn opaque_timestamp_initialization_preserves_no_partial_inputs() {
+    let hook = stamped(false);
+    let factory = stamped(true);
+    for source in [
+        hook.replace("self.added_time", "self.confirmed"),
+        hook.replace("datetime.now()", "datetime.now(zone)"),
+        hook.replace("__post_init__", "__init__"),
+        hook.replace("__post_init__(self)", "__post_init__(self, more)"),
+        hook.replace("datetime.now()", "datetime.now()\n        publish()"),
+        hook.replace("@dataclass", "@dataclass(frozen=True)"),
+        hook.replace("init=False", "init=True"),
+        hook.replace("from datetime", "from other"),
+        hook.replace(", field", "\nfrom other import field"),
+        hook.replace("import dataclass, field", "import dataclass"),
+        factory.replace("datetime.now", "datetime.now()"),
+        factory.replace("datetime.now", "custom"),
+        factory.replace("init=False", "**options"),
+        factory.replace("init=False", "init=False, repr=False"),
+        format!("{factory}\nfield = other"),
+        format!("{factory}\ndatetime = other"),
+    ] {
+        let symbols = symbols_from_text(Path::new("events.py"), &source).unwrap();
+        assert_eq!(symbols[0].fields[0].name, "activity", "{source}");
+        assert!(!hug_source::adaptive::project(&symbols).entries[0].eligible);
+    }
+}

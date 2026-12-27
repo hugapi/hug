@@ -7,7 +7,13 @@ from contextlib import contextmanager
 from contextvars import ContextVar
 from dataclasses import fields, is_dataclass
 from datetime import datetime
-from types import MemberDescriptorType, NoneType, SimpleNamespace, UnionType
+from types import (
+    BuiltinMethodType,
+    MemberDescriptorType,
+    NoneType,
+    SimpleNamespace,
+    UnionType,
+)
 from typing import Annotated, Any, Literal, Union, get_args, get_origin, get_type_hints
 
 from ._components import Page
@@ -343,6 +349,14 @@ def compile_result(annotation, include=None, *, local_datetime=False):
             return sequence
         if isinstance(hint, type) and is_dataclass(hint):
             return record_plan(hint, path, records, selection)
+        if (
+            hint is sys.modules["datetime"]
+            or type(hint) is datetime
+            or (type(hint) is BuiltinMethodType and hint.__self__ is datetime)
+        ):
+            raise ProjectionError(
+                f"{path}: annotate with the datetime class and assign the timestamp separately"
+            )
         raise ProjectionError(f"{path}: use a plain dataclass, list, dict or scalar")
 
     containers = {kind: build(kind, "result", {}) for kind in (list, tuple, dict)}

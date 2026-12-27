@@ -10,6 +10,7 @@ from datetime import UTC, datetime
 from typing import Annotated, Any, ClassVar, Literal
 
 import hug
+from hug import _native, _worker
 from hug._projection import ProjectionError, compile_result
 
 SECRET = "canary-9a2f"
@@ -51,6 +52,16 @@ class Activity:
     quantity: Annotated[int, hug.Range(ge=0)]
     recorded: datetime
     _private: str = SECRET
+
+
+@dataclass
+class TimedActivity:
+    name: str
+    added_time: datetime = field(init=False)
+    _private: str = field(init=False, default=SECRET)
+
+    def __post_init__(self):
+        self.added_time = datetime.now()
 
 
 class ProjectionTests(unittest.TestCase):
@@ -106,6 +117,45 @@ class ProjectionTests(unittest.TestCase):
                 self.assertNotIn(SECRET, str(error.exception))
             self.assertEqual(
                 project([replace(row, task="Polish")])[0]["task"], "Polish"
+            )
+
+    def test_generated_timestamp_is_output_only_and_local_to_flutter(self):
+        records = []
+
+        def create(activity: TimedActivity):
+            records.append(activity)
+
+        def recent() -> list[TimedActivity]:
+            return records
+
+        def plan(fn, local=True):
+            return _worker._handler(
+                fn,
+                _worker.resolved_signature(fn),
+                "ui" if local else "serve",
+                None,
+                lambda v: v,
+                local_form=local,
+            )
+
+        with _worker.planning():
+            create_plan = plan(create)
+            self.assertEqual([f[0] for f in create_plan[3]], ["activity.name"])
+            read = _native.desktop_form(plan(recent))
+            http = plan(recent, local=False)[0]
+            self.assertEqual(read.submit({})["value"], [])
+            result = _native.desktop_form(create_plan).submit({"activity.name": "Sand"})
+            self.assertEqual(result["status"], "ok")
+            (record,) = records
+            expected = {"name": "Sand", "added_time": record.added_time.isoformat()}
+            self.assertEqual(read.submit({})["value"], [expected])
+            with self.assertRaisesRegex(
+                ProjectionError, r"result\[0\]\.added_time: expected an aware datetime"
+            ):
+                http()
+            record.added_time = datetime(2026, 1, 1, tzinfo=UTC)
+            self.assertEqual(
+                http(), [expected | {"added_time": "2026-01-01T00:00:00+00:00"}]
             )
 
     def test_choice_contract_refuses_unsafe_annotations_and_never_coerces(self):

@@ -65,12 +65,57 @@ pub(super) fn plain(class: &StmtClassDef) -> bool {
     matches!(target, Expr::Name(n) if n.id == "dataclass")
 }
 
+fn now(expr: &Expr) -> bool {
+    let Expr::Attribute(a) = expr else {
+        return false;
+    };
+    a.attr.as_str() == "now" && matches!(a.value.as_ref(), Expr::Name(n) if n.id == "datetime")
+}
+
+fn frozen(class: &StmtClassDef) -> bool {
+    let Expr::Call(c) = &class.decorator_list[0].expression else {
+        return false;
+    };
+    c.arguments
+        .find_keyword("frozen")
+        .is_some_and(|kw| matches!(&kw.value, Expr::BooleanLiteral(b) if b.value))
+}
+
+// Match only one assignment, never a general hook or computed factory.
+fn assigns_timestamp(stmt: &Stmt, field: &str) -> bool {
+    let Stmt::FunctionDef(f) = stmt else {
+        return false;
+    };
+    let [arg] = f.parameters.args.as_slice() else {
+        return false;
+    };
+    let [Stmt::Assign(assign)] = f.body.as_slice() else {
+        return false;
+    };
+    let [Expr::Attribute(target)] = assign.targets.as_slice() else {
+        return false;
+    };
+    f.name.as_str() == "__post_init__"
+        && !f.is_async
+        && f.decorator_list.is_empty()
+        && f.type_params.is_none()
+        && matches!(f.returns.as_deref(), None | Some(Expr::NoneLiteral(_)))
+        && f.parameters.len() == 1
+        && arg.name() == "self"
+        && arg.default.is_none()
+        && arg.parameter.annotation.is_none()
+        && target.attr.as_str() == field
+        && matches!(target.value.as_ref(), Expr::Name(n) if n.id == "self")
+        && matches!(assign.value.as_ref(), Expr::Call(c) if now(&c.func) && c.arguments.is_empty())
+}
+
 fn describe(
     class: &StmtClassDef,
     known: &Records,
     names: &Names,
     aliases: &Aliases,
     datetime: bool,
+    field: bool,
     budget: &mut usize,
 ) -> Option<Record> {
     let mut record = Record {
@@ -81,10 +126,17 @@ fn describe(
     };
     let mut seen = BTreeSet::new();
     let mut optional = false;
+    let mut pending = None;
     for (index, stmt) in class.body.iter().enumerate() {
         if index == 0
             && matches!(stmt, Stmt::Expr(e) if matches!(e.value.as_ref(), Expr::StringLiteral(_)))
         {
+            continue;
+        }
+        if index + 1 == class.body.len()
+            && pending.is_some_and(|name| assigns_timestamp(stmt, name))
+        {
+            pending = None;
             continue;
         }
         let Stmt::AnnAssign(a) = stmt else {
@@ -97,8 +149,34 @@ fn describe(
         if !a.simple || !seen.insert(name) || (optional && a.value.is_none()) {
             return None;
         }
-        optional |= a.value.is_some();
         let ty = a.annotation.as_ref();
+        // An init=False timestamp never participates in constructor ordering.
+        if let Some(Expr::Call(call)) = a.value.as_deref() {
+            if !field
+                || !datetime
+                || name.starts_with('_')
+                || redaction(name).1
+                || pending.is_some()
+                || !matches!(ty, Expr::Name(n) if n.id == "datetime")
+                || !matches!(call.func.as_ref(), Expr::Name(n) if n.id == "field")
+                || !call.arguments.args.is_empty()
+                || !matches!(call.arguments.find_keyword("init")?.value, Expr::BooleanLiteral(ref b) if !b.value)
+            {
+                return None;
+            }
+            match call.arguments.keywords.len() {
+                1 => {
+                    if frozen(class) {
+                        return None;
+                    }
+                    pending = Some(name);
+                }
+                2 if now(&call.arguments.find_keyword("default_factory")?.value) => {}
+                _ => return None,
+            }
+            continue;
+        }
+        optional |= a.value.is_some();
         if let Some(child) = known.earlier(ty) {
             if optional || name.starts_with('_') || redaction(name).1 {
                 return None;
@@ -191,7 +269,7 @@ fn describe(
         );
         record.leaves.last()?.control?;
     }
-    (!record.leaves.is_empty()).then_some(record)
+    (pending.is_none() && !record.leaves.is_empty()).then_some(record)
 }
 
 // Account for repeated type references and long prefixes before allocating.
@@ -220,26 +298,24 @@ pub(super) fn collect<'a>(
     let mut found = Records::default();
     let mut imported = false;
     let mut datetime = false;
+    let mut field = false;
     let mut budget = 4 * 1024 * 1024usize;
     for stmt in body {
         match stmt {
-            Stmt::ImportFrom(i)
-                if i.level == 0
-                    && i.module.as_deref() == Some("dataclasses")
-                    && i.names
+            Stmt::ImportFrom(i) if i.level == 0 => {
+                let direct = |name: &str| {
+                    i.names
                         .iter()
-                        .any(|a| a.name.as_str() == "dataclass" && a.asname.is_none()) =>
-            {
-                imported = true
-            }
-            Stmt::ImportFrom(i)
-                if i.level == 0
-                    && i.module.as_deref() == Some("datetime")
-                    && i.names
-                        .iter()
-                        .any(|a| a.name.as_str() == "datetime" && a.asname.is_none()) =>
-            {
-                datetime = true
+                        .any(|a| a.name.as_str() == name && a.asname.is_none())
+                };
+                match i.module.as_deref() {
+                    Some("dataclasses") => {
+                        imported |= direct("dataclass");
+                        field |= direct("field");
+                    }
+                    Some("datetime") => datetime |= direct("datetime"),
+                    _ => {}
+                }
             }
             Stmt::ClassDef(class) if imported && plain(class) => {
                 let names = bindings.get_or_insert_with(|| Names::collect(body));
@@ -257,6 +333,7 @@ pub(super) fn collect<'a>(
                         names,
                         aliases,
                         datetime && names.unique("datetime"),
+                        field && names.unique("field"),
                         &mut budget,
                     ) {
                         found.0.insert(name, record);

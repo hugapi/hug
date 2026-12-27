@@ -183,9 +183,39 @@ def activities() -> list[Activity]:
     return _entries
 ```
 
-Submit **Create Activity**, then **Activities** in the same app. The
-second action returns the public fields in a list. Closing the process
-discards this in-memory collection. Plain local Flutter forms preserve
+Submit **Create Activity**. The **Activities** table shows the new row
+first. It follows dataclass field order, omits private fields and shows
+ten records at a time. On narrow screens each row becomes a card.
+Closing the process discards this in-memory collection.
+
+For an automatic timestamp, import `field` from `dataclasses` and
+replace `added_on: datetime` with the following line.
+
+```python
+    added_on: datetime = field(init=False, default_factory=datetime.now)
+```
+
+Python assigns the time when constructing the record. It appears only
+in the table. The same behavior works with `field(init=False)` and a
+final `__post_init__(self)` method containing the single assignment
+`self.added_on = datetime.now()`. Use the class from
+`from datetime import datetime` for the annotation.
+
+## When tables refresh
+
+In a plain local Flutter app, a parameterless function returning a
+module list directly can be displayed alongside a form taking that same
+record type. The app reads a snapshot of the list on opening, on manual
+refresh and after a matching form succeeds. It does not call the function
+to read the list. The app applies the declared public result checks.
+A failed read never resubmits the form.
+
+A function that filters, calls a database, runs other code or takes
+parameters stays an explicit action. Its `list[Activity]` result still
+uses a table after submission. Use an authored [reactive
+page](2.-message-board.md) to connect more complex reads and writes.
+
+Plain local Flutter forms preserve
 wall-clock times without adding an offset. Use a timezone-aware datetime
 when storing or publishing a timestamp.
 
