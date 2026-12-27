@@ -369,3 +369,20 @@ def quote(one: Job,two: Job): pass
         assert_eq!(fields(&opaque)[0].name, "one");
     }
 }
+
+#[test]
+fn keyword_labels_do_not_shadow_dataclass_factories() {
+    let source = include_str!("../../../examples/workshop_records/file.py");
+    let read = |text: &str| {
+        symbols_from_text(Path::new("file.py"), text)
+            .unwrap()
+            .remove(0)
+            .fields
+    };
+    let fields = read(source);
+    assert_eq!(fields.len(), 5);
+    assert_eq!(fields[2].duration_unit, Some("minutes"));
+    assert_eq!(fields[3].requires_positive.as_deref(), Some("task.minutes"));
+    let shadowed = source.replace("field=\"remind\"", "field=(field := \"remind\")");
+    assert_eq!(read(&shadowed)[0].name, "task");
+}
