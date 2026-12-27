@@ -1,0 +1,139 @@
+"""Measure a saved width in native studio and reopen the standalone app."""
+
+import argparse
+import os
+import re
+import socket
+import sys
+import tempfile
+import time
+import tomllib
+from contextlib import ExitStack
+from pathlib import Path
+
+HERE = Path(__file__).resolve().parent
+sys.path.insert(0, str(HERE))
+
+
+def desktop(launcher):
+    assert socket.if_nameindex() == [(1, "lo")]
+    assert (
+        not {"DISPLAY", "WAYLAND_DISPLAY", "DBUS_SESSION_BUS_ADDRESS"}
+        & os.environ.keys()
+    )
+    from native_smoke import close_window, controls, isolate, running, wait
+
+    with tempfile.TemporaryDirectory() as tmp, ExitStack() as stack:
+        isolate(Path(tmp), stack)
+        root = Path("/projects")
+        source = root / "activities.py"
+        base = (HERE / source.name).read_bytes()
+
+        data = b'from pathlib import Path as _Path\n_Path("imported").touch()\n' + base
+        source.write_bytes(data)
+        layout = root / "hug.layout.toml"
+        design = (HERE / "proportions.toml").read_text()
+        layout.write_text(design)
+        os.chdir(root)
+        with running(launcher, "hug", "design", ".") as child:
+            os.chdir(tmp)
+            ui = controls("com.example.hug_studio_flutter")
+            wait(lambda: ui.find("button", "Close canvas"), "Open canvas")
+            pid = next(ui.nodes()).get_process_id()
+            try:
+                ui.tap("button", "Select column")
+                ui.tap("button", "Resize column in preview")
+                ui.enter("Shared width", "480")
+                ui.tap("button", "Apply size")
+                time.sleep(0.4)
+                ui.tap("button", "Undo")
+                time.sleep(0.3)
+                ui.tap("button", "Redo")
+                time.sleep(0.4)
+                ui.tap("button", "Review changes")
+                time.sleep(0.5)
+                assert layout.read_text() == design
+                ui.tap("button", "Save changes")
+                wait(lambda: layout.read_text() != design, "Save")
+                expected = tomllib.loads(design)
+                expected["visual"]["activities.py"]["blocks"][1].update(
+                    min_width=480, max_width=480
+                )
+                assert tomllib.loads(layout.read_text()) == expected
+                wait(lambda: ui.find("button", "Close canvas"), "Reopen saved design")
+                time.sleep(0.6)
+                ui.tap("button", "Preview 1 display options")
+                ui.tap("button", "Reading order & overflow")
+
+                def measure(key):
+                    node = wait(lambda: ui.find("button", f"· {key} ·"), key)
+                    match = re.search(r"(\d+) × (\d+) px", node.get_name())
+                    assert match, node.get_name()
+                    return tuple(map(int, match.groups()))
+
+                left, space, right = [
+                    measure(key) for key in ("left", "space", "right")
+                ]
+                assert left[1] == 96
+                assert abs(left[0] - 2 * right[0]) <= 2
+                assert space[0] == right[0]
+                # Two 16 px gaps and 12 px padding on each side.
+                occupied = left[0] + space[0] + right[0] + 2 * 16 + 2 * 12
+                assert abs(measure("row")[0] - occupied) <= 2
+                assert measure("edge")[0] == 480
+                assert measure("fixed")[0] == 460
+                ui.tap("button", "· edge ·")
+            except Exception:
+                print(
+                    [
+                        (n.get_role_name(), (n.get_name() or "")[:65])
+                        for n in ui.nodes()
+                        if n.get_name()
+                    ][-60:],
+                    flush=True,
+                )
+                raise
+            time.sleep(0.85)
+            close_window(pid)
+            assert child.wait(timeout=10) == 0
+        assert set(root.iterdir()) == {source, layout}
+        assert source.read_bytes() == data
+        os.chdir(root)
+        with running(
+            launcher.with_name("app-only"), "hug", "ui", "activities.py"
+        ) as child:
+            os.chdir(tmp)
+            ui = controls("org.hugapi.hug_flutter")
+
+            # Flutter on Wayland advertises AT-SPI Component but geometry
+            # requests can time out. Check the live reading order here.
+            titles = ["Intake", "Dispatch", "Review"]
+            for title in titles:
+                wait(lambda title=title: ui.find("heading", title), title)
+            headings = [
+                n.get_name() for n in ui.nodes() if n.get_role_name() == "heading"
+            ]
+            assert headings[:3] == titles, headings
+            pid = next(ui.nodes()).get_process_id()
+            time.sleep(0.85)
+            close_window(pid)
+            assert child.wait(timeout=10) == 0
+        assert source.read_bytes() == data
+        assert tomllib.loads(layout.read_text()) == expected
+        assert (root / "imported").exists()
+    print("Verified native preview dimensions and standalone app heading order.")
+
+
+if __name__ == "__main__":
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("launcher", type=Path)
+    launcher = parser.parse_args().launcher.resolve(strict=True)
+    if sys.platform != "linux" or not __debug__:
+        parser.error("Use Linux with Python assertions enabled.")
+    if HERE == Path("/trial"):
+        desktop(launcher)
+    else:
+        from rehearse_interrupt_native import sandbox
+
+        with tempfile.TemporaryDirectory(dir=launcher.parent) as projects:
+            sandbox(launcher, projects, scenario="resize")
