@@ -62,7 +62,7 @@ class AccessibilityTests(unittest.TestCase):
     def test_shipping_site_keyboard_and_field_errors(self):
         for source in ("file.py", "app.py"):
             shutil.copy(EXAMPLES / "shipping" / source, self.root)
-        url = self.enterContext(ui_server(self.root, "--web", target="app.py"))
+        url = self.enterContext(ui_server(self.root, target="app.py"))
         self.page.goto(url)
         for enhanced in (True, False):
             with self.subTest(enhanced=enhanced):

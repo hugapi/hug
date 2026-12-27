@@ -42,6 +42,7 @@ class NativeDistribution(unittest.TestCase):
         metadata = importlib.metadata.metadata("hug")
         self.assertEqual(metadata["Requires-Python"], ">=3.11")
         expected = {
+            "app": "hug-flutter==0.1.0a1",
             "aws": "boto3[crt]<2,>=1.41",
             "native": "PySide6-Essentials<7,>=6.8",
             "studio": "hug-studio==0.1.0a1",
@@ -101,8 +102,9 @@ def quote(weight: float):
 
     def test_absent_backends_stop_before_project_import(self):
         for module, extra, args in (
-            ("PySide6", "native", ("ui",)),
-            ("PySide6", "native", ("ui", "--native")),
+            ("hug_flutter", "app", ("ui",)),
+            ("hug_flutter", "app", ("web",)),
+            ("hug_flutter", "app", ("ui", "--native")),
             ("hug_studio", "studio", ("design", "--web", "--no-open")),
             ("hug_studio", "studio", ("design", "--native")),
         ):
@@ -114,7 +116,7 @@ def quote(weight: float):
                 result = self.launch(*args, "quote", code=2)
                 self.assertIn(f"hug[{extra}]", result.stderr)
                 if args == ("ui",):
-                    self.assertIn("hug web FILE.py:FUNCTION", result.stderr)
+                    self.assertIn("hug web --html", result.stderr)
                 self.assertFalse(result.stdout)
                 self.assertFalse((self.root / "imported").exists())
 

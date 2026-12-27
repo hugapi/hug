@@ -11,7 +11,8 @@ python -m playwright install --only-shell chromium
 python -I -m unittest discover -s browser_tests -v
 ```
 
-The default is Chromium. To exercise the other engines, run these
+These checks explicitly select `hug web --html` for semantic browser forms.
+The default test browser is Chromium. To exercise the other engines, run these
 additional commands in a POSIX shell. The same `HUG_BROWSER` choice applies
 to the disposable browser checks in `hug test --interfaces`. Only
 `chromium`, `firefox` and `webkit` are accepted.
@@ -52,7 +53,7 @@ with the installed wheel and optional axe file.
 python -IB -m unittest discover -s browser_tests -p test_accessibility.py -k shipping_site -v
 ```
 
-The test launches `hug web --no-open app.py` from a clean copy of the
+The test launches `hug web --html --no-open app.py` from a clean copy of the
 two shipping files. It uses the keyboard to visit the packing guide, return to the
 calculator, submit a missing weight and correct it via the summary link.
 It checks that the field exposes the same correction to assistive technology,

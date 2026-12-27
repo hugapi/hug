@@ -1,6 +1,7 @@
 """Private Flutter preview. Run only on trusted local applications using beta Python."""
 
 import argparse
+import base64
 import hmac
 import json
 import mimetypes
@@ -45,6 +46,7 @@ class Session:
     """Only selected placements are addressable. Python callables stay in the worker."""
 
     def __init__(self):
+        self.request_limit = LIMIT
         self.navigation = None
         self.link = None
         self.destinations = ()
@@ -56,11 +58,22 @@ class Session:
         self.cursors = {}
         self.lock = threading.Lock()
 
-    def form(self, key, plan, settings, clear=(), focus=None, *, selected_text=()):
+    def form(
+        self, key, plan, settings, clear=(), focus=None, *, selected_text=(), file=None
+    ):
         prepared, name, doc, fields = plan
         controls = []
         for field, kind, choices, default, _, nullable, required in fields:
             rule_hint = None
+            upload = {}
+            if kind == "file":
+                size, mime = choices
+                if file != (field, int(size), mime):
+                    raise Unsupported("Review the named file input and its size limit.")
+                upload = {"max_bytes": int(size), "accept": mime or None}
+                choices = []
+                # Keep the usual scalar budget plus the bounded base64 payload.
+                self.request_limit += 4 * ((int(size) + 2) // 3)
             if kind in ("range_int", "range_float", "length_str"):
                 from hug._invariants import control
 
@@ -83,6 +96,7 @@ class Session:
                 "time",
                 "datetime",
                 "strings",
+                "file",
             ):
                 raise Unsupported(
                     "Choose a scalar, Literal, list[str] or supported dataclass."
@@ -97,6 +111,7 @@ class Session:
                 hint = f"{note} {hint}" if hint else note
             controls.append(
                 {
+                    **upload,
                     "name": field,
                     "label": options.get(
                         "label", " · ".join(map(title, field.split(".")))
@@ -327,6 +342,25 @@ class Session:
                 raise ValueError
             if value is None and controls[field]["nullable"]:
                 inputs["_hug_null." + field] = "true"
+            elif controls[field]["kind"] == "file":
+                limit = controls[field]["max_bytes"]
+                try:
+                    if type(value) is not dict or set(value) != {"base64"}:
+                        raise ValueError
+                    encoded = value["base64"]
+                    if type(encoded) is not str or len(encoded) > 4 * (
+                        (limit + 2) // 3
+                    ):
+                        raise ValueError
+                    contents = base64.b64decode(encoded, validate=True)
+                    if len(contents) > limit:
+                        raise ValueError
+                    inputs[field] = contents
+                except ValueError:
+                    return {
+                        "errors": {field: f"Choose a file of at most {limit} bytes."},
+                        "error": "Check your submission.",
+                    }
             elif controls[field]["kind"] == "strings":
                 if type(value) is not list:
                     raise ValueError
@@ -429,7 +463,13 @@ def select(target, *, reviewed=None):
     # A named selection can have its own review even when there are no
     # automatic tools. Never promote these names into file or directory mode.
     selected_text = () if whole else tuple(data.get("selected_text", ()))
-    if selected_text:
+    selected_file = not whole and data["name"] in review.get(
+        "selected_file_functions", ()
+    )
+    if selected_file:
+        if selected_text or not any(f.get("file") for f in data["fields"]):
+            raise Unsupported("Review this file input before opening it.")
+    elif selected_text:
         if (
             not review.get("selected_text_review")
             or data["name"] not in review.get("selected_text_functions", ())
@@ -450,7 +490,7 @@ def select(target, *, reviewed=None):
     capability = review.get("module_capability")
     if whole and capability == "page":
         return path, None, (), {}
-    if capability != "forms" and not selected_text:
+    if capability != "forms" and not selected_text and not selected_file:
         raise Unsupported(
             "Choose ordinary public functions or a file with an explicit root page."
         )
@@ -495,7 +535,7 @@ def select(target, *, reviewed=None):
             }
         return True
 
-    if not selected_text and "module_sections" in review:
+    if not selected_text and not selected_file and "module_sections" in review:
         allowed = {
             name for section in review["module_sections"] for name in section["names"]
         }
@@ -524,7 +564,9 @@ def select(target, *, reviewed=None):
         "time",
         "datetime-local",
     }
-    if not selected_text:
+    if selected_file:
+        controls.add("file")
+    elif not selected_text:
         controls.add("repeatable_text")
     names = [
         item["name"]
@@ -562,7 +604,17 @@ def select(target, *, reviewed=None):
             raise Unsupported(
                 "No supported visible tools. Review the module in hug studio."
             )
-    if reviewed is None and not selected_text:
+    if selected_file:
+        files = [field for field in data["fields"] if field.get("file")]
+        if len(files) != 1:
+            raise Unsupported("Choose a standalone form with exactly one file input.")
+        field = files[0]
+        presentation["file"] = (
+            field["name"],
+            field["file"]["max_bytes"],
+            field["file"].get("accept") or "",
+        )
+    elif reviewed is None and not selected_text:
         selected = set(names)
         presentation["examples"] = {
             item["name"]: item["form_examples"]
@@ -675,6 +727,7 @@ def prepare(session, module, path, names, aw, text_review, presentation=None):
                 (_native.desktop_form(plan), name, doc, fields),
                 settings,
                 selected_text=text_review[2] if text_review else (),
+                file=(presentation or {}).get("file"),
             )
             cases = (presentation or {}).get("examples", {}).get(name)
             if cases and (drafts := _form_examples(form, cases)):
@@ -708,8 +761,9 @@ def desktop(session):
         stdout=subprocess.PIPE,
     ) as child:
         try:
-            while line := child.stdout.readline(LIMIT + 1):
-                if len(line) > LIMIT:
+            limit = getattr(session, "request_limit", LIMIT)
+            while line := child.stdout.readline(limit + 1):
+                if len(line) > limit:
                     raise Unsupported("Request too large.")
                 if line.startswith(b"hug:1 "):
                     reply = session.respond(
@@ -788,7 +842,7 @@ def web(session, no_open):
             try:
                 size = int(self.headers["Content-Length"])
                 if (
-                    not 0 < size <= LIMIT
+                    not 0 < size <= getattr(session, "request_limit", LIMIT)
                     or len(self.headers.get_all("Content-Length")) != 1
                 ):
                     raise ValueError

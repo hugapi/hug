@@ -20,7 +20,7 @@ def calculate_shipping(weight: float, international: bool = False):
 ```
 
 Run these in that directory after [installing the development wheel](docs/installation.md)
-with `hug[native]` for desktop applications.
+with `hug[app]` for Flutter desktop and browser applications.
 
 ```sh
 hug inspect calculate_shipping
@@ -32,11 +32,11 @@ The command prints `45.0`. The form opens in a native window. Enter 10,
 submit, then check International and submit again. Expect 12.5 and 45.0.
 Close the window to exit.
 
-For a browser, use `hug web calculate_shipping`. The base wheel
-supports this without Qt. Use `--no-open` to print a local URL without
+For a browser, use `hug web calculate_shipping`. For semantic HTML with the base wheel,
+use `hug web --html calculate_shipping`. Use `--no-open` to print a local URL without
 opening a tab. Stop the web server with Ctrl+C.
 
-Install `hug[native,studio]` with the matching [hug studio](docs/designer.md)
+Install `hug[app,studio]` with the matching [hug studio](docs/designer.md)
 wheel to edit the same project with `hug design calculate_shipping`.
 It also opens natively. Use `hug design --web calculate_shipping` for the
 browser editor with `hug[studio]`.

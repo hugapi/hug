@@ -11,17 +11,18 @@ experimental and outside the supported installation path.
 
 ## Use a fresh environment
 
-For the default desktop experience, put the Hug wheel and compatible
-PySide6 Essentials and shiboken6 wheels in a directory named `wheelhouse`.
-For web, CLI and API use alone, put only the Hug wheel there and replace
-`hug[native]` below with `hug`. Run
-these commands from its parent directory. This example uses CPython 3.12
-and the `3.0.0a2` build. Use your wheel's version if it differs.
+For the Linux x86-64 private build, put the matched `hug`,
+`hug-flutter` and optionally `hug-studio` wheels in `wheelhouse`.
+The app and studio wheels include their desktop and browser clients.
+You need a graphical session with GTK 3 for desktop windows. You do
+not need Qt or the Flutter or Dart development tools. Run these commands
+from the parent directory of the wheelhouse. Omit `studio` for apps alone.
+For commands, APIs and semantic HTML only, install the base `hug` wheel.
 
 ```sh
 python3.12 -m venv .venv
 . .venv/bin/activate
-python -m pip install --no-index --find-links=wheelhouse --only-binary=:all: "hug[native]==3.0.0a2"
+python -m pip install --no-index --find-links=wheelhouse --only-binary=:all: "hug[app,studio]==3.0.0a2"
 hug --version
 python -I -c "from importlib.metadata import version; print(version('hug'))"
 ```
@@ -40,23 +41,21 @@ check [which interpreter Hug selected](troubleshooting.md#inspection-works-but-e
 
 ## Add just the features you use
 
-The browser shipping form, CLI, JSON API, web board and source inspection
+Semantic HTML forms (`hug web --html`), CLI, JSON API and source inspection
 work with the base wheel. For an optional feature, put the matching
 dependency wheels, including their dependencies, in the same directory.
 Run the install command again with the corresponding package selection.
 
 | Feature | Package selection | What else to prepare |
 | --- | --- | --- |
-| Desktop forms | `hug[native]==3.0.0a2` | PySide6 Essentials and shiboken6 for your platform. Qt needs a working desktop display. |
-| Visual authoring | `hug[studio]==3.0.0a2` | Pair the hug-studio wheel with the same runtime protocol. For the default desktop editor use `hug[native,studio]` with Qt. Use `hug design --web` without Qt. |
+| Flutter apps | `hug[app]==3.0.0a2` | Use the matching hug-flutter wheel for `hug ui` and `hug web`. |
+| Visual authoring | `hug[studio]==3.0.0a2` | Use the matching hug-studio wheel. Include `app` to run apps from either editor. |
 | Script requirement checks | `hug[scripts]==3.0.0a2` | The extra supplies packaging. Install the script's own dependencies separately, such as Pillow for the image example. |
 | Authored Jinja templates | `hug[templates]==3.0.0a2` | The extra supplies Jinja2. The journal example also needs its templates and assets. |
 | [Keyboard fixtures](fixtures.md) | `hug[native,browser]==3.0.0a2` | Use just `native` for offscreen Qt or `browser` for Playwright. Prepare its matching browser and system libraries separately. |
 
-On minimal Linux systems Qt needs system libraries even for offscreen
-tests. If the import reports a missing libEGL.so.1 on Ubuntu, install
-`libegl1`. Check `python -I -c "from PySide6 import QtWidgets"` in the
-selected environment. The browser interface works without Qt.
+The offscreen Qt fixture adapter remains a migration test dependency.
+The private application installation omits that extra.
 
 For example, run the following from the parent of `wheelhouse` to add
 template support.

@@ -157,11 +157,11 @@ void main() {
         await tester.pumpAndSettle();
       }
 
-      await tap(find.byTooltip('Choose Day'));
+      await tap(find.bySemanticsLabel('Choose Day'));
       await tap(find.text('Cancel'));
-      await tap(find.byTooltip('Choose At'));
+      await tap(find.bySemanticsLabel('Choose At'));
       await tap(find.text('OK'));
-      await tap(find.byTooltip('Choose Start'));
+      await tap(find.bySemanticsLabel('Choose Start'));
       await tap(find.text('OK'));
       await tap(find.text('OK'));
       expect(saved, isEmpty);

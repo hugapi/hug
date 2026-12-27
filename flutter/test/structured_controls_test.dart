@@ -69,7 +69,7 @@ void main() {
       expect(focused(1), isTrue);
       const phrase = '  alpha,\nbeta  ';
       await tester.enterText(field(1), phrase);
-      await tap(find.byTooltip('Insert before Tags 1'));
+      await tap(find.bySemanticsLabel('Insert before Tags 1'));
       expect(focused(1), isTrue);
       await tap(find.text('Add item to Tags'));
       expect(focused(3), isTrue);
@@ -80,7 +80,7 @@ void main() {
       expect(saved.single['tags'], ['', phrase, phrase]);
       expect(saved.single['notes'], isNull);
       await tester.enterText(field(0), '7');
-      await tap(find.byTooltip('Remove Tags 2'));
+      await tap(find.bySemanticsLabel('Remove Tags 2'));
       expect(focused(2), isTrue);
       await tap(find.text('Use null for Notes'));
       await tap(find.text('Save'));
@@ -126,7 +126,7 @@ void main() {
           ),
         ),
       );
-      await tester.tap(find.byTooltip('Choose At'));
+      await tester.tap(find.bySemanticsLabel('Choose At'));
       await tester.pumpAndSettle();
       await tester.tap(find.text('OK'));
       await tester.pumpAndSettle();

@@ -4,6 +4,8 @@
 
 #include "flutter/generated_plugin_registrant.h"
 
+void register_file_chooser(FlView* view, GtkWindow* window);
+
 struct _MyApplication {
   GtkApplication parent_instance;
   char** dart_entrypoint_arguments;
@@ -55,6 +57,7 @@ static void my_application_activate(GApplication* application) {
   gtk_widget_realize(GTK_WIDGET(view));
 
   fl_register_plugins(FL_PLUGIN_REGISTRY(view));
+  register_file_chooser(view, window);
 
   gtk_widget_grab_focus(GTK_WIDGET(view));
 }

@@ -1,3 +1,6 @@
+import 'dart:convert';
+import 'dart:typed_data';
+
 import 'package:flutter/foundation.dart' show listEquals;
 import 'package:material_ui/material_ui.dart';
 
@@ -86,6 +89,7 @@ class HugForm extends StatefulWidget {
     required this.submit,
     this.inert = false,
     this.autofocusFirst = false,
+    this.chooseFile,
   });
 
   final Map<String, dynamic> form;
@@ -93,6 +97,7 @@ class HugForm extends StatefulWidget {
   submit;
   final bool inert;
   final bool autofocusFirst;
+  final Future<Uint8List?> Function(int, String?)? chooseFile;
 
   @override
   State<HugForm> createState() => _HugFormState();
@@ -111,6 +116,8 @@ class _ListItem {
 
 class _HugFormState extends State<HugForm> {
   final _items = <String, List<_ListItem>>{};
+  final _files = <String, Uint8List>{};
+  bool _selecting = false;
   final _focus = <String, FocusNode>{};
   final _button = FocusNode();
   final _outcomeKey = GlobalKey();
@@ -126,7 +133,7 @@ class _HugFormState extends State<HugForm> {
   int _generation = 0;
   final _resets = <String, int>{};
 
-  bool get _enabled => !widget.inert && !_busy;
+  bool get _enabled => !widget.inert && !_busy && !_selecting;
   Iterable<Map<String, dynamic>> get _fields =>
       (widget.form['fields'] as List).cast<Map<String, dynamic>>();
 
@@ -181,6 +188,8 @@ class _HugFormState extends State<HugForm> {
             old['kind'] == field['kind'] &&
             old['nullable'] == field['nullable'] &&
             old['required'] == field['required'] &&
+            old['max_bytes'] == field['max_bytes'] &&
+            old['accept'] == field['accept'] &&
             old['default'] == field['default'] &&
             listEquals(old['choices'], field['choices'])) {
           continue;
@@ -209,6 +218,8 @@ class _HugFormState extends State<HugForm> {
       if (field['required'] != true && value == null) _nulls.add(name);
     }
     switch (field['kind']) {
+      case 'file':
+        break;
       case 'strings':
         _items[name] = [for (final item in value ?? const []) _ListItem(item)];
       case 'bool':
@@ -225,6 +236,7 @@ class _HugFormState extends State<HugForm> {
     _nullFocus.remove(name)?.dispose();
     _text.remove(name)?.dispose();
     _items.remove(name)?.forEach((item) => item.dispose());
+    _files.remove(name);
     _errors.remove(name);
     _nulls.remove(name);
     _resets.remove(name);
@@ -361,6 +373,8 @@ class _HugFormState extends State<HugForm> {
     // coerce or discard an invalid draft before it gets there.
     final values = <String, dynamic>{
       ..._values,
+      for (final file in _files.entries)
+        file.key: {'base64': base64Encode(file.value)},
       for (final entry in _items.entries)
         entry.key: [for (final item in entry.value) item.text.text],
       for (final entry in _text.entries) entry.key: entry.value.text,
@@ -369,6 +383,7 @@ class _HugFormState extends State<HugForm> {
     };
     setState(() {
       _loaded = null;
+      _files.clear();
       _pending = generation;
       _errors = {};
       _error = _result = null;
@@ -536,6 +551,17 @@ class _HugFormState extends State<HugForm> {
     _focusField(name);
   }
 
+  // Flutter Linux does not expose a tooltip as the AT-SPI button name.
+  Widget _actionIcon(String label, IconData icon, VoidCallback? action) =>
+      Tooltip(
+        message: label,
+        excludeFromSemantics: true,
+        child: IconButton(
+          icon: Icon(icon, semanticLabel: label),
+          onPressed: action,
+        ),
+      );
+
   Widget _stringList(
     String name,
     String label,
@@ -600,21 +626,52 @@ class _HugFormState extends State<HugForm> {
                     onChanged: (value) => _edit(name, value),
                   ),
                 ),
-                IconButton(
-                  tooltip: 'Insert before $label ${i + 1}',
-                  icon: const Icon(Icons.add),
-                  onPressed: room ? () => change(i) : null,
+                _actionIcon(
+                  'Insert before $label ${i + 1}',
+                  Icons.add,
+                  room ? () => change(i) : null,
                 ),
-                IconButton(
-                  tooltip: 'Remove $label ${i + 1}',
-                  icon: const Icon(Icons.remove),
-                  onPressed: enabled ? () => change(i, remove: true) : null,
+                _actionIcon(
+                  'Remove $label ${i + 1}',
+                  Icons.remove,
+                  enabled ? () => change(i, remove: true) : null,
                 ),
               ],
             ),
           ),
       ],
     );
+  }
+
+  Future<void> _choose(String name, int limit, String? accept) async {
+    if (!_enabled || widget.chooseFile == null) return;
+    final generation = _generation;
+    setState(() {
+      _files.remove(name);
+      _errors.remove(name);
+      _error = _result = null;
+      _selecting = true;
+    });
+    try {
+      final bytes = await widget.chooseFile!(limit, accept);
+      if (!mounted || _generation != generation || bytes == null) return;
+      if (bytes.length > limit) throw RangeError('File too large');
+      _files[name] = bytes;
+      _edited = true;
+    } catch (error) {
+      if (mounted && _generation == generation) {
+        _errors[name] = error is RangeError
+            ? 'Choose a file of at most $limit bytes.'
+            : 'Choose a readable regular file.';
+      }
+    } finally {
+      if (mounted) {
+        setState(() => _selecting = false);
+        WidgetsBinding.instance.addPostFrameCallback((_) {
+          if (mounted && _generation == generation) _focusField(name);
+        });
+      }
+    }
   }
 
   Widget _input(
@@ -627,6 +684,66 @@ class _HugFormState extends State<HugForm> {
     final error = checked ? null : _errors[name] as String?;
     final enabled = _enabled && !checked;
     final kind = field['kind'];
+    if (kind == 'file') {
+      final limit = field['max_bytes'];
+      final accept = field['accept'];
+      final length = _files[name]?.length;
+      return Semantics(
+        container: true,
+        explicitChildNodes: true,
+        child: Column(
+          crossAxisAlignment: CrossAxisAlignment.start,
+          spacing: 6,
+          children: [
+            Text('$label (required)'),
+            if (hint != null) Text(hint),
+            Text(
+              'Up to $limit bytes.${accept == null ? '' : ' Suggested type: $accept.'}',
+            ),
+            Wrap(
+              spacing: 10,
+              children: [
+                OutlinedButton(
+                  focusNode: _focus[name],
+                  onPressed: enabled && widget.chooseFile != null
+                      ? () => _choose(name, limit, accept)
+                      : null,
+                  child: Text(
+                    'Choose file',
+                    semanticsLabel:
+                        'Choose file for $label${error == null ? '' : '. $error'}',
+                  ),
+                ),
+                if (length != null)
+                  TextButton(
+                    onPressed: enabled
+                        ? () => setState(() {
+                            _files.remove(name);
+                          })
+                        : null,
+                    child: Text(
+                      'Clear',
+                      semanticsLabel: 'Clear file for $label',
+                    ),
+                  ),
+              ],
+            ),
+            Semantics(
+              liveRegion: true,
+              child: Text(
+                error ??
+                    (length == null
+                        ? 'No file selected.'
+                        : 'Selected $length bytes for one submission.'),
+                style: error == null
+                    ? null
+                    : TextStyle(color: Theme.of(context).colorScheme.error),
+              ),
+            ),
+          ],
+        ),
+      );
+    }
     if (kind == 'strings') {
       return _stringList(name, label, enabled, field['max_items'], hint, error);
     }
@@ -658,12 +775,10 @@ class _HugFormState extends State<HugForm> {
       hintText: format,
       suffixIcon: format == null
           ? null
-          : IconButton(
-              tooltip: 'Choose $label',
-              icon: Icon(
-                kind == 'time' ? Icons.schedule : Icons.calendar_today,
-              ),
-              onPressed: enabled ? () => _pick(name, kind) : null,
+          : _actionIcon(
+              'Choose $label',
+              kind == 'time' ? Icons.schedule : Icons.calendar_today,
+              enabled ? () => _pick(name, kind) : null,
             ),
       labelText: field['required'] == true ? '$label (required)' : label,
       helperText: hint,
