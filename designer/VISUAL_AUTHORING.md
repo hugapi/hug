@@ -1068,7 +1068,31 @@ public columns within the module. Chains and prefill dependencies are
 refused. The editor suite passed 280 Flutter and 213 Rust checks.
 
 ```sh
-python -IB flutter/rehearse_share_native.py "$studio" --app-launcher "$app"
+python -IB flutter/rehearse_share_native.py "$studio"
+```
+
+### Authored heading levels and button captions
+
+Isolated be used studio `8d80bd5f` (wheel `ad9c95c0`), core `ffbb265a` and
+renderer `c6eebe67` (wheel `fb7d383e`). Both installed editors added a
+caption and changed a level, restored omitted defaults and reversed edits.
+No preview imported the file. The standalone app showed **Post message**
+instead of **Send Note**. The heading's rendered ink height changed from
+27 to 21 pixels in private Xwayland. Chromium exposed levels 1 and 3,
+preserved CRLF and comments through undo and redo and rejected an approval
+after an external edit. No form was submitted. Destructive actions require
+an explicit caption. Studio passed 284 Flutter, 216 Rust and 13 host tests.
+Chromium also passed activities, navigation, linked readers and table events.
+
+The gallery trial exposed a timing bug when the new page arrived during
+the same frame. Against core's isolated `eace1ae5` correction all twelve
+views cleared search on page change and retained it across resize. Chromium
+recorded 72 reads and zero writes. The tooltip check covers accessible text
+and DOM attributes, without inspecting CanvasKit pixels.
+
+```sh
+python -IB flutter/rehearse_caption_native.py "$studio"
+python -IB flutter/rehearse_paged_gallery.py "$app" --check-search-reset
 ```
 
 ### Local journals and portable storage
@@ -1134,7 +1158,7 @@ The following independent workflows use the same two launchers.
 
 ```sh
 for trial in proportions resize target_size target_bounds style_inheritance emphasis fields workshop views custom correction navigation elapsed reuse visibility \
-    field_target hierarchy image website filters promotion bind gallery paging manual_visibility organization sections result_repairs search layers linked_sketch page_edges table_events decimals share role_switch multi_bind layer_move flow
+    field_target hierarchy image website filters promotion bind gallery paging manual_visibility organization sections result_repairs search layers linked_sketch page_edges table_events decimals share caption role_switch multi_bind layer_move flow
 do
     python -IB "flutter/rehearse_${trial}.py" "$studio" --app-launcher "$runtime" || exit 1
 done
