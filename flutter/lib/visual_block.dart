@@ -74,6 +74,38 @@ AlignmentDirectional _alignment(VisualNode node) => switch (node['align']) {
   _ => AlignmentDirectional.topStart,
 };
 
+/// Keep authored heading levels consistent in the app and studio canvas.
+class HugHeading extends StatelessWidget {
+  const HugHeading(this.text, {super.key, required this.level})
+    : assert(level >= 1 && level <= 6);
+
+  final String text;
+  final int level;
+
+  @override
+  Widget build(BuildContext context) {
+    final theme = Theme.of(context).textTheme;
+    final style = switch (level) {
+      2 => theme.headlineSmall,
+      3 => theme.titleLarge,
+      4 => theme.titleMedium,
+      5 => theme.titleSmall,
+      6 => theme.labelMedium,
+      _ => theme.headlineMedium,
+    };
+    return Semantics(
+      container: true,
+      header: true,
+      headingLevel: level,
+      child: Text(
+        text,
+        // The site's heading family also applies to the smaller titles.
+        style: style?.copyWith(fontFamily: theme.headlineMedium?.fontFamily),
+      ),
+    );
+  }
+}
+
 /// Render only presentation. The host supplies existing authorized controls
 /// or inert stand-ins. Decoration and insertion points are editor-only.
 class HugVisualBlock extends StatelessWidget {
@@ -242,10 +274,7 @@ class HugVisualBlock extends StatelessWidget {
     Widget body;
     switch (kind) {
       case 'heading':
-        body = Semantics(
-          header: true,
-          child: Text(content, style: text.headlineMedium),
-        );
+        body = HugHeading(content, level: item['level'] ?? 1);
       case 'text':
         body = Text(content);
       case 'label':

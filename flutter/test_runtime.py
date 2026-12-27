@@ -178,6 +178,22 @@ class InstalledBridge(unittest.TestCase):
         finally:
             conn.close()
 
+    def test_page_heading_levels_reach_the_client(self):
+        self.source.write_text("""import hug
+@hug.page("/")
+def home():
+    return hug.column(hug.heading("Home"), hug.text("Intro"), hug.heading("Detail", level=6))
+""")
+        self.start("file.py")
+        self.assertEqual(
+            self.send(OPEN)["root"]["children"],
+            [
+                {"kind": "heading", "text": "Home", "level": 1},
+                {"kind": "text", "text": "Intro"},
+                {"kind": "heading", "text": "Detail", "level": 6},
+            ],
+        )
+
     def test_appearance_reaches_only_the_current_public_scope(self):
         self.source.write_text("""import hug
 @hug.page("/")
