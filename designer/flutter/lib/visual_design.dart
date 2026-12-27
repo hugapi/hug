@@ -464,16 +464,29 @@ class VisualDesign {
     return rejection == null ? detached['id'] : null;
   }
 
-  Data? get unbound =>
-      flatten(blocks).where((b) => b['kind'] == 'draft').firstOrNull;
+  List<Data> get unboundForms =>
+      flatten(blocks).where((b) => b['kind'] == 'draft').toList();
+  Data? get unbound => unboundForms.firstOrNull;
 
-  // This layer lives only in local undo history until an explicit binding.
-  String sketchForm(Data signature, {String? after}) {
+  // A sketch lives only in local undo history until explicit binding.
+  String sketchForm(
+    Data signature, {
+    String? after,
+    String? id,
+    bool add = false,
+  }) {
     if (source['blank'] != true) throw StateError('Start with a sketch.');
-    final current = unbound;
-    if (current != null) {
-      update({...current, 'signature': signature});
-      return current['id'];
+    if (!add) {
+      final current = id == null
+          ? unbound
+          : unboundForms.where((form) => form['id'] == id).firstOrNull;
+      if (current != null) {
+        update({...current, 'signature': signature});
+        return current['id'];
+      }
+      if (id != null) {
+        throw const FormatException('Select a current unbound form to edit.');
+      }
     }
     return insert('draft', after: after, signature: signature);
   }

@@ -195,7 +195,14 @@ void _matchForm(Object? signature, Data tool) {
 /// Begin a single reversible edit of the saved module. The caller retains
 /// the original blank canvas. Rust still reviews the resulting proposal
 /// against the module revision before any save.
-VisualDesign bindSketch(VisualDesign blank, Data visual, String target) {
+/// The first draft in canvas order uses [target]. Other drafts must be
+/// selected individually by layer ID, even when signatures are identical.
+VisualDesign bindSketch(
+  VisualDesign blank,
+  Data visual,
+  String target, {
+  Map<String, String> additional = const {},
+}) {
   if (blank.source['blank'] != true || blank.blocks.isEmpty) {
     throw const FormatException(
       'Add display content to a blank canvas before binding.',
@@ -220,54 +227,64 @@ VisualDesign bindSketch(VisualDesign blank, Data visual, String target) {
     );
   }
   final module = _module(jsonDecode(jsonEncode(visual)));
-  if (!module.members.contains(target)) {
+  final members = module.members.toSet();
+  if (!members.contains(target)) {
     throw const FormatException(
       'Refresh and choose a visible function in this module. Restore excluded tools in the module first.',
     );
   }
   final incoming = (jsonDecode(jsonEncode(blank.blocks)) as List).cast<Data>();
   final added = VisualDesign.flatten(incoming).toList();
-  Data? form;
+  final remaining = Map<String, String>.of(additional);
+  final placed = {
+    for (final block in VisualDesign.flatten(module.blocks))
+      if (block['kind'] == 'tool') block['target'],
+  };
+  var hasForm = false;
   for (final layer in added) {
     final kind = layer['kind'];
     if (kind == 'draft') {
-      if (form != null ||
-          layer.keys.any(
-            (key) => !const {
-              'id',
-              'kind',
-              'signature',
-              'label',
-              'style',
-              'variants',
-              'inputs',
-              'padding',
-              'flex',
-              'min_width',
-              'max_width',
-              'min_height',
-              'max_height',
-            }.contains(key),
-          )) {
+      if (layer.keys.any(
+        (key) => !const {
+          'id',
+          'kind',
+          'signature',
+          'label',
+          'style',
+          'variants',
+          'inputs',
+          'padding',
+          'flex',
+          'min_width',
+          'max_width',
+          'min_height',
+          'max_height',
+        }.contains(key),
+      )) {
         throw const FormatException(
-          'Keep one unbound form with its presentation in the sketch.',
+          'Keep only the form signature and presentation on each unbound layer.',
         );
       }
-      if (VisualDesign.flatten(module.blocks)
-          .any((b) => b['target'] == target && b['kind'] == 'tool')) {
+      final chosen = hasForm ? remaining.remove(layer['id']) : target;
+      if (chosen == null || !members.contains(chosen)) {
+        throw const FormatException(
+          'Choose a visible function in this module for each sketched form.',
+        );
+      }
+      if (!placed.add(chosen)) {
         throw const FormatException(
           'This function already has a placement. Choose an unplaced function to keep the existing layout.',
         );
       }
-      if (module.results.containsKey(target)) {
+      if (module.results.containsKey(chosen)) {
         throw const FormatException(
           'Choose a function with a scalar form instead of a record reader.',
         );
       }
-      _matchForm(layer.remove('signature'), module.tools[target]);
-      form = layer;
+      _matchForm(layer.remove('signature'), module.tools[chosen]);
+      hasForm = true;
       layer['kind'] = 'tool';
-      layer['target'] = target;
+      layer['target'] = chosen;
       continue;
     }
     if (!VisualDesign.containers.contains(kind) &&
@@ -293,13 +310,21 @@ VisualDesign bindSketch(VisualDesign blank, Data visual, String target) {
       );
     }
   }
+  if (remaining.isNotEmpty) {
+    throw const FormatException(
+      'The sketch changed. Review the current form selections before binding.',
+    );
+  }
   // Check links within their original tree so an orphan cannot acquire
   // an unrelated definition with the same name in the destination.
   _check(incoming);
-  if (form != null &&
+  if (hasForm &&
       added
           .where((b) => b['kind'] == 'stack')
-          .any((stack) => VisualDesign.flatten([stack]).contains(form))) {
+          .any(
+            (stack) =>
+                VisualDesign.flatten([stack]).any((b) => b['kind'] == 'tool'),
+          )) {
     throw const FormatException(
       'Move the form outside the layered stack before binding.',
     );
@@ -312,7 +337,7 @@ VisualDesign bindSketch(VisualDesign blank, Data visual, String target) {
   for (final layer in added) {
     final id = layer['id'] as String;
     if (reserved.contains(id)) {
-      if (identical(layer, form)) {
+      if (layer['kind'] == 'tool') {
         throw const FormatException(
           'The module already uses this form ID. Choose a different module or rename the saved layer ID first.',
         );
@@ -329,10 +354,10 @@ VisualDesign bindSketch(VisualDesign blank, Data visual, String target) {
   }
 
   // complete appends automatic tools after all explicit placements. Pin
-  // just the chosen automatic one, keeping every other tool implicit.
+  // only explicitly bound forms, or the one chosen tool for a display sketch.
   final combined = <Data>[
     ...incoming,
-    if (form == null)
+    if (!hasForm)
       ...complete
           .skip(module.blocks.length)
           .where((b) => b['target'] == target),

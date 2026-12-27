@@ -101,6 +101,146 @@ void main() {
     return jsonDecode(jsonEncode(source));
   }
 
+  const titleOnly = {
+    'name': 'record',
+    'path': 'proposal.py',
+    'fields': [
+      {
+        'name': 'title',
+        'kind': 'str',
+        'nullable': false,
+        'initial': {'kind': 'required'},
+      },
+    ],
+  };
+
+  test('Edit one sketch by ID and keep traversal order through undo', () {
+    final blank = sketch();
+    final first = blank.sketchForm(signature, after: 'heading_1');
+    final second = blank.sketchForm(signature, after: first, add: true);
+    expect(second, isNot(first));
+    expect(blank.sketchForm(titleOnly, id: second), second);
+    expect(blank.unboundForms.map((layer) => layer['signature']), [
+      signature,
+      titleOnly,
+    ]);
+    expect(blank.unbound?['id'], first);
+    blank.step(redo: false);
+    expect(blank.unboundForms.last['signature'], signature);
+    blank.step(redo: false);
+    expect(
+      () => blank.sketchForm(titleOnly, id: second),
+      throwsFormatException,
+    );
+    expect(
+      () => blank.sketchForm(titleOnly, id: 'heading_1'),
+      throwsFormatException,
+    );
+    blank.step(redo: true);
+    blank.step(redo: true);
+    expect(blank.unboundForms.last['signature'], titleOnly);
+    expect(blank.sketchForm(titleOnly), first);
+  });
+
+  const nested = {
+    'kind': 'card',
+    'id': 'group',
+    'children': [
+      {'kind': 'draft', 'id': 'second', 'signature': titleOnly, 'padding': 8},
+    ],
+  };
+
+  test('Bind each nested form by ID in one reversible module edit', () {
+    final blank = sketch([heading, draft, nested]);
+    final source = typed();
+    final before = jsonEncode([blank.draft, source]);
+    const choices = {'second': create};
+    final bound = bindSketch(blank, source, exportKey, additional: choices);
+    expect(bound.unboundForms, isEmpty);
+    expect(bound.blocks[1]['target'], exportKey);
+    expect(bound.blocks[1]['label'], 'My form');
+    expect(bound.blocks.last['children'], [
+      {'kind': 'tool', 'id': 'second', 'target': create, 'padding': 8},
+    ]);
+    expect(bound.complete.last['target'], result);
+    expect(jsonEncode(bound.proposal()), isNot(contains('signature')));
+    expect(jsonEncode([blank.draft, source]), before);
+    final proposal = bound.proposal();
+    bound.step(redo: false);
+    expect(bound.dirty, isFalse);
+    bound.step(redo: true);
+    expect(bound.proposal(), proposal);
+  });
+
+  test(
+    'Require one eligible choice per remaining layer, without partial edits',
+    () {
+      final blank = sketch([draft, nested]);
+      final source = typed();
+      final before = jsonEncode([blank.draft, source]);
+      for (final choices in <Map<String, String>>[
+        {},
+        {'second': exportKey},
+        {'second': result},
+        {'second': 'other.py:create_activity'},
+        {'second': create, 'draft_1': exportKey},
+        {'second': create, 'stale': create},
+      ]) {
+        expect(
+          () => bindSketch(blank, source, exportKey, additional: choices),
+          throwsFormatException,
+        );
+      }
+      expect(jsonEncode([blank.draft, source]), before);
+      for (final changed in [
+        typed()..['organization']['hidden'] = [create],
+        typed()..['design']['members'] = [exportKey],
+        typed()..['tools'][create]['fields'][0]['name'] = 'renamed',
+        typed()
+          ..['design']['blocks'] = [
+            {'kind': 'tool', 'id': 'pinned', 'target': create},
+          ],
+        typed()
+          ..['design']['blocks'] = [
+            {...heading, 'id': 'second'},
+          ],
+      ]) {
+        expect(
+          () => bindSketch(
+            blank,
+            changed,
+            exportKey,
+            additional: const {'second': create},
+          ),
+          throwsFormatException,
+        );
+      }
+      for (final layers in <List<Data>>[
+        [
+          draft,
+          {...nested, 'kind': 'stack'},
+        ],
+        [
+          draft,
+          nested,
+          {'kind': 'reuse', 'id': 'copy', 'target': 'group'},
+        ],
+        [draft],
+        [heading],
+      ]) {
+        expect(
+          () => bindSketch(
+            sketch(layers),
+            source,
+            exportKey,
+            additional: const {'second': create},
+          ),
+          throwsFormatException,
+        );
+      }
+    },
+  );
+
   test('Bind and undo the chosen layout and placement together', () {
     final blank = sketch()..draft['layout'] = 'grid';
     final source = module()..['preference'] = 'stack';
