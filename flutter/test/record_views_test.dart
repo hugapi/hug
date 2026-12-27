@@ -167,6 +167,7 @@ void main() {
       );
       final text = t.widget<SelectableText>(find.byType(SelectableText)).data!;
       expect(find.textContaining('display strings'), findsOneWidget);
+      expect(find.bySemanticsLabel(text), findsOneWidget);
       expect(jsonDecode(text), [
         {'hours': '2', 'task': '"Quote"\n✓'},
         {'hours': '—', 'task': 'Other'},

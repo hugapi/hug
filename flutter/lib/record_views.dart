@@ -11,7 +11,15 @@ Widget _jsonRecords(_RecordView view) {
     spacing: 8,
     children: [
       const Text('JSON of this page’s display strings'),
-      SelectableText(text, style: const TextStyle(fontFamily: 'monospace')),
+      Semantics(
+        container: true,
+        excludeSemantics: true,
+        label: text,
+        child: SelectableText(
+          text,
+          style: const TextStyle(fontFamily: 'monospace'),
+        ),
+      ),
     ],
   );
 }
