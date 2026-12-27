@@ -1,5 +1,6 @@
 import 'dart:convert';
 
+import 'package:flutter/gestures.dart' show PointerDeviceKind;
 import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:hug_flutter/controls.dart';
@@ -180,6 +181,33 @@ void main() {
       expect(find.text('Hours total · No values'), findsOneWidget);
       await t.pumpWidget(_host('summary', rows: []));
       expect(find.text('0 records on this page'), findsOneWidget);
+    },
+  );
+
+  testWidgets(
+    'Hover reveals only the projected bar until the snapshot changes',
+    (t) async {
+      Widget chart(List<List<String>> rows) =>
+          _host('chart', metric: 'hours', title: 'task', rows: rows);
+      await t.pumpWidget(chart(_rows));
+      final mouse = await t.createGesture(kind: PointerDeviceKind.mouse);
+      await mouse.addPointer();
+      await mouse.moveTo(t.getCenter(find.text('Inspect · -2')));
+      await t.pump(const Duration(milliseconds: 800));
+      await t.pumpAndSettle();
+      expect(find.text('Inspect, Hours, -2'), findsOneWidget);
+      _hidden();
+      await t.pumpWidget(chart(List.of(_rows)));
+      await t.pump();
+      expect(find.text('Inspect, Hours, -2'), findsNothing);
+      await mouse.removePointer();
+      for (final pair in [('Label', '0'), ('Polish', 'Missing')]) {
+        await t.longPress(find.text('${pair.$1} · ${pair.$2}'));
+        await t.pump(const Duration(milliseconds: 200));
+        expect(find.text('${pair.$1}, Hours, ${pair.$2}'), findsOneWidget);
+        await t.pump(const Duration(seconds: 3));
+        await t.pumpAndSettle();
+      }
     },
   );
 

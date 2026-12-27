@@ -2287,7 +2287,7 @@ class _RecordView extends StatelessWidget {
     Widget display(Widget Function(_RecordView) render) {
       if (!search || kind == 'summary') {
         final child = render(view);
-        return kind == 'selection' || kind == 'calendar'
+        return kind == 'selection' || kind == 'calendar' || kind == 'chart'
             ? KeyedSubtree(key: ObjectKey(source.rows), child: child)
             : child;
       }
