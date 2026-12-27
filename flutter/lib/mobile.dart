@@ -1,12 +1,14 @@
 import 'package:material_ui/material_ui.dart';
 
 import 'application.dart';
+import 'controls.dart';
 import 'loopback.dart';
 
 void main() => runApp(
   MaterialApp(
     debugShowCheckedModeBanner: false,
-    theme: applicationTheme,
+    theme: hugTheme(Brightness.light),
+    darkTheme: hugTheme(Brightness.dark),
     home: const Connect(),
   ),
 );
