@@ -4,7 +4,7 @@ use super::{
     aliases, bindings::Names, exports, hide_default, layouts::BindingChanges, newlines,
     nullable_member, parse_source, records, reference, storage,
 };
-use ruff_python_ast::{Expr, Stmt, StmtClassDef};
+use ruff_python_ast::{Expr, ExprCall, Stmt, StmtClassDef};
 use ruff_text_size::Ranged;
 use serde::Serialize;
 use std::{
@@ -17,6 +17,20 @@ const TOO_LARGE: &str = "Record descriptions exceed the inspection limit.";
 #[derive(Debug, Default, Serialize)]
 pub struct Description {
     pub records: Vec<Record>,
+    pub groups: Vec<Group>,
+}
+
+/// A direct declaration, not a claim about deployment or enforcement.
+#[derive(Debug, Serialize)]
+pub struct Group {
+    pub models: Vec<String>,
+    pub unique: Vec<Unique>,
+}
+
+#[derive(Debug, Serialize)]
+pub struct Unique {
+    pub model: String,
+    pub fields: Vec<String>,
 }
 
 #[derive(Debug, Serialize)]
@@ -49,7 +63,8 @@ struct Scope<'a> {
     imports: BTreeSet<&'a str>,
     models: BTreeMap<&'a str, usize>,
     stores: storage::Declarations<'a>,
-    defined: BTreeMap<&'a str, usize>,
+    defined: BTreeMap<&'a str, &'a Expr>,
+    references: BTreeMap<usize, BTreeSet<usize>>,
 }
 
 impl Scope<'_> {
@@ -68,6 +83,7 @@ impl Scope<'_> {
         name: &str,
         annotation: &Expr,
         records: &[Record],
+        links: &mut Vec<usize>,
         remaining: &mut usize,
     ) -> Result<Field, String> {
         let nullable = nullable_member(annotation).filter(|_| match annotation {
@@ -99,7 +115,7 @@ impl Scope<'_> {
             .checked_sub(96 + name.len() + base.range().len().to_usize())
             .ok_or(TOO_LARGE)?;
         if reference(base, &self.aliases) {
-            self.resolve_reference(base, records, &mut field);
+            links.extend(self.resolve_reference(base, records, &mut field));
         } else if let Some(target) = self.embedded(base) {
             field.kind = "record";
             field.relation = Some(if matches!(base, Expr::Subscript(_)) {
@@ -143,7 +159,12 @@ impl Scope<'_> {
         self.models.get(n.id.as_str()).copied()
     }
 
-    fn resolve_reference(&self, base: &Expr, records: &[Record], field: &mut Field) -> Option<()> {
+    fn resolve_reference(
+        &self,
+        base: &Expr,
+        records: &[Record],
+        field: &mut Field,
+    ) -> Option<usize> {
         let Expr::Subscript(sub) = base else {
             return None;
         };
@@ -157,8 +178,9 @@ impl Scope<'_> {
             return None;
         };
         let binding = target.id.as_str();
-        let store = &self.stores.collections[*self.stores.bindings.get(binding)?];
-        if store.provider != "sqlite" || *self.defined.get(binding)? >= base.start().to_usize() {
+        let index = *self.stores.bindings.get(binding)?;
+        let store = &self.stores.collections[index];
+        if store.provider != "sqlite" || self.defined.get(binding)?.end() >= base.start() {
             return None;
         }
         let model = &records[*self.models.get(store.model.as_str())?];
@@ -183,7 +205,10 @@ impl Scope<'_> {
         field.target = Some(model.name.clone());
         field.label = Some(label);
         field.archived = archived;
-        Some(())
+        call.arguments
+            .find_keyword("owner")
+            .is_none()
+            .then_some(index)
     }
 }
 
@@ -240,16 +265,36 @@ pub fn describe(path: &Path, text: &str) -> Result<Description, String> {
         modules: BTreeSet::new(),
         models: BTreeMap::new(),
         defined: BTreeMap::new(),
+        references: BTreeMap::new(),
     };
     let mut remaining = 4 * 1024 * 1024usize;
     let (mut offset, mut line) = (0, 1);
     for stmt in body {
+        let value = match stmt {
+            Stmt::Assign(a) if a.targets.len() == 1 => Some((&a.targets[0], a.value.as_ref())),
+            Stmt::AnnAssign(a) => a.value.as_deref().map(|v| (a.target.as_ref(), v)),
+            _ => None,
+        };
+        if let Some((Expr::Name(n), expr)) = value {
+            if scope.names.unique(&n.id) {
+                if let Expr::Call(call) = expr {
+                    if let Some(group) = scope.group(call, &out.records, &mut remaining) {
+                        out.groups.push(group);
+                    }
+                    if remaining == 0 {
+                        return Err(TOO_LARGE.into());
+                    }
+                }
+                scope.defined.insert(n.id.as_str(), expr);
+            }
+            continue;
+        }
         match stmt {
             Stmt::Import(i) => {
                 for a in &i.names {
                     if a.asname.is_none()
                         && scope.names.unique(&a.name)
-                        && matches!(a.name.as_str(), "datetime" | "typing")
+                        && matches!(a.name.as_str(), "datetime" | "typing" | "hug")
                     {
                         scope.modules.insert(a.name.as_str());
                     }
@@ -264,20 +309,11 @@ pub fn describe(path: &Path, text: &str) -> Result<Description, String> {
                             (Some("typing"), "Optional" | "Union")
                                 | (Some("datetime"), "date" | "time" | "datetime")
                                 | (Some("dataclasses"), "dataclass")
+                                | (Some("hug"), "sync")
                         )
                     {
                         scope.imports.insert(a.name.as_str());
                     }
-                }
-            }
-            Stmt::Assign(a) if a.targets.len() == 1 => {
-                if let Expr::Name(n) = &a.targets[0] {
-                    scope.defined.insert(n.id.as_str(), a.end().to_usize());
-                }
-            }
-            Stmt::AnnAssign(a) => {
-                if let Expr::Name(n) = &*a.target {
-                    scope.defined.insert(n.id.as_str(), a.end().to_usize());
                 }
             }
             Stmt::ClassDef(class)
@@ -296,10 +332,34 @@ pub fn describe(path: &Path, text: &str) -> Result<Description, String> {
                 let end = class.name.start().to_usize();
                 line += newlines(&text[offset..end]);
                 offset = end;
-                let fields = fields
+                let mut links = vec![];
+                let fields: Vec<Field> = fields
                     .into_iter()
-                    .map(|(name, ann)| scope.field(name, ann, &out.records, &mut remaining))
+                    .map(|(name, ann)| {
+                        scope.field(name, ann, &out.records, &mut links, &mut remaining)
+                    })
                     .collect::<Result<_, _>>()?;
+                // Groups cannot silently skip private, owner-scoped, embedded
+                // or unknown fields. The record itself remains inspectable.
+                if fields.len()
+                    == class
+                        .body
+                        .iter()
+                        .filter(|s| matches!(s, Stmt::AnnAssign(_)))
+                        .count()
+                    && fields
+                        .iter()
+                        .all(|f| !matches!(f.kind, "opaque" | "record"))
+                    && fields
+                        .iter()
+                        .filter(|f| f.relation == Some("reference"))
+                        .count()
+                        == links.len()
+                {
+                    scope
+                        .references
+                        .insert(out.records.len(), links.into_iter().collect());
+                }
                 scope.models.insert(class.name.as_str(), out.records.len());
                 out.records.push(Record {
                     name: class.name.to_string(),
@@ -311,4 +371,143 @@ pub fn describe(path: &Path, text: &str) -> Result<Description, String> {
         }
     }
     Ok(out)
+}
+
+// Keep raw bindings inside the parser. A relationship must point to the
+// exact collection in the group, not merely one with the same record type.
+impl Scope<'_> {
+    fn group(&self, call: &ExprCall, records: &[Record], remaining: &mut usize) -> Option<Group> {
+        let Expr::Attribute(a) = call.func.as_ref() else {
+            return None;
+        };
+        let bound = match a.value.as_ref() {
+            Expr::Name(n) if n.id == "sync" => self.imports.contains("sync"),
+            Expr::Attribute(m)
+                if m.attr.as_str() == "sync"
+                    && matches!(m.value.as_ref(), Expr::Name(n) if n.id == "hug") =>
+            {
+                self.modules.contains("hug")
+            }
+            _ => false,
+        };
+        if !bound || a.attr.as_str() != "model" || call.arguments.args.is_empty() {
+            return None;
+        }
+        let mut store = None;
+        let mut tables = BTreeSet::new();
+        let mut ids = BTreeSet::new();
+        let mut selected = BTreeMap::new();
+        let mut models = Vec::new();
+        for arg in &call.arguments.args {
+            let Expr::Name(n) = arg else { return None };
+            let id = *self.stores.bindings.get(n.id.as_str())?;
+            let collection = &self.stores.collections[id];
+            let Expr::Call(binding) = *self.defined.get(n.id.as_str())? else {
+                return None;
+            };
+            let Expr::Attribute(attr) = binding.func.as_ref() else {
+                return None;
+            };
+            let Expr::Name(db) = attr.value.as_ref() else {
+                return None;
+            };
+            let [Expr::StringLiteral(table), Expr::Name(record)] =
+                binding.arguments.args.as_slice()
+            else {
+                return None;
+            };
+            let name = collection.model.as_str();
+            let index = *self.models.get(name)?;
+            if collection.provider != "sqlite"
+                || record.id != name
+                || !binding.arguments.keywords.is_empty()
+                || store
+                    .replace(db.id.as_str())
+                    .is_some_and(|prior| prior != db.id.as_str())
+                || !tables.insert(table.value.to_str())
+                || !ids.insert(id)
+                || selected.insert(name, index).is_some()
+            {
+                return None;
+            }
+            spend(remaining, name.len() + 32)?;
+            models.push(name.to_owned());
+        }
+        for index in selected.values() {
+            if !self.references.get(index)?.is_subset(&ids) {
+                return None;
+            }
+        }
+        let unique = match call.arguments.keywords.as_slice() {
+            [] => vec![],
+            [kw] if kw.arg.as_deref() == Some("unique") => {
+                unique_keys(&kw.value, &selected, records, remaining)?
+            }
+            _ => return None,
+        };
+        Some(Group { models, unique })
+    }
+}
+
+// Charge rejected candidates too. Long class names might be referenced
+// repeatedly by short local variables even in an invalid declaration.
+fn spend(remaining: &mut usize, cost: usize) -> Option<()> {
+    *remaining = remaining.saturating_sub(cost);
+    (*remaining != 0).then_some(())
+}
+
+fn unique_keys(
+    expr: &Expr,
+    selected: &BTreeMap<&str, usize>,
+    records: &[Record],
+    remaining: &mut usize,
+) -> Option<Vec<Unique>> {
+    let Expr::Dict(dict) = expr else { return None };
+    let mut keys = vec![];
+    let mut seen = BTreeSet::new();
+    for item in &dict.items {
+        let Expr::Name(n) = item.key.as_ref()? else {
+            return None;
+        };
+        let name = n.id.as_str();
+        let model = &records[*selected.get(name)?];
+        let sets = match &item.value {
+            Expr::List(list) => &list.elts,
+            Expr::Tuple(tuple) => &tuple.elts,
+            _ => return None,
+        };
+        if !seen.insert(name) || sets.is_empty() {
+            return None;
+        }
+        for tuple in sets {
+            let Expr::Tuple(key) = tuple else { return None };
+            if key.elts.is_empty() {
+                return None;
+            }
+            spend(remaining, 64 + name.len() + key.range().len().to_usize())?;
+            let mut fields = vec![];
+            let mut used = BTreeSet::new();
+            for field in &key.elts {
+                let Expr::StringLiteral(s) = field else {
+                    return None;
+                };
+                let value = s.value.to_str();
+                if !used.insert(value)
+                    || !model
+                        .fields
+                        .iter()
+                        .any(|f| f.name == value && f.relation == Some("reference"))
+                {
+                    return None;
+                }
+                fields.push(value.to_owned());
+            }
+            keys.push(Unique {
+                model: name.to_owned(),
+                fields,
+            });
+        }
+    }
+
+    Some(keys)
 }
