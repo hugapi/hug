@@ -76,18 +76,21 @@ fn independent_unknown_children_leave_the_known_form_and_success_link_intact() {
         hug.row(*widgets),
         hug.text("Conditional") if enabled else fallback(),
         hug.table(recent, columns=["contact._email"]),
+        hug.form(save, key="dynamic", button="Unknown", destructive=policy()),
         hug.form(save, key="remove", button="Remove", destructive=True),
         hug.table(recent, columns=["title"], refresh_on=draft.success),
     )"#,
     );
     assert_eq!(page.kind, "column");
-    let [form, unknown @ .., table] = page.children.as_slice() else {
+    let [form, unknown @ .., removal, table] = page.children.as_slice() else {
         panic!("expected separate children")
     };
     assert_eq!(form.fields, ["title"]);
     assert_eq!(form.properties["clear_on_success"].value, "title");
     assert_eq!(table.fields, ["title"]);
     assert_eq!(table.properties["refresh_on"].value, "draft.success");
+    assert_eq!(removal.kind, "form");
+    assert_eq!(removal.properties["destructive"].value, "true");
     assert_eq!(unknown.len(), 5);
     for child in unknown {
         assert_eq!(child.kind, "opaque");
