@@ -11,6 +11,35 @@ import 'visual_properties.dart';
 export 'visual_field.dart';
 
 const _widths = {'shared': 'Shared', 'narrow': 'Narrow', 'wide': 'Wide'};
+const _clockModes = {
+  'absolute': 'Absolute',
+  'relative': 'Relative',
+  'elapsed': 'Elapsed',
+  'upcoming': 'Upcoming',
+};
+const _clockKinds = {'auto', 'table', 'cards', 'grid', 'list', 'timeline'};
+const _custom = {
+  'badge': 'Badge field',
+  'group': 'Group by',
+  'icon': 'Icon',
+  'format': 'Title format',
+  'companion': 'Companion view',
+};
+const _options = {
+  'icon': {
+    'note': 'Note',
+    'event': 'Event',
+    'person': 'Person',
+    'place': 'Place',
+    'task': 'Task',
+  },
+  'format': {
+    'plain': 'Plain',
+    'uppercase': 'Uppercase',
+    'lowercase': 'Lowercase',
+  },
+  'companion': {'table': 'Table', 'cards': 'Cards', 'list': 'List'},
+};
 const _kinds = {
   'auto': 'Automatic',
   'table': 'Table',
@@ -22,6 +51,7 @@ const _kinds = {
   'chart': 'Chart',
   'summary': 'Summary',
   'selection': 'Selection',
+  'custom': 'Custom',
   'json': 'JSON',
 };
 
@@ -39,7 +69,7 @@ class VisualInspector extends StatelessWidget {
     this.redoField = false,
     required this.onChange,
     required this.onEditFunction,
-    required this.onRemove,
+    this.onRemove,
     required this.onDuplicate,
   });
 
@@ -50,7 +80,7 @@ class VisualInspector extends StatelessWidget {
   final bool reviewLayoutFirst, redoField;
   final ValueChanged<Data> onChange;
   final VoidCallback? onEditFunction, onDuplicate;
-  final VoidCallback onRemove;
+  final VoidCallback? onRemove;
 
   @override
   Widget build(BuildContext context) {
@@ -71,6 +101,8 @@ class VisualInspector extends StatelessWidget {
               : form != null
               ? 'Form'
               : 'Tool')
+        : kind == 'reuse'
+        ? 'Linked group'
         : visualItems[kind]?.$1 ?? 'Content';
     final textLabel = const {
       'heading': 'Heading text',
@@ -245,7 +277,7 @@ class VisualInspector extends StatelessWidget {
                       icon: const Icon(Icons.copy_outlined, size: 18),
                       label: const Text('Duplicate'),
                     ),
-                  if (!tool && onDuplicate == null)
+                  if (container && onDuplicate == null)
                     const Text(
                       'Move tools outside this container before duplicating it.',
                     ),
@@ -269,7 +301,7 @@ class VisualInspector extends StatelessWidget {
                           : 'Remove',
                     ),
                   ),
-                  if (ungroup)
+                  if (ungroup && onRemove != null)
                     const Text(
                       'Ungroup keeps the children here in the same order.',
                     ),
@@ -380,15 +412,28 @@ class _ResultState extends State<_Result> {
     } else {
       next[key] = value;
     }
-    if (key == 'kind') {
-      cleanRoles(next, value ?? base['kind']);
+    if (key == 'kind' || key == 'clock') {
+      cleanRoles(next, next['kind'] ?? base['kind'] ?? 'auto');
     }
     if (next.isNotEmpty) next.putIfAbsent('kind', () => base['kind'] ?? 'auto');
     setView(next.isEmpty ? null : next);
   }
 
-  void cleanRoles(Data next, String? type) {
-    if (!{'timeline', 'calendar'}.contains(type)) next.remove('time');
+  void cleanRoles(Data next, String type) {
+    if (type != 'custom')
+      next.removeWhere((key, _) => _custom.containsKey(key));
+    if (!_clockKinds.contains(type)) {
+      // A width inherits each shared property independently, even when its
+      // renderer changes. Mask a live clock that this view cannot display.
+      if ((base['clock'] ?? 'absolute') != 'absolute') {
+        next['clock'] = 'absolute';
+      } else {
+        next.remove('clock');
+      }
+    }
+    if (!{'timeline', 'calendar'}.contains(type) &&
+        (next['clock'] ?? base['clock'] ?? 'absolute') == 'absolute')
+      next.remove('time');
     if (!{'chart', 'summary'}.contains(type)) next.remove('metric');
   }
 
@@ -402,12 +447,60 @@ class _ResultState extends State<_Result> {
     widget.changed(next);
   }
 
+  Future<void> reuse() async {
+    final destination = await showDialog<String>(
+      context: context,
+      builder: (dialog) => AlertDialog(
+        title: const Text('Reuse view'),
+        scrollable: true,
+        content: Column(
+          crossAxisAlignment: CrossAxisAlignment.stretch,
+          children: [
+            Text(
+              'Copy the ${_widths[width]} custom view. This replaces the selected mapping. A Shared mapping also changes inherited settings.',
+            ),
+            for (final item in _widths.entries)
+              if (item.key != width)
+                TextButton.icon(
+                  onPressed: () => Navigator.pop(dialog, item.key),
+                  icon: const Icon(Icons.content_copy),
+                  label: Text('Copy to ${item.value}'),
+                ),
+          ],
+        ),
+        actions: [
+          TextButton(
+            onPressed: () => Navigator.pop(dialog),
+            child: const Text('Cancel'),
+          ),
+        ],
+      ),
+    );
+    if (!mounted || destination == null) return;
+    // A different shared renderer may supply clock or metric properties.
+    // Copy only effective custom mappings, never the underlying row data.
+    final source = view;
+    final copy = <String, dynamic>{
+      'kind': 'custom',
+      for (final key in ['title', 'subtitle', ..._custom.keys])
+        if (source[key] != null) key: source[key],
+      if (source['fields'] != null)
+        'fields': List<String>.from(source['fields']),
+      if (destination != 'shared' &&
+          (presentation['shared']?['clock'] ?? 'absolute') != 'absolute')
+        'clock': 'absolute',
+    };
+    setState(() => width = destination);
+    setView(copy);
+  }
+
   Widget _role(
     String label,
     String value,
     List<String> options,
-    ValueChanged<String> pick,
-  ) {
+    ValueChanged<String> pick, {
+    Map<String, String> labels = const {},
+  }) {
     return DropdownButtonFormField<String>(
       isExpanded: true,
       initialValue: value,
@@ -417,7 +510,7 @@ class _ResultState extends State<_Result> {
           DropdownMenuItem(
             value: name,
             child: Text(
-              name.isEmpty ? 'None' : name,
+              labels[name] ?? (name.isEmpty ? 'None' : name),
               overflow: TextOverflow.ellipsis,
             ),
           ),
@@ -459,6 +552,7 @@ class _ResultState extends State<_Result> {
       'timeline',
       'calendar',
       'selection',
+      'custom',
       'chart',
     }.contains(kind);
     final fields =
@@ -477,7 +571,17 @@ class _ResultState extends State<_Result> {
         )
         .toList();
     final dated = {'timeline', 'calendar'}.contains(kind);
-    final time = dated ? choice['time'] as String? : null;
+    final supportsClock = _clockKinds.contains(kind);
+    final clock = choice['clock'] ?? 'absolute';
+    final running = clock != 'absolute';
+    final instants = dates.where((name) => hints[name] == 'datetime').toList();
+    final times = running ? instants : dates;
+    final time = dated || running ? choice['time'] as String? : null;
+    final clockConflict =
+        running &&
+        (!supportsClock ||
+            !_clockModes.containsKey(clock) ||
+            !instants.contains(time));
     final metrics = fields
         .where(
           (name) =>
@@ -489,12 +593,21 @@ class _ResultState extends State<_Result> {
     final numeric = {'chart', 'summary'}.contains(kind);
     final metric = numeric ? choice['metric'] as String? : null;
     final titles = fields.where((name) => name != subtitle).toList();
+    final custom = kind == 'custom';
+    final needsTitle = custom || kind == 'selection';
+    final validCustom = _custom.keys.every((key) {
+      final value = choice[key];
+      return value == null ||
+          (_options[key]?.containsKey(value) ?? visible.contains(value));
+    });
     final stale =
-        dated && !dates.contains(time) ||
+        custom && !validCustom ||
+        clockConflict ||
+        dated && !times.contains(time) ||
         numeric &&
             (metric != null || kind == 'chart') &&
             !metrics.contains(metric) ||
-        kind == 'selection' && title == null ||
+        needsTitle && title == null ||
         !_kinds.containsKey(kind) ||
         fields.isEmpty ||
         visible.length != fields.length ||
@@ -502,6 +615,52 @@ class _ResultState extends State<_Result> {
         title != null && !visible.contains(title) ||
         subtitle != null && (!visible.contains(subtitle) || subtitle == title);
     final mapped = !stale && kind != 'auto';
+
+    Future<String?> chooseField(
+      List<String> options,
+      String heading,
+      String note,
+    ) => showDialog<String>(
+      context: context,
+      builder: (dialog) => AlertDialog(
+        title: Text(heading),
+        scrollable: true,
+        content: Column(
+          crossAxisAlignment: CrossAxisAlignment.stretch,
+          children: [
+            Text(note),
+            for (final name in options)
+              TextButton.icon(
+                icon: const Icon(Icons.view_column_outlined),
+                label: Text(name),
+                onPressed: () => Navigator.pop(dialog, name),
+              ),
+          ],
+        ),
+        actions: [
+          TextButton(
+            onPressed: () => Navigator.pop(dialog),
+            child: const Text('Cancel'),
+          ),
+        ],
+      ),
+    );
+
+    Future<void> chooseClock(String? mode) async {
+      if (mode == null || mode == clock) return;
+      if (mode == 'absolute' || instants.contains(choice['time'])) {
+        change('clock', mode);
+        return;
+      }
+      final field = await chooseField(
+        instants,
+        'Choose a clock field',
+        'Select a datetime. Values without a time zone keep their original text.',
+      );
+      if (mounted && field != null) {
+        setView({...local, 'kind': kind, 'clock': mode, 'time': field});
+      }
+    }
 
     Future<void> select(String type) async {
       if (local['kind'] == type) return;
@@ -518,11 +677,13 @@ class _ResultState extends State<_Result> {
           'Choose a numeric field',
           'Plot one bar per visible record.',
         ),
-        'selection' => (
+        'custom' || 'selection' => (
           'title',
           titles,
           'Choose a title field',
-          'Selection displays local details without submitting anything.',
+          type == 'custom'
+              ? 'Choose the main text for each record. You can then add an icon, badge and groups.'
+              : 'Selection displays local details without submitting anything.',
         ),
         _ => ('', const <String>[], '', ''),
       };
@@ -530,35 +691,10 @@ class _ResultState extends State<_Result> {
         change('kind', type);
         return;
       }
-      // The renderer and its date must become valid together. Never infer
-      // a date role from a column's name or render an unconfirmed mapping.
-      final date = await showDialog<String>(
-        context: context,
-        builder: (dialog) => AlertDialog(
-          title: Text(heading),
-          scrollable: true,
-          content: Column(
-            crossAxisAlignment: CrossAxisAlignment.stretch,
-            children: [
-              Text(note),
-              for (final name in options)
-                TextButton.icon(
-                  icon: const Icon(Icons.view_column_outlined),
-                  label: Text(name),
-                  onPressed: () => Navigator.pop(dialog, name),
-                ),
-            ],
-          ),
-          actions: [
-            TextButton(
-              onPressed: () => Navigator.pop(dialog),
-              child: const Text('Cancel'),
-            ),
-          ],
-        ),
-      );
-      if (mounted && date != null) {
-        final updated = <String, dynamic>{...local, 'kind': type, role: date};
+      // Commit the renderer and its required role together.
+      final field = await chooseField(options, heading, note);
+      if (mounted && field != null) {
+        final updated = <String, dynamic>{...local, 'kind': type, role: field};
         cleanRoles(updated, type);
         setView(updated);
       }
@@ -575,20 +711,35 @@ class _ResultState extends State<_Result> {
     Widget origin(String key, String label) {
       final value = base[key];
       final resettable = switch (key) {
-        'time' => dates.contains(value),
+        'time' => times.contains(value),
+        'clock' =>
+          value == null ||
+              value == 'absolute' ||
+              supportsClock && instants.contains(choice['time']),
         'metric' => kind != 'chart' || metrics.contains(value),
-        'title' => kind != 'selection' || titles.contains(value),
+        'title' => !needsTitle || titles.contains(value),
+        'badge' || 'group' => value == null || visible.contains(value),
         'kind' =>
           local.length == 1 ||
               kind != (value ?? 'auto') &&
                   (!{'timeline', 'calendar'}.contains(value) ||
                       dates.contains(base['time'])) &&
                   (value != 'chart' || metrics.contains(base['metric'])) &&
-                  (value != 'selection' || titles.contains(base['title'])),
+                  (value != 'custom' || validCustom) &&
+                  (!{'selection', 'custom'}.contains(value) ||
+                      titles.contains(base['title'])),
         _ => true,
       };
       final fallback = switch (key) {
         'kind' => inherit,
+        'clock' =>
+          value == null
+              ? 'Absolute'
+              : 'Shared · ${_clockModes[value] ?? 'Check mapping'}',
+        'icon' || 'format' || 'companion' =>
+          value == null
+              ? 'Default'
+              : 'Shared · ${_options[key]?[value] ?? 'Check mapping'}',
         'fields' =>
           value == null
               ? 'Declared order'
@@ -661,7 +812,13 @@ class _ResultState extends State<_Result> {
                   timeline: dates.isNotEmpty,
                   chart: metrics.isNotEmpty,
                   selection: titles.isNotEmpty,
+                  custom: titles.isNotEmpty && validCustom,
                 ),
+                if (!stale && !validCustom)
+                  Text(
+                    'Restore the shared badge and grouping fields before switching to Custom.',
+                    style: theme.textTheme.bodySmall,
+                  ),
                 if (!stale && metrics.isEmpty)
                   Text(
                     'Chart needs an integer or decimal field separate from title and subtitle.',
@@ -685,6 +842,12 @@ class _ResultState extends State<_Result> {
                       label: Text('Reset ${_widths[width]}'),
                     ),
                   ),
+                if (clockConflict)
+                  TextButton.icon(
+                    onPressed: () => change('clock', 'absolute'),
+                    icon: const Icon(Icons.schedule),
+                    label: const Text('Use absolute time'),
+                  ),
                 if (stale)
                   Semantics(
                     liveRegion: true,
@@ -701,17 +864,60 @@ class _ResultState extends State<_Result> {
                   Text(
                     'The app chooses how to show the ${columns.length} public ${columns.length == 1 ? 'field' : 'fields'}.',
                   ),
-                if (mapped && time != null) ...[
+                if (!stale && supportsClock && instants.isNotEmpty) ...[
+                  InputDecorator(
+                    decoration: const InputDecoration(
+                      labelText: 'Time display',
+                    ),
+                    child: DropdownButtonHideUnderline(
+                      child: DropdownButton<String>(
+                        value: clock,
+                        isExpanded: true,
+                        isDense: true,
+                        items: [
+                          for (final mode in _clockModes.entries)
+                            DropdownMenuItem(
+                              value: mode.key,
+                              child: Text(mode.value),
+                            ),
+                        ],
+                        onChanged: chooseClock,
+                      ),
+                    ),
+                  ),
+                  if (local.containsKey('clock') || base.containsKey('clock'))
+                    origin('clock', 'Time display'),
+                  if (running)
+                    Text(switch (clock) {
+                      'elapsed' =>
+                        'Show time since the start, or time until it begins.',
+                      'upcoming' => 'Show time until due or how long overdue.',
+                      _ => 'Show how long ago or how far ahead.',
+                    }),
+                  if (running)
+                    Text(
+                      'Updates every minute while visible. Datetimes without a time zone stay unchanged.',
+                      style: theme.textTheme.bodySmall,
+                    ),
+                ] else if (!stale &&
+                    supportsClock &&
+                    hints.containsValue('datetime'))
+                  Text(
+                    'A live clock needs a visible datetime separate from the title and subtitle.',
+                    style: theme.textTheme.bodySmall,
+                  ),
+                if (!stale && time != null) ...[
                   _role(
-                    'Date field',
+                    dated ? 'Date field' : 'Clock field',
                     time,
-                    dates,
+                    times,
                     (name) => change('time', name),
                   ),
-                  origin('time', 'Date field'),
-                  const Text(
-                    'Entries keep their original order and group by day.',
-                  ),
+                  origin('time', dated ? 'Date field' : 'Clock field'),
+                  if (dated)
+                    const Text(
+                      'Entries keep their original order and group by day.',
+                    ),
                 ],
                 if (mapped && numeric) ...[
                   if (metrics.isNotEmpty) ...[
@@ -745,7 +951,7 @@ class _ResultState extends State<_Result> {
                       choice[role] ?? '',
                       [
                         if (base[role] == null &&
-                            !(kind == 'selection' && role == 'title'))
+                            !(needsTitle && role == 'title'))
                           '',
                         for (final name in fields)
                           if (name != time &&
@@ -759,12 +965,42 @@ class _ResultState extends State<_Result> {
                       origin(role, role),
                   ],
                 ],
+                if (mapped && custom) ...[
+                  for (final role in _custom.entries) ...[
+                    _role(
+                      role.value,
+                      choice[role.key] ?? '',
+                      [
+                        if (base[role.key] == null) '',
+                        ...?_options[role.key]?.keys,
+                        if (!_options.containsKey(role.key)) ...fields,
+                      ],
+                      (value) => change(role.key, value.isEmpty ? null : value),
+                      labels: {
+                        if (role.key == 'format') '': 'Plain (default)',
+                        ...?_options[role.key],
+                      },
+                    ),
+                    if (local.containsKey(role.key) ||
+                        base.containsKey(role.key))
+                      origin(role.key, role.value),
+                  ],
+                  const Text(
+                    'Formatting affects the title only. The companion shows the same records without another read.',
+                  ),
+                  OutlinedButton.icon(
+                    onPressed: reuse,
+                    icon: const Icon(Icons.content_copy),
+                    label: const Text('Reuse view'),
+                  ),
+                ],
                 if (mapped) ...[
                   Text(switch (kind) {
                     'cards' => 'Card fields',
                     'list' => 'List fields',
                     'grid' => 'Grid fields',
                     'timeline' => 'Timeline fields',
+                    'custom' => 'Custom fields',
                     _ => 'Columns',
                   }, style: theme.textTheme.titleSmall),
                   origin('fields', 'Field order'),
@@ -786,9 +1022,15 @@ class _ResultState extends State<_Result> {
                     : name == subtitle
                     ? 'subtitle'
                     : name == time
-                    ? 'date'
+                    ? running
+                          ? 'clock'
+                          : 'date'
                     : name == metric
                     ? 'numeric'
+                    : custom && name == choice['badge']
+                    ? 'badge'
+                    : custom && name == choice['group']
+                    ? 'grouping'
                     : null;
                 return _Field(
                   key: ValueKey(name),
@@ -913,8 +1155,9 @@ class _Gallery extends StatelessWidget {
     required this.timeline,
     required this.chart,
     required this.selection,
+    required this.custom,
   });
-  final bool timeline, chart, selection;
+  final bool timeline, chart, selection, custom;
   final String selected;
   final ValueChanged<String>? choose;
 
@@ -932,7 +1175,8 @@ class _Gallery extends StatelessWidget {
               choose != null &&
               (!{'timeline', 'calendar'}.contains(key) || timeline) &&
               (key != 'chart' || chart) &&
-              (key != 'selection' || selection);
+              (key != 'selection' || selection) &&
+              (key != 'custom' || custom);
           final shade = chosen ? colors.primaryContainer : colors.surface;
           final tone = !enabled
               ? theme.disabledColor
@@ -951,6 +1195,7 @@ class _Gallery extends StatelessWidget {
               'chart' => Icons.bar_chart,
               'selection' => Icons.list_alt,
               'json' => Icons.data_object,
+              'custom' => Icons.dashboard_customize_outlined,
               _ => Icons.auto_awesome_mosaic_outlined,
             },
             size: 24,

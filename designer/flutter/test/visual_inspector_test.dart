@@ -30,6 +30,7 @@ class Draft {
     WidgetTester tester, {
     double width = 266,
     double scale = 1,
+    bool removable = true,
   }) async {
     tester.view.devicePixelRatio = 1;
     tester.view.physicalSize = Size(width, 760);
@@ -47,7 +48,7 @@ class Draft {
                   edits.add(next);
                   block = next;
                 }),
-                onRemove: () => actions.add('remove'),
+                onRemove: removable ? () => actions.add('remove') : null,
                 onDuplicate: () => actions.add('duplicate'),
                 onEditFunction: () => actions.add('edit'),
               ),
@@ -462,4 +463,308 @@ void main() {
     await tap(t, find.byTooltip('Reset metric'));
     expect(draft.views['shared'], {'kind': 'summary'});
   });
+  testWidgets(
+    'Clock mapping is explicit, public and atomic even on Automatic',
+    (t) async {
+      final input = activity();
+      input['result']['columns'] = [...columns, 'day', '_secret'];
+      (input['result']['fields'] as List).addAll(<Map<String, String>>[
+        {'name': 'day', 'kind': 'date'},
+        {'name': '_secret', 'kind': 'datetime'},
+      ]);
+      final draft = Draft(input);
+      await draft.show(t);
+      await click(t, 'Absolute');
+      await tap(t, find.text('Relative').last);
+      expect(find.text('Choose a clock field'), findsOneWidget);
+      expect(find.text('_secret'), findsNothing);
+      expect(find.text('day'), findsNothing);
+      await click(t, 'Cancel');
+      expect(draft.edits, isEmpty);
+      await click(t, 'Absolute');
+      await tap(t, find.text('Relative').last);
+      await click(t, 'timestamp');
+      expect(draft.edits, hasLength(1));
+      expect(draft.views['shared'], {
+        'kind': 'auto',
+        'clock': 'relative',
+        'time': 'timestamp',
+      });
+      expect(find.text('Clock field'), findsOneWidget);
+      expect(
+        find.textContaining('without a time zone stay unchanged'),
+        findsOneWidget,
+      );
+      await click(t, 'Table');
+      await scroll(t, find.byTooltip('Change the clock field first'));
+      expect(find.byTooltip('Hide timestamp'), findsNothing);
+      await tap(t, find.byTooltip('Reset clock'));
+      expect(draft.views['shared'], {'kind': 'table'});
+      await tap(t, find.byTooltip('Hide timestamp'));
+      expect(find.textContaining('A live clock needs'), findsOneWidget);
+    },
+  );
+
+  testWidgets(
+    'An inherited live clock can be overridden, masked and restored',
+    (t) async {
+      final draft = Draft(
+        activity(
+          presentation: {
+            'shared': {
+              'kind': 'cards',
+              'clock': 'elapsed',
+              'time': 'timestamp',
+            },
+          },
+        ),
+      );
+      await draft.show(t);
+      await click(t, 'Narrow');
+      await click(t, 'Elapsed');
+      await tap(t, find.text('Upcoming').last);
+      expect(draft.views['narrow'], {'kind': 'cards', 'clock': 'upcoming'});
+      await tap(t, find.byTooltip('Reset clock'));
+      expect(draft.views['narrow'], {'kind': 'cards'});
+      await click(t, 'Elapsed');
+      await tap(t, find.text('Absolute').last);
+      expect(draft.views['narrow'], {'kind': 'cards', 'clock': 'absolute'});
+      await tap(t, find.byTooltip('Reset clock'));
+      await click(t, 'Calendar');
+      expect(draft.views['narrow'], {'kind': 'calendar', 'clock': 'absolute'});
+      await click(t, 'JSON');
+      expect(draft.views['narrow'], {'kind': 'json', 'clock': 'absolute'});
+      await click(t, 'Reset Narrow');
+      expect(draft.views, {
+        'shared': {'kind': 'cards', 'clock': 'elapsed', 'time': 'timestamp'},
+      });
+    },
+  );
+
+  testWidgets('Timeline and clock share a datetime, never a date or title', (
+    t,
+  ) async {
+    final input = activity(
+      presentation: {
+        'shared': {'kind': 'timeline', 'time': 'day'},
+      },
+    );
+    input['result']['columns'] = [...columns, 'day', 'due'];
+    (input['result']['fields'] as List).addAll(<Map<String, String>>[
+      {'name': 'day', 'kind': 'date'},
+      {'name': 'due', 'kind': 'datetime'},
+    ]);
+    final draft = Draft(input);
+    await draft.show(t);
+    await click(t, 'Wide');
+    await click(t, 'Absolute');
+    await tap(t, find.text('Upcoming').last);
+    final dialog = find.byType(AlertDialog);
+    expect(
+      find.descendant(of: dialog, matching: find.text('day')),
+      findsNothing,
+    );
+    await tap(t, find.descendant(of: dialog, matching: find.text('due')));
+    expect(draft.views['wide'], {
+      'kind': 'timeline',
+      'time': 'due',
+      'clock': 'upcoming',
+    });
+    expect(find.byTooltip('Reset time'), findsNothing);
+    await click(t, 'Date field');
+    await tap(t, find.text('timestamp').last);
+    expect(draft.views['wide']['time'], 'timestamp');
+    await click(t, 'Cards');
+    expect(draft.views['wide']['time'], 'timestamp');
+    await tap(t, find.byTooltip('Reset clock'));
+    expect(draft.views['wide'], {'kind': 'cards'});
+  });
+
+  testWidgets(
+    'An incompatible inherited clock can be disabled without deleting other work',
+    (t) async {
+      final draft = Draft(
+        activity(
+          presentation: {
+            'shared': {
+              'kind': 'list',
+              'clock': 'relative',
+              'time': 'timestamp',
+            },
+            'narrow': {
+              'kind': 'list',
+              'fields': ['author', 'title'],
+            },
+          },
+        ),
+      );
+      await draft.show(t);
+      await click(t, 'Narrow');
+      await click(t, 'Use absolute time');
+      expect(draft.views['narrow'], {
+        'kind': 'list',
+        'fields': ['author', 'title'],
+        'clock': 'absolute',
+      });
+      expect(find.textContaining('no longer fits'), findsNothing);
+    },
+  );
+  testWidgets(
+    'Custom requires a public title and can reuse a field as a badge and group',
+    (t) async {
+      final draft = Draft(activity());
+      await draft.show(t);
+      await click(t, 'Custom');
+      await click(t, 'Cancel');
+      expect(draft.edits, isEmpty);
+      await click(t, 'Custom');
+      await tap(t, find.text('title').last);
+      expect(draft.views['shared'], {'kind': 'custom', 'title': 'title'});
+      expect(find.byTooltip('Reset title'), findsNothing);
+      Future<void> choose(String label, String value) async {
+        await click(t, label);
+        await tap(t, find.text(value).last);
+      }
+
+      await choose('Subtitle field', 'timestamp');
+      await choose('Badge field', 'author');
+      await choose('Group by', 'author');
+      await choose('Icon', 'Task');
+      await choose('Title format', 'Uppercase');
+      await choose('Companion view', 'Table');
+      expect(draft.views['shared'], {
+        'kind': 'custom',
+        'title': 'title',
+        'subtitle': 'timestamp',
+        'group': 'author',
+        'badge': 'author',
+        'icon': 'task',
+        'format': 'uppercase',
+        'companion': 'table',
+      });
+      await scroll(t, find.byTooltip('Change the badge field first'));
+      expect(find.byTooltip('Hide author'), findsNothing);
+      await tap(t, find.byTooltip('Reset badge'));
+      await scroll(t, find.byTooltip('Change the grouping field first'));
+      await click(t, 'List');
+      expect(draft.views['shared'], {
+        'kind': 'list',
+        'title': 'title',
+        'subtitle': 'timestamp',
+      });
+    },
+  );
+
+  testWidgets(
+    'Reuse view copies the effective mapping, preserves origin, and cancels cleanly',
+    (t) async {
+      final input = activity(
+        presentation: {
+          'shared': {
+            'kind': 'custom',
+            'title': 'title',
+            'badge': 'author',
+            'icon': 'event',
+            'fields': ['title', 'author'],
+          },
+          'narrow': {'kind': 'custom', 'format': 'lowercase'},
+          'wide': {'kind': 'table'},
+        },
+      );
+      final draft = Draft(input);
+      await draft.show(t, width: 310);
+      await click(t, 'Narrow');
+      await click(t, 'Reuse view');
+      await click(t, 'Cancel');
+      expect(draft.edits, isEmpty);
+      await click(t, 'Reuse view');
+      await click(t, 'Copy to Wide');
+      expect(draft.edits, hasLength(1));
+      expect(draft.views['wide'], {
+        'kind': 'custom',
+        'title': 'title',
+        'badge': 'author',
+        'icon': 'event',
+        'fields': ['title', 'author'],
+        'format': 'lowercase',
+      });
+      await tap(t, find.byTooltip('Reset format'));
+      expect(draft.views['wide'].containsKey('format'), isFalse);
+      expect(draft.views['narrow'], {'kind': 'custom', 'format': 'lowercase'});
+      expect(draft.views['shared']['icon'], 'event');
+      await click(t, 'Cards');
+      expect(draft.views['wide'].containsKey('icon'), isFalse);
+      expect(draft.views['wide'].containsKey('badge'), isFalse);
+      await tap(t, find.byTooltip('Hide author'));
+      await click(t, 'Custom');
+      expect(draft.views['wide']['kind'], 'cards');
+      expect(find.textContaining('Restore the shared badge'), findsOneWidget);
+    },
+  );
+
+  testWidgets('A stale private badge stays unavailable until reset', (t) async {
+    final draft = Draft(
+      activity(
+        presentation: {
+          'shared': {'kind': 'custom', 'title': 'title', 'badge': '_private'},
+        },
+      ),
+    );
+    await draft.show(t);
+    expect(find.textContaining('_private'), findsNothing);
+    expect(find.text('Badge field'), findsNothing);
+    await click(t, 'Reset Shared');
+    expect(draft.views, isEmpty);
+  });
+  testWidgets('Custom clears incompatible live clock properties when reused', (
+    t,
+  ) async {
+    final draft = Draft(
+      activity(
+        presentation: {
+          'shared': {'kind': 'table', 'clock': 'elapsed', 'time': 'timestamp'},
+        },
+      ),
+    );
+    await draft.show(t);
+    await click(t, 'Wide');
+    await click(t, 'Custom');
+    await tap(t, find.text('author').last);
+    expect(draft.views['wide'], {
+      'kind': 'custom',
+      'title': 'author',
+      'clock': 'absolute',
+    });
+    await click(t, 'Reuse view');
+    await click(t, 'Copy to Narrow');
+    expect(draft.views['narrow'], draft.views['wide']);
+    await click(t, 'Reuse view');
+    await click(t, 'Copy to Shared');
+    expect(draft.views['shared'], {'kind': 'custom', 'title': 'author'});
+  });
+
+  testWidgets(
+    'Linked placements identify themselves and their source can disable ungroup',
+    (t) async {
+      final source = Draft({
+        'id': 'source',
+        'kind': 'group',
+        'children': [
+          {'id': 'heading', 'kind': 'heading', 'text': 'Welcome'},
+        ],
+      });
+      await source.show(t, removable: false);
+      await click(t, 'Ungroup');
+      expect(source.actions, isEmpty);
+      final linked = Draft({
+        'id': 'another',
+        'kind': 'reuse',
+        'target': 'source',
+      });
+      await linked.show(t);
+      expect(find.text('Linked group'), findsOneWidget);
+      await click(t, 'Remove');
+      expect(linked.actions, ['remove']);
+    },
+  );
 }
