@@ -36,7 +36,7 @@ pub fn plan_scope(
     layout: Option<&str>,
     order: &[String],
 ) -> Result<String, String> {
-    update(symbols, text, scope, Some((layout, order)), None)
+    update(symbols, text, scope, Some((layout, order)), None, false)
 }
 
 /// Plan a module organization edit without altering order or inherited layout.
@@ -47,7 +47,7 @@ pub fn plan_organization(
     scope: &str,
     org: &Organization,
 ) -> Result<String, String> {
-    update(symbols, text, scope, None, Some(org))
+    update(symbols, text, scope, None, Some(org), false)
 }
 
 /// Plan one complete module edit, checking the final identities together so
@@ -62,7 +62,27 @@ pub fn plan_module(
     order: &[String],
     org: &Organization,
 ) -> Result<String, String> {
-    update(symbols, text, scope, Some((layout, order)), Some(org))
+    update(
+        symbols,
+        text,
+        scope,
+        Some((layout, order)),
+        Some(org),
+        false,
+    )
+}
+
+/// Apply a module edit with only this file loaded. Parent order entries
+/// referring to siblings are preserved without reading those siblings.
+pub fn plan_file(
+    symbols: &[Symbol],
+    text: &str,
+    scope: &str,
+    layout: Option<&str>,
+    order: &[String],
+    org: &Organization,
+) -> Result<String, String> {
+    update(symbols, text, scope, Some((layout, order)), Some(org), true)
 }
 
 fn update(
@@ -71,6 +91,7 @@ fn update(
     scope: &str,
     arrangement: Option<(Option<&str>, &[String])>,
     organization: Option<&Organization>,
+    module_only: bool,
 ) -> Result<String, String> {
     check_scope(scope)?;
     if let Some(org) = organization {
@@ -194,6 +215,10 @@ fn update(
             candidate.push_str(&format!("{}{newline}{missing}", header(scope)));
         }
     }
-    scoped_with_settings(symbols, &candidate, scope)?;
+    if module_only {
+        super::module_with_settings(symbols, &candidate, scope)?;
+    } else {
+        scoped_with_settings(symbols, &candidate, scope)?;
+    }
     Ok(candidate)
 }

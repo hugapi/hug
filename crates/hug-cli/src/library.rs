@@ -108,6 +108,7 @@ pub(super) struct ModuleOptions {
     pub sections: Vec<hug_source::adaptive::Section>,
     pub layout: Option<String>,
     pub layout_reason: Option<String>,
+    visual: Option<hug_source::adaptive::visual::Description>,
     aliases: bool,
     selected_text: Option<(String, Vec<String>)>,
     selected_files: Vec<String>,
@@ -197,6 +198,7 @@ pub(super) fn module_options(root: &Path, module: &str) -> ModuleOptions {
                 options.sections = tools.sections;
                 options.layout = Some(tools.layout);
                 options.layout_reason = Some(tools.reason);
+                options.visual = tools.visual;
             }
         }
     }
@@ -471,6 +473,9 @@ pub fn run(mut args: impl Iterator<Item = String>) -> Result<u8, String> {
                     data["module_sections"] = json!(options.sections);
                     data["module_layout"] = json!(options.layout);
                     data["layout_reason"] = json!(options.layout_reason);
+                    if let Some(visual) = options.visual {
+                        data["visual"] = json!(visual);
+                    }
                 }
             }
             if let Some((kind, review)) = options.launch {
