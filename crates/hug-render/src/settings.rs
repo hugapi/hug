@@ -152,11 +152,15 @@ pub(super) fn candidate(raw: &str, name: &str, fields: &[String]) -> Result<Valu
 }
 
 fn selected(data: Table, file: &str, name: &str, fields: &[String]) -> Result<Value, String> {
-    if data
-        .iter()
-        .any(|(target, value)| !public_identifier(target) || !value.is_table())
-    {
+    if data.iter().any(|(target, value)| {
+        (target != "_html" && !public_identifier(target)) || !value.is_table()
+    }) {
         return Err(format!("{file}: use one table per public function."));
+    }
+    // A private registration cannot acquire a form override through the
+    // reserved, HTML-only settings table.
+    if name == "_html" {
+        return Ok(serde_json::json!({}));
     }
     let Some(entry) = data.get(name) else {
         return Ok(serde_json::json!({}));

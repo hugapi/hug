@@ -113,3 +113,49 @@ It can recover literal settings that still mention a missing destination.
 Compare each link to `site_routes`, review the exact replacement and pass
 it to `set_site`. Validate the resulting workspace with `inspect_site`
 before using it for preview. A repair candidate is not a verified menu.
+
+## Style only the semantic HTML website
+
+Use the example at the top of this page. Keep `hug.site(...)` in `app.py`.
+Create `app.hug.toml` beside it, or append this table to the existing file.
+
+```toml
+[_html]
+version = 1
+css = '''
+h1 { color: #245c90; font-family: serif; font-size: 2rem }
+p { line-height: 1.7 }
+.column { gap: 2rem }
+'''
+```
+
+Run `hug web --html app.py`. Inspect both pages. Stop and restart after
+editing the settings. Remove only `[_html]` and its two keys to restore
+the site's original styling.
+
+The rules apply inside `.hug.composed main` on **all composed pages** of
+this entry module, including protected ones after authorization.
+`hug.site()` is enough to opt in without a menu. Existing function settings
+can share the file. Flutter, standalone forms, API responses and template
+pages keep their own rendering. CSS cannot change permissions, validation
+or document order.
+
+| Selector | Available properties |
+| --- | --- |
+| `h1` through `h6`, `p`, `.page-link` | `color` using a high-contrast six-digit hex value, `font-family` using serif, sans-serif, system-ui or monospace |
+| Same text selectors | `font-size` from 1rem to 3rem, `font-weight` from 400 to 800 in steps of 100, `line-height` from 1.2 to 2, `text-align` using start, center or end |
+| `.row`, `.column`, `.reader` | `gap` from 0.5rem to 3rem |
+
+The paragraph rule excludes form content and paragraphs with classes.
+Choose one selector per rule and write each property once. Use at most
+4096 bytes of CSS. Imports, URLs, scripts, comments, custom selectors and
+unsupported declarations are rejected at HTML launch. For full markup and
+asset control, choose a template and explicitly mount the public files.
+
+For editors, `hug_render::website::describe(text)` returns the verified CSS,
+scope, selectors and an empty resource list from a complete companion
+snapshot. `plan(text, Some(css))` proposes an edit. `plan(text, None)`
+resets the table. Review the diff and affected site pages before saving.
+Pass candidate text to `hug_render::preview::page_with_website` with an
+inspected layout, site and sections to preview it without importing
+Python or fetching assets.

@@ -110,6 +110,7 @@ pub(super) struct ModuleOptions {
     pub layout_reason: Option<String>,
     independent: Vec<String>,
     visual: Option<hug_source::adaptive::visual::Description>,
+    appearance: Option<hug_source::adaptive::appearance::Launch>,
     aliases: bool,
     selected_text: Option<(String, Vec<String>)>,
     selected_files: Vec<String>,
@@ -153,6 +154,16 @@ pub(super) fn module_options(root: &Path, module: &str) -> ModuleOptions {
     let Ok((mut symbols, registration)) = adaptive::declarations(&review.path) else {
         return options;
     };
+    let Ok(layout) = crate::adaptive::layout_text(root) else {
+        return options;
+    };
+    if !layout.is_empty() {
+        let file = format!("{}.py", module.replace('.', "/"));
+        let Ok(appearance) = adaptive::appearance::launch(&layout, &file, &symbols) else {
+            return options;
+        };
+        options.appearance = appearance;
+    }
     match registration {
         adaptive::Registration::Page => options.launch = Some(("page", review)),
         adaptive::Registration::Other => (),
@@ -177,7 +188,8 @@ pub(super) fn module_options(root: &Path, module: &str) -> ModuleOptions {
                 })
                 .map(|s| s.name.clone())
                 .collect();
-            let Ok(tools) = crate::adaptive::tools(root, &review.path, &mut symbols, false) else {
+            let Ok(tools) = crate::adaptive::tools(root, &review.path, &mut symbols, Some(&layout))
+            else {
                 return options;
             };
             // Named Flutter launches also need the undeclared-module
@@ -461,6 +473,9 @@ pub fn run(mut args: impl Iterator<Item = String>) -> Result<u8, String> {
         {
             let options = module_options(&project, &selection.catalog.module);
             if scoped && selection.kind() == "project" {
+                if let Some(appearance) = &options.appearance {
+                    data["appearance"] = json!(appearance);
+                }
                 let alias_key = if concrete_parents(&selection.catalog) {
                     "alias_form"
                 } else {

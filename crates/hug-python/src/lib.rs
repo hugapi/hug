@@ -280,6 +280,13 @@ fn compile(py: Python<'_>, (function, name, doc, fields): Handler) -> PyResult<A
                 };
                 let default = if nullable && !required && default.is_none() {
                     Some(Value::Null)
+                } else if kind == Kind::Strings
+                    && default
+                        .as_ref()
+                        .is_some_and(|v| v.bind(py).cast::<PyList>().is_ok_and(|l| l.is_empty()))
+                {
+                    // field(default_factory=list) omits the argument on a missing input.
+                    Some(Value::Array(Vec::new()))
                 } else {
                     default.map(|x| scalar(x.bind(py))).transpose()?
                 };
@@ -349,15 +356,20 @@ fn profiler(path: Option<std::path::PathBuf>) -> PyResult<Profiler> {
 }
 
 #[pyclass(frozen)]
-struct PreparedSite(std::sync::Arc<hug_render::PreparedSite>);
+struct PreparedSite {
+    theme: hug_render::PreparedSite,
+    source: Option<std::path::PathBuf>,
+}
 
 #[pyfunction]
+#[pyo3(signature=(pages,navigation,accent,font,spacing,source=None))]
 fn prepare_site(
     pages: Vec<String>,
     navigation: Vec<(String, String)>,
     accent: Option<String>,
     font: Option<String>,
     spacing: Option<String>,
+    source: Option<std::path::PathBuf>,
 ) -> PyResult<PreparedSite> {
     let site = hug_render::Site {
         navigation,
@@ -375,9 +387,10 @@ fn prepare_site(
             "Use hug.site with registered composed pages and link only to their exact paths.",
         ));
     }
-    Ok(PreparedSite(
-        site.prepare().map_err(PyValueError::new_err)?.into(),
-    ))
+    Ok(PreparedSite {
+        theme: site.prepare().map_err(PyValueError::new_err)?,
+        source,
+    })
 }
 
 #[pyfunction]
@@ -395,6 +408,20 @@ fn dev(
 ) -> PyResult<()> {
     let profile = profile.map(|p| p.0.clone());
     let started = profile.is_some().then(std::time::Instant::now);
+    // CSS belongs only to a composed HTML site. Flutter and standalone
+    // registrations never need to open the site's presentation companion.
+    let site = if let Some(declared) = site {
+        let theme = declared.theme.clone();
+        Some(std::sync::Arc::new(
+            if let Some(source) = &declared.source {
+                theme.with_website(source).map_err(PyValueError::new_err)?
+            } else {
+                theme
+            },
+        ))
+    } else {
+        None
+    };
     let routes = routes
         .into_iter()
         .map(
@@ -404,7 +431,7 @@ fn dev(
                 app.form_identity = form_identity;
                 app.presentation = hug_render::Presentation::registered(title, button);
                 if kind == "page" {
-                    app.presentation.site = site.as_ref().map(|s| s.0.clone());
+                    app.presentation.site = site.clone();
                 }
                 app.timeout = timeout_ms.map(|ms| std::time::Duration::from_millis(ms.into()));
                 Ok((kind, path, app))

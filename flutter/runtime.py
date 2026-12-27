@@ -52,6 +52,7 @@ class Session:
         self.navigation = None
         self.link = None
         self.destinations = ()
+        self.appearance = {}
         self.protected = None
         self.reply_pipe = None
         self.account = None
@@ -291,6 +292,7 @@ class Session:
             )
             self.guard = guard
             self.root = self.component(build(_actor=guard.actor))
+            _style(self.root, self.appearance, binding.function.__name__)
             guard.check(layout=False)
             check_client()
         except Exception:  # noqa: BLE001 - keep provider errors private
@@ -593,8 +595,11 @@ def select(target, *, reviewed=None):
                 "Check the script requirements and hug[scripts] in the selected environment."
             ) from None
     capability = review.get("module_capability")
+    appearance = review.get("appearance", {}) if whole else {}
+    if appearance and appearance.get("version") != 1:
+        raise Unsupported("Update the paired renderer to open these appearance rules.")
     if whole and capability == "page":
-        return path, None, (), {}
+        return path, None, (), {"appearance": appearance}
     if capability != "forms" and not selected_text and not selected_file:
         raise Unsupported(
             "Choose ordinary public functions or a file with an explicit root page."
@@ -608,7 +613,11 @@ def select(target, *, reviewed=None):
     if whole and "module_layout" in review:
         # Keep membership, visibility, order and grouping in one Rust plan.
         sections = review["module_sections"]
-        presentation = {"layout": review["module_layout"], "sections": sections}
+        presentation = {
+            "layout": review["module_layout"],
+            "sections": sections,
+            "appearance": appearance,
+        }
         if (visual := review.get("visual")) is not None:
             if visual.get("version") != 1:
                 raise Unsupported("Update hug and hug-flutter to open this design.")
@@ -1092,7 +1101,16 @@ def _visual_nodes(session, forms, presentation):
     return pages
 
 
+def _style(root, appearance, page=None):
+    layers = list(appearance.get("layers", ()))
+    if page and (local := appearance.get("pages", {}).get(page)):
+        layers.append(local)
+    if layers:
+        root["appearance"] = layers
+
+
 def prepare(session, module, path, names, aw, text_review, presentation=None):
+    session.appearance = (presentation or {}).get("appearance", {})
     if names is None:
         route = (presentation or {}).get("page") or "/"
         sign_in = (presentation or {}).get("sign_in", False)
@@ -1122,7 +1140,13 @@ def prepare(session, module, path, names, aw, text_review, presentation=None):
         from hug._flutter_navigation import Navigation
 
         site = vars(module).get("__hug_site__")
-        navigation = Navigation(Session, entries, site, aw)
+        navigation = Navigation(
+            Session,
+            entries,
+            site,
+            aw,
+            style=lambda root, name: _style(root, session.appearance, name),
+        )
         page = navigation.open(route)
         # Keep the existing single-page wire format for simple apps.
         session.navigation = navigation if site or page.links else page
@@ -1162,12 +1186,14 @@ def prepare(session, module, path, names, aw, text_review, presentation=None):
         forms = _visual_nodes(session, forms, presentation)
     if len(forms) == 1:
         session.root = forms[0]
+        _style(session.root, session.appearance)
         return
     layout = presentation.get("layout", "grid")
     session.root = {
         "kind": {"stack": "column", "sidebar": "sidebar"}.get(layout, "grid"),
         "children": forms,
     }
+    _style(session.root, session.appearance)
 
 
 def desktop(session):
@@ -1263,6 +1289,7 @@ class _WebAccounts:
                 session = Session()
                 session.protected = self.template.protected
                 session.destinations = self.template.destinations
+                session.appearance = self.template.appearance
                 result = session.respond(message)
                 if session.access is not None:
                     now = time.monotonic()
@@ -1595,6 +1622,7 @@ def main():
                         "kind": "column",
                         "children": _visual_nodes(session, [], presentation),
                     }
+                    _style(session.root, presentation.get("appearance", {}))
                     return session
                 print(f"Flutter · running trusted {path.name}", file=sys.stderr)
                 try:

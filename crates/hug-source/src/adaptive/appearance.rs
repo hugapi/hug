@@ -161,8 +161,11 @@ fn parse(text: &str) -> Result<Document, String> {
 
 /// Keep empty layers available for inspection and per-property reset.
 pub fn cascade(text: &str, file: &str, page: Option<&str>) -> Result<Vec<Layer>, String> {
+    collect(&mut parse(text)?, file, page)
+}
+
+fn collect(doc: &mut Document, file: &str, page: Option<&str>) -> Result<Vec<Layer>, String> {
     check_path(file)?;
-    let mut doc = parse(text)?;
     let mut names = vec!["project".to_owned()];
     for (pos, _) in file.match_indices('/') {
         names.push(file[..=pos].to_owned());
@@ -184,6 +187,44 @@ pub fn cascade(text: &str, file: &str, page: Option<&str>) -> Result<Vec<Layer>,
         })
         .collect()
 }
+/// Transmit only rules relevant to this launch. Private page names, empty
+/// layers and unrelated style scopes stay out of the browser payload.
+pub fn launch(text: &str, file: &str, symbols: &[crate::Symbol]) -> Result<Option<Launch>, String> {
+    let mut doc = parse(text)?;
+    let layers = collect(&mut doc, file, None)?
+        .into_iter()
+        .filter(|l| !l.rules.is_empty())
+        .collect::<Vec<_>>();
+    let mut pages = BTreeMap::new();
+    for s in symbols
+        .iter()
+        .filter(|s| s.public && s.authored_surfaces.contains(&"page"))
+    {
+        let scope = format!("{file}:{}", s.name);
+        if let Some(section) = doc.appearance.remove(&scope) {
+            pages.insert(
+                s.name.clone(),
+                Layer {
+                    scope,
+                    rules: section.rules.into_inner(),
+                },
+            );
+        }
+    }
+    Ok((!layers.is_empty() || !pages.is_empty()).then_some(Launch {
+        version: 1,
+        layers,
+        pages,
+    }))
+}
+
+#[derive(Serialize)]
+pub struct Launch {
+    version: u8,
+    layers: Vec<Layer>,
+    pages: BTreeMap<String, Layer>,
+}
+
 pub fn plan(text: &str, scope: &str, rules: &Rules) -> Result<String, String> {
     check_scope(scope)?;
     validate(rules)?;

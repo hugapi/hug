@@ -6,6 +6,7 @@ pub mod components;
 pub mod preview;
 mod settings;
 mod site;
+pub mod website;
 pub use settings::{load_presentation, presentation_source, public_identifier};
 pub use site::{PreparedSite, Site};
 

@@ -104,7 +104,7 @@ fn application(
     }
     let ToolLayout {
         layout, sections, ..
-    } = tools(root, path, &mut symbols, true)?;
+    } = tools(root, path, &mut symbols, None)?;
     // The ordinary standalone path also loads named examples.
     if sections.is_empty() || (!reviewed && symbols.len() == 1) {
         return Ok(None);
@@ -165,15 +165,15 @@ pub(super) fn tools(
     root: &Path,
     path: &Path,
     symbols: &mut [source::Symbol],
-    explain: bool,
+    reviewed_settings: Option<&str>,
 ) -> Result<ToolLayout, String> {
     let Resolved {
         model,
         origins,
         visual,
         sections,
-    } = resolve(root, path, symbols)?;
-    if explain && symbols.len() > 1 {
+    } = resolve(root, path, symbols, reviewed_settings)?;
+    if reviewed_settings.is_none() && symbols.len() > 1 {
         for entry in &model.entries {
             if let Some(reason) = &entry.reason {
                 eprintln!("{}: {reason}", entry.name);
@@ -200,7 +200,24 @@ struct Resolved {
     sections: Vec<Section>,
 }
 
-fn resolve(root: &Path, path: &Path, symbols: &mut [source::Symbol]) -> Result<Resolved, String> {
+pub(super) fn layout_text(project: &Path) -> Result<String, String> {
+    let file = project.join("hug.layout.toml");
+    match fs::symlink_metadata(&file) {
+        Ok(meta) if meta.is_file() && meta.len() <= 65536 => {
+            fs::read_to_string(&file).map_err(|e| e.to_string())
+        }
+        Ok(_) => Err("Use a regular hug.layout.toml of at most 64 KiB.".into()),
+        Err(e) if e.kind() == std::io::ErrorKind::NotFound => Ok(String::new()),
+        Err(e) => Err(e.to_string()),
+    }
+}
+
+fn resolve(
+    root: &Path,
+    path: &Path,
+    symbols: &mut [source::Symbol],
+    reviewed_settings: Option<&str>,
+) -> Result<Resolved, String> {
     let canonical = root.canonicalize().map_err(|e| e.to_string())?;
     let root = canonical.as_path();
     let parent = path.parent().ok_or("Choose a local module.")?;
@@ -209,25 +226,24 @@ fn resolve(root: &Path, path: &Path, symbols: &mut [source::Symbol]) -> Result<R
     for symbol in symbols.iter_mut() {
         symbol.path = relative.to_owned();
     }
-    let file = project.join("hug.layout.toml");
-    let settings = match fs::symlink_metadata(&file) {
-        Ok(meta) if meta.is_file() && meta.len() <= 65536 => {
-            fs::read_to_string(&file).map_err(|e| e.to_string())?
+    let from_disk;
+    let settings = match reviewed_settings {
+        Some(text) => text,
+        None => {
+            from_disk = layout_text(project)?;
+            &from_disk
         }
-        Ok(_) => return Err("Use a regular hug.layout.toml of at most 64 KiB.".into()),
-        Err(e) if e.kind() == std::io::ErrorKind::NotFound => String::new(),
-        Err(e) => return Err(e.to_string()),
     };
     let module = relative
         .to_str()
         .ok_or("Use a UTF-8 module name.")?
         .replace(std::path::MAIN_SEPARATOR, "/");
     let (model, origins) =
-        adaptive::settings::resolve_model(adaptive::project(symbols), &settings, &module, true)?;
+        adaptive::settings::resolve_model(adaptive::project(symbols), settings, &module, true)?;
     let visual = if settings.is_empty() {
         None
     } else {
-        let visual = adaptive::visual::describe(symbols, &settings, &module)?;
+        let visual = adaptive::visual::describe(symbols, settings, &module)?;
         (visual.design != adaptive::visual::Design::default()).then_some(visual)
     };
     let mut sections = adaptive::sections(&model, &origins.organization);
@@ -304,7 +320,7 @@ pub(super) fn inspect(root: &Path, target: &str, json: bool) -> Result<u8, Strin
                 origins: settings,
                 sections: chosen,
                 ..
-            } = resolve(root, &path, &mut symbols)?;
+            } = resolve(root, &path, &mut symbols, None)?;
             origins = settings;
             sections = chosen;
             let visible: std::collections::BTreeSet<_> =
