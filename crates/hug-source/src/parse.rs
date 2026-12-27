@@ -27,6 +27,8 @@ pub use layouts::{
 };
 pub use layouts::{section_catalog, sections_in_workspace, Section, SectionCatalog, SectionUse};
 mod imports;
+#[path = "modeling.rs"]
+pub mod modeling;
 mod outputs;
 mod records;
 mod script;
