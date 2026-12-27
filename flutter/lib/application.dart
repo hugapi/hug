@@ -2,6 +2,7 @@ import 'dart:async';
 
 import 'package:material_ui/material_ui.dart';
 
+import 'appearance.dart';
 import 'controls.dart';
 import 'file_native.dart' if (dart.library.js_interop) 'file_web.dart';
 import 'project_picker.dart';
@@ -250,38 +251,57 @@ class _PageState extends State<ApplicationPage> {
           refreshOnResume: widget.refreshOnResume,
         );
       }
-      if (root['kind'] == 'sidebar') {
-        return ToolBrowser(
-          tools: (root['children'] as List).cast<Data>(),
-          render: _node,
+      final site = context.findAncestorStateOfType<_SiteState>();
+      Widget styled(Widget child) {
+        final layers = root['appearance'] as List?;
+        if (layers == null || layers.isEmpty) return child;
+        return HugAppearance(
+          layers: layers,
+          child: site == null
+              ? child
+              : Builder(
+                  builder: (context) =>
+                      Theme(data: site._theme(context), child: child),
+                ),
         );
       }
-      return SingleChildScrollView(
-        padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 24),
-        child: Center(
-          child: ConstrainedBox(
-            constraints: BoxConstraints(
-              maxWidth: root['kind'] == 'form' ? 600 : 1040,
-            ),
-            child: LayoutBuilder(
-              builder: (context, box) {
-                final content = _node(root, box.maxWidth);
-                if (!_canSignOut) return content;
-                return Column(
-                  crossAxisAlignment: CrossAxisAlignment.stretch,
-                  children: [
-                    Align(
-                      alignment: AlignmentDirectional.centerEnd,
-                      child: TextButton.icon(
-                        onPressed: _signOut,
-                        icon: const Icon(Icons.logout),
-                        label: const Text('Sign out'),
+
+      if (root['kind'] == 'sidebar') {
+        return styled(
+          ToolBrowser(
+            tools: (root['children'] as List).cast<Data>(),
+            render: _node,
+          ),
+        );
+      }
+      return styled(
+        SingleChildScrollView(
+          padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 24),
+          child: Center(
+            child: ConstrainedBox(
+              constraints: BoxConstraints(
+                maxWidth: root['kind'] == 'form' ? 600 : 1040,
+              ),
+              child: LayoutBuilder(
+                builder: (context, box) {
+                  final content = _node(root, box.maxWidth);
+                  if (!_canSignOut) return content;
+                  return Column(
+                    crossAxisAlignment: CrossAxisAlignment.stretch,
+                    children: [
+                      Align(
+                        alignment: AlignmentDirectional.centerEnd,
+                        child: TextButton.icon(
+                          onPressed: _signOut,
+                          icon: const Icon(Icons.logout),
+                          label: const Text('Sign out'),
+                        ),
                       ),
-                    ),
-                    content,
-                  ],
-                );
-              },
+                      content,
+                    ],
+                  );
+                },
+              ),
             ),
           ),
         ),

@@ -1757,6 +1757,7 @@ class _RecordView extends StatelessWidget {
         if (day != previous) {
           days.add(
             Semantics(
+              container: true,
               header: true,
               child: Text(
                 day,
