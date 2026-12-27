@@ -1,8 +1,10 @@
 """Correction links prefill public controls without granting permission."""
 
 import unittest
+from typing import Literal
 
 import hug
+from hug import _pages, _worker
 from hug._components import flatten_with_events
 
 
@@ -12,6 +14,18 @@ def revise(entry: int, revision: int, amount: int, *, _actor):
 
 def rows():
     raise AssertionError("Page description invoked the reader")
+
+
+def finish(entry: int, revision: int, status: Literal["Running", "Done"]):
+    return status
+
+
+def nullable(entry: int, revision: int, status: Literal["Running", "Done"] | None):
+    raise AssertionError("Page description invoked the writer")
+
+
+def fixed_choice(entry: Literal["A", "B"], revision: int, status: str):
+    raise AssertionError("Page description invoked the writer")
 
 
 class RowEdits(unittest.TestCase):
@@ -67,3 +81,35 @@ class RowEdits(unittest.TestCase):
         self.form = hug.form(revise, button="Erase", destructive=True)
         with self.assertRaisesRegex(ValueError, "non-destructive"):
             self.mapping()
+
+    def test_only_editable_non_nullable_fields_accept_choices(self):
+        def build(writer):
+            form = hug.form(writer)
+            table = hug.table(
+                rows,
+                columns=["entry", "revision", "status"],
+                edit=form.from_row(
+                    identity="entry", revision="revision", fields={"status": "status"}
+                ),
+            )
+            return _pages.describe(
+                lambda: hug.column(form, table),
+                lambda result: result,
+                _worker._handler,
+                desktop=True,
+                row_edits=True,
+            )()
+
+        form, _ = build(finish)[1]
+        prepared = form[2][0]
+        values = {"entry": "1", "revision": "1"}
+        self.assertEqual(prepared.submit(dict(values, status="Done"))["value"], "Done")
+        self.assertEqual(
+            prepared.submit(dict(values, status="Unknown"))["status"], "invalid"
+        )
+        for unsupported in (nullable, fixed_choice):
+            with (
+                self.subTest(unsupported),
+                self.assertRaisesRegex(ValueError, "row corrections"),
+            ):
+                build(unsupported)
