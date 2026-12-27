@@ -890,7 +890,18 @@ class _Screen extends StatelessWidget {
     if (form == null && result == null)
       return const Text('Check this tool’s source before previewing.');
     final fields = (form?['fields'] as List? ?? const []).cast<Data>();
-    final showForm = form != null && (fields.isNotEmpty || result == null);
+    // Match the app: without any visible linked writer, a reader with
+    // parameters is an explicit form again. Check the complete draft,
+    // including sibling tabs and other pages of the local sidebar.
+    final filters = (result?['filters'] as List? ?? const []).cast<Data>();
+    final writers = result?['after'] as List? ?? const [];
+    final filtered =
+        filters.isNotEmpty &&
+        VisualDesign.flatten(blocks).any(
+          (item) => item['kind'] == 'tool' && writers.contains(item['target']),
+        );
+    final showForm =
+        form != null && !filtered && (fields.isNotEmpty || result == null);
     final output = '${b['id']}/$scalarResultSlot';
     final supported = fields.every(
       (f) => _public(f['name']) && f['kind'] != null,
@@ -952,6 +963,16 @@ class _Screen extends StatelessWidget {
               ),
             ),
           ),
+        if (filtered) ...[
+          for (final filter in filters) _filter(filter, _label(b)),
+          OutlinedButton(
+            onPressed: null,
+            child: Text(
+              'Apply filters',
+              semanticsLabel: 'Apply filters · ${_label(b)}',
+            ),
+          ),
+        ],
         if (result != null)
           Text('Sample result', style: Theme.of(context).textTheme.labelLarge),
         if (_messages[scene] case final message?) ...[
@@ -1099,6 +1120,37 @@ const _messages = {
 bool _public(dynamic name) =>
     name is String &&
     name.split('.').every((part) => part.isNotEmpty && !part.startsWith('_'));
+
+Widget _filter(Data input, String title) {
+  final choices = input['choices'];
+  final index = input['selected'];
+  if (!_public(input['name']) ||
+      input['label'] is! String ||
+      choices is! List ||
+      index is! int ||
+      index < 0 ||
+      index >= choices.length ||
+      choices.any((v) => v is! String) ||
+      choices.toSet().length != choices.length) {
+    return const Text('Check the filter choices before previewing.');
+  }
+  return Semantics(
+    container: true,
+    child: DropdownButtonFormField<String>(
+      decoration: InputDecoration(labelText: "${input['label']} · $title"),
+      initialValue: choices[index],
+      isExpanded: true,
+      items: [
+        for (final choice in choices)
+          DropdownMenuItem<String>(
+            value: choice,
+            child: Text(choice, overflow: TextOverflow.ellipsis),
+          ),
+      ],
+      onChanged: null,
+    ),
+  );
+}
 
 Widget _records(Data result, _Scene scene) {
   // Never consume rows, examples or Python defaults, even if supplied.

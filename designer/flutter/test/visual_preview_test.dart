@@ -114,6 +114,87 @@ Future<void> _menu(WidgetTester t, String tooltip, String item) async {
 }
 
 void main() {
+  testWidgets('Linked result filters stay inert and need a visible writer', (
+    t,
+  ) async {
+    final host = _Host();
+    final reader = host.blocks.last;
+    reader['form'] = {
+      ...reader['form'] as Data,
+      'button': 'Find activities',
+      'fields': [
+        {
+          'name': 'station',
+          'label': 'Station',
+          'required': false,
+          'kind': 'choice',
+          'choices': ['Bench', 'All'],
+          'default': 'Bench',
+        },
+      ],
+    };
+    reader['result'] = {
+      ...reader['result'] as Data,
+      'after': ['board.py:create'],
+      'filters': [
+        {
+          'name': 'station',
+          'label': 'Station',
+          'choices': ['Bench', 'All'],
+          'selected': 1,
+          'default': 'untrusted value',
+        },
+      ],
+    };
+    await host.show(t);
+    expect(find.text('Find activities'), findsNothing);
+    expect(find.text('Apply filters'), findsNWidgets(2));
+    expect(find.text('Station · Recent activities'), findsNWidgets(2));
+    expect(find.text('untrusted value'), findsNothing);
+    final menus = t.widgetList<DropdownButtonFormField<String>>(
+      find.byType(DropdownButtonFormField<String>),
+    );
+    expect(menus, hasLength(2));
+    for (final menu in menus) {
+      expect(menu.initialValue, 'All');
+      expect(menu.onChanged, isNull);
+    }
+    final buttons = find.widgetWithText(OutlinedButton, 'Apply filters');
+    expect(buttons, findsNWidgets(2));
+    expect(
+      t.widgetList<OutlinedButton>(buttons).every((b) => !b.enabled),
+      isTrue,
+    );
+    await t.tap(find.text('Apply filters').first);
+    await t.pumpAndSettle();
+    expect(host.selected, 'reader');
+    expect(find.byType(HugRecords), findsNWidgets(2));
+
+    // A stale choice index cannot become a different selection or disclose
+    // an unrelated fallback value.
+    host.update(() => reader['result']['filters'][0]['selected'] = 2);
+    await t.pumpAndSettle();
+    expect(
+      find.text('Check the filter choices before previewing.'),
+      findsNWidgets(2),
+    );
+    expect(find.text('untrusted value'), findsNothing);
+    expect(find.byType(DropdownButtonFormField<String>), findsNothing);
+
+    // Removing the linked writer changes the live reader to a manual action.
+    host.update(() {
+      reader['result']['filters'][0]['selected'] = 1;
+      host.blocks.removeWhere((b) => b['id'] == 'writer');
+    });
+    await t.pumpAndSettle();
+    expect(find.text('Apply filters'), findsNothing);
+    expect(find.text('Find activities'), findsNWidgets(2));
+    expect(
+      t.widgetList<HugForm>(find.byType(HugForm)).every((form) => form.inert),
+      isTrue,
+    );
+  });
+
   testWidgets(
     'A shared design renders table and cards at simulated device widths',
     (t) async {

@@ -248,6 +248,64 @@ fn file_only_never_lists_siblings_or_grants_project_editing() {
 }
 
 #[test]
+fn linked_results_expose_only_verified_public_choice_filters_without_imports() {
+    let temp = tempfile::tempdir().unwrap();
+    let root = temp.path().canonicalize().unwrap();
+    let source = r#"from dataclasses import dataclass
+from pathlib import Path
+from typing import Literal
+import hug
+
+Path(__file__).with_suffix(".imported").touch()
+
+@dataclass
+class Task:
+    title: str
+
+def record(task: Task):
+    Path(__file__).with_suffix(".written").touch()
+
+def recent(*, station: Literal['Bench', 'All'] = 'All', work_shift: Literal['Day', 'Night'] = 'Day') -> list[Task]:
+    Path(__file__).with_suffix(".called").touch()
+    return []
+
+def manual(*, station: Literal['Bench', 'All'] = 'All') -> list[Task]:
+    return []
+
+def private_reader(*, _actor: str = 'private-canary') -> list[Task]:
+    return []
+
+hug.refresh(recent, after=record)
+"#;
+    fs::write(root.join("file.py"), source).unwrap();
+    for file in [true, false] {
+        let displayed = canvas(&open(&root, file));
+        let results = &displayed["results"];
+        assert_eq!(
+            results["file.py:recent"]["after"],
+            json!(["file.py:record"])
+        );
+        assert_eq!(
+            results["file.py:recent"]["filters"],
+            json!([
+                {"name":"station","label":"Station","choices":["Bench","All"],"selected":1},
+                {"name":"work_shift","label":"Work Shift","choices":["Day","Night"],"selected":0}
+            ])
+        );
+        let manual = &results["file.py:manual"];
+        assert!(
+            manual.is_object() && manual.get("filters").is_none() && manual.get("after").is_none()
+        );
+        assert!(results.get("file.py:private_reader").is_none());
+        for hidden in ["private-canary", "_actor", "Path(__file__)", ".called"] {
+            assert!(!displayed.to_string().contains(hidden));
+        }
+        assert_eq!(fs::read_dir(&root).unwrap().count(), 1);
+        assert_eq!(fs::read_to_string(root.join("file.py")).unwrap(), source);
+    }
+}
+
+#[test]
 fn choice_and_list_controls_never_project_default_values() {
     let (_temp, root) = project();
     fs::write(root.join("file.py"),"from typing import Literal\ndef choose(tag: Literal['One','Two']='Two'):\n    pass\ndef collect(items: list[str]):\n    pass\n").unwrap();

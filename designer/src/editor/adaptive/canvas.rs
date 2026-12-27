@@ -168,6 +168,52 @@ pub(super) fn describe(
     Ok(result)
 }
 
+// A result shape alone does not imply a read edge. Expose only direct
+// refresh declarations and indices into verified public Literal choices.
+fn linked_filters(
+    results: &mut Value,
+    symbols: &[Symbol],
+    file: &str,
+    tools: &BTreeMap<String, Value>,
+) {
+    for symbol in symbols {
+        let Some(rows) = symbol.display_rows() else {
+            continue;
+        };
+        if rows.after.is_empty()
+            || symbol.fields.is_empty()
+            || !symbol.fields.iter().all(|f| f.table_filter())
+        {
+            continue;
+        }
+        let Some(shape) = results.get_mut(format!("{file}:{}", symbol.name)) else {
+            continue;
+        };
+        let writers: Vec<_> = rows
+            .after
+            .iter()
+            .map(|name| format!("{file}:{name}"))
+            .filter(|key| tools.contains_key(key))
+            .collect();
+        if writers.is_empty() {
+            continue;
+        }
+        shape["after"] = json!(writers);
+        shape["filters"] = Value::Array(
+            symbol
+                .fields
+                .iter()
+                .map(|field| {
+                    json!({
+                        "name":field.name, "label":title(&field.name),
+                        "choices":field.choices,"selected":field.default_choice,
+                    })
+                })
+                .collect(),
+        );
+    }
+}
+
 pub(super) fn project(
     symbols: &[Symbol],
     file: &str,
@@ -211,6 +257,7 @@ pub(super) fn project(
         &adaptive::sections(&model, &origins.organization),
     );
     let mut result = serde_json::to_value(description).map_err(|_| STALE)?;
+    linked_filters(&mut result["results"], symbols, file, &tools);
     let fields = result.as_object_mut().ok_or(STALE)?;
     for (name, value) in [
         ("scope", json!(file)),
