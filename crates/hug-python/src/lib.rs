@@ -280,6 +280,13 @@ fn compile(py: Python<'_>, (function, name, doc, fields): Handler) -> PyResult<A
                 };
                 let default = if nullable && !required && default.is_none() {
                     Some(Value::Null)
+                } else if kind == Kind::Strings
+                    && default
+                        .as_ref()
+                        .is_some_and(|v| v.bind(py).cast::<PyList>().is_ok_and(|l| l.is_empty()))
+                {
+                    // field(default_factory=list) omits the argument on a missing input.
+                    Some(Value::Array(Vec::new()))
                 } else {
                     default.map(|x| scalar(x.bind(py))).transpose()?
                 };
