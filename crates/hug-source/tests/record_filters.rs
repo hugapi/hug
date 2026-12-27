@@ -52,3 +52,56 @@ fn defaulted_private_parameters_are_visible_only_as_internal_facts() {
         assert!(!wire.contains(secret));
     }
 }
+
+#[test]
+fn passive_candidates_need_a_direct_list_and_a_matching_record() {
+    let source = include_str!("fixtures/activities.py");
+    for (old, new, expected) in [
+        ("", "", true),
+        (
+            "return _activities",
+            "'Summary'\n    return _activities",
+            true,
+        ),
+        ("return _activities", "return list(_activities)", false),
+        (
+            "return _activities",
+            "other()\n    return _activities",
+            false,
+        ),
+        (
+            "_activities: list[Activity] = []",
+            "_activities = make()",
+            false,
+        ),
+        ("def activities", "@wrapped\ndef activities", false),
+        ("activity: Activity", "activity: str", false),
+        (
+            "activity: Activity",
+            "activity: Activity, _actor=None",
+            false,
+        ),
+        ("def activities", "_activities = []\ndef activities", false),
+    ] {
+        let text = source.replace(old, new);
+        let items = symbols_from_text(Path::new("activities.py"), &text).unwrap();
+        let item = items.iter().find(|s| s.name == "activities").unwrap();
+        let rows = item.display_rows().unwrap();
+        assert!(rows.after.is_empty());
+        assert_eq!(rows.passive_after == ["create_activity"], expected, "{new}");
+        assert!(!serde_json::to_string(rows)
+            .unwrap()
+            .contains("passive_after"));
+    }
+    let explicit =
+        format!("import hug\n{source}\nhug.refresh(activities, after=create_activity)\n");
+    let items = symbols_from_text(Path::new("activities.py"), &explicit).unwrap();
+    let rows = items
+        .iter()
+        .find(|s| s.name == "activities")
+        .unwrap()
+        .display_rows()
+        .unwrap();
+    assert_eq!(rows.after, ["create_activity"]);
+    assert!(rows.passive_after.is_empty());
+}

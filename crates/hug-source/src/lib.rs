@@ -86,6 +86,9 @@ pub struct DisplayRows {
     pub output_only: Vec<String>,
     /// Direct public hug.refresh declarations only, never inferred readers.
     pub after: Vec<String>,
+    /// Possible local snapshot triggers. Never authority to invoke a reader.
+    #[serde(skip)]
+    pub passive_after: Vec<String>,
 }
 
 /// A source fact, not permission to publish or import a callable.
