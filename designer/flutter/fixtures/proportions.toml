@@ -1,0 +1,14 @@
+[modules."activities.py"]
+hidden = ["activities.py:export_activity"]
+layout = "stack"
+
+[visual."activities.py"]
+version = 1
+blocks = [
+    {id="row", kind="row", gap=16, padding=12, align="center", children=[
+        {id="left", kind="heading", text="Intake", flex=2, min_height=96},
+        {id="space", kind="spacer", flex=1},
+        {id="right", kind="heading", text="Dispatch", flex=1},
+    ]},
+    {id="edge", kind="column", align="end", min_width=340, max_width=440, padding=10, children=[{id="fixed", kind="heading", text="Review"}]},
+]

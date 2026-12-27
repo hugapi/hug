@@ -12,21 +12,14 @@ sys.path.insert(0, str(Path(__file__).resolve().parent))
 from rehearse import button, enter, visit
 from rehearse_visual import MODULE, canvas, fixture, safe
 
-LAYOUT = b"""[modules."activities.py"]
-hidden = ["activities.py:export_activity"]
-layout = "stack"
+LAYOUT = (Path(__file__).parent / "fixtures/proportions.toml").read_bytes()
 
-[visual."activities.py"]
-version = 1
-blocks = [
-    {id="row", kind="row", gap=16, padding=12, align="center", children=[
-        {id="left", kind="heading", text="Intake", flex=2, min_height=96},
-        {id="space", kind="spacer", flex=1},
-        {id="right", kind="heading", text="Dispatch", flex=1},
-    ]},
-    {id="edge", kind="column", align="end", min_width=340, max_width=440, padding=10, children=[{id="fixed", kind="heading", text="Review"}]},
-]
-"""
+
+def frames(page):
+    page.wait_for_function(
+        "() => new Promise(done => requestAnimationFrame(() => requestAnimationFrame(() => done(true))))",
+        timeout=4000,
+    )
 
 
 def near(measured, expected):
@@ -34,7 +27,7 @@ def near(measured, expected):
     assert abs(measured - expected) <= 1, (measured, expected)
 
 
-def measure(page, viewport, pane=None):
+def measure(page, viewport, pane=None, *, fixed=None):
     available = min(viewport - 32, 1040)
     # Preview panes scale the whole simulated viewport. Obtain their scale
     # from the full outer row, independent of the authored child constraints.
@@ -76,10 +69,13 @@ def measure(page, viewport, pane=None):
         near(top - y - height, 16 + 16 + 16)
     # Flutter clips the semantic rectangle at the scroll viewport when
     # a 340px minimum keeps the right inset outside it on the smallest phone.
-    content = min(max(available, 340), 440) - 20
+    content = (fixed or min(max(available, 340), 440)) - 20
     near(limited, min(content, available - 10))
-    near(edge, max(0, available - 440) + 10)
-    print(f"{viewport}px · Intake {width:.1f}, Dispatch {w:.1f}, Review {limited:.1f}")
+    near(edge, max(0, available - (fixed or 440)) + 10)
+    print(
+        f"{viewport}px · Intake {width:.1f}, Dispatch {w:.1f}, Review {limited:.1f}",
+        flush=True,
+    )
 
 
 def trial(browser, root, studio, app):
@@ -106,9 +102,7 @@ def trial(browser, root, studio, app):
         # 796 is exactly 740px of usable row width after page and row padding.
         for size in (1280, 840, 796, 795, 390, 367, 320, 1280):
             page.set_viewport_size({"width": size, "height": 1120})
-            page.evaluate(
-                "() => new Promise(done => requestAnimationFrame(() => requestAnimationFrame(() => done())))"
-            )
+            frames(page)
             measure(page, size)
             expect(page.get_by_role("textbox", name="Title (required)")).to_have_value(
                 "In progress"
