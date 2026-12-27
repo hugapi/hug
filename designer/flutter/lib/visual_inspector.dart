@@ -4,6 +4,8 @@ import 'package:material_ui/material_ui.dart';
 
 import 'projection.dart';
 import 'visual_palette.dart';
+import 'visual_success.dart';
+import 'visual_style.dart';
 import 'visual_properties.dart';
 
 const _widths = {'shared': 'Shared', 'narrow': 'Narrow', 'wide': 'Wide'};
@@ -27,6 +29,8 @@ class VisualInspector extends StatelessWidget {
   const VisualInspector({
     super.key,
     required this.block,
+    this.ancestors = const [],
+    this.field,
     required this.onChange,
     required this.onEditFunction,
     required this.onRemove,
@@ -34,6 +38,8 @@ class VisualInspector extends StatelessWidget {
   });
 
   final Data block;
+  final List<Data> ancestors;
+  final String? field;
   final ValueChanged<Data> onChange;
   final VoidCallback? onEditFunction, onDuplicate;
   final VoidCallback onRemove;
@@ -43,6 +49,10 @@ class VisualInspector extends StatelessWidget {
     final result = block['result'] as Data?;
     final form = block['form'] as Data?;
     final kind = block['kind'];
+    final input = (form?['fields'] as List? ?? [])
+        .whereType<Data>()
+        .where((f) => f['name'] == field)
+        .firstOrNull;
     final tool = kind == 'tool';
     final container = visualContainers.contains(kind);
     final ungroup =
@@ -88,6 +98,30 @@ class VisualInspector extends StatelessWidget {
                             ?.copyWith(fontFamily: 'monospace'),
                       ),
                     if (form?['title'] != null) Text(form!['title']),
+                    if (input != null) ...[
+                      const Divider(),
+                      Text(
+                        input['label'] ?? field!,
+                        style: Theme.of(context).textTheme.titleSmall,
+                      ),
+                      Text(
+                        [
+                          field!,
+                          input['type'] ?? input['kind'],
+                          if (input['required'] == true) 'required',
+                        ].join(' · '),
+                      ),
+                      if (input['reference'] == true)
+                        const Text(
+                          'Reference choices load only in the running app.',
+                        ),
+                      if (input['available_if'] != null)
+                        Text(
+                          "Available when ${input['available_if']['field']} is positive.",
+                        ),
+                      if (input['hint']?.isNotEmpty == true)
+                        Text(input['hint']),
+                    ],
                     if (onEditFunction != null)
                       OutlinedButton.icon(
                         icon: const Icon(Icons.tune, size: 18),
@@ -146,6 +180,28 @@ class VisualInspector extends StatelessWidget {
               child: Column(
                 crossAxisAlignment: CrossAxisAlignment.start,
                 children: [
+                  if (form != null && block['options'] != null)
+                    VisualSuccess(
+                      form: form,
+                      options: block['options'],
+                      onChange: (value) =>
+                          onChange({...block, 'options': value}),
+                    ),
+                  if (ancestors.isNotEmpty)
+                    VisualStyle(
+                      scope: block['id'],
+                      ancestors: ancestors,
+                      rules: block['style'] ?? <String, dynamic>{},
+                      onChange: (value) {
+                        final next = {...block};
+                        if (value.isEmpty) {
+                          next.remove('style');
+                        } else {
+                          next['style'] = value;
+                        }
+                        onChange(next);
+                      },
+                    ),
                   VisualProperties(block: block, onChange: onChange),
                   if (!tool)
                     TextButton.icon(
@@ -644,7 +700,10 @@ class _ResultState extends State<_Result> {
                     'Selecting a record shows its details locally. No action runs.',
                   ),
                 if (mapped && mappedRows) ...[
-                  for (final role in ['title', 'subtitle']) ...[
+                  for (final role in [
+                    'title',
+                    if (kind != 'chart') 'subtitle',
+                  ]) ...[
                     _role(
                       role == 'title' ? 'Title field' : 'Subtitle field',
                       choice[role] ?? '',

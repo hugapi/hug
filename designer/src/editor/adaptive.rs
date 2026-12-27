@@ -6,7 +6,7 @@ use super::{creation::diff, rescan::Scope, reversal::nonce, Project, Target, STA
 use crate::storage::Snapshot;
 use crate::transaction::{self, Transaction};
 use hug_source::{
-    adaptive::{self, settings, visual},
+    adaptive::{self, appearance, settings, visual},
     Symbol,
 };
 use serde_json::{json, Value};
@@ -422,6 +422,8 @@ pub struct Edit {
     organization: Option<settings::Organization>,
     visual: Option<visual::Design>,
     visual_revision: Option<String>,
+    #[serde(default)]
+    appearance: BTreeMap<String, appearance::Rules>,
     digest: Option<String>,
 }
 
@@ -612,6 +614,14 @@ impl Project {
             Some(design) => visual::plan(&symbols, &candidate, scope, design)?,
             None => candidate,
         };
+        let candidate = if edit.appearance.is_empty() {
+            candidate
+        } else {
+            if selected.is_none() {
+                return Err(STALE.into());
+            }
+            apply_styles(&candidate, scope, &edit.appearance)?
+        };
         if candidate == text {
             return Err("There are no project layout changes to save.".into());
         }
@@ -682,4 +692,25 @@ impl Project {
         state.reviewed = Some(token);
         Ok(response)
     }
+}
+
+/// Only the module and its actual ancestors may participate in one review.
+/// The planner addresses tables inside the already-pinned layout file.
+fn apply_styles(
+    text: &str,
+    scope: &str,
+    changes: &BTreeMap<String, appearance::Rules>,
+) -> Result<String, String> {
+    if changes.is_empty() {
+        return Ok(text.to_owned());
+    }
+    let layers = appearance::cascade(text, scope, None)?;
+    let mut candidate = text.to_owned();
+    for (name, rules) in changes {
+        if !layers.iter().any(|layer| layer.scope == *name) {
+            return Err(STALE.into());
+        }
+        candidate = appearance::plan(&candidate, name, rules)?;
+    }
+    Ok(candidate)
 }

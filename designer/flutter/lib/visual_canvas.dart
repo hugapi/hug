@@ -27,13 +27,26 @@ class _CanvasState extends State<_Canvas> {
   String? selection, problem;
   bool busy = false;
   int tab = 1, generation = 0;
+  // Move the same trees between split and compact layouts. In particular
+  // retain the active result width, both device settings and editor focus.
+  final previewKey = GlobalKey<VisualPreviewState>();
+  final inspectorKey = GlobalKey(), layersKey = GlobalKey();
+
+  bool get pinned => MediaQuery.sizeOf(context).width >= 1120;
+
+  @override
+  void didChangeDependencies() {
+    super.didChangeDependencies();
+    if (pinned) tab = 1;
+  }
+
   String? get id => selection?.split('/').first;
 
   void select(String key) {
     setState(() {
       if (key != selection) model.editing = null;
       selection = key;
-      tab = 2;
+      tab = pinned ? 1 : 2;
     });
   }
 
@@ -393,57 +406,192 @@ class _CanvasState extends State<_Canvas> {
     ),
   );
 
-  String label(Data b) => switch (b['kind']) {
-    'tool' => b['form']['title'] ?? b['target'],
-    'spacer' => 'Spacer',
-    _ => b['text']?.toString().trim().isEmpty == false ? b['text'] : b['kind'],
-  };
+  String label(Data b) =>
+      b['label'] ??
+      switch (b['kind']) {
+        'tool' => b['form']['title'] ?? b['target'],
+        'spacer' => 'Spacer',
+        _ =>
+          b['text']?.toString().trim().isEmpty == false ? b['text'] : b['kind'],
+      };
+
+  // In compact mode the Layers tab is the only visible drop destination.
+  // The middle of a container appends a child, while the edges target peers.
+  Widget zone(
+    String key,
+    String? parent,
+    List<Data> siblings,
+    int gap,
+    String hint,
+    Widget child,
+  ) {
+    bool accepts(String data) {
+      if (data.startsWith('new:'))
+        return visualItems.containsKey(data.substring(4));
+      final from = siblings.indexWhere((item) => item['id'] == data);
+      if (from >= 0 && (from == gap || from + 1 == gap)) return false;
+      return model.canMove(data, parent);
+    }
+
+    return DragTarget<String>(
+      key: ValueKey('layer-drop:$key'),
+      onWillAcceptWithDetails: (details) => accepts(details.data),
+      onAcceptWithDetails: (details) {
+        if (accepts(details.data)) drop(details.data, parent, gap);
+      },
+      builder: (context, accepted, rejected) => Stack(
+        fit: StackFit.passthrough,
+        children: [
+          child,
+          if (accepted.isNotEmpty)
+            Positioned.fill(
+              child: IgnorePointer(
+                child: ColoredBox(
+                  color: Theme.of(context).colorScheme.primary,
+                  child: Center(
+                    child: FittedBox(
+                      fit: BoxFit.scaleDown,
+                      child: Text(
+                        hint,
+                        style: TextStyle(
+                          color: Theme.of(context).colorScheme.onPrimary,
+                        ),
+                      ),
+                    ),
+                  ),
+                ),
+              ),
+            ),
+        ],
+      ),
+    );
+  }
+
+  Widget layer(
+    Data b,
+    List<Data> siblings,
+    String? parent,
+    int index,
+    int depth,
+  ) {
+    final container = VisualDesign.containers.contains(b['kind']);
+    final children = VisualDesign.children(b);
+    final tile = ListTile(
+      contentPadding: EdgeInsets.only(left: 5 + 12.0 * depth.clamp(0, 4)),
+      minLeadingWidth: 20,
+      horizontalTitleGap: 4,
+      dense: true,
+      selected: id == b['id'],
+      selectedTileColor: const Color(0xffe3effb),
+      shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(10)),
+      leading: Draggable<String>(
+        data: b['id'],
+        feedback: Material(
+          elevation: 4,
+          child: Padding(
+            padding: const EdgeInsets.all(8),
+            child: Text(label(b), maxLines: 1),
+          ),
+        ),
+        child: const Icon(Icons.drag_indicator),
+      ),
+      title: Text(label(b), maxLines: 2, overflow: TextOverflow.ellipsis),
+      subtitle: Text(
+        b.containsKey('result')
+            ? 'Result'
+            : b['kind'] == 'tool'
+            ? 'Form'
+            : b['kind'],
+      ),
+
+      trailing: b['kind'] == 'tool'
+          ? action(
+              'Exclude ${label(b)}',
+              Icons.visibility_outlined,
+              () => setState(() {
+                model.remove(b);
+                if (id == b['id']) selection = null;
+              }),
+            )
+          : container
+          ? PopupMenuButton<String>(
+              tooltip: 'Add inside ${label(b)}',
+              icon: const Icon(Icons.add),
+              itemBuilder: (_) => [
+                for (final item in visualItems.entries)
+                  PopupMenuItem(
+                    value: item.key,
+                    child: Row(
+                      children: [
+                        Icon(item.value.$2, size: 18),
+                        const SizedBox(width: 10),
+                        Text(item.value.$1),
+                      ],
+                    ),
+                  ),
+              ],
+              onSelected: (kind) => drop('new:$kind', b['id'], children.length),
+            )
+          : null,
+      onTap: () => select(b['id']),
+    );
+    return Stack(
+      children: [
+        tile,
+        if (container)
+          Positioned(
+            left: 0,
+            right: 0,
+            top: 16,
+            bottom: 16,
+            child: zone(
+              'inside:${b['id']}',
+              b['id'],
+              children,
+              children.length,
+              'Add inside',
+              const IgnorePointer(child: SizedBox.expand()),
+            ),
+          ),
+        Positioned(
+          left: 0,
+          right: 0,
+          top: 0,
+          height: 16,
+          child: zone(
+            'before:${b['id']}',
+            parent,
+            siblings,
+            index,
+            'Insert before',
+            const IgnorePointer(child: SizedBox.expand()),
+          ),
+        ),
+        Positioned(
+          left: 0,
+          right: 0,
+          bottom: 0,
+          height: 16,
+          child: zone(
+            'after:${b['id']}',
+            parent,
+            siblings,
+            index + 1,
+            'Insert after',
+            const IgnorePointer(child: SizedBox.expand()),
+          ),
+        ),
+      ],
+    );
+  }
+
   List<Widget> layerRows(
     List<Data> blocks, {
     String? parent,
     int depth = 0,
   }) => [
     for (final (index, b) in blocks.indexed) ...[
-      ListTile(
-        contentPadding: EdgeInsets.only(left: 5 + 12.0 * depth.clamp(0, 4)),
-        minLeadingWidth: 20,
-        horizontalTitleGap: 4,
-        dense: true,
-        selected: id == b['id'],
-        selectedTileColor: const Color(0xffe3effb),
-        shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(10)),
-        leading: Draggable<String>(
-          data: b['id'],
-          feedback: Material(
-            elevation: 4,
-            child: Padding(
-              padding: const EdgeInsets.all(8),
-              child: Text(label(b), maxLines: 1),
-            ),
-          ),
-          child: const Icon(Icons.drag_indicator),
-        ),
-        title: Text(label(b), maxLines: 2, overflow: TextOverflow.ellipsis),
-        subtitle: Text(
-          b.containsKey('result')
-              ? 'Result'
-              : b['kind'] == 'tool'
-              ? 'Form'
-              : b['kind'],
-        ),
-
-        trailing: b['kind'] == 'tool'
-            ? action(
-                'Exclude ${label(b)}',
-                Icons.visibility_outlined,
-                () => setState(() {
-                  model.remove(b);
-                  if (id == b['id']) selection = null;
-                }),
-              )
-            : null,
-        onTap: () => select(b['id']),
-      ),
+      layer(b, blocks, parent, index, depth),
       if (id == b['id'])
         Wrap(
           alignment: WrapAlignment.center,
@@ -522,7 +670,28 @@ class _CanvasState extends State<_Canvas> {
             ),
           ),
         const SizedBox(height: 10),
+        if (blocks.isEmpty)
+          zone(
+            'empty',
+            null,
+            blocks,
+            0,
+            'Add here',
+            const SizedBox(
+              height: 58,
+              child: Center(child: Text('Drop content here')),
+            ),
+          ),
         ...layerRows(blocks),
+        if (model.layers.isNotEmpty)
+          TextButton.icon(
+            icon: const Icon(Icons.palette_outlined),
+            label: const Text('Application style'),
+            onPressed: () => setState(() {
+              selection = null;
+              tab = 2;
+            }),
+          ),
         if (model.excluded.isNotEmpty) ...[
           const Divider(),
           const Text('Excluded from this view'),
@@ -560,6 +729,8 @@ class _CanvasState extends State<_Canvas> {
               model.edit(
                 () => model.draft['visual'] = <String, dynamic>{
                   if (model.curated) 'members': model.design['members'],
+                  if (model.design['forms'] != null)
+                    'forms': model.design['forms'],
                   'blocks': <Data>[],
                   'results': <String, dynamic>{},
                 },
@@ -599,6 +770,14 @@ class _CanvasState extends State<_Canvas> {
               icon: const Icon(Icons.notes),
               label: const Text('Add paragraph'),
             ),
+            for (final (i, layer) in model.layers.indexed)
+              VisualStyle(
+                scope: layer['scope'],
+                rules: layer['rules'],
+                ancestors: model.layers.take(i).toList(),
+                onChange: (rules) =>
+                    setState(() => model.style(layer['scope'], rules)),
+              ),
           ],
         ),
       );
@@ -608,6 +787,8 @@ class _CanvasState extends State<_Canvas> {
       child: VisualInspector(
         key: ValueKey('$generation-${block['id']}'),
         block: block,
+        ancestors: model.ancestors(block['id']),
+        field: selection?.split('/').last,
         onChange: (value) => setState(() => model.update(value)),
         onEditFunction: creating || target == null ? null : () => leave(target),
         onRemove: () => setState(() {
@@ -624,12 +805,18 @@ class _CanvasState extends State<_Canvas> {
 
   @override
   Widget build(BuildContext context) {
-    final pinned = MediaQuery.sizeOf(context).width >= 1120;
     final blocks = model.preview;
     final block = VisualDesign.flatten(blocks)
         .where((b) => b['id'] == id)
         .firstOrNull;
+    final tree = KeyedSubtree(key: layersKey, child: layers(blocks));
+    final details = PreviewSizing(
+      key: inspectorKey,
+      read: () => previewKey.currentState?.selectedSize,
+      child: inspector(block),
+    );
     final center = VisualPreview(
+      key: previewKey,
       blocks: blocks,
       layout: model.layout,
       selected: selection,
@@ -637,6 +824,7 @@ class _CanvasState extends State<_Canvas> {
       onMove: move,
       onMoveInto: drop,
       canMove: model.canMove,
+      layers: model.layers,
     );
     return PopScope<int>(
       canPop: !busy && !model.dirty,
@@ -690,7 +878,7 @@ class _CanvasState extends State<_Canvas> {
                         ? Row(
                             crossAxisAlignment: CrossAxisAlignment.stretch,
                             children: [
-                              SizedBox(width: 220, child: layers(blocks)),
+                              SizedBox(width: 220, child: tree),
                               Expanded(
                                 child: Padding(
                                   padding: const EdgeInsets.symmetric(
@@ -699,16 +887,12 @@ class _CanvasState extends State<_Canvas> {
                                   child: center,
                                 ),
                               ),
-                              SizedBox(width: 292, child: inspector(block)),
+                              SizedBox(width: 292, child: details),
                             ],
                           )
                         : IndexedStack(
                             index: tab,
-                            children: [
-                              layers(blocks),
-                              center,
-                              inspector(block),
-                            ],
+                            children: [tree, center, details],
                           ),
                   ),
                   if (!pinned)

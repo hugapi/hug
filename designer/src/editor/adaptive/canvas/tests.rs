@@ -345,3 +345,27 @@ fn invalid_and_unrelated_mappings_report_without_exposing_fields_or_broadening_s
         .get("visual_warning")
         .is_none());
 }
+
+#[test]
+fn styles_review_only_real_ancestors_and_form_choices_survive_reopen() {
+    let (_temp, root) = project();
+    let project = open(&root, false);
+    let mut request = change(&canvas(&project));
+    request["appearance"] = json!({"other.py":{"shared":{"scale":120}}});
+    assert!(api(&project, request.clone()).is_err());
+    request["appearance"] =
+        json!({"project":{"shared":{"scale":120}},"file.py":{"web+narrow":{"spacing":8}}});
+    request["visual"]["forms"] = json!({"file.py:create_activity":{"confirmation":"Save this entry?","clear_on_success":["activity.title"],"focus_on_success":"activity.author"}});
+    request["visual"]["blocks"][0]["style"] = json!({"shared":{"font":"serif"}});
+    let approved = save(&project, &request);
+    api(&project, approved).unwrap();
+    let reopened = canvas(&open(&root, true));
+    assert_eq!(reopened["appearance"][0]["rules"]["shared"]["scale"], 120);
+    assert_eq!(
+        reopened["appearance"][1]["rules"]["web+narrow"]["spacing"],
+        8
+    );
+    assert_eq!(reopened["design"], request["visual"]);
+    assert_eq!(fs::read_to_string(root.join("file.py")).unwrap(), SOURCE);
+    assert!(!root.join("file.imported").exists());
+}

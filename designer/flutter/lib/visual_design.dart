@@ -31,6 +31,42 @@ class VisualDesign {
   final past = <String>[], future = <String>[];
   String? editing;
   String get scope => source['scope'];
+  List<Data> get layers => [
+    for (final layer in source['appearance'] ?? const [])
+      <String, dynamic>{
+        'scope': layer['scope'],
+        'rules': draft['appearance']?[layer['scope']] ?? layer['rules'],
+      },
+  ];
+  List<Data> ancestors(String id) {
+    List<Data>? visit(List<Data> items, List<Data> path) {
+      for (final b in items) {
+        if (b['id'] == id) return path;
+        final found = visit(children(b), [
+          ...path,
+          if (b['style'] != null)
+            {'scope': b['label'] ?? b['id'], 'rules': b['style']},
+        ]);
+        if (found != null) return found;
+      }
+      return null;
+    }
+
+    return visit(complete, layers) ?? layers;
+  }
+
+  void style(String name, Data values) => edit(() {
+    final changed = (draft['appearance'] ??= <String, dynamic>{}) as Data;
+    final original = (source['appearance'] as List).firstWhere(
+      (row) => row['scope'] == name,
+    )['rules'];
+    if (jsonEncode(original) == jsonEncode(values)) {
+      changed.remove(name);
+    } else {
+      changed[name] = values;
+    }
+    if (changed.isEmpty) draft.remove('appearance');
+  });
   Data get tools => source['tools'];
   Data get results => source['results'] ?? <String, dynamic>{};
   Data get design => draft['visual'];
@@ -170,6 +206,10 @@ class VisualDesign {
     final result = results[key];
     return <String, dynamic>{
       ...item,
+      if (source['form_options'] == true &&
+          result == null &&
+          tool['fields'].isNotEmpty)
+        'options': design['forms']?[key] ?? <String, dynamic>{},
       'form': {
         ...tool,
         'id': key,
@@ -338,12 +378,21 @@ class VisualDesign {
     final raw = peers[idx];
     peers[idx] = {
       for (final pair in item.entries)
-        if (!{'form', 'result', 'children'}.contains(pair.key) &&
+        if (!{'form', 'options', 'result', 'children'}.contains(pair.key) &&
             pair.value != null)
           pair.key: pair.value,
       if (raw.containsKey('children')) 'children': raw['children'],
     };
     edit(() {
+      if (item['options'] case final Data options) {
+        final settings = (design['forms'] ??= <String, dynamic>{}) as Data;
+        if (options.isEmpty) {
+          settings.remove(item['target']);
+        } else {
+          settings[item['target']] = options;
+        }
+        if (settings.isEmpty) design.remove('forms');
+      }
       final value = item['result']?['presentation'] as Data?;
       if (value != null) {
         final views = design['results'] as Data;
@@ -409,6 +458,11 @@ class VisualDesign {
     }
     if (visual['members'] case final List members) {
       visual['members'] = members.cast<String>().map(rename).toList();
+    }
+    if (visual['forms'] != null) visual['forms'] = remap(visual['forms']);
+    if (updated['appearance'] case final Data rules) {
+      if (rules.containsKey(previous['path']))
+        rules[next['path']] = rules.remove(previous['path']);
     }
     visual['results'] = remap(visual['results']);
     final org = updated['organization'] as Data;

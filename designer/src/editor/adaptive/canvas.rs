@@ -76,6 +76,13 @@ fn tool(symbol: &Symbol, target: usize, settings: &str) -> Result<Value, String>
         if control.trim_start_matches("nullable_") == "repeatable_text" {
             input["max_items"] = json!(hug_core::MAX_ITEMS);
         }
+        if let Some(unit) = field.duration_unit {
+            input["duration_unit"] = json!(unit);
+        }
+        if let Some(source) = &field.requires_positive {
+            input["available_if"] =
+                json!({"field":source,"op":"positive","message":"Enter a positive value first."});
+        }
         if let Some(bounds) = &field.bounds {
             input["bounds"] = json!(bounds);
         }
@@ -203,6 +210,10 @@ pub(super) fn project(
     let fields = result.as_object_mut().ok_or(STALE)?;
     for (name, value) in [
         ("scope", json!(file)),
+        (
+            "appearance",
+            json!(adaptive::appearance::cascade(text, file, None)?),
+        ),
         ("revision", json!(revision)),
         ("editable", json!(true)),
         ("layout", json!(model.layout)),

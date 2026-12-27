@@ -84,6 +84,7 @@ def build(project, output, controls, platform):
     (project / "analysis_options.yaml").unlink(missing_ok=True)
     (project / "test/widget_test.dart").unlink(missing_ok=True)
     shutil.copytree(HERE / "lib", project / "lib", dirs_exist_ok=True)
+    shutil.copyfile(controls.with_name("appearance.dart"), project / "lib/appearance.dart")
     shutil.copyfile(controls.with_name("record_views.dart"), project / "lib/record_views.dart")
     shutil.copyfile(controls.with_name("visual_block.dart"), project / "lib/visual_block.dart")
     shutil.copyfile(controls, project / "lib/controls.dart")
@@ -172,11 +173,12 @@ def main():
     if (
         not args.controls.is_file()
         or not args.controls.with_name("pipe.dart").is_file()
+        or not args.controls.with_name("appearance.dart").is_file()
         or not args.controls.with_name("record_views.dart").is_file()
         or not args.controls.with_name("visual_block.dart").is_file()
     ):
         parser.error(
-            "Provide Hug's controls.dart with pipe.dart, record_views.dart and visual_block.dart in the same directory."
+            "Provide Hug's controls.dart with pipe.dart, appearance.dart, record_views.dart and visual_block.dart in the same directory."
         )
     out = args.out.resolve()
     out.mkdir(parents=True, exist_ok=True)

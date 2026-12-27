@@ -4,10 +4,23 @@ import 'package:flutter/rendering.dart' show RenderAbstractViewport;
 import 'package:flutter/services.dart';
 import 'package:material_ui/material_ui.dart';
 
+import 'appearance.dart';
 import 'controls.dart';
 import 'projection.dart';
 import 'visual_block.dart';
 import 'visual_design.dart';
+
+/// Sizing gestures ask for the selected placement at the start of the gesture.
+/// Reading a render box here yields logical device pixels before fit-to-pane
+/// scaling. No simulated dimension is saved by selecting or resizing the host.
+class PreviewSizing extends InheritedWidget {
+  const PreviewSizing({super.key, required this.read, required super.child});
+  final Size? Function() read;
+  static Size? current(BuildContext context) =>
+      context.getInheritedWidgetOfExactType<PreviewSizing>()?.read();
+  @override
+  bool updateShouldNotify(PreviewSizing oldWidget) => false;
+}
 
 /// Two views of the same visible placements. No application request, permission
 /// or file chooser crosses this boundary. Sizes and sample states stay local.
@@ -21,9 +34,11 @@ class VisualPreview extends StatefulWidget {
     required this.onMove,
     this.onMoveInto,
     this.canMove,
+    this.layers = const [],
   });
 
   final List<Data> blocks;
+  final List<Data> layers;
   final String layout;
   final String? selected;
   final ValueChanged<String> onSelect;
@@ -36,7 +51,7 @@ class VisualPreview extends StatefulWidget {
   final bool Function(String id, String? parent)? canMove;
 
   @override
-  State<VisualPreview> createState() => _PreviewState();
+  State<VisualPreview> createState() => VisualPreviewState();
 }
 
 enum _Device {
@@ -76,7 +91,22 @@ class _Options {
   bool dark = false, large = false, actual = false;
 }
 
-class _PreviewState extends State<VisualPreview> {
+class VisualPreviewState extends State<VisualPreview> {
+  final _marks = [GlobalKey(), GlobalKey()];
+  int _active = 0;
+  Size? get selectedSize {
+    for (final index in [_active, 1 - _active]) {
+      final mark = _marks[index].currentContext?.findRenderObject();
+      if (mark is RenderBox &&
+          mark.attached &&
+          mark.hasSize &&
+          !mark.size.isEmpty) {
+        return mark.size;
+      }
+    }
+    return null;
+  }
+
   final panes = [_Options(_Device.wide), _Options(_Device.phone)];
   int? solo;
   int compact = 0;
@@ -127,14 +157,17 @@ class _PreviewState extends State<VisualPreview> {
                       Expanded(
                         key: ValueKey(i),
                         flex: i == 0 ? 7 : 5,
-                        child: _Pane(
-                          canvas: widget,
-                          index: i,
-                          options: panes[i],
-                          change: (apply) => setState(apply),
-                          expand: single == null
-                              ? () => setState(() => solo = i)
-                              : null,
+                        child: Listener(
+                          onPointerDown: (_) => _active = i,
+                          child: _Pane(
+                            canvas: widget,
+                            index: i,
+                            options: panes[i],
+                            change: (apply) => setState(apply),
+                            expand: single == null
+                                ? () => setState(() => solo = i)
+                                : null,
+                          ),
                         ),
                       ),
                 ],
@@ -319,7 +352,27 @@ class _Pane extends StatelessWidget {
                                 data: theme,
                                 child: Material(
                                   color: theme.scaffoldBackgroundColor,
-                                  child: _Screen(canvas, options.scene, index),
+                                  child: HugAppearance(
+                                    layers: canvas.layers,
+                                    renderer:
+                                        {
+                                          _Device.wide,
+                                          _Device.narrow,
+                                        }.contains(device)
+                                        ? 'web'
+                                        : 'native',
+                                    platform: switch (device) {
+                                      _Device.phone => 'ios',
+                                      _Device.android => 'android',
+                                      _Device.tablet => 'android',
+                                      _ => 'linux',
+                                    },
+                                    child: _Screen(
+                                      canvas,
+                                      options.scene,
+                                      index,
+                                    ),
+                                  ),
                                 ),
                               ),
                             ),
@@ -556,6 +609,7 @@ class _Screen extends StatelessWidget {
   ) {
     final String id = b['id'];
     final label = _label(b);
+    final preview = context.findAncestorStateOfType<VisualPreviewState>()!;
     return CallbackShortcuts(
       bindings: {
         const SingleActivator(LogicalKeyboardKey.arrowUp, alt: true): () {
@@ -569,11 +623,21 @@ class _Screen extends StatelessWidget {
         key: ValueKey('select:$pane:$id'),
         label: b['result'] != null ? '$label result' : label,
         selected: canvas.selected == id,
-        onTap: () => canvas.onSelect(id),
+        onTap: () {
+          preview._active = pane;
+          canvas.onSelect(id);
+        },
         child: Stack(
           fit: StackFit.passthrough,
           children: [
             child,
+            if (canvas.selected == id ||
+                (canvas.selected?.startsWith('${id}/') ?? false))
+              Positioned.fill(
+                child: IgnorePointer(
+                  child: SizedBox(key: preview._marks[pane]),
+                ),
+              ),
             Positioned(
               top: 0,
               right: 0,

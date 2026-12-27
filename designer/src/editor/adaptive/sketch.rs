@@ -34,6 +34,8 @@ pub struct Sketch {
     #[serde(default)]
     visual: visual::Design,
     #[serde(default)]
+    appearance: std::collections::BTreeMap<String, super::appearance::Rules>,
+    #[serde(default)]
     organization: settings::Organization,
     layout: Option<String>,
     #[serde(default)]
@@ -153,7 +155,7 @@ impl Sketch {
         let prior = text
             .parse::<toml_edit::DocumentMut>()
             .map_err(|_| "Check hug.layout.toml syntax.")?;
-        if ["visual", "modules"].iter().any(|kind| {
+        if ["visual", "modules", "appearance"].iter().any(|kind| {
             prior
                 .get(kind)
                 .and_then(toml_edit::Item::as_table_like)
@@ -193,7 +195,8 @@ impl Sketch {
             &order,
             &self.organization,
         )?;
-        visual::plan(symbols, &planned, &self.path, &self.visual)
+        let planned = visual::plan(symbols, &planned, &self.path, &self.visual)?;
+        super::apply_styles(&planned, &self.path, &self.appearance)
     }
 
     fn proposal(&self, root: &Path) -> Result<(Value, Transaction), String> {

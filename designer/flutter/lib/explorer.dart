@@ -10,6 +10,7 @@ import 'visual_design.dart';
 import 'visual_inspector.dart';
 import 'visual_preview.dart';
 import 'visual_record.dart';
+import 'visual_style.dart';
 import 'visual_palette.dart';
 
 part 'visual_canvas.dart';

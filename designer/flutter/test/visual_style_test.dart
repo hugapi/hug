@@ -1,0 +1,255 @@
+import 'dart:ui' show Tristate;
+
+import 'package:flutter/services.dart' show LogicalKeyboardKey;
+import 'package:flutter_test/flutter_test.dart';
+import 'package:hug_studio_flutter/projection.dart';
+import 'package:hug_studio_flutter/visual_style.dart';
+import 'package:material_ui/material_ui.dart';
+
+class Panel {
+  Panel(this.t, {this.rules = const {}, this.ancestors = const []});
+  final WidgetTester t;
+  Data rules;
+  List<Data> ancestors;
+  int writes = 0;
+  late StateSetter redraw;
+
+  Finder field(String name) => find.byKey(ValueKey('style:$name'));
+
+  Future<void> show({double width = 280, double scale = 1}) async {
+    await t.pumpWidget(
+      MaterialApp(
+        home: Scaffold(
+          body: MediaQuery.withClampedTextScaling(
+            minScaleFactor: scale,
+            maxScaleFactor: scale,
+            child: SingleChildScrollView(
+              child: SizedBox(
+                width: width,
+                child: StatefulBuilder(
+                  builder: (_, update) {
+                    redraw = update;
+                    return VisualStyle(
+                      scope: 'Shipping',
+                      ancestors: ancestors,
+                      rules: rules,
+                      onChange: (updated) => update(() {
+                        rules = updated;
+                        writes++;
+                      }),
+                    );
+                  },
+                ),
+              ),
+            ),
+          ),
+        ),
+      ),
+    );
+    await tap(find.text('Style'));
+  }
+
+  Future<void> tap(Finder what) async {
+    await t.ensureVisible(what);
+    await t.pumpAndSettle();
+    await t.tap(what);
+    await t.pumpAndSettle();
+  }
+
+  Future<void> choose(String label, String value) async {
+    await tap(field(label));
+    await tap(find.text(value).last);
+  }
+}
+
+void main() {
+  testWidgets('An override tracks its parent value until reset exposes it', (
+    t,
+  ) async {
+    Data parent(int scale) => {
+      'scope': 'Project',
+      'rules': {
+        'shared': {'scale': 110},
+        'web': {'scale': scale, 'spacing': 24},
+      },
+    };
+    final panel = Panel(
+      t,
+      ancestors: [
+        parent(125),
+        {
+          'scope': 'Package',
+          'rules': {
+            'shared': {'spacing': 12},
+          },
+        },
+      ],
+      rules: const {
+        'web': {'scale': 150, 'font': 'mono'},
+        'native': {'font': 'serif'},
+      },
+    );
+    await panel.show();
+    await panel.choose('Style target', 'Web');
+    expect(panel.writes, 0);
+    expect(
+      find.text('Set by Shipping · Web\nInherits 125% from Project · Web'),
+      findsOneWidget,
+    );
+    expect(find.text('Inherits 12 px from Package · Shared'), findsOneWidget);
+    panel.redraw(() => panel.ancestors = [parent(175)]);
+    await t.pumpAndSettle();
+    expect(find.text('150%'), findsOneWidget);
+    expect(
+      find.textContaining('Inherits 175% from Project · Web'),
+      findsOneWidget,
+    );
+    await panel.tap(find.byTooltip('Reset text size'));
+    expect(find.text('175%'), findsOneWidget);
+    expect(panel.rules, {
+      'web': {'font': 'mono'},
+      'native': {'font': 'serif'},
+    });
+    await panel.tap(find.text('Reset target'));
+    expect(panel.rules, {
+      'native': {'font': 'serif'},
+    });
+    expect(panel.writes, 2);
+    expect(find.text('Inherits System from Automatic'), findsOneWidget);
+  });
+
+  testWidgets(
+    'Filter changes are inert and sparse edits keep canonical axis order',
+    (t) async {
+      final panel = Panel(t);
+      await panel.show(width: 244, scale: 1.4);
+      await panel.tap(find.text('Target filters'));
+      await panel.choose('Platform', 'macOS');
+      await panel.choose('Appearance', 'Dark');
+      await panel.choose('Renderer', 'Native');
+      await panel.choose('Width', 'Narrow');
+      expect(panel.writes, 0);
+      await panel.choose('density', 'Comfortable');
+      await panel.choose('emphasis', 'Bold');
+      await panel.choose('font', 'Serif');
+      expect(panel.rules, {
+        'native+narrow+dark+macos': {
+          'density': 'comfortable',
+          'emphasis': 'bold',
+          'font': 'serif',
+        },
+      });
+      await panel.choose('Style target', 'Shared');
+      expect(panel.writes, 3);
+      expect(find.text('Inherits Normal from Automatic'), findsOneWidget);
+      expect(t.takeException(), isNull);
+    },
+  );
+
+  testWidgets(
+    'An overlapping target blocks ties per property and offers an intersection',
+    (t) async {
+      final panel = Panel(
+        t,
+        rules: const {
+          'web': {'scale': 125},
+          'native': {'scale': 110},
+        },
+      );
+      await panel.show();
+      await panel.tap(find.text('Target filters'));
+      await panel.choose('Appearance', 'Dark');
+      expect(
+        t.widget<DropdownButton<Object>>(panel.field('scale')).onChanged,
+        isNull,
+      );
+      expect(find.textContaining('Web already sets text size'), findsOneWidget);
+      expect(panel.writes, 0);
+      await panel.choose('spacing', '8 px');
+      await panel.tap(find.text('Use Web + Dark'));
+      expect(find.text('Inherits 125% from Shipping · Web'), findsOneWidget);
+      expect(find.text('Inherits 8 px from Shipping · Dark'), findsOneWidget);
+      await panel.choose('scale', '150%');
+      expect(panel.rules, {
+        'web': {'scale': 125},
+        'native': {'scale': 110},
+        'dark': {'spacing': 8},
+        'web+dark': {'scale': 150},
+      });
+    },
+  );
+
+  testWidgets(
+    'Custom colors require six hex digits and can be applied from the keyboard',
+    (t) async {
+      final panel = Panel(t);
+      await panel.show();
+      await panel.choose('accent', 'Custom accent');
+      await t.enterText(find.byType(TextField), '#abcd');
+      await panel.tap(find.text('Apply'));
+      expect(panel.writes, 0);
+      expect(find.byType(AlertDialog), findsOneWidget);
+      await t.enterText(find.byType(TextField), '#af3cc5');
+      await t.testTextInput.receiveAction(TextInputAction.done);
+      await t.pumpAndSettle();
+      expect(panel.rules, {
+        'shared': {'accent': '#AF3CC5'},
+      });
+      await panel.choose('accent', 'Custom accent');
+      await t.enterText(find.byType(TextField), '#ffffee');
+      await t.sendKeyEvent(LogicalKeyboardKey.escape);
+      await t.pumpAndSettle();
+      expect(find.byType(AlertDialog), findsNothing);
+      expect(panel.writes, 1);
+    },
+  );
+
+  testWidgets('Custom values are bounded whole numbers', (t) async {
+    final panel = Panel(t);
+    await panel.show();
+    for (final (property, label, invalid, valid) in [
+      ('scale', 'text size', '79', 127),
+      ('radius', 'corner radius', '49', 0),
+      ('spacing', 'spacing', '0.1', 64),
+    ]) {
+      await panel.choose(property, 'Custom $label');
+      await t.enterText(find.byType(TextField), invalid);
+      await panel.tap(find.text('Apply'));
+      expect(find.byType(AlertDialog), findsOneWidget);
+      await t.enterText(find.byType(TextField), '$valid');
+      await panel.tap(find.text('Apply'));
+      expect(panel.rules['shared'][property], valid);
+    }
+    expect(panel.writes, 3);
+  });
+  testWidgets('Keyboard navigation edits and resets a named property', (
+    t,
+  ) async {
+    final panel = Panel(t);
+    await panel.show();
+    final control = panel.field('font');
+    expect(t.getSemantics(control).label, contains('Font'));
+    Future<void> press(LogicalKeyboardKey key) async {
+      await t.sendKeyEvent(key);
+      await t.pumpAndSettle();
+    }
+
+    bool focused(Finder item) =>
+        t.getSemantics(item).flagsCollection.isFocused == Tristate.isTrue;
+    for (var i = 0; i < 8 && !focused(control); i++) {
+      await press(LogicalKeyboardKey.tab);
+    }
+    expect(focused(control), isTrue);
+    await press(LogicalKeyboardKey.enter);
+    expect(find.text('Serif'), findsOneWidget);
+    await press(LogicalKeyboardKey.arrowDown);
+    await press(LogicalKeyboardKey.enter);
+    expect(panel.rules, {
+      'shared': {'font': 'serif'},
+    });
+    await press(LogicalKeyboardKey.tab);
+    expect(focused(find.byTooltip('Reset font')), isTrue);
+    await press(LogicalKeyboardKey.enter);
+    expect(panel.rules, isEmpty);
+  });
+}
