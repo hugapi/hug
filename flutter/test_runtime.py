@@ -1,17 +1,74 @@
 """Run with the selected beta interpreter via python -IB flutter/test_runtime.py."""
 
 import json
+import runpy
 import shutil
 import subprocess
 import sys
 import tempfile
 import time
 import unittest
+from contextlib import chdir
 from http.client import HTTPConnection
 from pathlib import Path
 from urllib.parse import urlsplit
 
 RUNTIME = Path(__file__).with_name("runtime.py").resolve()
+SHARED_WORKSHOP = """from dataclasses import dataclass
+from pathlib import Path
+
+import hug
+
+
+@dataclass
+class Entry:
+    material: str
+    author: str
+
+
+entries = hug.store.sqlite("workshop.sqlite3").collection("entries", Entry)
+
+
+def identify(request):
+    actor = {"Test A": "Kim", "Test B": "Jo"}.get(request.authorization)
+    if actor is None or Path(actor + ".revoked").exists():
+        raise PermissionError
+    return actor
+
+
+def record(material: str, *, _actor):
+    entries.add(Entry(material, _actor))
+
+
+def correct(entry: int, revision: int, replacement: str, *, _actor):
+    try:
+        entries.update(entry, revision, material=replacement, author=_actor)
+    except hug.store.Conflict:
+        raise hug.InputError("replacement", "Refresh and review the current entry.")
+
+
+def recent(cursor=None, limit=1, *, _actor):
+    return entries.snapshots(cursor, limit).map(lambda item: {
+        "entry": item.id, "revision": item.revision,
+        "material": item.record.material, "author": item.record.author,
+    })
+
+
+@hug.page("/", provide={"_actor": identify})
+def workshop(*, _actor):
+    add, edit = hug.form(record), hug.form(correct)
+    return hug.column(
+        hug.heading("Workshop for " + _actor),
+        add,
+        hug.table(
+            recent, page_size=1, columns=["entry", "revision", "material", "author"],
+            refresh_on=(add.success, edit.success),
+            edit=edit.from_row(identity="entry", revision="revision",
+                               fields={"replacement": "material"}),
+        ),
+        edit,
+    )
+"""
 TOOLS = '''from pathlib import Path
 Path("imported").touch()
 
@@ -1154,6 +1211,100 @@ def review(*, _actor: str):
         self.assertTrue(self.send(write)["denied"])
         self.assertTrue(self.send({**read, "access": access})["denied"])
         self.assertEqual(self.calls.read_text(), "Reader A\n")
+
+    def test_web_clients_share_records_but_isolate_sign_in_and_cursors(self):
+        self.source.write_text(SHARED_WORKSHOP, encoding="utf-8")
+        self.command.append("--sign-in")
+        self.start("file.py")
+
+        def login(identity):
+            return self.send({"action": "sign_in", "authorization": identity})
+
+        def read(client, **page):
+            return self.send(
+                {"action": "read", "id": "recent", "access": client, **page}
+            )
+
+        def submit(client, action, **values):
+            return self.send(
+                {"action": "submit", "id": action, "access": client, "values": values}
+            )
+
+        self.assertTrue(login("Unknown")["denied"])
+        first = login("Test A")
+        self.assertEqual(self.send(OPEN), {"sign_in": "/"})
+        second = login("Test B")
+        self.assertEqual(first["root"]["children"][0]["text"], "Workshop for Kim")
+        self.assertEqual(second["root"]["children"][0]["text"], "Workshop for Jo")
+        a, b = first["access"], second["access"]
+        self.assertNotEqual(a, b)
+        self.assertTrue(first["can_sign_out"])
+        self.assertTrue(read(self.headers["X-Hug-Session"])["denied"])
+        self.assertTrue(read(None)["denied"])
+        self.assertIn("result", submit(a, "record", material="Birch"))
+        self.assertIn("result", submit(b, "record", material="Elm"))
+        snapshot = read(b)
+        self.assertEqual(snapshot["rows"], [["2", "1", "Elm", "Jo"]])
+        self.assertNotIn("rows", read(a, page=snapshot["next"]))
+        self.assertEqual(
+            read(b, page=snapshot["next"])["rows"], [["1", "1", "Birch", "Kim"]]
+        )
+        old = {"entry": "2", "revision": "1"}
+        self.assertIn("result", submit(a, "correct", **old, replacement="Ash"))
+        self.assertIn("errors", submit(b, "correct", **old, replacement="Maple"))
+        self.assertEqual(read(b)["rows"], [["2", "2", "Ash", "Kim"]])
+        (self.root / "Kim.revoked").touch()
+        self.assertTrue(submit(a, "record", material="Denied")["denied"])
+        self.assertTrue(read(a)["denied"])
+        self.assertEqual(read(b)["rows"], [["2", "2", "Ash", "Kim"]])
+        self.assertEqual(
+            self.send({"action": "sign_out", "access": b}), {"signed_out": True}
+        )
+        self.assertTrue(read(b)["denied"])
+        self.assertNotEqual(login("Test B")["access"], b)
+
+    def test_web_client_limits_and_retirement_release_credentials(self):
+        from hug import _worker
+
+        self.source.write_text(SHARED_WORKSHOP, encoding="utf-8")
+        runtime = runpy.run_path(str(RUNTIME))
+
+        def exercise(aw):
+            seed = runtime["Session"]()
+            runtime["prepare"](
+                seed,
+                _worker._load(self.source),
+                self.source,
+                None,
+                aw,
+                None,
+                {"sign_in": True},
+            )
+            clients = runtime["_WebAccounts"](seed)
+            clients.MAX_CLIENTS = 1
+            login = {"action": "sign_in", "authorization": "Test A"}
+            key = clients.respond(login)["access"]
+            first = clients.clients[key][0].account
+            self.assertTrue(clients.respond(login)["denied"])
+            self.assertFalse(first.expired_or_closed)
+            clients.IDLE_SECONDS = 0
+            clients.expire()
+            self.assertTrue(first.expired_or_closed)
+            self.assertEqual(clients.clients, {})
+            clients.IDLE_SECONDS = 1800
+            next_key = clients.respond(login)["access"]
+            self.assertTrue(
+                clients.respond({"action": "read", "id": "recent", "access": key})[
+                    "denied"
+                ]
+            )
+            second = clients.clients[next_key][0].account
+            clients.close()
+            self.assertTrue(second.expired_or_closed)
+            self.assertEqual(clients.clients, {})
+
+        with chdir(self.root):
+            _worker._async_worker(exercise)
 
     def test_guarded_page_cannot_run_anonymous(self):
         self.refuse(

@@ -69,3 +69,44 @@ fn timeline_requires_visible_time() {
     let saved = plan(&tools(), BASE, SCOPE, &design).unwrap();
     assert!(describe(&tools(), &saved.replace("timestamp", "author"), SCOPE).is_err());
 }
+
+#[test]
+fn curated_empty_is_distinct_from_automatic_and_hiding_wins() {
+    use hug_source::adaptive::{visual::visible, Section};
+    let tools = tools();
+    let sections = [Section {
+        label: None,
+        names: vec!["activities".into(), "create_activity".into()],
+    }];
+    let mut design = sample();
+    design.members = Some(vec![]);
+    let text = plan(&tools, BASE, SCOPE, &design).unwrap();
+    assert!(visible(&describe(&tools, &text, SCOPE).unwrap(), SCOPE, &sections).is_empty());
+    design.members = Some(vec![
+        "activities.py:activities".into(),
+        "activities.py:export_activity".into(),
+    ]);
+    let updated = plan(&tools, &text, SCOPE, &design).unwrap();
+    assert_eq!(
+        visible(
+            &describe(&tools, &updated, SCOPE).unwrap(),
+            SCOPE,
+            &sections
+        )[0]
+        .names,
+        ["activities"]
+    );
+    design.members = None;
+    let restored = plan(&tools, &updated, SCOPE, &design).unwrap();
+    assert!(!restored.contains("members"));
+    assert_eq!(
+        visible(
+            &describe(&tools, &restored, SCOPE).unwrap(),
+            SCOPE,
+            &sections
+        ),
+        sections
+    );
+    design.members = Some(vec!["sibling.py:a".into()]);
+    assert!(plan(&tools, BASE, SCOPE, &design).is_err());
+}

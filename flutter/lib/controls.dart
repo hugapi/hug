@@ -2,6 +2,7 @@ import 'dart:convert';
 import 'dart:typed_data';
 
 import 'package:flutter/foundation.dart' show listEquals;
+import 'package:flutter/services.dart' show LogicalKeyboardKey;
 import 'package:material_ui/material_ui.dart';
 
 /// Shared application and preview styling. Derive paired foreground and
@@ -81,6 +82,13 @@ String _choiceLabel(String value, List<String> choices) {
   return caption;
 }
 
+/// Read one page of choices for an explicitly bound reference field.
+typedef HugLookup = Future<Map<String, dynamic>> Function(
+  String field,
+  String query,
+  String? page,
+);
+
 /// One independent draft. Only the submit button sends values to the adapter.
 class HugForm extends StatefulWidget {
   const HugForm({
@@ -91,12 +99,14 @@ class HugForm extends StatefulWidget {
     this.fieldBuilder,
     this.autofocusFirst = false,
     this.chooseFile,
+    this.lookup,
   });
 
   final Map<String, dynamic> form;
   final Future<Map<String, dynamic>> Function(Map<String, dynamic> values)
   submit;
   final bool inert;
+  final HugLookup? lookup;
 
   /// Wrap disabled controls in studio selection affordances only.
   final Widget Function(String name, Widget input)? fieldBuilder;
@@ -122,6 +132,8 @@ class _HugFormState extends State<HugForm> {
   final _items = <String, List<_ListItem>>{};
   final _files = <String, Uint8List>{};
   bool _selecting = false;
+  String? _choosing;
+  final _referenceLabels = <String, String>{};
   final _focus = <String, FocusNode>{};
   final _button = FocusNode();
   final _outcomeKey = GlobalKey();
@@ -138,7 +150,8 @@ class _HugFormState extends State<HugForm> {
   int _generation = 0;
   final _resets = <String, int>{};
 
-  bool get _enabled => !widget.inert && !_busy && !_selecting;
+  bool get _enabled =>
+      !widget.inert && !_busy && !_selecting && _choosing == null;
   Iterable<Map<String, dynamic>> get _fields =>
       (widget.form['fields'] as List).cast<Map<String, dynamic>>();
 
@@ -171,6 +184,7 @@ class _HugFormState extends State<HugForm> {
   @override
   void didUpdateWidget(HugForm oldWidget) {
     super.didUpdateWidget(oldWidget);
+    if (widget.lookup == null) _choosing = null;
     if (oldWidget.form['id'] != widget.form['id'] ||
         oldWidget.inert != widget.inert) {
       _release();
@@ -191,6 +205,7 @@ class _HugFormState extends State<HugForm> {
         final old = previous.remove(name);
         if (old != null &&
             old['kind'] == field['kind'] &&
+            old['reference'] == field['reference'] &&
             old['nullable'] == field['nullable'] &&
             old['required'] == field['required'] &&
             old['max_bytes'] == field['max_bytes'] &&
@@ -241,6 +256,8 @@ class _HugFormState extends State<HugForm> {
     _nullFocus.remove(name)?.dispose();
     _text.remove(name)?.dispose();
     _items.remove(name)?.forEach((item) => item.dispose());
+    if (name == _choosing) _choosing = null;
+    _referenceLabels.remove(name);
     _files.remove(name);
     _errors.remove(name);
     _nulls.remove(name);
@@ -434,6 +451,7 @@ class _HugFormState extends State<HugForm> {
         _records = reply['records'];
         for (final name in widget.form['clear_on_success'] ?? const []) {
           final field = _fields.firstWhere((field) => field['name'] == name);
+          _referenceLabels.remove(name);
           final numeric = field['kind'] == 'int' || field['kind'] == 'float';
           if (numeric && field['default'] != null) _nulls.remove(name);
           _text[name]?.text = numeric ? field['default']?.toString() ?? '' : '';
@@ -710,6 +728,59 @@ class _HugFormState extends State<HugForm> {
     final error = checked ? null : _errors[name] as String?;
     final enabled = _enabled && !checked;
     final kind = field['kind'];
+    if (field['reference'] == true) {
+      final id = _text[name]!.text;
+      final labelText = _referenceLabels[name];
+      final selected = labelText == null ? 'ID $id' : '$labelText · ID $id';
+      return Column(
+        crossAxisAlignment: CrossAxisAlignment.stretch,
+        spacing: 6,
+        children: [
+          if (hint != null) Text(hint),
+          if (id.isNotEmpty && !checked)
+            Text(_choosing == name ? 'Current: $selected' : selected),
+          if (_choosing == name)
+            _ReferenceSearch(
+              name: name,
+              label: label,
+              lookup: widget.lookup!,
+              close: (choice) {
+                setState(() {
+                  _choosing = null;
+                  if (choice != null) {
+                    _text[name]!.text = choice.$1;
+                    _referenceLabels[name] = choice.$2;
+                  }
+                });
+                if (choice != null) _edit(name, choice.$1);
+                WidgetsBinding.instance.addPostFrameCallback((_) {
+                  if (mounted && _enabled && _focus.containsKey(name)) {
+                    _focusField(name);
+                  }
+                });
+              },
+            )
+          else
+            OutlinedButton(
+              focusNode: _focus[name],
+              onPressed: enabled && widget.lookup != null
+                  ? () => setState(() => _choosing = name)
+                  : null,
+              child: Text('${id.isEmpty ? 'Choose' : 'Change'} $label'),
+            ),
+          if (enabled && widget.lookup == null)
+            const Text('This form cannot look up records.'),
+          if (error != null)
+            Semantics(
+              liveRegion: true,
+              child: Text(
+                error,
+                style: TextStyle(color: Theme.of(context).colorScheme.error),
+              ),
+            ),
+        ],
+      );
+    }
     if (kind == 'file') {
       final limit = field['max_bytes'];
       final accept = field['accept'];
@@ -993,6 +1064,160 @@ class _HugFormState extends State<HugForm> {
       ),
     );
   }
+}
+
+/// Keep the picker inside the authorized form so losing access closes it.
+/// The server resolves and authorizes the submitted ID again on save.
+class _ReferenceSearch extends StatefulWidget {
+  const _ReferenceSearch({
+    required this.name,
+    required this.label,
+    required this.lookup,
+    required this.close,
+  });
+
+  final String name;
+  final String label;
+  final HugLookup lookup;
+  final void Function((String, String)? choice) close;
+
+  @override
+  State<_ReferenceSearch> createState() => _ReferenceSearchState();
+}
+
+class _ReferenceSearchState extends State<_ReferenceSearch> {
+  var _query = '';
+  var _request = 0;
+  var _busy = false;
+  String? _message;
+  String? _next;
+  List<(String, String)> _items = const [];
+
+  @override
+  void initState() {
+    super.initState();
+    _search();
+  }
+
+  void _clear() {
+    _request++;
+    _items = const [];
+    _next = null;
+    _busy = false;
+    _message = null;
+  }
+
+  Future<void> _search([String? page]) async {
+    if (_busy) return;
+    setState(() {
+      _clear();
+      _busy = true;
+    });
+    final request = _request;
+    try {
+      final reply = await widget.lookup(widget.name, _query, page);
+      if (!mounted || request != _request) return;
+      final items = reply['items'];
+      final next = reply['next'];
+      if (items is! List ||
+          items.length > 20 ||
+          (next != null && (next is! String || next.isEmpty)) ||
+          reply.containsKey('error') ||
+          reply.containsKey('denied')) {
+        throw const FormatException();
+      }
+      final options = <String, String>{};
+      final pattern = RegExp(r'^[1-9]\d{0,18}$');
+      for (final item in items) {
+        if (item case {'id': final String id, 'label': final String label}) {
+          if (!pattern.hasMatch(id) || options.containsKey(id)) {
+            throw const FormatException();
+          }
+          options[id] = label;
+        } else {
+          throw const FormatException();
+        }
+      }
+      setState(() {
+        _busy = false;
+        _next = next;
+        _items = [
+          for (final option in options.entries) (option.key, option.value),
+        ];
+        if (_items.isEmpty) _message = 'No matches.';
+      });
+    } catch (_) {
+      if (mounted && request == _request) {
+        setState(() {
+          _busy = false;
+          _message = 'Could not load options. Check access and search again.';
+        });
+      }
+    }
+  }
+
+  @override
+  Widget build(BuildContext context) => CallbackShortcuts(
+    bindings: {
+      const SingleActivator(LogicalKeyboardKey.escape): () =>
+          widget.close(null),
+    },
+    child: Column(
+      crossAxisAlignment: CrossAxisAlignment.stretch,
+      spacing: 6,
+      children: [
+        TextField(
+          autofocus: true,
+          enableSuggestions: false,
+          autocorrect: false,
+          decoration: InputDecoration(
+            labelText: 'Search ${widget.label}',
+            errorText: _query.runes.length > 100
+                ? 'Use at most 100 characters.'
+                : null,
+          ),
+          textInputAction: TextInputAction.search,
+          onChanged: (value) => setState(() {
+            _clear();
+            _query = value;
+          }),
+          onSubmitted: (_) {
+            if (_query.runes.length <= 100) _search();
+          },
+        ),
+        Wrap(
+          children: [
+            OutlinedButton(
+              onPressed: _busy || _query.runes.length > 100
+                  ? null
+                  : () => _search(),
+              child: const Text('Search'),
+            ),
+            TextButton(
+              onPressed: () => widget.close(null),
+              child: const Text('Cancel'),
+            ),
+          ],
+        ),
+        if (_busy) const LinearProgressIndicator(),
+        if (_message != null)
+          Semantics(liveRegion: true, child: Text(_message!)),
+        for (final option in _items)
+          TextButton(
+            style: TextButton.styleFrom(
+              alignment: AlignmentDirectional.centerStart,
+            ),
+            onPressed: () => widget.close(option),
+            child: Text('${option.$2} · ID ${option.$1}'),
+          ),
+        if (_next != null)
+          OutlinedButton(
+            onPressed: () => _search(_next),
+            child: const Text('Next page'),
+          ),
+      ],
+    ),
+  );
 }
 
 /// A page of public display values in the order supplied by the adapter.

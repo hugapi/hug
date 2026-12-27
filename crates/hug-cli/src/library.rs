@@ -108,6 +108,7 @@ pub(super) struct ModuleOptions {
     pub sections: Vec<hug_source::adaptive::Section>,
     pub layout: Option<String>,
     pub layout_reason: Option<String>,
+    independent: Vec<String>,
     visual: Option<hug_source::adaptive::visual::Description>,
     aliases: bool,
     selected_text: Option<(String, Vec<String>)>,
@@ -193,7 +194,16 @@ pub(super) fn module_options(root: &Path, module: &str) -> ModuleOptions {
             if !names.is_empty() {
                 options.selected_text = Some((review.revision.clone(), names));
             }
-            if !tools.sections.is_empty() {
+            if !tools.sections.is_empty() || tools.visual.is_some() {
+                if tools.visual.is_some() {
+                    options.independent = symbols
+                        .iter()
+                        .filter(|s| {
+                            s.public && !s.name.starts_with('_') && adaptive::exclusion(s).is_none()
+                        })
+                        .map(|s| s.name.clone())
+                        .collect();
+                }
                 options.launch = Some(("forms", review));
                 options.sections = tools.sections;
                 options.layout = Some(tools.layout);
@@ -469,12 +479,13 @@ pub fn run(mut args: impl Iterator<Item = String>) -> Result<u8, String> {
                 if !options.selected_files.is_empty() {
                     data["selected_file_functions"] = json!(options.selected_files);
                 }
-                if !options.sections.is_empty() {
+                if !options.sections.is_empty() || options.visual.is_some() {
                     data["module_sections"] = json!(options.sections);
                     data["module_layout"] = json!(options.layout);
                     data["layout_reason"] = json!(options.layout_reason);
                     if let Some(visual) = options.visual {
                         data["visual"] = json!(visual);
+                        data["independent"] = json!(options.independent);
                     }
                 }
             }

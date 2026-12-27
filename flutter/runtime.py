@@ -11,6 +11,7 @@ import secrets
 import subprocess
 import sys
 import threading
+import time
 from contextlib import ExitStack, suppress
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
@@ -1047,6 +1048,75 @@ def desktop(session):
                 child.terminate()
 
 
+class _WebAccounts:
+    """A launch link opens the prompt. Each successful sign-in owns one page."""
+
+    MAX_CLIENTS = 8
+    IDLE_SECONDS = 30 * 60
+
+    def __init__(self, template):
+        self.template = template
+        self.clients = {}
+        # Preserve the launcher's serialized access to application resources.
+        self.lock = threading.Lock()
+
+    def _drop(self, key):
+        session, _ = self.clients.pop(key)
+        session.account.close()
+
+    def _expire(self):
+        cutoff = time.monotonic() - self.IDLE_SECONDS
+        for key, (_, last) in list(self.clients.items()):
+            if last <= cutoff:
+                self._drop(key)
+
+    def expire(self):
+        # Do not block accept while a slow action is in progress.
+        if self.lock.acquire(blocking=False):
+            try:
+                self._expire()
+            finally:
+                self.lock.release()
+
+    def close(self):
+        with self.lock:
+            for key in list(self.clients):
+                self._drop(key)
+
+    def respond(self, message):
+        with self.lock:
+            self._expire()
+            if message == {"action": "open"}:
+                return self.template.respond(message)
+            if not isinstance(message, dict):
+                return {"denied": True}
+            if message.get("action") == "sign_in":
+                if len(self.clients) >= self.MAX_CLIENTS:
+                    return {"denied": True}
+                session = Session()
+                session.protected = self.template.protected
+                session.destinations = self.template.destinations
+                result = session.respond(message)
+                if session.access is not None:
+                    self.clients[session.access] = session, time.monotonic()
+                    result["can_sign_out"] = True
+                return result
+
+            key = message.get("access")
+            if not isinstance(key, str) or key not in self.clients:
+                return {"denied": True}
+            if message == {"action": "sign_out", "access": key}:
+                self._drop(key)
+                return {"signed_out": True}
+            session, _ = self.clients[key]
+            result = session.respond(message)
+            if session.account.expired_or_closed:
+                self._drop(key)
+            else:
+                self.clients[key] = session, time.monotonic()
+            return result
+
+
 def web(session, no_open):
     token = secrets.token_hex(32)
     root = ROOT / "build/web"
@@ -1117,7 +1187,19 @@ def web(session, no_open):
                 return self.send(b"", "text/plain", 400)
             self.send(json.dumps(session.respond(message)).encode(), "application/json")
 
-    with ThreadingHTTPServer(("127.0.0.1", 0), Handler) as server:
+    accounts = None
+    if isinstance(session, Session) and session.protected is not None:
+        accounts = _WebAccounts(session)
+        session = accounts
+
+    class Server(ThreadingHTTPServer):
+        def service_actions(self):
+            if accounts is not None:
+                accounts.expire()
+
+    with ExitStack() as cleanup, Server(("127.0.0.1", 0), Handler) as server:
+        if accounts is not None:
+            cleanup.callback(accounts.close)
         server.daemon_threads = False
         host = f"127.0.0.1:{server.server_port}"
         origin = "http://" + host

@@ -13,6 +13,7 @@ struct Document {
 #[serde(deny_unknown_fields)]
 struct Section {
     version: u8,
+    members: Option<Spanned<Vec<String>>>,
     blocks: Option<Spanned<Vec<Block>>>,
     results: Option<Spanned<BTreeMap<String, Views>>>,
 }
@@ -40,6 +41,7 @@ pub(super) fn read(text: &str, scope: &str) -> Result<Design, String> {
     };
     let section = section.into_inner();
     Ok(Design {
+        members: section.members.map(Spanned::into_inner),
         blocks: section.blocks.map(Spanned::into_inner).unwrap_or_default(),
         results: section.results.map(Spanned::into_inner).unwrap_or_default(),
     })
@@ -136,6 +138,29 @@ pub fn plan(
             section.results.as_ref().map(Spanned::span),
             inline(&serde_json::to_value(&design.results).unwrap()),
         )?;
+    }
+    if design.members != original.members {
+        if let Some(members) = &design.members {
+            change(
+                "members",
+                section.members.as_ref().map(Spanned::span),
+                serde_json::to_string(members).unwrap(),
+            )?;
+        } else if let Some(previous) = &section.members {
+            let span = previous.span();
+            let start = text[..span.start].rfind('\n').map_or(0, |i| i + 1);
+            if text[start..span.start]
+                .trim_end()
+                .strip_suffix('=')
+                .map(str::trim)
+                != Some("members")
+                || text[span.clone()].contains('#')
+            {
+                return Err("Review the members declaration manually before returning to automatic membership.".into());
+            }
+            let end = span.end + usize::from(text[span.end..].starts_with(newline)) * newline.len();
+            edits.push((start..end, String::new()));
+        }
     }
     edits.sort_by_key(|(span, _)| std::cmp::Reverse(span.start));
     for (span, value) in edits {

@@ -6,7 +6,7 @@ import os
 import sys
 from collections.abc import Callable
 from contextlib import closing, contextmanager
-from dataclasses import dataclass, field, fields, is_dataclass
+from dataclasses import MISSING, dataclass, field, fields, is_dataclass
 from datetime import UTC, date, datetime
 from pathlib import Path
 from tempfile import TemporaryDirectory
@@ -17,17 +17,19 @@ from weakref import finalize
 
 from ._components import Page
 
-__all__ = ["Conflict", "Snapshot", "memory", "sqlite"]
+__all__ = ["Conflict", "Migration", "Snapshot", "memory", "sqlite"]
 
 _T = TypeVar("_T")
 _SCHEMA_ERROR = (
-    "Collection schema changed. Migrate the data or choose a new collection."
+    "Collection schema changed. Migrate the data or choose a new collection. "
+    "Use plan_migration() to check for safe field additions."
 )
 _INCOMPLETE = "Collection storage is incomplete. Stop writes and check the database against a backup."
 _BAD_CURSOR = (
     "Invalid cursor. Start with cursor=None or use this collection's next_cursor."
 )
 _CONFLICT = "Record unavailable or changed. Refresh and review before trying again."
+_MIGRATION_ERROR = "SQLite did not apply exactly the planned migration."
 
 
 class Conflict(LookupError):
@@ -41,6 +43,14 @@ class Snapshot(Generic[_T]):
     id: int
     revision: int
     record: _T = field(repr=False)
+
+
+@dataclass(frozen=True, slots=True)
+class Migration:
+    """New fields in declaration order and the number of records to backfill."""
+
+    fields: tuple[str, ...]
+    records: int
 
 
 def _unique_fields(pairs):
@@ -136,7 +146,7 @@ class _Collection(Generic[_T]):
             self._name, self._schema, self._encode(record), operation
         )
 
-    def _decode(self, payload, decode):
+    def _values(self, payload, decode, additions=None):
         try:
             # SQLite can also return bytes. Keep json.loads encoding detection.
             data = (
@@ -144,22 +154,137 @@ class _Collection(Generic[_T]):
                 if type(payload) is str
                 else json.loads(payload, object_pairs_hook=_unique_fields)
             )
-            if type(data) is not dict or data.keys() != self._fields.keys():
+            if type(data) is not dict:
+                raise ValueError
+            if additions:
+                if not data.keys().isdisjoint(additions):
+                    raise ValueError
+                data.update(additions)
+            if data.keys() != self._fields.keys():
                 raise ValueError
             for key, kind in self._fields.items():
                 if kind in (date, datetime) and data[key] is not None:
                     data[key] = kind.fromisoformat(data[key])
                 self._validate_field(key, data[key])
+            return data
         except (ValueError, TypeError, RecursionError):
             raise ValueError(
                 "Invalid stored record. Check the collection schema."
             ) from None
+
+    def _decode(self, payload, decode):
+        return self._restore(self._values(payload, decode))
+
+    def _restore(self, data):
         # A read restores exactly the declared snapshot. Running __init__ or
         # __post_init__ again could transform values or repeat a side effect.
         snapshot = object.__new__(self._record)
         for key, value in data.items():
             object.__setattr__(snapshot, key, value)
         return snapshot
+
+    def _migration(self, db):
+        if db is None or not self._database._initialized(db):
+            raise ValueError("Choose an existing collection to migrate.")
+        row = self._database._schema(db, self._name, None)
+        if not row:
+            raise ValueError("Choose an existing collection to migrate.")
+        if row[0] == self._schema:
+            return Migration((), 0), {}
+        try:
+            before = json.loads(row[0], object_pairs_hook=_unique_fields)
+            if type(before) is not dict or json.dumps(before, sort_keys=True) != row[0]:
+                raise ValueError
+        except (ValueError, TypeError, RecursionError):
+            raise ValueError(_INCOMPLETE) from None
+        after = json.loads(self._schema)
+        if any(key not in after or after[key] != kind for key, kind in before.items()):
+            raise ValueError(
+                "Only field additions are supported. For a rename, removal or type "
+                "change, transform a separate copy and verify it before switching."
+            )
+        additions = {}
+        for f in fields(self._record):
+            if f.name in before:
+                continue
+            value = f.default
+            if value is MISSING:
+                if (
+                    f.default_factory is not MISSING
+                    or not f.init
+                    or f.name not in self._optional
+                ):
+                    raise ValueError(
+                        "Give each new field a constant default or make it nullable. "
+                        "A migration cannot infer generated values or run a factory."
+                    )
+                value = None
+            self._validate_field(f.name, value)
+            additions[f.name] = value.isoformat() if isinstance(value, date) else value
+        (count,) = db.execute(
+            "SELECT COUNT(*) FROM hug_records WHERE collection=?", (self._name,)
+        ).fetchone()
+        return Migration(tuple(additions), count), additions
+
+    def plan_migration(self) -> Migration:
+        """Check the declared change and count existing rows without writing."""
+        with self._database._transaction() as db:
+            return self._migration(db)[0]
+
+    def migrate(self, *, backup: str | Path | None = None) -> Migration:
+        """Backfill nullable or constant fields in one transaction.
+
+        For a file, choose a new private path for a complete backup. In memory,
+        omit backup. A matching collection needs no changes or backup.
+        """
+        with self._database._transaction(write=True) as db:
+            plan, additions = self._migration(db)
+            if not additions:
+                return plan
+            if self._database._path is not None:
+                if backup is None:
+                    raise ValueError("Choose a new backup path before migrating.")
+                # BEGIN IMMEDIATE excludes competing writers. Back up from a
+                # separate reader before this transaction makes its first change.
+                self._database.backup(backup)
+            elif backup is not None:
+                raise ValueError("Omit backup for an in-memory migration.")
+            before = db.total_changes
+            decode = json.JSONDecoder(object_pairs_hook=_unique_fields).decode
+            last = changed = 0
+            revision = self._database._revision(db)
+            while rows := db.execute(
+                f"SELECT id, {revision}, payload FROM hug_records "
+                "WHERE collection=? AND id>? ORDER BY id LIMIT 100",
+                (self._name, last),
+            ).fetchall():
+                for identifier, version, payload in rows:
+                    last = _positive(identifier)
+                    _positive(version)
+                    data = self._values(payload, decode, additions)
+                    encoded = json.dumps(
+                        data, default=lambda value: value.isoformat(), sort_keys=True
+                    )
+                    update = db.execute(
+                        "UPDATE hug_records SET payload=? WHERE collection=? AND id=?",
+                        (encoded, self._name, identifier),
+                    )
+                    changed += 1
+                    # Stop at the first ignored update or extra trigger write.
+                    # A trigger might keep appending rows ahead of this scan.
+                    if update.rowcount != 1 or db.total_changes != before + changed:
+                        raise ValueError(_MIGRATION_ERROR)
+            schema = db.execute(
+                "UPDATE hug_collections SET definition=? WHERE name=?",
+                (self._schema, self._name),
+            )
+            if (
+                schema.rowcount != 1
+                or changed != plan.records
+                or db.total_changes != before + changed + 1
+            ):
+                raise ValueError(_MIGRATION_ERROR)
+        return plan
 
     def get(self, identifier: int) -> Snapshot[_T]:
         """Read one current snapshot or raise Conflict."""
@@ -232,11 +357,17 @@ class _Collection(Generic[_T]):
         *,
         where=None,
         between=None,
+        contains=None,
         oldest_first: bool = False,
     ) -> Page[_T]:
         """Read 1–100 records in insertion order, newest first by default."""
         page = self.snapshots(
-            cursor, limit, where=where, between=between, oldest_first=oldest_first
+            cursor,
+            limit,
+            where=where,
+            between=between,
+            contains=contains,
+            oldest_first=oldest_first,
         )
         return page.map(lambda item: item.record)
 
@@ -247,9 +378,10 @@ class _Collection(Generic[_T]):
         *,
         where=None,
         between=None,
+        contains=None,
         oldest_first: bool = False,
     ) -> Page[Snapshot[_T]]:
-        """Include identity and revision. Match equal fields and half-open ranges before paging."""
+        """Match equality, half-open ranges and casefolded text before paging."""
         if type(limit) is not int or not 1 <= limit <= 100:
             raise ValueError("Choose a limit from 1 to 100.")
         if type(oldest_first) is not bool:
@@ -267,8 +399,45 @@ class _Collection(Generic[_T]):
                 raise ValueError(_BAD_CURSOR)
             boundary = int(cursor)
 
+        items = []
+        with self._matching(
+            where, between, contains, boundary, oldest_first, limit + 1
+        ) as matches:
+            for identifier, revision, data in matches:
+                if len(items) == limit:
+                    return Page(items, str(items[-1].id))
+                items.append(Snapshot(identifier, revision, self._restore(data)))
+        return Page(items)
+
+    def count(self, *, where=None, between=None, contains=None) -> int:
+        """Count all matching records in one read, independent of page size."""
+        with self._matching(where, between, contains) as matches:
+            return sum(1 for _ in matches)
+
+    def sum(
+        self, field: str, *, where=None, between=None, contains=None
+    ) -> int | float:
+        """Total a numeric field over all matches, skipping None and starting at zero."""
+        kind = self._fields.get(field)
+        if kind not in (int, float):
+            raise ValueError("Choose an int or float field to sum.")
+        with self._matching(where, between, contains) as matches:
+            values = (row[field] for _, _, row in matches if row[field] is not None)
+            return math.fsum(values) if kind is float else sum(values)
+
+    @contextmanager
+    def _matching(
+        self, where, between, contains, boundary=None, oldest_first=False, count=-1
+    ):
         where = {} if where is None else dict(where)
         between = {} if between is None else dict(between)
+        contains = {} if contains is None else dict(contains)
+        for key, part in contains.items():
+            if self._fields.get(key) is not str or type(part) is not str:
+                raise ValueError(
+                    "Use a declared text field and a text substring for contains."
+                )
+            contains[key] = part.casefold()
         for key, value in where.items():
             self._validate_field(key, value)
             where[key] = _comparable(value)
@@ -279,8 +448,27 @@ class _Collection(Generic[_T]):
             if start is None or stop is None or start >= stop:
                 raise ValueError("Choose a range with a start before its end.")
 
-        items = []
-        decode = None
+        def matches(rows):
+            decode = None
+            for identifier, revision, payload in rows:
+                # Share one parser per nonempty read, never across concurrent reads.
+                if decode is None:
+                    decode = json.JSONDecoder(object_pairs_hook=_unique_fields).decode
+                data = self._values(payload, decode)
+                if any(_comparable(data[k]) != v for k, v in where.items()):
+                    continue
+                if any(
+                    data[k] is None or not lo <= _comparable(data[k]) < hi
+                    for k, (lo, hi) in between.items()
+                ):
+                    continue
+                if any(
+                    data[k] is None or part not in data[k].casefold()
+                    for k, part in contains.items()
+                ):
+                    continue
+                yield _positive(identifier), _positive(revision), data
+
         with self._database._transaction() as db:
             rows = self._database._rows(
                 db,
@@ -288,26 +476,9 @@ class _Collection(Generic[_T]):
                 self._schema,
                 boundary,
                 oldest_first,
-                -1 if where or between else limit + 1,
+                -1 if where or between or contains else count,
             )
-            for identifier, revision, payload in rows:
-                # Share the parser across this page only, never across concurrent reads.
-                if decode is None:
-                    decode = json.JSONDecoder(object_pairs_hook=_unique_fields).decode
-                record = self._decode(payload, decode)
-                if any(_comparable(getattr(record, k)) != v for k, v in where.items()):
-                    continue
-                if any(
-                    (v := getattr(record, k)) is None or not lo <= _comparable(v) < hi
-                    for k, (lo, hi) in between.items()
-                ):
-                    continue
-                if len(items) == limit:
-                    return Page(items, str(items[-1].id))
-                items.append(
-                    Snapshot(_positive(identifier), _positive(revision), record)
-                )
-        return Page(items)
+            yield matches(rows)
 
 
 class _SQLite:
@@ -379,7 +550,7 @@ class _SQLite:
         row = connection.execute(
             "SELECT definition FROM hug_collections WHERE name=?", (name,)
         ).fetchone()
-        if row and row[0] != schema:
+        if row and schema is not None and row[0] != schema:
             raise ValueError(_SCHEMA_ERROR)
         if (
             not row
@@ -508,6 +679,8 @@ class _SQLite:
         import sqlite3
 
         target = Path(destination).absolute()
+        if target.name.lower().endswith(("-journal", "-wal", "-shm")):
+            raise ValueError("Choose a backup name distinct from SQLite sidecar files.")
         with TemporaryDirectory(dir=target.parent) as folder:
             with self._transaction() as source:
                 if source is None or not self._initialized(source):
