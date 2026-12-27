@@ -142,6 +142,12 @@ def exercise(browser, launcher, root):
                 sign_in(second, jo)
                 select(second)
                 pick(second, "Status (required)", "Done")
+                enter(second, "Note (required)", " ")
+                click(second, "Save changes")
+                expect(
+                    second.get_by_text("Leave a handoff note before finishing.").first
+                ).to_be_attached()
+                assert "Revision 2" not in second.locator("body").aria_snapshot()
                 enter(second, "Note (required)", NOTE)
                 click(second, "Save changes")
                 expect(second.get_by_role("group", name=final)).to_have_count(1)
