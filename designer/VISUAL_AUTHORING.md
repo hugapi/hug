@@ -762,8 +762,14 @@ python -IB flutter/rehearse_search_native.py "$studio"
 251 studio widget checks, 13 installed host checks and 164 app checks
 passed. Widget coverage includes explicit narrow off, reset, disabled
 preview, the chart projection and stale prefill review after a refresh.
-Full installed search coverage for other presentations, including
-custom grouping and paged selection, remains open.
+Installed Chromium also checked a two-record SQLite page, selection
+prefill and grouped custom cards with a companion table. A query for
+an older record made no request. Older and Newest each read once and
+started with an empty query. Removing the selection from the matches
+cleared the prefill action without changing the draft. Searching the
+group badge filtered the companion too, and the query survived a
+switch to a narrow table with a live clock. Other installed presentations
+and desktop combinations remain open.
 
 ### Reproduce the browser checks
 

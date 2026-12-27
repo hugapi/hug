@@ -19,6 +19,7 @@ from rehearse_workshop import MODULE, NOTE, READER, TITLE, fixture, style
 
 CUSTOM = {
     "kind": "custom",
+    "search": True,
     "title": "title",
     "subtitle": "notes",
     "icon": "task",
@@ -47,6 +48,7 @@ def design(page, root):
     pick(page, "Icon", "Task")
     pick(page, "Title format", "Uppercase")
     pick(page, "Companion view", "Table")
+    page.get_by_role("switch", name="Search this page").dispatch_event("click")
     click(page, "Reuse view")
     click(page, "Copy to Narrow")
     expect(page.get_by_role("checkbox", name="Narrow")).to_be_checked()
@@ -90,9 +92,7 @@ def design(page, root):
 
 
 def custom(page):
-    expect(
-        page.get_by_role("banner", name="Station · Lathe (1) Same page · table")
-    ).to_be_attached()
+    expect(page.get_by_role("heading", name="Station · Lathe (1)")).to_be_attached()
     expect(page.get_by_role("row", name=f"Title, {TITLE}")).to_have_count(1)
     text = safe(page)
     assert "Station · Lathe (1)" in text and "Station: Lathe" in text
@@ -121,6 +121,12 @@ def app(page):
     created = datetime.fromisoformat(stamp)
     assert created.tzinfo is not None
     custom(page)
+    enter(page, "Search this page", "unmatched")
+    expect(page.get_by_role("group", name="No matches on this page.")).to_be_attached()
+    expect(page.get_by_role("row")).to_have_count(0)
+    assert "Station · Lathe (1)" not in safe(page)
+    enter(page, "Search this page", "lathe")
+    custom(page)
     enter(page, "Title (required)", "Draft for later")
     # Advance only this page's virtual browser clock. The UTC instant comes
     # from the actual persisted row, never the test machine's time zone.
@@ -128,6 +134,7 @@ def app(page):
     page.set_viewport_size({"width": 500, "height": 1580})
     relative = page.get_by_role("cell", name=f"Created, {stamp} · just now")
     expect(relative).to_be_attached()
+    expect(page.get_by_role("textbox", name="Search this page")).to_have_value("lathe")
     assert "Same page · table" not in safe(page)
     page.clock.fast_forward(65_000)
     expect(

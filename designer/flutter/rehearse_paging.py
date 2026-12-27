@@ -16,14 +16,14 @@ from playwright.sync_api import expect, sync_playwright
 
 HERE = Path(__file__).resolve().parent
 sys.path.insert(0, str(HERE))
-from rehearse import button, visit
+from rehearse import button, enter, visit
 from rehearse_visual import click, exchange, safe
 from rehearse_workshop import MODULE, READER, WRITER
 
 CORE = HERE.parents[1] / "flutter"
 HISTORY = runpy.run_path(str(CORE / "test_paged_history_live.py"))
 WEB = runpy.run_path(str(CORE / "test_browser.py"))
-VIEW = {READER: {"shared": {"kind": "table"}}}
+VIEW = {READER: {"shared": {"kind": "table", "search": True}}}
 
 
 def inert(page):
@@ -59,6 +59,7 @@ def design(page, root):
     expect(button(page, "Undo")).to_be_disabled()
     click(page, "Recent Result")
     click(page, "Table")
+    page.get_by_role("switch", name="Search this page").dispatch_event("click")
     with exchange(page, "op", "adaptive_layout") as review:
         click(page, "Review changes")
     request = review.value.request.post_data_json
@@ -105,10 +106,21 @@ def live(page, root):
             else None
         ),
     )
+    # Searching older records cannot cross the loaded page boundary.
+    query = page.get_by_role("textbox", name="Search this page")
+    enter(page, "Search this page", "Plane rail")
+    expect(page.get_by_role("group", name="No matches on this page.")).to_be_attached()
+    assert actions == []
     click(page, "Older")
     expect(page.get_by_role("row", name="Title, Plane rail")).to_be_attached()
     expect(button(page, "Older")).to_have_count(0)
+    expect(query).to_have_value("")
+    enter(page, "Search this page", "oak")
+    expect(page.get_by_role("row", name="Title, Cut oak")).to_be_attached()
+    expect(page.get_by_role("row", name="Title, Plane rail")).to_have_count(0)
+    assert actions == ["read"]
     click(page, "Newest")
+    expect(query).to_have_value("")
     expect(page.get_by_role("row", name="Title, Turn bowl")).to_be_attached()
     # Share the app team's interaction, including pending versus applied
     # station filters, the deliberate write and its return to the first page.

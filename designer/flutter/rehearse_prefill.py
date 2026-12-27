@@ -20,7 +20,7 @@ from rehearse_visual import MODULE, READER, click, exchange, pick, safe
 SOURCE = HERE / "fixtures" / MODULE
 WRITER = f"{MODULE}:create_activity"
 PREFILL = {READER: {"target": WRITER, "fields": {"activity.title": "title"}}}
-VIEW = {READER: {"shared": {"kind": "selection", "title": "title"}}}
+VIEW = {READER: {"shared": {"kind": "selection", "search": True, "title": "title"}}}
 TITLE = "Activity · Title (required)"
 AUTHOR = "Activity · Author (required)"
 SAVED = "Carve handle"
@@ -87,6 +87,7 @@ def configure(page, root):
     click(page, "Activities Result")
     click(page, "Selection")
     click(page, "title")
+    page.get_by_role("switch", name="Search this page").dispatch_event("click")
     expect(button(page, "Title field title")).to_be_attached()
     click(page, "Prefill a form")
     pick(page, "Destination form", "create_activity")
@@ -162,6 +163,12 @@ def copy_selection(page, root):
     pick(page, "Choose a record", f"1 · {SAVED}")
     expect(button(page, "Prefill form")).to_be_enabled()
     draft(page, DRAFT)
+    enter(page, "Search this page", "unmatched")
+    expect(button(page, "Prefill form")).to_have_count(0)
+    draft(page, DRAFT)
+    enter(page, "Search this page", "maya")
+    expect(button(page, "Prefill form")).to_have_count(0)
+    pick(page, "Choose a record", f"1 · {SAVED}")
     for decision in ("Cancel", "Replace fields"):
         button(page, "Prefill form").click()
         expect(button(page, "Replace fields")).to_be_enabled()
