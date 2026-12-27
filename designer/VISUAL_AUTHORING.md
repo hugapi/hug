@@ -6,6 +6,21 @@ installed workflow and recorded evidence. A widget test alone cannot close
 one. Use disposable projects. Leave beta installation to the coordinated
 three-wheel rehearsal. Do not modify existing sessions or personal files.
 
+## Try the activity workflow
+
+Copy [activities.py](flutter/fixtures/activities.py) into an empty scratch
+folder. In that folder run `hug design .` or `hug design --web .` with the
+matched development build. Select Export Activity and choose **Exclude
+tool**. Use **Insert content** to add a heading and a paragraph. Move
+Activities above the form. Select its result and choose a wide table with
+timestamp first. On the narrow preview choose cards with title and author.
+Review the change to `hug.layout.toml`, save and close studio.
+
+Run `hug ui .` or `hug web .` in that folder. Enter a fictional title and
+author, submit once and resize. Each new process begins with an empty list.
+The timestamp comes from Python. Excluding a tool changes this application’s
+layout and leaves the Python function accessible by name.
+
 ## Code first
 
 - [ ] Open the [activity module](flutter/fixtures/activities.py) by file and
@@ -97,6 +112,27 @@ development builds, unrelated to the active beta slots.
 | 985d4cb9 | 7485ea6f | Chromium repeated the guarded correction. A public form stayed put on invalid input and navigated once after success. Back returned to a cleared field. The test used a semantics event to refocus after Back. A separate narrow result mapping kept a completed interval at 15 minutes while an open interval advanced from 10 to 11 without rereading. |
 | 985d4cb9 | 7485ea6f | Twice linked and detached a shared card, changed only one heading, reset its narrow override and verified both saved states in an independent browser app at 390 and 1300 pixels. |
 
+### Further installed checks
+
+| Studio | Core and Flutter | Installed check |
+| --- | --- | --- |
+| 650cb567 | 7485ea6f | Chromium previewed six forms covering conditions, repeated records and references without imports or invented reference selections. |
+| 9b0d6adb | fc9638e8 | Isolated Linux app with the saved activity layout recorded one initial snapshot, one create and one subsequent snapshot using a Python call profiler. Resizing to 472 pixels and back to 1240 kept the row and unsent draft with no further calls. |
+| b1efff60 | 99184215 | Native studio selected Author, reviewed a desktop launch and focused that field. Stop returned control to studio. No submission occurred. |
+| b1efff60 | 99184215 | Chromium started blank, saved a typed collection, used a disposable editor to implement the stub, excluded a new public function and repeated the activity layout. A simulated lost refresh after a successful write left the unsent draft intact. Refresh retried only the read. |
+| b1efff60 | 99184215 | Chromium saved, undid, redid and reset narrow paragraph visibility. Crossing 599 and 600 pixels preserved the row and draft without new reads. Three image trials covered a mounted PNG, missing image and narrow page navigation. |
+| b1efff60 | 99184215 | Two sessions exercised correction and stale rejection. Cancel on a destructive action sent no POST. Confirm submitted once. Scoped CSS refused unsafe positioning and previewed without external requests. The saved HTML site linked both pages and calculated 45.0 for the international quote. |
+| 5308a576 | d8f4bcd6 | Chromium distinguished duplicate quote functions in two modules through search, review, cancellation and independent launch. A narrow field label was reset, reapplied and reopened. Resizing across the breakpoint preserved keys and values with no extra requests. One submission caused one write and one read. |
+
+On the b1efff60 Chromium replay, automated startup took 1.25 seconds,
+canvas to save took 7.85 seconds and an external edit appeared in both
+reopened panes in 0.96 seconds. These are one local automation run, with
+no human reading or decision time. The activity edit involved nine choices
+(one exclusion, two strings, one move, table and column order, cards and
+two roles), followed by explicit review and save. It required no duplicate
+schema, Python edit or page declaration. Width simulations do not establish
+physical device support.
+
 Reproduce with isolated launcher wrappers accepting `hug` followed by CLI
 arguments, one with studio and one with only the two runtime wheels.
 
@@ -109,11 +145,12 @@ python -IB flutter/rehearse_nested.py "$studio" --app-launcher "$runtime"
 The following independent workflows use the same two launchers.
 
 ```sh
-for trial in fields workshop views custom correction navigation elapsed reuse
+for trial in fields workshop views custom correction navigation elapsed reuse visibility field_target hierarchy image website
 do
     python -IB "flutter/rehearse_${trial}.py" "$studio" --app-launcher "$runtime" || exit 1
 done
 python -IB flutter/rehearse_focus.py "$studio"
+python -IB flutter/rehearse_inputs.py "$studio"
 ```
 
 The reference preview originally filled a numeric example ID before a
