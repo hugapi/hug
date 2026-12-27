@@ -36,11 +36,11 @@ if [[ ${HUG_APP_RENDERER-} == flutter ]]; then
     printf '\nFlutter apps and studio. Try hug-try records or hug-offline for a walkthrough.\n'
     hug-try() {
         if [[ $# == 0 ]]; then
-            printf '%s\n' 'Create a fresh private copy with hug-try records, hug-try team or hug-try blank.'
+            printf '%s\n' 'Create a fresh private copy with hug-try records, schedule, team or blank.'
             return
         fi
         if [[ $# != 1 ]]; then
-            printf '%s\n' 'Choose one of records, team or blank.' >&2
+            printf '%s\n' 'Choose one of records, schedule, team or blank.' >&2
             return 2
         fi
         local folder
@@ -57,10 +57,19 @@ Close the app. Run hug web . to see the same history. No alarms are sent.
 Use fictional tasks. Next try hug-try team from anywhere in this shell.
 GUIDE
                 ;;
+            schedule)
+                cat <<'GUIDE'
+Review file.py and hug.layout.toml. Run hug ui . or hug web .
+Try Saw at 2026-11-01T01:30 in Los Angeles. Choose earlier, then later.
+Filter During with 2026-11-01 in both fields. Both checks should appear.
+Use hug design . to change the timeline. No reminders are sent.
+GUIDE
+                ;;
             team)
                 cat <<'GUIDE'
 Inspect app.py and run hug check --strict app.py. When you trust the code,
-run hug-team here. It prints two temporary codes and starts the local app.
+run hug-team here. It prints two temporary codes and runs
+hug web --no-open --sign-in app.py for this process only.
 
 Keep the codes and private link to yourself. Open the complete URL in two
 browser profiles. Kim creates Cabinet. Jo selects Cabinet and starts a Cut.
@@ -71,7 +80,7 @@ GUIDE
             blank) printf '%s\n' 'Run hug design . to create a function or begin in your Python editor.' ;;
         esac
     }
-    complete -W 'records team blank' hug-try
+    complete -W 'records schedule team blank' hug-try
     hug-team() (
         set +x
         if [[ $# != 0 || ${PWD%/*} != "$HUG_BETA_HOME/projects" ||
@@ -100,6 +109,7 @@ For a semantic HTML form use hug web --html calculate_shipping.
 From any directory, try a fresh workspace. Each command enters a new folder,
 prints how to reopen it and leaves earlier copies and their databases alone.
   hug-try records   # A timestamped dataclass, a rule and persistent history
+  hug-try schedule  # A timeline and a calendar for inspection times
   hug-try team      # Two members, project search, shared edits and conflicts
   hug-team          # Run that trusted team copy locally with fresh codes
   hug-try blank     # Design first, then implement in your Python editor

@@ -3,12 +3,13 @@
 Run from the repository root on Linux with Python 3.12. Set
 `PREVIOUS_STUDIO` and `CANDIDATE_STUDIO` to the directories holding the
 two verified studio wheel files. Set `SDK` to the offline directory with
-the exact wheels pinned in `launcher.py`. The directories can be shared
+the exact wheels pinned in `launcher.py`. Set `CANDIDATE` to a current
+trial including the records, team and schedule samples. The directories can be shared
 only when both reports refer to the same studio wheel bytes.
 
 ```sh
 python3.12 -IB tools/beta/rehearse.py \
-  --flutter target/trial-be2eac09 target/trial-99184215 \
+  --flutter target/trial-be2eac09 "$CANDIDATE" \
   --previous-studio-wheels "$PREVIOUS_STUDIO" \
   --studio-wheels "$CANDIDATE_STUDIO" --aws-sdk "$SDK" --check-samples
 ```

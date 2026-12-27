@@ -147,3 +147,33 @@ wall-clock appointment resolve each local date separately. A repeating
 These helpers perform arithmetic when called. They never wake a sleeping
 phone, send alerts, retry a missed action or ask for permissions. Reliable
 background reminders need an OS scheduler or a separately managed service.
+
+## A timeline and calendar in the private beta
+
+Run `hug-try schedule` in a current beta terminal. This creates a fresh
+folder with two files. Review `file.py` for booking and storage and
+`hug.layout.toml` for the display. In a source checkout copy these two
+files from `examples/workshop_schedule` into an empty folder instead.
+Use fictional equipment.
+
+1. Start `hug ui .`. Schedule **Saw** for `2026-11-01T01:30` without
+   selecting an occurrence. In Los Angeles that time occurs twice. Pick
+   **earlier** and submit. The agenda refreshes once.
+2. Change the equipment to **Drill**, select **later** and submit again.
+   The clock reads 01:30 in both rows. The offsets differ by an hour.
+   Try `2026-03-08T02:15`. The skipped time cannot be booked.
+3. Enter `2026-11-01` as both dates in **During**. Submit to see both
+   inspections together. This is an explicit query. Rerun it after adding
+   another booking. Each view shows the first twenty matching rows ordered
+   by due time. An overdue check stays in the agenda.
+4. Close the application and run `hug web .`. It reads the same local
+   database. Inspect the instants with `hug run agenda` or run
+   `hug run during 2026-11-01 2026-11-01`.
+5. Open `hug design .` and try another view of Agenda. The named fields
+   belong to the Python result. The layout chooses how to display them.
+   The **upcoming** clock compares instants while the app is running.
+   It never schedules a notification.
+
+The form interprets entered wall times in the workshop zone, even on a
+device set to another zone. **Use now** copies the device's wall time.
+For this exercise type the specified times directly.

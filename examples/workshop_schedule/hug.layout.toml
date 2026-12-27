@@ -1,0 +1,18 @@
+[modules."file.py"]
+layout = "stack"
+
+[visual."file.py"]
+version = 1
+blocks = [
+  { kind = "heading", id = "shop", text = "Workshop inspections" },
+  { kind = "text", id = "zone", text = "Los Angeles time · No alerts are sent" },
+  { kind = "tool", id = "add", target = "file.py:schedule" },
+  { kind = "tool", id = "all", target = "file.py:agenda" },
+  { kind = "tool", id = "search", target = "file.py:during" },
+]
+
+[visual."file.py".results."file.py:agenda"]
+shared = { kind = "timeline", title = "equipment", time = "due", clock = "upcoming" }
+
+[visual."file.py".results."file.py:during"]
+shared = { kind = "calendar", title = "equipment", time = "due" }

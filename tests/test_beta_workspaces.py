@@ -37,6 +37,9 @@ class Workspaces(unittest.TestCase):
                 for path in [
                     "workshop_records/file.py",
                     "workshop_team/app.py",
+                    "workshop_schedule/file.py",
+                    "workshop_schedule/hug.layout.toml",
+                    "workshop_schedule/schedule.sqlite3",
                     "workshop_team/workshop.sqlite3",
                     "workshop_team/.env",
                     "../escape",
@@ -117,6 +120,12 @@ class Workspaces(unittest.TestCase):
                 f"{revision}/workshop_records", (second / "file.py").read_text()
             )
             self.assertFalse((second / "workshop.sqlite3").exists())
+            schedule = self.new("schedule", slot)
+            self.assertEqual(
+                {f.name for f in schedule.iterdir()}, {"file.py", "hug.layout.toml"}
+            )
+            for f in schedule.iterdir():
+                self.assertIn(f"{revision}/workshop_schedule/{f.name}", f.read_text())
             team = self.new("team", slot)
             self.assertEqual([p.name for p in team.iterdir()], ["app.py"])
             self.assertIn(f"{revision}/workshop_team", (team / "app.py").read_text())
