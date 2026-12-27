@@ -542,8 +542,34 @@ same list and submit it deliberately. A filter is never an access check.
 
 Start with `hug.store.memory()` for a disposable session. Choosing a file
 persists subsequent writes. Existing in-memory entries are separate.
-For pagination, filters and explicit authority use a [page](2.-message-board.md).
+For explicit authority and row corrections use a [page](2.-message-board.md).
 Try a [two-person workshop](workshop-team.md) in separate browser profiles.
+
+### Browse older entries without a page function
+
+Development build `474d2192` adds this to the automatic Flutter app.
+The earlier `a1de8d6c` beta uses the bounded list above. In the records
+example replace the existing reader and its refresh declaration together.
+
+```python
+def recent(cursor=None, limit=5, *, station: Literal["All", "Bench", "Lathe"] = "All") -> hug.Page[Task]:
+    where = {} if station == "All" else {"station": station}
+    return _tasks.recent(cursor, limit, where=where)
+
+
+hug.refresh(recent, after=record)
+```
+
+Open the whole module with `hug ui .` or `hug web .`. Save six entries,
+then choose **Older**. The reader gets a continuation for that filter.
+The client receives a temporary handle. Neither cursor nor limit becomes
+an editable field. Applying a filter starts over. Saving from an older
+page returns to the newest matching entries and retains pending choices.
+
+Keep the reader and at least one linked writer visible together. Declare
+the dataclass earlier in the same file. Use plain `cursor=None` and an
+integer literal limit from 1 to 100. Return a bounded `hug.Page`. A
+return annotation alone never opts application code into automatic reads.
 
 ## Inspect a record workflow without creating an entry
 

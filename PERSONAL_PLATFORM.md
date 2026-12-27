@@ -268,3 +268,26 @@ Five Dart analyzer notices in the archive were addressed separately.
 Analysis was clean and the same 143 widget checks passed after cleanup.
 The running beta still uses the frozen wheels. The archived manual's
 older optional Flutter wording is superseded by the default commands above.
+
+### Follow-up verification
+
+- The active beta passed [125 short editing histories](tests/test_workshop_sequences.py)
+  against the shared workshop. Each starts with its own disposable SQLite
+  database. Two writers alternate, reopen and keep separate observed
+  revisions. Check a valid finish, early finish, attempted reopening, note
+  edit and reload in every three-step combination. After each step compare
+  identity, revision, time, note, parent, count and the unrelated row with
+  an independent model. This tests the storage transition directly. The
+  separate browser exercise covers sign-in and the required handoff note.
+- Development commit 474d2192 adds [paged automatic history](docs/records.md#browse-older-entries-without-a-page-function).
+  Existing beta shells retain their bounded list. The new reader needs
+  an explicit refresh declaration and a visible writer. The inspector
+  keeps cursor and limit out of controls. The installed development wheels
+  passed five transport checks and 57 Flutter bridge checks. The
+  [installed interaction test](flutter/test_paged_history_live.py) passed
+  in 375-pixel Chromium and Linux KWin. The sequence checked an older page,
+  an applied filter, a second page, an unsent filter draft, a single write,
+  exactly one newest-page read and a new process reopening all five rows.
+  The development package reused the earlier compiled Flutter clients.
+  Source and CLI suites passed 331 tests. A matched editor update is
+  still required before delivering this addition to the beta.
