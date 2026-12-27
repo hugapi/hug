@@ -67,6 +67,21 @@ To test revocation, create an empty file called `Kim.revoked` beside
 `app.py`. Refresh as Kim. The next protected operation ends the session.
 Jo still has access. This cannot erase data already seen by Kim.
 
+## Leave a session cleanly
+
+Use **Sign out** before leaving a shared computer. Switching tabs keeps a
+draft. Navigating away or closing a tab asks the local server to sign out,
+but a crashed browser may never deliver that request. Back and Reload can
+require opening the original private link. Always sign in again after leaving.
+A fresh sign-in does not restore unsaved changes.
+
+The web server accepts eight active sessions. A member seeing a full-session
+message can sign out in another tab or wait for a place. Sessions expire
+after 30 minutes without activity or eight hours from sign-in, whichever
+comes first. Reads, including automatic polling, count as activity. The
+server checks again on the next operation. A page left open can still
+display the last data it received. Stop the server to retire all sessions.
+
 ## Change one rule and reopen
 
 Sign out as Jo and stop the server with Ctrl+C. In `start`,
