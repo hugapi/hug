@@ -11,6 +11,7 @@ pub use edit::plan;
 #[derive(Clone, Debug, PartialEq, Serialize)]
 pub struct Description {
     pub version: u8,
+    pub curated: bool,
     pub design: Design,
     pub results: BTreeMap<String, ResultShape>,
 }
@@ -30,11 +31,14 @@ pub struct Field {
 #[derive(Clone, Debug, Default, PartialEq, Serialize, Deserialize)]
 #[serde(default, deny_unknown_fields)]
 pub struct Design {
+    /// None follows discovery. An explicitly empty set never becomes automatic.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub members: Option<Vec<String>>,
     pub blocks: Vec<Block>,
     pub results: BTreeMap<String, Views>,
 }
 
-#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+#[derive(Clone, Debug, Default, PartialEq, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
 pub struct Block {
     pub id: String,
@@ -56,7 +60,7 @@ pub struct Views {
     pub wide: Option<View>,
 }
 
-#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+#[derive(Clone, Debug, Default, PartialEq, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
 pub struct View {
     pub kind: String,
@@ -163,6 +167,18 @@ fn describe_design(
             eligible.insert(format!("{scope}:{}", entry.name));
         }
     }
+    if let Some(members) = &design.members {
+        let mut seen = BTreeSet::new();
+        if members
+            .iter()
+            .any(|id| !eligible.contains(id) || !seen.insert(id))
+        {
+            return Err(
+                "Review curated members. Include only distinct eligible tools from this module."
+                    .into(),
+            );
+        }
+    }
     let mut results = BTreeMap::new();
     for symbol in symbols.iter().filter(|s| {
         s.path
@@ -211,7 +227,42 @@ fn describe_design(
     }
     Ok(Description {
         version: 1,
+        curated: CURATED,
         design,
         results,
     })
+}
+
+pub const CURATED: bool = true;
+
+/// Filter after inherited ordering and explicit hiding, never before.
+pub fn visible(
+    description: &Description,
+    scope: &str,
+    sections: &[super::Section],
+) -> Vec<super::Section> {
+    let allowed = description
+        .design
+        .members
+        .as_ref()
+        .map(|ids| ids.iter().collect::<BTreeSet<_>>());
+    sections
+        .iter()
+        .filter_map(|section| {
+            let names: Vec<_> = section
+                .names
+                .iter()
+                .filter(|name| {
+                    allowed
+                        .as_ref()
+                        .is_none_or(|set| set.contains(&format!("{scope}:{name}")))
+                })
+                .cloned()
+                .collect();
+            (!names.is_empty()).then(|| super::Section {
+                label: section.label.clone(),
+                names,
+            })
+        })
+        .collect()
 }

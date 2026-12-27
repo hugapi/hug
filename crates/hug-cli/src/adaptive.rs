@@ -167,7 +167,12 @@ pub(super) fn tools(
     symbols: &mut [source::Symbol],
     explain: bool,
 ) -> Result<ToolLayout, String> {
-    let (model, origins, visual) = resolve(root, path, symbols)?;
+    let Resolved {
+        model,
+        origins,
+        visual,
+        sections,
+    } = resolve(root, path, symbols)?;
     if explain && symbols.len() > 1 {
         for entry in &model.entries {
             if let Some(reason) = &entry.reason {
@@ -175,8 +180,7 @@ pub(super) fn tools(
             }
         }
     }
-    let sections = adaptive::sections(&model, &origins.organization);
-    if sections.is_empty() && !origins.organization.hidden.is_empty() {
+    if sections.is_empty() && visual.is_none() && !origins.organization.hidden.is_empty() {
         return Err(
             "All tools are hidden. Restore a tool in hug studio or edit hug.layout.toml.".into(),
         );
@@ -189,18 +193,14 @@ pub(super) fn tools(
     })
 }
 
-fn resolve(
-    root: &Path,
-    path: &Path,
-    symbols: &mut [source::Symbol],
-) -> Result<
-    (
-        adaptive::Model,
-        adaptive::settings::Origins,
-        Option<adaptive::visual::Description>,
-    ),
-    String,
-> {
+struct Resolved {
+    model: adaptive::Model,
+    origins: adaptive::settings::Origins,
+    visual: Option<adaptive::visual::Description>,
+    sections: Vec<Section>,
+}
+
+fn resolve(root: &Path, path: &Path, symbols: &mut [source::Symbol]) -> Result<Resolved, String> {
     let canonical = root.canonicalize().map_err(|e| e.to_string())?;
     let root = canonical.as_path();
     let parent = path.parent().ok_or("Choose a local module.")?;
@@ -230,7 +230,16 @@ fn resolve(
         let visual = adaptive::visual::describe(symbols, &settings, &module)?;
         (visual.design != adaptive::visual::Design::default()).then_some(visual)
     };
-    Ok((model, origins, visual))
+    let mut sections = adaptive::sections(&model, &origins.organization);
+    if let Some(desc) = &visual {
+        sections = adaptive::visual::visible(desc, &module, &sections);
+    }
+    Ok(Resolved {
+        model,
+        origins,
+        visual,
+        sections,
+    })
 }
 
 #[derive(serde::Serialize)]
@@ -290,9 +299,14 @@ pub(super) fn inspect(root: &Path, target: &str, json: bool) -> Result<u8, Strin
             "No public functions. Check __all__ and private names.".to_owned()
         }
         Registration::Undeclared => {
-            let (model, settings, _) = resolve(root, &path, &mut symbols)?;
+            let Resolved {
+                model,
+                origins: settings,
+                sections: chosen,
+                ..
+            } = resolve(root, &path, &mut symbols)?;
             origins = settings;
-            sections = adaptive::sections(&model, &origins.organization);
+            sections = chosen;
             let visible: std::collections::BTreeSet<_> =
                 sections.iter().flat_map(|section| &section.names).collect();
             let relative = symbols[0]
