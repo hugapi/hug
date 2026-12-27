@@ -443,24 +443,27 @@ class _RecentState extends State<_Recent> {
         for (final filter in _filters)
           Padding(
             padding: const EdgeInsets.only(top: 12),
-            child: DropdownButtonFormField<String>(
-              decoration: InputDecoration(
-                labelText: '${filter['label']} · $title',
+            child: Semantics(
+              container: true,
+              child: DropdownButtonFormField<String>(
+                decoration: InputDecoration(
+                  labelText: '${filter['label']} · $title',
+                ),
+                initialValue: _draft[filter['name']],
+                isExpanded: true,
+                items: [
+                  for (final choice in filter['choices'])
+                    DropdownMenuItem<String>(
+                      value: choice,
+                      child: Text(choice, overflow: TextOverflow.ellipsis),
+                    ),
+                ],
+                onChanged: (value) {
+                  if (value != null) {
+                    setState(() => _draft[filter['name']] = value);
+                  }
+                },
               ),
-              initialValue: _draft[filter['name']],
-              isExpanded: true,
-              items: [
-                for (final choice in filter['choices'])
-                  DropdownMenuItem<String>(
-                    value: choice,
-                    child: Text(choice, overflow: TextOverflow.ellipsis),
-                  ),
-              ],
-              onChanged: (value) {
-                if (value != null) {
-                  setState(() => _draft[filter['name']] = value);
-                }
-              },
             ),
           ),
         if (_filters.isNotEmpty)

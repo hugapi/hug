@@ -33,6 +33,10 @@ void main() {
         );
         await tester.pumpAndSettle();
         expect(find.text('Sign out'), findsNothing);
+        expect(
+          tester.widget<TextField>(find.byType(TextField)).autofillHints,
+          isNull,
+        );
         await tester.enterText(find.byType(TextField), 'Test A');
         await tester.tap(find.text('Sign in'));
         await tester.pumpAndSettle();
