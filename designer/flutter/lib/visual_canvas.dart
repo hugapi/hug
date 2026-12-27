@@ -1250,7 +1250,7 @@ class _CanvasState extends State<_Canvas> {
         children: [
           if (container)
             PopupMenuButton<VoidCallback>(
-              tooltip: 'Layer actions',
+              tooltip: 'Arrange, copy or ungroup',
               onSelected: (perform) => perform(),
               itemBuilder: (_) {
                 final siblings = model.owner(model.visible, id)!;
