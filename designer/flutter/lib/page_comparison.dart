@@ -63,6 +63,7 @@ class _ComparePage extends StatelessWidget {
 
   void _open(BuildContext context) {
     final style = _site();
+    final warning = doc['appearance_error'] as String?;
     final accent = style['accent'];
     if (accent != null && !RegExp(r'^#[a-fA-F0-9]{6}$').hasMatch(accent)) {
       ScaffoldMessenger.of(context).showSnackBar(
@@ -94,6 +95,9 @@ class _ComparePage extends StatelessWidget {
           body: SafeArea(
             child: VisualPreview(
               layout: 'single',
+              layers: warning == null ? _items(doc['appearance']) : const [],
+              appearanceWarning: warning,
+              pageSite: style,
               blocks: const [],
               selected: null,
               onSelect: (_) => throw StateError('Page preview is inert'),

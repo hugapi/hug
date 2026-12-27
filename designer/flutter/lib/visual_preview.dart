@@ -46,11 +46,15 @@ class VisualPreview extends StatefulWidget {
     this.canMove,
     this.layers = const [],
     this.pageBuilder,
+    this.pageSite,
+    this.appearanceWarning,
   });
 
   /// An authored page shares pane sizing and sample controls with the
   /// inferred canvas. Its Python structure is edited in the page inspector.
   final Widget Function(BuildContext context, String scene)? pageBuilder;
+  final Data? pageSite;
+  final String? appearanceWarning;
   final List<Data> blocks;
   final List<Data> layers;
   final String layout;
@@ -174,6 +178,11 @@ class VisualPreviewState extends State<VisualPreview> {
         padding: const EdgeInsets.fromLTRB(8, 0, 8, 8),
         child: Column(
           children: [
+            if (widget.appearanceWarning case final warning?)
+              Text(
+                warning,
+                style: TextStyle(color: Theme.of(context).colorScheme.error),
+              ),
             Padding(
               padding: const EdgeInsets.symmetric(horizontal: 4, vertical: 8),
               child: Row(
@@ -315,8 +324,20 @@ class _Pane extends StatelessWidget {
     final chain = selected == null
         ? null
         : VisualDesign.path(VisualGroups(canvas.blocks).display(), selected);
+    final site = canvas.pageSite;
+    final explicit = <String, dynamic>{
+      if (site?['accent'] != null) 'accent': site!['accent'],
+      if (site?['font'] == 'mono' || site?['font'] == 'serif')
+        'font': site!['font'],
+      if (site?['spacing'] != null) 'spacing': hugSiteSpacing(site!).toInt(),
+    };
     final layers = <Data>[
       ...canvas.layers,
+      if (explicit.isNotEmpty)
+        {
+          'scope': 'hug.site',
+          'rules': {'shared': explicit},
+        },
       if (chain != null)
         for (final step in chain)
           if (step.node['style'] != null)
@@ -403,7 +424,9 @@ class _Pane extends StatelessWidget {
                 ...entries(placementNames, placement),
                 const Divider(),
               ],
-              if (values.isEmpty)
+              if (site?['font'] == 'serif-headings')
+                const Text('Heading font · serif · hug.site'),
+              if (values.isEmpty && site?['font'] != 'serif-headings')
                 const Text('Automatic appearance. No matching style rules.'),
               ...entries(styleNames, values),
               if (MediaQuery.highContrastOf(context))
@@ -551,28 +574,32 @@ class _Pane extends StatelessWidget {
               ],
             ),
           ),
-          if (canvas.pageBuilder == null)
-            Row(
-              children: [
-                axis(
-                  'renderer',
-                  _renderers,
-                  options.renderer,
-                  (value) => options.renderer = value,
-                ),
-                axis(
-                  'platform',
-                  _platforms,
-                  options.platform,
-                  (value) => options.platform = value,
-                ),
+          Row(
+            children: [
+              axis(
+                'renderer',
+                _renderers,
+                options.renderer,
+                (value) => options.renderer = value,
+              ),
+              axis(
+                'platform',
+                _platforms,
+                options.platform,
+                (value) => options.platform = value,
+              ),
+              if (canvas.appearanceWarning == null)
                 IconButton(
                   tooltip: '$label style sources',
                   onPressed: () => sources(context),
-                  icon: const Icon(Icons.info_outline, size: 20),
+                  icon: Icon(
+                    Icons.info_outline,
+                    size: 20,
+                    semanticLabel: kIsWeb ? null : '$label style sources',
+                  ),
                 ),
-              ],
-            ),
+            ],
+          ),
           Expanded(
             child: ColoredBox(
               color: colors.surfaceContainer,
@@ -614,26 +641,26 @@ class _Pane extends StatelessWidget {
                                 data: theme,
                                 child: Material(
                                   color: theme.scaffoldBackgroundColor,
-                                  child: canvas.pageBuilder != null
-                                      ? Builder(
-                                          builder: (context) =>
-                                              canvas.pageBuilder!(
-                                                context,
-                                                options.scene.name,
-                                              ),
-                                        )
-                                      : HugAppearance(
-                                          layers: canvas.layers,
-                                          renderer: options.renderer,
-                                          platform: options.platformName,
-                                          child: _Screen(
+                                  child: HugAppearance(
+                                    layers: canvas.layers,
+                                    renderer: options.renderer,
+                                    platform: options.platformName,
+                                    child: canvas.pageBuilder != null
+                                        ? Builder(
+                                            builder: (context) =>
+                                                canvas.pageBuilder!(
+                                                  context,
+                                                  options.scene.name,
+                                                ),
+                                          )
+                                        : _Screen(
                                             canvas,
                                             options.scene,
                                             resizing,
                                             index,
                                             zoom,
                                           ),
-                                        ),
+                                  ),
                                 ),
                               ),
                             ),

@@ -156,6 +156,75 @@ Future<void> _save(WidgetTester t) async {
 
 void main() {
   testWidgets(
+    'Authored page follows each viewport and reports inherited and site appearance',
+    (t) async {
+      t.view.devicePixelRatio = 1;
+      t.view.physicalSize = const Size(1510, 1030);
+      addTearDown(t.view.reset);
+      final calls = <String>[];
+      await _open(t, (message) async {
+        calls.add(message['op']);
+        if (message['op'] == 'actors') return _project;
+        return {
+          ..._doc,
+          'appearance': <Data>[
+            {
+              'scope': 'project',
+              'rules': {
+                'shared': {'scale': 100, 'font': 'mono'},
+              },
+            },
+            {
+              'scope': 'app.py:home',
+              'rules': {
+                'native+narrow+ios': {'scale': 150},
+              },
+            },
+          ],
+          'site': {
+            'font': 'serif-headings',
+            'navigation': [
+              ['Home', '/'],
+            ],
+          },
+        };
+      });
+      await _click(t, 'Compare page sizes');
+      List<Text> titles() =>
+          t.widgetList<Text>(find.text('Community board')).toList();
+      final base = titles().first.style!.fontSize!;
+      expect(titles().last.style!.fontSize, closeTo(base * 1.5, 0.01));
+      expect(
+        titles().every((title) => title.style?.fontFamily == 'serif'),
+        isTrue,
+      );
+      await _tap(t, find.byTooltip('Preview 2 style sources'));
+      expect(find.text('Text size · 150%'), findsOneWidget);
+      expect(find.text('app.py:home · native+narrow+ios'), findsOneWidget);
+      expect(find.text('Inherits 100% from project · shared'), findsOneWidget);
+      expect(find.text('Heading font · serif · hug.site'), findsOneWidget);
+      await _click(t, 'Close');
+      await _tap(t, find.byTooltip('Preview 2 renderer'));
+      await t.tapAt(t.getCenter(find.text('Web').last));
+      await t.pumpAndSettle();
+      expect(titles().map((title) => title.style!.fontSize), [base, base]);
+      expect(calls, ['actors', 'open']);
+    },
+  );
+
+  testWidgets(
+    'Unreadable appearance warns without claiming automatic styling',
+    (t) async {
+      await _open(t, (message) async {
+        if (message['op'] == 'actors') return _project;
+        return {..._doc, 'appearance_error': 'Check hug.layout.toml.'};
+      });
+      await _click(t, 'Compare page sizes');
+      expect(find.text('Check hug.layout.toml.'), findsOneWidget);
+      expect(find.byTooltip('Preview 2 style sources'), findsNothing);
+    },
+  );
+  testWidgets(
     'Compare an unsaved page on two screens without running a reader or losing the draft',
     (t) async {
       t.view.devicePixelRatio = 1;
