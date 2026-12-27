@@ -2,9 +2,10 @@ part of 'pages.dart';
 
 /// Only inspected content and unsaved display choices enter the simulator.
 class _ComparePage extends StatelessWidget {
-  const _ComparePage(this.doc, {this.draft});
+  const _ComparePage(this.doc, {this.draft, this.connections});
   final Data doc;
   final _Draft? draft;
+  final _PageConnections? connections;
 
   Data _site() {
     final edit = draft;
@@ -61,7 +62,7 @@ class _ComparePage extends StatelessWidget {
     };
   }
 
-  void _open(BuildContext context) {
+  Future<void> _open(BuildContext context) async {
     final style = _site();
     final warning = doc['appearance_error'] as String?;
     final accent = style['accent'];
@@ -76,47 +77,75 @@ class _ComparePage extends StatelessWidget {
       return;
     }
     final root = _project(doc['page']['root'], []);
-    Navigator.push(
-      context,
-      MaterialPageRoute<void>(
-        fullscreenDialog: true,
-        builder: (context) => Scaffold(
-          appBar: AppBar(
-            leading: IconButton(
-              tooltip: 'Close page preview',
-              icon: const Icon(
-                Icons.close,
-                semanticLabel: kIsWeb ? null : 'Close page preview',
+    final placements = connections?.placements ?? const <String, String>{};
+    String? selected;
+    final route = MaterialPageRoute<String>(
+      fullscreenDialog: true,
+      builder: (context) => StatefulBuilder(
+        builder: (context, update) {
+          void select(String address) => update(() => selected = address);
+          return Scaffold(
+            appBar: AppBar(
+              leading: IconButton(
+                tooltip: 'Close page preview',
+                icon: const Icon(
+                  Icons.close,
+                  semanticLabel: kIsWeb ? null : 'Close page preview',
+                ),
+                onPressed: () => Navigator.pop(context),
               ),
-              onPressed: () => Navigator.pop(context),
+              title: const Text('Page preview'),
             ),
-            title: const Text('Page preview'),
-          ),
-          body: SafeArea(
-            child: VisualPreview(
-              layout: 'single',
-              layers: warning == null ? _items(doc['appearance']) : const [],
-              appearanceWarning: warning,
-              pageSite: style,
-              blocks: const [],
-              selected: null,
-              onSelect: (_) => throw StateError('Page preview is inert'),
-              onMove: (_, _) => throw StateError('Page preview is inert'),
-              pageBuilder: (context, scene) {
-                final theme = hugSiteTheme(context, style);
-                return Theme(
-                  data: theme,
-                  child: Material(
-                    color: theme.scaffoldBackgroundColor,
-                    child: _PageScreen(root, style, scene),
+            body: SafeArea(
+              child: Column(
+                children: [
+                  if (placements.isNotEmpty)
+                    _PlacementBar(placements, selected, select),
+                  Expanded(
+                    child: VisualPreview(
+                      layout: 'single',
+                      layers: warning == null
+                          ? _items(doc['appearance'])
+                          : const [],
+                      appearanceWarning: warning,
+                      pageSite: style,
+                      blocks: const [],
+                      selected: null,
+                      onSelect: (_) =>
+                          throw StateError('Page preview is inert'),
+                      onMove: (_, _) =>
+                          throw StateError('Page preview is inert'),
+                      pageBuilder: (context, scene) {
+                        final theme = hugSiteTheme(context, style);
+                        return Theme(
+                          data: theme,
+                          child: Material(
+                            color: theme.scaffoldBackgroundColor,
+                            child: _PageScreen(
+                              root,
+                              style,
+                              scene,
+                              placements,
+                              selected,
+                              select,
+                            ),
+                          ),
+                        );
+                      },
+                    ),
                   ),
-                );
-              },
+                ],
+              ),
             ),
-          ),
-        ),
+          );
+        },
       ),
     );
+    final address = await Navigator.push(context, route);
+    if (address == null || !placements.containsKey(address)) return;
+    // Allow the previous route to restore its focus before the deliberate jump.
+    await route.completed;
+    if (context.mounted) connections!.focus(address);
   }
 
   @override
@@ -128,7 +157,17 @@ class _ComparePage extends StatelessWidget {
 }
 
 class _PageScreen extends StatelessWidget {
-  const _PageScreen(this.root, this.site, this.scene);
+  const _PageScreen(
+    this.root,
+    this.site,
+    this.scene,
+    this.placements,
+    this.selected,
+    this.select,
+  );
+  final Map<String, String> placements;
+  final String? selected;
+  final ValueChanged<String> select;
   final Data root, site;
   final String scene;
 
@@ -177,6 +216,23 @@ class _PageScreen extends StatelessWidget {
                           ? null
                           : hugSiteSpacing(site),
                       render: (node) => _control(context, node),
+                      present: placements.isEmpty
+                          ? null
+                          : (node, child) {
+                              final address = _address(
+                                node['_path'] as List<int>,
+                              );
+                              if (!placements.containsKey(address))
+                                return child;
+                              return _Placement(
+                                selected: selected == address,
+                                address: address,
+                                onTap: () => select(address),
+                                child: _group(node)
+                                    ? child
+                                    : IgnorePointer(child: child),
+                              );
+                            },
                     ),
                   ],
                 ],
@@ -253,4 +309,119 @@ class _PageScreen extends StatelessWidget {
         return const Text('Dynamic content · Inspect in Python');
     }
   }
+}
+
+class _PlacementBar extends StatelessWidget {
+  const _PlacementBar(this.placements, this.selected, this.select);
+
+  final Map<String, String> placements;
+  final String? selected;
+  final ValueChanged<String> select;
+
+  @override
+  Widget build(BuildContext context) => Padding(
+    padding: const EdgeInsets.symmetric(horizontal: 12),
+    child: Wrap(
+      spacing: 12,
+      crossAxisAlignment: WrapCrossAlignment.center,
+      children: [
+        PopupMenuButton<String>(
+          tooltip: 'Select layer',
+          initialValue: selected,
+          itemBuilder: (_) => [
+            for (final entry in placements.entries)
+              PopupMenuItem(value: entry.key, child: Text(entry.value)),
+          ],
+          onSelected: select,
+          child: const SizedBox(
+            height: 48,
+            child: Row(
+              mainAxisSize: MainAxisSize.min,
+              children: [Text('Select layer'), Icon(Icons.arrow_drop_down)],
+            ),
+          ),
+        ),
+        Semantics(
+          liveRegion: true,
+          child: Text(
+            selected == null
+                ? 'Click a component to select it.'
+                : 'Selected · ${placements[selected]}',
+            maxLines: 2,
+            overflow: TextOverflow.ellipsis,
+          ),
+        ),
+        TextButton.icon(
+          onPressed: selected == null
+              ? null
+              : () => Navigator.pop(context, selected),
+          icon: const Icon(Icons.my_location),
+          label: const Text('Show in page'),
+        ),
+      ],
+    ),
+  );
+}
+
+/// Paint the outline over the same bounds used by the running application.
+/// Selection never requests focus from either viewport or the keyboard menu.
+class _Placement extends StatefulWidget {
+  const _Placement({
+    required this.address,
+    required this.selected,
+    required this.onTap,
+    required this.child,
+  });
+  final String address;
+  final bool selected;
+  final VoidCallback onTap;
+  final Widget child;
+
+  @override
+  State<_Placement> createState() => _PlacementState();
+}
+
+class _PlacementState extends State<_Placement> {
+  @override
+  void initState() {
+    super.initState();
+    if (widget.selected) reveal();
+  }
+
+  @override
+  void didUpdateWidget(_Placement oldWidget) {
+    super.didUpdateWidget(oldWidget);
+    if (widget.selected &&
+        (!oldWidget.selected || widget.address != oldWidget.address))
+      reveal();
+  }
+
+  void reveal() {
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      if (mounted && widget.selected)
+        Scrollable.ensureVisible(context, alignment: 0.15);
+    });
+  }
+
+  @override
+  Widget build(BuildContext context) => MouseRegion(
+    cursor: SystemMouseCursors.click,
+    child: GestureDetector(
+      excludeFromSemantics: true,
+      behavior: HitTestBehavior.opaque,
+      onTap: widget.onTap,
+      child: DecoratedBox(
+        position: DecorationPosition.foreground,
+        decoration: BoxDecoration(
+          border: widget.selected
+              ? Border.all(
+                  color: Theme.of(context).colorScheme.primary,
+                  width: 3,
+                )
+              : null,
+        ),
+        child: widget.child,
+      ),
+    ),
+  );
 }

@@ -9,8 +9,10 @@ class _PageConnections {
     for (final layer in _layers(root)) {
       final node = layer.node;
       if (node['kind'] == 'table') tables.add(layer);
-      if (_routeOf(node) != null || _property(node, 'section') != null) {
-        _anchors[_address(layer.path)] = GlobalKey();
+      if (_selectable(node)) {
+        final address = _address(layer.path);
+        placements[address] = _name(layer);
+        _anchors[address] = GlobalKey();
       }
       if (node['kind'] == 'form' && node['binding'] is String) {
         final String binding = node['binding'];
@@ -36,6 +38,17 @@ class _PageConnections {
     }
   }
 
+  // Use the authored placements, never children projected from a definition.
+  final placements = <String, String>{};
+  bool _selectable(Data node) => switch (node['kind']) {
+    'heading' || 'text' => _property(node, 'text') != null,
+    'section' ||
+    'form_section' ||
+    'table_section' => _property(node, 'section') != null,
+    'row' || 'column' || 'form' || 'table' || 'link' || 'image' => true,
+    _ => false,
+  };
+
   final _targets = <String, List<_Layer>>{};
   final _anchors = <String, GlobalKey>{};
 
@@ -53,7 +66,8 @@ class _PageConnections {
       'section' ||
       'table_section' ||
       'form_section' => 'section ${_property(node, 'section')}',
-      _ => 'table ${node['target']}',
+      'table' => 'table ${node['target']}',
+      _ => node['kind'],
     };
     return '$title · ${_address(layer.path)}';
   }
