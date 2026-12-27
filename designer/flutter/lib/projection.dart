@@ -16,7 +16,7 @@ String? inputKind(Data field) {
     'date' => 'date',
     'time' => 'time',
     'datetime-local' => 'datetime',
-    'text' || 'email' => 'str',
+    'text' || 'email' || 'textarea' => 'str',
     'checkbox' => 'bool',
     'repeatable_text' when field['max_items'] is int => 'strings',
     'select'
@@ -62,7 +62,16 @@ Data projection(Data doc, Data draft) {
       'hint': props?['hint'] ?? inferred['hint']['value'],
       'kind': kind,
       if (kind == 'strings') 'max_items': field['max_items'],
-      if (props?['rows'] != null) 'rows': props['rows'],
+      if ((props?['rows'] ?? doc['preview_rows']?[name] ?? field['rows'])
+          case final int rows)
+        'rows': rows,
+      if (field['duration_unit'] case final String unit) 'duration_unit': unit,
+      if (field['requires_positive'] case final String source)
+        'available_if': {
+          'field': source,
+          'op': 'positive',
+          'message': 'Enter a positive value first.',
+        },
       if (field['bounds'] != null) 'bounds': field['bounds'],
       if (field['reference'] == true) 'reference': true,
       'required': field['required'],

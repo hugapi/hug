@@ -177,6 +177,17 @@ void main() {
       )) {
         expect(input.enabled, isFalse);
       }
+      doc['fields'][0]['control'] = 'textarea';
+      doc['preview_rows'] = {'parcel.weight': 3};
+      expect(projection(doc, {})['fields'][0]['rows'], 3);
+      expect(
+        projection(doc, {
+          'fields': {
+            'parcel.weight': {'rows': 6},
+          },
+        })['fields'][0]['rows'],
+        6,
+      );
       doc['fields'][0]['name'] = 'parcel._weight';
       defaults['order']['value'] = ['parcel._weight', 'tags'];
       expect(() => projection(doc, {}), throwsFormatException);
