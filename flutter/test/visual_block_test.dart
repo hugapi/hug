@@ -64,6 +64,91 @@ Future<void> _tap(WidgetTester t, Finder finder) async {
 }
 
 void main() {
+  testWidgets('Crowded rows wrap labels in reading order and stack on phones', (
+    t,
+  ) async {
+    t.platformDispatcher.textScaleFactorTestValue = 1.6;
+    addTearDown(t.platformDispatcher.clearTextScaleFactorTestValue);
+    final session = _Session();
+    await session.open(t, {
+      'kind': 'row',
+      'visual_block': true,
+      'gap': 128,
+      'children': [
+        for (var i = 0; i < 8; i++)
+          {'kind': 'label', 'text': 'Stop $i', 'padding': i.isEven ? 8 : 0},
+      ],
+    });
+    for (final width in [840.0, 390.0, 840.0]) {
+      t.view.physicalSize = Size(width, 1080);
+      await t.pumpAndSettle();
+      Rect? previous;
+      var adjacent = false;
+      for (var i = 0; i < 8; i++) {
+        final label = t.getRect(find.text('Stop $i'));
+        expect(label.width, greaterThan(0));
+        expect(label.right, lessThanOrEqualTo(width));
+        if (previous != null) {
+          if (label.top >= previous.bottom) {
+            expect(label.top - previous.bottom, greaterThanOrEqualTo(128));
+          } else {
+            adjacent = true;
+            expect(label.left - previous.right, greaterThanOrEqualTo(128));
+          }
+        }
+        previous = label;
+      }
+      expect(adjacent, width == 840);
+      expect(t.takeException(), isNull);
+    }
+    expect(session.reads + session.writes, 0);
+  });
+
+  testWidgets(
+    'Unwrapped rows scroll past large gaps without losing text or drafts',
+    (t) async {
+      final session = _Session();
+      await session.open(t, const {
+        'kind': 'row',
+        'visual_block': true,
+        'wrap': false,
+        'gap': 128,
+        'children': [
+          {'kind': 'label', 'text': 'Start', 'flex': 2},
+          {'kind': 'spacer', 'min_width': 32, 'max_width': 32},
+          {'kind': 'text', 'text': 'End', 'padding': 8},
+          _writer,
+          _reader,
+        ],
+      });
+      final start = find.text('Start'), end = find.text('End');
+      // The wider view still allocates the original 2/6 share after four gaps.
+      final wide = (1024 - 32 - 4 * 128) * 2 / 6;
+      expect(t.getSize(start).width, wide);
+      await t.enterText(find.byType(TextField), 'Painting');
+      t.view.physicalSize = const Size(390, 844);
+      await t.pumpAndSettle();
+      FocusManager.instance.primaryFocus?.unfocus();
+      await t.pumpAndSettle();
+      await t.ensureVisible(start);
+      await t.pumpAndSettle();
+      expect(t.getSize(start).width, greaterThan(0));
+      expect(t.getSize(end).width, greaterThan(0));
+      expect(t.getRect(end).left - t.getRect(start).right, 2 * 128 + 32 + 8);
+      final before = t.getRect(end).left;
+      await t.drag(start, const Offset(-150, 0));
+      await t.pumpAndSettle();
+      expect(t.getRect(end).left, lessThan(before));
+      t.view.physicalSize = const Size(1024, 960);
+      await t.pumpAndSettle();
+      expect(t.getSize(start).width, wide);
+      expect(find.text('Painting'), findsOneWidget);
+      expect(session.reads, 1);
+      expect(session.writes, 0);
+      expect(t.takeException(), isNull);
+    },
+  );
+
   testWidgets('Field target changes leave the draft intact without running', (
     t,
   ) async {

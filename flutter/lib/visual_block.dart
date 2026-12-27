@@ -36,12 +36,13 @@ double _number(VisualNode node, String key, double fallback) =>
 
 // Child slots may be much narrower than a submit or refresh control. Scroll
 // the owning view instead of clipping the control or mounting it twice.
-double _naturalWidth(VisualNode node) {
+double _naturalWidth(VisualNode node, {double content = 0}) {
   final pad = _number(node, 'padding', node['kind'] == 'card' ? 16 : 0);
   final minimum = switch (node['kind']) {
     'tool' || 'table' || 'form' => 280.0,
     'tabs' => 160.0,
-    _ => 0.0,
+    'spacer' => 0.0,
+    _ => content,
   };
   return minimum + 2 * pad;
 }
@@ -449,6 +450,10 @@ class HugVisualBlock extends StatelessWidget {
               'stack',
             }.contains(child['kind']);
         if (across) {
+          // Gaps can consume the entire row. Reserve three em for content
+          // before padding so Wrap can start a new run (or scroll if locked).
+          // A spacer still yields its flexible space before content disappears.
+          final content = 3 * MediaQuery.textScalerOf(context).scale(16);
           for (var i = 0; i < children.length;) {
             if (full(children[i])) {
               i++;
@@ -471,7 +476,7 @@ class HugVisualBlock extends StatelessWidget {
               final min = math.max(
                 _number(child, 'min_width', 0),
                 math.min(
-                  _naturalWidth(child),
+                  _naturalWidth(child, content: content),
                   _number(child, 'max_width', double.infinity),
                 ),
               );
