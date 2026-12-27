@@ -9,6 +9,7 @@ mod jump;
 mod layout;
 mod library;
 mod library_workspace;
+mod model_edit;
 mod pages;
 mod pipe;
 mod refresh;
