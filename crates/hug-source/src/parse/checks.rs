@@ -3,6 +3,8 @@
 mod keys;
 mod record_types;
 mod siblings;
+pub(super) mod storage;
+pub use storage::StorageField;
 #[path = "tables.rs"]
 mod tables;
 use super::{aliases, exports, hover, source};
@@ -866,6 +868,26 @@ fn analyze(
                         "Cannot verify this record refresh from source.",
                         "Use hug.refresh(recent, after=save) once with a list reader and distinct earlier public writers. Only optional keyword-only string Literal filters are allowed. Use after=(save, correct) for several writers.",
                     );
+                }
+                if text.contains("collection") {
+                    let mut issues = vec![];
+                    storage::collect(
+                        body,
+                        &exports,
+                        &checks.hints,
+                        bindings.get_or_insert_with(|| super::bindings::Names::collect(body)),
+                        |code, range, root, help| issues.push((code, range, root, help)),
+                    );
+                    for (code, range, root, help) in issues {
+                        checks.report(
+                            code,
+                            "unresolved",
+                            range,
+                            Some(root),
+                            "Unsupported stored field declaration.",
+                            help,
+                        );
+                    }
                 }
                 record_types::check(
                     &mut checks,

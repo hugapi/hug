@@ -8,7 +8,7 @@ use ruff_python_ast::{Expr, Stmt};
 use ruff_text_size::{Ranged, TextRange};
 use std::collections::{BTreeMap, BTreeSet};
 
-fn imported(body: &[Stmt], module: Option<&str>, name: &str) -> bool {
+pub(super) fn imported(body: &[Stmt], module: Option<&str>, name: &str) -> bool {
     body.iter().any(|stmt| match stmt {
         Stmt::ImportFrom(i) if i.level == 0 && i.module.as_deref() == module => i
             .names
