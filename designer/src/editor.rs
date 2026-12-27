@@ -472,7 +472,14 @@ impl Project {
             } => {
                 let mut runner = control()?;
                 let t = self.target(target)?;
-                return runner.review(target, &t.source, &t.name, &revision, surface, focus_node);
+                return runner.review_local(
+                    target,
+                    &t.source,
+                    &t.name,
+                    &revision,
+                    surface,
+                    (focus_node, self.scope.recursive()),
+                );
             }
             Action::Run {
                 target,

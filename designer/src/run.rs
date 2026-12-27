@@ -1,6 +1,7 @@
 //! Explicitly trusted local runs. Neither a draft nor an opened project
 //! authorizes an import. The browser never supplies a path or an argument.
 mod adaptive;
+mod eligibility;
 mod focus;
 pub(crate) use focus::Focus;
 mod examples;
@@ -118,6 +119,7 @@ fn page_placeholder(
 }
 
 struct Review {
+    check_siblings: bool,
     unfinished: Option<String>,
     imports: Vec<libraries::Import>,
     target: usize,
@@ -301,13 +303,18 @@ impl Running {
             return Err(STALE.into());
         }
         let cmd = review.command(hug)?;
-        if version(
-            &review.source,
-            &Snapshot::read(&review.source)?,
-            review.page,
-        )? != review.revision
-        {
+        let snapshot = Snapshot::read(&review.source)?;
+        if version(&review.source, &snapshot, review.page)? != review.revision {
             return Err(STALE.into());
+        }
+        if review.check_siblings {
+            let bytes = snapshot.source_bytes()?;
+            eligibility::standalone(
+                &review.source,
+                &review.name,
+                std::str::from_utf8(&bytes).map_err(|_| STALE)?,
+                true,
+            )?;
         }
         Self::spawn(cmd, review.describe(), review.kind, review.route)
     }
@@ -550,15 +557,31 @@ impl Runner {
         Ok(())
     }
 
-    pub fn review(
+    pub fn review_local(
         &mut self,
         target: usize,
         source: &Path,
         name: &str,
         revision: &str,
         surface: Option<Surface>,
-        focus_node: Option<String>,
+        local: (Option<String>, bool),
     ) -> Result<Value, String> {
+        self.review(target, source, name, revision, surface, Some(local))
+    }
+
+    // Example and interface tests use separate review paths. A live Run
+    // supplies its trusted discovery scope, never one chosen by a client.
+    fn review(
+        &mut self,
+        target: usize,
+        source: &Path,
+        name: &str,
+        revision: &str,
+        surface: Option<Surface>,
+        local: Option<(Option<String>, bool)>,
+    ) -> Result<Value, String> {
+        let standalone = local.is_some();
+        let (focus_node, directory) = local.unwrap_or_default();
         self.reap()?;
         if self.running.is_some() {
             return Err("Stop the current application before starting another.".into());
@@ -611,6 +634,12 @@ impl Runner {
             {
                 return Err("Cannot verify a standalone function. Review the application’s imports and route registrations in Python.".into());
             }
+            if standalone {
+                if symbol.has_private_input {
+                    return Err("This function has private inputs. Open its authored application to preserve provider bindings.".into());
+                }
+                eligibility::standalone(source, name, text, directory)?;
+            }
             let selected = hug_source::selected_text(&symbol);
             hug_render::preview::candidate(&selected, snapshot.toml()).map_err(|_| STALE)?;
             surface.kind()
@@ -658,6 +687,7 @@ impl Runner {
             focus::page(&doc["page"]["root"], address)?;
         }
         let review = Review {
+            check_siblings: directory && surfaces.is_empty(),
             unfinished,
             imports: if page {
                 libraries::imports(source, &self.hug)?
@@ -817,6 +847,7 @@ mod tests {
     fn pending() -> Runner {
         let mut runner = Runner::new(Path::new("unavailable"));
         runner.review = Some(Review {
+            check_siblings: false,
             unfinished: None,
             imports: Vec::new(),
             target: 0,
