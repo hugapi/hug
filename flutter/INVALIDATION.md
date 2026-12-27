@@ -75,3 +75,30 @@ The browser trial opts a disposable workshop into peer notices. It verifies
 checks on tab return and explicit request, no implicit table read, intact
 correction drafts, manual refresh, refusal of stale edits, sign-out,
 reconnect without write replay and revocation.
+
+## Waiting for peer changes
+
+A successful web sign-in advertises `wait_changes` only on a page with
+opted-in tables. The client may request a wait for unique placement IDs
+after a successful read of each. A response names only requested tables
+whose dirty flag is set. It contains no row, member, audience or count.
+A failed refresh keeps an existing subscription and any pending notice.
+Permission denial ends the session and wakes its wait without revealing
+the flags. The existing one-shot `check_changes` remains available.
+
+The server parks at most one request per session and eight in total.
+A second concurrent wait gets a busy reply. The wait releases the shared
+lock for other actions. It sleeps up to twenty seconds, bounded further by
+idle and absolute session expiry. This is a wait budget. Time spent acquiring
+the lock and checking access can add latency. Both before and after waiting,
+the server checks the current identity and page bindings. A wait neither
+reads a table nor extends the idle lifetime.
+
+Run `python -IB flutter/test_wait_changes.py` with the matching installed
+core. Eight backend tests passed in twenty consecutive runs, including
+a write while all eight sessions waited, audience changes, failed refresh,
+reader denial, expiry, sign-out and shutdown. In a separate loopback
+HTTP rehearsal, a closed tab reproduced a broken pipe during reply delivery.
+The server now discards disconnected replies without dispatching again.
+Ctrl+C woke both remaining waits with denials and the process exited
+without a traceback. These checks cover one local server process only.

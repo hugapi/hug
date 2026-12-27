@@ -30,7 +30,7 @@ Review or move the live alias to its previous version. Data remains unchanged.",
 Review permanent removal of the function and every version. Logs and roles remain.",
         "library" => "Usage: hug library MODULE[.FUNCTION] [--only] [--json] [--root DIRECTORY]
        hug library MODULE --project --root DIRECTORY [--json]
-       hug library --search TEXT [--root DIRECTORY] [--json]
+       hug library --search TEXT [--root DIRECTORY] [--package NAME] [--json]
 Search a local project by name, path, public signature or summary without importing it.
 Use --project to browse one module with the same directory exclusions as project
 search. Try hug library parcels --project --root src --json. This reads source only.
@@ -149,6 +149,7 @@ Try hug docs . --build site to export into a new directory."
 Open a trusted Flutter app on loopback with hug[app]. Try hug web calculate_shipping.
 Use hug web --html TARGET for server-rendered HTML from the base wheel.
 Use --no-open to print the private URL. Stop the server with Ctrl+C.
+Use hug web --project-browser . [--package NAME] to review a module before import.
 Use hug web . to open local tools or browse modules before choosing one.
 Use --page /review FILE.py to select a fixed page and --sign-in for a protected page.
 --preview shows a source-only HTML sample without importing or submitting.
@@ -159,6 +160,7 @@ Use hug serve for JSON endpoints. This command does not publish your app."
             "Usage: hug ui [--page /PATH] [--sign-in] TARGET
 Open a trusted Flutter desktop application with hug[app]. Try hug ui calculate_shipping.
 Use hug web TARGET for a browser. A bare FILE.py opens a declared page app or its public tools.
+Use hug ui --project-browser . [--package NAME] to review a module before import.
 Use hug ui . to browse local modules, or FILE.py:FUNCTION to select one function.
 Try hug ui --page /review --sign-in FILE.py for a protected page.
 Use hug web FILE.py for a browser app or hug web --html FILE.py for a website.

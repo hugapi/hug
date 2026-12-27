@@ -20,7 +20,7 @@ helpers = runpy.run_path(str(HERE / "test_browser.py"))
 click, frames, type_in = (helpers[name] for name in ("click", "frames", "type_in"))
 
 
-def exercise(browser, url, root, codes, *, trial=None, peers=False):
+def exercise(browser, url, root, codes, *, trial=None, peers=True, watch=False):
     origin = urlsplit(url)
     assert origin.hostname == "127.0.0.1" and origin.fragment
     assert origin.scheme == ("https" if trial else "http")
@@ -114,6 +114,11 @@ def exercise(browser, url, root, codes, *, trial=None, peers=False):
     expect(
         kim.locator("flt-semantics").get_by_text("Project ready.", exact=False)
     ).to_be_attached()
+    if watch:
+        subscription = kim.get_by_role("checkbox", name=re.compile("Watch for changes"))
+        expect(subscription).not_to_be_checked()
+        subscription.dispatch_event("click")
+        expect(subscription).to_be_checked()
     click(jo, "Choose Project")
     type_in(jo, "Search Project", "bin")
     click(jo, "Search")
@@ -121,11 +126,18 @@ def exercise(browser, url, root, codes, *, trial=None, peers=False):
     choose(jo, "Task (required)", "Cut")
     click(jo, "Start session")
     row(jo, 1, "Running")
-    return_to_tab(kim)
+    if not watch:
+        return_to_tab(kim)
     if peers:
         banner = re.compile("New data available. Refresh to update.")
         expect(kim.get_by_role("group", name=banner)).to_be_attached()
-        assert ka[-1] == "check_changes" and ka.count("read") == 1
+        if watch:
+            assert ka[-1] == "wait_changes"
+            subscription.dispatch_event("click")
+            expect(subscription).not_to_be_checked()
+        else:
+            assert ka[-1] == "check_changes"
+        assert ka.count("read") == 1
         click(kim, "Refresh")
     row(kim, 1, "Running")
     check_retention(jo)
@@ -238,7 +250,7 @@ def exercise(browser, url, root, codes, *, trial=None, peers=False):
         "sign_in",
         "read",
         "create_project",
-        *(["check_changes"] if peers else []),
+        *(["wait_changes" if watch else "check_changes"] if peers else []),
         "read",
         "read",
         "read",
@@ -337,7 +349,9 @@ if __name__ == "__main__":
     parser.add_argument("--venv", type=Path, required=True)
     parser.add_argument("--chromium", type=Path)
     parser.add_argument("--history-only", action="store_true")
-    parser.add_argument("--peer-notices", action="store_true")
+    mode = parser.add_mutually_exclusive_group()
+    mode.add_argument("--peer-notices", action="store_true")
+    mode.add_argument("--watch", action="store_true")
     parser.add_argument(
         "--exercise-bfcache",
         action="store_true",
@@ -347,13 +361,10 @@ if __name__ == "__main__":
     with tempfile.TemporaryDirectory() as folder, sync_playwright() as driver:
         root = Path(folder)
         shutil.copy(HERE.parent / "examples/workshop_team/app.py", root)
-        if args.peer_notices:
+        if not (args.peer_notices or args.watch):
             source = root / "app.py"
             source.write_text(
-                source.read_text().replace(
-                    "refresh_on=(begin.success, change.success),",
-                    'refresh_on=(begin.success, change.success), notify_peers="workshop",',
-                )
+                source.read_text().replace('            notify_peers="workshop",\n', "")
             )
         codes = {name: secrets.token_hex(16) for name in ("Kim", "Jo")}
         venv = args.venv.resolve() / "bin"
@@ -380,7 +391,14 @@ if __name__ == "__main__":
                         if args.exercise_bfcache:
                             history(browser, url, codes["Jo"], require_cache=True)
                         if not args.history_only:
-                            exercise(browser, url, root, codes, peers=args.peer_notices)
+                            exercise(
+                                browser,
+                                url,
+                                root,
+                                codes,
+                                peers=args.peer_notices or args.watch,
+                                watch=args.watch,
+                            )
                     except (Error, AssertionError) as failure:
                         # Browser diagnostics may include private login fields.
                         report = str(failure).partition("Aria snapshot:")[0]

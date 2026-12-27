@@ -11,6 +11,7 @@ import 'sign_in.dart';
 import 'tool_browser.dart';
 import 'visual_block.dart';
 
+part 'change_watch.dart';
 part 'mounted_image.dart';
 part 'row_editor.dart';
 part 'site_navigation.dart';
@@ -55,11 +56,13 @@ class _PageState extends State<ApplicationPage> {
   String? _access;
   String? _ended;
   bool _canSignOut = false;
+  _ChangeWatch? _watch;
   _Connection _connection = _Connection.ready;
 
   Future<Data> _request(Data message) async {
     if (_ended != null) return {'denied': true};
-    if (message['action'] == 'check_changes' &&
+    if ((message['action'] == 'check_changes' ||
+            message['action'] == 'wait_changes') &&
         (_connection == _Connection.interrupted ||
             _connection == _Connection.checking)) {
       return {};
@@ -73,7 +76,10 @@ class _PageState extends State<ApplicationPage> {
     try {
       response = await widget.request({...message, 'access': ?_access});
     } catch (_) {
-      if (mounted && _canSignOut && _ended == null) {
+      if (message['action'] != 'wait_changes' &&
+          mounted &&
+          _canSignOut &&
+          _ended == null) {
         setState(() => _connection = _Connection.interrupted);
       }
       rethrow;
@@ -81,6 +87,7 @@ class _PageState extends State<ApplicationPage> {
     if (_ended != null) return {'denied': true};
     if (response['denied'] == true && mounted) {
       setState(() {
+        _watch?.close();
         _ended = 'Access ended. Check the outcome of any pending action before reopening.';
         _access = null;
         _model = Future.value({});
@@ -157,6 +164,9 @@ class _PageState extends State<ApplicationPage> {
     setState(() {
       _access = result['access'];
       _canSignOut = result['can_sign_out'] == true;
+      if (_canSignOut && result['wait_changes'] == true) {
+        _watch = _ChangeWatch(_request);
+      }
       _model = Future.value(_index({'root': result['root']}));
     });
   }
@@ -166,6 +176,7 @@ class _PageState extends State<ApplicationPage> {
     if (access == null) return;
     setState(() {
       _access = null;
+      _watch?.close();
       _ended = 'Signing out…';
       _model = Future.value({});
     });
@@ -246,6 +257,7 @@ class _PageState extends State<ApplicationPage> {
 
   @override
   void dispose() {
+    _watch?.close();
     _events.close();
     super.dispose();
   }
@@ -318,6 +330,7 @@ class _PageState extends State<ApplicationPage> {
             request: _request,
             events: _events.stream,
             refreshOnResume: widget.refreshOnResume,
+            watch: _watch,
             offerRefreshOnReturn:
                 _canSignOut && !widget.refreshOnResume && node['every'] == null,
           ),
@@ -452,6 +465,7 @@ class _Recent extends StatefulWidget {
     required this.request,
     required this.events,
     required this.refreshOnResume,
+    required this.watch,
     required this.offerRefreshOnReturn,
   });
   final GlobalKey<_RowEditorState>? editor;
@@ -460,6 +474,7 @@ class _Recent extends StatefulWidget {
   final Request request;
   final Stream<String> events;
   final bool refreshOnResume;
+  final _ChangeWatch? watch;
   final bool offerRefreshOnReturn;
   @override
   State<_Recent> createState() => _RecentState();
@@ -481,6 +496,7 @@ class _RecentState extends State<_Recent> {
   bool _visible = false;
   bool _stale = false;
   bool _checking = false;
+  bool _watching = false;
   String? _notice;
   bool get _peers => widget.node['check_changes'] == true;
   late final StreamSubscription<String> _subscription;
@@ -518,12 +534,20 @@ class _RecentState extends State<_Recent> {
     }
   }
 
+  void _pauseWatch() {
+    setState(() {
+      _watching = false;
+      _notice = 'Live notices paused. Check for changes before continuing.';
+    });
+  }
+
   void _invalidate() {
     setState(() {
       _generation++;
       _stale = true;
       _notice = null;
     });
+    widget.watch?.update(this);
   }
 
   Future<void> _checkChanges() async {
@@ -581,10 +605,12 @@ class _RecentState extends State<_Recent> {
     if (visible == _visible) return;
     _visible = visible;
     if (_visible) _automatic();
+    if (!_visible) widget.watch?.remove(this);
   }
 
   Future<void> _load() async {
     if (!_visible) return;
+    widget.watch?.remove(this);
     final generation = ++_generation;
     List<dynamic>? rows;
     String? next;
@@ -608,12 +634,14 @@ class _RecentState extends State<_Recent> {
         _error = rows == null;
         if (!_error) _stale = false;
       });
+      widget.watch?.update(this);
     }
   }
 
   @override
   void dispose() {
     _lifecycle?.dispose();
+    widget.watch?.remove(this);
     _poll?.cancel();
     _subscription.cancel();
     super.dispose();
@@ -642,6 +670,28 @@ class _RecentState extends State<_Recent> {
             child: const Text('New data available. Refresh to update.'),
           ),
         if (_peers) ...[
+          if (widget.watch case final watch?)
+            CheckboxListTile(
+              contentPadding: EdgeInsets.zero,
+              controlAffinity: ListTileControlAffinity.leading,
+              title: Text(
+                'Watch for changes',
+                semanticsLabel: 'Watch for changes · $title',
+              ),
+              subtitle: const Text(
+                'Show a notice while this view is open. Refresh to load changes.',
+              ),
+              value: _watching,
+              onChanged: !_watching && (_rows == null || _stale)
+                  ? null
+                  : (value) {
+                      setState(() {
+                        _watching = value == true;
+                        _notice = null;
+                      });
+                      watch.update(this);
+                    },
+            ),
           if (!_stale)
             TextButton(
               onPressed: _checking ? null : _checkChanges,

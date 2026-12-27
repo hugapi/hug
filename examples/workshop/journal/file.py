@@ -44,15 +44,10 @@ def correct(entry: Positive, revision: Positive, new_quantity: Positive):
 
 
 def _row(item):
-    event = item.record
-    return {
-        "entry": item.id,
-        "revision": item.revision,
-        "local_time": event.occurred.astimezone().strftime("%b %d · %H:%M %Z"),
-        "task": event.task,
-        "quantity": event.quantity,
-        "note": event.note,
-    }
+    local_time = item.record.occurred.astimezone().strftime("%b %d · %H:%M %Z")
+    return item.row(
+        "task", "quantity", "note", with_revision=True, local_time=local_time
+    )
 
 
 def recent(cursor=None, limit=5):
@@ -77,7 +72,9 @@ def workshop():
             page_size=5,
             refresh_on=(add.success, edit.success),
             edit=edit.from_row(
-                identity="entry", revision="revision", fields={"new_quantity": "quantity"}
+                identity="entry",
+                revision="revision",
+                fields={"new_quantity": "quantity"},
             ),
         ),
         hug.heading("Correct a quantity", level=2),

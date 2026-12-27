@@ -3,6 +3,61 @@ import 'package:hug_flutter/application.dart';
 import 'package:material_ui/material_ui.dart';
 
 void main() {
+  testWidgets('a package is the root of both search and Up navigation', (
+    tester,
+  ) async {
+    const scope = 'shop.north';
+    Future<Data> request(Data msg) async {
+      if (msg['action'] == 'search') {
+        return {
+          'project': {
+            'query': 'portal',
+            'scope': scope,
+            'matches': [
+              {
+                'module': 'shop.north.portal',
+                'name': 'home',
+                'signature': '()',
+                'doc': '',
+              },
+            ],
+          },
+        };
+      }
+      final module = msg['module'] ?? scope;
+      expect(module, anyOf(scope, 'shop.north.portal'));
+      return {
+        'project': {
+          'scope': scope,
+          'module': module,
+          'modules': <Data>[],
+          if (module != scope) 'requires_context': true,
+        },
+      };
+    }
+
+    await tester.pumpWidget(Application(request: request));
+    await tester.pumpAndSettle();
+    final up = find.byTooltip('Up to parent');
+    expect(up, findsNothing);
+    await tester.enterText(find.byType(TextField), 'portal');
+    await tester.pump();
+    await tester.tap(find.byTooltip('Search package $scope'));
+    await tester.pumpAndSettle();
+    await tester.tap(up);
+    await tester.pumpAndSettle();
+    expect(up, findsNothing);
+    await tester.enterText(find.byType(TextField), 'portal');
+    await tester.testTextInput.receiveAction(TextInputAction.search);
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('shop.north.portal.home()'));
+    await tester.pumpAndSettle();
+    expect(find.textContaining('--sign-in'), findsOneWidget);
+    await tester.tap(up);
+    await tester.pumpAndSettle();
+    expect(up, findsNothing);
+  });
+
   testWidgets('browse, search and review before importing a module', (
     tester,
   ) async {

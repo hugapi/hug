@@ -25,13 +25,34 @@ pub struct SearchResults {
 /// Search covers the dotted name, path, public signature and first doc line.
 /// A query is 1–128 printable characters. Return at most 100 matches.
 pub fn search(root: &Path, query: &str) -> Result<SearchResults, String> {
+    search_in(root, "", query)
+}
+
+/// Keep scoped searches inside one public project package while returning
+/// fully qualified module names and applying the ordinary discovery exclusions.
+pub fn search_in(root: &Path, package: &str, query: &str) -> Result<SearchResults, String> {
     if query.chars().nth(128).is_some() || !crate::printable(query) || query.trim().is_empty() {
         return Err("Enter 1 to 128 printable characters to search this project.".into());
     }
     let root = super::roots::directory(root)?;
-    let files = Files::select(&root, "")?;
+    let files = Files::select_in(&root, package, true)?;
+    if files.directory.is_none() {
+        return Err("Choose a public project package to search.".into());
+    }
     let mut results = SearchResults::default();
-    results.visit(&files, "", &query.trim().to_lowercase())?;
+    let query = query.trim().to_lowercase();
+    let mut prefix = package.to_owned();
+    if !prefix.is_empty() {
+        if let Some(path) = &files.source {
+            if results.collect(path, package, true, &query).is_err() {
+                results.skipped += 1;
+            }
+        }
+        prefix.push('.');
+    }
+    if !results.truncated {
+        results.visit(&files, &prefix, &query)?;
+    }
     Ok(results)
 }
 

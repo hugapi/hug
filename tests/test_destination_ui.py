@@ -86,11 +86,13 @@ else:
     assert 'weight' in invalid['errors'] and 'result' not in invalid
     assert submit(weight='0', international=False) == {'result': '0.0'}
     assert submit(weight='10', international=True) == {'result': '45.0'}
-print('Flutter completed', file=sys.stderr)
+completed.touch()
 """
         with (
             destination(operation) as (client, args, calls),
-            flutter_client(peer) as env,
+            flutter_client(
+                f"completed = Path({str(client / 'done')!r})\n" + peer
+            ) as env,
         ):
             result = subprocess.run(
                 [HUG, "ui", *args],
@@ -102,7 +104,7 @@ print('Flutter completed', file=sys.stderr)
                 check=False,
             )
             self.assertEqual(result.returncode, 0, result.stderr)
-            self.assertIn("Flutter completed", result.stderr)
+            self.assertTrue((client / "done").exists())
             self.assertNotIn("http://", result.stdout + result.stderr)
             self.assertEqual(calls.read_text().splitlines(), ["called"] * expected)
 

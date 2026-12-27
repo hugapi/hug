@@ -56,6 +56,38 @@ class Picker(unittest.TestCase):
         self.assertEqual(selected["sections"][0]["names"], ["quote"])
         return {"action": "activate", "review": selected["review"], "trusted": True}
 
+    def test_force_picker_with_one_source_never_imports_on_open(self):
+        self.child.unlink()
+        self.init.unlink()
+        self.command.append("--project-browser")
+        self.start(".")
+        self.assertEqual(self.send(OPEN)["project"]["modules"][0]["name"], "file")
+        self.assertIn("review", self.browse("file"))
+        self.unopened()
+
+    def test_package_scope_confines_browse_search_and_review(self):
+        other = self.root / "shopper"
+        other.mkdir()
+        (other / "billing.py").write_text(SOURCE)
+        (self.package / "portal.py").write_text(
+            'import hug\n@hug.page("/", provide={"_actor": identify})\ndef private(*, _actor): return hug.text("Private")\n'
+        )
+        self.command.extend(["--project-browser", "--package", "shop"])
+        self.start(".")
+        self.assertEqual(self.send(OPEN)["project"]["module"], "shop")
+        for target in ("", "shopper.billing", "file", "shop..billing", "../file"):
+            self.assertIn("error", self.send({"action": "browse", "module": target}))
+        grant = self.activation()
+        result = self.send({"action": "search", "query": "quote"})["project"]
+        self.assertEqual(result["scope"], "shop")
+        self.assertEqual([m["module"] for m in result["matches"]], ["shop.billing"])
+        self.assertIn("error", self.send(grant))
+        guarded = self.browse("shop.portal")
+        self.assertNotIn("review", guarded)
+        self.assertTrue(guarded["requires_context"])
+        self.unopened()
+        self.assertEqual(self.send(self.activation())["root"]["id"], "quote")
+
     def test_rust_root_classification_ignores_non_source_directories(self):
         self.assertEqual(self.catalog("")["project_root"], "multiple")
         self.source.unlink()

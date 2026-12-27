@@ -203,6 +203,7 @@ class _PickerState extends State<ProjectPicker> {
         : _module.isEmpty
         ? 'Project'
         : _module.replaceAll('.', ' / ');
+    final scope = _view['scope'] as String? ?? '';
     final up = _module.split('.')..removeLast();
     return Center(
       child: ConstrainedBox(
@@ -215,10 +216,11 @@ class _PickerState extends State<ProjectPicker> {
             children: [
               Row(
                 children: [
-                  if (_results ||
-                      (_library ? up.isNotEmpty : _module.isNotEmpty))
+                  if (_results || (_library ? up.isNotEmpty : _module != scope))
                     IconButton(
-                      onPressed: _busy ? null : () => _browse(up.join('.')),
+                      onPressed: _busy
+                          ? null
+                          : () => _browse(_results ? scope : up.join('.')),
                       tooltip: 'Up to parent',
                       icon: const Icon(Icons.arrow_back),
                     ),
@@ -258,7 +260,9 @@ class _PickerState extends State<ProjectPicker> {
                     suffixIcon: IconButton(
                       tooltip: _library
                           ? 'Review by name'
-                          : 'Search whole project',
+                          : scope.isEmpty
+                          ? 'Search whole project'
+                          : 'Search package $scope',
                       icon: const Icon(Icons.search),
                       onPressed: _busy || _search.text.trim().isEmpty
                           ? null
@@ -305,6 +309,10 @@ class _PickerState extends State<ProjectPicker> {
                 FilledButton(
                   onPressed: _busy || _error != null ? null : _confirm,
                   child: Text('Review ${_view['file']}'),
+                )
+              else if (_view['requires_context'] == true)
+                const Text(
+                  'This page needs private inputs. For a protected page, open its file with --sign-in or use Run on the page in hug studio.',
                 )
               else if (!_library &&
                   !_results &&

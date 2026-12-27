@@ -105,6 +105,7 @@ class LaunchCompletion(unittest.TestCase):
                 "--no-open",
                 "--page",
                 "--preview",
+                "--project-browser",
                 "--sign-in",
                 "--web",
             ],
@@ -124,11 +125,27 @@ class LaunchCompletion(unittest.TestCase):
         self.assertEqual(self.complete("ui", "--native", "--native", "--s"), [])
         self.assertEqual(self.complete("ui", "--page", "--web", "--n"), [])
 
+    def test_explicit_project_browser(self):
+        self.assertEqual(
+            self.complete("web", "--project-browser", ".", "--"),
+            ["--no-open", "--package"],
+        )
+        self.assertEqual(
+            self.complete("ui", "--project-browser", "--package", "pkg", ""), ["."]
+        )
+
     def test_web_has_only_browser_flags(self):
         self.assertEqual(self.complete("we"), ["web"])
         self.assertEqual(
             self.complete("web", "--"),
-            ["--flutter", "--html", "--no-open", "--page", "--preview"],
+            [
+                "--flutter",
+                "--html",
+                "--no-open",
+                "--page",
+                "--preview",
+                "--project-browser",
+            ],
         )
         self.assertEqual(
             self.complete("web", "desk.py", "--"), ["--no-open", "--page", "--preview"]

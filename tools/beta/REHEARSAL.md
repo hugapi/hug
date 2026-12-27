@@ -27,6 +27,29 @@ Python sessions keep making shipping calls from their original slots.
 After a successful switch and a no-op, the test rolls back, corrupts the
 scratch protocol receipt, verifies refusal and recovers the newer slot.
 
+## Exercise the installed apps from the terminal
+
+For an additional Linux check, use a Python 3.12 environment with Playwright
+and append `--chromium "$CHROMIUM"` to the preceding command. Supply a trusted
+local Chromium executable. Leave `--check-samples` enabled. The candidate needs
+the matching workshop samples in its source archive. The checkout supplies
+the two Flutter browser exercises. No browser tooling is added to either slot.
+
+This opens the stand-in editor shell on a controlling terminal, creates fresh
+copies with `hug-try`, then checks the following before rollback.
+
+- **Schedule** saves both occurrences of 01:30 in Los Angeles on November 1,
+  2026 and filters the calendar to that day.
+- **Team** checks the source, refuses redirected output and starts the actual
+  `hug-team` command. Two isolated Chromium profiles use the temporary codes
+  printed by that process. They exercise project lookup, competing edits,
+  interrupted saves, revocation and reconnect. The browser exercise also
+  checks change notices when the sample opts into `notify_peers`.
+- **Shutdown** sends Ctrl+C, checks that neither member variable remains
+  set in Bash and looks for the codes and link fragment in the sample files.
+  The terminal transcript stays in memory. The stand-in editor must still
+  resolve after the server stops.
+
 ## What this does not change
 
 The rehearsal starts with the checkout's current `launcher.py` (installed
@@ -57,3 +80,13 @@ checked backups back in reverse order. Both commands retain backups.
 This does not switch packages, edit editor wrappers or replace projects.
 Existing shells retain their definitions. When switching back to an older
 package with no sample archive, use `hug-try blank`.
+
+## Recorded scratch run
+
+On Linux with CPython 3.12.16 and Chromium headless shell build 1194, the
+optional browser check passed for core `7b28f852`, studio `ba02888c` and
+Flutter wheel digest beginning `99b92827`. The rehearsal upgraded from
+`be2eac09` / `81f678de`, ran both apps, rolled back, refused the altered
+protocol receipt and recovered the candidate. Both pinned Python processes
+and the edited shipping file survived. This candidate used refresh on
+return. The test used a QuickPython stand-in and disposable local data.
