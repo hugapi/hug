@@ -382,3 +382,33 @@ Start with `hug.store.memory()` for a disposable session. Choosing a file
 persists subsequent writes. Existing in-memory entries are separate.
 For pagination, filters and explicit authority use a [page](2.-message-board.md).
 Try a [two-person workshop](workshop-team.md) in separate browser profiles.
+
+## Inspect a record workflow without creating an entry
+
+With the SQLite example saved as `file.py`, start with
+`hug inspect file.py --data`. The source report shows the `note.subject`
+input, both visible columns of `list[Note]`, and the refresh after `add`.
+The `created` column is output only because of `init=False`. No timestamp,
+database or Python interpreter is needed for this check.
+
+- Use `hug inspect add` for one function. For a bare input such as
+  `greeting(name)`, explicit selection accepts raw text and the Python type
+  stays unknown. An unsupported annotation still needs attention.
+- Use `hug check file.py --strict` after renaming a writer. For a known
+  record reader, `HUG-REFRESH-001` flags unresolved direct connections.
+  A computed connection may need a runtime review.
+- On trusted code, run `hug inspect --runtime file.py recent --data`.
+  Importing the module runs its top-level code and resolving annotations
+  can run Python. Hug builds the plan without calling handlers, providers,
+  record factories or predicates. This command also works for a named
+  function without a registration. For pages and streams use
+  `hug inspect --runtime file.py` to review the registrations.
+
+Add `--json` to either data report to see structured evidence.
+Source input kinds describe controls such as `number`. Runtime kinds
+describe the binder, for example `int`. Inspect `items` for repeated
+inputs and `requirement` for conditional rules. An `after` list describes
+explicit refresh declarations, so it can be empty for a passive list.
+Display columns give presentation hints. Check actual publication,
+permissions and effects separately. Keep using plain `--json` without
+`--data` for snapshots consumed by `hug diff`.

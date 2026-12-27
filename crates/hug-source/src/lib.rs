@@ -77,6 +77,17 @@ pub struct OutputField {
     pub fields: Option<Vec<OutputField>>,
 }
 
+/// Static presentation hints. A row shape neither publishes a result
+/// nor verifies an HTTP response or the effects of a refresh.
+#[derive(Clone, Debug, Serialize)]
+pub struct DisplayRows {
+    pub record: String,
+    pub columns: Vec<OutputField>,
+    pub output_only: Vec<String>,
+    /// Direct public hug.refresh declarations only, never inferred readers.
+    pub after: Vec<String>,
+}
+
 /// A source fact, not permission to publish or import a callable.
 #[derive(Clone, Debug, Serialize)]
 pub struct Symbol {
@@ -103,7 +114,7 @@ pub struct Symbol {
     /// Scalar display kinds from a verified local dataclass. This omits
     /// constraints and choice domains, so keep it out of API snapshots.
     #[serde(skip)]
-    pub(crate) visual_list: Option<Vec<OutputField>>,
+    pub(crate) visual_list: Option<DisplayRows>,
     pub is_async: bool,
     pub fields: Vec<StaticField>,
     /// A temporary command cannot supply these inputs. Keep their names private.
@@ -223,6 +234,20 @@ pub fn selected_text(symbol: &Symbol) -> Symbol {
         }
     }
     selected
+}
+
+impl Symbol {
+    /// Display hints stay separate from declared API contracts. Elide the
+    /// whole shape if any field name signals sensitive information.
+    pub fn display_rows(&self) -> Option<&DisplayRows> {
+        self.visual_list.as_ref().filter(|rows| {
+            self.public
+                && !rows.columns.is_empty()
+                && rows.columns.iter().all(|f| {
+                    !f.name.starts_with('_') && !hide_default(&f.name) && f.fields.is_none()
+                })
+        })
+    }
 }
 
 impl StaticField {

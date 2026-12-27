@@ -314,8 +314,8 @@ def form(
     fixed page only after a successful submission. A failed visit never
     repeats the write. Semantic websites keep the result on the same page.
     Clearing a numeric input restores its numeric default when declared.
-    For a destructive action, supply a clear button label. Both interfaces
-    show a warning. Native forms also ask for confirmation after validation.
+    For a destructive action, supply a clear button label. Flutter and HTML
+    show a warning. Flutter asks for confirmation before submission.
 
     For a server-selected record use a module-level function with a
     required private keyword-only parameter, for example

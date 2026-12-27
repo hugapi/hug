@@ -41,14 +41,14 @@ def check_device():
     )
 
 
-def screen():
+def screen(package=PACKAGE):
     # Read accessibility metadata in memory. Avoid storing a dump on the device.
     xml = adb("exec-out", "uiautomator", "dump", "/dev/tty")
     tree = ElementTree.fromstring(
         xml[: xml.index("</hierarchy>") + len("</hierarchy>")]
     )
-    require(tree.find("node").get("package") == PACKAGE, "Workshop lost foreground")
-    return [n for n in tree.iter("node") if n.get("package") == PACKAGE]
+    require(tree.find("node").get("package") == package, "Workshop lost foreground")
+    return [n for n in tree.iter("node") if n.get("package") == package]
 
 
 def labels(nodes):
@@ -111,6 +111,17 @@ def check():
 
     rejected = submit(0)
     focused(rejected, 0)
+    if "Check your submission." not in labels(rejected):
+        # The Android keyboard can hide the form summary on a small screen.
+        # Check the inline rejection before dismissing it. Never resubmit.
+        require(
+            "new_quantity must be at least 1." in labels(rejected)
+            and row(rejected) == original,
+            "Expected the inline quantity error without a write",
+        )
+        adb("shell", "input", "keyevent", "KEYCODE_BACK")
+        rejected = screen()
+        focused(rejected, 0)
     require(
         row(rejected) == original and "Check your submission." in labels(rejected),
         "Invalid correction should preserve history and report a validation error",

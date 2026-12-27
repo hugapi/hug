@@ -486,6 +486,12 @@ def main():
         from ._snapshot import openapi
 
         return openapi(Path(filename), name, _load, _select, _handler)
+    if action == "data":
+        from ._data import inspect_data
+
+        return inspect_data(
+            filename, name, args == ["--json"], _load, _handler, selected_signature
+        )
     if action == "snapshot":
         from ._snapshot import export
 

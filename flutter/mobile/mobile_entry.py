@@ -34,10 +34,14 @@ def build():
 
     from hug import _worker
     from hug._async import AsyncBridge
+    from hug._registry import bindings
 
     _worker._handshake("3.0.0-alpha.2+protocol.28")
     session = renderer.Session()
-    renderer.prepare(session, workshop, Path("workshop.py"), None, AsyncBridge(), ())
+    # The builder selects one reviewed file. The journal has a root page.
+    # The records example has exactly two public operations, in this order.
+    names = None if bindings(workshop) else ("record", "recent")
+    renderer.prepare(session, workshop, Path("workshop.py"), names, AsyncBridge(), ())
 
     def respond(body):
         if len(body) > 65536:

@@ -13,6 +13,7 @@ HERE = Path(__file__).resolve().parent
 build = runpy.run_path(str(HERE / "build_offline.py"))
 check = runpy.run_path(str(HERE / "check.py"))
 correction = runpy.run_path(str(HERE / "check_correction.py"))
+records = runpy.run_path(str(HERE / "check_records.py"))
 
 
 class Correction(unittest.TestCase):
@@ -24,6 +25,25 @@ class Correction(unittest.TestCase):
         ):
             correction["check"]()
         command.assert_not_called()
+
+    def test_records_require_isolated_emulator_before_force_stop(self):
+        with (
+            patch.object(Path, "read_text", return_value="a\nb\nlo: 0"),
+            patch.object(Path, "exists", return_value=True),
+            patch("subprocess.check_output") as command,
+            self.assertRaisesRegex(RuntimeError, "USB"),
+        ):
+            records["check"]()
+        command.assert_not_called()
+
+    def test_records_check_matches_expected_utc_card(self):
+        fields = ["Title\nHinge", "Station\nLathe", "Minutes\n15", "Remind\nYes"]
+        stamp = "2026-12-27 11:12:56.857222+00:00"
+        created = "Created\n" + stamp
+        self.assertEqual(records["timestamp"]([*fields, created]), stamp)
+        for other in ([*fields, created, created], [*fields, created[:-6]], [created]):
+            with self.assertRaises(RuntimeError):
+                records["timestamp"](other)
 
     def test_unrelated_avd_refused_before_app_launch(self):
         with (
@@ -75,6 +95,37 @@ class Build(unittest.TestCase):
                 archive.read("workshop.py"),
                 (HERE.parents[1] / "examples/workshop/journal/file.py").read_bytes(),
             )
+
+    def test_records_contains_one_exact_reviewed_module(self):
+        with ZipFile(BytesIO(), "w") as archive:
+            build["package"](archive, self.root, "workshop_records")
+            source = HERE.parents[1] / "examples/workshop_records/file.py"
+            self.assertEqual(archive.read("workshop.py"), source.read_bytes())
+            self.assertEqual(archive.namelist().count("workshop.py"), 1)
+            self.assertFalse(
+                any(path.endswith(".sqlite3") for path in archive.namelist())
+            )
+        self.assertNotEqual(
+            build["EXAMPLES"]["journal"][1], build["EXAMPLES"]["workshop_records"][1]
+        )
+
+    def test_unknown_workshops_and_paths_refused_before_packaging(self):
+        for name in ("unknown", "../workshop_records", str(self.root)):
+            with ZipFile(BytesIO(), "w") as archive:
+                with self.assertRaisesRegex(ValueError, "reviewed"):
+                    build["package"](archive, self.root, name)
+                self.assertEqual(archive.namelist(), [])
+
+    def test_records_package_cannot_replace_journal(self):
+        with (
+            patch("subprocess.run"),
+            patch(
+                "subprocess.check_output",
+                return_value="package: name='org.hugapi.workshop' versionCode='1'\nnative-code: 'x86_64'",
+            ),
+            self.assertRaisesRegex(ValueError, "application ID"),
+        ):
+            check["check_android"](self.root / "app.apk", self.root, "workshop_records")
 
     def test_linked_source_refused(self):
         (self.lib / "linked.py").symlink_to(HERE / "mobile_entry.py")

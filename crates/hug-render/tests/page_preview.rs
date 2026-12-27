@@ -375,3 +375,18 @@ def desk(*, _actor):
     catalog.tables[0].section.uses[0].call.end += 1;
     assert!(preview(&catalog, &site, "desk", Some(&actor)).is_err());
 }
+
+#[test]
+fn reviewed_destructive_intent_survives_inert_rendering() {
+    let html = render(
+        r#"
+import hug
+def remove(number: int): pass
+@hug.page("/")
+def home(): return hug.form(remove, button="Remove <draft>", destructive=True)
+"#,
+    );
+    assert!(html.contains("Destructive action"));
+    assert!(html.contains("Remove &lt;draft&gt;"));
+    assert!(!html.contains("<form"));
+}

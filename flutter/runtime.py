@@ -304,8 +304,13 @@ class Session:
             return self.link(node[1], node[2])
         if kind == "form":
             _, key, plan, button, clear, focus, _, destructive, _ = node
-            if not destructive:
-                return self.form(key, plan, {"button": button}, clear, focus)
+            form = self.form(key, plan, {"button": button}, clear, focus)
+            if destructive:
+                form.update(
+                    destructive=True,
+                    confirmation="This action may permanently remove data. Continue?",
+                )
+            return form
         if kind == "table":
             (
                 _,
@@ -341,9 +346,11 @@ class Session:
                     ],
                     **({"edit": edit} if edit else {}),
                 }
-        raise Unsupported(
-            f"Unsupported {kind} configuration. Use the existing renderer without --flutter."
-        )
+            raise Unsupported(
+                "Flutter tables need explicit columns and refresh_on rather than invalidate_on. "
+                "Use hug dev for a semantic HTML page."
+            )
+        raise Unsupported("Choose a supported hug page component for Flutter.")
 
     def _authorize(self, message, *, full=False):
         from hug._page_guard import PageAccount

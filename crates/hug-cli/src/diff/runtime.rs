@@ -68,7 +68,7 @@ fn output_type(mut kind: &str) -> bool {
     }
     matches!(
         kind,
-        "str" | "int" | "float" | "bool" | "datetime" | "NoneType" | "record"
+        "str" | "int" | "float" | "bool" | "date" | "time" | "datetime" | "NoneType" | "record"
     )
 }
 

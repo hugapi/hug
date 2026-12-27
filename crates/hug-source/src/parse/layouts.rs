@@ -921,6 +921,20 @@ impl Scope<'_> {
                     }
                     names.join(", ")
                 }
+                ("form", "destructive") => {
+                    let Expr::BooleanLiteral(flag) = expr else {
+                        return None;
+                    };
+                    if flag.value {
+                        let button = literal(&call.arguments.find_keyword("button")?.value)?;
+                        if button.trim().is_empty()
+                            || call.arguments.find_keyword("navigate_on_success").is_some()
+                        {
+                            return None;
+                        }
+                    }
+                    flag.value.to_string()
+                }
                 ("form", "navigate_on_success") => {
                     let route = literal(expr)?;
                     if !crate::literal_route(&route)
@@ -1065,6 +1079,16 @@ def save(tool: Tool, note: str, data: Unknown, qty=1, _hidden=0): pass
             "import hug\ndef save(a, b, _hidden): pass\n@hug.page('/')\ndef home(): return hug.form(save, {options})"
         )).root
         };
+        let removal = form("button='Remove', destructive=True");
+        assert_eq!(removal.properties["destructive"].value, "true");
+        for invalid in [
+            "destructive=True",
+            "button=' ', destructive=True",
+            "button='Remove', destructive=unknown()",
+            "button='Remove', destructive=True, navigate_on_success='/'",
+        ] {
+            assert_eq!(form(invalid).kind, "opaque");
+        }
         let node = form("clear_on_success=('b', 'a'), focus_on_success='a'");
         assert_eq!(node.properties["clear_on_success"].value, "b, a");
         for options in [

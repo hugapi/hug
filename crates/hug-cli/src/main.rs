@@ -1,6 +1,7 @@
 #![forbid(unsafe_code)]
 mod adaptive;
 mod completion;
+mod data;
 mod design;
 mod designer;
 mod diff;
@@ -639,8 +640,10 @@ fn dispatch() -> Result<u8, String> {
         if runtime {
             let mut selector = None;
             let mut mode = "runtime";
+            let mut data = false;
             for arg in args {
                 match arg.as_str() {
+                    "--data" if !data => data = true,
                     "--json" if mode == "runtime" => mode = "snapshot",
                     "--openapi" if mode == "runtime" => mode = "openapi",
                     name if !name.starts_with('-') && selector.is_none() => selector = Some(arg),
@@ -651,6 +654,14 @@ fn dispatch() -> Result<u8, String> {
                         )
                     }
                 }
+            }
+            if data {
+                if mode == "openapi" || selector.is_none() {
+                    return Err(
+                        "Use hug inspect --runtime FILE.py FUNCTION --data [--json].".into(),
+                    );
+                }
+                return data::trusted(&path, selector.as_deref().unwrap(), mode == "snapshot");
             }
             return worker(
                 mode,
@@ -669,6 +680,7 @@ fn dispatch() -> Result<u8, String> {
     let mut against = None;
     let mut strict = false;
     let mut layout = false;
+    let mut data = false;
     let mut presentation = false;
     let mut examples = false;
     let mut form_drafts = false;
@@ -678,6 +690,7 @@ fn dispatch() -> Result<u8, String> {
                 "--json" if !json => json = true,
                 "--examples" if !examples => examples = true,
                 "--form-examples" if !form_drafts => form_drafts = true,
+                "--data" if !data => data = true,
                 "--layout" if !layout => layout = true,
                 "--presentation" if !presentation => presentation = true,
                 "--strict" if !strict => strict = true,
@@ -686,6 +699,17 @@ fn dispatch() -> Result<u8, String> {
                 }
                 _ => return Err(format!("Unexpected argument {arg}. Try hug --help.")),
             }
+        }
+        if data
+            && (target == "."
+                || examples
+                || presentation
+                || against.is_some()
+                || form_drafts
+                || strict
+                || layout)
+        {
+            return Err("Use hug inspect FILE.py or FUNCTION with --data [--json].".into());
         }
         if layout
             && (!target.ends_with(".py") || examples || presentation || against.is_some() || strict)
@@ -730,6 +754,13 @@ fn dispatch() -> Result<u8, String> {
         if layout {
             return adaptive::inspect(&root, &target, json);
         }
+        if data {
+            return data::inspect(
+                &source::discover_file(&root, Path::new(&target))?,
+                false,
+                json,
+            );
+        }
         return static_tools::list(&root, &target, json, form_drafts);
     }
     let s = match action.as_str() {
@@ -762,6 +793,9 @@ fn dispatch() -> Result<u8, String> {
             error
         })?,
     };
+    if data {
+        return data::inspect(&[s], true, json);
+    }
     let label = location(&root, &s);
     let named = target != "." && !target.ends_with(".py");
     if preview_only {
@@ -774,7 +808,7 @@ fn dispatch() -> Result<u8, String> {
         let selected = source::selected_text(&s);
         for field in selected.fields.iter().filter(|f| f.is_selected_text()) {
             text.push(field.name.clone());
-            if !json {
+            if !json && action != "inspect" {
                 eprintln!("{}: {}", field.name, field.reason);
             }
         }
@@ -823,7 +857,19 @@ fn dispatch() -> Result<u8, String> {
         } else {
             println!("{label} (line {})", s.line)
         }
-        println!("{}{}\n{}", s.name, s.signature, s.doc);
+        let display = if action == "inspect" {
+            s.display_rows()
+        } else {
+            None
+        };
+        if let (Some(rows), Some(sig)) = (display, s.signature.strip_suffix(" -> ?")) {
+            println!(
+                "{}{} -> list[{}] (display only)\n{}",
+                s.name, sig, rows.record, s.doc
+            );
+        } else {
+            println!("{}{}\n{}", s.name, s.signature, s.doc);
+        }
         requirements(&s);
         if action == "docs" {
             print_examples(&s, true)?;
@@ -841,7 +887,9 @@ fn dispatch() -> Result<u8, String> {
         if presentation {
             design::print_settings(&source::selected_text(&s))?;
         }
-        if let Some(fields) = &s.output_fields {
+        if display.is_some_and(|rows| s.output_fields.is_none() || !rows.after.is_empty()) {
+            data::print_rows(&s);
+        } else if let Some(fields) = &s.output_fields {
             println!("\nPublic record fields before interface selection");
             if fields.is_empty() {
                 println!("  (none)");
@@ -852,13 +900,17 @@ fn dispatch() -> Result<u8, String> {
                 println!("\nInputs");
             }
         }
-        for f in &s.fields {
+        let selected = (!text.is_empty()).then(|| source::selected_text(&s));
+        for f in &selected.as_ref().unwrap_or(&s).fields {
             println!(
                 "  {}   {}   {}",
                 f.name,
                 f.control.unwrap_or("unresolved"),
                 f.reason
-            )
+            );
+            if action == "inspect" {
+                data::print_rules(f, "    ");
+            }
         }
         return Ok(0);
     }

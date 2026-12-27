@@ -11,6 +11,7 @@ Widget app(
   Object? message = prompt,
   String label = 'Code',
   bool inert = false,
+  bool destructive = false,
   bool remove = false,
   Completer<Map<String, dynamic>>? pending,
 }) => MaterialApp(
@@ -27,6 +28,7 @@ Widget app(
                 'id': 'dispatch',
                 'title': 'Dispatch',
                 'confirmation': message,
+                'destructive': destructive,
                 'fields': [
                   {'name': 'code', 'kind': 'str', 'label': label},
                 ],
@@ -61,6 +63,26 @@ void main() {
     await t.pumpAndSettle();
     expect(find.text(prompt), findsOneWidget);
   }
+
+  testWidgets(
+    'A destructive action announces its intent and defaults to Cancel',
+    (t) async {
+      final calls = <String>[];
+      await t.pumpWidget(app(calls, destructive: true));
+      expect(find.text('Destructive action'), findsOneWidget);
+      await t.enterText(find.byType(TextField).first, 'keep');
+      await review(t);
+      await t.sendKeyEvent(LogicalKeyboardKey.enter);
+      await t.pumpAndSettle();
+      expect(find.text(prompt), findsNothing);
+      expect(calls, isEmpty);
+      expect(find.text('keep'), findsOneWidget);
+      await review(t);
+      await t.tap(find.text('Confirm'));
+      await t.pumpAndSettle();
+      expect(calls, ['keep']);
+    },
+  );
 
   testWidgets(
     'Cancel, Escape and double clicks preserve both drafts and require one approval',

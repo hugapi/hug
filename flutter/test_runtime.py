@@ -1589,9 +1589,8 @@ def home(*, _actor):
 """,
         )
 
-    def test_destructive_action_requires_a_supported_renderer(self):
-        self.refuse(
-            "file.py",
+    def test_destructive_action_requires_review_in_the_flutter_client(self):
+        self.source.write_text(
             """import hug
 from pathlib import Path
 def delete(number:int):
@@ -1600,7 +1599,22 @@ def delete(number:int):
 def home():
     return hug.form(delete,button="Delete",destructive=True)
 """,
+            encoding="utf-8",
         )
+        self.start("file.py")
+        form = self.send(OPEN)["root"]
+        self.assertIs(form["destructive"], True)
+        self.assertIn("permanently", form["confirmation"])
+        self.assertEqual(form["button"], "Delete")
+        request = {
+            "action": "submit",
+            "id": form["id"],
+            "values": {"number": "invalid"},
+        }
+        self.assertIn("number", self.send(request)["errors"])
+        self.assertFalse(self.calls.exists())
+        self.send({**request, "values": {"number": "7"}})
+        self.assertTrue(self.calls.exists())
 
     def test_import_failures_omit_application_details(self):
         for exception in ("RuntimeError", "ValueError"):

@@ -3,7 +3,7 @@
 use super::{
     aliases::Aliases, bindings::Names, exports::Exports, parameter, redaction, simple_type,
 };
-use crate::{OutputField, StaticField};
+use crate::{DisplayRows, OutputField, StaticField};
 use ruff_python_ast::{Expr, Number, Stmt, StmtClassDef};
 use ruff_text_size::{Ranged, TextSize};
 use std::collections::{BTreeMap, BTreeSet};
@@ -12,8 +12,9 @@ use std::collections::{BTreeMap, BTreeSet};
 pub(super) struct Records<'a> {
     types: BTreeMap<&'a str, Record>,
     unbound_list: bool,
+    pub(super) unresolved_refresh: Vec<ruff_text_size::TextRange>,
     pub(super) unresolved: Vec<ruff_text_size::TextRange>,
-    pub(super) lists: BTreeMap<TextSize, Vec<OutputField>>,
+    pub(super) lists: BTreeMap<TextSize, DisplayRows>,
 }
 
 struct Record {
@@ -74,7 +75,7 @@ impl Records<'_> {
         }
     }
 
-    fn list(&self, expr: &Expr, budget: &mut usize) -> Option<Vec<OutputField>> {
+    fn list(&self, expr: &Expr, budget: &mut usize) -> Option<DisplayRows> {
         let Expr::Subscript(sub) = expr else {
             return None;
         };
@@ -85,8 +86,22 @@ impl Records<'_> {
         if record.records != 1 || record.columns.len() > 512 {
             return None;
         }
-        *budget = budget.checked_sub(record.list_cost)?;
-        Some(record.columns.clone())
+        let Expr::Name(class) = sub.slice.as_ref() else {
+            return None;
+        };
+        *budget = budget.checked_sub(record.list_cost + class.id.len())?;
+        let inputs: BTreeSet<_> = record.leaves.iter().map(|f| &f.name).collect();
+        Some(DisplayRows {
+            record: class.id.to_string(),
+            columns: record.columns.clone(),
+            output_only: record
+                .columns
+                .iter()
+                .filter(|f| !inputs.contains(&f.name))
+                .map(|f| f.name.clone())
+                .collect(),
+            after: vec![],
+        })
     }
 
     pub(super) fn expand(&self, ty: &Expr, root: &str) -> Option<Vec<StaticField>> {
@@ -625,12 +640,9 @@ pub(super) fn collect<'a>(
                 }
             }
             Stmt::FunctionDef(f) if !found.types.is_empty() => {
-                // Prefer complete output evidence when available. For flat
-                // classes with defaults or generated members, retain only
-                // display facts using the same verified declaration above.
-                if !aliases.outputs.contains_key(&f.start())
-                    && bindings.as_ref().is_some_and(|n| n.unbound("list"))
-                {
+                // Separate from complete API evidence. Keep display facts
+                // even when literals or generated fields preclude a schema.
+                if bindings.as_ref().is_some_and(|n| n.unbound("list")) {
                     if let Some(columns) = f
                         .returns
                         .as_deref()
@@ -664,5 +676,70 @@ pub(super) fn collect<'a>(
             _ => {}
         }
     }
+    if hug && !found.lists.is_empty() && bindings.as_ref().is_some_and(|n| n.unique("hug")) {
+        refreshes(body, exports, &mut found);
+    }
     found
+}
+
+/// Read direct declarations without importing the module or following aliases.
+fn refreshes(body: &[Stmt], exports: &Exports<'_>, records: &mut Records<'_>) {
+    let mut public = BTreeMap::new();
+    let mut imported = false;
+    for stmt in body {
+        match stmt {
+            Stmt::Import(i)
+                if i.names
+                    .iter()
+                    .any(|a| a.name.as_str() == "hug" && a.asname.is_none()) =>
+            {
+                imported = true
+            }
+            Stmt::FunctionDef(f)
+                if exports.includes(&f.name) && exports.remains_function(&f.name) =>
+            {
+                public.insert(f.name.as_str(), f);
+            }
+            Stmt::Expr(expr) if imported => {
+                let Expr::Call(call) = expr.value.as_ref() else {
+                    continue;
+                };
+                if super::checks::member(call) != Some("refresh")
+                    || call.arguments.keywords.len() != 1
+                {
+                    continue;
+                }
+                let [Expr::Name(reader)] = call.arguments.args.as_ref() else {
+                    continue;
+                };
+                let Some(f) = public.get(reader.id.as_str()) else {
+                    continue;
+                };
+                let Some(row) = records.lists.get_mut(&f.start()) else {
+                    continue;
+                };
+                let Some(after) = call.arguments.find_keyword("after") else {
+                    records.unresolved_refresh.push(call.range());
+                    continue;
+                };
+                let writers = match &after.value {
+                    Expr::Tuple(values) => values.elts.as_slice(),
+                    value => std::slice::from_ref(value),
+                };
+                let mut seen = BTreeSet::from([reader.id.as_str()]);
+                if row.after.is_empty() && f.parameters.iter().next().is_none() && !writers.is_empty() && writers.iter().all(
+                    |writer| matches!(writer, Expr::Name(w) if public.contains_key(w.id.as_str()) && seen.insert(w.id.as_str())),
+                ) {
+                    for writer in writers {
+                        if let Expr::Name(w) = writer {
+                            row.after.push(w.id.to_string());
+                        }
+                    }
+                } else {
+                    records.unresolved_refresh.push(call.range());
+                }
+            }
+            _ => {}
+        }
+    }
 }

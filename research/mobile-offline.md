@@ -6,7 +6,7 @@ desktop app. Python, the Rust extension and SQLite all run on the emulator.
 The APK requests no Internet permission. It has no session picker, ADB
 reverse mapping, cloud service, sync or browser fallback.
 
-This is one reviewed example for **Android x86-64**. The builder does not
+The builder offers two reviewed examples for **Android x86-64**. It does not
 package arbitrary projects. It does not require editing the Python example,
 installing studio or adding Dart or platform files to the example directory.
 No physical phone or ARM build has been tested.
@@ -30,6 +30,15 @@ python3 -IB flutter/mobile/test_mobile.py
 python3 -IB flutter/mobile/build_offline.py "$prefix"
 ```
 
+The default is the journal. To exercise the inferred dataclass form and
+records view in [Workshop records](../examples/workshop_records/file.py),
+run this instead. Choose one reviewed example at build time. The builder
+does not accept a project path as the example.
+
+```sh
+python3 -IB flutter/mobile/build_offline.py "$prefix" --example workshop_records
+```
+
 Keep the resulting APK private. It uses a generated debug signing key
 even though Dart runs in release mode. The builder creates a fresh
 `build/offline-*` runner, verifies the APK and prints its path. To repeat
@@ -39,6 +48,10 @@ to that path, run
 ```sh
 python3 -IB flutter/mobile/check.py android "$apk"
 ```
+
+For the records APK, append `--example workshop_records` to the checker
+command too. It checks the Android application ID and compares the embedded
+Python to the selected source byte for byte. Always use the build checkout.
 
 Use the **disposable** [AOSP 35 x86-64 emulator setup](overnight-android.md#connected-client)
 with USB hidden and a private ADB server. Start ADB first, unset DISPLAY
@@ -55,6 +68,10 @@ adb reverse --list
 adb install "$apk"
 adb shell am start -W -n org.hugapi.workshop/.MainActivity
 ```
+
+The launch command above is for the journal. For records, follow the
+[separate launch and verification steps](../flutter/mobile/README.md#check-workshop-records-on-android).
+Its distinct application ID keeps the two SQLite databases separate.
 
 1. Select **Sand**. Enter quantity 0, note Birch and submit. Expect a
    field error, a retained draft and empty history. Change 0 to 1 and
@@ -87,7 +104,8 @@ database. Stop the disposable emulator with `adb emu kill` when finished.
   with the ZIP as its import path. Android installs the native libraries
   with the APK. The [entry module](../flutter/mobile/mobile_entry.py) loads
   them from that directory, checks protocol 28 and prepares only the
-  declared public root page. Rust and Python still validate the writer.
+  reviewed journal's root page or the records example’s public `record`
+  and `recent` functions. Rust and Python still validate the writer.
   Requests are bounded at 64 KiB, replies at 1 MiB. A failed request
   produces no automatic retry. There is no evaluator or path parameter.
 - A separate [connected client](execution-mobile.md) requires an explicit

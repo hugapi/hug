@@ -42,10 +42,14 @@ with JavaScript disabled.
   `--hug-danger` for destructive ones. Try changing either custom property
   on the element with class `hug` in the browser's style inspector.
 
-The flag changes presentation only. Enter can submit an HTML form,
-including from a text field. The web interface adds no confirmation dialog. Native forms
-check field values and then ask for confirmation. Escape cancels and keeps
-the draft. Neither interface can grant permission to delete data. Before
+Try `hug ui app.py` and `hug web app.py` for the Flutter app. Both
+show a warning and ask for confirmation **before** sending the form for
+validation. Cancel has initial focus. Escape keeps the draft. Validation
+still runs on the server after confirmation. A semantic HTML form in
+`hug dev` has a warning but no dialog. Enter can submit it directly.
+
+Confirmation is a presentation choice. It cannot grant permission or
+enforce a server rule. Before
 offering real deletion, decide whether to ask for confirmation or provide
 undo, verify the current user's access to that specific draft on the
 server at submission, and handle duplicate requests explicitly.

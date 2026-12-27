@@ -15,8 +15,22 @@ TARGET = "x86_64-linux-android"
 COMPILER = "x86_64-linux-android24-clang"
 
 
-def package(archive, prefix):
+EXAMPLES = {
+    "journal": ("examples/workshop/journal/file.py", "org.hugapi.workshop"),
+    "workshop_records": (
+        "examples/workshop_records/file.py",
+        "org.hugapi.workshop.records",
+    ),
+}
+
+
+def package(archive, prefix, example="journal"):
     """Store uncompressed Python for bootstrap before the zlib extension loads."""
+    if example not in EXAMPLES:
+        raise ValueError("Choose a reviewed workshop example.")
+    source_path = ROOT / EXAMPLES[example][0]
+    if source_path.resolve(strict=True) != source_path:
+        raise ValueError("Refusing a linked workshop source.")
     for parent, folder in (
         (prefix / "lib/python3.15", ""),
         (ROOT / "python/hug", "hug/"),
@@ -32,7 +46,7 @@ def package(archive, prefix):
             if source.is_symlink() or not source.resolve().is_relative_to(parent):
                 raise ValueError("Refusing a linked Python source.")
             archive.write(source, folder + relative.as_posix())
-    archive.write(ROOT / "examples/workshop/journal/file.py", "workshop.py")
+    archive.write(source_path, "workshop.py")
     archive.write(ROOT / "flutter/runtime.py", "renderer.py")
     archive.write(HERE / "mobile_entry.py", "mobile_entry.py")
 
@@ -95,7 +109,7 @@ def compile_native(prefix, destination, target):
     )
 
 
-def build(output, prefix, target):
+def build(output, prefix, target, example="journal"):
     flutter = ["flutter", "--no-version-check"]
     subprocess.run(
         [
@@ -127,14 +141,21 @@ def build(output, prefix, target):
     source = manifest.read_text()
     if source.count("<application") != 1 or "android.permission.INTERNET" in source:
         raise ValueError("Check the generated Android permissions before building.")
+    if example == "workshop_records":
+        source = source.replace(
+            'android:label="workshop"', 'android:label="Workshop records"'
+        )
     manifest.write_text(
         source.replace("<application", '<application android:allowBackup="false"')
     )
     with (output / "android/app/build.gradle.kts").open("a") as script:
+        script.write(
+            f'\nandroid.defaultConfig.applicationId = "{EXAMPLES[example][1]}"\n'
+        )
         script.write("\nandroid.packaging.jniLibs.useLegacyPackaging = true\n")
     (main / "assets").mkdir(exist_ok=True)
     with ZipFile(main / "assets/runtime.zip", "x") as archive:
-        package(archive, prefix)
+        package(archive, prefix, example)
     compile_native(prefix, main / "jniLibs/x86_64", target)
     subprocess.run(
         [*flutter, "pub", "get", "--offline", "--enforce-lockfile"],
@@ -160,15 +181,26 @@ def build(output, prefix, target):
 if __name__ == "__main__":
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("prefix", type=Path, help="Android CPython 3.15 x86_64 prefix")
-    prefix = parser.parse_args().prefix.resolve()
+    parser.add_argument("--example", choices=EXAMPLES, default="journal")
+    args = parser.parse_args()
+    prefix = args.prefix.resolve()
     if not (prefix / "lib/libpython3.15.so").is_file():
         parser.error("Pass the unpacked Android CPython 3.15 prefix.")
     (ROOT / "build").mkdir(exist_ok=True)
     output = Path(tempfile.mkdtemp(prefix="offline-", dir=ROOT / "build"))
     target = Path(os.environ.get("CARGO_TARGET_DIR", ROOT / "target/mobile"))
     print("Generating", output, flush=True)
-    apk = build(output, prefix, target.resolve())
+    apk = build(output, prefix, target.resolve(), args.example)
     subprocess.run(
-        [sys.executable, "-IB", HERE / "check.py", "android", apk], check=True
+        [
+            sys.executable,
+            "-IB",
+            HERE / "check.py",
+            "android",
+            apk,
+            "--example",
+            args.example,
+        ],
+        check=True,
     )
     print(apk)

@@ -87,6 +87,9 @@ fn placeholder(node: &LayoutNode) -> String {
         html.push_str(r#"<p class="detail">No public inputs shown.</p>"#);
     }
     if form {
+        if property(node, "destructive") == Some("true") {
+            html.push_str(r#"<p class="detail">Destructive action</p>"#);
+        }
         let caption = property(node, "button").unwrap_or(&target);
         write!(
             html,

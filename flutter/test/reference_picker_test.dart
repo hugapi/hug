@@ -104,9 +104,19 @@ void main() {
         'query': 'Work',
         'page': 'page-token',
       });
+      await press(tester, 'Previous page');
+      expect(calls.last, {
+        'action': 'lookup',
+        'id': 'add',
+        'field': 'project',
+        'query': 'Work',
+      });
+      expect(find.text('Previous page'), findsNothing);
+      expect(find.text('Workshop · ID 9223372036854775807'), findsNothing);
+      await press(tester, 'Next page');
       await press(tester, 'Workshop · ID 9223372036854775807');
       expect(find.text('retain me'), findsOneWidget);
-      expect(calls.length, 4);
+      expect(calls.length, 6);
       await press(tester, 'Change Project');
       await tester.sendKeyEvent(LogicalKeyboardKey.escape);
       await tester.pumpAndSettle();
@@ -203,7 +213,7 @@ void main() {
     await press(tester, 'Choose Project');
     pending.complete(options);
     await tester.pumpAndSettle();
-    expect(find.text('No matches.'), findsOneWidget);
+    expect(find.textContaining('No choices yet.'), findsOneWidget);
     expect(find.text('Workshop · ID 1'), findsNothing);
     expect(calls, 2);
   });
@@ -283,7 +293,7 @@ void main() {
       expect(calls, 0);
       await tester.pumpWidget(harness(false));
       for (var i = 0; i < responses.length; i++) {
-        await press(tester, i == 0 ? 'Choose Project' : 'Search');
+        await press(tester, i == 0 ? 'Choose Project' : 'Refresh choices');
         expect(find.textContaining('Could not load options'), findsOneWidget);
         expect(find.textContaining('private error'), findsNothing);
         expect(find.textContaining(' · ID '), findsNothing);

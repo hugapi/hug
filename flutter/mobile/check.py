@@ -4,6 +4,7 @@ import argparse
 import os
 import plistlib
 import re
+import runpy
 import subprocess
 from io import BytesIO
 from pathlib import Path
@@ -13,7 +14,10 @@ from zipfile import ZipFile
 ROOT = Path(__file__).resolve().parents[2]
 
 
-def check_archive(apk):
+EXAMPLES = runpy.run_path(str(Path(__file__).with_name("build_offline.py")))["EXAMPLES"]
+
+
+def check_archive(apk, example="journal"):
     with ZipFile(apk) as package:
         for name in (
             "libapp.so",
@@ -28,8 +32,10 @@ def check_archive(apk):
             if header[:6] != b"\x7fELF\x02\x01" or header[18:20] != b">\0":
                 raise ValueError(f"Expected Android x86-64 library {name}.")
         with ZipFile(BytesIO(package.read("assets/runtime.zip"))) as code:
+            if len(set(code.namelist())) != len(code.namelist()):
+                raise ValueError("Duplicate embedded source name.")
             for name, path in (
-                ("workshop.py", "examples/workshop/journal/file.py"),
+                ("workshop.py", EXAMPLES[example][0]),
                 ("renderer.py", "flutter/runtime.py"),
                 ("mobile_entry.py", "flutter/mobile/mobile_entry.py"),
             ):
@@ -52,19 +58,22 @@ def check_archive(apk):
                 raise ValueError("Only Python source belongs in the app archive.")
 
 
-def check_android(apk, tools):
+def check_android(apk, tools, example="journal"):
     subprocess.run([tools / "apksigner", "verify", apk], check=True)
     metadata = subprocess.check_output(
         [tools / "aapt", "dump", "badging", apk], text=True
     )
     if "native-code: 'x86_64'" not in metadata:
         raise ValueError("Expected one Android x86_64 build.")
+    package_id = EXAMPLES[example][1]
     for line in metadata.splitlines():
         if line.startswith("uses-permission") and line != (
-            "uses-permission: name='org.hugapi.workshop.DYNAMIC_RECEIVER_NOT_EXPORTED_PERMISSION'"
+            f"uses-permission: name='{package_id}.DYNAMIC_RECEIVER_NOT_EXPORTED_PERMISSION'"
         ):
             raise ValueError(f"Unexpected permission in offline APK: {line}")
-    check_archive(apk)
+    if not metadata.startswith(f"package: name='{package_id}' "):
+        raise ValueError("Unexpected workshop application ID.")
+    check_archive(apk, example)
 
 
 def check_ios(project):
@@ -96,12 +105,15 @@ if __name__ == "__main__":
     parser.add_argument("platform", choices=["android", "ios"])
     parser.add_argument("path", type=Path, help="APK or generated Flutter project root")
     parser.add_argument("--tools", type=Path, help="Android build-tools directory")
+    parser.add_argument("--example", choices=EXAMPLES, default="journal")
     args = parser.parse_args()
     if args.platform == "android":
         tools = args.tools or Path(os.environ["ANDROID_HOME"]) / "build-tools/36.0.0"
-        check_android(args.path, tools)
+        check_android(args.path, tools, args.example)
         print("Signed x86_64 workshop APK, embedded app and no network permission.")
     else:
+        if args.example != "journal":
+            parser.error("Choose the connected iOS project without an offline example.")
         check_ios(args.path)
         print(
             "Connected simulator runner configuration checked. No Xcode build implied."

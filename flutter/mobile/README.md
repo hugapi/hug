@@ -55,6 +55,72 @@ No Internet permission was requested. This run covered the packaged
 workshop on one virtual display. It did not test other ABIs, hardware,
 spoken feedback, arbitrary app packaging or production signing.
 
+## Check Workshop records on Android
+
+Follow the same isolated Linux and AOSP setup above. From the checkout,
+build the second reviewed example with the Android CPython prefix.
+
+```sh
+python3 -IB flutter/mobile/build_offline.py "$prefix" --example workshop_records
+```
+
+Set `apk` to the path printed by the builder. Run these commands only in
+the disposable emulator namespace after checking the device and reverse
+list as described in the [build guide](../../research/mobile-offline.md).
+The two examples can coexist. Each gets private storage under its own
+Android application ID.
+
+```sh
+python3 -IB flutter/mobile/check.py android "$apk" --example workshop_records
+adb -s emulator-5554 install "$apk"
+adb -s emulator-5554 shell am start -W -n org.hugapi.workshop.records/org.hugapi.workshop.MainActivity
+```
+
+1. On the empty form, choose **Lathe** and tap **Record** without a title.
+   Check that Title receives a field error and Station stays set.
+2. Enter **Hinge** and replace zero with **15** minutes. Check that
+   **Remind** becomes available. Enable it, leave Notes empty and tap
+   **Record** once. The preference is stored. It schedules no notification.
+3. Scroll down. Recent should show Hinge, Lathe, 15, Yes and one UTC
+   timestamp without pressing Refresh. Note the timestamp, press Home and
+   reopen. Check that the same values remain.
+4. In the same namespace, run the check below. It force-stops only
+   Workshop records and compares the visible synthetic card across two
+   cold launches. It discards unsaved inputs and submits nothing.
+
+```sh
+python3 -IB flutter/mobile/check_records.py --disposable
+```
+
+## Rehearsal on 27 December 2026
+
+The x86-64 AOSP 35 emulator ran in a loopback-only namespace with KVM,
+a new profile, private SDK caches and a disposable signing key. USB was
+hidden. No ADB reverse mapping or Internet permission was present.
+The unchanged journal from `7485ea6f` saved the synthetic Sand/Birch row.
+The keyboard obscured the summary on this screen, so the correction
+driver now checks the inline error and unchanged history before dismissing
+the keyboard to inspect the summary. It rejected zero and saved 4 at
+revision 2. An in-place upgrade to the selectable builder's default APK
+preserved the row. A second check rejected zero and saved 6 at revision 3,
+retaining the original timestamp.
+
+The separate Workshop records build ran the exact example Python with
+no page decorator. The exercise above passed, including cold launches
+in dark mode. The records and upgraded journal builds used the same
+`7485ea6f` source archive with the mobile builder, checker and entry point
+from this change. Signature, embedded Python, ABI and permission checks
+passed for all three APKs. Build hashes depend on the private debug key.
+
+| Trial | Bytes | SHA-256 |
+| --- | ---: | --- |
+| Original journal | 20,577,648 | `4ba9c58606d626124dc53ee88016dda80b1a197b5f2c635ac5b5453e9efec80a` |
+| Workshop records | 20,577,328 | `faf4fc68b3ad57ed81756fa37c1f994519e4d326a0d7b79036100e02c5e1eac0` |
+| Upgraded journal | 20,577,744 | `6e7ba50372770ef756a435db869078b5891af38d5c3a28fd7b375b94f053a9e1` |
+
+These are private emulator trials. They provide no evidence of ARM,
+physical phone, iPhone, sync, background execution or store readiness.
+
 ## Prepare the offline workshop for iOS
 
 [Stage a Python-only resource and test the embedded dispatcher](ios/README.md)
