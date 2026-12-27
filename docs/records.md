@@ -255,9 +255,100 @@ The supported public input factories are the built-in `list` for
 when all its inputs have defaults. Keep other calculations in Python. Use a generated
 `init=False` field for a value such as today's date. Source inspection
 and preview never call the factory. Only successful input validation
-reaches construction. This example describes a form. The SQLite store
-accepts scalar fields, so choose a separate storage shape for lists
-or nested records.
+reaches construction. Use the same class with SQLite if the details
+belong to this task and change with it.
+
+## Save one record with its parts
+
+Try this in a fresh folder as `file.py`. A batch has one station,
+several steps and a few tags. The station name is a snapshot of where
+work began. Editing a later batch will never rename an earlier station.
+
+```python
+from dataclasses import dataclass, field
+from datetime import UTC, datetime
+from typing import Annotated
+
+import hug
+
+
+@dataclass
+class Station:
+    name: str
+    opened: datetime = field(init=False, default_factory=lambda: datetime.now(UTC))
+
+
+@dataclass
+class Step:
+    task: str
+    minutes: Annotated[int, hug.Range(ge=0)]
+
+
+@dataclass
+class Batch:
+    station: Station
+    steps: list[Step]
+    tags: list[str] = field(default_factory=list)
+
+
+_batches = hug.store.sqlite("workshop.sqlite3").collection("batches", Batch)
+
+
+def save(batch: Batch) -> int:
+    return _batches.add(batch)
+
+
+def minutes(entry: int) -> int:
+    item = _batches.get(entry)
+    return sum(step.minutes for step in item.record.steps)
+```
+
+```sh
+hug run save --batch.station.name Bench --batch.steps '[{"task":"Cut","minutes":7},{"task":"Fit","minutes":5}]' --batch.tags oak
+hug run minutes 1
+```
+
+Expect ID 1 and then 12 minutes from a separate process. For a form,
+open `hug ui .` or `hug web .`. Leave out the tags to get an empty list.
+The timestamp is generated once. Restoring a snapshot bypasses constructors,
+default factories and predicates. The database includes private fields too.
+Review which values your reader returns.
+
+Correct a complete part using the revision you actually saw. In this
+disposable local example, run from the same directory.
+
+```python
+from file import _batches, Step
+
+seen = _batches.get(1)
+steps = seen.record.steps
+steps[0] = Step("Cut", 8)
+saved = _batches.update(seen.id, seen.revision, steps=steps)
+print(saved.revision)
+```
+
+Editing the list alone changes a local copy. After the update, expect
+revision 2 and a total of 13. If another writer saved first, the update
+raises `hug.store.Conflict`. Read the changed batch and review the correction
+again. Nested scalar bounds and declared rules run on writes. A storage rule failure
+in a public nested field points to its dotted name, and one in a list
+points to the list. Keep predicates free of effects. A form and a later
+write each check their own inputs.
+
+- Store up to four dataclass levels counting the outer record. A list
+  holds up to 128 strings or 32 records containing only scalar fields.
+  Repeated rows preserve order. Recursive types and lists of lists are
+  unsupported.
+- Filter, sort and export top-level scalar fields. Select specific values
+  for table columns, such as `item.row(station=item.record.station.name)`.
+  For a shared, independently editable station, use a top-level
+  [reference](related-records.md) instead. Embedded records cannot
+  contain references.
+- To add a new embedded field to an existing collection, make it nullable
+  with a `None` default and [review the migration](workshop-backup.md).
+  To change an existing nested schema, transform and verify a separate
+  copy. If any nested class uses `@hug.require`, review its rules and
+  pass `check_requirements=True` to `migrate` to run them on existing rows.
 
 ## Enter multiple records at once
 
