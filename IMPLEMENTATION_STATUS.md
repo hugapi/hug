@@ -1,5 +1,7 @@
 # Implementation status
 
+Current work follows the [Flutter-first acceptance ledger](FLUTTER_FIRST.md).
+
 The current priority is [private beta 1](PRIVATE_BETA.md). Production gates remain open.
 
 **26 December 2026 · [Foundation](FOUNDATION.md).** Linux core 5d325709
@@ -31,7 +33,7 @@ experimental boundary rules. Android emulator and on-device interpreter
 checks are separate. iOS remains unbuilt. Earlier dated notes describe
 their respective revisions.
 
-Source of truth for the specifications is [HOPE at 13d2c97](https://github.com/hugapi/HOPE/tree/13d2c97bbaf8aa5552a8af559daecbe52b7ae777/all).
+Source of truth for the specifications is [HOPE at 91f2d53](https://github.com/hugapi/HOPE/tree/91f2d53359981499ec94f373adb420fbaa75c125/all).
 Read each numbered document for its complete contract. This table maps intended
 owners to remaining gates. A path is a plan until evidence is recorded below.
 The [owner walkthrough](research/usability/owner.md) supersedes earlier

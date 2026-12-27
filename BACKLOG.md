@@ -1,5 +1,7 @@
 # Hug 3 engineering queue
 
+Current work follows the [Flutter-first acceptance ledger](FLUTTER_FIRST.md).
+
 Start with the [integrated baseline and next three tasks](FOUNDATION.md).
 
 [Roadmap](ROADMAP.md) defines release gates. [Status](IMPLEMENTATION_STATUS.md)

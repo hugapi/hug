@@ -1,5 +1,7 @@
 # Start work on hug 3
 
+Current work follows the [Flutter-first acceptance ledger](FLUTTER_FIRST.md).
+
 Use **codex/hug-3**. Run `git log -1 --oneline` for the checkout and
 `~/Projects/hug-beta/start status` for the installed pair. The foundation
 runtime is **5d325709**, with optional studio built at **b7a20553**.
