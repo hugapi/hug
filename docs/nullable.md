@@ -57,3 +57,9 @@ For an optional list, write `tag: list[str] | None = None`. A JSON client
 can send `{"tag": []}` for an empty list or `{"tag": null}` for no list.
 List elements still have to be strings. Mutable list defaults and unions
 such as `int | float | None` are unsupported.
+
+For Flutter choices such as `Literal["earlier", "later"] | None`, select
+**Not set** in the menu to send `None`. A real option with the same name
+keeps its label and the null option gains a number. An empty string remains
+a separate choice. For an optional date, time or datetime, turn **Set**
+off to send `None`. Turning it back on restores your draft.

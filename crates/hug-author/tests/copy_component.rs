@@ -218,3 +218,34 @@ fn fresh_local_does_not_hide_an_existing_helper() {
     assert!(text.contains("editor_copy_2 = hug.form("));
     assert!(text.contains("refresh_on=editor_copy_2 . success"));
 }
+
+#[test]
+fn peer_notices_are_visible_without_expanding_or_changing_the_audience() {
+    use hug_author::{connect, set_table_options};
+    let source = PAGE.replace("refresh_every=30", "notify_peers='audience_42'");
+    let files = app(&source);
+    let table = &[0, 0];
+    let options = |every| {
+        set_table_options(
+            &files,
+            "app.py",
+            "home",
+            table,
+            &["text".into()],
+            8,
+            every,
+            None,
+        )
+    };
+    let change = options(None).unwrap();
+    let description = &change.pages[0].root.children[0].children[0];
+    assert_eq!(
+        description.properties["notify_peers"].value,
+        "Notify a named audience of changes only"
+    );
+    assert!(change.files["app.py"].contains("notify_peers='audience_42'"));
+    assert!(!change.review.join(" ").contains("audience_42"));
+    assert!(options(Some(5)).is_err());
+    assert!(connect(&files, "app.py", "home", table, None).is_err());
+    assert!(copy_component(&files, "app.py", "home", &[0], &[], 1, None).is_err());
+}

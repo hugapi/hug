@@ -49,6 +49,9 @@ fn propose(
         None => selected.root,
     };
     let node = locate(&root, table, event)?;
+    if node.properties.contains_key("notify_peers") {
+        return Err("Review the audience before changing shared notices in Python.".into());
+    }
     let current = node.properties.get("refresh_on").map(|p| p.value.as_str());
     let wanted = event.map(|value| format!("{value}.success"));
     if current.is_some_and(|s| s.contains(',')) {

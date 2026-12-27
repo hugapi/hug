@@ -33,6 +33,7 @@ def _bindings(node, events):
             id(table.reader),
             events.get(table.refresh_on),
             events.get(table.invalidate_on),
+            table.notify_peers,
             table.columns,
             table.filters,
             table.page_size,
@@ -119,6 +120,29 @@ class PageSession:
         self._arguments = dict(arguments)
         self.layout = self._render()
         self._original = _bindings(*self.layout)
+
+    def peer_channels(self):
+        """Private match keys for this page's explicitly shared success edges."""
+        root, events = self.layout
+        forms, tables = {}, {}
+
+        def collect(node):
+            if node[0] in ("row", "column"):
+                for child in node[1]:
+                    collect(child)
+            elif node[0] == "form":
+                _, key, form = node
+                forms[key] = (id(form.function), form._bound)
+            elif node[0] == "table" and node[2].notify_peers is not None:
+                tables[node[1]] = node[2]
+
+        collect(root)
+        channels = {}
+        for key, table in tables.items():
+            links = events[table.refresh_on or table.invalidate_on]
+            scope = (table.notify_peers, id(table.reader), table._bound)
+            channels[key] = {writer: (scope, forms[writer]) for writer in links.split()}
+        return channels
 
     def _render(self):
         page = self._factory(_actor=self.actor, **self._arguments)

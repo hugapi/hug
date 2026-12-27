@@ -280,18 +280,25 @@ def rehearse(
         hold(candidate)
         unchanged()
         if check_samples:
-            for kind, filename in (("records", "file.py"), ("team", "app.py")):
+            for kind, filenames in (
+                ("records", {"file.py"}),
+                ("team", {"app.py"}),
+                ("schedule", {"file.py", "hug.layout.toml"}),
+            ):
                 lines = terminal_output(
                     home / "start-quickpython",
                     env,
                     f"hug-try {kind} || exit 1\npwd\n".encode(),
                 )
                 sample = Path(lines[-1])
-                if sample.parent != home / "projects" or list(sample.iterdir()) != [
-                    sample / filename
-                ]:
+                if (
+                    sample.parent != home / "projects"
+                    or {p.name for p in sample.iterdir()} != filenames
+                ):
                     raise RuntimeError(f"Unexpected {kind} sample contents.")
-            print("Verified hug-try records and team from the stand-in editor shell.")
+            print(
+                "Verified hug-try records, schedule and team from the stand-in editor shell."
+            )
         state = active.read_bytes()
         slots = set((home / "versions").iterdir())
         run(start, "update")

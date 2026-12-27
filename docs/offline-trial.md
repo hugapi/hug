@@ -24,6 +24,9 @@ work alone. No application code runs until you launch the app.
 3. Stop the server and type `hug-try blank` to start your own project.
    Run `hug design .` to start visually or try the Python steps below.
 
+Try `hug-try schedule` for a [timeline and calendar](temporal.md#a-timeline-and-calendar-in-the-private-beta)
+with a date range and a repeated hour.
+
 Keep these trials fictional. Choosing another example never copies your
 existing settings, credentials or data. The beta checks the source archive
 for the version in this shell. On older installations without the archive,

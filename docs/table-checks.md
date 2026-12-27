@@ -145,3 +145,42 @@ The checker follows literal rows and columns returned by a composed
 a literal key with the implicit name of a uniquely declared, undecorated
 local function. Imported names, aliases, computed layouts and conditional
 placements can hide collisions. Check those cases in the running app.
+
+## Let other signed-in tabs know a table may be stale
+
+In a disposable copy of the [team workshop](workshop-team.md), add
+`notify_peers="workshop"` beside `refresh_on=(begin.success, change.success)`
+in the Recent table. Keep the page's actor provider and the table's filters.
+Run `hug check --strict app.py`. Start one `hug web --sign-in app.py`
+with the two temporary codes configured. Use matching hug and hug-flutter
+builds.
+
+1. Open the same private launch link in two browser profiles and sign in
+   separately. Once each has read Recent, start a session in one profile.
+2. The submitting profile follows its own refresh link. In the other,
+   return to the tab or choose **Check for changes**. A notice marks
+   the current rows stale. Edit on stale rows waits for a fresh read.
+   Unsaved inputs stay put.
+3. Choose **Refresh** to read the same page with the last applied filters.
+   An existing correction still needs its original revision. A conflict
+   asks you to review the new entry before saving again.
+
+**Choose the audience deliberately.** Every signed-in session in that
+audience with the same table and linked writer can learn that a save
+happened, even when a filter would hide the changed row. Use it only
+where sharing that fact is allowed. Keep access checks in the provider,
+reader and writer. Never use a credential as an audience name.
+
+The check runs the identity provider and rechecks the page layout. Keep
+that work side-effect free. It sends a yes/no notice without reading rows,
+naming the writer, returning the audience or extending idle expiry. A
+successful table read clears its pending notice. Losing access ends the
+session. There is no background timer. Only linked form successes in this
+one signed-in Flutter web server can send notices. Changes from other
+processes, scripts, native windows or outside the session history still
+need a manual refresh. A missing notice cannot establish freshness.
+
+Use `refresh_on` or `invalidate_on` and omit `refresh_every`. Choose
+1–64 ASCII letters, digits, hyphens or underscores. `HUG-TABLE-004`
+flags invalid literal combinations. A computed audience is unresolved
+in static checks. Review audience and writer changes in Python.

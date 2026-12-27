@@ -102,6 +102,13 @@ def sample_archive(report):
     return name, sha
 
 
+SAMPLES = {
+    "records": ("file.py",),
+    "team": ("app.py",),
+    "schedule": ("file.py", "hug.layout.toml"),
+}
+
+
 def sample_source(report, kind):
     # Never extract a tree, execute a module, or copy a working database.
     spec = sample_archive(report)
@@ -111,25 +118,30 @@ def sample_source(report, kind):
     archive = HOME / "packages" / sha / name
     if archive.parent.is_symlink() or not archive.is_file():
         raise ValueError("No matching workshop archive. Try hug-try blank.")
-    source = {"records": "workshop_records/file.py", "team": "workshop_team/app.py"}[
-        kind
-    ]
-    member = name.removesuffix(".tar.gz") + "/examples/" + source
+    prefix = name.removesuffix(".tar.gz") + f"/examples/workshop_{kind}/"
+    members = {prefix + filename: filename for filename in SAMPLES[kind]}
+    sample = {}
     with regular(archive).open("rb") as stream:
         if hashlib.file_digest(stream, "sha256").hexdigest() != sha:
             raise ValueError("Workshop archive changed. Stage the verified pair again.")
         stream.seek(0)
         with tarfile.open(fileobj=stream, mode="r:gz") as files:
             for entry in files:
-                if entry.name == member and entry.isfile() and entry.size <= 256 * 1024:
-                    return Path(source).name, files.extractfile(entry).read()
-    raise ValueError("This version lacks that sample. Try hug-try blank.")
+                if entry.name not in members:
+                    continue
+                filename = members[entry.name]
+                if filename in sample or not entry.isfile() or entry.size > 256 * 1024:
+                    raise ValueError("Check the workshop sample files.")
+                sample[filename] = files.extractfile(entry).read()
+    if len(sample) != len(members):
+        raise ValueError("This version lacks that sample. Try hug-try blank.")
+    return sample
 
 
 def new_project(kind):
     """Use the calling shell's version even after an update or rollback."""
-    if kind not in {"records", "team", "blank"}:
-        raise ValueError("Choose records, team or blank.")
+    if kind != "blank" and kind not in SAMPLES:
+        raise ValueError("Choose records, schedule, team or blank.")
     check_home(HOME)
     projects = HOME / "projects"
     if projects.is_symlink() or not projects.is_dir():
@@ -146,10 +158,9 @@ def new_project(kind):
         raise ValueError("Use an installed beta version.")
     report = read(slot / "pair.json")
     validate(report)
-    sample = None if kind == "blank" else sample_source(report, kind)
+    sample = {} if kind == "blank" else sample_source(report, kind)
     folder = Path(tempfile.mkdtemp(dir=projects, prefix=kind + "-"))
-    if sample:
-        filename, data = sample
+    for filename, data in sample.items():
         with (folder / filename).open("xb") as stream:
             stream.write(data)
     print(folder)
@@ -379,7 +390,7 @@ def main(args):
         args = args[1:]
     if args and args[0] not in ("hug", "python") and (previous or args != ["status"]):
         print(
-            "Use start [status | update | rollback | previous | new records|team|blank | hug ... | python ...]."
+            "Use start [status | update | rollback | previous | new records|schedule|team|blank | hug ... | python ...]."
         )
         return 2
     check_home(HOME)

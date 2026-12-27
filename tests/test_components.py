@@ -22,6 +22,28 @@ def recent_posts(cursor=None, limit=20):
 
 
 class ComponentTests(unittest.TestCase):
+    def test_peer_notices_need_a_link_and_a_named_audience_without_polling(self):
+        writer = hug.form(create_post)
+        for audience in ("", "a" * 65, "team page", "é", True):
+            with self.assertRaises(ValueError):
+                hug.table(
+                    recent_posts, notify_peers=audience, refresh_on=writer.success
+                )
+        with self.assertRaises(ValueError):
+            hug.table(recent_posts, notify_peers="shared")
+        with self.assertRaises(ValueError):
+            hug.table(
+                recent_posts,
+                notify_peers="shared",
+                refresh_on=writer.success,
+                refresh_every=60,
+            )
+        chosen = hug.table(
+            recent_posts, notify_peers="team-1", invalidate_on=writer.success
+        )
+        self.assertNotIn("team-1", repr(chosen))
+        flatten(hug.column(writer, chosen))
+
     def test_multiple_writers_belong_to_this_page(self):
         a = hug.form(create_post, key="a")
         b = hug.form(create_post, key="b")

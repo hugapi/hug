@@ -1,6 +1,11 @@
 //! Literal table options and form events in literal layouts. Never execute a reader.
 use super::{member, Checks};
-use crate::parse::{aliases::Aliases, bindings::Names, exports::Exports, layouts::BindingChanges};
+use crate::parse::{
+    aliases::Aliases,
+    bindings::Names,
+    exports::Exports,
+    layouts::{peer_name, BindingChanges},
+};
 use ruff_python_ast::{
     visitor::{self, Visitor},
     Expr, ExprCall, Number, Stmt, UnaryOp,
@@ -203,6 +208,29 @@ impl Tables<'_, '_> {
             match keyword.arg.as_deref() {
                 Some("columns") => self.columns(call, value),
                 Some("filters") => self.filters(call, value),
+                Some("notify_peers") if !matches!(value, Expr::NoneLiteral(_)) => {
+                    let present = |name| {
+                        call.arguments
+                            .find_keyword(name)
+                            .is_some_and(|kw| !matches!(kw.value, Expr::NoneLiteral(_)))
+                    };
+                    let correction = "Name the audience with 1–64 ASCII letters, digits, _ or -. Connect refresh_on or invalidate_on and omit refresh_every.";
+                    if (!present("refresh_on") && !present("invalidate_on"))
+                        || present("refresh_every")
+                        || (literal(value) && !peer_name(value))
+                    {
+                        self.checks.report(
+                            "HUG-TABLE-004",
+                            "error",
+                            value.range(),
+                            None,
+                            "Check the shared table notice.",
+                            correction,
+                        );
+                    } else if !peer_name(value) {
+                        self.unresolved(value, "notify_peers", correction);
+                    }
+                }
                 Some(name @ ("page_size" | "refresh_every")) => self.limit(value, name),
                 Some(name @ ("refresh_on" | "invalidate_on"))
                     if !matches!(value, Expr::NoneLiteral(_)) =>

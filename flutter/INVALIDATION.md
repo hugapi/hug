@@ -51,3 +51,27 @@ The disposable page marks **Remove sample** as destructive. Escape and
 default Enter cancel. Tab then Enter confirms once. The client and Python
 call logs must both show an initial read, one write and no additional
 read until **Refresh**.
+
+## Two signed-in profiles
+
+For [opt-in peer notices](../docs/table-checks.md#let-other-signed-in-tabs-know-a-table-may-be-stale),
+a successful read subscribes that signed-in table to a single dirty flag.
+The web host matches the declared audience, table key, writer key,
+handler identities and bound resources within its one page. The private
+keys do not leave the host. A check revalidates the provider and page
+bindings. It cannot clear the flag or extend idle expiry. A successful
+read clears it. A denied reader ends access. Closing the server drops
+all flags. This adds no listener, external service or general publication.
+Desktop and semantic HTML retain their existing local success behavior.
+
+Run `test_peer_notices.py` with matching installed core, the
+`test/peer_notices_test.dart` widget test and the paired browser trial.
+
+```sh
+python flutter/test_workshop_team_live.py --peer-notices --venv "$VENV" --chromium "$CHROMIUM"
+```
+
+The browser trial opts a disposable workshop into peer notices. It verifies
+checks on tab return and explicit request, no implicit table read, intact
+correction drafts, manual refresh, refusal of stale edits, sign-out,
+reconnect without write replay and revocation.

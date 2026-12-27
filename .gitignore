@@ -94,3 +94,4 @@ moderator.json
 /examples/workshop/**/*.sqlite3*
 /examples/workshop/**/sessions.json
 /examples/foundation/*.sqlite3*
+/examples/workshop_schedule/*.sqlite3*

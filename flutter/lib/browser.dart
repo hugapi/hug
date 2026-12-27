@@ -78,7 +78,9 @@ Future<Map<String, dynamic>> request(Map<String, dynamic> message) async {
     ..headers.addAll(_headers)
     ..bodyBytes = utf8.encode(jsonEncode(message));
   final pending = post.send().then(http.Response.fromStream);
-  final response = message['action'] == 'check_session'
+  final response =
+      message['action'] == 'check_session' ||
+          message['action'] == 'check_changes'
       ? await pending.timeout(const Duration(seconds: 8))
       : await pending;
   if (message['action'] == 'open' && response.statusCode == 403) {

@@ -58,6 +58,11 @@ class _PageState extends State<ApplicationPage> {
 
   Future<Data> _request(Data message) async {
     if (_ended != null) return {'denied': true};
+    if (message['action'] == 'check_changes' &&
+        (_connection == _Connection.interrupted ||
+            _connection == _Connection.checking)) {
+      return {};
+    }
     if (message['action'] == 'submit' &&
         (_connection == _Connection.interrupted ||
             _connection == _Connection.checking)) {
@@ -436,6 +441,9 @@ class _RecentState extends State<_Recent> {
   int _generation = 0;
   bool _visible = false;
   bool _stale = false;
+  bool _checking = false;
+  String? _notice;
+  bool get _peers => widget.node['check_changes'] == true;
   late final StreamSubscription<String> _subscription;
   Timer? _poll;
   AppLifecycleListener? _lifecycle;
@@ -443,7 +451,9 @@ class _RecentState extends State<_Recent> {
   @override
   void initState() {
     super.initState();
-    if (widget.refreshOnResume) {
+    if (_peers) {
+      _lifecycle = AppLifecycleListener(onResume: _checkChanges);
+    } else if (widget.refreshOnResume) {
       _lifecycle = AppLifecycleListener(onResume: _automatic);
     }
     final writers =
@@ -452,10 +462,7 @@ class _RecentState extends State<_Recent> {
       if (writer == widget.node['invalidate']) {
         // Keep the last snapshot. A reply already in flight predates the
         // write and cannot clear this notice, even if it arrives later.
-        setState(() {
-          _generation++;
-          _stale = true;
-        });
+        _invalidate();
         return;
       }
       if (!writers.contains(writer)) return;
@@ -469,6 +476,39 @@ class _RecentState extends State<_Recent> {
     final seconds = widget.node['every'] as int?;
     if (seconds != null) {
       _poll = Timer.periodic(Duration(seconds: seconds), (_) => _automatic());
+    }
+  }
+
+  void _invalidate() {
+    setState(() {
+      _generation++;
+      _stale = true;
+      _notice = null;
+    });
+  }
+
+  Future<void> _checkChanges() async {
+    if (!_visible || _checking) return;
+    final generation = _generation;
+    setState(() {
+      _checking = true;
+      _notice = null;
+    });
+    try {
+      final reply = await widget.request({
+        'action': 'check_changes',
+        'id': widget.node['id'],
+      });
+      if (!mounted || generation != _generation) return;
+      if (reply['stale'] == true) {
+        _invalidate();
+      } else if (!_stale && reply['stale'] == false) {
+        setState(() => _notice = 'No changes reported by other tabs.');
+      }
+    } catch (_) {
+      // The page handles loss of connection. Never read or replay a write.
+    } finally {
+      if (mounted) setState(() => _checking = false);
     }
   }
 
@@ -524,6 +564,7 @@ class _RecentState extends State<_Recent> {
     if (mounted && generation == _generation) {
       setState(() {
         _rows = rows;
+        _notice = null;
         _next = next;
         _error = rows == null;
         if (!_error) _stale = false;
@@ -561,7 +602,18 @@ class _RecentState extends State<_Recent> {
             liveRegion: true,
             child: const Text('New data available. Refresh to update.'),
           ),
-        if (widget.offerRefreshOnReturn)
+        if (_peers) ...[
+          if (!_stale)
+            TextButton(
+              onPressed: _checking ? null : _checkChanges,
+              child: Text(
+                _checking ? 'Checking…' : 'Check for changes',
+                semanticsLabel: 'Check for changes · $title',
+              ),
+            ),
+          if (_notice case final notice?)
+            Semantics(liveRegion: true, child: Text(notice)),
+        ] else if (widget.offerRefreshOnReturn)
           CheckboxListTile(
             contentPadding: EdgeInsets.zero,
             controlAffinity: ListTileControlAffinity.leading,

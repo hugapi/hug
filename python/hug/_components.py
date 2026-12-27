@@ -143,6 +143,7 @@ class Table:
     filters: tuple[str, ...] = ()
     _bound: _Bound = field(default=(), repr=False)
     edit: _RowEdit | None = None
+    notify_peers: str | None = field(default=None, repr=False)
 
 
 @dataclass(frozen=True, slots=True)
@@ -390,6 +391,7 @@ def table(
     invalidate_on: _Success | None = None,
     refresh_every: int | None = None,
     edit: _RowEdit | None = None,
+    notify_peers: str | None = None,
 ) -> Table:
     """Describe a public projection and optional read-only updates.
 
@@ -412,6 +414,12 @@ def table(
 
     Choose 1 to 100 rows per page. For periodic reads, set refresh_every
     to an integer from 1 to 4_294_967_295 seconds. None disables polling.
+
+    For signed-in Flutter tabs on one local server, notify_peers="team"
+    shares the fact of a linked save with that named audience. Each tab
+    checks on return or by request. Only Refresh reads the latest rows.
+    Choose an audience allowed to know about every linked save, even if
+    individual tabs use different filters.
 
     Use filters=["category"] to offer a public reader argument such as
     def books(*, category: Literal["all", "fiction"] = "all"). Filter
@@ -446,6 +454,18 @@ def table(
         )
     if refresh_on is not None and invalidate_on is not None:
         raise ValueError("Choose either refresh_on or invalidate_on")
+    if notify_peers is not None:
+        if (
+            type(notify_peers) is not str
+            or not 1 <= len(notify_peers) <= 64
+            or not notify_peers.isascii()
+            or not all(c.isalnum() or c in "_-" for c in notify_peers)
+        ):
+            raise ValueError("Use a short audience name with letters, digits, _ or -.")
+        if refresh_on is None and invalidate_on is None:
+            raise ValueError("Link a form success event before using notify_peers.")
+        if refresh_every is not None:
+            raise ValueError("Choose either notify_peers or refresh_every.")
     triggers = refresh_on if isinstance(refresh_on, tuple) else (refresh_on,)
     if isinstance(refresh_on, tuple) and (not triggers or None in triggers):
         raise ValueError("Supply one or more form success events")
@@ -465,6 +485,7 @@ def table(
         names,
         bound,
         edit,
+        notify_peers,
     )
 
 
