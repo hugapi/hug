@@ -217,7 +217,7 @@ before saving.
   while keeping mappings and overrides. Review incompatible schema changes.
 - [x] Author an explicit reader refresh from its writer or its table,
   separate from passive snapshots. Check invocation, undo and failure.
-- [ ] Rehearse exact text undo on parenthesized and single-quoted literals.
+- [x] Rehearse exact text undo on parenthesized and single-quoted literals.
 - [x] Compare independently pinned desktop, tablet, iPhone, Android and
   browser sizes, light and dark appearance and enlarged text. Verify
   empty, single, many, long, loading, invalid, denied, offline and failed
@@ -287,6 +287,7 @@ development builds left the active beta slots unchanged.
 | Studio | Core and Flutter | Installed check |
 | --- | --- | --- |
 | ce838328 | 8f451812 + c6eebe67 | Installed KWin and Chromium compared unsaved authored content at two widths and returned to the draft without project import. Chromium exercised guarded text, heading level, caption, denied and synthetic states. Native changed table scenes and viewport. Chromium also restored original single quotes and CRLF on undo. |
+| bef481a2 | 8f451812 + c6eebe67 | Chromium board edit after stale refusal restored the double parentheses, single quotes, leading Python comment and CRLF exactly on undo. |
 | bef481a2 | 8f451812 + c6eebe67 | Installed KWin and Chromium reviewed and saved an explicit refresh, reversed and reapplied the change without importing Python. Standalone clients read once on open and once after a write. Chromium rejected stale review, did not read after write failure and retried a failed read without a duplicate write. |
 | e5c9eb78 | c39affd0 | Chromium opened the file and directory without importing Python. A reviewed layout excluded export, added content, rearranged tools and mapped the table and cards. Invalid input produced no write. Correction produced one write and one refresh. A resize preserved the draft. |
 | e5c9eb78 | c39affd0 | Isolated Linux desktop editor under KWin saved the fictional module layout and left the source and import sentinel untouched. Independent native app showed a generated timestamp, retained the unsent second entry through a 472 px window and back. No separate native refresh count in this check. |

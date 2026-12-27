@@ -344,7 +344,7 @@ def board(browser, root, launcher, app_launcher):
         # Hand edits should survive both a rejected approval and reviewed undo.
         changed = (
             ("# Edited in Python\n" + original)
-            .replace('"Community board"', "'Community board'")
+            .replace('"Community board"', "(('Community board'))")
             .replace("\n", "\r\n")
             .encode()
         )
