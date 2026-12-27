@@ -41,10 +41,76 @@ class _CanvasState extends State<_Canvas> {
     select(model.insert(kind, after: copy?['id'] ?? id, copy: copy));
   }
 
-  void move(String key, int gap) => setState(() {
-    model.move(key, gap);
-    selection = key;
+  Data? sketch;
+  bool get blank => model.source['blank'] == true;
+  bool get creating => sketch != null;
+  Data? get unfinished => model.source['unfinished'];
+
+  Future<void> collection() => guard(_addRecord);
+  Future<void> _addRecord() async {
+    final values = await recordPlan(context, initial: sketch);
+    if (values == null || !mounted) return;
+    final response = await widget.request({
+      'op': 'sketch',
+      'mode': 'preview',
+      ...values,
+      ...model.draft,
+      'order': [],
+    });
+    final next = VisualDesign(response['visual']);
+    if (!mounted) return;
+    setState(() {
+      sketch = values;
+      model = next..saved = '';
+      generation++;
+      tab = 1;
+      problem = null;
+    });
+  }
+
+  Future<void> implement() => guard(() async {
+    final name = unfinished!['name'];
+    final target = model.tools['${model.scope}:$name']?['target'];
+    if (target == null)
+      throw const FormatException(
+        'Refresh the project to find the new function.',
+      );
+    final open = await widget.request({'op': 'open', 'target': target});
+    if (open['name'] != name || open['revision'] == null)
+      throw const FormatException(
+        'Refresh from disk and check the implementation.',
+      );
+    if (mounted)
+      await showPython(context, widget.request, {
+        'target': target,
+        'revision': open['revision'],
+      });
   });
+
+  Future<void> membership(bool curated) async {
+    if (!curated &&
+        !await _confirm(
+          context,
+          title: 'Return to automatic membership?',
+          message: 'All eligible tools except those explicitly hidden will appear, including future additions. Review the changes before saving.',
+          accept: 'Use automatic',
+        ))
+      return;
+    if (mounted) setState(() => model.curate(curated));
+  }
+
+  void drop(String key, String? parent, int gap) {
+    if (key.startsWith('new:')) {
+      select(model.insert(key.substring(4), parent: parent, gap: gap));
+    } else {
+      setState(() {
+        model.move(key, gap, parent: parent);
+        selection = key;
+      });
+    }
+  }
+
+  void move(String key, int gap) => drop(key, null, gap);
 
   Future<void> leave([int? target]) async {
     if (busy) return;
@@ -98,7 +164,8 @@ class _CanvasState extends State<_Canvas> {
       plan = next!;
       model = fresh;
       generation++;
-      if (!model.visible.any((b) => b['id'] == id)) selection = null;
+      if (!VisualDesign.flatten(model.visible).any((b) => b['id'] == id))
+        selection = null;
     });
   }
 
@@ -115,7 +182,19 @@ class _CanvasState extends State<_Canvas> {
   });
 
   Future<void> review({bool history = false}) => guard(() async {
-    final change = history
+    if (blank && !history) {
+      await _addRecord();
+      return;
+    }
+    final change = creating
+        ? <String, dynamic>{
+            'op': 'sketch',
+            'mode': 'review',
+            ...sketch!,
+            ...model.draft,
+            'order': [],
+          }
+        : history
         ? <String, dynamic>{'op': 'adaptive_undo'}
         : model.proposal();
     final reply = await widget.request(change);
@@ -125,11 +204,16 @@ class _CanvasState extends State<_Canvas> {
     if (!mounted) return;
     if (!await _confirm(
       context,
-      title: 'Review hug.layout.toml',
+      title: creating
+          ? 'Review Python and layout'
+          : history
+          ? 'Review saved changes'
+          : 'Review hug.layout.toml',
       message: [
         model.scope,
+        ..._strings(reply["review"]),
         if (reply['adaptive'] != null) _reason(reply['adaptive']),
-        'Visibility changes only this interface. Python and access controls stay the same.',
+        if (!creating && !history) 'Visibility changes only this interface. Python and access controls stay the same.',
       ].join('\n\n'),
       diff: diff,
       accept: history
@@ -138,11 +222,23 @@ class _CanvasState extends State<_Canvas> {
     ))
       return;
     if (!mounted) return;
-    final response = await widget.request({...change, 'digest': digest});
+    final response = await widget.request({
+      ...change,
+      'digest': digest,
+      if (creating) ...{'mode': 'save', 'acknowledged': true},
+    });
     if (response['saved'] != true)
       throw const FormatException(
         'Save not confirmed. Check the file before trying again.',
       );
+    if (creating) {
+      sketch = null;
+      model.saved = '';
+    }
+    if (history && (blank || unfinished != null)) {
+      if (mounted) Navigator.of(context).pop();
+      return;
+    }
     await reload();
   });
 
@@ -152,7 +248,8 @@ class _CanvasState extends State<_Canvas> {
       setState(() {
         model.step(redo: redo);
         generation++;
-        if (!model.visible.any((b) => b['id'] == id)) selection = null;
+        if (!VisualDesign.flatten(model.visible).any((b) => b['id'] == id))
+          selection = null;
       });
     } else if (!model.dirty && plan['history'] == (redo ? 'redo' : 'undo')) {
       review(history: true);
@@ -241,17 +338,31 @@ class _CanvasState extends State<_Canvas> {
           Wrap(
             crossAxisAlignment: WrapCrossAlignment.center,
             children: [
-              LaunchActions.module(
-                call: widget.request,
-                scope: model.scope,
-                visualRevision: model.source['revision'],
-                functions: [
-                  for (final key in model.members) model.tools[key]['name'],
-                ],
-                dirty: model.dirty,
-                busy: busy,
-              ),
-              action('Refresh from disk', Icons.refresh, refresh),
+              if (blank || creating)
+                FilledButton.icon(
+                  onPressed: collection,
+                  icon: const Icon(Icons.dataset_outlined),
+                  label: Text(blank ? 'Add collection' : 'Edit collection'),
+                )
+              else if (unfinished != null)
+                FilledButton.icon(
+                  onPressed: implement,
+                  icon: const Icon(Icons.code),
+                  label: Text("Implement ${unfinished!['name']}"),
+                )
+              else
+                LaunchActions.module(
+                  call: widget.request,
+                  scope: model.scope,
+                  visualRevision: model.source['revision'],
+                  functions: [
+                    for (final key in model.members) model.tools[key]['name'],
+                  ],
+                  dirty: model.dirty,
+                  busy: busy,
+                ),
+              if (!blank && !creating)
+                action('Refresh from disk', Icons.refresh, refresh),
               action(
                 'Undo',
                 Icons.undo,
@@ -269,7 +380,9 @@ class _CanvasState extends State<_Canvas> {
               ),
               FilledButton(
                 onPressed: model.dirty ? () => review() : null,
-                child: const Text('Review changes'),
+                child: Text(
+                  blank ? 'Continue to collection' : 'Review changes',
+                ),
               ),
             ],
           ),
@@ -283,6 +396,90 @@ class _CanvasState extends State<_Canvas> {
     'spacer' => 'Spacer',
     _ => b['text']?.toString().trim().isEmpty == false ? b['text'] : b['kind'],
   };
+  List<Widget> layerRows(
+    List<Data> blocks, {
+    String? parent,
+    int depth = 0,
+  }) => [
+    for (final (index, b) in blocks.indexed) ...[
+      ListTile(
+        contentPadding: EdgeInsets.only(left: 5 + 12.0 * depth.clamp(0, 4)),
+        minLeadingWidth: 20,
+        horizontalTitleGap: 4,
+        dense: true,
+        selected: id == b['id'],
+        selectedTileColor: const Color(0xffe3effb),
+        shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(10)),
+        leading: Draggable<String>(
+          data: b['id'],
+          feedback: Material(
+            elevation: 4,
+            child: Padding(
+              padding: const EdgeInsets.all(8),
+              child: Text(label(b), maxLines: 1),
+            ),
+          ),
+          child: const Icon(Icons.drag_indicator),
+        ),
+        title: Text(label(b), maxLines: 2, overflow: TextOverflow.ellipsis),
+        subtitle: Text(
+          b.containsKey('result')
+              ? 'Result'
+              : b['kind'] == 'tool'
+              ? 'Form'
+              : b['kind'],
+        ),
+
+        trailing: b['kind'] == 'tool'
+            ? action(
+                'Exclude ${label(b)}',
+                Icons.visibility_outlined,
+                () => setState(() {
+                  model.remove(b);
+                  if (id == b['id']) selection = null;
+                }),
+              )
+            : null,
+        onTap: () => select(b['id']),
+      ),
+      if (id == b['id'])
+        Wrap(
+          alignment: WrapAlignment.center,
+          children: [
+            action(
+              'Move up',
+              Icons.arrow_upward,
+              index > 0 ? () => drop(id!, parent, index - 1) : null,
+            ),
+            action(
+              'Move down',
+              Icons.arrow_downward,
+              index + 1 < blocks.length
+                  ? () => drop(id!, parent, index + 2)
+                  : null,
+            ),
+            if (parent != null)
+              action(
+                'Move to top level',
+                Icons.unfold_less,
+                () => drop(id!, null, model.visible.length),
+              ),
+            if (index > 0 &&
+                VisualDesign.containers.contains(blocks[index - 1]['kind']))
+              action(
+                'Nest in previous container',
+                Icons.subdirectory_arrow_right,
+                () => drop(
+                  id!,
+                  blocks[index - 1]['id'],
+                  VisualDesign.children(blocks[index - 1]).length,
+                ),
+              ),
+          ],
+        ),
+      ...layerRows(VisualDesign.children(b), parent: b['id'], depth: depth + 1),
+    ],
+  ];
   Widget layers(List<Data> blocks) => Material(
     color: Colors.white,
     child: ListView(
@@ -296,16 +493,7 @@ class _CanvasState extends State<_Canvas> {
                 style: TextStyle(fontSize: 16, fontWeight: FontWeight.w600),
               ),
             ),
-            PopupMenuButton<String>(
-              tooltip: 'Insert content',
-              icon: const Icon(Icons.add_circle_outline),
-              onSelected: (kind) => insert(kind),
-              itemBuilder: (_) => const [
-                PopupMenuItem(value: 'heading', child: Text('Heading')),
-                PopupMenuItem(value: 'text', child: Text('Paragraph')),
-                PopupMenuItem(value: 'spacer', child: Text('Spacer')),
-              ],
-            ),
+            VisualPalette(onInsert: (kind) => insert(kind)),
           ],
         ),
         DropdownButtonFormField<String>(
@@ -331,70 +519,11 @@ class _CanvasState extends State<_Canvas> {
             ),
           ),
         const SizedBox(height: 10),
-        for (final (index, b) in blocks.indexed) ...[
-          ListTile(
-            contentPadding: const EdgeInsets.symmetric(horizontal: 5),
-            minLeadingWidth: 20,
-            horizontalTitleGap: 4,
-            dense: true,
-            selected: id == b['id'],
-            selectedTileColor: const Color(0xffe3effb),
-            shape: RoundedRectangleBorder(
-              borderRadius: BorderRadius.circular(10),
-            ),
-            leading: Draggable<String>(
-              data: b['id'],
-              feedback: Material(
-                elevation: 4,
-                child: Padding(
-                  padding: const EdgeInsets.all(8),
-                  child: Text(label(b), maxLines: 1),
-                ),
-              ),
-              child: const Icon(Icons.drag_indicator),
-            ),
-            title: Text(label(b), maxLines: 2, overflow: TextOverflow.ellipsis),
-            subtitle: Text(
-              b.containsKey('result')
-                  ? 'Result'
-                  : b['kind'] == 'tool'
-                  ? 'Form'
-                  : b['kind'],
-            ),
-
-            trailing: b['kind'] == 'tool'
-                ? action(
-                    'Exclude ${label(b)}',
-                    Icons.visibility_outlined,
-                    () => setState(() {
-                      model.remove(b);
-                      if (id == b['id']) selection = null;
-                    }),
-                  )
-                : null,
-            onTap: () => select(b['id']),
-          ),
-          if (id == b['id'])
-            Row(
-              mainAxisAlignment: MainAxisAlignment.center,
-              children: [
-                action(
-                  'Move up',
-                  Icons.arrow_upward,
-                  index > 0 ? () => move(id!, index - 1) : null,
-                ),
-                action(
-                  'Move down',
-                  Icons.arrow_downward,
-                  index + 1 < blocks.length ? () => move(id!, index + 2) : null,
-                ),
-              ],
-            ),
-        ],
-        if (model.hidden.isNotEmpty) ...[
+        ...layerRows(blocks),
+        if (model.excluded.isNotEmpty) ...[
           const Divider(),
           const Text('Excluded from this view'),
-          for (final key in model.hidden)
+          for (final key in model.excluded)
             ListTile(
               dense: true,
               contentPadding: EdgeInsets.zero,
@@ -407,9 +536,19 @@ class _CanvasState extends State<_Canvas> {
             ),
         ],
         const SizedBox(height: 18),
-        const Text(
-          'New eligible tools appear automatically. Excluding a tool leaves Python access unchanged.',
-          style: TextStyle(fontSize: 12, color: Color(0xff48647c)),
+        if (model.source['curated'] == true)
+          SwitchListTile.adaptive(
+            dense: true,
+            contentPadding: EdgeInsets.zero,
+            title: const Text('Curated membership'),
+            value: model.curated,
+            onChanged: membership,
+          ),
+        Text(
+          model.curated
+              ? 'Only selected tools appear. New functions stay out until you include them.'
+              : 'New eligible tools appear automatically. Excluding a tool leaves Python access unchanged.',
+          style: const TextStyle(fontSize: 12, color: Color(0xff48647c)),
         ),
         if (model.blocks.isNotEmpty ||
             (model.design['results'] as Map).isNotEmpty)
@@ -417,6 +556,7 @@ class _CanvasState extends State<_Canvas> {
             onPressed: () => setState(() {
               model.edit(
                 () => model.draft['visual'] = <String, dynamic>{
+                  if (model.curated) 'members': model.design['members'],
                   'blocks': <Data>[],
                   'results': <String, dynamic>{},
                 },
@@ -466,13 +606,15 @@ class _CanvasState extends State<_Canvas> {
         key: ValueKey('$generation-${block['id']}'),
         block: block,
         onChange: (value) => setState(() => model.update(value)),
-        onEditFunction: target == null ? null : () => leave(target),
+        onEditFunction: creating || target == null ? null : () => leave(target),
         onRemove: () => setState(() {
           model.remove(block);
           selection = null;
           tab = 1;
         }),
-        onDuplicate: () => insert(block['kind'], copy: block),
+        onDuplicate: !model.duplicable(block)
+            ? null
+            : () => insert(block['kind'], copy: block),
       ),
     );
   }
@@ -481,13 +623,16 @@ class _CanvasState extends State<_Canvas> {
   Widget build(BuildContext context) {
     final pinned = MediaQuery.sizeOf(context).width >= 1120;
     final blocks = model.preview;
-    final block = blocks.where((b) => b['id'] == id).firstOrNull;
+    final block = VisualDesign.flatten(blocks)
+        .where((b) => b['id'] == id)
+        .firstOrNull;
     final center = VisualPreview(
       blocks: blocks,
       layout: model.layout,
       selected: selection,
       onSelect: select,
       onMove: move,
+      onMoveInto: drop,
     );
     return PopScope<int>(
       canPop: !busy && !model.dirty,

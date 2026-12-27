@@ -1,6 +1,10 @@
+import 'dart:convert';
+
 import 'package:material_ui/material_ui.dart';
 
 import 'projection.dart';
+import 'visual_palette.dart';
+import 'visual_properties.dart';
 
 const _widths = {'shared': 'Shared', 'narrow': 'Narrow', 'wide': 'Wide'};
 const _kinds = {
@@ -9,6 +13,7 @@ const _kinds = {
   'cards': 'Cards',
   'list': 'List',
   'grid': 'Grid',
+  'timeline': 'Timeline',
 };
 
 /// Edits one placement in the parent's reversible draft. The projection is
@@ -25,8 +30,8 @@ class VisualInspector extends StatelessWidget {
 
   final Data block;
   final ValueChanged<Data> onChange;
-  final VoidCallback? onEditFunction;
-  final VoidCallback onRemove, onDuplicate;
+  final VoidCallback? onEditFunction, onDuplicate;
+  final VoidCallback onRemove;
 
   @override
   Widget build(BuildContext context) {
@@ -34,17 +39,22 @@ class VisualInspector extends StatelessWidget {
     final form = block['form'] as Data?;
     final kind = block['kind'];
     final tool = kind == 'tool';
-    final name = switch (kind) {
-      'heading' => 'Heading',
-      'text' => 'Text',
-      'spacer' => 'Spacer',
-      _ =>
-        result != null
-            ? 'Result'
-            : form != null
-            ? 'Form'
-            : 'Tool',
-    };
+    final container = visualContainers.contains(kind);
+    final ungroup =
+        container && ((block['children'] as List?)?.isNotEmpty ?? false);
+    final name = tool
+        ? (result != null
+              ? 'Result'
+              : form != null
+              ? 'Form'
+              : 'Tool')
+        : visualItems[kind]?.$1 ?? 'Content';
+    final textLabel = const {
+      'heading': 'Heading text',
+      'text': 'Paragraph',
+      'label': 'Label text',
+      'help': 'Help text',
+    }[kind];
     return Material(
       color: Theme.of(context).colorScheme.surface,
       child: CustomScrollView(
@@ -80,13 +90,35 @@ class VisualInspector extends StatelessWidget {
                         onPressed: onEditFunction,
                       ),
                   ],
-                  if (kind == 'text' || kind == 'heading')
+                  if (textLabel != null)
                     _Content(
-                      label: kind == 'heading' ? 'Heading text' : 'Paragraph',
+                      label: textLabel,
                       text: block['text'] ?? '',
-                      multiline: kind == 'text',
+                      multiline: kind == 'text' || kind == 'help',
                       change: (text) => onChange({...block, 'text': text}),
                     ),
+                  if (kind == 'icon')
+                    VisualIconPicker(
+                      token: block['icon'],
+                      choose: (name) => onChange({...block, 'icon': name}),
+                    ),
+                  _Content(
+                    label: 'Label (optional)',
+                    text: block['label'] ?? '',
+                    multiline: false,
+                    optional: true,
+                    change: (label) => onChange(
+                      label.isEmpty
+                          ? ({...block}..remove('label'))
+                          : {...block, 'label': label},
+                    ),
+                  ),
+                  Text(switch (kind) {
+                    'tabs' => 'Set the label on each child to name its tab.',
+                    'stack' => 'Layer decorative content here. Keep tools outside a stack.',
+                    'icon' => 'Describe what this icon means. A label can also name a tab.',
+                    _ => 'Also used as the tab name inside Tabs.',
+                  }, style: Theme.of(context).textTheme.bodySmall),
                   if (kind == 'spacer')
                     const Text(
                       'Leaves space between items in the reading order.',
@@ -109,23 +141,41 @@ class VisualInspector extends StatelessWidget {
               child: Column(
                 crossAxisAlignment: CrossAxisAlignment.start,
                 children: [
-                  const Divider(),
+                  VisualProperties(block: block, onChange: onChange),
                   if (!tool)
                     TextButton.icon(
                       onPressed: onDuplicate,
                       icon: const Icon(Icons.copy_outlined, size: 18),
                       label: const Text('Duplicate'),
                     ),
+                  if (!tool && onDuplicate == null)
+                    const Text(
+                      'Move tools outside this container before duplicating it.',
+                    ),
                   TextButton.icon(
                     onPressed: onRemove,
                     icon: Icon(
                       tool
                           ? Icons.visibility_off_outlined
+                          : ungroup
+                          ? Icons.unarchive_outlined
                           : Icons.delete_outline,
                       size: 18,
                     ),
-                    label: Text(tool ? 'Exclude tool' : 'Remove'),
+                    label: Text(
+                      tool
+                          ? 'Exclude tool'
+                          : ungroup
+                          ? 'Ungroup'
+                          : container
+                          ? 'Remove container'
+                          : 'Remove',
+                    ),
                   ),
+                  if (ungroup)
+                    const Text(
+                      'Ungroup keeps the children here in the same order.',
+                    ),
                   if (tool)
                     const Text(
                       'Excluding a tool hides it from this layout. Its permissions stay the same.',
@@ -146,9 +196,10 @@ class _Content extends StatefulWidget {
     required this.text,
     required this.multiline,
     required this.change,
+    this.optional = false,
   });
   final String label, text;
-  final bool multiline;
+  final bool multiline, optional;
   final ValueChanged<String> change;
   @override
   State<_Content> createState() => _ContentState();
@@ -177,6 +228,18 @@ class _ContentState extends State<_Content> {
     super.dispose();
   }
 
+  String? get error {
+    if (widget.optional && widget.text.isEmpty) return null;
+    if (widget.text.trim().isEmpty)
+      return widget.optional
+          ? 'Enter a label or clear it.'
+          : 'Add text before saving.';
+    final limit = widget.optional ? 256 : 4096;
+    if (utf8.encode(widget.text).length > limit)
+      return 'Limit this to $limit UTF-8 bytes.';
+    return null;
+  }
+
   @override
   Widget build(BuildContext context) => Padding(
     padding: const EdgeInsets.only(top: 10),
@@ -186,9 +249,8 @@ class _ContentState extends State<_Content> {
       maxLines: widget.multiline ? 10 : 1,
       decoration: InputDecoration(
         labelText: widget.label,
-        errorText: widget.text.trim().isEmpty
-            ? 'Add text before saving.'
-            : null,
+        errorText: error,
+        errorMaxLines: 3,
       ),
       onChanged: widget.change,
     ),
@@ -220,6 +282,9 @@ class _ResultState extends State<_Result> {
       next.remove(key);
     } else {
       next[key] = value;
+    }
+    if (key == 'kind' && (value ?? base['kind']) != 'timeline') {
+      next.remove('time');
     }
     if (next.isNotEmpty) next.putIfAbsent('kind', () => base['kind'] ?? 'auto');
     setView(next.isEmpty ? null : next);
@@ -285,14 +350,30 @@ class _ResultState extends State<_Result> {
     };
     final choice = view;
     final kind = choice['kind'] ?? 'auto';
-    final mappedRows = const {'cards', 'list', 'grid'}.contains(kind);
+    final mappedRows = const {
+      'cards',
+      'list',
+      'grid',
+      'timeline',
+    }.contains(kind);
     final fields =
         (choice['fields'] as List?)?.cast<String>() ?? columns.toList();
     final visible = fields.toSet();
     final available = columns.difference(visible);
     final title = choice['title'] as String?;
     final subtitle = choice['subtitle'] as String?;
+    final dates = fields
+        .where(
+          (name) =>
+              columns.contains(name) &&
+              const {'date', 'datetime'}.contains(hints[name]) &&
+              name != title &&
+              name != subtitle,
+        )
+        .toList();
+    final time = kind == 'timeline' ? choice['time'] as String? : null;
     final stale =
+        kind == 'timeline' && !dates.contains(time) ||
         !_kinds.containsKey(kind) ||
         fields.isEmpty ||
         visible.length != fields.length ||
@@ -301,8 +382,44 @@ class _ResultState extends State<_Result> {
         subtitle != null && (!visible.contains(subtitle) || subtitle == title);
     final mapped = !stale && (mappedRows || kind == 'table');
 
-    void select(String type) {
-      if (local['kind'] != type) change('kind', type);
+    Future<void> select(String type) async {
+      if (local['kind'] == type) return;
+      if (type != 'timeline' || dates.contains(base['time'])) {
+        change('kind', type);
+        return;
+      }
+      // The renderer and its date must become valid together. Never infer
+      // a date role from a column's name or render an unconfirmed mapping.
+      final date = await showDialog<String>(
+        context: context,
+        builder: (dialog) => AlertDialog(
+          title: const Text('Group entries by date'),
+          scrollable: true,
+          content: Column(
+            crossAxisAlignment: CrossAxisAlignment.stretch,
+            children: [
+              const Text(
+                'Choose the timeline field. Entries keep their original order.',
+              ),
+              for (final name in dates)
+                TextButton.icon(
+                  icon: const Icon(Icons.calendar_today_outlined),
+                  label: Text(name),
+                  onPressed: () => Navigator.pop(dialog, name),
+                ),
+            ],
+          ),
+          actions: [
+            TextButton(
+              onPressed: () => Navigator.pop(dialog),
+              child: const Text('Cancel'),
+            ),
+          ],
+        ),
+      );
+      if (mounted && date != null) {
+        setView({...local, 'kind': 'timeline', 'time': date});
+      }
     }
 
     void updateFields(List<String> order) => change('fields', order);
@@ -315,6 +432,14 @@ class _ResultState extends State<_Result> {
 
     Widget origin(String key, String label) {
       final value = base[key];
+      final resettable = switch (key) {
+        'time' => dates.contains(value),
+        'kind' =>
+          local.length == 1 ||
+              kind != (value ?? 'auto') &&
+                  (value != 'timeline' || dates.contains(base['time'])),
+        _ => true,
+      };
       final fallback = switch (key) {
         'kind' => inherit,
         'fields' =>
@@ -342,10 +467,7 @@ class _ResultState extends State<_Result> {
               style: theme.textTheme.bodySmall,
             ),
           ),
-          if (local.containsKey(key) &&
-              (key != 'kind' ||
-                  local.length == 1 ||
-                  kind != (base['kind'] ?? 'auto')))
+          if (local.containsKey(key) && resettable)
             IconButton(
               tooltip: 'Reset $key',
               icon: const Icon(Icons.restart_alt, size: 18),
@@ -386,7 +508,16 @@ class _ResultState extends State<_Result> {
                   'wide' => '600 px and above',
                   _ => 'Applies to both widths unless overridden.',
                 }, style: theme.textTheme.bodySmall),
-                _Gallery(selected: kind, choose: stale ? null : select),
+                _Gallery(
+                  selected: kind,
+                  choose: stale ? null : select,
+                  timeline: dates.isNotEmpty,
+                ),
+                if (!stale && dates.isEmpty)
+                  Text(
+                    'Timeline needs a visible date or datetime separate from the title and subtitle.',
+                    style: theme.textTheme.bodySmall,
+                  ),
                 Semantics(
                   liveRegion: true,
                   child: origin('kind', _kinds[kind] ?? 'Check mapping'),
@@ -416,6 +547,18 @@ class _ResultState extends State<_Result> {
                   Text(
                     'The app chooses how to show the ${columns.length} public ${columns.length == 1 ? 'field' : 'fields'}.',
                   ),
+                if (mapped && time != null) ...[
+                  _role(
+                    'Date field',
+                    time,
+                    dates,
+                    (name) => change('time', name),
+                  ),
+                  origin('time', 'Date field'),
+                  const Text(
+                    'Entries keep their original order and group by day.',
+                  ),
+                ],
                 if (mapped && mappedRows) ...[
                   for (final role in ['title', 'subtitle']) ...[
                     _role(
@@ -424,7 +567,8 @@ class _ResultState extends State<_Result> {
                       [
                         if (base[role] == null) '',
                         for (final name in fields)
-                          if (name != (role == 'title' ? subtitle : title))
+                          if (name != time &&
+                              name != (role == 'title' ? subtitle : title))
                             name,
                       ],
                       (name) => change(role, name.isEmpty ? null : name),
@@ -438,6 +582,7 @@ class _ResultState extends State<_Result> {
                     'cards' => 'Card fields',
                     'list' => 'List fields',
                     'grid' => 'Grid fields',
+                    'timeline' => 'Timeline fields',
                     _ => 'Columns',
                   }, style: theme.textTheme.titleSmall),
                   origin('fields', 'Field order'),
@@ -458,6 +603,8 @@ class _ResultState extends State<_Result> {
                     ? 'title'
                     : name == subtitle
                     ? 'subtitle'
+                    : name == time
+                    ? 'date'
                     : null;
                 return _Field(
                   key: ValueKey(name),
@@ -576,7 +723,12 @@ class _Field extends StatelessWidget {
 }
 
 class _Gallery extends StatelessWidget {
-  const _Gallery({required this.selected, required this.choose});
+  const _Gallery({
+    required this.selected,
+    required this.choose,
+    required this.timeline,
+  });
+  final bool timeline;
   final String selected;
   final ValueChanged<String>? choose;
 
@@ -590,8 +742,11 @@ class _Gallery extends StatelessWidget {
             MediaQuery.textScalerOf(context).scale(12) > 14;
         Widget tile(String key, String label) {
           final chosen = key == selected;
+          final enabled = choose != null && (key != 'timeline' || timeline);
           final shade = chosen ? colors.primaryContainer : colors.surface;
-          final tone = chosen
+          final tone = !enabled
+              ? theme.disabledColor
+              : chosen
               ? colors.onPrimaryContainer
               : colors.onSurfaceVariant;
           final drawing = Icon(
@@ -600,6 +755,7 @@ class _Gallery extends StatelessWidget {
               'cards' => Icons.view_agenda_outlined,
               'list' => Icons.view_list_outlined,
               'grid' => Icons.grid_view_outlined,
+              'timeline' => Icons.timeline,
               _ => Icons.auto_awesome_mosaic_outlined,
             },
             size: 24,
@@ -612,7 +768,7 @@ class _Gallery extends StatelessWidget {
           return Semantics(
             selected: chosen,
             button: true,
-            enabled: choose != null,
+            enabled: enabled,
             child: Material(
               color: shade,
               shape: RoundedRectangleBorder(
@@ -624,7 +780,7 @@ class _Gallery extends StatelessWidget {
               ),
               clipBehavior: Clip.antiAlias,
               child: InkWell(
-                onTap: choose == null ? null : () => choose!(key),
+                onTap: enabled ? () => choose!(key) : null,
                 child: Padding(
                   padding: const EdgeInsets.symmetric(
                     vertical: 10,

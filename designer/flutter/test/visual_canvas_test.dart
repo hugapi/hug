@@ -48,7 +48,12 @@ void main() {
     expect(find.byTooltip('Restore Export activity'), findsOneWidget);
     await t.tap(find.text('Add heading'));
     await t.pumpAndSettle();
-    await t.enterText(find.byType(TextField).last, 'Field notes');
+    await t.enterText(
+      find.byWidgetPredicate(
+        (w) => w is TextField && w.decoration?.labelText == 'Heading text',
+      ),
+      'Field notes',
+    );
     await t.pumpAndSettle();
     await t.tap(find.text('Review changes'));
     await t.pump();

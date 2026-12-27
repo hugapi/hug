@@ -126,7 +126,8 @@ class _Selection {
       final listed = (result['functions'] as List).cast<String>();
       return result['name'] == name &&
           result['file'] == fields['scope'] &&
-          names.isNotEmpty &&
+          (names.isNotEmpty ||
+              (fields['visual_revision'] as String?)?.isNotEmpty == true) &&
           names.length == listed.length &&
           listed.toSet().length == listed.length &&
           setEquals(names.toSet(), listed.toSet());
@@ -237,6 +238,12 @@ class _CopyState extends State<_Copy> {
     },
   );
 }
+
+Future<void> showPython(BuildContext context, Request call, Data selection) =>
+    showDialog<void>(
+      context: context,
+      builder: (_) => _SourceDialog(call, selection),
+    );
 
 class _SourceDialog extends StatefulWidget {
   const _SourceDialog(this.call, this.selection);

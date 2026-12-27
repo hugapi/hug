@@ -9,12 +9,34 @@ import 'projection.dart';
 import 'visual_design.dart';
 import 'visual_inspector.dart';
 import 'visual_preview.dart';
+import 'visual_record.dart';
+import 'visual_palette.dart';
 
 part 'visual_canvas.dart';
 part 'explorer_layout.dart';
 part 'explorer_tree.dart';
 part 'explorer_library.dart';
 part 'explorer_binding.dart';
+
+/// A blank canvas has no project identity, discovered tools or Run target.
+/// Only a reviewed proposal can create its first files.
+Data blankPlan(Data project) => <String, dynamic>{
+  if (project['adaptive_history'] != null)
+    'history': project['adaptive_history'],
+  'visual': <String, dynamic>{
+    'editable': true,
+    'version': 1,
+    'blank': true,
+    'revision': 'blank',
+    'scope': 'New application',
+    'layout': 'stack',
+    'tools': <String, dynamic>{},
+    'design': <String, dynamic>{
+      'blocks': <Data>[],
+      'results': <String, dynamic>{},
+    },
+  },
+};
 
 /// A choice always comes from the current editor catalog, never a row index.
 Future<int?> explore(BuildContext context, Request request, Data project) =>
@@ -441,7 +463,17 @@ class _ProjectState extends State<_Project> {
         ..._strings(targets[item['target']]?['surfaces']),
     };
     final terms = text.text.trim();
-    final visible = _visible(plan, entries);
+    final members = plan?['visual']?['design']?['members'];
+    final included = members == null ? null : _strings(members).toSet();
+    final visible = _visible(plan, entries)
+        .where(
+          (entry) =>
+              included == null ||
+              entry['eligible'] != true ||
+              included.contains(_key(entry)),
+        )
+        .toList();
+    final blank = project['can_create'] == true && targets.isEmpty;
     final shown = visible.where((item) {
       final registrations = _strings(targets[item['target']]?['surfaces']);
       return _registered(selectedRegistration, registrations) &&
@@ -485,17 +517,17 @@ class _ProjectState extends State<_Project> {
         appBar: AppBar(
           title: const Text('Project overview'),
           actions: [
-            if (canDesign(plan))
+            if (canDesign(plan) || blank)
               TextButton.icon(
                 icon: const Icon(Icons.dashboard_outlined),
-                label: const Text('Canvas'),
+                label: Text(blank ? 'Blank canvas' : 'Canvas'),
                 onPressed: locked
                     ? null
                     : () async {
                         final id = await designModule(
                           context,
                           widget.request,
-                          plan!,
+                          blank ? blankPlan(project) : plan!,
                         );
                         if (!context.mounted) return;
                         if (id != null) {
@@ -543,6 +575,8 @@ class _ProjectState extends State<_Project> {
                       ),
                     if (problem != null) _Notice(problem!, error: true),
                     if (notice != null) _Notice(notice!),
+                    if (plan?['visual_warning'] != null)
+                      _Notice(plan!['visual_warning'], error: true),
                     if (plan?['warning'] != null)
                       _Notice(plan!['warning'], error: true),
                     if (plan != null)
@@ -578,6 +612,7 @@ class _ProjectState extends State<_Project> {
                               key: ValueKey(run),
                               call: widget.request,
                               scope: run,
+                              visualRevision: plan?['visual']?['revision'],
                               functions: [
                                 for (final e in visible)
                                   if (e['eligible'] == true)
@@ -606,9 +641,13 @@ class _ProjectState extends State<_Project> {
                       ),
                     if (shown.isEmpty && children.isEmpty)
                       Text(
-                        terms.isEmpty && selectedRegistration == null
-                            ? 'No visible functions here. Check module settings to restore hidden tools.'
-                            : 'No matches. Try another name or registration.',
+                        blank
+                            ? 'Open a blank canvas or add a Python file and refresh.'
+                            : terms.isNotEmpty || selectedRegistration != null
+                            ? 'No matches. Try another name or registration.'
+                            : included != null
+                            ? 'No tools are visible. Open Canvas to change membership.'
+                            : 'No visible functions here. Check module settings to restore hidden tools.',
                       ),
                   ],
                 ),

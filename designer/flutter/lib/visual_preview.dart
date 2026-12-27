@@ -1,10 +1,12 @@
 import 'dart:math' as math;
 
+import 'package:flutter/rendering.dart' show RenderAbstractViewport;
 import 'package:flutter/services.dart';
 import 'package:material_ui/material_ui.dart';
 
 import 'controls.dart';
 import 'projection.dart';
+import 'visual_block.dart';
 
 /// Two views of the same visible placements. No application request, permission
 /// or file chooser crosses this boundary. Sizes and sample states stay local.
@@ -16,6 +18,7 @@ class VisualPreview extends StatefulWidget {
     required this.selected,
     required this.onSelect,
     required this.onMove,
+    this.onMoveInto,
   });
 
   final List<Data> blocks;
@@ -25,6 +28,7 @@ class VisualPreview extends StatefulWidget {
 
   /// A gap belongs to the original list, before removing the dragged item.
   final void Function(String id, int gap) onMove;
+  final void Function(String id, String? parent, int gap)? onMoveInto;
 
   @override
   State<VisualPreview> createState() => _PreviewState();
@@ -332,7 +336,7 @@ class _Pane extends StatelessWidget {
 String _label(Data b) => switch (b['kind']) {
   'tool' => b['form']?['title'] ?? b['target'] ?? 'Tool',
   'spacer' => 'Spacer',
-  _ => b['text'] ?? 'Content',
+  _ => b['label'] ?? b['text'] ?? b['kind'] ?? 'Content',
 };
 
 /// The host supplies visible placements in reading order. Keep the editor's
@@ -347,19 +351,44 @@ class _Screen extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     if (blocks.isEmpty)
-      return const Center(child: Text('Place a tool or add text to start.'));
+      return DragTarget<String>(
+        key: ValueKey('gap:$pane:0'),
+        onWillAcceptWithDetails: (d) =>
+            d.data.startsWith('new:') && d.data.length > 4,
+        onAcceptWithDetails: (d) => canvas.onMove(d.data, 0),
+        builder: (_, candidates, _) => Center(
+          child: Text(
+            candidates.isEmpty
+                ? 'Place a tool or add text to start.'
+                : 'Drop here',
+          ),
+        ),
+      );
     if (canvas.layout == 'sidebar') {
+      Iterable<Data> subtree(Data b) sync* {
+        yield b;
+        for (final child in b['children'] ?? const []) {
+          yield* subtree(child);
+        }
+      }
+
+      final tools = [
+        for (final b in blocks)
+          subtree(b).where((n) => n['kind'] == 'tool').toList(),
+      ];
       final destinations = [
-        for (final (i, b) in blocks.indexed)
-          if (b['kind'] == 'tool') i,
+        for (var i = 0; i < tools.length; i++)
+          if (tools[i].isNotEmpty) i,
       ];
       if (destinations.length > 1) {
         // Introductory blocks belong to the next tool. Trailing ones stay
         // with the last tool, just as in the app.
         final current = blocks.indexWhere(
-          (b) =>
-              canvas.selected == b['id'] ||
-              (canvas.selected?.startsWith('${b['id']}/') ?? false),
+          (b) => subtree(b).any(
+            (n) =>
+                canvas.selected == n['id'] ||
+                (canvas.selected?.startsWith('${n['id']}/') ?? false),
+          ),
         );
         final active = destinations.indexWhere((i) => i >= current);
         final page = active < 0 ? destinations.length - 1 : active;
@@ -381,8 +410,11 @@ class _Screen extends StatelessWidget {
                     children: [
                       for (final i in destinations)
                         ListTile(
-                          title: Text(_label(blocks[i])),
-                          subtitle: Text(blocks[i]['target']),
+                          title: Text(
+                            blocks[i]['label'] ??
+                                tools[i].map(_label).join(' / '),
+                          ),
+                          subtitle: Text(tools[i].first['target']),
                           selected: i == destinations[page],
                           selectedTileColor: Theme.of(context)
                               .colorScheme
@@ -410,116 +442,125 @@ class _Screen extends StatelessWidget {
     );
   }
 
-  Widget _page(int start, int end, double maxWidth) => SingleChildScrollView(
-    primary: false,
-    padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 6),
-    child: Center(
-      child: ConstrainedBox(
-        constraints: BoxConstraints(maxWidth: maxWidth),
-        child: LayoutBuilder(
-          builder: (context, box) {
-            final grid =
-                (canvas.layout == 'grid' || canvas.layout == 'single') &&
-                box.maxWidth >= 740 &&
-                blocks.length > 1;
-            final children = <Widget>[_gap(start)];
-            for (var i = start; i < end; i++) {
-              if (grid && blocks[i]['kind'] == 'tool') {
-                final pair = i + 1 < end && blocks[i + 1]['kind'] == 'tool';
-                children.add(
-                  Stack(
-                    children: [
-                      Row(
-                        crossAxisAlignment: CrossAxisAlignment.start,
-                        children: [
-                          Expanded(child: _placement(context, i)),
-                          const SizedBox(width: 20),
-                          Expanded(
-                            child: pair
-                                ? _placement(context, i + 1)
-                                : const SizedBox.shrink(),
-                          ),
-                        ],
-                      ),
-                      if (pair)
-                        Positioned.fill(
-                          child: Align(child: _gap(i + 1, vertical: true)),
-                        ),
-                    ],
-                  ),
-                );
-                if (pair) i++;
-              } else {
-                children.add(_placement(context, i));
-              }
-              children.add(_gap(i + 1));
-            }
-            return Column(
-              crossAxisAlignment: CrossAxisAlignment.stretch,
-              children: children,
-            );
-          },
-        ),
-      ),
-    ),
-  );
-
-  Widget _gap(int gap, {bool vertical = false}) {
-    bool accept(String id) {
-      final from = blocks.indexWhere((b) => b['id'] == id);
-      return from >= 0 && gap != from && gap != from + 1;
+  Widget _page(int start, int end, double maxWidth) {
+    final spots = <String, ({String? parent, int index, int count})>{};
+    void index(List<Data> items, String? parent) {
+      for (final (i, b) in items.indexed) {
+        spots[b['id']] = (parent: parent, index: i, count: items.length);
+        if (b['children'] case final List children)
+          index(children.cast<Data>(), b['id']);
+      }
     }
 
-    return DragTarget<String>(
-      key: ValueKey('gap:$pane:$gap'),
-      onWillAcceptWithDetails: (d) => accept(d.data),
-      onAcceptWithDetails: (d) {
-        if (accept(d.data)) canvas.onMove(d.data, gap);
-      },
-      builder: (context, candidates, rejected) => Container(
-        width: vertical ? 20 : null,
-        height: vertical ? double.infinity : 18,
-        padding: vertical
-            ? const EdgeInsets.symmetric(horizontal: 7)
-            : const EdgeInsets.symmetric(vertical: 6),
-        child: ColoredBox(
-          color: candidates.isNotEmpty
-              ? Theme.of(context).colorScheme.primary
-              : Colors.transparent,
+    index(blocks, null);
+    bool accepts(String id, String? parent, int gap) {
+      if (parent != null && canvas.onMoveInto == null) return false;
+      final from = spots[id];
+      if (from == null) return id.startsWith('new:') && id.length > 4;
+      if (from.parent == parent && (from.index == gap || from.index + 1 == gap))
+        return false;
+      for (String? p = parent; p != null; p = spots[p]?.parent) {
+        if (p == id) return false;
+      }
+      return true;
+    }
+
+    void move(String id, String? parent, int gap) {
+      if (!accepts(id, parent, gap)) return;
+      if (parent == null && spots[id]?.parent == null) {
+        canvas.onMove(id, gap);
+      } else {
+        canvas.onMoveInto?.call(id, parent, gap);
+      }
+    }
+
+    return SingleChildScrollView(
+      primary: false,
+      padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 24),
+      child: Center(
+        child: ConstrainedBox(
+          constraints: BoxConstraints(maxWidth: maxWidth),
+          child: Builder(
+            builder: (context) => HugVisualBlock(
+              node: {
+                'kind': canvas.layout == 'grid' || canvas.layout == 'single'
+                    ? 'grid'
+                    : 'column',
+                'children': blocks.sublist(start, end),
+              },
+              selected: canvas.selected,
+              onSelect: canvas.onSelect,
+              render: (block) => block['kind'] == 'tool'
+                  ? Card(
+                      margin: EdgeInsets.zero,
+                      child: Padding(
+                        padding: const EdgeInsets.all(20),
+                        child: _tool(context, block),
+                      ),
+                    )
+                  : const Text('Unsupported component.'),
+              decorate: (b, body) {
+                final String id = b['id'];
+                final spot = spots[id]!;
+                return _placement(
+                  context,
+                  b,
+                  body,
+                  () => move(id, spot.parent, spot.index - 1),
+                  () => move(id, spot.parent, spot.index + 2),
+                  spot.index > 0,
+                  spot.index + 1 < spot.count,
+                );
+              },
+              gap: (block, index, vertical) {
+                final String? parent = block['id'];
+                final gap = parent == null ? start + index : index;
+                return DragTarget<String>(
+                  key: ValueKey(
+                    parent == null
+                        ? 'gap:$pane:$gap'
+                        : 'gap:$pane:$parent:$gap',
+                  ),
+                  onWillAcceptWithDetails: (d) => accepts(d.data, parent, gap),
+                  onAcceptWithDetails: (d) => move(d.data, parent, gap),
+                  builder: (context, candidates, rejected) => IgnorePointer(
+                    child: Container(
+                      padding: vertical
+                          ? const EdgeInsets.symmetric(horizontal: 5)
+                          : const EdgeInsets.symmetric(vertical: 4),
+                      color: candidates.isNotEmpty
+                          ? Theme.of(context).colorScheme.primary
+                          : Colors.transparent,
+                    ),
+                  ),
+                );
+              },
+            ),
+          ),
         ),
       ),
     );
   }
 
-  Widget _placement(BuildContext context, int i) {
-    final b = blocks[i];
+  Widget _placement(
+    BuildContext context,
+    Data b,
+    Widget child,
+    VoidCallback up,
+    VoidCallback down,
+    bool canUp,
+    bool canDown,
+  ) {
     final String id = b['id'];
     final label = _label(b);
-    final texts = Theme.of(context).textTheme;
-    final child = switch (b['kind']) {
-      'tool' => Card(
-        margin: EdgeInsets.zero,
-        child: Padding(
-          padding: const EdgeInsets.all(20),
-          child: _tool(context, b),
-        ),
-      ),
-      'heading' => Semantics(
-        header: true,
-        child: Text(label, style: texts.headlineMedium),
-      ),
-      'text' => Text(label),
-      'spacer' => const SizedBox(height: 16),
-      _ => const Text('Unsupported component.'),
-    };
     return CallbackShortcuts(
       bindings: {
-        if (i > 0)
-          const SingleActivator(LogicalKeyboardKey.arrowUp, alt: true): () =>
-              canvas.onMove(id, i - 1),
-        if (i < blocks.length - 1)
-          const SingleActivator(LogicalKeyboardKey.arrowDown, alt: true): () =>
-              canvas.onMove(id, i + 2),
+        const SingleActivator(LogicalKeyboardKey.arrowUp, alt: true): () {
+          if (canUp) up();
+        },
+        const SingleActivator(LogicalKeyboardKey.arrowDown, alt: true): () {
+          if (canDown) down();
+        },
       },
       child: _Select(
         key: ValueKey('select:$pane:$id'),
@@ -529,12 +570,7 @@ class _Screen extends StatelessWidget {
         child: Stack(
           fit: StackFit.passthrough,
           children: [
-            b['kind'] == 'tool'
-                ? child
-                : Padding(
-                    padding: const EdgeInsets.only(right: 28),
-                    child: child,
-                  ),
+            child,
             Positioned(
               top: 0,
               right: 0,
@@ -652,12 +688,27 @@ class _SelectState extends State<_Select> {
   void _reveal() {
     WidgetsBinding.instance.addPostFrameCallback((_) {
       if (!mounted || !widget.selected) return;
-      Scrollable.ensureVisible(
+      final item = context.findRenderObject()!;
+      final vertical = Scrollable.of(context, axis: Axis.vertical).position;
+      final top = RenderAbstractViewport.of(item)
+          .getOffsetToReveal(item, 0)
+          .offset;
+      // A tall result may extend past the bottom. If its title is already
+      // visible, keep the surrounding page in place instead of jumping.
+      if (top < vertical.pixels ||
+          top > vertical.pixels + vertical.viewportDimension - 48) {
+        vertical.ensureVisible(item, alignment: .15);
+      }
+      final horizontal = Scrollable.maybeOf(
         context,
+        axis: Axis.horizontal,
+      )?.position;
+      horizontal?.ensureVisible(
+        item,
         alignmentPolicy: ScrollPositionAlignmentPolicy.keepVisibleAtEnd,
       );
-      Scrollable.ensureVisible(
-        context,
+      horizontal?.ensureVisible(
+        item,
         alignmentPolicy: ScrollPositionAlignmentPolicy.keepVisibleAtStart,
       );
     });

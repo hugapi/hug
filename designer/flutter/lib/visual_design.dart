@@ -90,34 +90,82 @@ class VisualDesign {
     }
     names.addAll(tools.keys);
     return names
-        .where((name) => tools.containsKey(name) && !hidden.contains(name))
+        .where(
+          (name) =>
+              tools.containsKey(name) &&
+              !hidden.contains(name) &&
+              (!curated || design['members'].contains(name)),
+        )
         .toList();
   }
 
-  /// Unplaced eligible tools stay automatic. Keep their IDs stable even
-  /// while inserting and removing siblings.
-  List<Data> get visible {
-    final remaining = members.toSet();
-    final out = <Data>[];
-    for (final b in blocks) {
-      if (b['kind'] != 'tool' || remaining.remove(b['target'])) out.add(b);
+  bool get curated => design['members'] != null;
+  List<String> get excluded =>
+      tools.keys.where((k) => !members.contains(k)).toList();
+  void curate(bool enabled) => edit(() {
+    if (enabled) {
+      design['members'] = members;
+    } else {
+      design.remove('members');
     }
-    final taken = blocks.map((b) => b['id']).toSet();
+  });
+  static const containers = {
+    'row',
+    'column',
+    'card',
+    'tabs',
+    'group',
+    'grid',
+    'stack',
+  };
+  static List<Data> children(Data b) =>
+      (b['children'] as List? ?? []).cast<Data>();
+  static Iterable<Data> flatten(List<Data> items) sync* {
+    for (final item in items) {
+      yield item;
+      yield* flatten(children(item));
+    }
+  }
+
+  // Edits use the complete tree. Filtering hidden placements is display-only.
+  List<Data> get complete {
+    final remaining = members.toSet();
+    final taken = <String>{};
+    for (final b in flatten(blocks)) {
+      taken.add(b['id']);
+      remaining.remove(b['target']);
+    }
+    final out = <Data>[...blocks];
     for (final target in remaining) {
       final prefix = 'tool_${tools[target]['target']}';
       var n = 1;
       while (!taken.add('${prefix}_$n')) {
         n++;
       }
-      final id = '${prefix}_$n';
-      out.add({'kind': 'tool', 'target': target, 'id': id});
+      out.add({'kind': 'tool', 'target': target, 'id': '${prefix}_$n'});
     }
     return out;
   }
 
-  List<Data> get preview => visible.map((item) {
+  bool shown(Data b) => b['kind'] != 'tool' || members.contains(b['target']);
+  List<Data> filtered(List<Data> items) => [
+    for (final b in items)
+      if (shown(b))
+        {
+          ...b,
+          if (b.containsKey('children')) 'children': filtered(children(b)),
+        },
+  ];
+  List<Data> get visible => filtered(complete);
+  List<Data> get preview => visible.map(enrich).toList();
+  Data enrich(Data item) {
     final key = item['target'];
-    if (key == null) return item;
+    if (key == null)
+      return {
+        ...item,
+        if (item.containsKey('children'))
+          'children': children(item).map(enrich).toList(),
+      };
     final tool = tools[key] as Data;
     final result = results[key];
     return <String, dynamic>{
@@ -133,6 +181,9 @@ class VisualDesign {
               'kind': inputKind(f),
               'choices': f['choices'] ?? <String>[],
               'default': switch (inputKind(f)) {
+                'date' => '2026-01-17',
+                'time' => '09:15',
+                'datetime' => '2026-01-17T09:15',
                 'strings' => ['Example'],
                 'choice' => (f['choices'] as List?)?.firstOrNull,
                 'bool' => false,
@@ -148,93 +199,161 @@ class VisualDesign {
           'presentation': design['results']?[key] ?? <String, dynamic>{},
         },
     };
-  }).toList();
-
-  /// Preserve the automatic suffix. A heading above the first form only
-  /// needs one content block, never a snapshot of every discovered function.
-  void arrange(List<Data> order) {
-    final rest = members.toSet();
-    int keep = 0;
-    for (var i = 0; i < order.length; i++) {
-      final item = order[i];
-      if (item['kind'] != 'tool') {
-        keep = i + 1;
-        continue;
-      }
-      if (item['target'] != rest.first ||
-          blocks.any((b) => b['id'] == item['id']))
-        keep = i + 1;
-      rest.remove(item['target']);
-    }
-    // A hidden placement retains its slot when visible siblings move.
-    final next = order.take(keep).toList();
-    for (final (index, b) in blocks.indexed) {
-      if (hidden.contains(b['target']))
-        next.insert(index.clamp(0, next.length), b);
-    }
-    design['blocks'] = next;
   }
 
-  void move(String id, int gap) {
-    final list = visible;
-    final from = list.indexWhere((b) => b['id'] == id);
-    if (from < 0 ||
-        gap < 0 ||
-        gap > list.length ||
-        gap == from ||
-        gap == from + 1)
-      return;
-    final item = list.removeAt(from);
-    list.insert(from < gap ? gap - 1 : gap, item);
+  List<Data>? owner(List<Data> list, String id) {
+    for (final b in list) {
+      if (b['id'] == id) return list;
+      final found = owner(children(b), id);
+      if (found != null) return found;
+    }
+    return null;
+  }
+
+  List<Data>? slot(List<Data> root, String? parent) {
+    if (parent == null) return root;
+    final b = flatten(root).where((b) => b['id'] == parent).firstOrNull;
+    if (b == null || !containers.contains(b['kind'])) return null;
+    b['children'] ??= <Data>[];
+    return children(b);
+  }
+
+  void arrange(List<Data> list) {
+    final explicit = blocks.map((b) => b['id']).toSet();
+    // Drop only an unchanged automatic suffix, after accounting for nested placements.
+    final remaining = members.toSet();
+    for (final b in list) {
+      for (final child in flatten(children(b))) {
+        remaining.remove(child['target']);
+      }
+    }
+    int keep = 0;
+    for (final (index, b) in list.indexed) {
+      if (b['kind'] != 'tool' ||
+          explicit.contains(b['id']) ||
+          b.length > 3 ||
+          remaining.firstOrNull != b['target'])
+        keep = index + 1;
+      remaining.remove(b['target']);
+    }
+    design['blocks'] = list.take(keep).toList();
+  }
+
+  List<Data> fresh() => (jsonDecode(jsonEncode(complete)) as List).cast<Data>();
+
+  void move(String id, int gap, {String? parent}) {
+    final list = fresh();
+    final from = owner(list, id);
+    final dest = slot(list, parent);
+    if (from == null || dest == null) return;
+    final item = from.firstWhere((b) => b['id'] == id);
+    if (flatten([item]).any((b) => b['id'] == parent)) return;
+    final shownItems = dest.where(shown).toList();
+    if (gap < 0 || gap > shownItems.length) return;
+    final i = shownItems.indexOf(item);
+    if (i >= 0 && (i == gap || i + 1 == gap)) return;
+    from.remove(item);
+    dest.insert(
+      gap == shownItems.length ? dest.length : dest.indexOf(shownItems[gap]),
+      item,
+    );
     edit(() => arrange(list));
   }
 
-  String insert(String kind, {String? after, Data? copy}) {
-    final list = visible;
-    final id = nextId(kind, [...blocks, ...list]);
-    final index = after == null
+  bool duplicable(Data b) {
+    final raw = flatten(complete).firstWhere((x) => x['id'] == b['id']);
+    return !flatten([raw]).any((x) => x['kind'] == 'tool');
+  }
+
+  String insert(
+    String kind, {
+    String? after,
+    Data? copy,
+    String? parent,
+    int? gap,
+  }) {
+    final list = fresh();
+    final used = flatten(list).toList();
+    final id = nextId(kind, used);
+    final peers = after == null ? null : owner(list, after);
+    final dest = peers ?? slot(list, parent) ?? list;
+    final shownItems = dest.where(shown).toList();
+    final index = peers != null
+        ? dest.indexWhere((b) => b['id'] == after) + 1
+        : gap == null
         ? 0
-        : list.indexWhere((b) => b['id'] == after) + 1;
-    list.insert(index, {
+        : gap >= shownItems.length
+        ? dest.length
+        : dest.indexOf(shownItems[gap]);
+    final raw = copy == null
+        ? null
+        : used.firstWhere((x) => x['id'] == copy['id']);
+    final item = <String, dynamic>{
       'id': id,
       'kind': kind,
-      if (kind != 'spacer')
-        'text':
-            copy?['text'] ??
-            (kind == 'heading' ? 'Heading' : 'Add instructions'),
-    });
+      if (kind == 'icon') 'icon': 'info',
+      if ({'text', 'heading', 'label', 'help'}.contains(kind))
+        'text': switch (kind) {
+          'heading' => 'Heading',
+          'label' => 'Label',
+          'help' => 'Helpful tip',
+          _ => 'Add instructions',
+        },
+    };
+    if (raw != null) {
+      if (!duplicable(raw)) return raw['id'];
+      item.addAll(jsonDecode(jsonEncode(raw)) as Data);
+      for (final node in flatten([item])) {
+        node['id'] = nextId(node['kind'], used);
+        used.add(node);
+      }
+    }
+    dest.insert(index, item);
     edit(() => arrange(list));
     return id;
   }
 
   void update(Data item) {
     final id = item['id'];
-    if (item['kind'] == 'tool') {
+    final list = fresh();
+    final peers = owner(list, id);
+    if (peers == null) return;
+    final idx = peers.indexWhere((b) => b['id'] == id);
+    final raw = peers[idx];
+    peers[idx] = {
+      for (final pair in item.entries)
+        if (!{'form', 'result', 'children'}.contains(pair.key) &&
+            pair.value != null)
+          pair.key: pair.value,
+      if (raw.containsKey('children')) 'children': raw['children'],
+    };
+    edit(() {
       final value = item['result']?['presentation'] as Data?;
-      if (value == null) return;
-      edit(() {
+      if (value != null) {
         final views = design['results'] as Data;
         if (value.isEmpty) {
           views.remove(item['target']);
         } else {
           views[item['target']] = value;
         }
-      });
-    } else {
-      edit(
-        () => blocks.firstWhere((b) => b['id'] == id)['text'] = item['text'],
-        typing: id,
-      );
-    }
+      }
+      if (jsonEncode(raw) != jsonEncode(peers[idx])) arrange(list);
+    }, typing: item['text'] != raw['text'] ? id : null);
   }
 
   void exclude(String key) {
     if (!tools.containsKey(key)) return;
     edit(() {
-      if (hidden.contains(key)) {
-        hidden.remove(key);
+      if (members.contains(key)) {
+        if (curated) {
+          design['members'].remove(key);
+        } else {
+          hidden.add(key);
+        }
       } else {
-        hidden.add(key);
+        hidden.remove(key);
+        if (curated && !design['members'].contains(key))
+          design['members'].add(key);
       }
     });
   }
@@ -244,7 +363,13 @@ class VisualDesign {
       exclude(item['target']);
       return;
     }
-    edit(() => blocks.removeWhere((b) => b['id'] == item['id']));
+    final list = fresh();
+    final peers = owner(list, item['id']);
+    if (peers == null) return;
+    final at = peers.indexWhere((b) => b['id'] == item['id']);
+    final old = peers.removeAt(at);
+    peers.insertAll(at, children(old));
+    edit(() => arrange(list));
   }
 
   Data proposal() => {

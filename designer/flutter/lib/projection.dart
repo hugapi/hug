@@ -13,6 +13,9 @@ String? inputKind(Data field) {
     'number' =>
       (field['type'] ?? '').toString().startsWith('int') ? 'int' : 'float',
     'integer' => 'int',
+    'date' => 'date',
+    'time' => 'time',
+    'datetime-local' => 'datetime',
     'text' || 'email' => 'str',
     'checkbox' => 'bool',
     'repeatable_text' when field['max_items'] is int => 'strings',
@@ -61,12 +64,16 @@ Data projection(Data doc, Data draft) {
       if (kind == 'strings') 'max_items': field['max_items'],
       if (props?['rows'] != null) 'rows': props['rows'],
       if (field['bounds'] != null) 'bounds': field['bounds'],
+      if (field['reference'] == true) 'reference': true,
       'required': field['required'],
       'nullable': nullable,
       'choices': choices,
       'default': nullable && field['required'] == false
           ? null
           : switch (kind) {
+              'date' => '2026-01-17',
+              'time' => '09:15',
+              'datetime' => '2026-01-17T09:15',
               'bool' => false,
               'strings' => ['Example'],
               'choice' => choices[selected],

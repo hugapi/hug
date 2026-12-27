@@ -118,4 +118,55 @@ void main() {
       throwsFormatException,
     );
   });
+  test(
+    'A curated empty selection stays empty; hidden children survive regrouping',
+    () {
+      final model = VisualDesign(visualSource());
+      final group = model.insert('card');
+      final writer = model.visible[1]['id'];
+      model.move(writer, 0, parent: group);
+      expect(
+        VisualDesign.children(model.preview.first).single['target'],
+        create,
+      );
+      expect(model.duplicable(model.visible.first), isFalse);
+      model.curate(true);
+      for (final key in [create, result, exportKey]) {
+        model.exclude(key);
+      }
+      expect(model.design['members'], isEmpty);
+      expect(VisualDesign.children(model.preview.single), isEmpty);
+      model.update({...model.preview.single, 'padding': 20});
+      model.exclude(create);
+      expect(
+        VisualDesign.children(model.preview.single).single['target'],
+        create,
+      );
+      model.remove(model.preview.single);
+      expect(model.visible.single['id'], writer);
+      model.step(redo: false);
+      expect(model.visible.single['padding'], 20);
+      model.curate(false);
+      expect(model.members.length, 3);
+      expect(jsonEncode(model.proposal()), isNot(contains('Example')));
+    },
+  );
+
+  test(
+    'Nesting rejects cycles and copies a display subtree with fresh ids',
+    () {
+      final model = VisualDesign(visualSource());
+      final row = model.insert('row');
+      final column = model.insert('column', parent: row);
+      model.insert('heading', parent: column);
+      final before = jsonEncode(model.proposal());
+      model.move(row, 0, parent: column);
+      expect(jsonEncode(model.proposal()), before);
+      model.insert('row', after: row, copy: model.preview.first);
+      expect(
+        VisualDesign.flatten(model.blocks).map((b) => b['id']).toSet().length,
+        6,
+      );
+    },
+  );
 }

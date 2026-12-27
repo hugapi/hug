@@ -224,6 +224,14 @@ class _EditorState extends State<Editor> {
     if (mounted && pick != null && pageDoc != null) await pages(selected);
   }
 
+  Future<void> startBlank() async {
+    if (!canCreate || dirty || targets.isNotEmpty) return;
+    final pick = await designModule(context, call, blankPlan(project));
+    if (!mounted) return;
+    if (pick != null) selected = pick;
+    await open(refresh: true);
+  }
+
   Future<void> openCanvas() async {
     final pick = await designModule(context, call, project['adaptive']);
     if (!mounted) return;
@@ -942,15 +950,36 @@ class _EditorState extends State<Editor> {
                               crossAxisAlignment: CrossAxisAlignment.start,
                               spacing: 14,
                               children: [
-                                heading('Start with a Python function'),
-                                const Text(
-                                  'Create a typed function here or add a Python file and refresh. Use New page to combine functions and tables.',
+                                heading(
+                                  canCreate
+                                      ? 'Start an application'
+                                      : 'Start with a Python function',
                                 ),
-                                if (canCreate)
-                                  FilledButton.icon(
-                                    onPressed: create,
-                                    label: const Text('New function'),
-                                    icon: const Icon(Icons.add),
+                                if (canCreate) ...[
+                                  const Text(
+                                    'Arrange content on a blank canvas or start with a typed Python function. Review the files before saving.',
+                                  ),
+                                  Wrap(
+                                    spacing: 12,
+                                    runSpacing: 8,
+                                    children: [
+                                      FilledButton.icon(
+                                        onPressed: () => protect(startBlank),
+                                        label: const Text('Blank canvas'),
+                                        icon: const Icon(
+                                          Icons.dashboard_outlined,
+                                        ),
+                                      ),
+                                      OutlinedButton.icon(
+                                        onPressed: create,
+                                        label: const Text('New function'),
+                                        icon: const Icon(Icons.add),
+                                      ),
+                                    ],
+                                  ),
+                                ] else
+                                  const Text(
+                                    'Add a function to the Python file and refresh.',
                                   ),
                                 const Text('Or try this in file.py'),
                                 const SelectableText(

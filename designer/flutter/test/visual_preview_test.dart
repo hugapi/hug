@@ -69,6 +69,7 @@ List<Data> _activities() => [
 
 class _Host {
   final List<Data> blocks = _activities();
+  final nested = <(String, String?, int)>[];
   final moves = <(String, int)>[];
   String? selected;
   String layout = 'grid';
@@ -87,6 +88,7 @@ class _Host {
                 blocks: blocks,
                 layout: layout,
                 selected: selected,
+                onMoveInto: (id, parent, gap) => nested.add((id, parent, gap)),
                 onMove: (id, gap) => moves.add((id, gap)),
                 onSelect: (v) => redraw(() => selected = v),
               );
@@ -295,4 +297,167 @@ void main() {
     expect(find.text('Activity log'), findsNothing);
     expect(host.selected, 'reader');
   });
+
+  testWidgets(
+    'Error and denial simulations never dispatch or retain a stale result',
+    (t) async {
+      final host = _Host();
+      await host.show(t);
+      for (final state in {
+        'Loading': 'Loading…',
+        'Invalid': 'Check the inputs',
+        'Denied': 'You do not have access',
+        'Offline': 'Reconnect',
+        'Failed': 'The request failed',
+        'Saved, refresh failed': 'Retry the read without submitting again',
+      }.entries) {
+        await _menu(t, 'Preview 1 sample state', state.key);
+        expect(find.textContaining(state.value), findsWidgets);
+        expect(find.byType(HugRecords), findsOneWidget);
+        expect(find.text('Morning walk'), findsOneWidget);
+      }
+      await _menu(t, 'Preview 1 sample state', 'Single');
+      expect(
+        t.widget<HugRecords>(find.byType(HugRecords).first).rows,
+        hasLength(1),
+      );
+      expect(host.selected, isNull);
+      expect(host.moves, isEmpty);
+    },
+  );
+
+  testWidgets(
+    'A visible result does not jump when selected and an offscreen one is revealed',
+    (t) async {
+      final host = _Host();
+      await host.show(t);
+      final title = _select(1, 'title');
+      final top = t.getTopLeft(title).dy;
+      host.update(() => host.selected = 'reader');
+      await t.pumpAndSettle();
+      expect(t.getTopLeft(title).dy, closeTo(top, 0.1));
+      final last = {'id': 'tail', 'kind': 'heading', 'text': 'End'};
+      host.update(() {
+        host.blocks.add(last);
+        host.selected = 'tail';
+      });
+      await t.pumpAndSettle();
+      expect(_select(1, 'tail').hitTestable(), findsOneWidget);
+      host.update(() => host.selected = 'title');
+      await t.pumpAndSettle();
+      expect(title.hitTestable(), findsOneWidget);
+    },
+  );
+
+  testWidgets('No-op drops and unknown field projections stay inert', (
+    t,
+  ) async {
+    final host = _Host();
+    host.blocks[2]['form']['fields'][0]['name'] = 'nested._private';
+    host.blocks.insert(1, {'id': 'space', 'kind': 'spacer'});
+    await host.show(t);
+    expect(find.byType(HugForm), findsNothing);
+    expect(
+      find.textContaining('Check the input annotations'),
+      findsNWidgets(2),
+    );
+    expect(find.textContaining('_private'), findsNothing);
+    final drag = await t.startGesture(t.getCenter(_id('drag:0:title')));
+    await drag.moveBy(const Offset(0, 24));
+    await t.pump();
+    await drag.moveTo(t.getCenter(_id('gap:1:1')));
+    await t.pump();
+    await drag.up();
+    await t.pumpAndSettle();
+    expect(host.moves, isEmpty);
+  });
+
+  testWidgets(
+    'Result view changes keep the same public rows and reject invalid timeline mappings',
+    (t) async {
+      final host = _Host();
+      final wide = host.blocks.last['result']['presentation']['wide'];
+      wide.addAll({'kind': 'timeline', 'time': 'created', 'title': 'title'});
+      await host.show(t);
+      expect(find.text('2026-03-01'), findsOneWidget);
+      expect(find.text('2026-03-01 09:30 UTC'), findsOneWidget);
+      for (final kind in ['grid', 'list']) {
+        host.update(() {
+          wide.remove('time');
+          wide['kind'] = kind;
+        });
+        await t.pumpAndSettle();
+        expect(find.text('Morning walk'), findsNWidgets(2));
+        expect(find.text('Robin Lee'), findsNWidgets(2));
+        expect(find.text('code'), findsNothing);
+      }
+      host.update(() => wide.addAll({'kind': 'timeline', 'time': 'title'}));
+      await t.pumpAndSettle();
+      expect(
+        find.text('Check the result view and its fields in studio.'),
+        findsOneWidget,
+      );
+      expect(find.text('Morning walk'), findsOneWidget);
+    },
+  );
+
+  testWidgets(
+    'Nested tabs follow the selected tool and its input in both panes',
+    (t) async {
+      final host = _Host();
+      final forms = host.blocks.sublist(2);
+      host.blocks.removeRange(2, 4);
+      host.blocks.add({
+        'kind': 'tabs',
+        'id': 'tabs',
+        'children': [
+          {...forms[0], 'label': 'Write'},
+          {...forms[1], 'label': 'Read'},
+        ],
+      });
+      await host.show(t);
+      expect(find.byType(HugForm), findsNWidgets(2));
+      expect(find.byType(HugRecords), findsNothing);
+      await t.tap(find.text('Read').first);
+      await t.pumpAndSettle();
+      expect(host.selected, 'reader');
+      expect(find.byType(HugRecords), findsNWidgets(2));
+      host.update(() => host.selected = 'writer/activity.author');
+      await t.pumpAndSettle();
+      expect(find.byType(HugForm), findsNWidgets(2));
+      expect(find.byType(HugRecords), findsNothing);
+    },
+  );
+
+  testWidgets(
+    'Nested drops carry the parent and reject a container into itself',
+    (t) async {
+      final host = _Host();
+      host.blocks[1] = {
+        'id': 'panel',
+        'kind': 'card',
+        'label': 'Details',
+        'children': [
+          host.blocks[1],
+          {'id': 'info', 'kind': 'help', 'text': 'Add a note.'},
+        ],
+      };
+      await host.show(t);
+      Future<void> drag(String id) async {
+        final move = await t.startGesture(t.getCenter(_id('drag:0:$id')));
+        await move.moveBy(const Offset(0, 30));
+        await t.pump();
+        await move.moveTo(t.getCenter(_id('gap:1:panel:1')));
+        await t.pump();
+        await move.up();
+        await t.pumpAndSettle();
+      }
+
+      await drag('title');
+      expect(host.nested, [('title', 'panel', 1)]);
+      await drag('panel');
+      expect(host.nested, [('title', 'panel', 1)]);
+      expect(host.moves, isEmpty);
+    },
+  );
 }

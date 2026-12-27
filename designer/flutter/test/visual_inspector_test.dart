@@ -226,7 +226,7 @@ void main() {
       });
       await draft.show(t);
       await t.enterText(
-        find.byType(TextField),
+        find.byType(TextField).first,
         'Check the time.\nEnter your name.',
       );
       await t.pumpAndSettle();
@@ -241,16 +241,19 @@ void main() {
     },
   );
 
-  testWidgets('Spacer has content actions and no fake size or field controls', (
-    t,
-  ) async {
-    final draft = Draft({'kind': 'spacer', 'id': 'gap'});
-    await draft.show(t);
-    expect(find.byType(TextField), findsNothing);
-    expect(find.text('Edit function'), findsNothing);
-    await click(t, 'Duplicate');
-    expect(draft.actions, ['duplicate']);
-  });
+  testWidgets(
+    'Spacer has a layout label and size controls, but no function editor',
+    (t) async {
+      final draft = Draft({'kind': 'spacer', 'id': 'gap'});
+      await draft.show(t);
+      expect(find.byType(TextField), findsOneWidget);
+      expect(find.text('Label (optional)'), findsOneWidget);
+      expect(find.text('Size & spacing'), findsOneWidget);
+      expect(find.text('Edit function'), findsNothing);
+      await click(t, 'Duplicate');
+      expect(draft.actions, ['duplicate']);
+    },
+  );
 
   testWidgets('Field mappings fit large text in the smallest inspector', (
     t,
@@ -331,6 +334,96 @@ void main() {
       await tap(t, find.text('author').last);
       expect(draft.views['wide'], {'kind': 'list', 'subtitle': 'author'});
       expect(draft.views['shared'], {'kind': 'list', 'title': 'title'});
+    },
+  );
+
+  testWidgets(
+    'Timeline commits only after choosing an eligible public date and resets cleanly',
+    (t) async {
+      final draft = Draft(activity());
+      await draft.show(t);
+      await click(t, 'Timeline');
+      expect(find.text('Group entries by date'), findsOneWidget);
+      expect(find.text('title'), findsNothing);
+      await click(t, 'Cancel');
+      expect(draft.edits, isEmpty);
+      await click(t, 'Timeline');
+      await click(t, 'timestamp');
+      expect(draft.edits, hasLength(1));
+      expect(draft.views['shared'], {'kind': 'timeline', 'time': 'timestamp'});
+      expect(find.text('Date field'), findsOneWidget);
+      expect(find.byTooltip('Reset time'), findsNothing);
+      await scroll(t, find.byTooltip('Change the date field first'));
+      expect(find.byTooltip('Hide timestamp'), findsNothing);
+      await click(t, 'Narrow');
+      await tap(t, find.byTooltip('Move timestamp up'));
+      expect(draft.views['narrow'], {
+        'kind': 'timeline',
+        'fields': ['title', 'timestamp', 'author'],
+      });
+      await click(t, 'Cards');
+      expect(draft.views['narrow']['kind'], 'cards');
+      expect(draft.views['narrow'].containsKey('time'), isFalse);
+      await tap(t, find.byTooltip('Reset kind'));
+      expect(draft.views['narrow']['kind'], 'timeline');
+      await click(t, 'Reset Narrow');
+      await click(t, 'Shared');
+      await click(t, 'Table');
+      expect(draft.views, {
+        'shared': {'kind': 'table'},
+      });
+    },
+  );
+
+  testWidgets(
+    'Timeline only offers date and datetime types, excluding hidden and title fields',
+    (t) async {
+      final input = activity(
+        presentation: {
+          'shared': {'kind': 'cards', 'title': 'timestamp'},
+        },
+      );
+      input['result']['fields'] = [
+        {'name': 'title', 'kind': 'str'},
+        {'name': 'author', 'kind': 'time'},
+        {'name': 'timestamp', 'kind': 'datetime'},
+        {'name': '_internal', 'kind': 'date'},
+      ];
+      final draft = Draft(input);
+      await draft.show(t);
+      await click(t, 'Timeline');
+      expect(find.textContaining('Timeline needs'), findsOneWidget);
+      expect(draft.edits, isEmpty);
+      await tap(t, find.byTooltip('Reset title'));
+      await tap(t, find.byTooltip('Hide timestamp'));
+      await click(t, 'Timeline');
+      expect(find.text('Group entries by date'), findsNothing);
+      expect(draft.views['shared'], {
+        'kind': 'cards',
+        'fields': ['title', 'author'],
+      });
+    },
+  );
+
+  testWidgets(
+    'A local date override can return to the inherited timeline date',
+    (t) async {
+      final input = activity(
+        presentation: {
+          'shared': {'kind': 'timeline', 'time': 'timestamp'},
+        },
+      );
+      input['result']['columns'] = [...columns, 'day'];
+      (input['result']['fields'] as List).add({'name': 'day', 'kind': 'date'});
+      final draft = Draft(input);
+      await draft.show(t, width: 310);
+      await click(t, 'Wide');
+      await click(t, 'Date field');
+      await tap(t, find.text('day').last);
+      expect(draft.views['wide'], {'kind': 'timeline', 'time': 'day'});
+      await tap(t, find.byTooltip('Reset time'));
+      expect(draft.views['wide'], {'kind': 'timeline'});
+      expect(find.text('Inherited · Shared · timestamp'), findsOneWidget);
     },
   );
 }
