@@ -28,8 +28,23 @@ class Length:
     max: int | None = None
 
 
+@dataclass(frozen=True, slots=True, eq=False)
+class Duration:
+    """Nonnegative count in the stated unit, passed to Python unchanged."""
+
+    unit: str
+
+    def __post_init__(self):
+        if type(self.unit) is not str or self.unit not in ("seconds", "minutes"):
+            raise ValueError("Choose seconds or minutes for a duration.")
+
+
 def bounds(base, metadata, name):
     """Return a compiled scalar rule plus the immutable plan's wire description."""
+    if any(isinstance(hint, Duration) for hint in metadata):
+        if base is not int or len(metadata) != 1:
+            raise ValueError(f"{name}: use Annotated[int, hug.Duration('minutes')]")
+        metadata = (Range(ge=0),)
     rules = [hint for hint in metadata if isinstance(hint, (Range, Length))]
     if not rules:
         return None
@@ -132,6 +147,90 @@ def require(
         return function
 
     return declare
+
+
+@dataclass(frozen=True, slots=True)
+class _PositiveDependency:
+    source: str
+    target: str
+
+    def __call__(self, **inputs):
+        enabled, count = inputs[self.target], inputs[self.source]
+        if type(enabled) is not bool or type(count) is not int:
+            raise TypeError("Expected a switch and an integer.")
+        return not enabled or count > 0
+
+
+def requires_positive(source: str, *, field: str, message: str):
+    """Only allow a switch to be enabled with a positive integer input.
+
+    For example, @hug.requires_positive("minutes", field="alarm",
+    message="Set a duration first.") above @dataclass or a form action.
+    Direct Python calls remain unchanged.
+    """
+    if (
+        source == field
+        or any(
+            type(name) is not str
+            or not name.isidentifier()
+            or name.startswith("_")
+            or _hide_default(name)
+            for name in (source, field)
+        )
+        or type(message) is not str
+        or not message.strip()
+        or not message.isprintable()
+        or len(message) > 512
+    ):
+        raise ValueError("Choose two distinct public fields and a short correction.")
+
+    def declare(target):
+        if isinstance(target, type) and is_dataclass(target):
+            if not {f.name for f in fields(target) if f.init}.issuperset(
+                (source, field)
+            ):
+                raise ValueError("Choose public constructor fields.")
+        elif not inspect.isfunction(target):
+            raise TypeError(
+                "Apply hug.requires_positive above @dataclass or a function."
+            )
+        rule = (_PositiveDependency(source, field), (source, field), field, message)
+        target.__hug_require__ = (rule, *vars(target).get("__hug_require__", ()))
+        return target
+
+    return declare
+
+
+def availability(function, records, descriptions):
+    """Hints only for the fixed dependency. Never evaluate a predicate here."""
+    inputs = {item[0]: item for item in descriptions}
+    hints = {}
+
+    def collect(rules, prefix):
+        for predicate, _, field, message in rules:
+            if not isinstance(predicate, _PositiveDependency):
+                continue
+            source, target = prefix + predicate.source, prefix + field
+            count, switch = inputs.get(source), inputs.get(target)
+            if (
+                not count
+                or count[1] not in ("int", "range_int")
+                or count[5]
+                or not switch
+                or switch[1] != "bool"
+                or switch[3] is not False
+                or switch[5]
+                or target in hints
+            ):
+                raise ValueError(
+                    f"{target}: use one positive dependency with an integer and a bool defaulting to False"
+                )
+            hints[target] = {"field": source, "op": "positive", "message": message}
+
+    collect(requirements(function), "")
+    for path, _, _, rules, _ in records:
+        collect(rules, path + ".")
+    return hints
 
 
 class PreconditionError(RuntimeError):

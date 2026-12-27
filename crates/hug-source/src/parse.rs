@@ -667,6 +667,10 @@ fn parameter(
     fields.push(StaticField {
         name: name.into(),
         reference: is_reference,
+        duration_unit: base
+            .filter(|_| !redact)
+            .and_then(|ty| bounds::duration(ty, aliases)),
+        requires_positive: None,
         raw_text_eligible: required && ty.is_none() && !redact && !name.contains('.'),
         literal_default,
         inferred_from_default: inferred && kind.is_some(),

@@ -134,6 +134,11 @@ pub struct FileMetadata {
 pub struct StaticField {
     #[serde(skip_serializing_if = "std::ops::Not::not")]
     pub reference: bool,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub duration_unit: Option<&'static str>,
+    /// Dotted public integer that must be positive before enabling this switch.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub requires_positive: Option<String>,
     pub name: String,
     #[serde(rename = "type")]
     pub annotation: Option<String>,

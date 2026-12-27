@@ -341,3 +341,31 @@ fn utc_factories_and_calendar_controls_require_real_bindings() {
         assert_eq!(read(&opaque)[0].name, "activity", "{opaque}");
     }
 }
+
+#[test]
+fn duration_controls_and_rules_are_inert_and_relative_to_each_record() {
+    let source = r#"import hug
+from dataclasses import dataclass
+from typing import Annotated
+Minutes = Annotated[int, hug.Duration("minutes")]
+@hug.requires_positive("minutes",field="alarm",message="Enter minutes")
+@dataclass
+class Job:
+    minutes: Minutes = 0
+    alarm: bool = False
+
+def quote(one: Job,two: Job): pass
+"#;
+    let inputs = fields(source);
+    assert_eq!(inputs[0].duration_unit, Some("minutes"));
+    assert!(inputs[0].bounds.is_some());
+    assert_eq!(inputs[1].requires_positive.as_deref(), Some("one.minutes"));
+    assert_eq!(inputs[3].requires_positive.as_deref(), Some("two.minutes"));
+    for opaque in [
+        source.replace("Duration(\"minutes\")", "Duration(probe())"),
+        source.replace("bool = False", "bool = True"),
+        source.replace("import hug", "import opaque as hug"),
+    ] {
+        assert_eq!(fields(&opaque)[0].name, "one");
+    }
+}

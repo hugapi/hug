@@ -24,7 +24,7 @@ from ._components import (
 )
 from ._errors import Busy, InputError
 from ._examples import example
-from ._invariants import Length, Range, require
+from ._invariants import Duration, Length, Range, require, requires_positive
 from ._lifespan import lifespan
 from ._pages import HTML as html
 from ._references import Reference
@@ -32,6 +32,7 @@ from ._registry import assets, cli, get, page, post, site, stream, ui
 
 __all__ = [
     "Busy",
+    "Duration",
     "Email",
     "File",
     "InputError",
@@ -55,6 +56,7 @@ __all__ = [
     "page",
     "post",
     "require",
+    "requires_positive",
     "row",
     "site",
     "stream",
