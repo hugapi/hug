@@ -66,6 +66,9 @@ def describe(cls, path, scalar_fields, converters, records, parents=(), *, row=N
     members = []
     scalars = set()
     _plain_fields(cls, (f.name for f in fields(cls)))
+    for field in fields(cls):
+        if field.default_factory is not MISSING and not callable(field.default_factory):
+            raise ValueError(f"{location}: default_factory requires a callable")
     declared = [f for f in fields(cls) if f.init]
     for field in declared:
         if (

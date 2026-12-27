@@ -33,6 +33,41 @@ If your app starts on a fixed route such as `/review`, run
 an actor. For indirect registrations the launcher cannot recognize from
 source, request the application explicitly with `hug ui --native app.py`.
 
+## A record form is missing or fails at startup
+
+Run `hug check --strict journal.py` in the project directory. It reads the
+source without importing your module or calling a factory. A directory can
+still open with other working forms. Try the missing function directly with
+`hug ui journal.py:create` once you trust the code.
+
+- `HUG-RECORD-005` points to a timestamp default. For a fresh UTC value
+  each time Python constructs a record, use the declaration below. Calling
+  `datetime.now(UTC)` directly in a class body freezes the time at import.
+- `HUG-RECORD-006` points to a mismatched literal default. For example,
+  replace `minutes: int = "10"` with `minutes: int = 10`.
+- `HUG-RECORD-007` means a choice contains a non-string literal. For
+  automatic choices use strings such as `Literal["Bench", "Lathe"]`.
+
+```python
+from dataclasses import dataclass, field
+from datetime import UTC, datetime
+
+
+@dataclass
+class Entry:
+    title: str
+    added: datetime = field(init=False, default_factory=lambda: datetime.now(UTC))
+```
+
+If a correction fails while preparing a page, check that `from_row` maps
+each editable input to a displayed column. Display the identity and revision
+columns too. Keep them separate from the editable fields.
+
+If startup reports a collection schema change, stop writes. Preserve the
+original database and its sidecar files. Follow the [migration exercise](workshop-progression.md)
+to check a backup and review changes on a copy. Startup does no automatic
+migration. A collection first used after launch can detect the change later.
+
 ## I have no desktop display
 
 Use `hug web --no-open file.py:calculate_shipping` for a form or

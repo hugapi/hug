@@ -878,6 +878,22 @@ def select(target, *, reviewed=None):
             raise Unsupported(
                 "No supported visible tools. Review the module in hug studio."
             )
+    if whole and reviewed is None and not layout.exists() and len(names) < len(items):
+        # Keep working tools available. Avoid reporting private members,
+        # curated omissions, or the names of unresolved controls.
+        from hug._diagnostics import record_hint
+
+        visible = set(names)
+        if any(
+            item["public"]
+            and not item.get("authored_surfaces")
+            and item["name"] not in visible
+            for item in items
+        ) and (hint := record_hint(filename)):
+            print(
+                f"Some forms were skipped. Run hug check --strict {filename}. {hint}",
+                file=sys.stderr,
+            )
     if selected_file:
         files = [field for field in data["fields"] if field.get("file")]
         if len(files) != 1:
@@ -1131,6 +1147,56 @@ def _snapshot(module, source, project, columns, timestamps):
     return read
 
 
+def _startup_hint(exc):
+    """Match only framework failure sites. Never format a project exception."""
+    from hug import _components, _pages, _records, store
+
+    if (
+        type(exc) not in (TypeError, ValueError)
+        or len(exc.args) != 1
+        or type(exc.args[0]) is not str
+    ):
+        return None
+    tb = exc.__traceback__
+    while tb.tb_next:
+        tb = tb.tb_next
+    code = tb.tb_frame.f_code
+    reason = exc.args[0]
+    if hasattr(store, "_schema_hint") and (advice := store._schema_hint(exc)):
+        return advice
+    if code is store._Collection.__init__.__code__ and (
+        reason.startswith("Use str, int,") or reason == "Use string Literal choices."
+    ):
+        return "Check stored field types. Use scalars, string choices or aware timestamps. Store a reference ID for a related record."
+    if code is _records.describe.__code__ and reason.endswith(
+        ": default_factory requires a callable"
+    ):
+        return "Pass a callable to default_factory. Use datetime.now instead of datetime.now() for a local clock."
+    if code is _components.Form.from_row.__code__:
+        return "Check from_row on a non-destructive form. Map every public input once. Keep identity and revision separate from editable fields."
+    if (
+        code is _components.table.__code__
+        and reason == "Include all correction columns in the displayed columns."
+    ):
+        return "Include the identity, revision and all columns used by from_row in the displayed table columns."
+    if (
+        any(code is child for child in _pages.describe.__code__.co_consts)
+        and "row corrections" in reason
+    ):
+        return "For row corrections, use non-null text, numbers or string choices. Keep identity and revision free of choices."
+    return None
+
+
+def _app_line(path, exc):
+    line = ""
+    frame = exc.__traceback__
+    while frame:
+        if frame.tb_frame.f_code.co_filename == str(path):
+            line = f" at line {frame.tb_lineno}"
+        frame = frame.tb_next
+    return line
+
+
 def _local_plan(fn, path, aw, text_review):
     location = f"{path.name}:{fn.__name__}"
     try:
@@ -1153,10 +1219,12 @@ def _local_plan(fn, path, aw, text_review):
         ):
             reason = "Check the return type and its public field annotations."
         raise Unsupported(f"{location} — {reason}") from None
-    except (TypeError, ValueError, NameError):
-        raise Unsupported(
-            f"{location} — check the parameter annotations, defaults and validation rules."
-        ) from None
+    except (TypeError, ValueError, NameError) as exc:
+        advice = (
+            _startup_hint(exc)
+            or "check the parameter annotations, defaults and validation rules."
+        )
+        raise Unsupported(f"{location} — {advice}") from None
 
 
 def _blocks(items):
@@ -2134,13 +2202,8 @@ def main():
                 try:
                     module = _worker._load(path)
                 except Exception as exc:  # noqa: BLE001 - no application text
-                    line = ""
-                    frame = exc.__traceback__
-                    while frame:
-                        if frame.tb_frame.f_code.co_filename == str(path):
-                            line = f" at line {frame.tb_lineno}"
-                        frame = frame.tb_next
-                    advice = (
+                    line = _app_line(path, exc)
+                    advice = _startup_hint(exc) or (
                         "Check for a misspelled or undefined name."
                         if isinstance(exc, NameError)
                         else "Check imports and top-level code."
@@ -2155,6 +2218,10 @@ def main():
                 try:
                     prepare(session, module, path, names, aw, text_review, presentation)
                 except (NameError, TypeError, ValueError) as exc:
+                    if advice := _startup_hint(exc):
+                        raise Unsupported(
+                            f"Could not prepare {path.name}{_app_line(path, exc)}. {advice}"
+                        ) from None
                     # A clock method is a valid Python value, and newer Python
                     # versions may evaluate annotations only at this point.
                     if path.parent == Path.cwd() and (hint := record_hint(path.name)):
