@@ -633,52 +633,6 @@ pub fn visible(
         .collect()
 }
 
-#[cfg(test)]
-mod result_tests {
-    use super::*;
-    #[test]
-    fn inherited_roles_use_only_selected_typed_columns() {
-        let shape = ResultShape {
-            columns: ["name", "amount", "at"].map(String::from).to_vec(),
-            fields: [("name", "str"), ("amount", "int"), ("at", "datetime")]
-                .map(|(name, kind)| Field {
-                    name: name.into(),
-                    kind: kind.into(),
-                })
-                .to_vec(),
-        };
-        let check = |text: &str| serde_json::from_str::<Views>(text).unwrap().check(&shape);
-        for text in [
-            r#"{"shared":{"kind":"summary","metric":"amount"},"wide":{"kind":"chart","title":"name"}}"#,
-            r#"{"shared":{"kind":"calendar","time":"at"},"narrow":{"kind":"timeline"}}"#,
-            r#"{"shared":{"kind":"json"},"wide":{"kind":"selection","title":"name"}}"#,
-            r#"{"wide":{"kind":"summary"}}"#,
-            r#"{"narrow":{"kind":"cards","title":"name"},"targets":{"web+narrow":{"kind":"selection"}}}"#,
-            r#"{"shared":{"kind":"custom","title":"name","badge":"amount","group":"at","format":"uppercase","icon":"task","companion":"table"},"narrow":{"kind":"cards","fields":["name"]}}"#,
-        ] {
-            check(text).unwrap();
-        }
-        for text in [
-            r#"{"wide":{"kind":"chart"}}"#,
-            r#"{"wide":{"kind":"table"},"targets":{"web":{"kind":"cards"}}}"#,
-            r#"{"targets":{"native":{"kind":"list","fields":["amount"]},"narrow+dark":{"kind":"cards","title":"name"}}}"#,
-            r#"{"targets":{"narrow":{"kind":"cards"}}}"#,
-            r#"{"wide":{"kind":"custom"}}"#,
-            r#"{"shared":{"kind":"custom","title":"name","badge":"amount"},"wide":{"kind":"custom","fields":["name"]}}"#,
-            r#"{"wide":{"kind":"custom","title":"name","group":"_private"}}"#,
-            r#"{"wide":{"kind":"custom","title":"name","icon":"https://example.org"}}"#,
-            r#"{"wide":{"kind":"custom","title":"name","companion":"custom"}}"#,
-            r#"{"wide":{"kind":"chart","metric":"name"}}"#,
-            r#"{"wide":{"kind":"summary","metric":"_secret"}}"#,
-            r#"{"wide":{"kind":"calendar","time":"amount"}}"#,
-            r#"{"wide":{"kind":"selection"}}"#,
-            r#"{"shared":{"kind":"chart","metric":"amount"},"wide":{"kind":"summary","fields":["name"]}}"#,
-        ] {
-            assert!(check(text).is_err(), "{text}");
-        }
-    }
-}
-
 /// A proposed editor draft only. Runtime discovery still rejects stale designs.
 /// Reset a single broken width, never membership, permissions or another tool.
 /// Ambiguous repairs and custom target cascades require manual review.
@@ -725,4 +679,50 @@ pub fn propose_result_reset(
     // The regular writer refuses rewrites that would discard manual comments.
     let proposal = plan(symbols, text, scope, &draft.design).ok()?;
     Some((proposal, target, width))
+}
+
+#[cfg(test)]
+mod result_tests {
+    use super::*;
+    #[test]
+    fn inherited_roles_use_only_selected_typed_columns() {
+        let shape = ResultShape {
+            columns: ["name", "amount", "at"].map(String::from).to_vec(),
+            fields: [("name", "str"), ("amount", "int"), ("at", "datetime")]
+                .map(|(name, kind)| Field {
+                    name: name.into(),
+                    kind: kind.into(),
+                })
+                .to_vec(),
+        };
+        let check = |text: &str| serde_json::from_str::<Views>(text).unwrap().check(&shape);
+        for text in [
+            r#"{"shared":{"kind":"summary","metric":"amount"},"wide":{"kind":"chart","title":"name"}}"#,
+            r#"{"shared":{"kind":"calendar","time":"at"},"narrow":{"kind":"timeline"}}"#,
+            r#"{"shared":{"kind":"json"},"wide":{"kind":"selection","title":"name"}}"#,
+            r#"{"wide":{"kind":"summary"}}"#,
+            r#"{"narrow":{"kind":"cards","title":"name"},"targets":{"web+narrow":{"kind":"selection"}}}"#,
+            r#"{"shared":{"kind":"custom","title":"name","badge":"amount","group":"at","format":"uppercase","icon":"task","companion":"table"},"narrow":{"kind":"cards","fields":["name"]}}"#,
+        ] {
+            check(text).unwrap();
+        }
+        for text in [
+            r#"{"wide":{"kind":"chart"}}"#,
+            r#"{"wide":{"kind":"table"},"targets":{"web":{"kind":"cards"}}}"#,
+            r#"{"targets":{"native":{"kind":"list","fields":["amount"]},"narrow+dark":{"kind":"cards","title":"name"}}}"#,
+            r#"{"targets":{"narrow":{"kind":"cards"}}}"#,
+            r#"{"wide":{"kind":"custom"}}"#,
+            r#"{"shared":{"kind":"custom","title":"name","badge":"amount"},"wide":{"kind":"custom","fields":["name"]}}"#,
+            r#"{"wide":{"kind":"custom","title":"name","group":"_private"}}"#,
+            r#"{"wide":{"kind":"custom","title":"name","icon":"https://example.org"}}"#,
+            r#"{"wide":{"kind":"custom","title":"name","companion":"custom"}}"#,
+            r#"{"wide":{"kind":"chart","metric":"name"}}"#,
+            r#"{"wide":{"kind":"summary","metric":"_secret"}}"#,
+            r#"{"wide":{"kind":"calendar","time":"amount"}}"#,
+            r#"{"wide":{"kind":"selection"}}"#,
+            r#"{"shared":{"kind":"chart","metric":"amount"},"wide":{"kind":"summary","fields":["name"]}}"#,
+        ] {
+            assert!(check(text).is_err(), "{text}");
+        }
+    }
 }
