@@ -185,6 +185,23 @@ def _fields(signature, overrides, converters=None, records=None):
                 raise ValueError(f"{name}: make the record required")
             yield from describe(annotation, name, _fields, converters, records)
             continue
+        if records is not None and get_origin(annotation) is list:
+            from ._records import Rows, row_type
+
+            if item := row_type(annotation):
+                if param.default is not empty:
+                    raise ValueError(f"{name}: make the list of records required")
+                rows = converters[name] = Rows(item, name, _fields)
+                yield (
+                    name,
+                    "records",
+                    rows.fields,
+                    None,
+                    param.kind == param.KEYWORD_ONLY,
+                    False,
+                    True,
+                )
+                continue
         required = param.default is empty
         nullable = False
         if get_origin(annotation) in (UnionType, Union):
@@ -1104,13 +1121,26 @@ def _adapter(
         if len(fields) >= 512:
             raise ValueError(f"{field[0]}: at most 512 expanded input fields")
         fields.append(field)
+    repeated = [converters.pop(name) for name, kind, *_ in fields if kind == "records"]
+    if repeated:
+        if binding and binding.kind not in ("post", "cli"):
+            raise ValueError(
+                "Use a record list on an app form, CLI command or HTTP JSON POST."
+            )
+        if len(repeated) > 16:
+            raise ValueError("Use at most 16 lists of records per operation.")
     uploads = sum(field[1] == "file" for field in fields)
     if uploads:
         if action != "ui" or binding is not None:
             raise ValueError(
                 "Use hug.File only on an unregistered function with hug ui or hug web."
             )
-        if uploads != 1 or records or any(field[1] == "strings" for field in fields):
+        if (
+            uploads != 1
+            or records
+            or repeated
+            or any(field[1] == "strings" for field in fields)
+        ):
             raise ValueError(
                 "Use one hug.File with scalar fields. Remove records and lists from this form."
             )
@@ -1153,10 +1183,10 @@ def _adapter(
                     kwargs[field] = convert(kwargs[field])
         if check:
             check(kwargs)
-        if records:
+        if records or repeated:
             from ._records import construct
 
-            construct(records, kwargs)
+            construct(records, kwargs, repeated)
         if positional:
             return [kwargs.pop(key, default) for key, default in positional], kwargs
         return (), kwargs

@@ -150,11 +150,7 @@ def output_shape(signature, entry):
     return _shape(annotation, entry.include)
 
 
-def _describe(fn, entry, handler, sensitive):
-    signature = resolved_signature(fn)
-    _, _, _, fields = handler(
-        fn, signature, "command" if entry.kind == "cli" else "dev", entry, None
-    )
+def _inputs(fields, sensitive):
     inputs = []
     for name, kind, choices, default, _, nullable, required in fields:
         kind, options, hint = control(kind, choices)
@@ -172,6 +168,11 @@ def _describe(fn, entry, handler, sensitive):
         inputs.append(
             {
                 "name": name,
+                **(
+                    {"items": _inputs(choices, sensitive)}
+                    if kind == "records" and not hidden
+                    else {}
+                ),
                 "type": f"optional[{label}]" if nullable else label,
                 "required": required,
                 "choices": (None if hidden else choices) if choice else [],
@@ -179,6 +180,15 @@ def _describe(fn, entry, handler, sensitive):
                 **({"bounds": json.loads(limits)} if limits and not hidden else {}),
             }
         )
+    return inputs
+
+
+def _describe(fn, entry, handler, sensitive):
+    signature = resolved_signature(fn)
+    _, _, _, fields = handler(
+        fn, signature, "command" if entry.kind == "cli" else "dev", entry, None
+    )
+    inputs = _inputs(fields, sensitive)
     kind, types, _ = output_shape(signature, entry)
     binding = {
         "kind": entry.kind,

@@ -527,7 +527,10 @@ fn parameter(
         } else if redact && matches!(base, Some(Expr::Subscript(_))) {
             None
         } else {
-            annotation(expr)
+            aliases
+                .records
+                .row_annotation(expr)
+                .or_else(|| annotation(expr))
         }
     });
     let alias = match base {
@@ -689,6 +692,7 @@ fn parameter(
         None
     };
     fields.push(StaticField {
+        item_fields: Vec::new(),
         name: name.into(),
         reference: is_reference,
         duration_unit: base
@@ -716,6 +720,11 @@ fn parameter(
         bounds,
         validation,
     });
+    if required && !redact {
+        if let Some(ty) = ty {
+            aliases.records.apply_rows(ty, fields.last_mut().unwrap());
+        }
+    }
 }
 
 pub(crate) fn literal(expr: &Expr) -> Option<&'static str> {

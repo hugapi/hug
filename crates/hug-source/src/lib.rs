@@ -132,6 +132,9 @@ pub struct FileMetadata {
 
 #[derive(Clone, Debug, Serialize)]
 pub struct StaticField {
+    /// Bare scalar children of a repeated dataclass, never populated from live rows.
+    #[serde(skip_serializing_if = "Vec::is_empty")]
+    pub item_fields: Vec<StaticField>,
     #[serde(skip_serializing_if = "std::ops::Not::not")]
     pub reference: bool,
     #[serde(skip_serializing_if = "Option::is_none")]
@@ -243,7 +246,7 @@ impl StaticField {
         !self.required
             || self.binding == "keyword_only"
             || self.nullable()
-            || self.control == Some("repeatable_text")
+            || matches!(self.control, Some("repeatable_text" | "repeatable_record"))
     }
 
     pub fn nullable(&self) -> bool {

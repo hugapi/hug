@@ -65,7 +65,7 @@ pub fn exclusion(symbol: &Symbol) -> Option<&'static str> {
         && symbol
             .fields
             .iter()
-            .any(|f| f.name.contains('.') || f.reference)
+            .any(|f| f.name.contains('.') || f.reference || !f.item_fields.is_empty())
         && symbol.fields.iter().all(|f| f.control.is_some());
     if (!symbol.example_eligible && !record_form) || symbol.requires_private_input {
         return Some("Use a function with supported public inputs.");
@@ -103,7 +103,9 @@ pub fn project(symbols: &[Symbol]) -> Model {
             // a sizing hint. Both renderers reflow at the actual window width.
             cost = symbol.doc.chars().count().saturating_sub(80).div_ceil(120);
             for field in &symbol.fields {
-                cost += usize::from(field.rows.unwrap_or(1)) + usize::from(field.nullable());
+                cost += field.item_fields.len()
+                    + usize::from(field.rows.unwrap_or(1))
+                    + usize::from(field.nullable());
             }
         }
         entries.push(Entry {

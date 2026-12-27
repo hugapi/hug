@@ -57,7 +57,7 @@ pub(super) fn desktop_submit<'py>(
 
 // Preserve projected scalar types, list order and public record fields without
 // a JSON text round trip or returning application objects to the UI.
-fn output(py: Python<'_>, value: Value) -> PyResult<Bound<'_, PyAny>> {
+pub(super) fn output(py: Python<'_>, value: Value) -> PyResult<Bound<'_, PyAny>> {
     match value {
         Value::Null => Ok(py.None().into_bound(py)),
         Value::Bool(v) => v.into_bound_py_any(py),
@@ -79,6 +79,31 @@ fn output(py: Python<'_>, value: Value) -> PyResult<Bound<'_, PyAny>> {
             Ok(dict.into_any())
         }
     }
+}
+
+fn rows(raw: &Bound<'_, PyAny>) -> Option<Value> {
+    let rows = raw.cast::<PyList>().ok()?;
+    if rows.len() > hug_core::MAX_ROWS {
+        return None;
+    }
+    rows.iter()
+        .map(|item| {
+            let dict = item.cast::<PyDict>().ok()?;
+            if dict.len() > 2 * hug_core::MAX_COLUMNS {
+                return None;
+            }
+            dict.iter()
+                .map(|(k, v)| {
+                    Some((
+                        k.extract::<String>().ok()?,
+                        Value::String(v.extract::<String>().ok()?),
+                    ))
+                })
+                .collect::<Option<_>>()
+                .map(Value::Object)
+        })
+        .collect::<Option<_>>()
+        .map(Value::Array)
 }
 
 fn input(value: &Bound<'_, PyAny>) -> Option<Value> {
@@ -133,6 +158,16 @@ impl PreparedForm {
                 // No filename, path, MIME or buffer coercion. Missing and
                 // oversized selections use the browser form's field errors.
                 selection = raw.cast_into_exact::<PyBytes>().ok();
+                continue;
+            }
+            if self
+                .0
+                .plan
+                .fields
+                .iter()
+                .any(|field| field.name == name && matches!(field.kind, Kind::Records(_)))
+            {
+                fields.insert(name, rows(&raw).unwrap_or(Value::Null));
                 continue;
             }
             let Some(value) = input(&raw) else {

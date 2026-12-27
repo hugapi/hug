@@ -229,7 +229,7 @@ def availability(function, records, descriptions):
 
     collect(requirements(function), "")
     for path, _, _, rules, _ in records:
-        collect(rules, path + ".")
+        collect(rules, path + "." if path else "")
     return hints
 
 
@@ -278,7 +278,7 @@ def preconditions(function, signature, descriptions, binding):
     allowed = {
         name
         for name, kind, *_ in descriptions
-        if "." not in name and kind not in ("file", "strings")
+        if "." not in name and kind not in ("file", "strings", "records")
     }
     if binding and binding.kind in ("page", "stream"):
         raise ValueError("Use hug.require on an action or a scalar operation.")

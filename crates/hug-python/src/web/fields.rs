@@ -57,7 +57,7 @@ pub(crate) fn normalize(plan: &Plan, values: &mut Inputs, form: bool) -> Result<
             && !plan
                 .fields
                 .iter()
-                .any(|f| f.kind == Kind::Strings && f.name == *name)
+                .any(|f| matches!(f.kind, Kind::Strings | Kind::Records(_)) && f.name == *name)
         {
             return Err(BAD);
         }
