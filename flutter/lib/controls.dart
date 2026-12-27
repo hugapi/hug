@@ -2184,12 +2184,19 @@ class _RecordView extends StatelessWidget {
         link.fields.isNotEmpty &&
         link.fields.values.every(fields.contains) &&
         link.fields.keys.followedBy(link.fields.values).every(_draftField);
+    final rows = [
+      for (final row in source.rows)
+        [for (final i in indexes) row[i] as String],
+    ];
+    if (props.containsKey('decimals') &&
+        const {'auto', 'table', 'list', 'cards', 'grid'}.contains(kind) &&
+        !_formatProjection(props['decimals'], fields, rows)) {
+      return null;
+    }
     final view = _RecordView(
       kind,
-      [for (final i in indexes) source.columns[i]],
-      [
-        for (final row in source.rows) [for (final i in indexes) row[i]],
-      ],
+      [for (final i in indexes) source.columns[i] as String],
+      rows,
       title == null ? null : fields.indexOf(title),
       subtitle == null ? null : fields.indexOf(subtitle),
       time == null ? null : fields.indexOf(time),
