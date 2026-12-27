@@ -529,6 +529,7 @@ class _HugFormState extends State<HugForm> {
         spacing: 16,
         children: [
           Semantics(
+            container: true,
             header: true,
             child: Text(
               title,
@@ -536,10 +537,13 @@ class _HugFormState extends State<HugForm> {
             ),
           ),
           if (description != null && description.isNotEmpty)
-            Text(
-              description,
-              style: TextStyle(
-                color: Theme.of(context).colorScheme.onSurfaceVariant,
+            Semantics(
+              container: widget.autofocusFirst,
+              child: Text(
+                description,
+                style: TextStyle(
+                  color: Theme.of(context).colorScheme.onSurfaceVariant,
+                ),
               ),
             ),
           for (final field in _fields)

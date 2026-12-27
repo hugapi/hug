@@ -30,10 +30,20 @@ def title(name):
     return name.replace("_", " ").title()
 
 
+def _unique(pairs):
+    values = dict(pairs)
+    if len(values) != len(pairs):
+        raise ValueError("Duplicate input.")
+    return values
+
+
 class Session:
     """Only selected placements are addressable. Python callables stay in the worker."""
 
     def __init__(self):
+        self.protected = None
+        self.account = None
+        self.access = None
         self.forms = {}
         self.tables = {}
         self.cursors = {}
@@ -139,9 +149,10 @@ class Session:
                 filters,
                 *edits,
             ) = node
-            if columns and not invalidate and not filters:
+            if columns and not invalidate:
                 edit = edits[0] if edits else None
-                self.tables[key] = read, columns, limit, edit
+                defaults = {name: default for name, _, default in filters}
+                self.tables[key] = read, columns, limit, edit, defaults
                 return {
                     "kind": kind,
                     "id": key,
@@ -149,33 +160,120 @@ class Session:
                     "columns": list(map(title, columns)),
                     "refresh": refresh,
                     "every": every,
+                    "filters": [
+                        {
+                            "name": name,
+                            "label": title(name),
+                            "choices": choices,
+                            "default": default,
+                        }
+                        for name, choices, default in filters
+                    ],
                     **({"edit": edit} if edit else {}),
                 }
         raise Unsupported(
             f"Unsupported {kind} configuration. Use the existing renderer without --flutter."
         )
 
+    def _authorize(self, message):
+        from hug._page_guard import PageAccount
+
+        route, binding, aw = self.protected
+        if message == {"action": "open"}:
+            return {"sign_in": route}
+        if (
+            set(message) != {"action", "authorization"}
+            or message["action"] != "sign_in"
+            or self.account is not None
+        ):
+            return {"denied": True}
+        value = message["authorization"]
+        if (
+            type(value) is not str
+            or not (0 < len(value) <= 8192)
+            or not value.strip()
+            or not value.isascii()
+            or not value.isprintable()
+        ):
+            return {"denied": True}
+        account = PageAccount(binding.provide["_actor"], value, aw)
+        try:
+            guard = account.open(binding.function, {})
+            build = _pages.describe(
+                binding.function,
+                aw,
+                _worker._handler,
+                desktop=True,
+                session=guard,
+                row_edits=True,
+            )
+            self.root = self.component(build(_actor=guard.actor))
+            guard.check(layout=False)
+        except Exception:  # noqa: BLE001 - keep provider errors private
+            account.close()
+            self.forms.clear()
+            self.tables.clear()
+            return {"denied": True}
+        self.account = account
+        self.access = secrets.token_hex(32)
+        return {"root": self.root, "access": self.access}
+
     def respond(self, message):
         with self.lock:
             try:
-                return self._dispatch(message)
+                if self.protected is not None:
+                    if self.account is None or "access" not in message:
+                        return self._authorize(message)
+                    message = dict(message)
+                    token = message.pop("access")
+                    if (
+                        type(token) is not str
+                        or not token.isascii()
+                        or not hmac.compare_digest(self.access, token)
+                    ):
+                        return {"denied": True}
+                    if self.account.expired_or_closed or message.get("action") not in (
+                        "read",
+                        "submit",
+                    ):
+                        return {"denied": True}
+                reply = self._dispatch(message)
             except Exception:  # noqa: BLE001 - application errors stay private
-                return {"error": UNKNOWN}
+                reply = {"error": UNKNOWN}
+            if self.account is not None and self.account.expired_or_closed:
+                self.forms.clear()
+                self.tables.clear()
+                self.cursors.clear()
+                self.root = None
+                return {"denied": True, "error": UNKNOWN}
+            return reply
 
     def _dispatch(self, message):
         if message == {"action": "open"}:
             return {"root": self.root}
         key = message["id"]
-        if message["action"] == "read" and message.keys() <= {"action", "id", "page"}:
-            read, columns, limit, edit = self.tables[key]
+        if message["action"] == "read" and message.keys() <= {
+            "action",
+            "id",
+            "page",
+            "filters",
+        }:
+            read, columns, limit, edit, defaults = self.tables[key]
+            selected = message.get("filters", {})
+            if type(selected) is not dict or not selected.keys() <= defaults.keys():
+                raise ValueError
+            # Bind paging to the effective choices in declaration order.
+            # The prepared reader checks every value before invoking Python.
+            selected = defaults | selected
+            scope = (key, tuple(selected.values()))
             # Keep application cursors private. A page reference belongs to
             # this placement and session. Unknown or expired pages fail closed.
             cursor = None
             if "page" in message:
-                ref = (key, message["page"])
+                ref = (scope, message["page"])
                 cursor = self.cursors.pop(ref)
                 self.cursors[ref] = cursor
-            page = read(cursor, limit, {})
+            page = read(cursor, limit, selected)
             # Selection uses the exact displayed snapshot. Never turn a missing
             # value or a nested structure into an editable string.
             if edit and any(
@@ -196,7 +294,7 @@ class Session:
                 if len(self.cursors) >= 64:
                     del self.cursors[next(iter(self.cursors))]
                 handle = secrets.token_hex(16)
-                self.cursors[key, handle] = following
+                self.cursors[scope, handle] = following
                 reply["next"] = handle
             return reply
         if message["action"] != "submit" or set(message) != {"action", "id", "values"}:
@@ -431,19 +529,31 @@ def select(target):
 
 def prepare(session, module, path, names, aw, text_review, presentation=None):
     if names is None:
-        pages = [b for b in bindings(module) if b.kind == "page" and b.name == "/"]
-        if (
-            len(pages) != 1
-            or pages[0].provide
-            or pages[0].template
-            or _worker.shape(pages[0].function).parameters
-        ):
-            raise Unsupported(
-                "The Flutter preview needs a public, parameterless root page."
-            )
+        route = (presentation or {}).get("page") or "/"
+        sign_in = (presentation or {}).get("sign_in", False)
+        pages = [b for b in bindings(module) if b.kind == "page" and b.name == route]
+        if len(pages) != 1 or pages[0].template or "{" in route:
+            raise Unsupported("Select an existing fixed component route with --page.")
         _worker.prepare_site(module)
         if "__hug_site__" in vars(module):
-            raise Unsupported("Use the existing renderer for authored sites.")
+            raise Unsupported("Choose hug web --html for an authored site.")
+        binding = pages[0]
+        params = _worker.shape(binding.function).parameters
+        if binding.provide or sign_in:
+            if (
+                not sign_in
+                or set(binding.provide) != {"_actor"}
+                or set(params) != {"_actor"}
+            ):
+                raise Unsupported(
+                    "Use --sign-in only with a protected page taking _actor."
+                )
+            session.protected = (route, binding, aw)
+            return
+        if params:
+            raise Unsupported(
+                "Use a parameterless page or a protected page with --sign-in."
+            )
         build = _pages.describe(
             pages[0].function, aw, _worker._handler, desktop=True, row_edits=True
         )
@@ -502,7 +612,9 @@ def desktop(session):
                 if len(line) > LIMIT:
                     raise Unsupported("Request too large.")
                 if line.startswith(b"hug:1 "):
-                    reply = session.respond(json.loads(line[6:]))
+                    reply = session.respond(
+                        json.loads(line[6:], object_pairs_hook=_unique)
+                    )
                     try:
                         child.stdin.write(json.dumps(reply).encode() + b"\n")
                         child.stdin.flush()
@@ -583,7 +695,7 @@ def web(session, no_open):
                 data = self.rfile.read(size)
                 if len(data) != size:
                     raise ValueError
-                message = json.loads(data)
+                message = json.loads(data, object_pairs_hook=_unique)
             except (ValueError, TypeError, RecursionError):
                 return self.send(b"", "text/plain", 400)
             self.send(json.dumps(session.respond(message)).encode(), "application/json")
@@ -628,7 +740,15 @@ def main():
 
         parser.allow_abbrev = False
         _destination.options(parser)
+    parser.add_argument(
+        "--sign-in",
+        action="store_true",
+        help="Prompt inside the client for one protected page.",
+    )
+    parser.add_argument("--page", help="Select a fixed local page route.")
     args = parser.parse_args()
+    if remote and (args.sign_in or args.page is not None):
+        parser.error("Page selection and sign-in need a local application.")
     if args.no_open and not args.web:
         parser.error("Use hug web --flutter --no-open.")
     _worker._handshake("3.0.0-alpha.2+protocol.28")
@@ -660,6 +780,14 @@ def main():
         )
         return web(session, args.no_open) if args.web else desktop(session)
     path, names, text_review, presentation = select(args.target)
+    if args.sign_in or args.page is not None:
+        if names is not None or (
+            args.page is not None and not args.page.startswith("/")
+        ):
+            raise Unsupported(
+                "Select a page application and a fixed route such as /review."
+            )
+        presentation.update(sign_in=args.sign_in, page=args.page)
     # Match the on-disk pending-save barrier in hug dev before trusted import.
     for entry in path.parent.iterdir():
         if (

@@ -20,11 +20,11 @@ the window or press Ctrl+C before continuing. Parentheses keep you here.
        (cd label && hug ui ticket)
        diff -u label/file.py typed/file.py
 
-2. Save Sand with quantity 2 and note Birch. Copy the entry number and
-   revision into the correction form, set quantity to 4 and submit.
-   The row keeps its number. Try 5 with the old revision to see a refusal.
+2. Save Sand with quantity 2 and note Birch. Select Edit on the row,
+   change quantity to 4 and submit. The row keeps its number. Earlier
+   copies need the entry and revision typed into the correction form.
 
-       (cd journal && hug ui file.py)
+       (cd journal && hug ui --flutter file.py)
 
 3. Reopen that database in a browser or native Flutter. Read today's
    totals. The report uses local occurrence day, even for late entries.

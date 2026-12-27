@@ -3,6 +3,7 @@ import 'dart:async';
 import 'package:material_ui/material_ui.dart';
 
 import 'controls.dart';
+import 'sign_in.dart';
 import 'tool_browser.dart';
 
 part 'row_editor.dart';
@@ -41,7 +42,36 @@ class ApplicationPage extends StatefulWidget {
 
 class _PageState extends State<ApplicationPage> {
   final _editors = <String, GlobalKey<_RowEditorState>>{};
-  late final _model = widget.request({'action': 'open'}).then((data) {
+  String? _access;
+  bool _expired = false;
+  Future<Data> _request(Data message) async {
+    final response = await widget.request({...message, 'access': ?_access});
+    if (response['denied'] == true && mounted) {
+      setState(() {
+        _expired = true;
+        _access = null;
+      });
+    }
+    return response;
+  }
+
+  Future<void> _authenticate(String value) async {
+    final result = await widget.request({
+      'action': 'sign_in',
+      'authorization': value,
+    });
+    if (!mounted) return;
+    if (result['access'] is! String || result['root'] is! Data) {
+      throw StateError('Denied');
+    }
+    setState(() {
+      _access = result['access'];
+      _model = Future.value(_index({'root': result['root']}));
+    });
+  }
+
+  late Future<Data> _model = widget.request({'action': 'open'}).then(_index);
+  Data _index(Data data) {
     void indexEditors(Data node) {
       if (node['edit'] case final Data edit) {
         _editors[edit['id']] = GlobalKey<_RowEditorState>();
@@ -53,7 +83,8 @@ class _PageState extends State<ApplicationPage> {
 
     if (data['root'] case final Data root) indexEditors(root);
     return data;
-  });
+  }
+
   final _events = StreamController<String>.broadcast();
 
   @override
@@ -91,7 +122,7 @@ class _PageState extends State<ApplicationPage> {
         return Text(node['text']);
       case 'form':
         Future<Data> submit(Data values) async {
-          final answer = await widget.request({
+          final answer = await _request({
             'action': 'submit',
             'id': node['id'],
             'values': values,
@@ -113,7 +144,7 @@ class _PageState extends State<ApplicationPage> {
           _Recent(
             editor: _editors[node['edit']?['id']],
             node: node,
-            request: widget.request,
+            request: _request,
             events: _events.stream,
             refreshOnResume: widget.refreshOnResume,
           ),
@@ -132,10 +163,22 @@ class _PageState extends State<ApplicationPage> {
   Widget build(BuildContext context) => FutureBuilder<Data>(
     future: _model,
     builder: (context, snapshot) {
+      if (_expired) {
+        return const Center(
+          child: Text(
+            'Access ended. Check the outcome of any pending action before reopening.',
+          ),
+        );
+      }
+      if (snapshot.data?['sign_in'] case final String route) {
+        return SignIn(route: route, authenticate: _authenticate);
+      }
       if (snapshot.hasError ||
           snapshot.data?['root'] == null && snapshot.hasData) {
         return const Center(
-          child: Text('Cannot open this session. Relaunch from the terminal.'),
+          child: Text(
+            'Cannot open this session. Close the app and open it again.',
+          ),
         );
       }
       if (!snapshot.hasData) {
@@ -183,6 +226,13 @@ class _Recent extends StatefulWidget {
 }
 
 class _RecentState extends State<_Recent> {
+  late final List<Data> _filters = (widget.node['filters'] as List? ?? const [])
+      .cast<Data>();
+  late final _draft = <String, String>{
+    for (final field in _filters) field['name']: field['default'],
+  };
+  // Reads, including polls and linked refreshes, use only applied selections.
+  late Map<String, String> _active = Map.of(_draft);
   List<dynamic>? _rows;
   bool _error = false;
   String? _page;
@@ -228,6 +278,7 @@ class _RecentState extends State<_Recent> {
       final response = await widget.request({
         'action': 'read',
         'id': widget.node['id'],
+        if (_active.isNotEmpty) 'filters': _active,
         'page': ?_page,
       });
       rows = response['rows'];
@@ -256,20 +307,58 @@ class _RecentState extends State<_Recent> {
   Widget build(BuildContext context) {
     final columns = widget.node['columns'] as List;
     final edit = widget.node['edit'] as Data?;
+    final title = widget.node['title'] as String;
+    final changed = _draft.keys.any((name) => _draft[name] != _active[name]);
     return Column(
       crossAxisAlignment: CrossAxisAlignment.start,
       children: [
         Row(
           children: [
             Expanded(
-              child: Text(
-                widget.node['title'],
-                style: Theme.of(context).textTheme.titleLarge,
-              ),
+              child: Text(title, style: Theme.of(context).textTheme.titleLarge),
             ),
             TextButton(onPressed: _load, child: const Text('Refresh')),
           ],
         ),
+        for (final filter in _filters)
+          Padding(
+            padding: const EdgeInsets.only(top: 12),
+            child: DropdownButtonFormField<String>(
+              decoration: InputDecoration(
+                labelText: '${filter['label']} · $title',
+              ),
+              initialValue: _draft[filter['name']],
+              isExpanded: true,
+              items: [
+                for (final choice in filter['choices'])
+                  DropdownMenuItem<String>(
+                    value: choice,
+                    child: Text(choice, overflow: TextOverflow.ellipsis),
+                  ),
+              ],
+              onChanged: (value) {
+                if (value != null) {
+                  setState(() => _draft[filter['name']] = value);
+                }
+              },
+            ),
+          ),
+        if (_filters.isNotEmpty)
+          Padding(
+            padding: const EdgeInsets.symmetric(vertical: 8),
+            child: OutlinedButton(
+              onPressed: changed
+                  ? () {
+                      _active = Map.of(_draft);
+                      _go(null);
+                    }
+                  : null,
+              child: Text(
+                'Apply filters',
+                semanticsLabel: 'Apply filters · $title',
+              ),
+            ),
+          ),
         if (_page != null || _next != null)
           Wrap(
             children: [

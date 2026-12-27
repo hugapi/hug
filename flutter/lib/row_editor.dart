@@ -55,9 +55,6 @@ class _RowEditorState extends State<_RowEditor> {
         ],
       };
     });
-    WidgetsBinding.instance.addPostFrameCallback((_) {
-      if (mounted) Scrollable.ensureVisible(context, alignment: 0.2);
-    });
   }
 
   Future<Data> _save(Data values) async {
@@ -99,12 +96,19 @@ class _RowEditorState extends State<_RowEditor> {
       crossAxisAlignment: CrossAxisAlignment.stretch,
       spacing: 12,
       children: [
-        Text(_fixed.entries.map((e) => '${e.key} ${e.value}').join(' · ')),
-        HugForm(
+        Semantics(
+          container: true,
+          child: Text(
+            _fixed.entries.map((e) => '${e.key} ${e.value}').join(' · '),
+          ),
+        ),
+        // A new text field needs its own editable accessibility node. On
+        // Linux a reused panel may report its label in place of the value.
+        Semantics(
           key: ObjectKey(draft),
-          form: draft,
-          submit: _save,
-          autofocusFirst: true,
+          container: true,
+          explicitChildNodes: true,
+          child: HugForm(form: draft, submit: _save, autofocusFirst: true),
         ),
         TextButton(
           onPressed: _busy ? null : () => setState(() => _draft = null),
