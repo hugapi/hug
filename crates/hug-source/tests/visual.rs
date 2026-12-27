@@ -474,3 +474,34 @@ fn reset_retires_only_generated_visual_lines() {
         assert_eq!(describe(&symbols, &after, SCOPE).unwrap().design, empty);
     }
 }
+
+#[test]
+fn repair_never_guesses_between_individually_valid_overrides() {
+    use hug_source::adaptive::visual::propose_result_resets;
+    let symbols = tools();
+    let base = "[visual.'activities.py']\nversion=1\n[visual.'activities.py'.results.'activities.py:activities']\n";
+    let shared = "shared = {kind='cards', title='title'}\n";
+    let narrow = "narrow = {kind='cards', fields=['author']}\n";
+    for layer in [shared, narrow] {
+        describe(&symbols, &format!("{base}{layer}"), SCOPE).unwrap();
+    }
+    // Either reset resolves the conflict. A separate stale wide mapping
+    // must not make this look like a uniquely repairable design.
+    for wide in ["", "wide = {kind='table', fields=['old_time']}\n"] {
+        let text = format!("{base}{shared}{narrow}{wide}");
+        assert!(describe(&symbols, &text, SCOPE).is_err());
+        assert!(propose_result_resets(&symbols, &text, SCOPE).is_none());
+    }
+}
+
+#[test]
+fn membership_only_reset_removes_the_generated_section() {
+    let symbols = tools();
+    let curated = Design {
+        members: Some(vec![]),
+        ..Design::default()
+    };
+    let saved = plan(&symbols, BASE, SCOPE, &curated).unwrap();
+    let cleared = plan(&symbols, &saved, SCOPE, &Design::default()).unwrap();
+    assert_eq!(cleared, BASE);
+}
