@@ -516,7 +516,8 @@ class _Canvas extends StatelessWidget {
               )
             else
               Text('${_describe(node)} · inspect in Python'),
-            if (routes?.destination(node) case final Widget destinationButton)
+            if (routes?.destination(node, _address(layer.path))
+                case final Widget destinationButton)
               destinationButton,
             if (connections?.links(layer) case final Widget links) links,
             if (actions.isNotEmpty) Wrap(spacing: 4, children: actions),

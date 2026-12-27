@@ -6,86 +6,130 @@ String? _routeOf(Data node) => switch (node['kind']) {
   _ => null,
 };
 
-/// Addresses only make sense within the same file, route and connection.
-class _Visit {
-  const _Visit(
-    this.target,
-    this.file,
-    this.name,
-    this.route,
-    this.node,
-    this.kind,
-    this.destination, {
-    this.sectionRevision,
-  });
-  final int target;
-  final String file, name, route, destination;
-  final String? node, kind, sectionRevision;
+typedef _PublicPage = ({int target, String name, String route});
 
-  bool matches(Data doc) {
-    if (doc['settings'] != file ||
-        doc['name'] != name ||
-        doc['page']['route'] != route ||
-        doc['actor'] != null)
+_PublicPage? _publicPage(
+  Data doc,
+  List<Data> pages,
+  String file,
+  String route,
+) {
+  final all = _items(doc['site_routes']);
+  final matches = all.where((row) => row['route'] == route);
+  if (matches.length != 1 || matches.single['guarded'] != false) return null;
+  final name = matches.single['name'];
+  if (name is! String || all.where((row) => row['name'] == name).length != 1)
+    return null;
+  final visible = pages.where(
+    (p) => p['file'] == file && p['name'] == name && p['removed'] != true,
+  );
+  if (visible.length != 1 || visible.single['target'] is! int) return null;
+  return (target: visible.single['target'] as int, name: name, route: route);
+}
+
+// Document settings are module basenames. Use the selected catalog entry
+// for the actual project-relative path, including any package prefix.
+bool _sameFile(Data doc, String file) =>
+    doc['settings'] == _filename(file.replaceAll('\\', '/'));
+
+/// A jump refers to one exact placement on one saved module snapshot.
+/// A second link to the same destination must not stand in for the first.
+class _Visit {
+  const _Visit({
+    required this.from,
+    required this.to,
+    required this.file,
+    required this.revision,
+    required this.kind,
+    required this.address,
+    required this.forward,
+    this.section,
+  });
+  final _PublicPage from, to;
+  final String file, revision, kind, address;
+  int get target => to.target;
+  String get name => to.name;
+  final bool forward;
+  final String? section;
+  String? get node => forward ? null : address;
+
+  bool matches(Data doc, List<Data> pages) {
+    if (!_sameFile(doc, file) ||
+        doc['revision'] != revision ||
+        doc['name'] != to.name ||
+        doc['page']['route'] != to.route ||
+        doc['actor'] != null ||
+        _publicPage(doc, pages, file, from.route) != from ||
+        _publicPage(doc, pages, file, to.route) != to)
       return false;
-    if (sectionRevision != null) {
-      return doc['revision'] == sectionRevision &&
-          _layers(doc['page']['root']).any(
-            (layer) =>
-                _address(layer.path) == node &&
-                layer.node['kind'] == kind &&
-                _property(layer.node, 'section') == destination,
-          );
+    if (forward) {
+      final edges = _items(doc['incoming_navigation']).where(
+        (edge) =>
+            edge['name'] == from.name &&
+            edge['route'] == from.route &&
+            edge['kind'] == kind &&
+            edge['node'] == address,
+      );
+      return edges.length == 1;
     }
-    if (node == null) {
-      return _items(doc['incoming_navigation'])
-          .any((edge) => edge['route'] == destination && edge['kind'] == kind);
-    }
-    return _layers(doc['page']['root']).any(
-      (l) =>
-          _address(l.path) == node &&
-          l.node['kind'] == (kind == 'link' ? 'link' : 'form') &&
-          _routeOf(l.node) == destination,
-    );
+    return _layers(doc['page']['root']).any((layer) {
+      if (_address(layer.path) != address) return false;
+      final node = layer.node;
+      if (section != null) {
+        return node['kind'] == kind && _property(node, 'section') == section;
+      }
+      return node['kind'] == (kind == 'link' ? 'link' : 'form') &&
+          _routeOf(node) == from.route;
+    });
   }
 }
 
 class _PageRoutes {
-  const _PageRoutes(this.doc, this.pages, this.follow);
+  const _PageRoutes(this.doc, this.pages, this.selected, this.follow);
+  final int? selected;
   final Data doc;
   final List<Data> pages;
   final ValueChanged<_Visit> follow;
 
-  _Visit? _visit(String route, String kind, [Data? source]) {
-    final file = doc['settings'];
+  _Visit? _visit(
+    String route,
+    String kind,
+    String address, {
+    String? section,
+    String? source,
+  }) {
+    final id = selected;
+    if (id == null) return null;
+    final entries = pages.where((p) => p['target'] == id);
+    if (entries.length != 1) return null;
+    final file = entries.single['file'];
     final current = doc['page']['route'];
+    final revision = doc['revision'];
     if (file is! String ||
+        !_sameFile(doc, file) ||
         current is! String ||
+        revision is! String ||
+        revision.isEmpty ||
         route == current ||
         doc['actor'] != null)
       return null;
-    final all = _items(doc['site_routes']);
-    final origin = all.where((r) => r['route'] == current);
-    if (origin.length != 1 ||
-        origin.single['name'] != doc['name'] ||
-        origin.single['guarded'] != false)
+    final from = _publicPage(doc, pages, file, current);
+    final to = _publicPage(doc, pages, file, route);
+    if (from == null ||
+        from.target != id ||
+        from.name != doc['name'] ||
+        to == null)
       return null;
-    final routes = all.where((r) => r['route'] == route);
-    if (routes.length != 1 || routes.single['guarded'] != false) return null;
-    final name = routes.single['name'];
-    if (source != null && source['name'] != name) return null;
-    final matches = pages.where(
-      (p) => p['name'] == name && p['file'] == file && p['removed'] != true,
-    );
-    if (matches.length != 1 || matches.single['target'] is! int) return null;
+    if (source != null && source != to.name) return null;
     return _Visit(
-      matches.single['target'],
-      file,
-      name,
-      route,
-      source?['node'],
-      kind,
-      current,
+      from: from,
+      to: to,
+      file: file,
+      revision: revision,
+      kind: kind,
+      address: address,
+      forward: source == null && section == null,
+      section: section,
     );
   }
 
@@ -97,30 +141,29 @@ class _PageRoutes {
         .where((row) => row['name'] == use['page']);
     if (destinations.length != 1 || destinations.single['route'] is! String)
       return null;
-    final page = _visit(destinations.single['route'], call['kind']);
-    if (page == null) return null;
     final address = _address((use['path'] as List).cast<int>());
-    final visit = _Visit(
-      page.target,
-      page.file,
-      page.name,
-      page.route,
-      address,
+    final visit = _visit(
+      destinations.single['route'],
       call['kind'],
-      helper,
-      sectionRevision: doc['revision'],
+      address,
+      section: helper,
     );
+    if (visit == null) return null;
     return TextButton.icon(
       onPressed: () => follow(visit),
       icon: const Icon(Icons.arrow_forward),
-      label: Text('Show $helper on ${page.name} · $address'),
+      label: Text('Show $helper on ${visit.name} · $address'),
     );
   }
 
-  Widget? destination(Data node) {
+  Widget? destination(Data node, String address) {
     final path = _routeOf(node);
     if (path == null) return null;
-    final visit = _visit(path, node['kind'] == 'link' ? 'link' : 'success');
+    final visit = _visit(
+      path,
+      node['kind'] == 'link' ? 'link' : 'success',
+      address,
+    );
     if (visit == null) return null;
     return Align(
       alignment: Alignment.centerLeft,
@@ -134,9 +177,16 @@ class _PageRoutes {
 
   Iterable<Widget> incoming() sync* {
     for (final edge in _items(doc['incoming_navigation'])) {
-      final visit = _visit(edge['route'], edge['kind'], edge);
+      final action = edge['kind'];
+      if (action != 'link' && action != 'success') continue;
+      if (edge['name'] is! String || edge['node'] is! String) continue;
+      final visit = _visit(
+        edge['route'],
+        action,
+        edge['node'],
+        source: edge['name'],
+      );
       if (visit == null) continue;
-      final action = visit.kind == 'link' ? 'link' : 'success';
       yield Align(
         alignment: Alignment.centerLeft,
         child: TextButton.icon(

@@ -287,7 +287,7 @@ class _PagesState extends State<_Pages> {
     final doc = opened!;
     final path = visit.node;
     final links = connections!;
-    if (!visit.matches(doc)) {
+    if (!visit.matches(doc, pages)) {
       setState(
         () => problem =
             'The page connection changed on disk. Check the reopened page.',
@@ -549,7 +549,12 @@ class _PagesState extends State<_Pages> {
                                   doc,
                                   catalog: catalog,
                                   connections: connections,
-                                  routes: _PageRoutes(doc, pages, _follow),
+                                  routes: _PageRoutes(
+                                    doc,
+                                    pages,
+                                    selected,
+                                    _follow,
+                                  ),
                                   edit: _edit,
                                   run: (path) => LaunchActions(
                                     call: widget.request,
