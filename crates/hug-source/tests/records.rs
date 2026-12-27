@@ -310,3 +310,34 @@ fn opaque_timestamp_initialization_preserves_no_partial_inputs() {
         assert!(!hug_source::adaptive::project(&symbols).entries[0].eligible);
     }
 }
+
+#[test]
+fn utc_factories_and_calendar_controls_require_real_bindings() {
+    let source = stamped(true)
+        .replace("import datetime\n", "import datetime, date, time, UTC\n")
+        .replace("datetime.now)", "lambda: datetime.now(UTC))")
+        .replace(
+            "    timed_minutes",
+            "    day: date\n    begins: time | None = None\n    timed_minutes",
+        );
+    let read = |text: &str| {
+        symbols_from_text(Path::new("events.py"), text)
+            .unwrap()
+            .remove(0)
+            .fields
+    };
+    let inputs = read(&source);
+    assert_eq!(inputs[1].control, Some("date"));
+    assert_eq!(inputs[2].control, Some("nullable_time"));
+    for opaque in [
+        source.replace(
+            "import datetime, date, time, UTC",
+            "import datetime, date, time",
+        ),
+        source.replace("lambda:", "lambda v=run():"),
+        source.replace("now(UTC)", "now(offset())"),
+        format!("{source}\ntime = other\n"),
+    ] {
+        assert_eq!(read(&opaque)[0].name, "activity", "{opaque}");
+    }
+}

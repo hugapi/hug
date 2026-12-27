@@ -39,7 +39,7 @@ impl Row<'_> {
 fn fields<'a>(
     class: &'a StmtClassDef,
     names: &Names,
-    timestamp: bool,
+    temporal: &BTreeSet<&str>,
     rows: &Rows,
 ) -> Option<Row<'a>> {
     let mut row = Row {
@@ -69,7 +69,7 @@ fn fields<'a>(
         let kind = ty.id.as_str();
         let child = match kind {
             "int" | "float" | "str" | "bool" if names.unbound(kind) => None,
-            "datetime" if timestamp && names.unique(kind) => None,
+            _ if temporal.contains(kind) && names.unique(kind) => None,
             // The map contains only earlier, unique public declarations.
             _ => Some(rows.get(kind)?),
         };
@@ -102,7 +102,8 @@ pub(super) fn collect<'a>(
 ) -> Outputs {
     let mut rows = Rows::new();
     let mut outputs = Outputs::new();
-    let (mut dataclass, mut timestamp, mut hug) = (false, false, false);
+    let (mut dataclass, mut hug) = (false, false);
+    let mut temporal = BTreeSet::new();
     let mut budget = 4 * 1024 * 1024usize;
     for stmt in body {
         match stmt {
@@ -113,7 +114,13 @@ pub(super) fn collect<'a>(
                         .any(|a| a.name.as_str() == name && a.asname.is_none())
                 };
                 dataclass |= i.module.as_deref() == Some("dataclasses") && imported("dataclass");
-                timestamp |= i.module.as_deref() == Some("datetime") && imported("datetime");
+                if i.module.as_deref() == Some("datetime") {
+                    temporal.extend(
+                        ["date", "time", "datetime"]
+                            .into_iter()
+                            .filter(|name| imported(name)),
+                    );
+                }
             }
             Stmt::Import(i) => {
                 hug |= i
@@ -131,7 +138,7 @@ pub(super) fn collect<'a>(
                     && !redaction(name).1
                     && super::simple_type(name).is_none()
                 {
-                    if let Some(row) = fields(c, names, timestamp, &rows) {
+                    if let Some(row) = fields(c, names, &temporal, &rows) {
                         rows.insert(name, row);
                     }
                 }

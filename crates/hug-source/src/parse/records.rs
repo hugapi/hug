@@ -138,6 +138,15 @@ fn now(expr: &Expr) -> bool {
     a.attr.as_str() == "now" && matches!(a.value.as_ref(), Expr::Name(n) if n.id == "datetime")
 }
 
+fn clock(expr: &Expr, utc: bool) -> bool {
+    matches!(expr, Expr::Call(c) if now(&c.func) && c.arguments.keywords.is_empty()
+        && (c.arguments.args.is_empty() || (utc && matches!(c.arguments.args.as_ref(), [Expr::Name(n)] if n.id=="UTC"))))
+}
+
+fn factory(expr: &Expr, utc: bool) -> bool {
+    now(expr) || matches!(expr, Expr::Lambda(l) if l.parameters.is_none() && clock(&l.body,utc))
+}
+
 fn frozen(class: &StmtClassDef) -> bool {
     let Expr::Call(c) = &class.decorator_list.last().unwrap().expression else {
         return false;
@@ -148,7 +157,7 @@ fn frozen(class: &StmtClassDef) -> bool {
 }
 
 // Match only one assignment, never a general hook or computed factory.
-fn assigns_timestamp(stmt: &Stmt, field: &str) -> bool {
+fn assigns_timestamp(stmt: &Stmt, field: &str, utc: bool) -> bool {
     let Stmt::FunctionDef(f) = stmt else {
         return false;
     };
@@ -172,7 +181,7 @@ fn assigns_timestamp(stmt: &Stmt, field: &str) -> bool {
         && arg.parameter.annotation.is_none()
         && target.attr.as_str() == field
         && matches!(target.value.as_ref(), Expr::Name(n) if n.id == "self")
-        && matches!(assign.value.as_ref(), Expr::Call(c) if now(&c.func) && c.arguments.is_empty())
+        && clock(&assign.value, utc)
 }
 
 fn describe(
@@ -180,7 +189,7 @@ fn describe(
     known: &Records,
     names: &Names,
     aliases: &Aliases,
-    datetime: bool,
+    temporal: &BTreeSet<&str>,
     field: bool,
     budget: &mut usize,
 ) -> Option<Record> {
@@ -195,6 +204,7 @@ fn describe(
     let mut seen = BTreeSet::new();
     let mut optional = false;
     let mut pending = None;
+    let utc = temporal.contains("UTC") && names.unique("UTC");
     for (index, stmt) in class.body.iter().enumerate() {
         if index == 0
             && matches!(stmt, Stmt::Expr(e) if matches!(e.value.as_ref(), Expr::StringLiteral(_)))
@@ -202,7 +212,7 @@ fn describe(
             continue;
         }
         if index + 1 == class.body.len()
-            && pending.is_some_and(|name| assigns_timestamp(stmt, name))
+            && pending.is_some_and(|name| assigns_timestamp(stmt, name, utc))
         {
             pending = None;
             continue;
@@ -242,7 +252,8 @@ fn describe(
                 }
                 continue;
             }
-            if !datetime
+            if !temporal.contains("datetime")
+                || !names.unique("datetime")
                 || redaction(name).1
                 || pending.is_some()
                 || !matches!(ty, Expr::Name(n) if n.id == "datetime")
@@ -256,7 +267,7 @@ fn describe(
                     }
                     pending = Some(name);
                 }
-                2 if now(&call.arguments.find_keyword("default_factory")?.value) => {}
+                2 if factory(&call.arguments.find_keyword("default_factory")?.value, utc) => {}
                 _ => return None,
             }
             record.columns.push(OutputField {
@@ -309,7 +320,13 @@ fn describe(
             _ => base,
         };
         let kind = match resolved {
-            Expr::Name(n) if n.id == "datetime" && datetime => "datetime",
+            Expr::Name(n)
+                if n.id != "UTC"
+                    && temporal.contains(n.id.as_str())
+                    && names.unique(n.id.as_str()) =>
+            {
+                n.id.as_str()
+            }
             Expr::Name(n)
                 if matches!(n.id.as_str(), "str" | "int" | "float" | "bool")
                     && names.unbound(n.id.as_str()) =>
@@ -394,7 +411,7 @@ pub(super) fn collect<'a>(
 ) -> Records<'a> {
     let mut found = Records::default();
     let mut imported = false;
-    let mut datetime = false;
+    let mut temporal = BTreeSet::new();
     let mut field = false;
     let mut hug = false;
     let mut budget = 4 * 1024 * 1024usize;
@@ -412,7 +429,11 @@ pub(super) fn collect<'a>(
                         imported |= direct("dataclass");
                         field |= direct("field");
                     }
-                    Some("datetime") => datetime |= direct("datetime"),
+                    Some("datetime") => temporal.extend(
+                        ["datetime", "date", "time", "UTC"]
+                            .into_iter()
+                            .filter(|name| direct(name)),
+                    ),
                     _ => {}
                 }
             }
@@ -437,7 +458,7 @@ pub(super) fn collect<'a>(
                         &found,
                         names,
                         aliases,
-                        datetime && names.unique("datetime"),
+                        &temporal,
                         field && names.unique("field"),
                         &mut budget,
                     ) {

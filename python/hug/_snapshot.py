@@ -6,7 +6,7 @@ import re
 import sys
 from contextlib import redirect_stdout
 from dataclasses import is_dataclass
-from datetime import datetime
+from datetime import date, datetime, time
 from pathlib import Path
 from types import NoneType, UnionType
 from typing import Annotated, Union, get_args, get_origin
@@ -23,6 +23,8 @@ _SCALARS = {
     int: {"type": "integer", "format": "int64"},
     float: {"type": "number", "format": "double"},
     bool: {"type": "boolean"},
+    date: {"type": "string", "format": "date"},
+    time: {"type": "string", "description": "Local wall time without an offset"},
     datetime: {"type": "string", "format": "date-time"},
     NoneType: {"type": "null"},
 }
