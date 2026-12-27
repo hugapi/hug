@@ -4,13 +4,23 @@ use super::{pages, Snapshot, STALE};
 use std::{env, path::Path, process::Command};
 
 pub(super) const FAILED: &str = "The native application exited with an error. Check hug[native], the local display and the saved application's imports and components. Review any effects before running it again.";
-const PAGE: &str = "Native Run needs one verified component page at a fixed address. Check its route and provider in Python.";
+const PAGE: &str = "Run needs one verified component page. Check its route and provider in Python.";
+
+// Ephemeral approval data. Never serialize this into running status or history.
+#[derive(Debug, PartialEq)]
+pub(super) struct Numeric {
+    pub parameter: String,
+    pub value: String,
+    pub route: String,
+}
 
 #[derive(Debug, PartialEq, serde::Serialize)]
 pub(super) struct PageContext {
     pub revision: String,
     pub actor: Option<serde_json::Value>,
     pub(super) focus: Option<super::focus::Placement>,
+    #[serde(skip)]
+    pub(super) numeric: Option<Numeric>,
     opaque: bool,
 }
 
@@ -27,6 +37,7 @@ pub(super) fn page_context(
     path: &str,
     snapshot: &Snapshot,
     address: Option<&str>,
+    value: Option<&str>,
 ) -> Result<PageContext, String> {
     let bytes = snapshot.source_bytes()?;
     let text = std::str::from_utf8(&bytes).map_err(|_| STALE)?;
@@ -36,7 +47,6 @@ pub(super) fn page_context(
         .position(|r| r.path == path && r.name == name)
         .ok_or(PAGE)?;
     let selected = claims.remove(index);
-    hug_author::routes::check_page(path, &claims).map_err(|_| PAGE)?;
     let opened = pages::describe(source, name, snapshot)?.ok_or(PAGE)?;
     let guarded = opened.get("actor").is_some();
     if selected.provider_declared != Some(guarded)
@@ -45,6 +55,31 @@ pub(super) fn page_context(
     {
         return Err(PAGE.into());
     }
+    // The parameter name and type come only from static page inspection.
+    // Reject conflicting registrations across the template, even when the
+    // particular ID requested would not itself hit the conflicting route.
+    let numeric = match (opened["page_parameter"].as_str(), value) {
+        (Some(parameter), Some(value)) if !guarded && address.is_none() => {
+            let route = hug_source::numeric_page_path(path, parameter, value)?;
+            if !super::safe_route(&route)
+                || claims.iter().any(|other| {
+                    hug_core::route::overlaps(path, &other.path)
+                        || (other.asset_prefix && hug_core::route::touches_mount(path, &other.path))
+                })
+            {
+                return Err(PAGE.into());
+            }
+            Some(Numeric {
+                parameter: parameter.into(),
+                value: value.into(),
+                route,
+            })
+        }
+        (None, None) => None,
+        _ => return Err(PAGE.into()),
+    };
+    let bound = numeric.as_ref().map_or(path, |id| &id.route);
+    hug_author::routes::check_page(bound, &claims).map_err(|_| PAGE)?;
     let root = &opened["page"]["root"];
     let focus = address
         .map(|location| super::focus::placement(root, location))
@@ -53,6 +88,7 @@ pub(super) fn page_context(
         revision: opened["revision"].as_str().ok_or(STALE)?.to_owned(),
         actor: opened.get("actor").cloned(),
         focus,
+        numeric,
         opaque: opaque(root),
     })
 }
@@ -154,6 +190,7 @@ def home(*, _actor):
                 "/work",
                 &Snapshot::read(&file).unwrap(),
                 Some("0.1"),
+                None,
             )
         };
         let context = review().unwrap();
@@ -174,6 +211,7 @@ def home(*, _actor):
                 "/work",
                 &Snapshot::read(&file).unwrap(),
                 Some(location),
+                None,
             )
         };
         let field = part("0.1/field/title").unwrap();
@@ -234,7 +272,7 @@ def home():
         )
         .unwrap();
         let snapshot = Snapshot::read(&file).unwrap();
-        let review = |focus| page_context(&file, "home", "/", &snapshot, Some(focus));
+        let review = |focus| page_context(&file, "home", "/", &snapshot, Some(focus), None);
         for (location, flags, part) in [
             ("0", vec![], None),
             ("0/action", vec!["--focus-action"], Some("action")),
@@ -278,7 +316,7 @@ def home():
         let file = dir.path().canonicalize().unwrap().join("view.py");
         fs::write(&file, "import hug\n@hug.page('/')\ndef home(): return hug.column(hug.text('Hello'), hug.row(unknown('private-canary')))\n").unwrap();
         let snapshot = Snapshot::read(&file).unwrap();
-        let review = |focus| page_context(&file, "home", "/", &snapshot, focus);
+        let review = |focus| page_context(&file, "home", "/", &snapshot, focus, None);
         let context = review(None).unwrap();
         assert!(context.actor.is_none() && context.opaque);
         assert!(!serde_json::to_string(&context).unwrap().contains("canary"));

@@ -56,6 +56,7 @@ impl Page {
         route: &str,
         sign_in: bool,
         focus: Option<&super::focus::Placement>,
+        numeric: Option<&super::native::Numeric>,
     ) {
         cmd.args(["--project-review", &self.module.revision, "--page", route]);
         if sign_in {
@@ -63,6 +64,10 @@ impl Page {
         }
         if let Some(node) = focus {
             node.append(cmd);
+        }
+        if let Some(id) = numeric {
+            cmd.arg("--page-param")
+                .arg(format!("{}={}", id.parameter, id.value));
         }
         cmd.arg(&self.file);
     }
@@ -210,7 +215,7 @@ mod tests {
         prefix(&mut cmd, false).unwrap();
         let tree = serde_json::json!({"kind":"column","children":[{},{"kind":"heading"}]});
         let location = super::super::focus::placement(&tree, "0.1").unwrap();
-        page.append(&mut cmd, "/review", true, Some(&location));
+        page.append(&mut cmd, "/review", true, Some(&location), None);
         assert!(cmd.get_args().eq([
             "web",
             "--flutter",

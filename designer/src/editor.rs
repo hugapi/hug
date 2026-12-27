@@ -252,6 +252,7 @@ pub enum Action {
         id: String,
     },
     RunReview {
+        page_param: Option<String>,
         focus_node: Option<String>,
         surface: Option<crate::run::Surface>,
         target: usize,
@@ -526,6 +527,7 @@ impl Project {
         };
         let (id, revision, overrides, digest) = match action {
             Action::RunReview {
+                page_param,
                 focus_node,
                 target,
                 revision,
@@ -539,10 +541,11 @@ impl Project {
                     &t.name,
                     &revision,
                     surface,
-                    (
+                    crate::run::Local {
+                        page_param,
                         focus_node,
-                        self.scope.recursive().then_some(self.root.as_path()),
-                    ),
+                        root: self.scope.recursive().then_some(self.root.as_path()),
+                    },
                 );
             }
             Action::Run {
