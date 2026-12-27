@@ -59,7 +59,19 @@ in the second. Choose **Sign in**. Missing or identical codes deny access.
    session back to **Running** fails even on a fresh revision.
 
 Successful starts and corrections refresh the submitting client's table.
-The other person explicitly refreshes. If a save is interrupted, use
+The other person can refresh manually or check **Refresh on return**
+under Recent. In the latter case, when this browser tab regains focus,
+it reads the current page with the last applied filters. Try switching
+away as Kim, starting another session as Jo and returning to Kim's tab.
+Form drafts stay put, including the revision on an edit already underway.
+Refreshing never resubmits that edit.
+
+The checkbox starts off for each signed-in browser table and lasts only
+for the current view. Tables with scheduled polling already refresh
+automatically. A return read checks access again and counts as activity.
+While you stay in the tab, choose **Refresh** to see new work.
+
+If a save is interrupted, use
 **Refresh** or reopen the original private URL and sign in again. Verify
 the revision and note before deciding whether another write is needed.
 Reopening loses unsaved drafts.

@@ -89,6 +89,20 @@ def exercise(browser, url, root, codes):
 
     kim, ka = join(390, "Kim")
     jo, ja = join(360, "Jo")
+
+    def return_to_tab(page):
+        # Headless Chromium keeps both contexts focused. Exercise Flutter's
+        # actual web lifecycle handlers with synthetic focus events.
+        page.evaluate("window.dispatchEvent(new Event('blur'))")
+        frames(page)
+        page.evaluate("window.dispatchEvent(new Event('focus'))")
+        frames(page)
+
+    refresh = kim.get_by_role("checkbox", name=re.compile("Refresh on return"))
+    expect(refresh).not_to_be_checked()
+    return_to_tab(kim)
+    refresh.dispatch_event("click")
+    expect(refresh).to_be_checked()
     type_in(kim, "Title", "Cabinet")
     click(kim, "Create Project")
     expect(
@@ -101,7 +115,7 @@ def exercise(browser, url, root, codes):
     choose(jo, "Task (required)", "Cut")
     click(jo, "Start session")
     row(jo, 1, "Running")
-    click(kim, "Refresh")
+    return_to_tab(kim)
     row(kim, 1, "Running")
     check_retention(jo)
     choose(kim, "Show · Recent Everyone", "Started by me")
@@ -142,7 +156,7 @@ def exercise(browser, url, root, codes):
     click(jo, "Refresh")
     row(jo, 3, "Done", "Complete")
     (root / "Kim.revoked").touch()
-    click(kim, "Refresh")
+    return_to_tab(kim)
     expect(
         kim.locator("flt-semantics").get_by_text("Access ended.", exact=False)
     ).to_be_attached()
