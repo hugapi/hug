@@ -369,3 +369,45 @@ fn styles_review_only_real_ancestors_and_form_choices_survive_reopen() {
     assert_eq!(fs::read_to_string(root.join("file.py")).unwrap(), SOURCE);
     assert!(!root.join("file.imported").exists());
 }
+
+#[test]
+fn a_single_stale_width_can_be_reviewed_without_changing_the_saved_file() {
+    let (_tmp, root) = project();
+    let session = open(&root, false);
+    let mut request = change(&canvas(&session));
+    request["visual"]["results"]["file.py:activities"]["wide"]["fields"] =
+        json!(["title", "timestamp"]);
+    api(&session, save(&session, &request)).unwrap();
+    let path = root.join("hug.layout.toml");
+    let before = fs::read(&path).unwrap();
+    fs::write(
+        root.join("file.py"),
+        SOURCE.replace("author: str", "creator: str"),
+    )
+    .unwrap();
+    for file in [false, true] {
+        let current = open(&root, file);
+        let preview = canvas(&current);
+        assert_eq!(
+            preview["result_reset"],
+            json!({"width":"narrow","target":"file.py:activities"})
+        );
+        assert_eq!(
+            preview["design"]["results"]["file.py:activities"]["wide"]["fields"],
+            json!(["title", "timestamp"])
+        );
+        assert_eq!(
+            preview["organization"]["hidden"],
+            json!(["file.py:export_activity"])
+        );
+        request["visual"] = preview["design"].clone();
+        request["visual_revision"] = preview["revision"].clone();
+        let approved = save(&current, &request);
+        assert_eq!(fs::read(&path).unwrap(), before);
+        if file {
+            api(&current, approved).unwrap();
+            assert!(canvas(&open(&root, true))["result_reset"].is_null());
+        }
+    }
+    assert!(!root.join("file.imported").exists());
+}

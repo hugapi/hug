@@ -26,6 +26,8 @@ class VisualDesign {
     };
     saved = jsonEncode(initial);
     draft = jsonDecode(saved);
+    // This is a validated proposal. The saved version cannot be rendered.
+    if (source['result_reset'] != null) saved = '';
   }
 
   final Data source;

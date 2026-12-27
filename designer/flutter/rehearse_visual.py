@@ -335,6 +335,35 @@ def hand_edit(browser, root, launcher, content):
     return updated
 
 
+def repair(browser, root, launcher):
+    # An editor renamed the generated timestamp. Only the wide table uses it.
+    source = root / MODULE
+    edited = source.read_bytes().replace(b"timestamp: datetime", b"logged_at: datetime")
+    source.write_bytes(edited)
+    layout = root / "hug.layout.toml"
+    before = layout.read_bytes()
+    command = [launcher, "hug", "design", "--web", "--no-open", "."]
+    with visit(browser, root, command) as page:
+        page.set_viewport_size({"width": 1450, "height": 1120})
+        expect(button(page, "Review changes")).to_be_enabled()
+        assert "saved wide result" in safe(page)
+        with exchange(page, "op", "adaptive_layout") as reviewed:
+            click(page, "Review changes")
+        expect(button(page, "Save changes")).to_be_enabled()
+        assert layout.read_bytes() == before
+        diff = reviewed.value.json()["result"]["diff"]
+        assert "timestamp" in diff and "private-example" not in diff
+        click(page, "Save changes")
+        expect(button(page, "Review changes")).to_be_disabled()
+    expected = tomllib.loads(before.decode())
+    del expected["visual"][MODULE]["results"][READER]["wide"]
+    assert tomllib.loads(layout.read_text(encoding="utf-8")) == expected
+    with visit(browser, root, command) as page:
+        expect(button(page, "Review changes")).to_be_disabled()
+        assert "saved wide result" not in safe(page)
+    assert source.read_bytes() == edited and not (root / "imported").exists()
+
+
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("launcher", type=Path)
@@ -359,6 +388,7 @@ def main():
                 (copy / "hug.layout.toml").write_text(content, encoding="utf-8")
                 hand_edit(browser, copy, args.launcher.resolve(), content)
                 assert (copy / MODULE).read_bytes() == original
+                repair(browser, copy, args.launcher.resolve())
             assert (root / MODULE).read_bytes() == original
             assert (root / "hug.layout.toml").read_text(encoding="utf-8") == content
         finally:

@@ -359,7 +359,9 @@ impl Overview {
                 let text = self.settings.as_deref().map_err(Clone::clone)?;
                 match canvas::describe(root, file, targets, text, fallback) {
                     Ok(canvas) => {
-                        if canvas.get("unfinished").is_some() {
+                        if canvas.get("unfinished").is_some()
+                            || canvas.get("result_reset").is_some()
+                        {
                             view["run_scope"] = Value::Null;
                         }
                         view["visual"] = canvas;

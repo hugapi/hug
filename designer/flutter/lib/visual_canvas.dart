@@ -52,6 +52,13 @@ class _CanvasState extends State<_Canvas> {
     }
   }
 
+  String? get repairNotice {
+    final reset = model.source['result_reset'] as Data?;
+    if (reset == null) return null;
+    return "The saved ${reset['width']} result for ${reset['target']} no longer fits. "
+        "This draft starts from inherited settings. Check which public fields are visible before saving.";
+  }
+
   bool get pinned => MediaQuery.sizeOf(context).width >= 1120;
 
   @override
@@ -256,6 +263,7 @@ class _CanvasState extends State<_Canvas> {
       message: [
         model.scope,
         ..._strings(reply["review"]),
+        if (repairNotice case final String notice) notice,
         if (reply['adaptive'] != null) _reason(reply['adaptive']),
         if (!creating && !history) 'Visibility changes only this interface. Python and access controls stay the same.',
       ].join('\n\n'),
@@ -1169,7 +1177,8 @@ class _CanvasState extends State<_Canvas> {
                   SizedBox(width: double.infinity, child: toolbar()),
                   const Divider(height: 1),
                   if (busy) const LinearProgressIndicator(),
-                  if (problem ?? model.rejection case final String notice)
+                  if (problem ?? model.rejection ?? repairNotice
+                      case final String notice)
                     Flexible(
                       flex: 1,
                       child: SingleChildScrollView(

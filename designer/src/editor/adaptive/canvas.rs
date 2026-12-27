@@ -138,14 +138,29 @@ pub(super) fn describe(
     if generated.is_some() {
         symbols[0].placeholder_line = None;
     }
-    let mut result = project(
-        &symbols,
-        file,
-        text,
-        snapshot.toml(),
-        ids,
-        &selected.revision,
-    )?;
+    let render = |layout: &str| {
+        project(
+            &symbols,
+            file,
+            layout,
+            snapshot.toml(),
+            ids.clone(),
+            &selected.revision,
+        )
+    };
+    let mut result = match render(text) {
+        Err(error) if saved && generated.is_none() => {
+            let Some((candidate, target, width)) =
+                visual::propose_result_reset(&symbols, text, file)
+            else {
+                return Err(error);
+            };
+            let mut proposed = render(&candidate)?;
+            proposed["result_reset"] = json!({"target":target,"width":width});
+            proposed
+        }
+        other => other?,
+    };
     if let Some(line) = generated {
         result["unfinished"] = json!({"name":symbols[0].name,"body_line":line});
     }
