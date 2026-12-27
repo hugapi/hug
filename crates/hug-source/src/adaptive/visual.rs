@@ -6,9 +6,11 @@ use std::collections::{BTreeMap, BTreeSet};
 
 mod blocks;
 mod edit;
+mod prefill;
 mod shape;
 pub(super) use edit::inline;
 pub use edit::plan;
+pub use prefill::{copyable_text, draft_inputs, Prefill};
 
 #[derive(Clone, Debug, PartialEq, Serialize)]
 pub struct Description {
@@ -42,6 +44,8 @@ pub struct Design {
     pub results: BTreeMap<String, Views>,
     #[serde(skip_serializing_if = "BTreeMap::is_empty")]
     pub forms: BTreeMap<String, FormOptions>,
+    #[serde(skip_serializing_if = "BTreeMap::is_empty")]
+    pub prefills: BTreeMap<String, Prefill>,
 }
 
 #[derive(Clone, Debug, Default, PartialEq, Serialize, Deserialize)]
@@ -588,6 +592,15 @@ fn describe_design(
     for (target, views) in &design.results {
         let shape=results.get(target).ok_or("Choose an eligible local tool with a known public record list or reset its result mapping.")?;
         views.check(shape).map_err(|e| format!("{target} — {e}"))?;
+    }
+    if !design.prefills.is_empty() {
+        prefill::check(
+            &design,
+            &results,
+            &bound,
+            &settings::organization(text, scope)?.hidden,
+            scope,
+        )?;
     }
     Ok(Description {
         version: 1,
