@@ -154,6 +154,27 @@ field exposure and permissions independently before any beta update.
   regression run, reviewing remaining relationship and scheduling friction,
   backup and upgrade checks, then a matched update and morning walkthrough.
 
+## Portable Linux update
+
+New terminals use core `d5181998` and studio `59d9bef1` with protocol 28.
+The morning pair below remains the rollback slot. Its Chromium field
+bounds issue is fixed in this build. This update includes paged history,
+layout sizing after curation, result repair across widths, and removal
+of empty generated settings on reset. Existing terminals stay pinned.
+
+The [portable installer](tools/beta/portable.py) uses the same verified
+wheels, samples and SDK on a fresh Linux x86-64 desktop with glibc 2.39+,
+GTK 3 and CPython 3.12 with venv and ensurepip. QuickPython 0.2.1 installs
+separately. Run `~/Projects/hug-beta/start-quickpython` to open a shell.
+Projects and databases stay local to each installation.
+
+The disposable update rehearsal switched both ways with two live processes,
+an edited project and a rejected mismatched protocol. The installed workshop
+passed the two-client correction and restart exercise. The private download
+was cloned and installed in a fresh location on the build host, including
+spaces in the path. Its QuickPython shell reported 0.2.1 and protocol 28.
+Physical laptop compatibility remains to be confirmed.
+
 ## Morning handoff · 27 December
 
 The Linux trial uses core `a1de8d6c`, studio `f1df39b8` and protocol 28.
@@ -176,12 +197,12 @@ Use `~/Projects/hug-beta/start update` for a future staged pair or
 `~/Projects/hug-beta/start rollback` to switch back. Existing shells
 stay pinned.
 
-**Chromium caution.** After a single text input returns a result, its
+**Chromium caution for the morning build only.** After a single text input returns a result, its
 accessibility rectangle can overlap Submit. A center click through
 assistive software can submit again. Use Tab to focus the field or use
 `hug ui .`. The [regression check](flutter/test_text_bounds.py) passed
 with the development fix 5c833321 at 390, 600 and 1040 pixels in named
-and module launches. The installed beta predates that fix.
+and module launches. The morning build predates that fix.
 
 ### Try a change
 

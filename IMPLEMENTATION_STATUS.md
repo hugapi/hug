@@ -1,7 +1,8 @@
 # Implementation status
 
 **27 December 2026 · [Personal application platform](PERSONAL_PLATFORM.md).**
-The private Linux beta is active on a1de8d6c with studio f1df39b8.
+The [private Linux beta](PERSONAL_PLATFORM.md#portable-linux-update) is active on
+d5181998 with studio 59d9bef1. The prior pair was a1de8d6c and f1df39b8.
 Read the [morning walkthrough and verification record](PERSONAL_PLATFORM.md#morning-handoff--27-december).
 See the
 [private proxy rehearsal](research/flutter-private-proxy.md),
