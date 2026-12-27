@@ -4,6 +4,7 @@ use super::{settings, Symbol};
 use serde::{Deserialize, Serialize};
 use std::collections::{BTreeMap, BTreeSet};
 
+mod blocks;
 mod edit;
 mod shape;
 pub use edit::plan;
@@ -12,6 +13,7 @@ pub use edit::plan;
 pub struct Description {
     pub version: u8,
     pub curated: bool,
+    pub nested: bool,
     pub design: Design,
     pub results: BTreeMap<String, ResultShape>,
 }
@@ -47,6 +49,30 @@ pub struct Block {
     pub text: Option<String>,
     #[serde(skip_serializing_if = "Option::is_none")]
     pub target: Option<String>,
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub children: Vec<Block>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub label: Option<String>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub icon: Option<String>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub align: Option<String>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub padding: Option<u16>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub gap: Option<u16>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub flex: Option<u16>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub min_width: Option<u16>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub max_width: Option<u16>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub min_height: Option<u16>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub max_height: Option<u16>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub wrap: Option<bool>,
 }
 
 #[derive(Clone, Debug, Default, PartialEq, Serialize, Deserialize)]
@@ -192,35 +218,7 @@ fn describe_design(
             }
         }
     }
-    let mut ids = BTreeSet::new();
-    let mut placed = BTreeSet::new();
-    for (i, block) in design.blocks.iter().enumerate() {
-        let valid = match (
-            block.kind.as_str(),
-            block.text.as_deref(),
-            block.target.as_ref(),
-        ) {
-            ("heading" | "text", Some(value), None) => {
-                !value.trim().is_empty()
-                    && value.len() <= 4096
-                    && value.lines().all(crate::printable)
-            }
-            ("spacer", None, None) => true,
-            ("tool", None, Some(target)) => eligible.contains(target) && placed.insert(target),
-            _ => false,
-        };
-        if !valid
-            || block.id.is_empty()
-            || block.id.len() > 80
-            || !block
-                .id
-                .bytes()
-                .all(|b| b.is_ascii_alphanumeric() || b == b'_' || b == b'-')
-            || !ids.insert(&block.id)
-        {
-            return Err(format!("Check block {} in {scope}. Use a unique ID and a heading, text, spacer or distinct eligible tool.",i+1));
-        }
-    }
+    blocks::check(&design.blocks, &eligible, scope)?;
     for (target, views) in &design.results {
         let shape=results.get(target).ok_or("Choose an eligible local tool with a known public record list or reset its result mapping.")?;
         views.check(shape).map_err(|e| format!("{target} — {e}"))?;
@@ -228,6 +226,7 @@ fn describe_design(
     Ok(Description {
         version: 1,
         curated: CURATED,
+        nested: true,
         design,
         results,
     })
