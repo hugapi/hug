@@ -301,10 +301,13 @@ void main() {
         await t.pumpAndSettle();
         // The outer slot fills its parent. Measure the inner slot to include
         // the resolved padding and to detect a stale minimum causing scroll.
-        final child = find.byKey(const ValueKey('label'));
+        final child = find.byKey(const ValueKey<dynamic>('label'));
         expect(t.getSize(child), inside);
         expect(t.getTopLeft(child).dx, left);
-        expect(t.getSize(find.byKey(const ValueKey('panel'))).height, height);
+        expect(
+          t.getSize(find.byKey(const ValueKey<dynamic>('panel'))).height,
+          height,
+        );
         expect(t.takeException(), isNull);
       }
 
@@ -365,11 +368,15 @@ void main() {
           width == 390 ? equals(narrow) : greaterThan(narrow),
         );
         expect(
-          t.getSize(find.byKey(const ValueKey('compose'))).width,
+          t.getSize(find.byKey(const ValueKey<dynamic>('compose'))).width,
           width == 390 ? 358.0 : 720.0,
         );
-        if (width == 390)
-          expect(t.getSize(find.byKey(const ValueKey('compose'))).height, 320);
+        if (width == 390) {
+          expect(
+            t.getSize(find.byKey(const ValueKey<dynamic>('compose'))).height,
+            320,
+          );
+        }
         expect(session.reads, 1);
         expect(session.writes, 0);
         expect(t.takeException(), isNull);
