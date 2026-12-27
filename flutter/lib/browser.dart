@@ -78,11 +78,12 @@ Future<Map<String, dynamic>> request(Map<String, dynamic> message) async {
     ..headers.addAll(_headers)
     ..bodyBytes = utf8.encode(jsonEncode(message));
   final pending = post.send().then(http.Response.fromStream);
-  final response =
-      message['action'] == 'check_session' ||
-          message['action'] == 'check_changes'
-      ? await pending.timeout(const Duration(seconds: 8))
-      : await pending;
+  final response = await switch (message['action']) {
+    'check_session' ||
+    'check_changes' => pending.timeout(const Duration(seconds: 8)),
+    'wait_changes' => pending.timeout(const Duration(seconds: 28)),
+    _ => pending,
+  };
   if (message['action'] == 'open' && response.statusCode == 403) {
     // A normal reload can lose the original fragment. Never persist a launch
     // link or an account token in browser storage to make Back work.

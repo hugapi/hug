@@ -71,17 +71,25 @@ See [reading related titles](related-records.md) for the scoped project lookup.
    session back to **Running** fails even on a fresh revision.
 
 Successful starts and corrections refresh the submitting client's table.
-The other person can refresh manually or check **Refresh on return**
-under Recent. In the latter case, when this browser tab regains focus,
-it reads the current page with the last applied filters. Try switching
-away as Kim, starting another session as Jo and returning to Kim's tab.
-Form drafts stay put, including the revision on an edit already underway.
-Refreshing never resubmits that edit.
+In the other profile, check **Watch for changes** under Recent. Leave
+a note half typed. When the other member starts or corrects a session,
+look for **New data available**. Choose **Refresh** to load the rows.
+The draft and its original revision stay in place. Refresh never submits it.
 
-The checkbox starts off for each signed-in browser table and lasts only
-for the current view. Tables with scheduled polling already refresh
-automatically. A return read checks access again and counts as activity.
-While you stay in the tab, choose **Refresh** to see new work.
+Watching is optional. A signed-in view waits up to 20 seconds at a time
+for a change, without reading rows or keeping the account signed in.
+Changing which tables you watch can take one wait to take effect.
+Access is rechecked before a notice is delivered. Watch stops if access
+ends. After a lost connection, check for changes and turn Watch on again.
+A sleeping phone may suspend the tab. There are no background alerts.
+You can also choose **Check for changes**, return to the tab or refresh
+manually. A new session starts with Watch off.
+
+The page declares `notify_peers="workshop"` because each member may
+know that any session changed, even when using the **Started by me**
+filter. Omit it for a group where even the fact of a save is private.
+Without it, members can opt into **Refresh on return** for a fresh read
+when they switch back. Such reads count as activity.
 
 ## Recover from a brief interruption
 
@@ -292,7 +300,7 @@ project titles before resuming work.
   the observed revision to `sessions.update` prevents a lost change.
 - `_row` picks display values. The table lists the public columns, maps
   editable fields and connects the two successful actions to Recent.
-  The Python file has 137 nonblank lines. Explicit time formatting, project
+  The Python file has 129 nonblank lines. Explicit time formatting, project
   title lookup and repeated column names account for much of the display code.
 
 ## Save a project and its first task together

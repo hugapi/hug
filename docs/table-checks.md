@@ -148,7 +148,7 @@ placements can hide collisions. Check those cases in the running app.
 
 ## Let other signed-in tabs know a table may be stale
 
-In a disposable copy of the [team workshop](workshop-team.md), add
+In a disposable copy of the [team workshop](workshop-team.md), find
 `notify_peers="workshop"` beside `refresh_on=(begin.success, change.success)`
 in the Recent table. Keep the page's actor provider and the table's filters.
 Run `hug check --strict app.py`. Start one `hug web --sign-in app.py`
@@ -156,9 +156,11 @@ with the two temporary codes configured. Use matching hug and hug-flutter
 builds.
 
 1. Open the same private launch link in two browser profiles and sign in
-   separately. Once each has read Recent, start a session in one profile.
+   separately. Once each has read Recent, check **Watch for changes** in
+   the first and start a session in the second.
 2. The submitting profile follows its own refresh link. In the other,
-   return to the tab or choose **Check for changes**. A notice marks
+   look for a notice without switching tabs. With Watch off, return to
+   the tab or choose **Check for changes**. A notice marks
    the current rows stale. Edit on stale rows waits for a fresh read.
    Unsaved inputs stay put.
 3. Choose **Refresh** to read the same page with the last applied filters.

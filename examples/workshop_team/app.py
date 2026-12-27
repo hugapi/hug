@@ -145,6 +145,7 @@ def workshop(*, _actor):
             filters=["show"],
             page_size=5,
             refresh_on=(begin.success, change.success),
+            notify_peers="workshop",
             edit=change.from_row(
                 identity="entry",
                 revision="revision",
