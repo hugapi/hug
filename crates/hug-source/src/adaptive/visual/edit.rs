@@ -51,8 +51,8 @@ fn quote(text: &str) -> String {
     serde_json::to_string(text).unwrap()
 }
 
-// Only validated strings, arrays of strings and named tables occur here.
-fn inline(value: &serde_json::Value) -> String {
+// Block children are arrays of inline tables, not JSON objects.
+fn inline(value: &serde_json::Value, newline: &str, indent: usize) -> String {
     match value {
         serde_json::Value::Object(map) => format!(
             "{{ {} }}",
@@ -63,13 +63,43 @@ fn inline(value: &serde_json::Value) -> String {
                     } else {
                         quote(key)
                     };
-                    format!("{key} = {}", inline(value))
+                    format!("{key} = {}", inline(value, newline, indent))
                 })
                 .collect::<Vec<_>>()
                 .join(", ")
         ),
+        serde_json::Value::Array(items) if items.iter().any(serde_json::Value::is_object) => {
+            let pad = " ".repeat(indent);
+            let mut value = String::from("[");
+            for item in items {
+                value.push_str(&format!(
+                    "{newline}{pad}  {},",
+                    inline(item, newline, indent + 2)
+                ));
+            }
+            format!("{value}{newline}{pad}]")
+        }
         _ => value.to_string(),
     }
+}
+
+fn may_have_comment(text: &str) -> bool {
+    if !text.contains('#') {
+        return false;
+    }
+    let mut chars = text.chars();
+    let mut quoted = false;
+    while let Some(c) = chars.next() {
+        match c {
+            '"' => quoted = !quoted,
+            '\\' if quoted => {
+                chars.next();
+            }
+            '#' | '\'' if !quoted => return true,
+            _ => {}
+        }
+    }
+    quoted || text.contains("\"\"\"")
 }
 
 pub fn plan(
@@ -105,7 +135,7 @@ pub fn plan(
         |key: &str, span: Option<std::ops::Range<usize>>, value: String| -> Result<(), String> {
             if let Some(span) = span {
                 let old = &text[span.clone()];
-                if (old.contains('\n') && old.contains('#'))
+                if (old.contains('\n') && may_have_comment(old))
                     || (key == "results" && !old.starts_with('{'))
                 {
                     return Err(format!(
@@ -123,7 +153,7 @@ pub fn plan(
         for block in &design.blocks {
             value.push_str(&format!(
                 "{newline}  {},",
-                inline(&serde_json::to_value(block).unwrap())
+                inline(&serde_json::to_value(block).unwrap(), newline, 2)
             ));
         }
         if !design.blocks.is_empty() {
@@ -136,7 +166,7 @@ pub fn plan(
         change(
             "results",
             section.results.as_ref().map(Spanned::span),
-            inline(&serde_json::to_value(&design.results).unwrap()),
+            inline(&serde_json::to_value(&design.results).unwrap(), newline, 0),
         )?;
     }
     if design.members != original.members {
