@@ -256,6 +256,8 @@ wide = { kind = "table", fields = ["timestamp", "title"] }
             "project"
         ]
         self.assertEqual(chosen["sections"], [])
+        self.assertTrue(chosen["content_only"])
+        self.assertEqual(chosen["initializers"], [])
         launch = project.respond(
             {"action": "activate", "review": chosen["review"], "trusted": True}
         )

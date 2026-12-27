@@ -188,5 +188,12 @@ class Project:
                     and module.startswith(entry["module"] + ".")
                 ],
             )
+            if (
+                data["module_capability"] == "forms"
+                and data.get("module_sections") == []
+                and (data.get("visual") or {}).get("version") == 1
+            ):
+                view["content_only"] = True
+                view["initializers"] = []
             self.review = (ticket, filename, data)
         return {"project": view}
