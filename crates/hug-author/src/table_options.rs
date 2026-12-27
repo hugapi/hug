@@ -19,6 +19,9 @@ pub fn set_table_options(
     actor: Option<&Target>,
 ) -> Result<Proposal, Vec<String>> {
     edit_options(files, path, page, node, actor, "table", |table, source| {
+        if refresh_every.is_some() && table.properties.contains_key("notify_peers") {
+            return Err("Choose either shared notices or polling in Python.".into());
+        }
         if !(1..=100).contains(&page_size) || refresh_every == Some(0) {
             return Err("Choose 1–100 rows and a positive polling interval or no polling.".into());
         }

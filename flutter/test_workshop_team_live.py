@@ -20,7 +20,7 @@ helpers = runpy.run_path(str(HERE / "test_browser.py"))
 click, frames, type_in = (helpers[name] for name in ("click", "frames", "type_in"))
 
 
-def exercise(browser, url, root, codes, *, trial=None):
+def exercise(browser, url, root, codes, *, trial=None, peers=False):
     origin = urlsplit(url)
     assert origin.hostname == "127.0.0.1" and origin.fragment
     assert origin.scheme == ("https" if trial else "http")
@@ -102,10 +102,13 @@ def exercise(browser, url, root, codes, *, trial=None):
         frames(page)
 
     refresh = kim.get_by_role("checkbox", name=re.compile("Refresh on return"))
-    expect(refresh).not_to_be_checked()
-    return_to_tab(kim)
-    refresh.dispatch_event("click")
-    expect(refresh).to_be_checked()
+    if peers:
+        expect(refresh).to_have_count(0)
+    else:
+        expect(refresh).not_to_be_checked()
+        return_to_tab(kim)
+        refresh.dispatch_event("click")
+        expect(refresh).to_be_checked()
     type_in(kim, "Title", "Cabinet")
     click(kim, "Create Project")
     expect(
@@ -119,6 +122,11 @@ def exercise(browser, url, root, codes, *, trial=None):
     click(jo, "Start session")
     row(jo, 1, "Running")
     return_to_tab(kim)
+    if peers:
+        banner = re.compile("New data available. Refresh to update.")
+        expect(kim.get_by_role("group", name=banner)).to_be_attached()
+        assert ka[-1] == "check_changes" and ka.count("read") == 1
+        click(kim, "Refresh")
     row(kim, 1, "Running")
     check_retention(jo)
     choose(kim, "Show · Recent Everyone", "Started by me")
@@ -146,6 +154,11 @@ def exercise(browser, url, root, codes, *, trial=None):
     click(kim, "Save changes")
     row(kim, 2, "Done", "Ready")
     type_in(jo, "Note (required)", "Draft")
+    if peers:
+        click(jo, "Check for changes · Recent")
+        expect(jo.get_by_role("group", name=banner)).to_be_attached()
+        expect(jo.get_by_role("textbox", name="Note (required)")).to_have_value("Draft")
+        assert ja[-1] == "check_changes" and ja.count("read") == 2
     click(jo, "Save changes")
     expect(
         jo.locator("flt-semantics").get_by_text(
@@ -225,13 +238,14 @@ def exercise(browser, url, root, codes, *, trial=None):
         "sign_in",
         "read",
         "create_project",
+        *(["check_changes"] if peers else []),
         "read",
         "read",
         "read",
         "revise",
         "revise",
         "read",
-        "read",
+        "check_changes" if peers else "read",
     ], ka
     assert ja == [
         "open",
@@ -241,6 +255,7 @@ def exercise(browser, url, root, codes, *, trial=None):
         "lookup",
         "start",
         "read",
+        *(["check_changes"] if peers else []),
         "revise",
         "read",
         "revise",
@@ -322,6 +337,7 @@ if __name__ == "__main__":
     parser.add_argument("--venv", type=Path, required=True)
     parser.add_argument("--chromium", type=Path)
     parser.add_argument("--history-only", action="store_true")
+    parser.add_argument("--peer-notices", action="store_true")
     parser.add_argument(
         "--exercise-bfcache",
         action="store_true",
@@ -331,6 +347,14 @@ if __name__ == "__main__":
     with tempfile.TemporaryDirectory() as folder, sync_playwright() as driver:
         root = Path(folder)
         shutil.copy(HERE.parent / "examples/workshop_team/app.py", root)
+        if args.peer_notices:
+            source = root / "app.py"
+            source.write_text(
+                source.read_text().replace(
+                    "refresh_on=(begin.success, change.success),",
+                    'refresh_on=(begin.success, change.success), notify_peers="workshop",',
+                )
+            )
         codes = {name: secrets.token_hex(16) for name in ("Kim", "Jo")}
         venv = args.venv.resolve() / "bin"
         env = {
@@ -356,7 +380,7 @@ if __name__ == "__main__":
                         if args.exercise_bfcache:
                             history(browser, url, codes["Jo"], require_cache=True)
                         if not args.history_only:
-                            exercise(browser, url, root, codes)
+                            exercise(browser, url, root, codes, peers=args.peer_notices)
                     except (Error, AssertionError) as failure:
                         # Browser diagnostics may include private login fields.
                         report = str(failure).partition("Aria snapshot:")[0]

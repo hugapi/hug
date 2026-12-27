@@ -71,6 +71,9 @@ fn duplicate(
             stack.extend(&mut item.children);
             continue;
         }
+        if item.properties.contains_key("notify_peers") {
+            return Err("Review the audience before copying shared notices in Python.".into());
+        }
         let outer = placement(item) == span;
         let mut call = source[item.span.start..item.span.end].to_owned();
         let mut changed = false;

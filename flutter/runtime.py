@@ -101,8 +101,11 @@ def _still_png(data):
 class Session:
     """Only selected placements are addressable. Python callables stay in the worker."""
 
-    def __init__(self, *, images=None):
+    def __init__(self, *, images=None, shared=False):
         self.images = images
+        self.shared = shared
+        self.channels = {}
+        self.changed = {}
         self.image_reads = 0
         self.image_bytes = 0
         self.image_pixels = 0
@@ -335,6 +338,7 @@ class Session:
                     "columns": list(map(title, columns)),
                     "refresh": refresh,
                     **({"invalidate": invalidate} if invalidate else {}),
+                    **({"check_changes": True} if key in self.channels else {}),
                     "every": every,
                     "filters": [
                         {
@@ -413,6 +417,8 @@ class Session:
                 row_edits=True,
             )
             self.guard = guard
+            if self.shared:
+                self.channels = guard.peer_channels()
             self.root = self.component(build(_actor=guard.actor))
             _style(self.root, self.appearance, binding.function.__name__)
             _initial(self.root, self.focus)
@@ -511,7 +517,12 @@ class Session:
                 ref = (scope, message["page"])
                 cursor = self.cursors.pop(ref)
                 self.cursors[ref] = cursor
-            page = read(cursor, limit, selected)
+            try:
+                page = read(cursor, limit, selected)
+            except PermissionError:
+                if key in self.channels:
+                    self.account.close()
+                raise
             # Selection uses the exact displayed snapshot. Never turn a missing
             # value or a nested structure into an editable string.
             if edit:
@@ -1586,7 +1597,7 @@ class _WebAccounts:
             if message.get("action") == "sign_in":
                 if len(self.clients) >= self.MAX_CLIENTS:
                     return self.template._authorize(message, full=True)
-                session = Session(images=self.template.images)
+                session = Session(images=self.template.images, shared=True)
                 session.protected = self.template.protected
                 session.destinations = self.template.destinations
                 session.appearance = self.template.appearance
@@ -1605,6 +1616,22 @@ class _WebAccounts:
                 self._drop(key)
                 return {"signed_out": True}
             session, joined, _ = self.clients[key]
+            if message.get("action") == "check_changes":
+                table = message.get("id")
+                if (
+                    set(message) != {"action", "access", "id"}
+                    or type(table) is not str
+                    or table not in session.channels
+                ):
+                    return {"denied": True}
+                try:
+                    # Recheck both the account and its current audience without
+                    # calling a reader, extending idle time or consuming a notice.
+                    session.guard.check()
+                except PermissionError:
+                    self._drop(key)
+                    return {"denied": True}
+                return {"stale": session.changed.get(table, False)}
             if message == {"action": "check_session", "access": key}:
                 # Recheck the original identity only. Do not rebuild the page,
                 # refresh data, extend idle expiry or replay a pending write.
@@ -1619,6 +1646,24 @@ class _WebAccounts:
                 self._drop(key)
             elif result.keys() & {"rows", "items", "result", "errors"}:
                 self.clients[key] = session, joined, time.monotonic()
+                if "rows" in result and message["id"] in session.channels:
+                    # Subscribe only after an authorized, successful read.
+                    session.changed[message["id"]] = False
+                if "result" in result:
+                    # Success on this exact form placement is the only source.
+                    # Keep at most one bit per opted-in table per live session.
+                    writer = message["id"]
+                    for table, links in session.channels.items():
+                        if writer not in links:
+                            continue
+                        for peer, _, _ in self.clients.values():
+                            if peer is session or table not in peer.changed:
+                                continue
+                            if (
+                                peer.channels.get(table, {}).get(writer)
+                                == links[writer]
+                            ):
+                                peer.changed[table] = True
             return result
 
 
@@ -1704,6 +1749,12 @@ def web(session, no_open):
 
     accounts = None
     if isinstance(session, Session) and session.protected is not None:
+        from hug._page_guard import PageSession
+
+        if not hasattr(PageSession, "peer_channels"):
+            raise Unsupported(
+                "For shared sign-in, install matching hug and hug-flutter wheels together."
+            )
         accounts = _WebAccounts(session)
         session = accounts
 

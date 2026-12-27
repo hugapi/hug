@@ -887,6 +887,9 @@ impl Scope<'_> {
                 }
                 ("form", "button") | ("column" | "row" | "table" | "form", "key") => literal(expr)?,
                 ("table", "refresh_on" | "invalidate_on") => self.events(expr)?,
+                ("table", "notify_peers") if peer_name(expr) => {
+                    "Notify a named audience of changes only".into()
+                }
                 ("table", "edit") => continue,
                 ("table", "columns" | "filters") | ("form", "clear_on_success") => {
                     let items = match expr {
@@ -966,6 +969,17 @@ impl Scope<'_> {
         }
         Some(())
     }
+}
+
+pub(super) fn peer_name(value: &Expr) -> bool {
+    let Expr::StringLiteral(text) = value else {
+        return false;
+    };
+    let name = text.value.to_str();
+    (1..=64).contains(&name.len())
+        && name
+            .bytes()
+            .all(|c| c.is_ascii_alphanumeric() || matches!(c, b'_' | b'-'))
 }
 
 #[cfg(test)]

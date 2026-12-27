@@ -13,6 +13,36 @@ ROOT = Path(__file__).resolve().parents[1]
 
 
 class TableChecks(unittest.TestCase):
+    def test_peer_audience_and_link_are_explicit_without_importing(self):
+        base = """
+import hug
+from pathlib import Path
+Path("imported").touch()
+def save(): pass
+def recent(): return []
+@hug.page('/')
+def page():
+    entry = hug.form(save)
+    return hug.column(entry, hug.table(recent, columns=['note'], OPTIONS))
+"""
+        event = "refresh_on=entry.success, "
+        audience = "notify_peers='team-1'"
+        self.assertEqual(self.check(base.replace("OPTIONS", event + audience)), [])
+        for options in (
+            audience,
+            event + "notify_peers=True",
+            event + "notify_peers='private detail'",
+            event + "notify_peers=''",
+            event + audience + ", refresh_every=30",
+        ):
+            (diagnostic,) = self.check(base.replace("OPTIONS", options), 1)
+            self.assertEqual(diagnostic["code"], "HUG-TABLE-004")
+            self.assertNotIn("private detail", str(diagnostic))
+        (unresolved,) = self.check(
+            base.replace("OPTIONS", event + "notify_peers=audience()"), 1
+        )
+        self.assertEqual(unresolved["code"], "HUG-TABLE-005")
+
     def check(self, source, status=0, *, strict=True):
         args = [HUG, "check", "--json", "--stdin", "board.py"]
         if strict:
