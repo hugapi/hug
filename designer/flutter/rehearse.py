@@ -208,6 +208,35 @@ def managed(browser, root, launcher):
     print("Verified cancellation before import, reviewed browser launch and stop.")
 
 
+def example(browser, root, launcher):
+    """Distinguish the author's expectation from the explicitly disclosed result."""
+    source = root / "file.py"
+    source.write_text(
+        'from pathlib import Path\nimport hug\nPath("opened").touch()\n'
+        '@hug.example(weight=10).named("Parcel").returns(12.5)\n'
+        "def shipping(weight: float) -> float:\n    return 1.25 * weight\n"
+    )
+    before = source.read_bytes()
+    with visit(
+        browser,
+        root,
+        [launcher, "hug", "design", "--web", "--no-open", "file.py:shipping"],
+    ) as page:
+        button(page, "Examples").click()
+        button(page, "Load").click()
+        expect(page.get_by_text("Expected · simulated", exact=False)).to_be_attached()
+        button(page, "Review test").click()
+        button(page, "Cancel").click()
+        assert not (root / "opened").exists()
+        button(page, "Review test").click()
+        page.get_by_role("checkbox", name="Show the permitted actual result").click()
+        button(page, "Trust and test once").click()
+        expect(page.get_by_text("Passed · Actual", exact=False).first).to_be_attached()
+        assert "12.5" in page.locator("body").aria_snapshot()
+    assert source.read_bytes() == before
+    print("Verified inert example loading, test review and disclosed result.")
+
+
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("launcher", type=Path)
@@ -223,6 +252,8 @@ def main():
                 greeting(browser, Path(empty), start)
             with tempfile.TemporaryDirectory() as isolated:
                 managed(browser, Path(isolated), start)
+            with tempfile.TemporaryDirectory() as cases:
+                example(browser, Path(cases), start)
         finally:
             browser.close()
 

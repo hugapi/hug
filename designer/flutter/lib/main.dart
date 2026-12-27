@@ -631,6 +631,18 @@ class _EditorState extends State<Editor> {
     ],
   );
 
+  Widget toolbarAction(String label, IconData icon, VoidCallback? activate) =>
+      Tooltip(
+        message: label,
+        excludeFromSemantics: true,
+        child: Semantics(
+          label: label,
+          button: true,
+          enabled: activate != null,
+          child: IconButton(onPressed: activate, icon: Icon(icon)),
+        ),
+      );
+
   Widget toolbar(double width) {
     const logo = Text.rich(
       TextSpan(
@@ -701,24 +713,20 @@ class _EditorState extends State<Editor> {
               label: const Text('New function'),
             ),
           ),
-        IconButton(
-          tooltip: 'Refresh from disk',
-          onPressed: busy ? null : () => load(refresh: true),
-          icon: const Icon(Icons.refresh),
+        toolbarAction(
+          'Refresh from disk',
+          Icons.refresh,
+          busy ? null : () => load(refresh: true),
         ),
-        IconButton(
-          tooltip: 'Undo',
-          onPressed: busy || history.isEmpty
-              ? null
-              : () => restore(history, future),
-          icon: const Icon(Icons.undo),
+        toolbarAction(
+          'Undo',
+          Icons.undo,
+          busy || history.isEmpty ? null : () => restore(history, future),
         ),
-        IconButton(
-          tooltip: 'Redo',
-          onPressed: busy || future.isEmpty
-              ? null
-              : () => restore(future, history),
-          icon: const Icon(Icons.redo),
+        toolbarAction(
+          'Redo',
+          Icons.redo,
+          busy || future.isEmpty ? null : () => restore(future, history),
         ),
         FilledButton(
           onPressed: busy || !dirty ? null : review,

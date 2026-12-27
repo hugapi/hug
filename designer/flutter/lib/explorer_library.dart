@@ -1,5 +1,30 @@
 part of 'explorer.dart';
 
+// A drag only identifies the currently selected row and type choices. The
+// destination still requests fresh page facts and performs a separate review.
+typedef _LibraryChoice = ({Data item, Map<String, String> types});
+
+String _requiredText(Data data, String key) {
+  final value = data[key];
+  if (value is! String || value.trim().isEmpty) {
+    throw const FormatException(
+      'Incomplete review. Refresh and check the source.',
+    );
+  }
+  return value;
+}
+
+String _reviewNotice(Data data) {
+  _requiredText(data, 'digest');
+  _requiredText(data, 'diff');
+  if (_strings(data['review']).join('').trim().isEmpty) {
+    throw const FormatException(
+      'The change has no review. Refresh and check the source.',
+    );
+  }
+  return _strings(data['review']).join('\n');
+}
+
 const _scalars = ['str', 'int', 'float', 'bool'];
 
 String _fieldDetails(Data field, Data call) => [
@@ -126,6 +151,8 @@ class _LibraryState extends State<LibraryExplorer> {
     });
     if (!mounted) return;
     verify(review);
+    _requiredText(review, 'approval');
+    _requiredText(review, 'review');
     if (!await _confirm(
           context,
           title: 'Inspect signature?',
@@ -142,6 +169,7 @@ class _LibraryState extends State<LibraryExplorer> {
       'trust': true,
     });
     verify(result);
+    _requiredText(result, 'inspection');
     observed = result;
   });
 
@@ -180,7 +208,7 @@ class _LibraryState extends State<LibraryExplorer> {
     if (!await _confirm(
           context,
           title: "$verb ${last['file']}?",
-          message: _strings(proposal['review']).join('\n'),
+          message: _reviewNotice(proposal),
           diff: proposal['diff'],
           consent: _understood,
           accept: 'Save ${verb.toLowerCase()}',
@@ -195,6 +223,17 @@ class _LibraryState extends State<LibraryExplorer> {
     redo = !redo;
     notice = "$verb saved in ${last['file']}.";
   });
+
+  bool canAdd(Data item) {
+    final fields = _items((observed ?? item)['fields']);
+    return !busy &&
+        item == selection &&
+        item['evidence'] != 'stub' &&
+        (item['evidence'] != 'unverified' || observed != null) &&
+        fields.isNotEmpty &&
+        fields.length <= 32 &&
+        fields.every((field) => types.containsKey(field['name']));
+  }
 
   Widget listing(Data view) {
     final rows = [
@@ -253,7 +292,27 @@ class _LibraryState extends State<LibraryExplorer> {
           title: Text(label),
           selected: selection == item,
           subtitle: Text(function ? item['evidence'] : item['kind']),
-          trailing: const Icon(Icons.chevron_right),
+          trailing: !canAdd(item)
+              ? const Icon(Icons.chevron_right)
+              : Draggable<_LibraryChoice>(
+                  data: (item: item, types: types),
+                  feedback: Material(
+                    elevation: 4,
+                    borderRadius: BorderRadius.circular(8),
+                    child: Container(
+                      constraints: const BoxConstraints(maxWidth: 260),
+                      padding: const EdgeInsets.all(12),
+                      child: Text(label, overflow: TextOverflow.ellipsis),
+                    ),
+                  ),
+                  child: Tooltip(
+                    message: 'Drag $label to Add to page',
+                    child: const SizedBox.square(
+                      dimension: 44,
+                      child: Icon(Icons.drag_indicator),
+                    ),
+                  ),
+                ),
           onTap: busy
               ? null
               : () {
@@ -281,11 +340,7 @@ class _LibraryState extends State<LibraryExplorer> {
         !unknown &&
         !unsupported &&
         fields.every((f) => types.containsKey(f['name']));
-    final canSave =
-        ready &&
-        fields.isNotEmpty &&
-        fields.length <= 32 &&
-        call['evidence'] != 'stub';
+    final canSave = ready && canAdd(call);
     final revision = catalog!['revision'];
     return ListView(
       key: ObjectKey(call),
@@ -370,7 +425,9 @@ class _LibraryState extends State<LibraryExplorer> {
                         ? null
                         : (kind) {
                             if (kind != null)
-                              setState(() => types[field['name']] = kind);
+                              setState(
+                                () => types = {...types, field['name']: kind},
+                              );
                           },
                   ),
               ],
@@ -379,7 +436,7 @@ class _LibraryState extends State<LibraryExplorer> {
         if (call['evidence'] == 'stub')
           const _Notice('A type stub alone cannot be saved to a page.'),
         if (!unknown && !unsupported && !ready)
-          const Text('Choose each input type before reviewing a run or page.'),
+          const Text('Choose each input type to continue.'),
         if (ready && (fields.isEmpty || fields.length > 32))
           const Text('Adding to a page needs between 1 and 32 inputs.'),
         if (!unknown && !unsupported)
@@ -395,10 +452,23 @@ class _LibraryState extends State<LibraryExplorer> {
                 types: types,
                 busy: busy || !ready,
               ),
-              OutlinedButton.icon(
-                icon: const Icon(Icons.add),
-                label: const Text('Add to page'),
-                onPressed: !canSave || busy ? null : compose,
+              DragTarget<_LibraryChoice>(
+                onWillAcceptWithDetails: (drag) =>
+                    canSave && drag.data == (item: call, types: types),
+                onAcceptWithDetails: (drag) {
+                  if (canAdd(call) && drag.data == (item: call, types: types))
+                    compose();
+                },
+                builder: (context, hits, _) => ColoredBox(
+                  color: hits.isEmpty
+                      ? Colors.transparent
+                      : Theme.of(context).colorScheme.primaryContainer,
+                  child: OutlinedButton.icon(
+                    icon: const Icon(Icons.add),
+                    label: const Text('Add to page'),
+                    onPressed: canSave ? compose : null,
+                  ),
+                ),
               ),
             ],
           ),
@@ -469,6 +539,10 @@ class _LibraryState extends State<LibraryExplorer> {
           ),
         ),
       ),
+      showSearch: () {
+        if (!busy && search.context == null && selection != null)
+          setState(() => select(null));
+      },
     );
   }
 }

@@ -225,14 +225,14 @@ void main() {
     final session = await _open(tester);
     await _edit(tester, 'Parcel');
     await _edit(tester);
-    await tester.tap(find.byTooltip('Undo'));
+    await tester.tap(find.bySemanticsLabel('Undo'));
     await tester.pumpAndSettle();
     expect(_input('Weight (required)'), findsOneWidget);
     expect(
       tester.widget<TextField>(_input('Label for weight')).controller!.text,
       'Weight',
     );
-    await tester.tap(find.byTooltip('Redo'));
+    await tester.tap(find.bySemanticsLabel('Redo'));
     await tester.pumpAndSettle();
     expect(_input('Parcel mass (required)'), findsOneWidget);
     expect(

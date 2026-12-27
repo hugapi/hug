@@ -48,7 +48,7 @@ class _ExamplesState extends State<Examples> {
           builder: (ctx) => AlertDialog(
             title: Text(title),
             scrollable: true,
-            content: SelectableText(content),
+            content: SelectableText(content, semanticsLabel: content),
             actions: [
               TextButton(
                 onPressed: () => Navigator.pop(ctx),
@@ -219,8 +219,8 @@ class _ExamplesState extends State<Examples> {
                 ),
               ),
             if (loaded != null) ...[
-              SelectableText("Inputs  ${jsonEncode(loaded!['inputs'])}"),
-              SelectableText(
+              Text("Inputs  ${jsonEncode(loaded!['inputs'])}"),
+              Text(
                 "Expected · simulated  ${jsonEncode(loaded!['expectation'])}",
               ),
               if (outcome != null)

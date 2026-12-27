@@ -168,7 +168,9 @@ bool _match(String query, Iterable<dynamic> text) {
       .every(values.contains);
 }
 
-class _Search extends StatelessWidget {
+// File and module lists can contain thousands of entries. Keep just their
+// search box mounted so Ctrl/Cmd+F can scroll it into view from any row.
+class _Search extends StatefulWidget {
   const _Search(
     this.controller,
     this.focus,
@@ -183,39 +185,69 @@ class _Search extends StatelessWidget {
   final VoidCallback? enter;
 
   @override
-  Widget build(BuildContext context) => TextField(
-    focusNode: focus,
-    controller: controller,
-    onChanged: (_) => changed(),
-    onSubmitted: enter == null ? null : (_) => enter!(),
-    textInputAction: TextInputAction.search,
-    decoration: InputDecoration(
-      prefixIcon: const Icon(Icons.search),
-      labelText: hint,
-      suffixIcon: controller.text.isEmpty
-          ? null
-          : IconButton(
-              tooltip: 'Clear search',
-              icon: const Icon(Icons.close),
-              onPressed: () {
-                controller.clear();
-                changed();
-                focus.requestFocus();
-              },
-            ),
-    ),
-  );
+  State<_Search> createState() => _SearchState();
 }
 
-Widget _shortcuts(FocusNode search, Widget child) => CallbackShortcuts(
-  bindings: {
-    const SingleActivator(LogicalKeyboardKey.keyF, control: true):
-        search.requestFocus,
-    const SingleActivator(LogicalKeyboardKey.keyF, meta: true):
-        search.requestFocus,
-  },
-  child: Focus(autofocus: true, skipTraversal: true, child: child),
-);
+class _SearchState extends State<_Search> with AutomaticKeepAliveClientMixin {
+  @override
+  bool get wantKeepAlive => true;
+  @override
+  Widget build(BuildContext context) {
+    super.build(context);
+    return Semantics(
+      container: true,
+      child: TextField(
+        focusNode: widget.focus,
+        controller: widget.controller,
+        onChanged: (_) => widget.changed(),
+        onSubmitted: widget.enter == null ? null : (_) => widget.enter!(),
+        textInputAction: TextInputAction.search,
+        decoration: InputDecoration(
+          prefixIcon: const Icon(Icons.search),
+          labelText: widget.hint,
+          suffixIcon: widget.controller.text.isEmpty
+              ? null
+              : IconButton(
+                  tooltip: 'Clear search',
+                  icon: const Icon(Icons.close),
+                  onPressed: () {
+                    widget.controller.clear();
+                    widget.changed();
+                    widget.focus.requestFocus();
+                  },
+                ),
+        ),
+      ),
+    );
+  }
+}
+
+Widget _shortcuts(FocusNode search, Widget child, {VoidCallback? showSearch}) {
+  void find() {
+    showSearch?.call();
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      final context = search.context;
+      if (context != null && context.mounted) {
+        search.requestFocus();
+        Scrollable.ensureVisible(context);
+      }
+    });
+    WidgetsBinding.instance.ensureVisualUpdate();
+  }
+
+  return CallbackShortcuts(
+    bindings: {
+      const SingleActivator(LogicalKeyboardKey.escape): () {
+        final context = search.context;
+        if (context != null && ModalRoute.of(context)?.isCurrent == true)
+          Navigator.maybePop(context);
+      },
+      const SingleActivator(LogicalKeyboardKey.keyF, control: true): find,
+      const SingleActivator(LogicalKeyboardKey.keyF, meta: true): find,
+    },
+    child: Focus(autofocus: true, skipTraversal: true, child: child),
+  );
+}
 
 class _Registration extends StatelessWidget {
   const _Registration(this.surfaces, this.selected, this.pick);
@@ -265,6 +297,7 @@ class _ProjectState extends State<_Project> {
   bool busy = false;
   int? selected;
   final collapsed = <String>{};
+  final scopeExpansion = <String, bool>{};
 
   @override
   void dispose() {
@@ -329,6 +362,7 @@ class _ProjectState extends State<_Project> {
     try {
       final next = await widget.request({'op': 'rescan'});
       if (!mounted) return;
+      scopeExpansion.clear();
       reset(next, next['adaptive']);
       if (previous != null &&
           previous != plan?['scope'] &&
@@ -438,6 +472,9 @@ class _ProjectState extends State<_Project> {
           !id.substring(prefix.length).contains('/') &&
           _match(terms, [id]);
     }).toList();
+    final showScopes =
+        scopeExpansion[current] ??
+        (children.length <= 5 && children.length > 1);
     return _shortcuts(
       search,
       Scaffold(
@@ -526,29 +563,22 @@ class _ProjectState extends State<_Project> {
                         ],
                       ),
                     if (children.isNotEmpty)
-                      ExpansionTile(
-                        key: PageStorageKey('scopes-$current'),
-                        initiallyExpanded:
-                            children.length <= 5 && children.length > 1,
-                        tilePadding: EdgeInsets.zero,
-                        title: Text(
-                          'Packages and modules (${children.length})',
+                      Semantics(
+                        expanded: showScopes,
+                        child: ListTile(
+                          contentPadding: EdgeInsets.zero,
+                          title: Text(
+                            'Packages and modules (${children.length})',
+                          ),
+                          trailing: Icon(
+                            showScopes ? Icons.expand_less : Icons.expand_more,
+                          ),
+                          onTap: () => setState(
+                            () => scopeExpansion[current] = !showScopes,
+                          ),
                         ),
-                        children: [
-                          for (final child in children)
-                            ListTile(
-                              leading: Icon(
-                                child['kind'] == 'module'
-                                    ? Icons.description_outlined
-                                    : Icons.folder_open,
-                              ),
-                              title: Text(_scopeName(child['scope'])),
-                              trailing: const Icon(Icons.chevron_right),
-                              onTap: busy ? null : () => visit(child['scope']),
-                            ),
-                        ],
                       ),
-                    if (shown.isEmpty)
+                    if (shown.isEmpty && children.isEmpty)
                       Text(
                         terms.isEmpty && selectedRegistration == null
                             ? 'No visible functions here. Check module settings to restore hidden tools.'
@@ -614,6 +644,23 @@ class _ProjectState extends State<_Project> {
                 key: PageStorageKey('overview:$current'),
                 slivers: [
                   SliverToBoxAdapter(child: header),
+                  if (showScopes)
+                    SliverList.builder(
+                      itemCount: children.length,
+                      itemBuilder: (context, index) {
+                        final child = children[index];
+                        return ListTile(
+                          leading: Icon(
+                            child['kind'] == 'module'
+                                ? Icons.description_outlined
+                                : Icons.folder_open,
+                          ),
+                          title: Text(_scopeName(child['scope'])),
+                          trailing: const Icon(Icons.chevron_right),
+                          onTap: busy ? null : () => visit(child['scope']),
+                        );
+                      },
+                    ),
                   if (!stale)
                     for (final section in groups.entries) ...[
                       if (section.key != null)

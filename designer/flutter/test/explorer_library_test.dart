@@ -344,4 +344,50 @@ void main() {
       expect(find.byTooltip('Redo page change'), findsOneWidget);
     },
   );
+
+  testWidgets(
+    'Dragging a typed re-export opens the form without authorizing a save',
+    (t) async {
+      size(t);
+      final calls = <Data>[];
+      await library(t, (action) async {
+        calls.add(action);
+        switch (action['op']) {
+          case 'library':
+            return catalog;
+          case 'librarypages':
+            return pages;
+          case 'libraryform':
+            return {
+              'file': 'app.py',
+              'page': 'home',
+              'guarded': false,
+              'layout': {'route': '/'},
+              'diff': 'Unverified change',
+              'digest': '',
+              'review': ['Check imports'],
+            };
+          default:
+            throw StateError('Unexpected operation');
+        }
+      });
+      await click(t, 'quote');
+      final source = find.byTooltip('Drag quote to Add to page');
+      expect(source, findsNothing);
+      await pick(t, 'Type for weight', 'float');
+      final anchor = t.getCenter(source);
+      await t.dragFrom(anchor, t.getCenter(find.text('Add to page')) - anchor);
+      await t.pumpAndSettle();
+      expect(calls, [
+        {'op': 'library'},
+        {'op': 'librarypages'},
+      ]);
+      expect(find.text('New page'), findsOneWidget);
+      await click(t, 'Review page');
+      expect(find.textContaining('Incomplete review'), findsOneWidget);
+      expect(find.text('Save page'), findsNothing);
+      expect(calls.last['mode'], 'review');
+      expect(calls.length, 3);
+    },
+  );
 }

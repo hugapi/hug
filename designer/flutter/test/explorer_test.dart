@@ -367,4 +367,128 @@ void main() {
       );
     },
   );
+
+  testWidgets(
+    'A large module list builds only visible rows and Find returns to search',
+    (t) async {
+      size(t, width: 390);
+      final project = {
+        ...lazy,
+        'modules': [
+          for (var i = 0; i < 1000; i++)
+            {'name': 'module_$i', 'kind': 'source'},
+        ],
+      };
+      await start(
+        t,
+        project,
+        (action) async => throw StateError('No scan on scroll'),
+      );
+      expect(find.text('module_700'), findsNothing);
+      await t.drag(find.byType(ListView), const Offset(0, -2800));
+      await t.pumpAndSettle();
+      expect(find.byType(TextField).hitTestable(), findsNothing);
+      await t.sendKeyDownEvent(LogicalKeyboardKey.controlLeft);
+      await t.sendKeyEvent(LogicalKeyboardKey.keyF);
+      await t.sendKeyUpEvent(LogicalKeyboardKey.controlLeft);
+      await t.pumpAndSettle();
+      expect(find.byType(TextField).hitTestable(), findsOneWidget);
+      await t.enterText(find.byType(TextField), 'module_700');
+      await t.pumpAndSettle();
+      expect(find.widgetWithText(ListTile, 'module_700'), findsOneWidget);
+    },
+  );
+
+  testWidgets(
+    'Interrupted saves take precedence over previews and layout edits',
+    (t) async {
+      size(t);
+      final calls = <String>[];
+      await start(
+        t,
+        {
+          ...catalog(),
+          'recovery': [<String, dynamic>{}],
+        },
+        (action) async {
+          calls.add(action['op']);
+          throw const FormatException('Check the interrupted save.');
+        },
+      );
+      expect(find.text('Review interrupted changes'), findsOneWidget);
+      expect(find.text('Edit layout'), findsNothing);
+      expect(calls, isEmpty);
+      await click(t, 'Refresh project');
+      expect(calls, ['rescan']);
+      expect(find.text('Check the interrupted save.'), findsOneWidget);
+    },
+  );
+
+  testWidgets(
+    'Hidden tools stay absent from preview and recoverable through module settings',
+    (t) async {
+      size(t, height: 920);
+      final current = plan(scope: prices)
+        ..addAll({
+          'origins': <String, dynamic>{
+            'organization': <String, dynamic>{
+              'hidden': ['$prices:discount'],
+              'groups': <String, dynamic>{'$prices:quote': 'Pricing'},
+            },
+          },
+          'sections': [
+            {
+              'label': 'Pricing',
+              'names': ['quote'],
+            },
+            {
+              'label': 'Other tools',
+              'names': ['collect'],
+            },
+          ],
+        });
+      final ops = <Data>[];
+      await start(t, {'targets': targets, 'adaptive': current}, (action) async {
+        ops.add(action);
+        if (action['op'] == 'open') return model(action['target']);
+        return {'diff': 'Restore discount', 'digest': 'review'};
+      });
+      expect(find.text('Edit discount'), findsNothing);
+      expect(ops.where((a) => a['target'] == 2), isEmpty);
+      await click(t, 'Pricing');
+      expect(find.text('Edit quote'), findsNothing);
+      await click(t, 'Edit layout');
+      await click(t, 'Show all forms');
+      await click(t, 'Review layout');
+      expect(ops.last['organization'], {
+        'hidden': <String>[],
+        'groups': {'$prices:quote': 'Pricing'},
+      });
+      expect(ops.last['scope'], prices);
+    },
+  );
+
+  testWidgets('A stale module reset explicitly clears order and organization', (
+    t,
+  ) async {
+    size(t, height: 920);
+    final current = plan(scope: prices)
+      ..['warning'] = 'Rename invalidated the order';
+    final ops = <Data>[];
+    await start(t, {'targets': targets, 'adaptive': current}, (action) async {
+      ops.add(action);
+      if (action['op'] == 'open') return model(action['target']);
+      return {'diff': 'Clear stale entries', 'digest': 'review'};
+    });
+    expect(find.text('Rename invalidated the order'), findsOneWidget);
+    await click(t, 'Edit layout');
+    await click(t, 'Review reset');
+    expect(ops.last, {
+      'op': 'adaptive_layout',
+      'scope': prices,
+      'layout': 'inherit',
+      'order': <int>[],
+      'organization': {'hidden': <String>[], 'groups': <String, String>{}},
+    });
+  });
 }

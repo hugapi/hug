@@ -92,7 +92,7 @@ class _BindingState extends State<_Binding> {
             context,
             title: "Review ${change['file']}",
             message:
-                "${widget.item['target']} · ${guarded ? 'Guarded' : 'Public'} ${change['layout']['route']}\n\n${_strings(change['review']).join('\n')}",
+                "${widget.item['target']} · ${guarded ? 'Guarded' : 'Public'} ${change['layout']['route']}\n\n${_reviewNotice(change)}",
             diff: change['diff'],
             consent: _understood,
             accept: 'Save page',

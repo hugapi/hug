@@ -25,7 +25,7 @@ void main() {
     expect(find.text('Review interrupted saves'), findsOneWidget);
     expect(find.textContaining(r'a\u202e.tmp'), findsOneWidget);
     expect(find.text('New function'), findsNothing);
-    await tester.tap(find.byTooltip('Refresh from disk'));
+    await tester.tap(find.bySemanticsLabel('Refresh from disk'));
     await tester.pumpAndSettle();
     expect(requests, ['project', 'rescan']);
     expect(find.text('New function'), findsOneWidget);
