@@ -203,6 +203,25 @@ fn guarded_link_requires_the_expected_provider_and_preserves_its_source() {
     let change = |files: &Workspace, actor: &Target, event: Option<&str>| {
         connect_with_actor(files, "app.py", "home", &[1, 1], event, actor)
     };
+    let group = |files: &Workspace, actor: Option<&Target>| {
+        hug_author::set_table_events(
+            files,
+            "app.py",
+            "home",
+            &[1, 1],
+            &["first".into(), "second".into()],
+            None,
+            actor,
+        )
+    };
+    assert!(group(&files, None).is_err());
+    assert_eq!(
+        group(&files, Some(&provider)).unwrap().files["app.py"],
+        original.replace(
+            "table(rows)",
+            "table(rows, refresh_on=(first.success, second.success))"
+        )
+    );
     let linked = change(&files, &provider, Some("first")).unwrap();
     assert_eq!(
         linked.files["app.py"],
@@ -224,7 +243,85 @@ fn guarded_link_requires_the_expected_provider_and_preserves_its_source() {
         },
     ] {
         assert!(change(&files, &other, None).is_err());
+        assert!(group(&files, Some(&other)).is_err());
     }
     files.remove("auth.py");
     assert!(change(&files, &provider, None).is_err());
+    assert!(group(&files, Some(&provider)).is_err());
+}
+
+fn events(text: &str, names: &[&str], stale: Option<&str>) -> Result<String, Vec<String>> {
+    hug_author::set_table_events(
+        &app(text),
+        "app.py",
+        "home",
+        &[1, 1],
+        &names.iter().map(|s| s.to_string()).collect::<Vec<_>>(),
+        stale,
+        None,
+    )
+    .map(|p| p.files["app.py"].clone())
+}
+
+#[test]
+fn transitions_preserve_order_comments_keys_and_polling() {
+    let original=source("hug.table(\n        rows, # keep\n        key='log', refresh_every=20,\n        refresh_on = first.success, # linked\n    )")
+        .replace("form(add)", "form(add, key='top')")
+        .replace("form(edit)", "form(add, key='bottom')")
+        .replace('\n',"\r\n");
+    let group = events(&original, &["second", "first"], None).unwrap();
+    assert_eq!(
+        group,
+        original.replace("first.success", "(second.success, first.success)")
+    );
+    assert!(connect(&app(&group), "app.py", "home", &[1, 1], Some("second")).is_err());
+    let stale = events(&group, &[], Some("second")).unwrap();
+    assert_eq!(
+        stale,
+        original.replace(
+            "refresh_on = first.success",
+            "invalidate_on = second.success"
+        )
+    );
+    assert_eq!(events(&stale, &["second", "first"], None).unwrap(), group);
+    assert_eq!(events(&group, &["first"], None).unwrap(), original);
+    assert_eq!(events(&stale, &["first"], None).unwrap(), original);
+    assert_eq!(events(&group, &[], None), events(&stale, &[], None));
+    for (names, stale) in [(&["first", "second"][..], None), (&[][..], Some("first"))] {
+        let base = source("hug.table(rows, key='log')");
+        let linked = events(&base, names, stale).unwrap();
+        assert!(events(&linked, names, stale).is_err());
+        assert_eq!(events(&linked, &[], None).unwrap(), base);
+    }
+}
+
+#[test]
+fn reject_ambiguous_event_edits_or_loss_of_comments() {
+    let base = source("hug.table(rows)");
+    for names in [
+        &["first", "first"][..],
+        &["first", "edit"],
+        &["first.success"],
+        &["rows"],
+    ] {
+        assert!(events(&base, names, None).is_err());
+    }
+    assert!(events(&base, &["first"], Some("second")).is_err());
+    assert!(events(&base, &[], Some("missing")).is_err());
+    for text in [
+        source("hug.table(rows, refresh_on=(first.success, # keep\n second.success))"),
+        source("hug.table(rows, refresh_on=first.success, notify_peers='workshop')"),
+        source("hug.table(rows, refresh_on=first.success, invalidate_on=second.success)"),
+        source("hug.table(rows, invalidate_on=(first.success,))"),
+        source("hug.table(rows, refresh_on=unknown.success)"),
+        source("hug.table(rows, refresh_on=(first.success,first.success))"),
+        source("hug.table(rows, **options)"),
+        base.replace("hug.form(edit)", "hug.form(add)"),
+        base.replace("first, hug.row", "first, first, hug.row"),
+        base.replace("second, hug.table", "hug.table"),
+        base.replace("hug.table(rows)", "unknown(), hug.table(rows)"),
+    ] {
+        assert!(events(&text, &["second"], None).is_err(), "{text}");
+        assert!(events(&text, &[], None).is_err(), "{text}");
+    }
 }
