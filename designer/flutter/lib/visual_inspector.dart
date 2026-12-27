@@ -447,8 +447,9 @@ class _ResultState extends State<_Result> {
         next.remove('clock');
       }
     }
-    if (!{'timeline', 'calendar'}.contains(type) &&
-        (next['clock'] ?? base['clock'] ?? 'absolute') == 'absolute')
+    final mode = next['clock'] ?? base['clock'] ?? 'absolute';
+    if (mode != 'elapsed') next.remove('end');
+    if (!{'timeline', 'calendar'}.contains(type) && mode == 'absolute')
       next.remove('time');
     if (!{'chart', 'summary'}.contains(type)) next.remove('metric');
   }
@@ -604,13 +605,30 @@ class _ResultState extends State<_Result> {
     final clock = choice['clock'] ?? 'absolute';
     final running = clock != 'absolute';
     final instants = dates.where((name) => hints[name] == 'datetime').toList();
-    final times = running ? instants : dates;
+    final elapsed = clock == 'elapsed';
+    final end = elapsed ? choice['end'] as String? : null;
+    final starts = instants.where((name) => name != choice['end']).toList();
+    final canStart =
+        starts.isNotEmpty &&
+        (choice['end'] == null || instants.contains(choice['end']));
+    final times = elapsed
+        ? starts
+        : running
+        ? instants
+        : dates;
     final time = dated || running ? choice['time'] as String? : null;
+    final ends = instants.where((name) => name != time).toList();
+    final timeLabel = elapsed
+        ? 'Start field'
+        : dated
+        ? 'Date field'
+        : 'Clock field';
     final clockConflict =
         running &&
         (!supportsClock ||
             !_clockModes.containsKey(clock) ||
-            !instants.contains(time));
+            !times.contains(time) ||
+            elapsed && !canStart);
     final metrics = fields
         .where(
           (name) =>
@@ -677,17 +695,25 @@ class _ResultState extends State<_Result> {
 
     Future<void> chooseClock(String? mode) async {
       if (mode == null || mode == clock) return;
-      if (mode == 'absolute' || instants.contains(choice['time'])) {
+      final availableTimes = mode == 'elapsed' ? starts : instants;
+      if (mode == 'absolute' || availableTimes.contains(choice['time'])) {
         change('clock', mode);
         return;
       }
       final field = await chooseField(
-        instants,
-        'Choose a clock field',
+        availableTimes,
+        mode == 'elapsed' ? 'Choose a start field' : 'Choose a clock field',
         'Select a datetime. Values without a time zone keep their original text.',
       );
       if (mounted && field != null) {
-        setView({...local, 'kind': kind, 'clock': mode, 'time': field});
+        final next = <String, dynamic>{
+          ...local,
+          'kind': kind,
+          'clock': mode,
+          'time': field,
+        };
+        cleanRoles(next, kind);
+        setView(next);
       }
     }
 
@@ -741,10 +767,14 @@ class _ResultState extends State<_Result> {
       final value = base[key];
       final resettable = switch (key) {
         'time' => times.contains(value),
+        'end' => value == null || ends.contains(value),
         'clock' =>
           value == null ||
               value == 'absolute' ||
-              supportsClock && instants.contains(choice['time']),
+              supportsClock &&
+                  instants.contains(choice['time']) &&
+                  (value != 'elapsed' ||
+                      canStart && starts.contains(choice['time'])),
         'metric' => kind != 'chart' || metrics.contains(value),
         'title' => !needsTitle || titles.contains(value),
         'badge' || 'group' => value == null || visible.contains(value),
@@ -917,6 +947,7 @@ class _ResultState extends State<_Result> {
                             for (final mode in _clockModes.entries)
                               DropdownMenuItem(
                                 value: mode.key,
+                                enabled: mode.key != 'elapsed' || canStart,
                                 child: Text(mode.value),
                               ),
                           ],
@@ -924,19 +955,27 @@ class _ResultState extends State<_Result> {
                         ),
                       ),
                     ),
+                    if (!canStart && !elapsed)
+                      const Text(
+                        'Restore the inherited end field and a distinct start field to use elapsed time.',
+                      ),
                     if (local.containsKey('clock') || base.containsKey('clock'))
                       origin('clock', 'Time display'),
                     if (running)
                       Text(switch (clock) {
                         'elapsed' =>
-                          'Show time since the start, or time until it begins.',
+                          end == null
+                              ? 'Show time since the start, or time until it begins.'
+                              : 'An end time fixes the total. Rows with no end keep counting.',
                         'upcoming' =>
                           'Show time until due or how long overdue.',
                         _ => 'Show how long ago or how far ahead.',
                       }),
                     if (running)
                       Text(
-                        'Updates every minute while visible. Datetimes without a time zone stay unchanged.',
+                        end == null
+                            ? 'Updates every minute while visible. Datetimes without a time zone stay unchanged.'
+                            : 'Use timestamps with time zones. Only running intervals update each minute.',
                         style: theme.textTheme.bodySmall,
                       ),
                   ] else if (!stale &&
@@ -948,12 +987,25 @@ class _ResultState extends State<_Result> {
                     ),
                   if (!stale && time != null) ...[
                     _role(
-                      dated ? 'Date field' : 'Clock field',
+                      timeLabel,
                       time,
                       times,
                       (name) => change('time', name),
                     ),
-                    origin('time', dated ? 'Date field' : 'Clock field'),
+                    origin('time', timeLabel),
+                    if (elapsed && ends.isNotEmpty) ...[
+                      _role(
+                        'End field',
+                        end ?? '',
+                        [if (base['end'] == null) '', ...ends],
+                        (name) => change('end', name.isEmpty ? null : name),
+                        labels: const {'': 'Until now'},
+                      ),
+                      if (end != null) origin('end', 'End field'),
+                    ] else if (elapsed)
+                      const Text(
+                        'A second visible datetime lets you show completed intervals.',
+                      ),
                     if (dated)
                       const Text(
                         'Entries keep their original order and group by day.',
@@ -1000,6 +1052,7 @@ class _ResultState extends State<_Result> {
                             '',
                           for (final name in fields)
                             if (name != time &&
+                                name != end &&
                                 name != metric &&
                                 name != (role == 'title' ? subtitle : title))
                               name,
@@ -1072,6 +1125,8 @@ class _ResultState extends State<_Result> {
                     ? running
                           ? 'clock'
                           : 'date'
+                    : name == end
+                    ? 'end'
                     : name == metric
                     ? 'numeric'
                     : custom && name == choice['badge']

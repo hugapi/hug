@@ -89,6 +89,11 @@ pub enum Operation {
         #[serde(deserialize_with = "Option::deserialize")]
         refresh_every: Option<u32>,
     },
+    SetSuccessDestination {
+        path: Vec<usize>,
+        #[serde(deserialize_with = "Option::deserialize")]
+        destination: Option<String>,
+    },
     SetRowEdit {
         path: Vec<usize>,
         #[serde(deserialize_with = "Option::deserialize")]
@@ -618,7 +623,11 @@ impl Project {
         // choose only destinations offered in this editor session.
         let mut destinations = BTreeSet::new();
         match &op {
-            Operation::SetLink { destination, .. } => {
+            Operation::SetLink { destination, .. }
+            | Operation::SetSuccessDestination {
+                destination: Some(destination),
+                ..
+            } => {
                 destinations.insert(destination.as_str());
             }
             Operation::CopyComponent { .. } | Operation::Duplicate { .. } => {
@@ -806,6 +815,12 @@ impl Project {
                     }
                     proposal
                 })
+            }
+            Operation::SetSuccessDestination { path: indices, destination } => {
+                if provider(&files, path, page)?.is_some() {
+                    return Err("Choose a public page for navigation after success.".into());
+                }
+                hug_author::set_success_destination(&files, path, page, indices, destination.as_deref(), None)
             }
             Operation::SetRowEdit { path: indices, edit } => {
                 let actor = provider(&files, path, page)?;

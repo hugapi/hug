@@ -21,6 +21,19 @@ extension _Settings on _EditorState {
           const Text('Check callers and links before changing the address.'),
         ],
         'set_form_success' => success(),
+        'set_success_destination' => [
+          const Text(
+            'Flutter can open another public page after this form succeeds. The destination may read data. If it fails to open, the submission is not repeated. HTML visitors stay on the current page.',
+          ),
+          _pick<String>('Destination after success', d.destination, {
+            '': 'Stay on this page',
+            ..._destinations(d.doc!),
+          }, (value) => update(() => d.destination = value)),
+          if (d.destination.isNotEmpty)
+            Text(
+              'Review the route ${d.destination} and its data access before saving.',
+            ),
+        ],
         'set_table_options' => columns([]),
         'set_row_edit' => rowSettings(),
         'connect' => [

@@ -88,6 +88,16 @@ class _Drop extends StatelessWidget {
   );
 }
 
+// Visible, fixed composed routes come from the same catalog as site links.
+// The Rust planner verifies access, ownership and signatures again at save.
+Map<String, String> _destinations(Data doc) => {
+  for (final page in _items(doc['site_routes']))
+    if (page['guarded'] == false &&
+        page['name'] != doc['name'] &&
+        page['route'] != doc['page']?['route'])
+      page['route']: "${page['name']} · ${page['route']}",
+};
+
 class _Canvas extends StatelessWidget {
   const _Canvas(this.doc, {this.run, this.catalog, this.edit});
   final Data doc;
@@ -207,6 +217,7 @@ class _Canvas extends StatelessWidget {
     final names = _names(doc['success_inputs']?[_address(layer.path)]);
     final clear = _property(node, 'clear_on_success') ?? '';
     final focus = _property(node, 'focus_on_success');
+    final destination = _property(node, 'navigate_on_success');
     final columns = _names(node['fields']);
     final event = _property(node, 'refresh_on');
     final binding = event?.replaceFirst(RegExp(r'\.success$'), '');
@@ -232,6 +243,11 @@ class _Canvas extends StatelessWidget {
             (clear.isEmpty || clear.split(', ').every(names.contains)) &&
             (focus == null || names.contains(focus))) {
           action('set_form_success', 'After success');
+        }
+        if (doc['actor'] == null &&
+            focus == null &&
+            (destination != null || _destinations(doc).isNotEmpty)) {
+          action('set_success_destination', 'Success destination');
         }
       }
       if (kind == 'table' &&
@@ -300,6 +316,8 @@ class _Canvas extends StatelessWidget {
                 Text('Success event · ${node['binding']}.success'),
               if (clear.isNotEmpty) Text('Clear · $clear'),
               if (focus != null) Text('Focus · $focus'),
+              if (destination != null)
+                Text('On success · Open $destination in Flutter'),
             ] else if (kind == 'table') ...[
               _heading('Table · ${node['target']}'),
               Semantics(
@@ -375,6 +393,8 @@ class _Canvas extends StatelessWidget {
         break;
       fields.add({
         'name': input['name'],
+        ...fieldHints(input),
+        if (input['rows'] != null) 'rows': input['rows'],
         'label': input['name'],
         'required': input['required'] == true,
         'kind': kind,

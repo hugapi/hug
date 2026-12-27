@@ -104,6 +104,8 @@ class _Draft {
     }
     if (kind == 'route') route = doc!['page']['route'] ?? '';
     if (kind == 'text' || kind == 'button') text = _property(node, kind) ?? '';
+    if (kind == 'set_success_destination')
+      destination = _property(node, 'navigate_on_success') ?? '';
     if (kind == 'set_form_success') {
       form.names = _names(doc!['success_inputs']?[_address(layer!.path)]);
       final value = _property(node, 'clear_on_success') ?? '';
@@ -153,6 +155,7 @@ class _Draft {
   var table = _TableSettings();
   String accent = '', font = '', spacing = '';
   _RowCorrection? correction;
+  String destination = '';
   bool resetSite = false, resetCss = false;
   Map<String, String> navigation = {};
   _Place? move;
@@ -168,6 +171,7 @@ class _Draft {
     'text' => 'Edit text',
     'button' => 'Edit button caption',
     'set_form_success' => 'After form success',
+    'set_success_destination' => 'Success destination',
     'set_table_options' => 'Table settings',
     'set_row_edit' => 'Row editing',
     'connect' => 'Connect a form',
@@ -309,6 +313,10 @@ class _Draft {
               )
             : {'path': path, 'parent': move!.parent, 'index': move!.index},
       'remove_component' => {'path': path},
+      'set_success_destination' => {
+        'path': path,
+        'destination': destination.isEmpty ? null : destination,
+      },
       'set_form_success' => {'path': path, ...form.success},
       'set_table_options' => {'path': path, ...table.options},
       'set_row_edit' => {'path': path, 'edit': correction!.edit},
@@ -553,6 +561,9 @@ class _EditorState extends State<_Editor> {
 
   List<Widget> success() {
     final form = d.form;
+    final route = d.kind == 'set_form_success'
+        ? _property(d.layer!.node, 'navigate_on_success')
+        : null;
     return [
       if (form.names.isNotEmpty) ...[
         _heading('After a successful submission'),
@@ -564,10 +575,22 @@ class _EditorState extends State<_Editor> {
               form.clear.remove(name);
             }
           }),
-        _pick('Focus after success', form.focus, {
-          '': 'Leave focus unchanged',
-          for (final name in form.names) name: name,
-        }, (s) => update(() => form.focus = s)),
+        if (route != null)
+          Text(
+            'This form opens $route in Flutter. Choose Stay on this page under Success destination before setting focus.',
+          )
+        else
+          _pick('Focus after success', form.focus, {
+            '': 'Leave focus unchanged',
+            for (final name in form.names) name: name,
+          }, (s) => update(() => form.focus = s)),
+        if (d.kind == 'set_form_success' &&
+            d.doc!['actor'] == null &&
+            _destinations(d.doc!).isNotEmpty &&
+            route == null)
+          const Text(
+            'To open another Flutter page, save with focus unchanged and choose Success destination on the form.',
+          ),
       ],
     ];
   }

@@ -789,4 +789,113 @@ void main() {
       expect(linked.actions, ['remove']);
     },
   );
+  Data interval(Data presentation) {
+    final block = activity(presentation: presentation);
+    block['result']['columns'] = [...columns, 'day', 'done', 'checked'];
+    (block['result']['fields'] as List).addAll(<Map<String, String>>[
+      {'name': 'day', 'kind': 'date'},
+      {'name': 'done', 'kind': 'datetime'},
+      {'name': 'checked', 'kind': 'datetime'},
+      {'name': '_internal', 'kind': 'datetime'},
+    ]);
+    return block;
+  }
+
+  testWidgets('Elapsed optionally ends at a second visible datetime', (
+    t,
+  ) async {
+    final draft = Draft(
+      interval({
+        'shared': {'kind': 'cards', 'title': 'checked'},
+      }),
+    );
+    await draft.show(t);
+    await click(t, 'Absolute');
+    await tap(t, find.text('Elapsed').last);
+    final dialog = find.byType(AlertDialog);
+    expect(
+      find.descendant(of: dialog, matching: find.text('checked')),
+      findsNothing,
+    );
+    await tap(t, find.descendant(of: dialog, matching: find.text('timestamp')));
+    expect(draft.views['shared'].containsKey('end'), isFalse);
+    final menu = t.widget<DropdownButton<String>>(
+      find.descendant(
+        of: find.ancestor(
+          of: find.text('End field'),
+          matching: find.byType(DropdownButtonFormField<String>),
+        ),
+        matching: find.byType(DropdownButton<String>),
+      ),
+    );
+    expect(menu.items!.map((item) => item.value), ['', 'done']);
+    await click(t, 'End field');
+    await tap(t, find.text('done').last);
+    expect(draft.views['shared'], {
+      'kind': 'cards',
+      'title': 'checked',
+      'clock': 'elapsed',
+      'time': 'timestamp',
+      'end': 'done',
+    });
+    await scroll(t, find.byTooltip('Change the end field first'));
+    expect(find.byTooltip('Hide done'), findsNothing);
+    await tap(t, find.byTooltip('Reset end'));
+    expect(draft.views['shared'].containsKey('end'), isFalse);
+    await click(t, 'End field');
+    await tap(t, find.text('done').last);
+    await click(t, 'Elapsed');
+    await tap(t, find.text('Upcoming').last);
+    expect(draft.views['shared'], {
+      'kind': 'cards',
+      'title': 'checked',
+      'clock': 'upcoming',
+      'time': 'timestamp',
+    });
+    expect(find.text('End field'), findsNothing);
+  });
+  testWidgets(
+    'End inheritance and renderer switches never publish stale local roles',
+    (t) async {
+      final shared = {
+        'kind': 'table',
+        'clock': 'elapsed',
+        'time': 'timestamp',
+        'end': 'done',
+      };
+      final draft = Draft(interval({'shared': shared}));
+      await draft.show(t);
+      await click(t, 'Narrow');
+      await click(t, 'End field');
+      await tap(t, find.text('checked').last);
+      expect(draft.views['narrow'], {'kind': 'table', 'end': 'checked'});
+      await tap(t, find.byTooltip('Reset end'));
+      expect(draft.views['narrow'], {'kind': 'table'});
+      expect(find.text('Inherited · Shared · done'), findsOneWidget);
+      await click(t, 'End field');
+      await tap(t, find.text('checked').last);
+      await click(t, 'JSON');
+      expect(draft.views['narrow'], {'kind': 'json', 'clock': 'absolute'});
+      expect(draft.views['shared'], shared);
+    },
+  );
+  testWidgets(
+    'Stale endpoints are repairable without disclosing private names',
+    (t) async {
+      final draft = Draft(
+        interval({
+          'shared': {
+            'kind': 'table',
+            'clock': 'elapsed',
+            'time': 'timestamp',
+            'end': '_internal',
+          },
+        }),
+      );
+      await draft.show(t);
+      expect(find.textContaining('_internal'), findsNothing);
+      await click(t, 'Use absolute time');
+      expect(draft.views['shared'], {'kind': 'table', 'clock': 'absolute'});
+    },
+  );
 }
