@@ -44,6 +44,7 @@ PROJECT = frozenset(
         "review",
         "preview",
         "save",
+        "sketch_signature",
         "stub",
         "sketch",
         "location",
@@ -218,6 +219,10 @@ class Forms:
                 raise StudioError("Preview or review the draft before saving.")
             # Rust accepts a typed design only and rechecks every destination
             # and dependency. A generated ID does not open a form for access.
+            return self.session.request(op, **payload)
+        if op == "sketch_signature":
+            if not self.directory or payload.keys() != {"signature"}:
+                raise StudioError("Sketch inputs from a project directory.")
             return self.session.request(op, **payload)
         if op == "stub":
             keys = {"mode", "signature"}

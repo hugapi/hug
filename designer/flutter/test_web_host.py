@@ -331,9 +331,14 @@ class WebHost(unittest.TestCase):
             "result": "float",
         }
         self.server.session = Forms(session)
+        self.api("sketch_signature", expected=409, signature=signature)
         self.api("stub", expected=409, signature=signature, mode="review")
         self.server.session = Forms(session, directory=True)
         self.assertTrue(self.api("project")["can_create"])
+        self.api("sketch_signature", expected=409, signature=signature, mode="save")
+        self.assertEqual(
+            self.api("sketch_signature", signature=signature), {"valid": True}
+        )
         self.api("stub", expected=409, signature=signature, mode="review", page={})
         plan = self.api("stub", signature=signature, mode="review")
         self.assertIn("raise NotImplementedError", plan["diff"])
@@ -490,6 +495,7 @@ class WebHost(unittest.TestCase):
         self.server.session = Forms(self.pipe, library=True)
         self.assertTrue(self.api("project")["library"])
         self.api("stub", expected=403)
+        self.api("sketch_signature", expected=403)
         self.api("sketch", expected=403)
         self.api("libraryrun", approval="stale", expected=409)
         self.api("libraryinspect", trust=True, expected=409)

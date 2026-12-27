@@ -156,6 +156,31 @@ def trial(browser, root, studio, app):
         click(page, "Exclude Notify Members")
         curated = save(page, layout, members=[WRITER, READER, EXPORT])
 
+    # Exercise inherited sizing separately. Two unselected additions used
+    # to switch a three-tool Grid into a Sidebar in both hosts.
+    inherited = curated[curated.index(b"[visual.") :]
+    assert tomllib.loads(inherited.decode()) == {
+        "visual": tomllib.loads(curated.decode())["visual"]
+    }
+    layout.write_bytes(inherited)
+    for candidate in (code, code + LATER + ADDED):
+        source.write_bytes(candidate)
+        with visit(browser, root, command) as page:
+            canvas(page)
+            assert "Using Grid" in safe(page)
+            previews(page, "Export Activity", True)
+        assert set(root.iterdir()) == {source, layout}
+        assert layout.read_bytes() == inherited
+        live_copy(
+            browser,
+            launch,
+            candidate,
+            inherited,
+            ["Create Activity", "Export Activity"],
+            ["Notify Members", "Make Badge"],
+        )
+    layout.write_bytes(curated)
+
     # The old public name has disappeared. The candidates include a private
     # definition, an assignment alias and two similar public replacements.
     for replacement in (
