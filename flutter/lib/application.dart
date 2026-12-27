@@ -752,6 +752,7 @@ class _RecentState extends State<_Recent> {
     final columns = widget.node['columns'] as List;
     final edit = widget.node['edit'] as Data?;
     final title = widget.node['title'] as String;
+    final paged = _page != null || _next != null;
     final changed = _draft.keys.any((name) => _draft[name] != _active[name]);
     return Column(
       crossAxisAlignment: CrossAxisAlignment.start,
@@ -856,7 +857,7 @@ class _RecentState extends State<_Recent> {
               ),
             ),
           ),
-        if (_page != null || _next != null)
+        if (paged)
           Wrap(
             children: [
               if (_page != null)
@@ -884,6 +885,7 @@ class _RecentState extends State<_Recent> {
             padding: const EdgeInsets.only(top: 8),
             child: HugRecords(
               key: ValueKey(_navigation),
+              paged: paged,
               columns: columns,
               rows: _rows!,
               fieldNames: widget.node['field_names'],
@@ -893,7 +895,7 @@ class _RecentState extends State<_Recent> {
             ),
           )
         else if (_rows!.isEmpty)
-          const Text('No entries yet.')
+          Text(paged ? 'No entries on this page.' : 'No entries yet.')
         else
           for (final row in _rows!) ...[
             const Divider(),

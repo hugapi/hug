@@ -168,6 +168,7 @@ class _RecordClockState extends State<_RecordClock> {
       view.time,
       view.metric,
       view.names,
+      paged: view.paged,
     );
   }
 }

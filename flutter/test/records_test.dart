@@ -30,6 +30,45 @@ Future<void> press(WidgetTester tester, String title) async {
 }
 
 void main() {
+  for (final automatic in [false, true]) {
+    testWidgets('empty page with a continuation (automatic $automatic)', (
+      tester,
+    ) async {
+      final pages = <String?>[];
+      await tester.pumpWidget(
+        Application(
+          request: (message) async {
+            if (message['action'] == 'open') {
+              return {
+                'root': {
+                  ...history,
+                  'automatic': automatic,
+                  'presentation': {
+                    'shared': {'kind': 'table', 'search': true},
+                  },
+                },
+              };
+            }
+            expect(message['action'], 'read');
+            pages.add(message['page']);
+            if (message['page'] == null) return {'rows': [], 'next': 'older'};
+            return {
+              'rows': [
+                ['Parcel A', 'Oak'],
+              ],
+            };
+          },
+        ),
+      );
+      await tester.pumpAndSettle();
+      expect(find.text('No entries on this page.'), findsOneWidget);
+      expect(find.text('No entries yet.'), findsNothing);
+      await press(tester, 'Older');
+      expect(find.text('Parcel A'), findsOneWidget);
+      expect(pages, [null, 'older']);
+    });
+  }
+
   testWidgets('page search resets on immediate Older and Newest, not Refresh', (
     tester,
   ) async {
