@@ -129,3 +129,45 @@ pub(crate) fn edit_options(
     };
     propose().map_err(|message| vec![message])
 }
+
+/// Visit a fixed public page after a confirmed form submission. The application
+/// owns the transition. No handler or destination is opened by this planner.
+pub fn set_success_destination(
+    files: &Workspace,
+    path: &str,
+    page: &str,
+    node: &[usize],
+    destination: Option<&str>,
+    actor: Option<&Target>,
+) -> Result<Proposal, Vec<String>> {
+    const KEY: &str = "navigate_on_success";
+    edit_options(files, path, page, node, actor, "form", |form, call| {
+        let review = if let Some(route) = destination {
+            if actor.is_some() || form.properties.contains_key("focus_on_success") {
+                return Err("Choose a public form without focus_on_success.".into());
+            }
+            if !hug_source::literal_route(route)
+                || !crate::site_routes(files, path)?
+                    .iter()
+                    .any(|p| p.route == route && p.name != page && !p.guarded)
+            {
+                return Err("Select another fixed public page in this application.".into());
+            }
+            form.properties.insert(
+                KEY.into(),
+                LayoutProperty {
+                    value: route.into(),
+                    span: form.span,
+                },
+            );
+            format!("Open {route} after a successful submission on {page} in Flutter. Review destination reads. A failed visit never retries the write.")
+        } else {
+            form.properties.remove(KEY);
+            format!("Stay on {page} after a successful submission.")
+        };
+        Ok((
+            set_keyword(call, KEY, destination.map(quoted).as_deref())?,
+            vec![review],
+        ))
+    })
+}

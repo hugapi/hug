@@ -37,11 +37,23 @@ class _SiteState extends State<_Site> {
     }
     final write = message['action'] == 'submit';
     if (write) _writes++;
+    final Data result;
     try {
-      return await widget.request({...message, 'view': _nav['view']});
+      result = await widget.request({...message, 'view': _nav['view']});
     } finally {
       if (write) _writes--;
     }
+    if (write &&
+        result.containsKey('result') &&
+        result['next_page'] is String) {
+      final view = _nav['view'];
+      WidgetsBinding.instance.addPostFrameCallback((_) {
+        if (mounted && view == _nav['view']) {
+          visit(result['next_page']);
+        }
+      });
+    }
+    return result;
   }
 
   Future<void> visit([String? path]) async {

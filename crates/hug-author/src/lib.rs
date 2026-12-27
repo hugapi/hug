@@ -122,7 +122,7 @@ mod actors;
 pub use actors::actor_candidates;
 
 mod form_success;
-pub use form_success::set_form_success;
+pub use form_success::{set_form_success, set_success_destination};
 
 mod extract_section;
 pub use extract_section::extract_section;

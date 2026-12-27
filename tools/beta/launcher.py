@@ -9,6 +9,7 @@ import re
 import shutil
 import subprocess
 import sys
+import tarfile
 import tempfile
 from pathlib import Path
 
@@ -86,6 +87,72 @@ def describe(report):
 
 def packaged_flutter(report):
     return any(name.startswith("hug_flutter-") for name in report["previews"]["wheels"])
+
+
+def sample_archive(report):
+    """Only use the source archive pinned by this installation's receipt."""
+    item = report["candidate"].get("sdist")
+    if not item or not packaged_flutter(report):
+        return None
+    name, sha = item["name"], item["sha256"]
+    if not re.fullmatch(
+        r"hug-[0-9][a-zA-Z0-9.+_-]*\.tar\.gz", name
+    ) or not re.fullmatch("[a-f0-9]{64}", sha):
+        raise ValueError("Check the source archive receipt.")
+    return name, sha
+
+
+def sample_source(report, kind):
+    # Never extract a tree, execute a module, or copy a working database.
+    spec = sample_archive(report)
+    if not spec:
+        raise ValueError("No workshop samples in this version. Try hug-try blank.")
+    name, sha = spec
+    archive = HOME / "packages" / sha / name
+    if archive.parent.is_symlink() or not archive.is_file():
+        raise ValueError("No matching workshop archive. Try hug-try blank.")
+    source = {"records": "workshop_records/file.py", "team": "workshop_team/app.py"}[
+        kind
+    ]
+    member = name.removesuffix(".tar.gz") + "/examples/" + source
+    with regular(archive).open("rb") as stream:
+        if hashlib.file_digest(stream, "sha256").hexdigest() != sha:
+            raise ValueError("Workshop archive changed. Stage the verified pair again.")
+        stream.seek(0)
+        with tarfile.open(fileobj=stream, mode="r:gz") as files:
+            for entry in files:
+                if entry.name == member and entry.isfile() and entry.size <= 256 * 1024:
+                    return Path(source).name, files.extractfile(entry).read()
+    raise ValueError("This version lacks that sample. Try hug-try blank.")
+
+
+def new_project(kind):
+    """Use the calling shell's version even after an update or rollback."""
+    if kind not in {"records", "team", "blank"}:
+        raise ValueError("Choose records, team or blank.")
+    check_home(HOME)
+    projects = HOME / "projects"
+    if projects.is_symlink() or not projects.is_dir():
+        raise ValueError("Use the private beta's local projects folder.")
+    if os.environ.get("HUG_BETA_HOME") == str(HOME):
+        slot = Path(os.environ["VIRTUAL_ENV"])
+        if slot.parent != HOME / "versions" or not re.fullmatch(
+            "pair-[a-zA-Z0-9_-]+", slot.name
+        ):
+            raise ValueError("Reopen this beta terminal before creating a project.")
+    else:
+        slot = HOME / "versions" / active()["current"]
+    if slot.is_symlink():
+        raise ValueError("Use an installed beta version.")
+    report = read(slot / "pair.json")
+    validate(report)
+    sample = None if kind == "blank" else sample_source(report, kind)
+    folder = Path(tempfile.mkdtemp(dir=projects, prefix=kind + "-"))
+    if sample:
+        filename, data = sample
+        with (folder / filename).open("xb") as stream:
+            stream.write(data)
+    print(folder)
 
 
 def validate(report):
@@ -301,6 +368,9 @@ def preview_for(slot):
 
 def main(args):
     os.umask(0o077)
+    if len(args) == 2 and args[0] == "new":
+        new_project(args[1])
+        return
     if args in (["update"], ["rollback"]):
         switch(args[0])
         return
@@ -309,7 +379,7 @@ def main(args):
         args = args[1:]
     if args and args[0] not in ("hug", "python") and (previous or args != ["status"]):
         print(
-            "Use start [status | update | rollback | previous | hug ... | python ...]."
+            "Use start [status | update | rollback | previous | new records|team|blank | hug ... | python ...]."
         )
         return 2
     check_home(HOME)
@@ -390,6 +460,7 @@ if __name__ == "__main__":
         ValueError,
         TypeError,
         KeyError,
+        tarfile.TarError,
         subprocess.CalledProcessError,
     ) as error:
         print(f"Could not complete the requested action. {error}", file=sys.stderr)

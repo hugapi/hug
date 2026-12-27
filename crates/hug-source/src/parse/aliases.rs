@@ -14,7 +14,7 @@ pub(super) struct Aliases<'a> {
     pub(super) values: BTreeMap<&'a str, &'a Expr>,
     literal: Option<TextSize>,
     typing: Option<TextSize>,
-    hug: Option<TextSize>,
+    pub(super) hug: Option<TextSize>,
     annotated: Option<TextSize>,
     bytes_unbound: bool,
     str_unbound: bool,
@@ -139,13 +139,17 @@ pub(super) fn collect<'a>(
             _ => {}
         }
     }
-    if aliases.literal.is_some() || aliases.typing.is_some() || aliases.annotated.is_some() {
+    if aliases.hug.is_some()
+        || aliases.literal.is_some()
+        || aliases.typing.is_some()
+        || aliases.annotated.is_some()
+    {
         let names = bindings.get_or_insert_with(|| Names::collect(body));
         aliases.bytes_unbound = names.unbound("bytes");
         aliases.str_unbound = names.unbound("str");
         aliases.int_unbound = names.unbound("int");
         aliases.float_unbound = names.unbound("float");
-        if !names.unique("hug") {
+        if names.dynamic || !names.unique("hug") {
             aliases.hug = None;
         }
         if !names.unique("Annotated") {

@@ -12,6 +12,7 @@ use std::collections::{BTreeMap, BTreeSet};
 pub(super) struct Records<'a> {
     types: BTreeMap<&'a str, Record>,
     unbound_list: bool,
+    pub(super) unresolved: Vec<ruff_text_size::TextRange>,
     pub(super) lists: BTreeMap<TextSize, Vec<OutputField>>,
 }
 
@@ -100,6 +101,9 @@ impl Records<'_> {
                 .map(|leaf| {
                     let mut field = leaf.clone();
                     field.name = format!("{root}.{}", field.name);
+                    if let Some(rule) = &mut field.requirement {
+                        rule.field = format!("{root}.{}", rule.field);
+                    }
                     if let Some(source) = &mut field.requires_positive {
                         *source = format!("{root}.{source}");
                     }
@@ -136,7 +140,7 @@ fn dataclass(class: &StmtClassDef) -> bool {
     matches!(target, Expr::Name(n) if n.id == "dataclass")
 }
 
-// Only hug.require above a literal dataclass preserves its input shape.
+// Fixed dependencies and hug.require preserve the constructor shape.
 // Treat the named predicate as opaque. Trusted Python checks its parameters
 // and its implementation. Never copy predicate or message text to a view.
 fn supported_rules(class: &StmtClassDef, record: &mut Record, names: &Names, hug: bool) -> bool {
@@ -151,6 +155,9 @@ fn supported_rules(class: &StmtClassDef, record: &mut Record, names: &Names, hug
         let Expr::Call(call) = &rule.expression else {
             return false;
         };
+        if super::dependencies::recognized(call) {
+            return super::dependencies::apply(call, &mut record.leaves).is_some();
+        }
         if call.arguments.keywords.len() != 2 {
             return false;
         }
@@ -169,36 +176,11 @@ fn supported_rules(class: &StmtClassDef, record: &mut Record, names: &Names, hug
         {
             return false;
         }
-        let Some(index) = record.leaves.iter().position(|f| f.name == name) else {
+        if !record.leaves.iter().any(|f| f.name == name) {
             return false;
         };
         match (super::checks::member(call), call.arguments.args.as_slice()) {
             (Some("require"), [Expr::Name(predicate)]) => names.unique(predicate.id.as_str()),
-            (Some("requires_positive"), [Expr::StringLiteral(source)]) => {
-                let source = source.value.to_str();
-                if source.contains('.')
-                    || !record
-                        .columns
-                        .iter()
-                        .any(|f| f.name == source && f.kind == "int")
-                    || !record
-                        .leaves
-                        .iter()
-                        .any(|f| f.name == source && f.control == Some("number") && !f.reference)
-                {
-                    return false;
-                }
-
-                let switch = &mut record.leaves[index];
-                if switch.control != Some("checkbox")
-                    || switch.default.as_deref() != Some("False")
-                    || switch.requires_positive.is_some()
-                {
-                    return false;
-                }
-                switch.requires_positive = Some(source.to_owned());
-                true
-            }
             _ => false,
         }
     })
@@ -631,6 +613,13 @@ pub(super) fn collect<'a>(
                     ) {
                         if supported_rules(class, &mut record, names, hug) {
                             found.types.insert(name, record);
+                        } else if hug && names.unique("hug") {
+                            for decorator in &class.decorator_list {
+                                if matches!(&decorator.expression,Expr::Call(c) if super::dependencies::recognized(c))
+                                {
+                                    found.unresolved.push(decorator.range());
+                                }
+                            }
                         }
                     }
                 }

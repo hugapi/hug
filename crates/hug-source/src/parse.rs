@@ -10,6 +10,7 @@ mod aliases;
 mod bindings;
 mod bounds;
 mod checks;
+mod dependencies;
 mod enums;
 mod exports;
 mod files;
@@ -228,13 +229,15 @@ fn select_body(
         if function.decorator_list.iter().any(|d| matches!(&d.expression, Expr::Call(call) if checks::member(call) == Some("require"))) {
             warnings.push("A hug.require predicate is opaque to source inspection. Hug checks it only on submission.".into());
         }
-        // Each recognized hug.example decorator preserves the original function.
-        // Unresolved examples and other wrappers still merit a runtime check.
+        // Only resolved examples and fixed relationships preserve the
+        // signature. Opaque wrappers still need a trusted check.
+        let dependencies = dependencies::count(&fields);
         if function.decorator_list.len()
-            != examples
-                .iter()
-                .filter(|case| case.source == "decorator")
-                .count()
+            != dependencies
+                + examples
+                    .iter()
+                    .filter(|case| case.source == "decorator")
+                    .count()
         {
             warnings.push("Decorators may change the signature at runtime.".into());
         }
@@ -435,6 +438,13 @@ fn signature_with_aliases(
     {
         for field in &mut fields {
             field.trusted_literal = false;
+        }
+    }
+    if aliases.hug.is_some_and(|start| start < function.start()) {
+        for decorator in &function.decorator_list {
+            if let Expr::Call(call) = &decorator.expression {
+                dependencies::apply(call, &mut fields);
+            }
         }
     }
     (signature, fields)
@@ -699,6 +709,7 @@ fn parameter(
             .filter(|_| !redact)
             .and_then(|ty| bounds::duration(ty, aliases)),
         requires_positive: None,
+        requirement: None,
         raw_text_eligible: required && ty.is_none() && !redact && !name.contains('.'),
         literal_default,
         inferred_from_default: inferred && kind.is_some(),

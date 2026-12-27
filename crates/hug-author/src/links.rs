@@ -144,6 +144,10 @@ struct Incoming<'a> {
 impl<'a> SourceOrderVisitor<'a> for Incoming<'_> {
     fn visit_expr(&mut self, expr: &'a Expr) {
         if let Expr::Call(call) = expr {
+            if let Some(kw) = call.arguments.find_keyword("navigate_on_success") {
+                self.blocked |=
+                    !matches!(&kw.value,Expr::StringLiteral(s) if s.value.to_str()!=self.path);
+            }
             if matches!(&*call.func, Expr::Attribute(attr)
                 if attr.attr.as_str() == "link" && matches!(&*attr.value, Expr::Name(n) if n.id.as_str() == "hug"))
             {

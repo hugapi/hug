@@ -265,6 +265,65 @@ def record(cuts: list[Cut]):
         self.assertFalse(self.calls.exists())
         self.assertEqual(self.send(message)["result"], "A,2,True,None|B,3,False,007")
 
+    def test_success_destination_requires_the_writer_and_keeps_access_boundaries(self):
+        source = """from pathlib import Path
+import hug
+
+def save(amount: int):
+    with Path("calls").open("a") as f:
+        print(amount,file=f)
+
+@hug.page("/")
+def home():
+    return hug.form(save,navigate_on_success="/history")
+
+@hug.page("/history")
+def history():
+    Path("visited").touch()
+    return hug.text("Recent")
+
+def identify(request):
+    raise PermissionError
+"""
+        self.refuse(
+            "file.py",
+            source.replace(
+                '@hug.page("/history")',
+                '@hug.page("/history", provide={"_actor": identify})',
+            )
+            .replace("def history():", "def history(*, _actor):")
+            .replace(
+                "import hug", "import hug\ndef identify(request): raise PermissionError"
+            ),
+        )
+        self.refuse(
+            "file.py",
+            source.replace(
+                'navigate_on_success="/history"', 'navigate_on_success="/missing"'
+            ),
+        )
+        self.source.write_text(source)
+        self.start("file.py")
+        page = self.send(OPEN)
+        view = page["navigation"]["view"]
+        go = {"action": "navigate", "path": "/history", "view": view}
+        self.assertIn("error", self.send(go))
+        submit = {
+            "action": "submit",
+            "id": "save",
+            "view": view,
+            "values": {"amount": "bad"},
+        }
+        self.assertNotIn("next_page", self.send(submit))
+        self.assertFalse(self.calls.exists())
+        self.assertIn("error", self.send(go))
+        submit["values"]["amount"] = "10"
+        self.assertEqual(self.send(submit)["next_page"], "/history")
+        self.assertFalse((self.root / "visited").exists())
+        self.assertEqual(self.send(go)["root"]["text"], "Recent")
+        self.assertIn("error", self.send(submit))
+        self.assertEqual(self.calls.read_text(), "10\n")
+
     def test_form_appearance_and_prompt(self):
         (self.root / "hug.layout.toml").write_text("""[appearance."file.py"]
 version = 1

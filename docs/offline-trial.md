@@ -5,6 +5,30 @@ Save each version as `file.py`. Close the window or stop a server with
 Ctrl+C before changing code. Run only trusted files. Inspection and
 preview work without importing them.
 
+## Try the private beta examples
+
+In a Flutter beta shell with the matching examples installed, type
+`hug-try records`. Each `hug-try` command creates and enters a fresh
+private folder, prints the command to reopen it and leaves earlier
+work alone. No application code runs until you launch the app.
+
+1. Inspect `file.py` and open `hug design .`. Find the task fields.
+   Close studio and run `hug ui .`. Try a reminder at zero minutes,
+   correct it to 15 and save. The table shows a new timestamped task.
+   Close the app and run `hug web .` to check that the task is still there.
+   The reminder is a stored preference. It sends no alerts.
+2. Stop the server with Ctrl+C and type `hug-try team`. This is a
+   separate example with an empty history. Follow the printed steps for
+   [a shared workshop](workshop-team.md) in two local browser profiles.
+   Try editing one session in both profiles and saving both versions.
+3. Stop the server and type `hug-try blank` to start your own project.
+   Run `hug design .` to start visually or try the Python steps below.
+
+Keep these trials fictional. Choosing another example never copies your
+existing settings, credentials or data. The beta checks the source archive
+for the version in this shell. On older installations without the archive,
+use a new empty directory and follow the steps below.
+
 ## One input
 
 ```python

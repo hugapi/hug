@@ -85,6 +85,69 @@ is an implementation failure. Use this for public scalar operations and form
 actions. Keep authorization and transactional checks separate. Avoid effects
 in predicates. Static tools and live field validation never call them.
 
+## Require a value conditionally or order two dates
+
+Try `examples/workshop_rules/file.py` in an empty folder. One rule ties
+a handoff note to a status choice. A second allows the job to finish on
+its first day or later.
+
+```python
+from dataclasses import dataclass
+from datetime import date
+from typing import Literal
+
+import hug
+
+
+@hug.required_if("status", equals="Done", field="handoff", message="Leave a handoff note.")
+@hug.not_before("started", field="finished", message="Check the finish date.")
+@dataclass
+class Job:
+    title: str
+    started: date
+    status: Literal["Open", "Done"] = "Open"
+    finished: date | None = None
+    handoff: str = ""
+```
+
+In that folder run `hug ui save` or `hug web save`. Submit a job marked
+Done without a handoff. Enter a note and try an earlier finish. Neither
+submission writes a job. Change the finish to the start date and save.
+Use `hug run recent` to read the local SQLite file after closing the app.
+
+- For a non-null boolean trigger, omit `equals`. For example,
+  `@hug.required_if("flagged", field="note", message="Add a note.")`
+  checks the note when `flagged` is true. For a non-null string choice
+  use its exact public value. The target accepts ordinary text or a
+  nullable scalar. Null and blank text fail the active rule. Zero and
+  False count as values. To make an input omittable, still give it a
+  default such as `""` or `None`.
+- `not_before` compares two dates, two local times on the same day or
+  two datetimes. A nullable end may remain unset. The start must be
+  non-null. Dates can span days. For midnight crossings, use datetimes
+  instead of times. Local form datetimes have no time zone. Stored
+  datetimes require an offset and compare by instant.
+- Use one built-in dependency per target. A custom `hug.require`
+  predicate can check additional conditions. Both spellings work on
+  a function or above `@dataclass`.
+
+Source inspection shows verified field relationships under
+`requirement` in `hug inspect save --json`. Application messages and
+predicate code stay out of this static projection. An unresolved
+`HUG-RULE-001` means the declaration needs review. Source inspection
+cannot certify behavior. Flutter hints assist input. The CLI, HTTP POST
+and submitted forms check the converted values and defaults before
+invoking a handler. OpenAPI describes the individual inputs only.
+
+Direct Python calls and constructors keep their ordinary behavior.
+`Job("Desk", date.today(), status="Done")` constructs an object. A
+collection registered with this record class independently refuses
+to save it without a handoff. The store checks the proposed record on
+insert and correction, including unchanged fields. Rules on a function
+apply at its interface and do not automatically carry into storage.
+Changing a decorator does not retroactively validate existing rows or
+change rules in a running older process.
+
 ## Reuse a relationship on a record
 
 Place the same decorator **above** `@dataclass`. Name the public constructor

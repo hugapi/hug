@@ -124,6 +124,9 @@ pub(super) fn plain_or_constrained(f: &StmtFunctionDef) -> bool {
         let Expr::Call(c) = &d.expression else {
             return false;
         };
+        if super::super::dependencies::literal(c).is_some() {
+            return true;
+        }
         super::checks::member(c) == Some("require")
             && matches!(
                 c.arguments.args.as_slice(),

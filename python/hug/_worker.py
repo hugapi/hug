@@ -16,9 +16,9 @@ from ._errors import Busy
 from ._invariants import (
     Duration,
     PreconditionError,
-    availability,
     bounds,
     control,
+    control_rules,
     preconditions,
     requirements,
     result_bounds,
@@ -1160,11 +1160,12 @@ def _adapter(
     }
     for name in durations:
         del converters[name]
-    switches = availability(function, records, fields)
-    if references or checks or durations or switches:
+    switches, conditions = control_rules(function, records, fields)
+    if references or checks or durations or switches or conditions:
         fields = InputFields(fields, references, checks)
         fields.durations = durations
         fields.available = switches
+        fields.requirements = conditions
     check = preconditions(function, signature, fields, binding)
     positional = tuple(
         (p.name, p.default)

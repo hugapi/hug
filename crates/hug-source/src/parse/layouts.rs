@@ -921,6 +921,15 @@ impl Scope<'_> {
                     }
                     names.join(", ")
                 }
+                ("form", "navigate_on_success") => {
+                    let route = literal(expr)?;
+                    if !crate::literal_route(&route)
+                        || call.arguments.find_keyword("focus_on_success").is_some()
+                    {
+                        return None;
+                    }
+                    route
+                }
                 ("form", "focus_on_success") => {
                     let field = literal(expr)?;
                     if !node.fields.contains(&field) {

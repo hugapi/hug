@@ -6,6 +6,74 @@ import 'package:hug_flutter/application.dart';
 import 'package:material_ui/material_ui.dart';
 
 void main() {
+  testWidgets('only a confirmed write opens the linked list and reads once', (
+    tester,
+  ) async {
+    final messages = <String>[];
+    var saves = 0;
+    var visits = 0;
+    Future<Data> request(Data m) async {
+      messages.add(m['action']);
+      if (m['action'] == 'submit') {
+        saves++;
+        if (saves == 1) return {'error': 'Invalid amount.'};
+        return {'result': 'Saved', 'next_page': '/history'};
+      }
+      if (m['action'] == 'read')
+        return {
+          'rows': [
+            ['Entry'],
+          ],
+        };
+      if (m['action'] == 'navigate' && ++visits == 1)
+        return {'error': 'Cannot open history.'};
+      final home = m['action'] != 'navigate';
+      return {
+        'navigation': {
+          'route': home ? '/' : '/history',
+          'view': 'v${messages.length}',
+          'back': !home,
+          'menu': [],
+          'theme': {},
+        },
+        'root': home
+            ? {
+                'kind': 'form',
+                'title': 'New',
+                'id': 'save',
+                'button': 'Record',
+                'fields': [],
+              }
+            : {
+                'kind': 'table',
+                'id': 'list',
+                'title': 'History',
+                'columns': ['Name'],
+              },
+      };
+    }
+
+    await tester.pumpWidget(Application(request: request));
+    await tester.pumpAndSettle();
+    for (final expected in [
+      'Invalid amount.',
+      'Cannot open history.',
+      'Entry',
+    ]) {
+      await tester.tap(find.text('Record'));
+      await tester.pumpAndSettle();
+      expect(find.text(expected), findsOneWidget);
+    }
+    expect(messages, [
+      'open',
+      'submit',
+      'submit',
+      'navigate',
+      'submit',
+      'navigate',
+      'read',
+    ]);
+  });
   testWidgets(
     "inline link, keyboard Back and site menu retain a draft and isolate writes",
     (tester) async {
