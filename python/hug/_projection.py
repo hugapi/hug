@@ -7,6 +7,7 @@ from contextlib import contextmanager
 from contextvars import ContextVar
 from dataclasses import fields, is_dataclass
 from datetime import date, datetime, time
+from enum import EnumType
 from types import (
     BuiltinMethodType,
     MemberDescriptorType,
@@ -227,6 +228,25 @@ def compile_result(annotation, include=None, *, local_datetime=False):
             hint = NoneType
         origin = get_origin(hint)
         args = get_args(hint)
+        if isinstance(hint, EnumType):
+            from ._enums import Choices
+
+            try:
+                members = Choices(hint, path)
+            except ValueError as exc:
+                raise ProjectionError(str(exc)) from None
+            for label in members.members:
+                _scalar(label, str, path)
+
+            def enum_value(value, location, active):
+                try:
+                    return members.encode(value)
+                except ValueError:
+                    raise ProjectionError(
+                        f"{location}: expected a declared Enum member"
+                    ) from None
+
+            return enum_value
         if origin is Literal:
             if not args or not all(type(option) is str for option in args):
                 raise ProjectionError(f"{path}: use string Literal choices")
