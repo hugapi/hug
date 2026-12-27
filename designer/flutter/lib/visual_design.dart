@@ -583,6 +583,46 @@ class VisualDesign {
     return updated;
   }
 
+  /// Compare only editable settings. Never include signatures, samples,
+  /// approval IDs or implementation text in the presentation diff.
+  String compareLayout(VisualDesign disk) {
+    final changes = StringBuffer();
+    void compare(String path, dynamic before, dynamic after) {
+      if (before is Map && after is Map) {
+        for (final key in {...before.keys, ...after.keys}) {
+          compare(path.isEmpty ? key : '$path / $key', before[key], after[key]);
+        }
+        return;
+      }
+      if (before is List && after is List && before.length == after.length) {
+        for (var i = 0; i < before.length; i++) {
+          compare('$path [${i + 1}]', before[i], after[i]);
+        }
+        return;
+      }
+      if (before == after) return;
+      changes.writeln(path);
+      changes.writeln(
+        '  Disk   ${before == null ? "unset" : jsonEncode(before)}',
+      );
+      changes.writeln(
+        '  Draft  ${after == null ? "unset" : jsonEncode(after)}',
+      );
+    }
+
+    Data settings(VisualDesign m) => {
+      ...m.draft,
+      'appearance': {
+        for (final layer in m.layers) layer['scope']: layer['rules'],
+      },
+      'tools': m.source['targets'],
+    };
+    compare('', settings(disk), settings(this));
+    return changes.isEmpty
+        ? 'No differences in editable layout settings.'
+        : changes.toString();
+  }
+
   Data proposal() => {
     'op': 'adaptive_layout',
     'scope': scope,

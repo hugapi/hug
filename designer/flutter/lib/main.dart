@@ -507,11 +507,13 @@ class _EditorState extends State<Editor> {
           'Check these project-relative names in your file manager. Never follow links, execute commands or automatically replay recovery files.',
         ),
         for (final name in project['recovery'])
-          SelectableText(
-            jsonEncode(name).replaceAllMapped(
-              RegExp(r'[\u061c\u200e\u200f\u202a-\u202e\u2066-\u2069]'),
-              (match) =>
-                  '\\u${match[0]!.codeUnitAt(0).toRadixString(16).padLeft(4, "0")}',
+          SelectionArea(
+            child: Text(
+              jsonEncode(name).replaceAllMapped(
+                RegExp(r'[\u061c\u200e\u200f\u202a-\u202e\u2066-\u2069]'),
+                (match) =>
+                    '\\u${match[0]!.codeUnitAt(0).toRadixString(16).padLeft(4, "0")}',
+              ),
             ),
           ),
         const Text(

@@ -185,7 +185,7 @@ class _CanvasState extends State<_Canvas> {
     }
   }
 
-  Future<void> reload() async {
+  Future<void> reload({bool compare = false}) async {
     final catalog = await widget.request({'op': 'rescan'});
     final root = catalog['adaptive'] as Data?;
     Data? next = root;
@@ -205,6 +205,22 @@ class _CanvasState extends State<_Canvas> {
     }
     final fresh = VisualDesign(next['visual']);
     if (!mounted) return;
+    if (compare) {
+      if (!await _confirm(
+            context,
+            title: 'Compare draft with disk',
+            message: [
+              model.scope,
+              if (model.source['revision'] != fresh.source['revision']) 'The source or settings changed. Check Python and companion files separately.',
+              if (fresh.source['result_reset'] != null) 'Disk shows a proposed result reset because the saved mapping is invalid.',
+              'Reloading replaces your draft. Cancel to keep your edits.',
+            ].join('\n\n'),
+            diff: model.compareLayout(fresh),
+            accept: 'Reload from disk',
+          ) ||
+          !mounted)
+        return;
+    }
     setState(() {
       plan = next!;
       model = fresh;
@@ -220,17 +236,7 @@ class _CanvasState extends State<_Canvas> {
     });
   }
 
-  Future<void> refresh() => guard(() async {
-    if (model.dirty &&
-        !await _confirm(
-          context,
-          title: 'Replace draft with saved design?',
-          message: 'Reloading removes your edits. Cancel to keep working.',
-          accept: 'Reload from disk',
-        ))
-      return;
-    await reload();
-  });
+  Future<void> refresh() => guard(() => reload(compare: model.dirty));
 
   Future<void> review({bool history = false}) => guard(() async {
     if (blank && !history) {
@@ -473,7 +479,11 @@ class _CanvasState extends State<_Canvas> {
                   ),
                 ),
               if (!blank && !creating)
-                action('Refresh from disk', Icons.refresh, refresh),
+                action(
+                  model.dirty ? 'Compare draft with disk' : 'Refresh from disk',
+                  model.dirty ? Icons.difference_outlined : Icons.refresh,
+                  refresh,
+                ),
               action(
                 'Undo',
                 Icons.undo,

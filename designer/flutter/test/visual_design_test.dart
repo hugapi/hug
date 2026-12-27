@@ -49,6 +49,21 @@ Data visualSource() => {
 };
 
 void main() {
+  test('Compare only presentation values and preserve both revisions', () {
+    final model = VisualDesign(visualSource());
+    final disk = VisualDesign(visualSource()..['revision'] = 'nonpublic-token');
+    expect(model.compareLayout(disk), contains('No differences'));
+    model.exclude(exportKey);
+    disk.draft['layout'] = 'stack';
+    final before = jsonEncode(model.proposal());
+    final diff = model.compareLayout(disk);
+    expect(diff, contains('Disk   "stack"'));
+    expect(diff, contains(exportKey));
+    expect(diff, isNot(contains('nonpublic-token')));
+    expect(jsonEncode(model.proposal()), before);
+    expect(disk.hidden, isEmpty);
+  });
+
   test('Content above an automatic module keeps the tail inferred', () {
     final design = VisualDesign(visualSource());
     expect(design.preview.map((b) => b['target']), [create, result, exportKey]);
