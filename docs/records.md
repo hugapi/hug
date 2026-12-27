@@ -373,7 +373,7 @@ to read the list. The app applies the declared public result checks.
 A failed read never resubmits the form.
 
 A function that filters, calls a database, runs other code or takes
-parameters stays an explicit action. Its `list[Activity]` result still
+parameters stays an explicit action unless you opt into `hug.refresh` below. Its `list[Activity]` result still
 uses a table after submission. Use an authored [reactive
 page](2.-message-board.md) to connect more complex reads and writes.
 
@@ -425,10 +425,26 @@ to read repeatedly. Neither static inspection nor opening an inert preview
 runs it. Launching either function by itself does not run the other.
 Direct Python calls stay independent.
 
-Use a parameterless reader returning at most 100 records. The collection
+Return at most 100 records from a linked list reader. The collection
 returns the latest 20 by default. For two writers, use
 `hug.refresh(recent, after=(add, correct))`. Multiple readers can follow
 one writer. Never use a reader as a writer in another connection.
+
+To filter the records workshop, replace its `recent` function and keep
+`hug.refresh(recent, after=record)`. No page setup is needed.
+
+```python
+def recent(*, station: Literal["All", "Bench", "Lathe"] = "All") -> list[Task]:
+    where = {} if station == "All" else {"station": station}
+    return list(_tasks.recent(where=where).items)
+```
+
+Each optional keyword-only string Literal becomes a filter. The initial
+read uses its declared default. Apply a choice to change the view. Saving
+another task refreshes the applied station. An unapplied choice remains a
+draft. The worker rejects other values before calling the reader. For
+arbitrary search inputs or dates, use a separate function returning the
+same list and submit it deliberately. A filter is never an access check.
 
 Start with `hug.store.memory()` for a disposable session. Choosing a file
 persists subsequent writes. Existing in-memory entries are separate.

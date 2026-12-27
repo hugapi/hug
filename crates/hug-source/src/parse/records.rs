@@ -668,13 +668,18 @@ pub(super) fn collect<'a>(
         }
     }
     if hug && !found.lists.is_empty() && bindings.as_ref().is_some_and(|n| n.unique("hug")) {
-        refreshes(body, exports, &mut found);
+        refreshes(body, exports, &mut found, aliases);
     }
     found
 }
 
 /// Read direct declarations without importing the module or following aliases.
-fn refreshes(body: &[Stmt], exports: &Exports<'_>, records: &mut Records<'_>) {
+fn refreshes(
+    body: &[Stmt],
+    exports: &Exports<'_>,
+    records: &mut Records<'_>,
+    aliases: &Aliases<'_>,
+) {
     let mut public = BTreeMap::new();
     let mut imported = false;
     for stmt in body {
@@ -718,7 +723,13 @@ fn refreshes(body: &[Stmt], exports: &Exports<'_>, records: &mut Records<'_>) {
                     value => std::slice::from_ref(value),
                 };
                 let mut seen = BTreeSet::from([reader.id.as_str()]);
-                if row.after.is_empty() && f.parameters.iter().next().is_none() && !writers.is_empty() && writers.iter().all(
+                let count = f.parameters.iter().count();
+                let filters = count == 0
+                    || (count == f.parameters.kwonlyargs.len() && {
+                        let (_, fields) = super::signature_with_aliases(f, aliases);
+                        fields.len() == count && fields.iter().all(StaticField::table_filter)
+                    });
+                if row.after.is_empty() && filters && !writers.is_empty() && writers.iter().all(
                     |writer| matches!(writer, Expr::Name(w) if public.contains_key(w.id.as_str()) && seen.insert(w.id.as_str())),
                 ) {
                     for writer in writers {

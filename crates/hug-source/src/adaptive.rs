@@ -67,7 +67,7 @@ pub fn exclusion(symbol: &Symbol) -> Option<&'static str> {
             .iter()
             .any(|f| f.name.contains('.') || f.reference || !f.item_fields.is_empty())
         && symbol.fields.iter().all(|f| f.control.is_some());
-    if (!symbol.example_eligible && !record_form) || symbol.requires_private_input {
+    if (!symbol.example_eligible && !record_form) || symbol.has_private_input {
         return Some("Use a function with supported public inputs.");
     }
     if symbol

@@ -294,6 +294,10 @@ fn select_body(
             is_async: function.is_async,
             fields,
             requires_private_input: requires_private_input(function),
+            has_private_input: function
+                .parameters
+                .iter()
+                .any(|p| p.name().starts_with('_')),
             authored_surfaces,
             warnings,
             script: script.clone(),
