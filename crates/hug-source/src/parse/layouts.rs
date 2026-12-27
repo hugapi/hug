@@ -183,7 +183,44 @@ pub fn pages_in_workspace(
     text: &str,
     files: &BTreeMap<String, String>,
 ) -> Result<Vec<PageLayout>, String> {
-    project(path, text, files, None, None)
+    project(path, text, files, None, None, None)
+}
+
+/// Separate read-only evidence. Ordinary page editing still treats parameterized
+/// factories as opaque. A route parameter never grants access to a record.
+#[derive(Clone, Debug)]
+pub struct NumericPage {
+    pub layout: PageLayout,
+    pub parameter: String,
+}
+
+fn final_parameter(template: &str) -> Option<&str> {
+    let names = hug_core::route::parameters(template).ok()?;
+    let [name] = names.as_slice() else {
+        return None;
+    };
+    template.ends_with(&format!("/{{{name}}}")).then_some(*name)
+}
+
+/// The trial admits canonical unsigned decimal ID spellings in signed 32-bit range.
+pub fn numeric_page_path(template: &str, parameter: &str, value: &str) -> Result<String, String> {
+    if final_parameter(template) != Some(parameter) {
+        return Err("Choose the single final parameter of the reviewed page.".into());
+    }
+    if !value
+        .parse::<i32>()
+        .is_ok_and(|n| n >= 0 && n.to_string() == value)
+    {
+        return Err("Enter an ID from 0 to 2147483647 without signs or leading zeros.".into());
+    }
+    Ok(format!("{}/{value}", template.rsplit_once('/').unwrap().0))
+}
+
+pub fn numeric_pages_from_text(path: &Path, text: &str) -> Result<Vec<NumericPage>, String> {
+    let mut numeric = Vec::new();
+    project(path, text, &BTreeMap::new(), None, None, Some(&mut numeric))?;
+    numeric.sort_by_key(|p| p.layout.line);
+    Ok(numeric)
 }
 
 fn project(
@@ -192,6 +229,7 @@ fn project(
     files: &BTreeMap<String, String>,
     mut catalog: Option<&mut actor::Catalog>,
     sections: Option<(&mut BTreeMap<String, Section>, sections::ScopeKind)>,
+    mut numeric: Option<&mut Vec<NumericPage>>,
 ) -> Result<Vec<PageLayout>, String> {
     if catalog.is_some() {
         let Some(name) = path.to_str() else {
@@ -338,6 +376,36 @@ fn project(
                 route_span,
                 root,
             };
+            if let Some(out) = numeric.as_deref_mut() {
+                if let ([arg], Some(parameter)) = (
+                    function.parameters.args.as_slice(),
+                    page.route.as_deref().and_then(final_parameter),
+                ) {
+                    if page.route_span.is_some()
+                        && !function.is_async
+                        && !name.starts_with('_')
+                        && names.unique("hug")
+                        && names.unbound("int")
+                        && function.parameters.len() == 1
+                        && arg.name().as_str() == parameter
+                        && parameter != "hug"
+                        && !functions.contains_key(parameter)
+                        && !imported.contains_key(parameter)
+                        && arg.default.is_none()
+                        && matches!(arg.parameter.annotation(), Some(Expr::Name(n)) if n.id == "int")
+                        && args.args.len() + args.keywords.len() == 1
+                    {
+                        let mut layout = page.clone();
+                        layout.root = scope
+                            .layout(function)
+                            .unwrap_or_else(|| LayoutNode::opaque(function));
+                        out.push(NumericPage {
+                            layout,
+                            parameter: parameter.into(),
+                        });
+                    }
+                }
+            }
             // Guarded factories have opaque roots here. Resolve controls only
             // through the existing provider proof, never through plain layout.
             if let Some(catalog) = catalog

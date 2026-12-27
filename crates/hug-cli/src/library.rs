@@ -105,6 +105,7 @@ impl Selection {
 #[derive(Default)]
 pub(super) struct ModuleOptions {
     root_requires_context: bool,
+    numeric_pages: Vec<Value>,
     pub launch: Option<(&'static str, hug_source::adaptive::ReviewedModule)>,
     pub sections: Vec<hug_source::adaptive::Section>,
     pub layout: Option<String>,
@@ -180,6 +181,13 @@ pub(super) fn module_options(root: &Path, module: &str) -> ModuleOptions {
                                     .any(|s| s.name == p.name && s.has_private_input)
                         })
                     });
+            }
+            if let Ok(text) = std::fs::read_to_string(&review.path) {
+                for page in
+                    hug_source::numeric_pages_from_text(&review.path, &text).unwrap_or_default()
+                {
+                    options.numeric_pages.push(json!({"route":page.layout.route,"name":page.layout.name,"parameter":page.parameter}));
+                }
             }
             options.launch = Some(("page", review));
         }
@@ -543,6 +551,9 @@ pub fn run(mut args: impl Iterator<Item = String>) -> Result<u8, String> {
                         data["independent"] = json!(options.independent);
                     }
                 }
+            }
+            if !options.numeric_pages.is_empty() {
+                data["numeric_pages"] = json!(options.numeric_pages);
             }
             if options.root_requires_context {
                 data["root_requires_context"] = json!(true);

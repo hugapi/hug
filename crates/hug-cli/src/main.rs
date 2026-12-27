@@ -276,6 +276,7 @@ fn dispatch() -> Result<u8, String> {
     let mut types = std::collections::BTreeMap::new();
     let mut sign_in = false;
     let mut page = None;
+    let mut page_param = None;
     let mut ui_option = |flag: &str,
                          rest: &mut dyn Iterator<Item = String>|
      -> Result<(), String> {
@@ -329,10 +330,14 @@ fn dispatch() -> Result<u8, String> {
             "--page" if page.is_none() => {
                 page = Some(
                     rest.next()
-                        .filter(|s| {
-                            hug_core::route::parameters(s).is_ok_and(|args| args.is_empty())
-                        })
+                        .filter(|s| hug_core::route::parameters(s).is_ok())
                         .ok_or("Use --page with a fixed local route such as /review.")?,
+                );
+            }
+            "--page-param" if page_param.is_none() => {
+                page_param = Some(
+                    rest.next()
+                        .ok_or("Supply one page ID, such as book_id=7.")?,
                 );
             }
             "--sign-in" if !sign_in => sign_in = true,
@@ -363,6 +368,7 @@ fn dispatch() -> Result<u8, String> {
                     | "--no-open"
                     | "--sign-in"
                     | "--page"
+                    | "--page-param"
                     | "--library-root"
                     | "--library-review"
                     | "--project-alias-review"
@@ -390,6 +396,30 @@ fn dispatch() -> Result<u8, String> {
     if ui {
         while let Some(flag) = args.next() {
             ui_option(&flag, &mut args)?;
+        }
+        if let Some(raw) = page_param {
+            if project_review.is_none()
+                || sign_in
+                || html
+                || preview_only
+                || project_browser
+                || trust_library
+                || library_root.is_some()
+                || !target.ends_with(".py")
+            {
+                return Err("Review a single public Flutter page before supplying an ID.".into());
+            }
+            let (parameter, value) = raw
+                .split_once('=')
+                .ok_or("Supply one page ID, such as book_id=7.")?;
+            source::numeric_page_path(
+                page.as_deref()
+                    .ok_or("Choose a reviewed --page template.")?,
+                parameter,
+                value,
+            )?;
+        } else if page.as_deref().is_some_and(|s| s.contains('{')) {
+            return Err("Use --page with a fixed local route such as /review. Review a numeric page and supply --page-param for a template.".into());
         }
         if project_browser || package.is_some() {
             if !project_browser

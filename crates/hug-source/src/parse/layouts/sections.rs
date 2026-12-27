@@ -138,6 +138,7 @@ pub(super) fn catalog(
         files,
         Some(&mut actors),
         Some((&mut index, kind)),
+        None,
     )?;
     if kind != ScopeKind::Display {
         super::tables::check_pages(&index, &mut pages, &mut actors)?;
