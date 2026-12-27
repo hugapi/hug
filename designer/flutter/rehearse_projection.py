@@ -8,54 +8,10 @@ from pathlib import Path
 from playwright.sync_api import expect, sync_playwright
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
+from projection_fixture import LABEL, MODULE, RULES, SOURCE, settings
 from rehearse import button, enter, visit
 from rehearse_visual import safe
 
-MODULE = "inventory.py"
-SOURCE = b"""from dataclasses import dataclass, field
-from datetime import date
-from pathlib import Path
-
-@dataclass
-class Part:
-    label: str
-    units: int
-    day: date
-    shelf: str
-    _internal: str = field(default='private-example', init=False)
-
-
-_parts: list[Part] = [
-    Part('Hinge', 72, date(2031,5,2), 'Cabinet'),
-    Part('Bolt', 54, date(2031,5,3), 'Locker'),
-]
-
-
-def store(part: Part):
-    Path('written').touch()
-    _parts.append(part)
-
-
-def stock() -> list[Part]:
-    return _parts
-"""
-
-RULES = {
-    "calendar": 'title="label"\ntime="day"',
-    "chart": 'title="label"\nmetric="units"',
-    "selection": 'title="label"',
-    "custom": 'title="label"\nbadge="units"\nformat="uppercase"\ncompanion="table"',
-    "json": "",
-    "grid": 'title="label"',
-    "cards": 'title="label"',
-    "list": 'title="label"',
-    "timeline": 'title="label"\ntime="day"',
-    "table": "",
-    "auto": "",
-    "summary": 'metric="units"',
-}
-
-LABEL = "Search this page · Stock"
 DATE = "Friday, May 2, 2031"
 
 
@@ -169,20 +125,11 @@ def check(page, kind):
 
 def trial(browser, root, app, repeat_clear):
     (root / MODULE).write_bytes(SOURCE)
-    for kind, rule in RULES.items():
+    for kind in RULES:
         if repeat_clear and kind != "table":
             continue
         print("Checking", kind, flush=True)
-        layout = f"""[modules."inventory.py"]
-layout="stack"
-[visual."inventory.py"]
-version=1
-[visual."inventory.py".results."inventory.py:stock".shared]
-kind="{kind}"
-fields=["label","units","day"]
-search=true
-{rule}
-"""
+        layout = settings(kind)
         (root / "hug.layout.toml").write_text(layout, encoding="utf-8")
         with visit(browser, root, [app, "hug", "web", "--no-open", MODULE]) as page:
             check(page, kind)

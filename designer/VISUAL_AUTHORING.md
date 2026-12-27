@@ -138,9 +138,9 @@ Review the diff in `hug.layout.toml`. Resize the running app across
 - [x] Enable search in both studio hosts, save, then filter and clear a
   loaded table in independent Linux and Chromium apps. Exclude omitted
   author values. Preserve a live browser query on resize.
-- [x] Check projected search and accessible text across twelve independent
-  Chromium result views. Verify page-local selection in Chromium and Linux.
-- [ ] Check tooltip text and the complete Linux result gallery. Check
+- [x] Check projected search and accessible text across the same twelve
+  result views and verify page-local selection in Chromium and Linux.
+- [ ] Check tooltip text and pagination across the gallery. Check
   limits, number formats, badges, grouping and reuse across both hosts.
 - [x] Verify confirmation, clear, retain, focus, success navigation,
   guarded row correction and stale refusal. Check applied versus draft
@@ -905,7 +905,11 @@ summary over the same two fictional inventory records. The eleven
 searchable views matched visible values and ignored an omitted shelf
 and a private field. The chart ignored an unused date. Summary exposed
 only the aggregate and no search. The search checks observed no POSTs.
-The test checks the browser accessibility tree, not speech output.
+A second rehearsal launched each view with `hug ui` under private KWin.
+It checked the same omitted and private values through AT-SPI, opened
+selected records and calendar days, cleared the query and searched again.
+The Linux and Chromium checks inspect accessible labels. Speech output
+and pointer hover tooltips still need separate checks.
 
 After a pointer click on **Clear search**, an earlier build could accept
 text in the browser while leaving the old rows visible. The fix renews
@@ -924,6 +928,7 @@ widget tests and 13 installed studio host checks passed.
 
 ```sh
 python -IB flutter/rehearse_projection.py "$runtime"
+python -IB flutter/rehearse_projection_native.py "$studio"
 python -IB flutter/rehearse_select_native.py "$studio"
 python -IB ../flutter/test_record_search_live.py --launcher "$runtime"
 ```

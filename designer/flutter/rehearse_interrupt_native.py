@@ -43,6 +43,7 @@ def sandbox(launcher, projects, *, scenario="interrupt"):
         "move": "rehearse_move_native.py",
         "measure": "rehearse_measure_native.py",
         "search": "rehearse_search_native.py",
+        "projection": "rehearse_projection_native.py",
         "select": "rehearse_select_native.py",
         "resize": "rehearse_resize_native.py",
         "geometry": "rehearse_geometry_native.py",
@@ -52,6 +53,7 @@ def sandbox(launcher, projects, *, scenario="interrupt"):
         "resize",
         "search",
         "select",
+        "projection",
         "linked",
         "multi",
         "move",
@@ -62,6 +64,7 @@ def sandbox(launcher, projects, *, scenario="interrupt"):
         "geometry",
         "resize",
         "select",
+        "projection",
         "search",
         "linked",
         "multi",
@@ -71,6 +74,14 @@ def sandbox(launcher, projects, *, scenario="interrupt"):
             path = launcher.with_name(name)
             assert path.exists() and not path.is_symlink()
             mounts.extend(["--ro-bind", path, path])
+    if scenario == "projection":
+        mounts.extend(
+            [
+                "--ro-bind",
+                HERE / "projection_fixture.py",
+                "/trial/projection_fixture.py",
+            ]
+        )
     if scenario in {"geometry", "resize"}:
         mounts.extend(
             ["--ro-bind", HERE / "fixtures/proportions.toml", "/trial/proportions.toml"]
