@@ -173,7 +173,9 @@ class _Collection(Generic[_T]):
             ) from None
 
     def _decode(self, payload, decode):
-        data = self._values(payload, decode)
+        return self._restore(self._values(payload, decode))
+
+    def _restore(self, data):
         # A read restores exactly the declared snapshot. Running __init__ or
         # __post_init__ again could transform values or repeat a side effect.
         snapshot = object.__new__(self._record)
@@ -355,11 +357,17 @@ class _Collection(Generic[_T]):
         *,
         where=None,
         between=None,
+        contains=None,
         oldest_first: bool = False,
     ) -> Page[_T]:
         """Read 1–100 records in insertion order, newest first by default."""
         page = self.snapshots(
-            cursor, limit, where=where, between=between, oldest_first=oldest_first
+            cursor,
+            limit,
+            where=where,
+            between=between,
+            contains=contains,
+            oldest_first=oldest_first,
         )
         return page.map(lambda item: item.record)
 
@@ -370,9 +378,10 @@ class _Collection(Generic[_T]):
         *,
         where=None,
         between=None,
+        contains=None,
         oldest_first: bool = False,
     ) -> Page[Snapshot[_T]]:
-        """Include identity and revision. Match equal fields and half-open ranges before paging."""
+        """Match equality, half-open ranges and casefolded text before paging."""
         if type(limit) is not int or not 1 <= limit <= 100:
             raise ValueError("Choose a limit from 1 to 100.")
         if type(oldest_first) is not bool:
@@ -390,8 +399,45 @@ class _Collection(Generic[_T]):
                 raise ValueError(_BAD_CURSOR)
             boundary = int(cursor)
 
+        items = []
+        with self._matching(
+            where, between, contains, boundary, oldest_first, limit + 1
+        ) as matches:
+            for identifier, revision, data in matches:
+                if len(items) == limit:
+                    return Page(items, str(items[-1].id))
+                items.append(Snapshot(identifier, revision, self._restore(data)))
+        return Page(items)
+
+    def count(self, *, where=None, between=None, contains=None) -> int:
+        """Count all matching records in one read, independent of page size."""
+        with self._matching(where, between, contains) as matches:
+            return sum(1 for _ in matches)
+
+    def sum(
+        self, field: str, *, where=None, between=None, contains=None
+    ) -> int | float:
+        """Total a numeric field over all matches, skipping None and starting at zero."""
+        kind = self._fields.get(field)
+        if kind not in (int, float):
+            raise ValueError("Choose an int or float field to sum.")
+        with self._matching(where, between, contains) as matches:
+            values = (row[field] for _, _, row in matches if row[field] is not None)
+            return math.fsum(values) if kind is float else sum(values)
+
+    @contextmanager
+    def _matching(
+        self, where, between, contains, boundary=None, oldest_first=False, count=-1
+    ):
         where = {} if where is None else dict(where)
         between = {} if between is None else dict(between)
+        contains = {} if contains is None else dict(contains)
+        for key, part in contains.items():
+            if self._fields.get(key) is not str or type(part) is not str:
+                raise ValueError(
+                    "Use a declared text field and a text substring for contains."
+                )
+            contains[key] = part.casefold()
         for key, value in where.items():
             self._validate_field(key, value)
             where[key] = _comparable(value)
@@ -402,8 +448,27 @@ class _Collection(Generic[_T]):
             if start is None or stop is None or start >= stop:
                 raise ValueError("Choose a range with a start before its end.")
 
-        items = []
-        decode = None
+        def matches(rows):
+            decode = None
+            for identifier, revision, payload in rows:
+                # Share one parser per nonempty read, never across concurrent reads.
+                if decode is None:
+                    decode = json.JSONDecoder(object_pairs_hook=_unique_fields).decode
+                data = self._values(payload, decode)
+                if any(_comparable(data[k]) != v for k, v in where.items()):
+                    continue
+                if any(
+                    data[k] is None or not lo <= _comparable(data[k]) < hi
+                    for k, (lo, hi) in between.items()
+                ):
+                    continue
+                if any(
+                    data[k] is None or part not in data[k].casefold()
+                    for k, part in contains.items()
+                ):
+                    continue
+                yield _positive(identifier), _positive(revision), data
+
         with self._database._transaction() as db:
             rows = self._database._rows(
                 db,
@@ -411,26 +476,9 @@ class _Collection(Generic[_T]):
                 self._schema,
                 boundary,
                 oldest_first,
-                -1 if where or between else limit + 1,
+                -1 if where or between or contains else count,
             )
-            for identifier, revision, payload in rows:
-                # Share the parser across this page only, never across concurrent reads.
-                if decode is None:
-                    decode = json.JSONDecoder(object_pairs_hook=_unique_fields).decode
-                record = self._decode(payload, decode)
-                if any(_comparable(getattr(record, k)) != v for k, v in where.items()):
-                    continue
-                if any(
-                    (v := getattr(record, k)) is None or not lo <= _comparable(v) < hi
-                    for k, (lo, hi) in between.items()
-                ):
-                    continue
-                if len(items) == limit:
-                    return Page(items, str(items[-1].id))
-                items.append(
-                    Snapshot(_positive(identifier), _positive(revision), record)
-                )
-        return Page(items)
+            yield matches(rows)
 
 
 class _SQLite:
