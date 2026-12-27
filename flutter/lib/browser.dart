@@ -89,8 +89,9 @@ Future<Map<String, dynamic>> request(Map<String, dynamic> message) async {
     return {
       'root': <String, dynamic>{
         'kind': 'text',
-        'text':
-            'Reopen the original private link printed by hug in your terminal.',
+        'text': Uri.base.path == '/install/'
+            ? 'Reload this shortcut and enter the current private link for this address.'
+            : 'Reopen the original private link printed by hug in your terminal.',
       },
     };
   }

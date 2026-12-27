@@ -6,6 +6,42 @@ reverse proxy. Both Chromium contexts run on one machine. It does not connect
 phones, offer a LAN listener, install certificates or enable remote deployment.
 The [Rust HTTP service deployment guide](../docs/proxy.md) covers a different server.
 
+## Private app shortcut
+
+For the signed-in Flutter application on a dedicated, trusted HTTPS origin,
+open **/install/** at the root of that origin. Check the displayed address.
+Use the browser's install or home screen menu if offered. To open the app,
+paste the current full private HTTPS link for that same address, choose
+**Continue to sign in**, then sign in as a member. A new launch requires both
+steps. Reload after a stale link and obtain the current link from the operator.
+Never paste a private link into an unfamiliar origin.
+
+The ordinary local worker uses a temporary port. It does not advertise
+installation or offer a link field over HTTP, even on loopback. The laboratory
+uses a short-lived HTTPS origin only to rehearse these steps. A real shortcut
+needs the same trusted origin for its lifetime. Retiring a service means
+retiring the shortcut, too. This experiment grants no remote access.
+
+The browser can retain the generic name, icon, origin and launch path.
+The [manifest identity](https://developer.mozilla.org/en-US/docs/Web/Progressive_web_apps/Manifest/Reference/id),
+scope and [start URL](https://developer.mozilla.org/en-US/docs/Web/Progressive_web_apps/Manifest/Reference/start_url)
+all use `/install/`. The local icons are 192 and 512 pixels. The shortcut
+never navigates to the pasted link. It checks the exact origin and format,
+clears the field and hands the credential to the current Flutter client in
+memory. Existing server checks and member authentication still apply.
+Clipboard history, browser extensions and password managers are outside the
+application's control.
+
+Ordinary direct links remain available. The app clears the fragment before
+booting Flutter, but a browser can retain the original URL internally. Chrome
+retained a typed direct link in its navigation metadata during this test.
+Use the shortcut entry for a launch without a credential in browser navigation.
+
+This is an online shortcut. The client registers no service worker, queues no
+writes and does not cache personal records for offline use. A disconnected cold
+start fails. Reconnect before reopening. Installation support and menu wording
+[vary by browser](https://developer.mozilla.org/en-US/docs/Web/Progressive_web_apps/Guides/Making_PWAs_installable).
+
 ## Reproduce
 
 Use a checkout with Caddy 2, OpenSSL, Bubblewrap, Chrome and two disposable
@@ -78,3 +114,28 @@ passed the following checks in an isolated network namespace.
 This leaves real device browsers, remote authentication, durable sharing and
 a production Flutter server unverified. The trial header and pinned test key
 belong to this isolated driver only.
+
+## Shortcut rehearsal
+
+With core `0090e687`, the installed `6c37d740` renderer and a second build
+including the stale-link recovery message, `tools/check_flutter_proxy.py`
+also ran [the private shell checks](../flutter/test_web_shell.py).
+
+- Chrome reported no installability errors in a temporary, non-incognito
+  profile inside the network namespace. Both icons decoded at the declared
+  sizes. A cold offline reload failed with the disconnected network error.
+- In a separate 320-pixel context, opening the shortcut made no session POST.
+  A different origin, query parameter and truncated link failed locally.
+  A stale credential reached only the open check and requested a fresh link.
+  A current link still required member sign-in. Reload showed the empty
+  entry screen again.
+- The shortcut's navigation entries, including typed URLs, contained neither
+  the private link nor the member code. The rehearsal checked cookies, web
+  storage, IndexedDB, Cache Storage and service worker registrations. All
+  remained empty. Observed responses used `no-store` and all requests stayed
+  on the private origin. The separate direct-link test checked cleaned
+  navigation URLs with the typed-link limitation explained above.
+
+No installation was performed. Device launch behavior, home screen icons,
+mobile browser credential managers and behavior after OS eviction remain
+unverified.
