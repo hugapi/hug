@@ -28,7 +28,7 @@ The fixture keeps a list in memory. Each new process starts empty. Python
 generates the timestamp. The exclusion changes this layout only. Opening
 `hug design activities.py:export_activity` still selects the function.
 
-## Acceptance checklist through build ah
+## Acceptance checklist through build aj
 
 ### Code first
 
@@ -603,6 +603,30 @@ and opened the Insert content menu with its first command focused.
 Fourteen widget cases exercised all seven containers, checked unique
 copy IDs and undid six successive edits. The browser trial then
 found that Ctrl+Z could stop working after canceling review with Escape.
+
+Build ai (`112d62f5`) restored focus after canceling review. The installed
+Linux AT-SPI trial selected the enclosing East column from the path,
+checked its Run target, moved a heading, undid and redid the edit, then
+verified the saved heading in a separate desktop application. A later
+Chromium case against ai found a stale Run destination after renaming
+a Python parameter with studio open.
+
+Build aj (`9e105a63`, core `d5181998`) corrected that case. Linux x86-64
+studio wheel SHA256
+`9f57aae0047c011e1fcea4c94eb9f26132c14e71f4575a67a0c6ba177a1008f6`.
+All 246 Flutter tests and 13 installed web host checks passed.
+
+* In Chromium, Shift+Tab reached Selection path. Enter, Escape and Enter
+  reopened it. Tab and Enter selected the intended column among two
+  named Room. The reviewed launch referred to its exact ID. Cancel
+  left both source and layout unchanged. A forward-only test bounded
+  to 85 Tab presses did not reach the path from inside the layer list.
+* Renaming a parameter externally retained its enclosing tool and removed
+  the obsolete field destination on refresh. Rebinding the same placement
+  to a different function cleared the selection.
+* Canceling review returned focus to Gap. The keyboard-only palette
+  trial inserted a paragraph, reviewed it with Ctrl+S, canceled with
+  Escape and undid it with Ctrl+Z. No presentation file was created.
 
 ### Reproduce the browser checks
 

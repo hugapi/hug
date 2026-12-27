@@ -10,7 +10,7 @@ from playwright.sync_api import expect, sync_playwright
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 from rehearse import button, visit
 from rehearse_focus import review
-from rehearse_layer_move import DESIGN, TITLE
+from rehearse_layer_move import DESIGN, TITLE, focus
 from rehearse_visual import MODULE, canvas, click, fixture
 
 
@@ -24,9 +24,17 @@ def trial(page):
     expect(button(page, "Run from block intro")).to_be_enabled()
     expect(trail(page)).to_contain_text(TITLE)
     click(page, "Right here text")
-    trail(page).click()
-    expect(page.get_by_role("menuitem").first).to_be_visible(timeout=2500)
-    page.get_by_role("menuitem", name="1. Room column · east", exact=True).click()
+    focus(page, trail(page), reverse=True)
+    page.keyboard.press("Enter")
+    parent = page.get_by_role("menuitem", name="1. Room column · east", exact=True)
+    expect(parent).to_be_visible()
+    page.keyboard.press("Escape")
+    expect(parent).to_have_count(0)
+    expect(button(page, "Run from block label")).to_be_enabled()
+    page.keyboard.press("Enter")
+    expect(parent).to_be_visible()
+    focus(page, parent)
+    page.keyboard.press("Enter")
     expect(button(page, "Run from block east")).to_be_enabled()
     review(page, {"kind": "block", "name": "east"})
     click(page, "Cancel")

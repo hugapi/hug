@@ -18,11 +18,11 @@ DESIGN = (Path(__file__).resolve().parent / "fixtures/layer_move.toml").read_tex
 TITLE = "Morning tasks"
 
 
-def focus(page, target):
+def focus(page, target, *, reverse=False):
     for _ in range(85):
         if target.and_(page.locator(":focus")).count():
             return
-        page.keyboard.press("Tab")
+        page.keyboard.press("Shift+Tab" if reverse else "Tab")
         page.evaluate(
             "() => new Promise(done => requestAnimationFrame(() => requestAnimationFrame(() => done())))"
         )
