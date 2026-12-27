@@ -55,6 +55,45 @@ pub(super) fn stamp(bytes: Option<&[u8]>) -> String {
     }
 }
 
+// For a replacement the planner edits one inline TOML value. Show the
+// precise assignment with its line number, never a neighboring comment.
+// Check the unchanged bytes on both sides again for inverse reviews.
+fn style_diff(tx: &Transaction) -> Result<String, String> {
+    let [change] = tx.changes() else {
+        return Err(STALE.into());
+    };
+    let old =
+        std::str::from_utf8(change.before.as_deref().unwrap_or_default()).map_err(|_| STALE)?;
+    let new =
+        std::str::from_utf8(change.after.as_deref().unwrap_or_default()).map_err(|_| STALE)?;
+    if old.starts_with(new) || new.starts_with(old) {
+        return diff_with_context(tx, 0);
+    }
+    let (line, (a, b)) = old
+        .lines()
+        .zip(new.lines())
+        .enumerate()
+        .find(|(_, (a, b))| a != b)
+        .ok_or(STALE)?;
+    fn assignment(line: &str) -> Result<&str, String> {
+        let span = toml_edit::Document::parse(line)
+            .ok()
+            .and_then(|doc| doc.get("rules")?.span())
+            .ok_or("Place page rules on their own line before editing styles.")?;
+        Ok(&line[..span.end])
+    }
+    let before = assignment(a)?;
+    let after = assignment(b)?;
+    let start: usize = old.split_inclusive('\n').take(line).map(str::len).sum();
+    if old.get(..start) != new.get(..start)
+        || old.get(start + before.len()..) != new.get(start + after.len()..)
+    {
+        return Err(STALE.into());
+    }
+    let number = line + 1;
+    Ok(format!("hug.layout.toml · assignment on line {number} (unchanged suffix omitted)\n-{before}\n+{after}\n"))
+}
+
 impl History {
     fn verify(&self, target: &Arc<Target>) -> Result<(), String> {
         if !Arc::ptr_eq(target, &self.target)
@@ -67,7 +106,7 @@ impl History {
 
     fn preview(&mut self) -> Result<Value, String> {
         let token = nonce()?;
-        let result = json!({"digest":token,"diff":diff_with_context(&self.tx,0)?,
+        let result = json!({"digest":token,"diff":style_diff(&self.tx)?,
         "review":[self.scope,"Only this page’s Flutter appearance changes in hug.layout.toml. Existing site settings can override page styles. Python, access and website CSS stay unchanged."]});
         self.reviewed = Some(token);
         Ok(result)
@@ -143,20 +182,6 @@ impl Project {
             return Err(
                 "Add a final newline to hug.layout.toml before appending a page style.".into(),
             );
-        }
-        if !candidate.starts_with(text) {
-            let (old, _) = text
-                .lines()
-                .zip(candidate.lines())
-                .find(|(a, b)| a != b)
-                .ok_or(STALE)?;
-            let isolated = toml_edit::Document::parse(old)
-                .ok()
-                .and_then(|doc| doc.get("rules")?.span())
-                .is_some_and(|range| range.end == old.trim_end().len());
-            if !isolated {
-                return Err("Place page rules on their own line without a trailing comment before editing styles.".into());
-            }
         }
         let after = Some(candidate.into_bytes());
         let tx = if self.scope.recursive() {
@@ -304,13 +329,27 @@ mod tests {
         fs::write(&file, format!("{APP}# changed")).unwrap();
         assert!(call(&project, pending).is_err());
         assert_eq!(fs::read_to_string(&layout).unwrap(), BASE);
-        for content in [
-            "# private",
-            "[appearance.\"board.py:home\"]\nversion=1\nrules={shared={scale=110}} # private }\n",
-        ] {
-            fs::write(&layout, content).unwrap();
-            let err = call(&project, edit(&project)).unwrap_err();
-            assert!(!err.contains("private"));
+        fs::write(&layout, "# private").unwrap();
+        let err = call(&project, edit(&project)).unwrap_err();
+        assert!(!err.contains("private"));
+
+        let commented = "[appearance.\"board.py:home\"]\r\nversion=1\r\nrules = {shared={scale=110}}  # private }\r\n# private\r\n";
+        fs::write(&layout, commented).unwrap();
+        let command = edit(&project);
+        let review = call(&project, command.clone()).unwrap();
+        let diff = review["diff"].as_str().unwrap();
+        assert!(
+            diff.contains("line 3")
+                && diff.contains("-rules = {shared={scale=110}}")
+                && diff.contains("scale = 125")
+        );
+        let mut receipt = call(&project, approve(&project, command)).unwrap();
+        let changed = fs::read_to_string(&layout).unwrap();
+        assert!(changed.ends_with("  # private }\r\n# private\r\n"));
+        for expected in [commented, &changed] {
+            let undo = json!({"op":"page_style_undo","target":0,"reverse":receipt["reverse"]});
+            receipt = call(&project, approve(&project, undo)).unwrap();
+            assert_eq!(fs::read_to_string(&layout).unwrap(), expected);
         }
     }
 }
