@@ -169,4 +169,72 @@ void main() {
       );
     },
   );
+
+  test('Collection renames retarget nested tools and references only', () {
+    final source = visualSource();
+    source['design'] = {
+      'members': [create, result],
+      'blocks': [
+        {'id': 'notes', 'kind': 'text', 'text': result},
+        {
+          'id': 'panel',
+          'kind': 'card',
+          'children': [
+            {'kind': 'tool', 'id': 'entry', 'target': create},
+            {'kind': 'tool', 'id': 'list', 'target': result},
+          ],
+        },
+      ],
+      'results': {
+        result: {
+          'wide': {
+            'kind': 'table',
+            'fields': ['title'],
+          },
+        },
+      },
+    };
+    source['organization'] = {
+      'hidden': [result],
+      'groups': {create: result},
+    };
+    final model = VisualDesign(source);
+    final previous = jsonEncode(model.draft);
+    final proposal = model.collectionDraft(
+      {'path': file, 'writer': 'create_activity', 'reader': 'activities'},
+      {'path': 'notes.py', 'writer': 'add', 'reader': 'recent'},
+    );
+    final visual = proposal['visual'];
+    final children = visual['blocks'][1]['children'];
+    expect(children[0]['target'], 'notes.py:add');
+    expect(children[1]['target'], 'notes.py:recent');
+    expect(visual['members'], ['notes.py:add', 'notes.py:recent']);
+    expect(visual['results']['notes.py:recent']['wide']['fields'], ['title']);
+    expect(visual['results'].containsKey(result), isFalse);
+    expect(visual['blocks'][0]['text'], result);
+    expect(proposal['organization']['hidden'], ['notes.py:recent']);
+    expect(proposal['organization']['groups'], {'notes.py:add': result});
+    expect(jsonEncode(model.draft), previous);
+    expect(model.dirty, isFalse);
+  });
+
+  test('Decorative layers reject tools even when nested and excluded', () {
+    final model = VisualDesign(visualSource());
+    final writer = model.visible.first['id'];
+    final stack = model.insert('stack');
+    final inset = model.insert('column', parent: stack);
+    final card = model.insert('card');
+    expect(model.canMove(writer, stack), isFalse);
+    expect(model.canMove(writer, inset), isFalse);
+    expect(model.canMove(card, inset), isTrue);
+    model.move(writer, 0, parent: card);
+    model.exclude(create);
+    final before = jsonEncode(model.proposal());
+    expect(model.canMove(card, inset), isFalse);
+    model.move(card, 0, parent: inset);
+    model.move(writer, 0, parent: stack);
+    expect(jsonEncode(model.proposal()), before);
+    model.exclude(create);
+    expect(VisualDesign.children(model.visible.first).single['target'], create);
+  });
 }

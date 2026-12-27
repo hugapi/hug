@@ -71,4 +71,102 @@ void main() {
     expect(calls.length, 3);
     await t.pumpWidget(const SizedBox());
   });
+
+  for (final width in [360.0, 1280.0]) {
+    testWidgets('A blank canvas at $width stays a draft until review and save', (
+      t,
+    ) async {
+      t.view.devicePixelRatio = 1;
+      t.view.physicalSize = Size(width, 745);
+      addTearDown(t.view.resetDevicePixelRatio);
+      addTearDown(t.view.resetPhysicalSize);
+      final calls = <Data>[];
+      final visual = visualSource();
+      visual['tools'].remove(exportKey);
+      visual['targets'].remove(exportKey);
+      visual['unfinished'] = {'name': 'create_activity', 'body_line': 12};
+      Data ok(Data data) => {'ok': true, 'result': data};
+      bool firstAttempt = true;
+      Future<Data> request(Data r) async {
+        calls.add(r);
+        switch (r['op']) {
+          case 'project':
+            return ok({'can_create': true, 'targets': <Data>[]});
+          case 'sketch':
+            if (r['mode'] == 'preview') {
+              if (firstAttempt) {
+                firstAttempt = false;
+                return {'ok': false, 'error': 'Name conflict. Check the file.'};
+              }
+              return ok({
+                'visual': {...visual, 'revision': '', 'sketch': true},
+              });
+            }
+            if (r['mode'] == 'review') {
+              return ok({
+                'digest': 'approved',
+                'diff': '+    raise NotImplementedError',
+              });
+            }
+            return ok({'saved': true, 'target': 1});
+          case 'rescan':
+            return ok({
+              'targets': <Data>[],
+              'adaptive': {'visual': visual},
+            });
+          default:
+            throw StateError('Unexpected operation');
+        }
+      }
+
+      // A progress indicator remains active behind review and creation dialogs.
+      Future<void> tap(String label) async {
+        final button = find.text(label).first;
+        await t.ensureVisible(button);
+        await t.pump(const Duration(milliseconds: 350));
+        await t.tap(button);
+        await t.pump();
+        await t.pump(const Duration(milliseconds: 400));
+        await t.pump(const Duration(milliseconds: 350));
+      }
+
+      await t.pumpWidget(Studio(request: request));
+      await t.pumpAndSettle();
+      expect(find.text('New function'), findsOneWidget);
+      await tap('Blank canvas');
+      expect(find.text('Draft'), findsOneWidget);
+      expect(find.text('Saved'), findsNothing);
+      expect(calls.single['op'], 'project');
+      await tap('Add collection');
+      final name = find.byWidgetPredicate(
+        (w) => w is TextField && w.decoration?.labelText == 'Record name',
+      );
+      await t.enterText(name, 'Activity');
+      await t.pump();
+      await tap('Open canvas');
+      expect(find.text('Name conflict. Check the file.'), findsOneWidget);
+      await tap('Add collection');
+      expect(t.widget<TextField>(name).controller!.text, 'Activity');
+      await tap('Update canvas');
+      expect(find.text('Draft'), findsOneWidget);
+      await tap('Review changes');
+      await tap('Cancel');
+      expect(calls.where((r) => r['mode'] == 'save'), isEmpty);
+      expect(find.text('Edit collection'), findsOneWidget);
+      await tap('Review changes');
+      final review = calls.last;
+      expect(review['mode'], 'review');
+      await tap('Save changes');
+      expect(calls[calls.length - 2], {
+        ...review,
+        'mode': 'save',
+        'digest': 'approved',
+        'acknowledged': true,
+      });
+      expect(calls.last['op'], 'rescan');
+      expect(find.text('Implement create_activity'), findsOneWidget);
+      expect(find.text('Saved'), findsOneWidget);
+      await t.pumpWidget(const SizedBox());
+    });
+  }
 }

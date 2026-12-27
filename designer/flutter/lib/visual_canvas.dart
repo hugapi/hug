@@ -41,26 +41,28 @@ class _CanvasState extends State<_Canvas> {
     select(model.insert(kind, after: copy?['id'] ?? id, copy: copy));
   }
 
-  Data? sketch;
+  Data? sketch, retryRecord;
   bool get blank => model.source['blank'] == true;
   bool get creating => sketch != null;
   Data? get unfinished => model.source['unfinished'];
 
   Future<void> collection() => guard(_addRecord);
   Future<void> _addRecord() async {
-    final values = await recordPlan(context, initial: sketch);
+    final values = await recordPlan(context, initial: retryRecord ?? sketch);
+    retryRecord = values;
     if (values == null || !mounted) return;
     final response = await widget.request({
       'op': 'sketch',
       'mode': 'preview',
       ...values,
-      ...model.draft,
+      ...model.collectionDraft(sketch, values),
       'order': [],
     });
     final next = VisualDesign(response['visual']);
     if (!mounted) return;
     setState(() {
       sketch = values;
+      retryRecord = null;
       model = next..saved = '';
       generation++;
       tab = 1;
@@ -318,7 +320,7 @@ class _CanvasState extends State<_Canvas> {
               DecoratedBox(
                 decoration: BoxDecoration(
                   borderRadius: BorderRadius.circular(14),
-                  color: model.dirty
+                  color: blank || model.dirty
                       ? const Color(0xffffedcb)
                       : const Color(0xffe0f4ea),
                 ),
@@ -328,7 +330,7 @@ class _CanvasState extends State<_Canvas> {
                     horizontal: 9,
                   ),
                   child: Text(
-                    model.dirty ? 'Draft' : 'Saved',
+                    blank || model.dirty ? 'Draft' : 'Saved',
                     style: Theme.of(context).textTheme.labelMedium,
                   ),
                 ),
@@ -465,7 +467,8 @@ class _CanvasState extends State<_Canvas> {
                 () => drop(id!, null, model.visible.length),
               ),
             if (index > 0 &&
-                VisualDesign.containers.contains(blocks[index - 1]['kind']))
+                VisualDesign.containers.contains(blocks[index - 1]['kind']) &&
+                model.canMove(id!, blocks[index - 1]['id']))
               action(
                 'Nest in previous container',
                 Icons.subdirectory_arrow_right,
@@ -633,6 +636,7 @@ class _CanvasState extends State<_Canvas> {
       onSelect: select,
       onMove: move,
       onMoveInto: drop,
+      canMove: model.canMove,
     );
     return PopScope<int>(
       canPop: !busy && !model.dirty,

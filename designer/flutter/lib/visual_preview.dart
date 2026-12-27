@@ -7,6 +7,7 @@ import 'package:material_ui/material_ui.dart';
 import 'controls.dart';
 import 'projection.dart';
 import 'visual_block.dart';
+import 'visual_design.dart';
 
 /// Two views of the same visible placements. No application request, permission
 /// or file chooser crosses this boundary. Sizes and sample states stay local.
@@ -19,6 +20,7 @@ class VisualPreview extends StatefulWidget {
     required this.onSelect,
     required this.onMove,
     this.onMoveInto,
+    this.canMove,
   });
 
   final List<Data> blocks;
@@ -29,6 +31,9 @@ class VisualPreview extends StatefulWidget {
   /// A gap belongs to the original list, before removing the dragged item.
   final void Function(String id, int gap) onMove;
   final void Function(String id, String? parent, int gap)? onMoveInto;
+
+  /// The full canvas can also check excluded children that are absent here.
+  final bool Function(String id, String? parent)? canMove;
 
   @override
   State<VisualPreview> createState() => _PreviewState();
@@ -459,10 +464,8 @@ class _Screen extends StatelessWidget {
       if (from == null) return id.startsWith('new:') && id.length > 4;
       if (from.parent == parent && (from.index == gap || from.index + 1 == gap))
         return false;
-      for (String? p = parent; p != null; p = spots[p]?.parent) {
-        if (p == id) return false;
-      }
-      return true;
+      return canvas.canMove?.call(id, parent) ??
+          VisualDesign.canPlace(blocks, id, parent);
     }
 
     void move(String id, String? parent, int gap) {

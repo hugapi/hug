@@ -241,13 +241,29 @@ class VisualDesign {
 
   List<Data> fresh() => (jsonDecode(jsonEncode(complete)) as List).cast<Data>();
 
+  // Check the complete subtree, including excluded writers that can be
+  // restored later. A decorative stack cannot own an interactive layer.
+  static bool canPlace(List<Data> root, String id, String? parent) {
+    if (parent == null) return true;
+    final item = flatten(root).where((b) => b['id'] == id).firstOrNull;
+    if (item == null) return false;
+    final subtree = flatten([item]);
+    if (subtree.any((b) => b['id'] == parent)) return false;
+    if (!subtree.any((b) => b['kind'] == 'tool')) return true;
+    return !flatten(root)
+        .where((b) => b['kind'] == 'stack')
+        .any((stack) => flatten([stack]).any((b) => b['id'] == parent));
+  }
+
+  bool canMove(String id, String? parent) => canPlace(complete, id, parent);
+
   void move(String id, int gap, {String? parent}) {
     final list = fresh();
     final from = owner(list, id);
     final dest = slot(list, parent);
     if (from == null || dest == null) return;
     final item = from.firstWhere((b) => b['id'] == id);
-    if (flatten([item]).any((b) => b['id'] == parent)) return;
+    if (!canPlace(list, id, parent)) return;
     final shownItems = dest.where(shown).toList();
     if (gap < 0 || gap > shownItems.length) return;
     final i = shownItems.indexOf(item);
@@ -370,6 +386,35 @@ class VisualDesign {
     final old = peers.removeAt(at);
     peers.insertAll(at, children(old));
     edit(() => arrange(list));
+  }
+
+  // The generator has exactly two roles. Retarget their references together
+  // on a detached copy before asking the host to validate a renamed sketch.
+  // Never infer renamed fields or rewrite labels, prose or user-entered text.
+  Data collectionDraft(Data? previous, Data next) {
+    if (previous == null) return draft;
+    final replacements = {
+      for (final role in ['writer', 'reader'])
+        '${previous['path']}:${previous[role]}':
+            '${next['path']}:${next[role]}',
+    };
+    String rename(String key) => replacements[key] ?? key;
+    Data remap(Data table) => {
+      for (final e in table.entries) rename(e.key): e.value,
+    };
+    final updated = jsonDecode(jsonEncode(draft)) as Data;
+    final visual = updated['visual'] as Data;
+    for (final item in flatten((visual['blocks'] as List).cast<Data>())) {
+      if (item['kind'] == 'tool') item['target'] = rename(item['target']);
+    }
+    if (visual['members'] case final List members) {
+      visual['members'] = members.cast<String>().map(rename).toList();
+    }
+    visual['results'] = remap(visual['results']);
+    final org = updated['organization'] as Data;
+    org['hidden'] = (org['hidden'] as List).cast<String>().map(rename).toList();
+    org['groups'] = remap(org['groups']);
+    return updated;
   }
 
   Data proposal() => {

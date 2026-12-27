@@ -460,4 +460,30 @@ void main() {
       expect(host.moves, isEmpty);
     },
   );
+
+  testWidgets('Dragging into a decorative stack keeps tools outside it', (
+    t,
+  ) async {
+    final host = _Host();
+    host.blocks[1] = {
+      'id': 'decoration',
+      'kind': 'stack',
+      'children': <Data>[],
+    };
+    await host.show(t);
+    Future<void> drag(String id) async {
+      final drag = await t.startGesture(t.getCenter(_id('drag:0:$id')));
+      await drag.moveBy(const Offset(0, 24));
+      await t.pump();
+      await drag.moveTo(t.getCenter(_id('gap:1:decoration:0')));
+      await t.pump();
+      await drag.up();
+      await t.pumpAndSettle();
+    }
+
+    await drag('writer');
+    expect(host.nested, isEmpty);
+    await drag('title');
+    expect(host.nested, [('title', 'decoration', 0)]);
+  });
 }
