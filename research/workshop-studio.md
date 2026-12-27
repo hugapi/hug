@@ -64,3 +64,22 @@ at `cb824664` ran the saved page including the peer notification checks,
 concurrent corrections, revocation and restart.
 The same editor also passed the exercise with the `c87dadb7` example
 using `item.row` and the app-only installation from `ac5a5e26`.
+
+## Installed progression on 27 December
+
+The [automated exercise](rehearse_workshop_studio.py) passed with core
+`a1de8d6c` and studio `f1df39b8` in isolated Chromium. Earlier runs copied
+the completed project. This run began in an empty directory, called a
+plain function, then accepted a record into a list. It assembled the
+remaining stages from the shipped workshop source, checking linked
+collections, business rules and a protected page separately. Only the
+Python file existed before studio opened it.
+
+Studio changed the column order and page size. Stale source and provider
+approvals failed before storage opened. The standalone app handled
+concurrent corrections, revocation and reconnect. Managed Run refused
+changes to either the source or layout until a fresh review. Adding
+`Polish` to the task choices changed the review revision. After another
+launch the completed entry still had ID 2 and revision 3. This checks
+the scripted progression and persistence. It does not measure how long
+a developer takes to discover the workflow.
