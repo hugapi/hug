@@ -1,6 +1,7 @@
 //! Explicitly trusted local runs. Neither a draft nor an opened project
 //! authorizes an import. The browser never supplies a path or an argument.
 mod adaptive;
+mod browser;
 mod eligibility;
 mod focus;
 pub(crate) use focus::Focus;
@@ -520,6 +521,7 @@ pub struct Runner {
     hug: PathBuf,
     review: Option<Review>,
     module: Option<adaptive::Approval>,
+    browser: Option<browser::Approval>,
     example: Option<(Review, String)>,
     interfaces: Option<interfaces::Approval>,
     running: Option<Running>,
@@ -535,6 +537,7 @@ impl Runner {
             hug: hug.to_owned(),
             review: None,
             module: None,
+            browser: None,
             example: None,
             interfaces: None,
             running: None,
@@ -610,6 +613,7 @@ impl Runner {
             return Err("Stop the current application before starting another.".into());
         }
         self.module = None;
+        self.browser = None;
         self.review = None;
         self.example = None;
         self.interfaces = None;
@@ -752,6 +756,7 @@ impl Runner {
     // process has its own id and remains stoppable after scope changes.
     pub fn retain_review(&mut self, visible: impl Fn(usize) -> bool) {
         self.module = None;
+        self.browser = None;
         if self
             .interfaces
             .as_ref()

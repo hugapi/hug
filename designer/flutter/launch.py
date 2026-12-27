@@ -54,6 +54,8 @@ PROJECT = frozenset(
         "stop",
         "project_tree",
         "project_search",
+        "project_browser_review",
+        "project_browser_start",
         "adaptive_scope",
         "adaptive_layout",
         "adaptive_undo",
@@ -75,7 +77,13 @@ PROJECT = frozenset(
         "interfacetest",
     ]
 )
-RESTRICTED = {"run", "libraryrun", "adaptive_run", "libraryinspect"}
+RESTRICTED = {
+    "run",
+    "libraryrun",
+    "adaptive_run",
+    "libraryinspect",
+    "project_browser_start",
+}
 
 
 def check_tools():
@@ -180,13 +188,21 @@ class Forms:
             }
         if self.pending and op not in ("stop", "runstatus"):
             raise StudioError("Review the interrupted save and refresh the project.")
+        if (
+            op in ("project_browser_start", "project_browser_review")
+            and not self.directory
+        ):
+            raise StudioError("Open a project directory to browse packages.")
         if op in RESTRICTED and (
             payload.get("trust") is not True or not payload.get("approval")
         ):
             raise StudioError("Review this action and confirm trust first.")
-        if op in ("libraryreview", "adaptive_run_review", "runreview") and payload.get(
-            "surface"
-        ) not in ("flutter_web", "flutter_native"):
+        if op in (
+            "libraryreview",
+            "adaptive_run_review",
+            "project_browser_review",
+            "runreview",
+        ) and payload.get("surface") not in ("flutter_web", "flutter_native"):
             raise StudioError("Select a Flutter application surface.")
         if op == "sketch":
             if not self.directory:

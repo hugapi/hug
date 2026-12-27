@@ -86,6 +86,24 @@ class LaunchActions extends StatefulWidget {
          functions: List.of(functions),
        );
 
+  /// Opens a scoped picker. Any later module launch is a separate decision.
+  LaunchActions.project({
+    super.key,
+    required this.call,
+    required String package,
+    bool alongsideModule = false,
+    this.busy = false,
+  }) : statusOnly = false,
+       enableRun = true,
+       dirty = false,
+       _selection = _Selection(
+         'project_browser_review',
+         'project_browser_start',
+         {'package': package},
+         package.isEmpty ? 'Project' : package,
+         secondary: alongsideModule,
+       );
+
   LaunchActions.library({
     super.key,
     required this.call,
@@ -140,13 +158,19 @@ class _Selection {
     this.file,
     this.origin,
     this.librarySource,
+    this.secondary = false,
   });
   final String review, launch, name;
   final Data fields;
   final List<String>? functions;
   final String? file, origin, librarySource;
 
+  final bool secondary;
+
   bool get source => launch == 'run';
+  bool get browser => launch == 'project_browser_start';
+  String get browserLabel =>
+      fields['package'] == '' ? 'project browser' : 'package browser';
 
   String? get location {
     if (fields['focus_node'] case final String path) return 'component $path';
@@ -160,6 +184,16 @@ class _Selection {
         result['visual_revision'] != fields['visual_revision'] ||
         !mapEquals(result['focus'] as Map?, fields['focus'] as Map?))
       return false;
+    if (browser) {
+      return result['package'] == fields['package'] &&
+          result['name'] == name &&
+          result['target'] == name &&
+          result['route'] == '/' &&
+          result['file'] == null &&
+          result['functions'] == null &&
+          result['review'] is String &&
+          (result['review'] as String).trim().isNotEmpty;
+    }
     if (source) {
       return result['name'] == name &&
           result['target'] == fields['target'] &&
@@ -213,7 +247,9 @@ class _LaunchActionsState extends State<LaunchActions> {
         ?.notifier;
     final active = shared?.value ?? local;
     // Leave a single status button in the toolbar or at the page root.
-    if (shared != null && active && selected?.location != null) {
+    if (shared != null &&
+        active &&
+        (selected?.location != null || selected?.secondary == true)) {
       return const SizedBox.shrink();
     }
     return Wrap(
@@ -236,6 +272,8 @@ class _LaunchActionsState extends State<LaunchActions> {
             icon: Icon(
               active || widget.statusOnly
                   ? Icons.stop_circle_outlined
+                  : selected?.browser == true
+                  ? Icons.account_tree_outlined
                   : Icons.play_arrow,
             ),
             label: Text(
@@ -243,6 +281,8 @@ class _LaunchActionsState extends State<LaunchActions> {
                   ? 'App status'
                   : active
                   ? 'Running app'
+                  : selected?.browser == true
+                  ? 'Run ${selected!.browserLabel}'
                   : selected?.location != null
                   ? 'Run from ${selected!.location}'
                   : 'Run app',
@@ -530,37 +570,46 @@ class _RunState extends State<_RunDialog> {
       info['kind'] == _desktop ? 'Desktop window' : 'Private browser app',
       style: Theme.of(context).textTheme.titleMedium,
     ),
-    // A read-only SelectableText can expose an empty textbox on web.
-    SelectionArea(
-      child: Text(
-        info['file'] == null
-            ? info['target']
-            : "${info['file']}  /  ${info['name']}",
+    if (widget.selection?.browser == true) ...[
+      Text(
+        info['package'] == ''
+            ? 'Entire project'
+            : "Package · ${info['package']}",
       ),
-    ),
-    if (widget.selection?.location case final String location)
-      Text('Opens the saved app at $location. No action is submitted.'),
-    if (info['sign_in'] == true)
+      Text(info['review']),
+    ] else ...[
+      // A read-only SelectableText can expose an empty textbox on web.
+      SelectionArea(
+        child: Text(
+          info['file'] == null
+              ? info['target']
+              : "${info['file']}  /  ${info['name']}",
+        ),
+      ),
+      if (widget.selection?.location case final String location)
+        Text('Opens the saved app at $location. No action is submitted.'),
+      if (info['sign_in'] == true)
+        const Text(
+          'Sign-in required. The page checks access before showing data.',
+        ),
+      if (info['functions'] case final List names)
+        Text('Opens ${names.join(', ')}.'),
+      if (info['functions'] == null && info['route'] is String)
+        Text("Page ${info['route']}"),
+      if (info['libraries'] case final List libraries)
+        Text('Imports ${libraries.join(', ')}.'),
+      if (info['origin'] case final String origin)
+        Text("Defined by $origin (${info['source']})"),
+      if (info['types'] case final Map types when types.isNotEmpty)
+        Text(types.entries.map((e) => '${e.key} as ${e.value}').join(', ')),
+      if (info['unfinished'] case final String warning) _notice(warning),
+      Text(
+        info['review'] ?? 'Opening imports saved Python, package initializers and dependencies. This can read or change files, use the network or start programs with your permissions.',
+      ),
       const Text(
-        'Sign-in required. The page checks access before showing data.',
+        'Live data may load on open. Submitting runs real code. Stopping cannot undo completed actions.',
       ),
-    if (info['functions'] case final List names)
-      Text('Opens ${names.join(', ')}.'),
-    if (info['functions'] == null && info['route'] is String)
-      Text("Page ${info['route']}"),
-    if (info['libraries'] case final List libraries)
-      Text('Imports ${libraries.join(', ')}.'),
-    if (info['origin'] case final String origin)
-      Text("Defined by $origin (${info['source']})"),
-    if (info['types'] case final Map types when types.isNotEmpty)
-      Text(types.entries.map((e) => '${e.key} as ${e.value}').join(', ')),
-    if (info['unfinished'] case final String warning) _notice(warning),
-    Text(
-      info['review'] ?? 'Opening imports saved Python, package initializers and dependencies. This can read or change files, use the network or start programs with your permissions.',
-    ),
-    const Text(
-      'Live data may load on open. Submitting runs real code. Stopping cannot undo completed actions.',
-    ),
+    ],
   ];
 
   List<Widget> running(Data info) {
@@ -602,6 +651,7 @@ class _RunState extends State<_RunDialog> {
   @override
   Widget build(BuildContext context) {
     final selected = widget.selection;
+    final browser = selected?.browser == true;
     return PopScope(
       canPop: !busy,
       child: AlertDialog(
@@ -610,6 +660,8 @@ class _RunState extends State<_RunDialog> {
         title: Text(
           active != null
               ? 'Running app'
+              : browser
+              ? 'Open ${selected!.browserLabel}?'
               : review != null
               ? 'Trust this app?'
               : selected == null
@@ -638,8 +690,10 @@ class _RunState extends State<_RunDialog> {
                     'Review and save your changes or undo them before running the saved app.',
                   )
                 else ...[
-                  const Text(
-                    'Choose where to run the saved app on this computer. Review the code and its effects before starting.',
+                  Text(
+                    browser
+                        ? 'Choose where to browse saved modules. Each module needs separate review before it can run.'
+                        : 'Choose where to run the saved app on this computer. Review the code and its effects before starting.',
                   ),
                   Wrap(
                     spacing: 8,
@@ -682,7 +736,7 @@ class _RunState extends State<_RunDialog> {
                 if (review != null)
                   request(selected!.start(review!['approval']));
               },
-              child: const Text('Trust and run'),
+              child: Text(browser ? 'Open picker' : 'Trust and run'),
             ),
         ],
       ),

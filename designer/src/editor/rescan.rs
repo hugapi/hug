@@ -207,6 +207,9 @@ impl Project {
             .collect::<Result<_, &str>>()?;
         let mut response = json!({"version":1,"targets":items,"recovery":recovery});
         if recovery.is_empty() {
+            if self.scope.recursive() {
+                response["project_browser"] = json!(true);
+            }
             if let Some(mut model) = self
                 .overview
                 .lock()

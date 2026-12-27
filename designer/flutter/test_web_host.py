@@ -279,6 +279,7 @@ class WebHost(unittest.TestCase):
             "run",
             "libraryrun",
             "adaptive_run",
+            "project_browser_start",
             "interfacetest",
             "exampletest",
             "create",

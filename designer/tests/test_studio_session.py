@@ -236,6 +236,7 @@ class Transport(unittest.TestCase):
             "run",
             "libraryrun",
             "adaptive_run",
+            "project_browser_start",
             "exampletest",
             "interfacetest",
             "libraryinspect",
@@ -304,7 +305,7 @@ class Installed(Project):
                 "target": 0,
                 "revision": session.request("open", target=0)["revision"],
             }
-            review = session.request("runreview", **choice)
+            review = session.request("runreview", surface="flutter_web", **choice)
             running = session.request(
                 "run", trust=True, approval=review["approval"], **choice
             )

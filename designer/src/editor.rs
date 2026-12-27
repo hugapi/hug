@@ -41,6 +41,17 @@ pub enum Action {
     ProjectSearch {
         query: String,
     },
+    #[serde(rename = "project_browser_review")]
+    ProjectBrowserReview {
+        package: String,
+        surface: crate::run::Surface,
+    },
+    #[serde(rename = "project_browser_start")]
+    ProjectBrowserStart {
+        package: String,
+        approval: String,
+        trust: bool,
+    },
     #[serde(rename = "adaptive_run_review")]
     AdaptiveRunReview {
         focus: Option<crate::run::Focus>,
@@ -658,6 +669,12 @@ impl Project {
             | Action::LibraryReview { .. }
             | Action::LibraryRun { .. } => {
                 return Err("Start hug design with a library name.".into())
+            }
+            Action::ProjectBrowserReview { .. } | Action::ProjectBrowserStart { .. } => {
+                if !self.scope.recursive() {
+                    return Err("Open a project directory to browse packages.".into());
+                }
+                return crate::folder::picker(&self.root, action, runner);
             }
             Action::AdaptiveRunReview {
                 focus,

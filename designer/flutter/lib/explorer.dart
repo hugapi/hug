@@ -307,6 +307,27 @@ bool _registered(String? selected, List<String> surfaces) =>
     selected == null ||
     (selected == 'direct' ? surfaces.isNotEmpty : surfaces.contains(selected));
 
+// Only convert catalogued folder segments, never a filename or a search term.
+// In particular a directory literally named "a.b" is not package a/b.
+String? _packageName(String name, String separator) {
+  final parts = name.split(separator);
+  final public = RegExp(r'^[A-Za-z][A-Za-z0-9_]*$');
+  if (name.length > 1024 ||
+      parts.length > 32 ||
+      !parts.every(public.hasMatch)) {
+    return null;
+  }
+  return parts.join('.');
+}
+
+String? _browserScope(Data project, String scope, List<Data> scopes) {
+  if (project['project_browser'] != true) return null;
+  if (scope == 'project') return '';
+  final folder = scopes.where((s) => s['scope'] == scope).singleOrNull;
+  if (folder?['kind'] != 'package') return null;
+  return _packageName(_scopeName(scope), '/');
+}
+
 class _Project extends StatefulWidget {
   const _Project(this.request, this.project);
   final Request request;
@@ -537,6 +558,9 @@ class _ProjectState extends State<_Project> {
     final others = shown.where((e) => e['eligible'] != true).toList();
     final sidebar = plan?['layout'] == 'sidebar';
     final run = plan?['run_scope'];
+    final package = targets.isEmpty
+        ? null
+        : _browserScope(project, current, scopes);
     final label = plan?['history'];
     final locked = busy || stale;
     final path = <String, String>{
@@ -665,8 +689,15 @@ class _ProjectState extends State<_Project> {
                                   if (e['eligible'] == true)
                                     e['name'] as String,
                               ],
+                            ),
+                          if (package != null)
+                            LaunchActions.project(
+                              key: ValueKey(('picker', package)),
+                              call: widget.request,
+                              package: package,
+                              alongsideModule: run is String,
                             )
-                          else
+                          else if (run is! String)
                             LaunchActions.status(call: widget.request),
                         ],
                       ),

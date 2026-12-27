@@ -56,6 +56,7 @@ impl Runner {
         let (visual_revision, focus) = selection;
         self.reap()?;
         self.module = None;
+        self.browser = None;
         self.review = None;
         self.example = None;
         self.interfaces = None;
