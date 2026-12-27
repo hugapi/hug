@@ -74,10 +74,12 @@ def design(browser, launcher, root):
     command = [launcher, "hug", "design", "--web", "--no-open", MODULE]
     with visit(browser, root, command) as page:
         page.set_viewport_size({"width": 365, "height": 780})
+        # Let the page transition settle through Playwright actionability.
+        # An early synthetic dispatch can precede the menu's pointer target.
+        for current, target in (("gallery", "details"), ("details", "gallery")):
+            button(page, f"Open page {current} · app.py").click()
+            page.get_by_role("menuitem", name=f"{target} · app.py", exact=True).click()
         expect(button(page, "Open page gallery · app.py")).to_be_enabled()
-        pick(page, "Open page", "details · app.py")
-        expect(button(page, "Open page details · app.py")).to_be_enabled()
-        pick(page, "Open page", "gallery · app.py")
         page.set_viewport_size({"width": 1450, "height": 1600})
         click(page, "Insert in column 0")
         pick(page, "Component", "Page link")

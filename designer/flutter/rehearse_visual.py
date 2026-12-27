@@ -8,6 +8,7 @@ import argparse
 import re
 import sys
 import tempfile
+import time
 import tomllib
 from pathlib import Path
 
@@ -109,8 +110,10 @@ def canvas(page):
 def design(browser, root, launcher):
     command = [launcher, "hug", "design", "--web", "--no-open"]
     layout = root / "hug.layout.toml"
+    started = time.monotonic()
     with visit(browser, root, [*command, "."]) as page:
         canvas(page)
+        opened = time.monotonic()
         click(page, "Exclude Export Activity")
         expect(button(page, "Restore Export Activity")).to_be_attached()
         click(page, "Undo")
@@ -153,6 +156,11 @@ def design(browser, root, launcher):
         assert saved.value.request.post_data_json == {**sent, "digest": reply["digest"]}
         assert saved.value.json()["result"]["saved"]
         expect(button(page, "Review changes")).to_be_disabled()
+        saved_at = time.monotonic()
+        print(
+            f"Automated Chromium run, startup {opened - started:.2f}s, canvas to save {saved_at - opened:.2f}s.",
+            flush=True,
+        )
         content = layout.read_text(encoding="utf-8")
         reviewed_lines = reply["diff"].splitlines()
         assert reviewed_lines[:2] == ["--- /dev/null", "+++ hug.layout.toml"]
@@ -303,6 +311,30 @@ def app(browser, root, launcher):
         assert calls.read_text() == "saved\nsaved\n"
 
 
+def hand_edit(browser, root, launcher, content):
+    # A separate text editor changes exactly one phrase in the saved file.
+    # Reading it back in both previews must not rewrite, import or submit.
+    path = root / "hug.layout.toml"
+    revised = "Add a title and the maker’s name."
+    assert content.count(HELP) == 1
+    updated = content.replace(HELP, revised)
+    started = time.monotonic()
+    path.write_text(updated, encoding="utf-8")
+    with visit(
+        browser, root, [launcher, "hug", "design", "--web", "--no-open", "."]
+    ) as page:
+        canvas(page)
+        expect(button(page, "Select " + revised)).to_have_count(2)
+        expect(button(page, "Select " + HELP)).to_have_count(0)
+        print(
+            f"Simulated hand edit to both reopened previews {time.monotonic() - started:.2f}s.",
+            flush=True,
+        )
+    assert set(root.iterdir()) == {root / MODULE, path}
+    assert path.read_text(encoding="utf-8") == updated
+    return updated
+
+
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("launcher", type=Path)
@@ -321,6 +353,12 @@ def main():
             content = design(browser, root, args.launcher.resolve())
             assert (root / MODULE).read_bytes() == original
             app(browser, root, args.app_launcher.resolve())
+            with tempfile.TemporaryDirectory() as fresh:
+                copy = Path(fresh)
+                (copy / MODULE).write_bytes(original)
+                (copy / "hug.layout.toml").write_text(content, encoding="utf-8")
+                hand_edit(browser, copy, args.launcher.resolve(), content)
+                assert (copy / MODULE).read_bytes() == original
             assert (root / MODULE).read_bytes() == original
             assert (root / "hug.layout.toml").read_text(encoding="utf-8") == content
         finally:
