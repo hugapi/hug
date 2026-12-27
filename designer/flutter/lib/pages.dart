@@ -15,6 +15,7 @@ part 'page_components.dart';
 part 'page_image.dart';
 part 'page_row.dart';
 part 'page_settings.dart';
+part 'page_section.dart';
 part 'page_website.dart';
 
 /// Requests use the same unwrapped Rust replies as the form editor.

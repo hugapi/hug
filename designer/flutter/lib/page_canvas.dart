@@ -229,6 +229,20 @@ class _Canvas extends StatelessWidget {
     void action(String op, String label) => actions.add(
       TextButton(onPressed: () => edit!(op, layer), child: Text(label)),
     );
+    final sectionName = _property(node, 'section');
+    final section = sectionName == null
+        ? null
+        : _items(doc['sections'])
+              .where((s) => s['name'] == sectionName)
+              .firstOrNull;
+    if (section != null &&
+        edit != null &&
+        doc['site_repair'] == null &&
+        ((kind == 'section' && section['partial'] != true) ||
+            _items(section['parameters'])
+                .any((p) => _property(node, 'arg.${p["name"]}') != null))) {
+      action('edit_section', 'Edit shared section');
+    }
     if (editable && kind != 'opaque') {
       if (display &&
           (kind == 'text' || kind == 'heading') &&
@@ -305,7 +319,9 @@ class _Canvas extends StatelessWidget {
         child: Column(
           crossAxisAlignment: CrossAxisAlignment.stretch,
           children: [
-            if (_group(node)) ...[
+            if (section != null)
+              _placedSection(node, section)
+            else if (_group(node)) ...[
               if (editable)
                 _Drop(
                   accept: (item) => _add(layer, item),
@@ -374,6 +390,60 @@ class _Canvas extends StatelessWidget {
           ],
         ),
       ),
+    );
+  }
+
+  Widget _placedSection(Data call, Data definition) {
+    final uses = _items(definition['uses']);
+    // Resolve literal public arguments only. Never route a child edit
+    // or Run to the definition using a placement-relative address.
+    Data project(Data node) {
+      final parameter = _property(node, 'parameter');
+      final value = parameter == null
+          ? null
+          : _property(call, 'arg.$parameter');
+      return {
+        ...node,
+        if (value != null)
+          'properties': {
+            ...?node['properties'] as Data?,
+            'text': {'value': value},
+          },
+        'children': [
+          for (final child in _items(node['children'])) project(child),
+        ],
+      };
+    }
+
+    final projected = definition['root'] is Data
+        ? project(definition['root'])
+        : null;
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.start,
+      children: [
+        Text(
+          'Shared · ${definition['name']}',
+          style: const TextStyle(fontWeight: FontWeight.w600),
+        ),
+        if (definition['help'] case final String help) Text(help),
+        if (uses.isNotEmpty)
+          ExpansionTile(
+            tilePadding: EdgeInsets.zero,
+            title: Text(
+              '${uses.length} visible placement${uses.length == 1 ? "" : "s"}${definition["partial"] == true ? " · partial view" : ""}',
+            ),
+            children: [
+              for (final use in uses)
+                Text(
+                  '${use["page"]} · ${_address((use["path"] as List).cast<int>())}',
+                ),
+            ],
+          ),
+        if (projected != null)
+          _Canvas({
+            'page': {'root': projected},
+          })._layer((node: projected, path: <int>[])),
+      ],
     );
   }
 
