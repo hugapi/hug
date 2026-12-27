@@ -36,6 +36,32 @@ def trial(page):
     expect(button(page, "Review changes")).to_be_disabled()
 
 
+def external_edits(page, root, source, original):
+    python = root / MODULE
+    layout = root / "hug.layout.toml"
+    assert python.read_bytes() == source and layout.read_text() == original
+    button(page, "Select Field title").first.dispatch_event("click")
+    field = button(page, "Run from field export_activity.title")
+    expect(field).to_be_enabled()
+    renamed = source.replace(
+        b"export_activity(title:", b"export_activity(caption:"
+    ).replace(b"return title.upper()", b"return caption.upper()")
+    python.write_bytes(renamed)
+    click(page, "Refresh from disk")
+    expect(button(page, "Select Field caption").first).to_be_attached()
+    expect(field).to_have_count(0)
+    expect(button(page, "Run from tool export_activity")).to_be_enabled()
+    rebound = original.replace(
+        "activities.py:export_activity", "activities.py:create_activity"
+    )
+    layout.write_text(rebound)
+    click(page, "Refresh from disk")
+    expect(trail(page)).to_have_count(0)
+    expect(page.get_by_role("button", name="Run from ")).to_have_count(0)
+    expect(button(page, "Review changes")).to_be_disabled()
+    return renamed, rebound
+
+
 if __name__ == "__main__":
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("studio", type=Path)
@@ -45,6 +71,10 @@ if __name__ == "__main__":
         source = fixture(root)
         layout = root / "hug.layout.toml"
         original = DESIGN.replace("East", "Room").replace("West", "Room")
+        original = original.replace(
+            "blocks = [",
+            'blocks = [\n {id="manual",kind="tool",target="activities.py:export_activity"},',
+        )
         layout.write_text(original)
         browser = p.chromium.launch()
         try:
@@ -54,10 +84,11 @@ if __name__ == "__main__":
                 [args.studio.resolve(), "hug", "design", "--web", "--no-open", "."],
             ) as page:
                 trial(page)
+                source, original = external_edits(page, root, source, original)
         finally:
             browser.close()
         assert set(root.iterdir()) == {root / MODULE, layout}
         assert (root / MODULE).read_bytes() == source and layout.read_text() == original
     print(
-        "Verified exact breadcrumb selection, scoped review cancellation and unchanged source."
+        "Verified exact breadcrumb selection, scoped review cancellation and stale destination removal after external edits."
     )

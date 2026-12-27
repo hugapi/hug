@@ -38,6 +38,7 @@ def trial(page, layout):
     assert layout.read_text() == DESIGN
     click(page, "Cancel")
     expect(button(page, "Review changes")).to_be_enabled()
+    expect(page.get_by_role("textbox", name="Gap")).to_be_focused()
     enter(page, "Gap", "129")
     page.keyboard.press("Control+s")
     expect(page.get_by_text("Use 0 to 128.", exact=False).first).to_be_attached()

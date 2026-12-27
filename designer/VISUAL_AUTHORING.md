@@ -2,8 +2,8 @@
 
 Track [HOPE 333 at the roadmap pin](https://github.com/hugapi/HOPE/blob/3b923e53bf6c82d91608b4685cf368fe9fcf6aca/all/HOPE-333--Visual-Application-Authoring.md)
 including its workshop review, against [the studio milestone](../STUDIO_GOAL.md)
-at 74d7e641. **The milestone remains open.** A check covers the named
-installed workflow only. Unchecked items include controls
+at 74d7e641. **The milestone remains open.** Each check covers only the named
+workflow and test environment. Unchecked items include controls
 that still need an installed round trip. Use disposable projects and
 fictional data. Leave personal files, existing sessions and the active
 beta installation untouched during these checks.
@@ -28,7 +28,7 @@ The fixture keeps a list in memory. Each new process starts empty. Python
 generates the timestamp. The exclusion changes this layout only. Opening
 `hug design activities.py:export_activity` still selects the function.
 
-## Acceptance checklist through build ag
+## Acceptance checklist through build ah
 
 ### Code first
 
@@ -70,9 +70,10 @@ generates the timestamp. The exclusion changes this layout only. Opening
   accessibility controls. Verify standalone apps.
 - [x] Include a pending numeric edit in shortcut review and block an invalid
   entry. Reopen the corrected value in an installed browser editor.
-- [ ] Exercise rows, columns, stacks, grids, groups, cards and tabs with
-  pointer and keyboard through insertion, nesting, move, duplication,
-  removal and undo. Check reading order and overflow with wrapping,
+- [x] Exercise rows, columns, stacks, grids, groups, cards and tabs in
+  Flutter widget tests by pointer and keyboard through insertion, nesting,
+  reordering, duplication, ungrouping and undo.
+- [ ] Check removal, reading order and overflow with wrapping,
   alignment, padding, proportions, flexible space and size bounds.
 - [x] Compose a page link and mounted PNG with decorative and descriptive
   alternatives. Check the optional saved-image preview, stale refusal
@@ -587,6 +588,22 @@ A separate repeated Alt+Arrow check failed on ag. Chromium dropped focus
 after the first move. Reacquiring the keyed tile after layout passed with
 a locally rebuilt web client.
 
+### Following a selection
+
+Open **Selection path** in the canvas toolbar. Each level shows the
+position among its siblings, the display label, kind and placement ID.
+Choose a parent to review Run for that group. Choose the Python filename
+to return to the module. Neither choice edits the layout.
+
+Build ah used studio `618891e8` and core `d5181998`. Linux x86-64
+studio wheel SHA256
+`29a22ca53f2568455f60a9545d3fbbae69031856e1211610e263d99cff9ea5f7`.
+The installed browser retained focus over successive Alt+Arrow moves
+and opened the Insert content menu with its first command focused.
+Fourteen widget cases exercised all seven containers, checked unique
+copy IDs and undid six successive edits. The browser trial then
+found that Ctrl+Z could stop working after canceling review with Escape.
+
 ### Reproduce the browser checks
 
 Use the scripts in this checkout from the `designer` directory. The
@@ -612,7 +629,7 @@ for trial in fields workshop views custom correction navigation elapsed reuse vi
 do
     python -IB "flutter/rehearse_${trial}.py" "$studio" --app-launcher "$runtime" || exit 1
 done
-for trial in focus inputs recovery page_run schedule image_preview project_browser previews interrupt connections inheritance size_review
+for trial in focus inputs recovery page_run schedule image_preview project_browser previews interrupt connections inheritance size_review insert_keys selection_path
 do
     python -IB "flutter/rehearse_${trial}.py" "$studio" || exit 1
 done

@@ -6,7 +6,7 @@ import 'package:hug_studio_flutter/visual_field.dart';
 import 'package:hug_studio_flutter/visual_preview.dart';
 import 'package:material_ui/material_ui.dart';
 
-import 'visual_design_test.dart' show visualSource, create;
+import 'visual_design_test.dart' show visualSource, create, exportKey;
 
 const name = 'activity.title';
 const inherited = 'Activity · Title';
@@ -16,6 +16,8 @@ const diff =
 class Session {
   final calls = <Data>[];
   bool stale = false, empty = false, lost = false;
+  String writer = create;
+  String fieldName = name;
   int version = 0;
   String get revision => 'source-$version';
   Data overrides = {
@@ -65,7 +67,7 @@ class Session {
   Data get project {
     final source = visualSource();
     source['design']['blocks'] = <Data>[
-      {'kind': 'tool', 'id': 'writer', 'target': create},
+      {'kind': 'tool', 'id': 'writer', 'target': writer},
     ];
     source['revision'] = 'module-$version';
     source['tools'] = <String, dynamic>{
@@ -79,6 +81,7 @@ class Session {
           for (final field in fields)
             {
               ...field,
+              if (field['name'] == name) 'name': fieldName,
               'label': field['name'] == name ? inherited : 'Active',
               ...?overrides['fields']?[field['name']],
             },
@@ -164,6 +167,32 @@ Future<void> edit(WidgetTester t) async {
 }
 
 void main() {
+  testWidgets(
+    'Refresh follows the function but never a removed field or a rebound placement',
+    (t) async {
+      final session = Session();
+      await open(t, session);
+      final refresh = find.bySemanticsLabel('Refresh from disk');
+      await click(t, refresh);
+      expect(preview(t).selected, 'writer/$name');
+      session.fieldName = 'activity.caption';
+      await click(t, refresh);
+      expect(preview(t).selected, 'writer');
+      expect(find.textContaining('Run from field'), findsNothing);
+      expect(find.text('Run from tool create_activity'), findsOneWidget);
+      session.writer = exportKey;
+      await click(t, refresh);
+      expect(preview(t).selected, isNull);
+      expect(find.textContaining('Run from '), findsNothing);
+      expect(session.calls.map((m) => m['op']), [
+        'project',
+        'rescan',
+        'rescan',
+        'rescan',
+      ]);
+    },
+  );
+
   testWidgets(
     'The selected field uses a separate companion review and a fresh inverse',
     (t) async {

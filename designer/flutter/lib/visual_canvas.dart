@@ -516,6 +516,9 @@ class _CanvasState extends State<_Canvas> {
         return;
     }
     setState(() {
+      final previous = VisualDesign.flatten(model.visible)
+          .where((b) => b['id'] == id)
+          .firstOrNull;
       plan = next!;
       originalSketch = null;
       model = fresh;
@@ -523,10 +526,19 @@ class _CanvasState extends State<_Canvas> {
       final updated = VisualDesign.flatten(model.visible)
           .where((b) => b['id'] == id)
           .firstOrNull;
+      // Disk edits can reuse a placement ID for a different function.
+      // Never transfer a Run destination based on the ID alone.
       if (updated == null ||
+          previous == null ||
+          previous['kind'] != updated['kind'] ||
+          previous['target'] != updated['target'] ||
           (selectedResult &&
               model.tools[updated['target']]?['scalar_result'] != true)) {
         selection = null;
+      } else if (!selectedResult &&
+          selection!.contains('/') &&
+          model.inputAt(selection) == null) {
+        selection = id;
       }
     });
   }
