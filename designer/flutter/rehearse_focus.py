@@ -68,11 +68,17 @@ def verify(app, focus):
     elif focus["name"] == "activities":
         expect(button(active, "Refresh")).to_be_attached()
     else:
-        expect(
-            app.get_by_role(
-                "heading", name=f"{RESULT} Submit to see a result.", exact=True
-            )
-        ).to_be_focused()
+        result = app.get_by_role(
+            "heading", name=f"{RESULT} Submit to see a result.", exact=True
+        )
+        expect(result).to_be_focused()
+        # A merged accessibility target can include the entire form, putting
+        # the center of the focused result directly over the submit button.
+        expect(result.get_by_role("textbox")).to_have_count(0)
+        expect(result.get_by_role("button")).to_have_count(0)
+        heading = result.bounding_box()
+        submit = button(app, "Export Activity").bounding_box()
+        assert heading["y"] >= submit["y"] + submit["height"], (heading, submit)
 
 
 def running(browser, active, focus):
