@@ -100,6 +100,13 @@ def configure(page, root):
     click(page, "Apply mapping")
     expect(button(page, "Edit prefill")).to_be_enabled()
     assert "title → activity.title" in safe(page)
+    click(page, "Prefill create_activity")
+    expect(button(page, "Edit prefill from activities")).to_be_enabled()
+    text = safe(page)
+    assert "title → activity.title" in text
+    assert "Asks before replacing the mapped inputs. Does not submit." in text
+    click(page, "Edit prefill from activities")
+    expect(button(page, "Edit prefill")).to_be_enabled()
     layout = root / "hug.layout.toml"
     review(page, layout, PREFILL, cancel=True)
     assert set(root.iterdir()) == {root / MODULE}

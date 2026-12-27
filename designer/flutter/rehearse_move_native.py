@@ -41,6 +41,14 @@ def desktop(launcher):
                 time.sleep(0.32)
 
             try:
+                click("Right here")
+                click("activities.py › Book › East › Right here")
+                click("1. East")
+                wait(
+                    lambda: ui.find("button", "Run from block east"),
+                    "Parent destination",
+                )
+                assert layout.read_text() == before
                 click("Morning tasks")
                 pid = next(ui.nodes()).get_process_id()
                 click("Move layer")
@@ -95,7 +103,9 @@ def desktop(launcher):
             time.sleep(0.85)
             close_window(pid)
             assert child.wait(timeout=10) == 0
-    print("Verified native nested move, undo, redo and standalone rendering.")
+    print(
+        "Verified native parent selection, nested move, undo, redo and standalone rendering."
+    )
 
 
 if __name__ == "__main__":

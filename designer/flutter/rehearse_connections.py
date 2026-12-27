@@ -21,12 +21,16 @@ RESULT = "Show result activities"
 FORM = "Show form create_activity"
 
 
-def writer(page):
+def writer(page, *, declared=False):
     expect(button(page, RESULT)).to_be_enabled()
     expect(button(page, FORM)).to_have_count(0)
     text = safe(page)
     expect(page.get_by_role("heading", name="Form", exact=True)).to_be_attached()
     assert "On success, refresh activities." in text
+    if declared:
+        assert "Declared reader · calls activities after success." in text
+    else:
+        assert "Passive list snapshot · no reader call." in text
 
 
 def reader(page, *, excluded=False):
@@ -102,7 +106,7 @@ def declared(browser, command):
             assert "Declared refresh after create_activity succeeds." in text
             assert "Declared reader" in text and "Passive list snapshot" not in text
             click(page, FORM)
-            writer(page)
+            writer(page, declared=True)
             expect(button(page, "Review changes")).to_be_disabled()
         assert set(root.iterdir()) == {root / MODULE}
         assert (root / MODULE).read_bytes() == source

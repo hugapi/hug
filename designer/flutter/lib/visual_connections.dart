@@ -33,18 +33,28 @@ class _Connections extends StatelessWidget {
       children: [
         if (updates.isNotEmpty)
           Text('On success, refresh ${updates.map(name).join(', ')}.'),
-        if (updates.isNotEmpty)
-          Wrap(
-            children: [
-              for (final reader in updates) jump(reader, reader: true),
-            ],
+        for (final reader in updates) ...[
+          jump(reader, reader: true),
+          Text(
+            model.results[reader]['after'] == null
+                ? 'Passive list snapshot · no reader call.'
+                : 'Declared reader · calls ${name(reader)} after success.',
+            style: Theme.of(context).textTheme.bodySmall,
           ),
-        for (final edge in incoming)
+        ],
+        for (final edge in incoming) ...[
           TextButton.icon(
             icon: const Icon(Icons.input),
             label: Text('Edit prefill from ${name(edge.key)}'),
             onPressed: () => visit(edge.key),
           ),
+          for (final pair in (edge.value['fields'] as Data).entries)
+            Text('${pair.value} → ${pair.key}'),
+          Text(
+            'Asks before replacing the mapped inputs. Does not submit.',
+            style: Theme.of(context).textTheme.bodySmall,
+          ),
+        ],
         if (result?['page_size'] case final int size)
           Text(
             'Up to $size records per page. Older loads another page. A successful write returns to the newest records with the applied filters.',
