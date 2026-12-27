@@ -28,7 +28,24 @@ The fixture keeps a list in memory. Each new process starts empty. Python
 generates the timestamp. The exclusion changes this layout only. Opening
 `hug design activities.py:export_activity` still selects the function.
 
-## Acceptance checklist through build al
+## Search a loaded page of records
+
+In a development build with result search, select **Activities Result**,
+choose **Shared** and enable **Search this page**. Choose **Narrow** and
+turn it off to see the difference between the two previews. **Reset search**
+returns that width to its inherited setting. Review the change in
+`hug.layout.toml`. The preview shows the control disabled alongside
+synthetic records.
+
+In the running app, type part of a displayed value. Matching ignores case
+and surrounding spaces. **Clear search** restores the loaded rows.
+Search reads the projected cells on this page. It cannot fetch older
+records or match fields omitted from that projection. Charts use their label
+and metric. Clocks use the underlying timestamp text. Summaries always
+describe the loaded page and have no search box. The query lives in the
+widget and resets when the projected field names change.
+
+## Acceptance checklist through build am
 
 ### Code first
 
@@ -88,6 +105,9 @@ generates the timestamp. The exclusion changes this layout only. Opening
   without an extra read. Reject incompatible mappings.
 - [x] Verify Automatic, list and grid in installed Chromium studio and the
   independent app, including a shared list and explicit width overrides.
+- [x] Enable search in both studio hosts, save, then filter and clear a
+  loaded table in independent Linux and Chromium apps. Exclude omitted
+  author values. Preserve a live browser query on resize.
 - [ ] Check every
   view against the same public projection including search, tooltips and
   accessible text. Preserve selection and pagination by identity. Check
@@ -715,6 +735,36 @@ The existing beta was left intact.
   by both pointer and keyboard. A rebuilt Chromium client exercised
   the shortcut, removal and Ctrl+Z without changing files.
 
+### Search the current result page
+
+Development build am used studio `0ce7b79f` (wheel prefix `ec15d697`),
+core `bc2ecf3e` (`13951e3b`) and independent app renderer `9ab92b28`
+(`eee6c44a`). The studio wheel embeds the earlier inert controls. The app
+renderer includes both a separate accessibility node for search and a
+named Clear search action. The first issue blocked a center click on a
+phone-width browser. The second left an unnamed button on Linux.
+
+In disposable folders both editors changed the shared table, reviewed
+and saved the TOML without importing or changing Python. Chromium also
+reversed and reapplied the edit and reopened the saved project. With
+studio closed, Chromium submitted two activities and observed exactly
+two writes and two refresh requests. Searching the omitted author gave
+no matches. Mixed-case title search returned one match. Enter, resize
+to 390 and 1230 logical pixels, and clear issued no requests. The private
+KWin session used two initial records and verified the same omitted
+field, title and clear through AT-SPI. Run the desktop check with the
+same isolated start and app-only wrappers as the move rehearsal.
+
+```sh
+python -IB flutter/rehearse_search_native.py "$studio"
+```
+
+251 studio widget checks, 13 installed host checks and 164 app checks
+passed. Widget coverage includes explicit narrow off, reset, disabled
+preview, the chart projection and stale prefill review after a refresh.
+Full installed search coverage for other presentations, including
+custom grouping and paged selection, remains open.
+
 ### Reproduce the browser checks
 
 Use the scripts in this checkout from the `designer` directory. The
@@ -736,7 +786,7 @@ The following independent workflows use the same two launchers.
 
 ```sh
 for trial in fields workshop views custom correction navigation elapsed reuse visibility \
-    field_target hierarchy image website filters promotion bind gallery paging manual_visibility organization sections result_repairs layers linked_sketch page_edges role_switch multi_bind layer_move flow
+    field_target hierarchy image website filters promotion bind gallery paging manual_visibility organization sections result_repairs search layers linked_sketch page_edges role_switch multi_bind layer_move flow
 do
     python -IB "flutter/rehearse_${trial}.py" "$studio" --app-launcher "$runtime" || exit 1
 done

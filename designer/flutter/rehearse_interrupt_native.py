@@ -42,10 +42,11 @@ def sandbox(launcher, projects, *, scenario="interrupt"):
         "multi": "rehearse_multi_native.py",
         "move": "rehearse_move_native.py",
         "measure": "rehearse_measure_native.py",
+        "search": "rehearse_search_native.py",
     }[scenario]
-    if scenario in {"linked", "multi", "move", "measure"}:
+    if scenario in {"search", "linked", "multi", "move", "measure"}:
         mounts.extend(["--ro-bind", HERE / script, f"/trial/{script}"])
-    if scenario in {"linked", "multi", "move"}:
+    if scenario in {"search", "linked", "multi", "move"}:
         for name in ("app-only", "app-only-env"):
             path = launcher.with_name(name)
             assert path.exists() and not path.is_symlink()
