@@ -121,6 +121,12 @@ wide = { kind = "table", fields = ["timestamp", "title"] }
         self.assertTrue(row[2])
         self.assertNotIn("private-example", json.dumps([nodes, row]))
 
+    def test_elapsed_preserves_null_and_subsecond_order_across_offsets(self):
+        self.assertEqual(runtime._cell(None, True), "—")
+        for suffix in ["+00:00", "-04:30"]:
+            instant = "2026-10-03 10:20:30.000001" + suffix
+            self.assertEqual(runtime._cell(instant, True), instant)
+
     def test_sidebar_destinations_are_tools_only(self):
         model = self.open("sidebar").root
         self.assertEqual(model["kind"], "sidebar")

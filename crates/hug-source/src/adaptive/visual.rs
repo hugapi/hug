@@ -141,6 +141,9 @@ pub struct View {
     pub time: Option<String>,
     #[serde(skip_serializing_if = "Option::is_none")]
     pub clock: Option<String>,
+    /// A completed interval freezes the elapsed value. Null means ongoing.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub end: Option<String>,
     #[serde(skip_serializing_if = "Option::is_none")]
     pub metric: Option<String>,
     #[serde(skip_serializing_if = "Option::is_none")]
@@ -303,7 +306,11 @@ impl Views {
             } else if view.metric.is_some() {
                 return Err("Only charts and summaries can specify a metric.".into());
             }
-            let running=match view.clock.as_deref().or_else(||base?.clock.as_deref()) {
+            let clock = view.clock.as_deref().or_else(|| base?.clock.as_deref());
+            if view.end.is_some() && clock != Some("elapsed") {
+                return Err("An end field requires an elapsed clock.".into());
+            }
+            let running=match clock {
                 None | Some("absolute")=>false,
                 Some("relative"|"elapsed"|"upcoming") if matches!(view.kind.as_str(),"auto"|"table"|"list"|"cards"|"grid"|"timeline")=>true,
                 _=>return Err("Choose relative, elapsed or upcoming for a record view, or absolute to reset the clock.".into())
@@ -317,6 +324,24 @@ impl Views {
                     .as_ref()
                     .or_else(|| base?.time.as_ref())
                     .ok_or("Choose a date or datetime for this view.")?;
+                if clock == Some("elapsed") {
+                    if let Some(end) = view.end.as_ref().or_else(|| base?.end.as_ref()) {
+                        if time == end
+                            || !fields.contains(end)
+                            || title == Some(end)
+                            || subtitle == Some(end)
+                            || !shape
+                                .fields
+                                .iter()
+                                .any(|field| field.name == *end && field.kind == "datetime")
+                        {
+                            return Err(
+                                "Choose a second visible datetime for the end of the interval."
+                                    .into(),
+                            );
+                        }
+                    }
+                }
                 if !fields.contains(time)
                     || title == Some(time)
                     || subtitle == Some(time)

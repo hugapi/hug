@@ -189,3 +189,31 @@ fn live_clocks_need_a_visible_instant_and_can_be_reset() {
         );
     }
 }
+
+#[test]
+fn elapsed_accepts_an_optional_end_and_respects_local_fields() {
+    let module = include_str!("fixtures/activities.py").replace(
+        "    _internal:",
+        "    finished: datetime | None = None\n    _internal:",
+    );
+    let symbols = symbols_from_text(Path::new(SCOPE), &module).unwrap();
+    let mut design = sample();
+    for (fields, clock, end, valid) in [
+        (vec!["timestamp", "finished"], "elapsed", "finished", true),
+        (vec!["timestamp"], "elapsed", "finished", false),
+        (vec!["timestamp", "finished"], "elapsed", "timestamp", false),
+        (vec!["timestamp", "title"], "elapsed", "title", false),
+        (vec!["timestamp", "finished"], "relative", "finished", false),
+    ] {
+        let views = json!({"shared":{"kind":"list","time":"timestamp","clock":clock,"end":end},"wide":{"kind":"table","fields":fields}});
+        design.results.insert(
+            "activities.py:activities".into(),
+            serde_json::from_value(views).unwrap(),
+        );
+        let proposed = plan(&symbols, BASE, SCOPE, &design);
+        assert_eq!(proposed.is_ok(), valid, "{proposed:?}");
+        if let Ok(text) = proposed {
+            assert_eq!(describe(&symbols, &text, SCOPE).unwrap().design, design);
+        }
+    }
+}
