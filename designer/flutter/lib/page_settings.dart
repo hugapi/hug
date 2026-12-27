@@ -10,13 +10,29 @@ extension _Settings on _EditorState {
         'set_link' => linkSettings(),
         'set_image' => imageSettings(),
         'website' => website(),
-        'text' || 'button' => [
-          input(
-            d.kind == 'button' ? 'Button caption' : 'Text',
-            d.text,
-            (s) => d.text = s,
-            multiline: d.kind == 'text',
-          ),
+        'text' => [input('Text', d.text, (s) => d.text = s, multiline: true)],
+        'button' || 'level' => [
+          if (_property(node, d.kind) != null &&
+              _property(node, 'destructive') != 'true')
+            check(
+              d.kind == 'button'
+                  ? 'Use default caption · ${_defaultCaption(node)}'
+                  : 'Use default level · 1',
+              d.resetDisplay,
+              (v) => d.resetDisplay = v,
+            ),
+          if (!d.resetDisplay)
+            if (d.kind == 'button')
+              input('Button caption', d.text, (s) => d.text = s)
+            else
+              _pick('Level', d.level, {
+                for (int i = 1; i <= 6; i++) i: 'Level $i',
+              }, (i) => update(() => d.level = i)),
+          if (d.kind == 'level')
+            HugHeading(
+              _property(node, 'text')!,
+              level: d.resetDisplay ? 1 : d.level,
+            ),
         ],
         'route' => [
           input('Route', d.route, (s) => d.route = s),

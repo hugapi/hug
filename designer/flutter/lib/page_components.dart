@@ -84,7 +84,20 @@ class _TableSettings {
   }
 }
 
+int _headingLevel(Data node) =>
+    int.tryParse(_property(node, 'level') ?? '') ?? 1;
+
+// Mirror the runtime's title(name) for public ASCII identifiers.
+String _defaultCaption(Data node) => (node['target'] as String? ?? 'Form')
+    .replaceAll('_', ' ')
+    .toLowerCase()
+    .replaceAllMapped(RegExp(r'[a-z]+'), (match) {
+      final word = match[0]!;
+      return word[0].toUpperCase() + word.substring(1);
+    });
+
 class _Draft {
+  bool resetDisplay = false;
   _Draft(
     this.kind,
     this.catalog, {
@@ -106,7 +119,9 @@ class _Draft {
       if (function != null) select(function['role'], function['target']);
     }
     if (kind == 'route') route = doc!['page']['route'] ?? '';
-    if (kind == 'text' || kind == 'button') text = _property(node, kind) ?? '';
+    if (kind == 'text') text = _property(node, kind) ?? '';
+    if (kind == 'button') text = _property(node, kind) ?? _defaultCaption(node);
+    if (kind == 'level') level = _headingLevel(node);
     if (kind == 'set_link') {
       linkLabel = _property(node, 'label') ?? '';
       final path = _property(node, 'path');
@@ -233,6 +248,7 @@ class _Draft {
     'extract_section' => 'Create shared section',
     'text' => 'Edit text',
     'button' => 'Edit button caption',
+    'level' => 'Change heading level',
     'set_link' => 'Edit link',
     'set_image' => 'Edit image',
     'set_form_success' => 'After form success',
@@ -363,7 +379,23 @@ class _Draft {
             : text,
       };
     }
-    if (kind == 'text' || kind == 'button') {
+    if (kind == 'button' || kind == 'level') {
+      return {
+        'op': 'manage',
+        ...base,
+        'operation': {
+          'kind': 'set_display',
+          'path': path,
+          'property': kind,
+          'value': resetDisplay
+              ? null
+              : kind == 'level'
+              ? level.toString()
+              : _required(text, 'a button caption'),
+        },
+      };
+    }
+    if (kind == 'text') {
       final actor = doc!['actor'];
       return {
         'op': 'layout',

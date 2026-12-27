@@ -6,6 +6,7 @@ import 'package:material_ui/material_ui.dart';
 
 import 'app_link.dart' if (dart.library.js_interop) 'app_link_web.dart';
 import 'controls.dart';
+import 'visual_block.dart' show HugHeading;
 import 'explorer.dart' show explore;
 import 'launch_actions.dart';
 import 'projection.dart';

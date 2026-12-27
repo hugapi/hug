@@ -350,6 +350,7 @@ class _Canvas extends StatelessWidget {
           (kind == 'text' || kind == 'heading') &&
           _property(node, 'text') != null) {
         action('text', 'Edit text');
+        if (kind == 'heading') action('level', 'Heading level');
       }
       if (kind == 'link' &&
           _property(node, 'path') != null &&
@@ -364,8 +365,14 @@ class _Canvas extends StatelessWidget {
         action('set_image', 'Edit image');
       }
       if (kind == 'form') {
-        if (display && _property(node, 'button') != null)
-          action('button', 'Edit button');
+        if (display && node['target'] is String) {
+          action(
+            'button',
+            _property(node, 'button') == null
+                ? 'Add button caption'
+                : 'Edit button',
+          );
+        }
         if (names.isNotEmpty &&
             names.every(columns.contains) &&
             (clear.isEmpty || clear.split(', ').every(names.contains)) &&
@@ -440,12 +447,14 @@ class _Canvas extends StatelessWidget {
                   ),
                 ),
               _groupPreview(layer),
-            ] else if (kind == 'text' || kind == 'heading')
+            ] else if (kind == 'heading')
+              HugHeading(
+                _property(node, 'text') ?? 'Dynamic text · inspect in Python',
+                level: _headingLevel(node),
+              )
+            else if (kind == 'text')
               Text(
                 _property(node, 'text') ?? 'Dynamic text · inspect in Python',
-                style: kind == 'heading'
-                    ? const TextStyle(fontSize: 23, fontWeight: FontWeight.w600)
-                    : null,
               )
             else if (kind == 'form') ...[
               _form(layer),
@@ -636,8 +645,8 @@ class _Canvas extends StatelessWidget {
       inert: true,
       form: {
         'id': _address(layer.path),
-        'title': node['target'] ?? 'Form',
-        'button': _property(node, 'button') ?? node['target'],
+        'title': _defaultCaption(node),
+        'button': _property(node, 'button') ?? _defaultCaption(node),
         if (destructive) 'destructive': true,
         'fields': fields,
       },

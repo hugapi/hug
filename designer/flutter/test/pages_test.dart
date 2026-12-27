@@ -155,6 +155,79 @@ Future<void> _save(WidgetTester t) async {
 }
 
 void main() {
+  for (final level in [false, true]) {
+    for (final reset in [false, true]) {
+      testWidgets('Set display level=$level reset=$reset', (t) async {
+        final root = (_doc['page'] as Data)['root'] as Data;
+        final layers = List<Data>.of(root['children'] as List<Data>);
+        final index = level ? 0 : 1;
+        final property = level ? 'level' : 'button';
+        layers[index] = {
+          ...layers[index],
+          'properties': {
+            ...layers[index]['properties'] as Data,
+            if (reset) property: {'value': level ? '3' : 'Post'},
+          }..removeWhere((key, _) => !reset && key == property),
+        };
+        final messages = <Data>[];
+        await _open(t, (msg) async {
+          messages.add(msg);
+          if (msg['op'] == 'actors') return _project;
+          if (msg['op'] == 'open')
+            return {
+              ..._doc,
+              'page': {
+                ..._doc['page'] as Data,
+                'root': {...root, 'children': layers},
+              },
+            };
+          return _review;
+        });
+        await _click(
+          t,
+          level
+              ? 'Heading level'
+              : reset
+              ? 'Edit button'
+              : 'Add button caption',
+        );
+        if (reset) {
+          await _click(
+            t,
+            level
+                ? 'Use default level · 1'
+                : 'Use default caption · Create Post',
+          );
+        } else if (level) {
+          await _pick(t, 'Level', 'Level 3');
+        } else {
+          expect(
+            t.widget<TextField>(_control('Button caption')).controller!.text,
+            'Create Post',
+          );
+          await t.enterText(_control('Button caption'), 'Publish');
+        }
+        await _click(t, 'Review Python');
+        expect(messages.last, {
+          'op': 'manage',
+          'target': 4,
+          'revision': 'r1',
+          'mode': 'review',
+          'operation': {
+            'kind': 'set_display',
+            'path': [index],
+            'property': property,
+            'value': reset
+                ? null
+                : level
+                ? '3'
+                : 'Publish',
+          },
+        });
+      });
+    }
+  }
+
   testWidgets(
     'Follow precise repeated placements by keyboard without running or editing',
     (t) async {
@@ -1554,7 +1627,7 @@ void main() {
             .where((w) => w.form['destructive'] == true)
             .single
             .form['title'],
-        'erase',
+        'Erase',
       );
       expect(controls.every((w) => w.inert), isTrue);
       expect(
