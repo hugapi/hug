@@ -18,7 +18,7 @@ const STALE: &str =
 const UNSAFE: &str = "Use regular, unlinked project files and a writable project directory.";
 const WRITE: &str = "Cannot stage the reviewed changes. Check permissions and available space.";
 const BUSY: &str = "Another save may be in progress. Retry after it finishes.";
-pub const RECOVERY: &str = "Wait for any active save to finish. For an interrupted save on desktop, cancel the dialog and choose File → Recovery. On the web, open the project picker and choose Refresh list, then Review recovery steps.";
+pub const RECOVERY: &str = "Wait for active saves to finish. For an interrupted save, keep your draft open and reopen this project in another hug studio window. Follow Review interrupted saves before retrying.";
 const MANIFEST: &str = "review.json";
 
 // Retire a matched approval before checking files. After a conflict, even
