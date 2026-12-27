@@ -1,4 +1,7 @@
-"""Select, filter and explicitly replace a draft in the standalone Linux app."""
+"""Select, filter and explicitly replace a draft in the standalone Linux app.
+
+Requires the post-AP renderer with page-local selection across searches.
+"""
 
 import argparse
 import os
@@ -36,10 +39,16 @@ def exercise(ui, wait):
         wait(lambda: ui.find("button", "Prefill form"), "Selected record")
         draft()
 
-    def search(query, count, selected):
+    def search(query, count, position=None):
         ui.enter("Search this page", query)
         wait(lambda: shown(count), count)
-        if not selected:
+        selected = position is not None
+        if selected:
+            wait(
+                lambda: shown(f"{position} · Sort") and shown("Title, Sort"),
+                "Retain Sort",
+            )
+        else:
             wait(
                 lambda: not ui.find("button", "Prefill form"),
                 "Withdraw previous selection",
@@ -53,19 +62,25 @@ def exercise(ui, wait):
     ui.enter("Activity · Title", "Keep")
     ui.enter("Activity · Author", "Aster")
     select("2 · Sort")
-    # Search over the same projection keeps the selection. If the projected
-    # page changes there is no durable row identity, even when Sort survives.
-    search("o", "2 of 2", True)
-    search("sor", "1 of 2", False)
-    select("1 · Sort")
-    search("sort", "1 of 2", True)
-    search("box", "1 of 2", False)
+    # Position within a filtered list changes. The same underlying row
+    # remains on the loaded page until hidden or replaced by a fresh page.
+    search("o", "2 of 2", 2)
+    search("sor", "1 of 2", 1)
+    search("o", "2 of 2", 2)
+    search("sort", "1 of 2", 1)
+    search("box", "1 of 2")
     select("1 · Box")
-    search("Linden", "No matches on this page.", False)
+    search("Linden", "No matches on this page.")
     ui.tap("button", "Clear search")
     wait(lambda: shown("Choose a record"), "Unselected after clearing search")
     assert not shown("Prefill form")
     select("2 · Sort")
+    ui.tap("button", "Refresh")
+    wait(lambda: shown("Choose a record"), "New snapshot clears selection")
+    assert not shown("Prefill form")
+    draft()
+    select("2 · Sort")
+    search("sor", "1 of 2", 1)
     for decision in ("Cancel", "Replace fields"):
         ui.tap("button", "Prefill form")
         wait(lambda: shown("Replace draft fields?"), "Review")
