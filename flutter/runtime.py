@@ -10,7 +10,7 @@ import secrets
 import subprocess
 import sys
 import threading
-from contextlib import suppress
+from contextlib import ExitStack, suppress
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
 
@@ -26,14 +26,28 @@ class Unsupported(ValueError):
     """Public guidance chosen by the renderer."""
 
 
+class ChooseModule(Exception):
+    """The project needs explicit selection before any Python import."""
+
+
 def title(name):
     return name.replace("_", " ").title()
+
+
+def _unique(pairs):
+    values = dict(pairs)
+    if len(values) != len(pairs):
+        raise ValueError("Duplicate input.")
+    return values
 
 
 class Session:
     """Only selected placements are addressable. Python callables stay in the worker."""
 
     def __init__(self):
+        self.protected = None
+        self.account = None
+        self.access = None
         self.forms = {}
         self.tables = {}
         self.cursors = {}
@@ -139,9 +153,10 @@ class Session:
                 filters,
                 *edits,
             ) = node
-            if columns and not invalidate and not filters:
+            if columns and not invalidate:
                 edit = edits[0] if edits else None
-                self.tables[key] = read, columns, limit, edit
+                defaults = {name: default for name, _, default in filters}
+                self.tables[key] = read, columns, limit, edit, defaults
                 return {
                     "kind": kind,
                     "id": key,
@@ -149,33 +164,120 @@ class Session:
                     "columns": list(map(title, columns)),
                     "refresh": refresh,
                     "every": every,
+                    "filters": [
+                        {
+                            "name": name,
+                            "label": title(name),
+                            "choices": choices,
+                            "default": default,
+                        }
+                        for name, choices, default in filters
+                    ],
                     **({"edit": edit} if edit else {}),
                 }
         raise Unsupported(
             f"Unsupported {kind} configuration. Use the existing renderer without --flutter."
         )
 
+    def _authorize(self, message):
+        from hug._page_guard import PageAccount
+
+        route, binding, aw = self.protected
+        if message == {"action": "open"}:
+            return {"sign_in": route}
+        if (
+            set(message) != {"action", "authorization"}
+            or message["action"] != "sign_in"
+            or self.account is not None
+        ):
+            return {"denied": True}
+        value = message["authorization"]
+        if (
+            type(value) is not str
+            or not (0 < len(value) <= 8192)
+            or not value.strip()
+            or not value.isascii()
+            or not value.isprintable()
+        ):
+            return {"denied": True}
+        account = PageAccount(binding.provide["_actor"], value, aw)
+        try:
+            guard = account.open(binding.function, {})
+            build = _pages.describe(
+                binding.function,
+                aw,
+                _worker._handler,
+                desktop=True,
+                session=guard,
+                row_edits=True,
+            )
+            self.root = self.component(build(_actor=guard.actor))
+            guard.check(layout=False)
+        except Exception:  # noqa: BLE001 - keep provider errors private
+            account.close()
+            self.forms.clear()
+            self.tables.clear()
+            return {"denied": True}
+        self.account = account
+        self.access = secrets.token_hex(32)
+        return {"root": self.root, "access": self.access}
+
     def respond(self, message):
         with self.lock:
             try:
-                return self._dispatch(message)
+                if self.protected is not None:
+                    if self.account is None or "access" not in message:
+                        return self._authorize(message)
+                    message = dict(message)
+                    token = message.pop("access")
+                    if (
+                        type(token) is not str
+                        or not token.isascii()
+                        or not hmac.compare_digest(self.access, token)
+                    ):
+                        return {"denied": True}
+                    if self.account.expired_or_closed or message.get("action") not in (
+                        "read",
+                        "submit",
+                    ):
+                        return {"denied": True}
+                reply = self._dispatch(message)
             except Exception:  # noqa: BLE001 - application errors stay private
-                return {"error": UNKNOWN}
+                reply = {"error": UNKNOWN}
+            if self.account is not None and self.account.expired_or_closed:
+                self.forms.clear()
+                self.tables.clear()
+                self.cursors.clear()
+                self.root = None
+                return {"denied": True, "error": UNKNOWN}
+            return reply
 
     def _dispatch(self, message):
         if message == {"action": "open"}:
             return {"root": self.root}
         key = message["id"]
-        if message["action"] == "read" and message.keys() <= {"action", "id", "page"}:
-            read, columns, limit, edit = self.tables[key]
+        if message["action"] == "read" and message.keys() <= {
+            "action",
+            "id",
+            "page",
+            "filters",
+        }:
+            read, columns, limit, edit, defaults = self.tables[key]
+            selected = message.get("filters", {})
+            if type(selected) is not dict or not selected.keys() <= defaults.keys():
+                raise ValueError
+            # Bind paging to the effective choices in declaration order.
+            # The prepared reader checks every value before invoking Python.
+            selected = defaults | selected
+            scope = (key, tuple(selected.values()))
             # Keep application cursors private. A page reference belongs to
             # this placement and session. Unknown or expired pages fail closed.
             cursor = None
             if "page" in message:
-                ref = (key, message["page"])
+                ref = (scope, message["page"])
                 cursor = self.cursors.pop(ref)
                 self.cursors[ref] = cursor
-            page = read(cursor, limit, {})
+            page = read(cursor, limit, selected)
             # Selection uses the exact displayed snapshot. Never turn a missing
             # value or a nested structure into an editable string.
             if edit and any(
@@ -196,7 +298,7 @@ class Session:
                 if len(self.cursors) >= 64:
                     del self.cursors[next(iter(self.cursors))]
                 handle = secrets.token_hex(16)
-                self.cursors[key, handle] = following
+                self.cursors[scope, handle] = following
                 reply["next"] = handle
             return reply
         if message["action"] != "submit" or set(message) != {"action", "id", "values"}:
@@ -235,47 +337,61 @@ class Session:
         }
 
 
-def select(target):
+def select(target, *, reviewed=None):
     """Use project discovery before importing even a named function."""
     import ast
 
+    from hug._flutter_project import catalog, module_name
     from hug._requirements import verify
     from hug._signatures import _hide_default
 
-    if target == ".":
-        # The preview has no multi-module chooser. Never guess which import
-        # to run, including when a second Python file has only private names.
-        files = []
-        for path in Path.cwd().iterdir():
-            if path.name.startswith(".") or path.is_symlink():
-                continue
-            if path.is_dir():
-                if (
-                    path.name in {"__pycache__", "node_modules", "build", "dist"}
-                    or (path / "pyvenv.cfg").exists()
-                ):
-                    continue
-                raise Unsupported(
-                    "Choose one local file in this project, for example hug ui --flutter file.py."
-                )
-            if path.suffix == ".py" and path.is_file():
-                files.append(path.name)
-        if len(files) != 1:
-            raise Unsupported(
-                "Choose one local file, for example hug ui --flutter file.py."
-            )
-        target = files[0]
-    if target.startswith("-") or Path(target).name != target:
+    if reviewed is not None:
+        try:
+            module = module_name(target)
+        except ValueError:
+            raise Unsupported("Choose a reviewed project-relative file.") from None
+        if not reviewed or catalog(module).get("module_review") != reviewed:
+            raise Unsupported("The selected module changed. Review it again.")
+    elif target == ".":
+        root = catalog("")
+        modules = root["modules"]
+        sources = [item["name"] for item in modules if item["kind"] == "source"]
+        if root.get("project_root") == "multiple" and (
+            len(modules) > 1 or len(sources) != len(modules)
+        ):
+            raise ChooseModule
+        # A private or ambiguous sibling never authorizes an implicit import.
+        if root.get("project_root") != "single" or len(sources) != 1:
+            raise Unsupported("Choose a local Python file, for example hug ui file.py.")
+        target = sources[0] + ".py"
+    if reviewed is None and (target.startswith("-") or Path(target).name != target):
         raise Unsupported("Choose a local function.")
 
     cli = Path(sys.executable).with_name("hug")
     whole = target.endswith(".py")
-    data = json.loads(subprocess.check_output([cli, "inspect", target, "--json"]))
+    inspect = [cli, "inspect", target, "--json"]
+    # A project selection receipt doesn't cover mutable companion files.
+    if reviewed is None:
+        inspect.append("--form-examples")
+    check = subprocess.run(inspect, capture_output=True, check=False)
+    if check.returncode:
+        if b"Unexpected argument --form-examples" in check.stderr:
+            raise Unsupported(
+                "Reinstall matching hug and hug-flutter wheels to load examples."
+            )
+        raise Unsupported("Check this target with hug inspect before opening it.")
+    if b"Examples unavailable" in check.stderr or b"Examples exceed" in check.stderr:
+        print(
+            "Some examples are unavailable. Run hug inspect FUNCTION --examples.",
+            file=sys.stderr,
+        )
+    data = json.loads(check.stdout)
     items = data["functions"] if whole else [data]
     filename = target if whole else data["target"].split(":")[0]
     path = Path(filename)
     if (
-        path.name != filename
+        (reviewed is None and path.name != filename)
+        or (reviewed is not None and path.resolve() != Path.cwd() / path)
         or path.suffix != ".py"
         or not path.stem.isidentifier()
         or path.stem.startswith("_")
@@ -287,11 +403,9 @@ def select(target):
 
     # Public function lists omit private registrations and pages excluded
     # from __all__. Only the module review can rule out an authored service.
-    review = json.loads(
-        subprocess.check_output(
-            [cli, "library", path.stem, "--root", ".", "--project", "--json"]
-        )
-    )
+    review = catalog(module if reviewed is not None else path.stem)
+    if reviewed is not None and review.get("module_review") != reviewed:
+        raise Unsupported("The selected module changed. Review it again.")
     # A named selection can have its own review even when there are no
     # automatic tools. Never promote these names into file or directory mode.
     selected_text = () if whole else tuple(data.get("selected_text", ()))
@@ -426,24 +540,93 @@ def select(target):
             raise Unsupported(
                 "No supported visible tools. Review the module in hug studio."
             )
+    if reviewed is None and not selected_text:
+        selected = set(names)
+        presentation["examples"] = {
+            item["name"]: item["form_examples"]
+            for item in items
+            if item["name"] in selected and item.get("form_examples")
+        }
     return path, names, text_review, presentation
+
+
+def _form_examples(form, cases):
+    """Keep public inputs only, and verify that the live controls can load them."""
+    fields = {f["name"]: f for f in form["fields"]}
+    if not fields:
+        return []
+
+    def value(field, v):
+        if v is None and field["nullable"]:
+            return None
+        kind = field["kind"]
+        if kind == "choice":
+            if type(v) is bool:
+                v = str(v).lower()
+            if type(v) is str and v in field["choices"]:
+                return v
+        if kind == "bool" and type(v) is bool:
+            return v
+        # Use decimal text across Dart and JavaScript, including integers
+        # that cannot be represented exactly by a JavaScript number.
+        if kind == "int" and type(v) is int:
+            return str(v)
+        if kind == "float" and (type(v) is float or type(v) is int and float(v) == v):
+            return str(v)
+        if (
+            kind in ("str", "email", "nonempty")
+            and type(v) is str
+            and (
+                v.isprintable()
+                or field.get("rows")
+                and "\r" not in v
+                and "\u2029" not in v
+            )
+        ):
+            return v
+        raise ValueError
+
+    drafts = []
+    required = {name for name, field in fields.items() if field["required"]}
+    for index, case in enumerate(cases, 1):
+        inputs = case["inputs"]
+        if not required <= inputs.keys() <= fields.keys():
+            continue
+        try:
+            draft = {key: value(fields[key], v) for key, v in inputs.items()}
+        except ValueError:
+            continue
+        drafts.append({"name": case.get("name") or f"Example {index}", "inputs": draft})
+    return drafts
 
 
 def prepare(session, module, path, names, aw, text_review, presentation=None):
     if names is None:
-        pages = [b for b in bindings(module) if b.kind == "page" and b.name == "/"]
-        if (
-            len(pages) != 1
-            or pages[0].provide
-            or pages[0].template
-            or _worker.shape(pages[0].function).parameters
-        ):
-            raise Unsupported(
-                "The Flutter preview needs a public, parameterless root page."
-            )
+        route = (presentation or {}).get("page") or "/"
+        sign_in = (presentation or {}).get("sign_in", False)
+        pages = [b for b in bindings(module) if b.kind == "page" and b.name == route]
+        if len(pages) != 1 or pages[0].template or "{" in route:
+            raise Unsupported("Select an existing fixed component route with --page.")
         _worker.prepare_site(module)
         if "__hug_site__" in vars(module):
-            raise Unsupported("Use the existing renderer for authored sites.")
+            raise Unsupported("Choose hug web --html for an authored site.")
+        binding = pages[0]
+        params = _worker.shape(binding.function).parameters
+        if binding.provide or sign_in:
+            if (
+                not sign_in
+                or set(binding.provide) != {"_actor"}
+                or set(params) != {"_actor"}
+            ):
+                raise Unsupported(
+                    "Use --sign-in only with a protected page taking _actor."
+                )
+            session.protected = (route, binding, aw)
+            return
+        if params:
+            raise Unsupported(
+                "Use a parameterless page or a protected page with --sign-in."
+            )
         build = _pages.describe(
             pages[0].function, aw, _worker._handler, desktop=True, row_edits=True
         )
@@ -462,14 +645,16 @@ def prepare(session, module, path, names, aw, text_review, presentation=None):
             settings = json.loads(
                 _native.presentation(path, name, [f[0] for f in fields])
             )
-            forms.append(
-                session.form(
-                    name,
-                    (_native.desktop_form(plan), name, doc, fields),
-                    settings,
-                    selected_text=text_review[2] if text_review else (),
-                )
+            form = session.form(
+                name,
+                (_native.desktop_form(plan), name, doc, fields),
+                settings,
+                selected_text=text_review[2] if text_review else (),
             )
+            cases = (presentation or {}).get("examples", {}).get(name)
+            if cases and (drafts := _form_examples(form, cases)):
+                form["examples"] = drafts
+            forms.append(form)
     if len(forms) == 1:
         session.root = forms[0]
         return
@@ -502,7 +687,9 @@ def desktop(session):
                 if len(line) > LIMIT:
                     raise Unsupported("Request too large.")
                 if line.startswith(b"hug:1 "):
-                    reply = session.respond(json.loads(line[6:]))
+                    reply = session.respond(
+                        json.loads(line[6:], object_pairs_hook=_unique)
+                    )
                     try:
                         child.stdin.write(json.dumps(reply).encode() + b"\n")
                         child.stdin.flush()
@@ -583,7 +770,7 @@ def web(session, no_open):
                 data = self.rfile.read(size)
                 if len(data) != size:
                     raise ValueError
-                message = json.loads(data)
+                message = json.loads(data, object_pairs_hook=_unique)
             except (ValueError, TypeError, RecursionError):
                 return self.send(b"", "text/plain", 400)
             self.send(json.dumps(session.respond(message)).encode(), "application/json")
@@ -617,7 +804,7 @@ def main():
         "target",
         nargs="?",
         default=".",
-        help="Function name, file.py, file.py:function or a single-file directory (.)",
+        help="Function name, file.py, file.py:function or current project (.)",
     )
     remote = any(
         word in ("--on", "--aws", "--remote-only") or word.startswith("--on=")
@@ -628,7 +815,20 @@ def main():
 
         parser.allow_abbrev = False
         _destination.options(parser)
+    parser.add_argument(
+        "--sign-in",
+        action="store_true",
+        help="Prompt inside the client for one protected page.",
+    )
+    parser.add_argument("--page", help="Select a fixed local page route.")
+    parser.add_argument("--project-review", help=argparse.SUPPRESS)
     args = parser.parse_args()
+    if args.project_review is not None and (
+        remote or args.sign_in or args.page is not None
+    ):
+        parser.error("Use --project-review with one local Python file.")
+    if remote and (args.sign_in or args.page is not None):
+        parser.error("Page selection and sign-in need a local application.")
     if args.no_open and not args.web:
         parser.error("Use hug web --flutter --no-open.")
     _worker._handshake("3.0.0-alpha.2+protocol.28")
@@ -659,9 +859,53 @@ def main():
             selected_text=reply["contract"]["text"],
         )
         return web(session, args.no_open) if args.web else desktop(session)
-    path, names, text_review, presentation = select(args.target)
+    try:
+        selection = select(args.target, reviewed=args.project_review)
+    except ChooseModule:
+        if args.sign_in or args.page is not None:
+            raise Unsupported("Choose one file for a fixed page or sign-in.") from None
+        selection = None
+
+    def execute(aw):
+        with ExitStack() as stack:
+
+            def activate(selection):
+                path, names, text_review, presentation = selection
+                if args.sign_in or args.page is not None:
+                    if names is not None or (
+                        args.page is not None and not args.page.startswith("/")
+                    ):
+                        raise Unsupported(
+                            "Select a page application and a fixed route such as /review."
+                        )
+                    presentation.update(sign_in=args.sign_in, page=args.page)
+                for directory in path.parents:
+                    _check_pending(directory)
+                    if directory == Path.cwd():
+                        break
+                print(f"Flutter · running trusted {path.name}", file=sys.stderr)
+                module = _worker._load(path)
+                stack.enter_context(_worker.resources(_worker.registered(module), aw))
+                session = Session()
+                prepare(session, module, path, names, aw, text_review, presentation)
+                return session
+
+            if selection is None:
+                from hug._flutter_project import Project
+
+                session = Project(
+                    lambda file, revision: activate(select(file, reviewed=revision))
+                )
+            else:
+                session = activate(selection)
+            return web(session, args.no_open) if args.web else desktop(session)
+
+    return _worker._async_worker(execute)
+
+
+def _check_pending(directory):
     # Match the on-disk pending-save barrier in hug dev before trusted import.
-    for entry in path.parent.iterdir():
+    for entry in directory.iterdir():
         if (
             re.fullmatch(r"\.guibuilder-[a-fA-F0-9]{32}\.(tmp|recovery)", entry.name)
             and not entry.is_symlink()
@@ -675,16 +919,6 @@ def main():
             raise Unsupported(
                 "Pending hug studio save. Review recovery before restarting."
             )
-    print(f"Flutter preview · running trusted {path.name}", file=sys.stderr)
-    module = _worker._load(path)
-
-    def execute(aw):
-        with _worker.resources(_worker.registered(module), aw):
-            session = Session()
-            prepare(session, module, path, names, aw, text_review, presentation)
-            return web(session, args.no_open) if args.web else desktop(session)
-
-    return _worker._async_worker(execute)
 
 
 if __name__ == "__main__":

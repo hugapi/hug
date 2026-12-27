@@ -10,14 +10,17 @@ cd "$HUG_BETA_HOME/projects/workshop"
 
 ## Three minutes with the journal
 
-1. Run `(cd journal && hug ui file.py)`. Choose **Sand**, quantity **2**,
+1. Run `(cd journal && hug ui --flutter file.py)`. Choose **Sand**, quantity **2**,
    note **Birch**. Leave **Minutes ago** at zero and press **Record activity**.
    SQLite stores occurrence and recording times in UTC. The table shows
    local occurrence time.
-2. Copy the entry number and revision into **Correct a quantity**. Enter
-   **4** and submit. The same row advances one revision. Try **5** with
-   the old revision. Expect a refusal. Refresh, compare the latest value
-   with your draft and decide whether to submit again.
+2. Choose **Edit entry 1** on the row. Flutter copies quantity **2** into
+   **New quantity**. Enter **4** and submit. The same row advances one
+   revision. To see a conflict, select the same entry in two windows
+   before saving. Try **5** in the second window after saving **4** in
+   the first. Refresh and compare the latest value with your draft.
+   Earlier copies and semantic HTML require entering the ID and revision
+   by hand.
 3. Close the window. Run `(cd journal && hug web file.py)`. Check that
    the correction survived. Stop the server, then run
    `(cd journal && hug web review)`. Choose the occurrence date and enter
@@ -42,7 +45,7 @@ counts the optional second file by itself.
 | bounded | 1 | 0 | 6 | Require a positive quantity and specify an expected result |
 | remember | 1 | 1 | 24 | Replace the ticket with a dataclass, timestamps, optional note and explicit SQLite insert |
 | history | 3 | 1 | 38 | Compose a page, choose visible columns, page size and refresh after saving |
-| journal | 4 | 1 | 66 | Show IDs and revisions, format local time, limit edits to quantity and refresh after either action |
+| journal | 4 | 1 | 69 | Show IDs and revisions, format local time, limit edits to quantity and refresh after either action |
 | journal/review.py | 1 | 0 | 29 | Reuse the collection, filter a day and sum across pages |
 
 Try **007** in the first form. Inspect the next layout without imports.

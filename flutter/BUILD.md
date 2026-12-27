@@ -75,6 +75,26 @@ for a successful exit and no remaining client process. This checks a specific
 shutdown race. It does not establish physical keyboard traversal or spoken
 screen-reader output.
 
+## Practice and workshop corrections
+
+Use a core wheel with `Form.from_row`. The Linux driver seeds each journal
+with Python, selects a row through AT-SPI, checks the prefilled value,
+saves, reopens and makes a second write from Python. Submitting the old
+revision must retain the draft and show the conflict. The test checks
+that AT-SPI exposes the new input's editable value separately from its label.
+
+Run the Chromium trial with a Playwright test interpreter and the same
+trusted launcher. It uses disposable projects.
+
+```sh
+python -IB flutter/test_journal.py --launcher ~/Projects/hug-beta/start
+```
+
+The practice case rejects zero minutes. In the workshop case two clients
+select the same revision. Refreshing the second must leave its open draft
+on that revision. The test also checks Tab and Enter, an unrelated unsaved
+note and history after restart.
+
 ## Pair a private Linux preview
 
 This is a checkout-only maintainer procedure. Ordinary projects need
@@ -90,6 +110,7 @@ python3.12 -IB tools/beta/install_preview.py "$trial" "$studio"
 "$trial/start" status
 "$trial/start" python -IB flutter/test_runtime.py
 python -IB flutter/test_browser.py --launcher "$trial/start"
+python -IB flutter/test_example_loading.py --launcher "$trial/start"
 python -IB flutter/test_pair.py "$trial/start"
 /usr/bin/python3 -IB flutter/native_smoke.py "$trial/start" --installed
 ```

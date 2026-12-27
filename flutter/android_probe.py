@@ -15,6 +15,10 @@ def exercise(aw):
     renderer.prepare(session, workshop, Path("workshop.py"), None, aw, ())
     _, create, table, _, edit = session.respond({"action": "open"})["root"]["children"]
 
+    correction = table["edit"]
+    assert correction["id"] == edit["id"]
+    assert correction["identity"] == "entry" and correction["revision"] == "revision"
+
     def rows():
         return session.respond({"action": "read", "id": table["id"]})["rows"]
 
@@ -29,7 +33,11 @@ def exercise(aw):
         assert "result" in submit(create, quantity="1", **event)
         (before,) = rows()
         assert before[:2] == ["1", "1"]
-        values = {"entry": before[0], "revision": before[1]}
+        draft = {name: before[index] for name, index in correction["fields"].items()}
+        assert draft.pop("new_quantity") == "1"
+        values = draft
+        assert "error" in submit(edit, new_quantity="3", _actor="guest", **values)
+        assert rows() == [before]
         assert "result" in submit(edit, new_quantity="4", **values)
         assert "revision" in submit(edit, new_quantity="3", **values)["errors"]
         assert rows()[0][2] == before[2]

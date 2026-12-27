@@ -1,0 +1,164 @@
+"""Browse local modules through Rust, then bind one reviewed module to the session."""
+
+import json
+import secrets
+import subprocess
+import sys
+import threading
+from pathlib import Path
+
+from ._library import _public
+
+
+def module_name(filename):
+    """Only accept the exact project-relative spelling reviewed by Rust."""
+    if not filename.endswith(".py"):
+        raise ValueError
+    parts = filename[:-3].split("/")
+    if not all(map(_public, parts)):
+        raise ValueError
+    return ".".join(parts)
+
+
+def _catalog(*args):
+    cli = Path(sys.executable).with_name("hug")
+    result = subprocess.check_output(
+        [cli, "library", *args, "--root", ".", "--json"],
+        stdin=subprocess.DEVNULL,
+        stderr=subprocess.DEVNULL,
+        timeout=15,
+    )
+    data = json.loads(result)
+    if data["version"] != 1:
+        raise ValueError
+    return data
+
+
+def catalog(module):
+    if type(module) is not str or (module and not all(map(_public, module.split(".")))):
+        raise ValueError
+    data = _catalog(module, "--project")
+    if (
+        data["kind"] != "project"
+        or data["target"] != module
+        or data["module"] != module
+        or data["function"] is not None
+    ):
+        raise ValueError
+    return data
+
+
+class Project:
+    def __init__(self, activate):
+        self.activate = activate
+        self.session = None
+        self.review = None
+        self.lock = threading.Lock()
+
+    def respond(self, message):
+        with self.lock:
+            if self.session is not None:
+                return self.session.respond(message)
+            if self.activate is None:
+                return {"error": "Close and reopen the project before trying again."}
+            review, self.review = self.review, None
+            try:
+                if message == {"action": "open"}:
+                    return self._browse("")
+                if (
+                    set(message) == {"action", "module"}
+                    and message["action"] == "browse"
+                ):
+                    return self._browse(message["module"])
+                if (
+                    set(message) == {"action", "query"}
+                    and message["action"] == "search"
+                ):
+                    query = message["query"]
+                    if (
+                        type(query) is str
+                        and query.strip()
+                        and query.isprintable()
+                        and len(query) <= 128
+                    ):
+                        results = _catalog("--search", query)
+                        return {
+                            "project": {
+                                "query": query,
+                                "matches": results["matches"],
+                                "skipped": results["skipped"],
+                                "truncated": results["truncated"],
+                            }
+                        }
+                if (
+                    review is not None
+                    and message
+                    == {"action": "activate", "review": review[0], "trusted": True}
+                    and message["trusted"] is True
+                ):
+                    _, filename, previous = review
+                    if catalog(previous["module"]) != previous:
+                        return {"error": "Source changed. Refresh and review it again."}
+                    # No repeat imports after a failed startup with unknown effects.
+                    activate, self.activate = self.activate, None
+                    try:
+                        self.session = activate(filename, previous["module_review"])
+                        return self.session.respond({"action": "open"})
+                    except Exception:  # noqa: BLE001 - exceptions may contain user data
+                        return {
+                            "error": "Could not start this module. Check its imports, supported controls and access rules before reopening."
+                        }
+            except (
+                KeyError,
+                OSError,
+                TypeError,
+                ValueError,
+                subprocess.SubprocessError,
+            ):
+                pass
+            return {
+                "error": "Cannot read that selection. Refresh the project and review it again."
+            }
+
+    def _browse(self, module):
+        data = catalog(module)
+        view = {
+            "module": module,
+            "modules": data["modules"],
+            "warnings": data["warnings"],
+            "callables": [
+                {
+                    key: call.get(key)
+                    for key in (
+                        "name",
+                        "signature",
+                        "doc",
+                        "evidence",
+                        "origin",
+                        "authored_surfaces",
+                    )
+                }
+                for call in data["callables"]
+            ],
+        }
+        if (
+            (data["selected"] or {}).get("kind") == "source"
+            and data.get("module_review")
+            and data.get("module_capability") in ("forms", "page")
+        ):
+            ticket = secrets.token_hex(16)
+            filename = module.replace(".", "/") + ".py"
+            view.update(
+                review=ticket,
+                file=filename,
+                capability=data["module_capability"],
+                sections=data.get("module_sections", []),
+                initializers=[
+                    entry["module"].replace(".", "/") + "/__init__.py"
+                    for entry in data["revisions"]
+                    if entry["kind"] == "source"
+                    and module.startswith(entry["module"] + ".")
+                ],
+            )
+            self.review = (ticket, filename, data)
+        return {"project": view}

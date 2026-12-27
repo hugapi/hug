@@ -200,6 +200,49 @@ def event(day: date, at: time, happened: datetime):
         self.assertIn("revision", submit(edit, **values)["errors"])
         self.assertEqual(rows(), [updated])
 
+    def test_form_examples_project_only_reviewed_inputs_and_keep_numbers_exact(self):
+        self.source.write_text(
+            """import hug
+from pathlib import Path
+
+@hug.example(count=9007199254740993, flag=True).named("Large").returns(9135722268345)
+def measure(count: int, flag: bool=False):
+    Path("calls").touch()
+    return count
+""",
+            encoding="utf-8",
+        )
+        (self.root / "file.measure.examples.json").write_text(
+            '{"version":1,"cases":[{"id":"zero","inputs":{"count":0},'
+            '"expectation":{"kind":"returns","value":123456789}}]}',
+            encoding="utf-8",
+        )
+        self.start("file.py")
+        form = self.send(OPEN)["root"]
+        self.assertEqual(
+            form["examples"],
+            [
+                {
+                    "name": "Large",
+                    "inputs": {"count": "9007199254740993", "flag": True},
+                },
+                {"name": "Example 2", "inputs": {"count": "0"}},
+            ],
+        )
+        self.assertNotIn("9135722268345", json.dumps(form))
+        self.assertNotIn("123456789", json.dumps(form))
+        self.assertFalse(self.calls.exists())
+
+    def test_stale_companion_withholds_entire_form_catalog(self):
+        (self.root / "file.quote.examples.json").write_text(
+            '{"version":1,"cases":[{"id":"old","inputs":{"mass":1},'
+            '"name":"private-canary","expectation":{"kind":"input"}}]}',
+            encoding="utf-8",
+        )
+        self.start("quote")
+        self.assertNotIn("examples", self.send(OPEN)["root"])
+        self.assertFalse(self.calls.exists())
+
     def test_correction_selection_is_not_authority(self):
         self.source.write_text(
             """from pathlib import Path
@@ -245,6 +288,185 @@ def home():
         self.assertIn("error", submit(replacement="Maple"))
         self.assertNotIn("rows", self.send(read))
         self.assertEqual(self.calls.read_text(), "Birch")
+
+    def test_protected_correction_cannot_survive_changed_mapping(self):
+        self.source.write_text(
+            """from pathlib import Path
+import hug
+
+def identify(request):
+    if request.authorization != "Test member":
+        raise PermissionError
+    return "member"
+
+def recent(*, _actor):
+    return [{"entry": 1, "revision": 2, "title": "Birch", "notes": "Oak"}]
+
+def revise(entry: int, revision: int, title: str, *, _actor):
+    Path("calls").write_text(title)
+
+@hug.page("/", provide={"_actor": identify})
+def home(*, _actor):
+    editor = hug.form(revise)
+    source = "notes" if Path("changed").exists() else "title"
+    return hug.column(editor, hug.table(
+        recent, columns=["entry", "revision", "title", "notes"],
+        edit=editor.from_row(identity="entry", revision="revision", fields={"title": source})))
+""",
+            encoding="utf-8",
+        )
+        self.command.append("--sign-in")
+        self.start("file.py")
+        session = self.send({"action": "sign_in", "authorization": "Test member"})
+        access = session["access"]
+        read = {"action": "read", "id": "recent", "access": access}
+        (row,) = self.send(read)["rows"]
+        edit = session["root"]["children"][1]["edit"]
+        values = {k: row[index] for k, index in edit["fields"].items()}
+        self.assertEqual(values["title"], "Birch")
+        (self.root / "changed").touch()
+        reply = self.send(
+            {"action": "submit", "id": edit["id"], "values": values, "access": access}
+        )
+        self.assertTrue(reply["denied"])
+        self.assertTrue(self.send(read)["denied"])
+        self.assertFalse(self.calls.exists())
+
+    def test_filtered_pages_bind_public_defaults_and_placement_before_read(self):
+        self.source.write_text(
+            """from pathlib import Path
+from typing import Literal
+import hug
+
+def books(*, cursor=None, limit=1, category: Literal["news","all"]="all",
+          edition: Literal["print","audio"]="print", private="private-canary"):
+    with Path("calls").open("a") as log:
+        print(edition, category, bool(cursor), file=log)
+    if Path("closed").exists():
+        raise PermissionError(private)
+    row = {"title": edition + " " + category, "private": private}
+    return hug.Page([row], None if cursor else private)
+
+@hug.page("/")
+def home():
+    def view(key):
+        return hug.table(books, key=key, columns=["title"], page_size=1,
+                         filters=["edition", "category"])
+    return hug.column(view("first"), view("second"),
+                      hug.table(books, key="plain", columns=["title"]))
+"""
+        )
+        self.start("file.py")
+        first, second, plain = self.send(OPEN)["root"]["children"]
+        self.assertEqual(plain["filters"], [])
+        self.assertEqual(
+            first["filters"],
+            [
+                {
+                    "name": "edition",
+                    "label": "Edition",
+                    "choices": ["print", "audio"],
+                    "default": "print",
+                },
+                {
+                    "name": "category",
+                    "label": "Category",
+                    "choices": ["news", "all"],
+                    "default": "all",
+                },
+            ],
+        )
+        self.assertFalse(self.calls.exists())
+        read = {"action": "read", "id": first["id"]}
+        initial = self.send(read)
+        self.assertEqual(initial["rows"], [["print all"]])
+        old = {**read, "page": initial["next"]}
+        chosen = {"category": "news", "edition": "audio"}
+        filtered = self.send({**read, "filters": chosen})
+        self.assertEqual(filtered["rows"], [["audio news"]])
+        before = self.calls.read_text()
+        for invalid in (
+            {**old, "filters": chosen},
+            {**old, "id": second["id"]},
+            {**read, "id": plain["id"], "filters": chosen},
+            *(
+                {**read, "filters": values}
+                for values in (
+                    [],
+                    None,
+                    {"category": ""},
+                    {"category": ["all"]},
+                    {"edition": "book"},
+                    {"cursor": "1"},
+                    {"private": "public"},
+                    {"_actor": "owner"},
+                )
+            ),
+        ):
+            self.assertIn("error", self.send(invalid))
+        self.send(
+            b'{"action":"read","id":"first","filters":{"category":"all","category":"news"}}',
+            status=400,
+        )
+        self.assertEqual(self.calls.read_text(), before)
+        self.assertEqual(
+            self.send({**old, "filters": {"category": "all"}}),
+            {"rows": [["print all"]]},
+        )
+        older = {
+            **read,
+            "filters": {"edition": "audio", "category": "news"},
+            "page": filtered["next"],
+        }
+        self.assertEqual(self.send(older), {"rows": [["audio news"]]})
+        (self.root / "closed").touch()
+        self.assertIn("error", self.send(older))
+        self.assertEqual(
+            self.calls.read_text().splitlines(),
+            [
+                "print all False",
+                "audio news False",
+                "print all True",
+                "audio news True",
+                "audio news True",
+            ],
+        )
+
+    def test_guard_rechecks_access_for_the_filtered_next_page(self):
+        self.source.write_text(
+            """from pathlib import Path
+from typing import Literal
+import hug
+
+def identify(request):
+    if request.authorization != "Member" or Path("revoked").exists():
+        raise PermissionError
+    return "reader"
+
+def recent(*, _actor, category: Literal["All", "News"]="All"):
+    with Path("calls").open("a") as log:
+        print(_actor, category, file=log)
+    return [{"title": category}, {"title": "private-canary"}]
+
+@hug.page("/", provide={"_actor": identify})
+def home(*, _actor):
+    return hug.table(recent, columns=["title"], filters=["category"], page_size=1)
+"""
+        )
+        self.command.append("--sign-in")
+        self.start("file.py")
+        session = self.send({"action": "sign_in", "authorization": "Member"})
+        read = {
+            "action": "read",
+            "id": session["root"]["id"],
+            "access": session["access"],
+            "filters": {"category": "News"},
+        }
+        page = self.send(read)
+        self.assertEqual(page["rows"], [["News"]])
+        (self.root / "revoked").touch()
+        self.assertTrue(self.send({**read, "page": page["next"]})["denied"])
+        self.assertEqual(self.calls.read_text().splitlines(), ["reader News"])
 
     def test_private_paging_handles_are_bounded_and_scoped_to_one_reader(self):
         self.source.write_text(
@@ -594,6 +816,55 @@ def unsupported(numbers: list[str]): pass
         self.refuse(
             "quote", 'def quote(weight: float, *, _actor="private-canary"): pass\n'
         )
+
+    def test_guarded_route_rechecks_identity_and_never_replays(self):
+        self.source.write_text(
+            """from pathlib import Path
+import hug
+
+def member(request):
+    if request.authorization != 'private-canary' or Path('revoked').exists():
+        raise PermissionError
+    return 'Reader'
+
+def approve(item: str, *, _actor: str):
+    with Path("calls").open("a") as log:
+        print(_actor, item, file=log)
+    Path('revoked').touch()
+    return 'private-canary'
+
+def items(*, _actor: str):
+    return [{'item':'review'}]
+
+@hug.page('/review',provide={'_actor':member})
+def review(*, _actor: str):
+    return hug.column(hug.form(approve),hug.table(items,columns=['item']))
+""",
+            encoding="utf-8",
+        )
+        self.command.extend(["--page", "/review", "--sign-in"])
+        self.start("file.py")
+        self.assertEqual(self.send(OPEN), {"sign_in": "/review"})
+        login = {"action": "sign_in", "authorization": "private-canary"}
+        self.assertTrue(self.send({**login, "authorization": "wrong"})["denied"])
+        opened = self.send(login)
+        access = opened["access"]
+        action, table = opened["root"]["children"]
+        read = {"action": "read", "id": table["id"]}
+        self.assertTrue(self.send(read)["denied"])
+        self.assertTrue(self.send({**read, "access": "wrong"})["denied"])
+        self.assertEqual(self.send({**read, "access": access})["rows"], [["review"]])
+        write = {
+            "action": "submit",
+            "id": action["id"],
+            "values": {"item": "A"},
+            "access": access,
+        }
+        self.assertFalse(self.calls.exists())
+        self.assertTrue(self.send(write)["denied"])
+        self.assertTrue(self.send(write)["denied"])
+        self.assertTrue(self.send({**read, "access": access})["denied"])
+        self.assertEqual(self.calls.read_text(), "Reader A\n")
 
     def test_guarded_page_cannot_run_anonymous(self):
         self.refuse(

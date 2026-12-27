@@ -1,4 +1,4 @@
-"""Rehearse the shipping and board examples on a disposable Linux desktop."""
+"""Rehearse shipping, row corrections and the board on a disposable Linux desktop."""
 
 import argparse
 import ast
@@ -185,6 +185,102 @@ def rehearse(launcher, *, installed):
         )
         print("International shipping quote reached 45.0.")
     wait(lambda: not list(nodes()), "Close shipping")
+
+    def visible(message):
+        return any(message in (n.get_name() or "") for n in nodes())
+
+    # The application loads only inputs. A deliberately wrong expectation
+    # must never appear in a form, and only a deliberate submit may write.
+    quote = (EXAMPLES / "quotes/file.py").read_text(encoding="utf-8")
+    Path("quote.py").write_text(
+        quote.replace(".returns(45)", ".returns(9135722268345)").replace(
+            "    if weight < 0:",
+            """    from pathlib import Path
+    with Path("quotes").open("a") as calls:
+        print(weight, international, file=calls)
+    if weight < 0:""",
+        ),
+        encoding="utf-8",
+    )
+    with launch("quote_shipping"):
+        enter("Weight", "17")
+        tap("button", "Load example")
+        tap("button", "International")
+        tap("button", "Keep draft")
+        wait(lambda: value("Weight") == "17", "Keep quote draft")
+        tap("button", "Load example")
+        tap("button", "International")
+        tap("button", "Replace draft")
+        wait(lambda: value("Weight") == "10" and focused("Weight"), "Load example")
+        if Path("quotes").exists() or visible("9135722268345"):
+            raise AssertionError("Example load ran a quote or showed its expectation")
+        tap("button", "Quote Shipping")
+        wait(lambda: visible("45.0"), "Actual quote")
+        tap("button", "Load example")
+        tap("button", "Empty")
+        wait(lambda: value("Weight") == "0" and not visible("45.0"), "Reset result")
+        if Path("quotes").read_text().splitlines() != ["10.0 True"]:
+            raise AssertionError("Expected one explicit quote")
+        print("Loaded examples and replaced a draft with one explicit quote.")
+    wait(lambda: not list(nodes()), "Close example")
+
+    def change(target, expression):
+        subprocess.run(
+            [
+                launcher,
+                "python",
+                "-IB",
+                "-c",
+                f"import runpy; runpy.run_path({target!r}){expression}",
+            ],
+            check=True,
+            timeout=10,
+        )
+
+    def journal(example, target, seed, label, save, result, conflict):
+        Path(target).write_bytes((EXAMPLES / example / "file.py").read_bytes())
+        change(target, seed)
+        with launch(target):
+            enter("Note", "Draft")
+            tap("button", "Edit entry 1")
+            wait(lambda: focused(label) and value(label) == "3", "Selected row")
+            enter(label, "4")
+            tap("button", save)
+            wait(lambda: visible(result), "Saved correction")
+            if value("Note") != "Draft":
+                raise AssertionError("Another draft changed")
+        wait(lambda: not list(nodes()), "Close journal")
+        with launch(target):
+            tap("button", "Edit entry 1")
+            wait(lambda: value(label) == "4", "Reopened saved correction")
+            enter(label, "5")
+            change(target, '["correct"](1, 2, 7)')
+            tap("button", "Refresh")
+            tap("button", save)
+            wait(lambda: visible(conflict), "Conflict after a second writer")
+            if value(label) != "5":
+                raise AssertionError("Conflict lost correction draft")
+        wait(lambda: not list(nodes()), "Close stale journal")
+        print(f"{target} selected a row, saved, reopened and retained a stale draft.")
+
+    journal(
+        "foundation",
+        "practice.py",
+        '["record"]("Read", 3)',
+        "Minutes (required)",
+        "Correct",
+        "Updated entry 1.",
+        "Check the latest entry",
+    )
+    journal(
+        "workshop/journal",
+        "journal.py",
+        '["record"]("Sand", 3)',
+        "New Quantity",
+        "Correct quantity",
+        "Corrected entry 1.",
+        "Refresh Recent",
+    )
 
     with launch("board.py"):
         wait(lambda: find("panel", "No entries yet."), "Empty history")

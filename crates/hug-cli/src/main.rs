@@ -575,11 +575,13 @@ fn dispatch() -> Result<u8, String> {
     let mut layout = false;
     let mut presentation = false;
     let mut examples = false;
+    let mut form_drafts = false;
     if action == "inspect" {
         while let Some(arg) = args.next() {
             match arg.as_str() {
                 "--json" if !json => json = true,
                 "--examples" if !examples => examples = true,
+                "--form-examples" if !form_drafts => form_drafts = true,
                 "--layout" if !layout => layout = true,
                 "--presentation" if !presentation => presentation = true,
                 "--strict" if !strict => strict = true,
@@ -593,6 +595,11 @@ fn dispatch() -> Result<u8, String> {
             && (!target.ends_with(".py") || examples || presentation || against.is_some() || strict)
         {
             return Err("Use hug inspect FILE.py --layout [--json].".into());
+        }
+        if form_drafts
+            && (!json || examples || layout || presentation || against.is_some() || target == ".")
+        {
+            return Err("Select a function or file with --json for form drafts.".into());
         }
         if examples && (against.is_some() || target == "." || target.ends_with(".py")) {
             return Err("Use hug inspect FUNCTION --examples [--json].".into());
@@ -627,7 +634,7 @@ fn dispatch() -> Result<u8, String> {
         if layout {
             return adaptive::inspect(&root, &target, json);
         }
-        return static_tools::list(&root, &target, json);
+        return static_tools::list(&root, &target, json, form_drafts);
     }
     let s = match action.as_str() {
         "ui" | "web" => match pick(&root, &target, preview_only) {
@@ -693,6 +700,9 @@ fn dispatch() -> Result<u8, String> {
         if examples {
             output["examples"] =
                 serde_json::to_value(source::read_examples(&s)?).map_err(|e| e.to_string())?;
+        }
+        if form_drafts {
+            add_form_drafts(&s, &mut output);
         }
         if presentation {
             output["presentation"] = design::explain(&source::selected_text(&s))?;
@@ -843,28 +853,41 @@ fn dispatch() -> Result<u8, String> {
 }
 
 fn form_examples(cmd: &mut Command, symbol: &Symbol) -> Result<(), String> {
-    if !symbol.example_eligible {
-        return Ok(());
+    if let Some(drafts) = form_inputs(symbol) {
+        cmd.env("HUG_INTERNAL_EXAMPLES", drafts.to_string());
     }
-    let Some(catalog) = available_examples(symbol).filter(|catalog| !catalog.cases.is_empty())
-    else {
-        return Ok(());
-    };
+    Ok(())
+}
+
+fn add_form_drafts(symbol: &Symbol, output: &mut serde_json::Value) {
+    if symbol.public && symbol.warnings.is_empty() {
+        if let Some(inputs) = form_inputs(symbol) {
+            output["form_examples"] = inputs;
+        }
+    }
+}
+
+fn form_inputs(symbol: &Symbol) -> Option<serde_json::Value> {
+    if !symbol.example_eligible {
+        return None;
+    }
+    let catalog = available_examples(symbol).filter(|catalog| !catalog.cases.is_empty())?;
     // The form receives inputs only. Never pass an expected answer to the app.
-    let drafts: Vec<_> = catalog
-        .cases
-        .iter()
-        .map(|c| serde_json::json!({"name":c.example.name,"inputs":c.example.inputs}))
-        .collect();
-    let encoded = serde_json::to_string(&drafts).map_err(|e| e.to_string())?;
-    if encoded.len() <= 8192 {
-        cmd.env("HUG_INTERNAL_EXAMPLES", encoded);
+    let drafts = serde_json::Value::Array(
+        catalog
+            .cases
+            .iter()
+            .map(|c| serde_json::json!({"name":c.example.name,"inputs":c.example.inputs}))
+            .collect(),
+    );
+    if drafts.to_string().len() <= 8192 {
+        Some(drafts)
     } else {
         eprintln!(
             "Examples exceed the 8 KiB interactive limit. Use hug inspect TARGET --examples."
         );
+        None
     }
-    Ok(())
 }
 
 // Examples are optional for discovery and forms. A broken companion should

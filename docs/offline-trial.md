@@ -62,7 +62,10 @@ See [bounds and guarantees](invariants.md).
 
 Start in another empty folder. In the private beta you can also open
 `$HUG_BETA_HOME/projects/foundation/practice` for an editable copy.
-Save this as `file.py` and run `hug ui file.py`. Use fictional entries.
+Save this as `file.py`. With the matching Flutter client, run
+`hug ui --flutter file.py` or `hug web --flutter file.py`. Use fictional
+entries. If your existing copy predates row selection, use a fresh
+directory to keep your edits.
 
 ```python
 from dataclasses import dataclass
@@ -139,12 +142,29 @@ def practice():
 
 1. Record 10 minutes of Sketch with a note. The table refreshes after
    saving. The note clears. Try zero and verify the draft survives.
-2. Use the entry and revision shown to correct 10 to 15. The same row
-   remains. Reuse the old revision to see a conflict. Reopen and compare
-   the latest row before deciding to submit again.
-3. Close the app. Run `hug web file.py` from the same directory. Add
+2. Choose **Edit entry 1** on the row. Change 10 to 15 and press
+   **Correct**. Its revision advances and its timestamp stays the same.
+   To try a conflict, select the same row in two windows before saving.
+   Only the first write succeeds. Refresh the other window and compare
+   its draft with the latest row. Choosing Edit again asks before
+   replacing your draft.
+3. Close the app. Run `hug web --flutter file.py` in the same folder. Add
    `"Write"` to the choices, restart and check history. The stored field
    is a string so changing the choices keeps the schema.
+
+The table copies only the columns you name. The keys in `fields` are
+form inputs and the values are displayed column names. In the workshop
+journal, `{"new_quantity": "quantity"}` prefills a differently named
+input. The identity and revision columns match the writer's parameter
+names. Selecting a row never submits. The Flutter client keeps that
+revision fixed even when the table refreshes. Semantic HTML still shows
+the manual fields.
+
+Use non-null text and numeric inputs for corrections. The writer must
+check permission for the specific row on every submission. Someone
+can send different values even when a control appears read-only.
+This single-user lesson permits all local corrections to minutes.
+`sessions.update` checks the revision in the write itself.
 
 ## Keep these operations handy
 

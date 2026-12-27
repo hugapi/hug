@@ -393,6 +393,14 @@ pub fn run(mut args: impl Iterator<Item = String>) -> Result<u8, String> {
     if json {
         let mut data = selection.describe(only)?;
         if scoped {
+            if target.is_empty() {
+                use hug_source::adaptive::{roots, Roots};
+                data["project_root"] = json!(match roots(&selection.root.path)? {
+                    Roots::Single(_) => "single",
+                    Roots::Multiple => "multiple",
+                    Roots::Empty => "empty",
+                });
+            }
             for (index, call) in selection.catalog.callables.iter().enumerate() {
                 let surfaces = hug_source::adaptive::surfaces(call);
                 if !surfaces.is_empty() {
