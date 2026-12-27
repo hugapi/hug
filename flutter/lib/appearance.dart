@@ -173,6 +173,19 @@ class HugAppearance extends StatelessWidget {
     final shape = border == null
         ? null
         : RoundedRectangleBorder(borderRadius: border);
+    // Preserve platform high-contrast behavior and the normal disabled
+    // state. Change only the painted edge, never the size or tap target.
+    final strong =
+        tokens['interaction'] == 'strong' &&
+        !MediaQuery.highContrastOf(context);
+    final input = theme.inputDecorationTheme;
+    final outline = border == null
+        ? input.border
+        : OutlineInputBorder(borderRadius: border);
+    OutlineInputBorder? focused(Color color) =>
+        strong && outline is OutlineInputBorder
+        ? outline.copyWith(borderSide: BorderSide(color: color, width: 3))
+        : null;
     return tokens.isEmpty
         ? base
         : theme.copyWith(
@@ -188,13 +201,33 @@ class HugAppearance extends StatelessWidget {
             filledButtonTheme: FilledButtonThemeData(
               style: theme.filledButtonTheme.style?.copyWith(
                 shape: shape == null ? null : WidgetStatePropertyAll(shape),
+                side: strong
+                    ? WidgetStateProperty.resolveWith<BorderSide?>((states) {
+                        if (states.contains(WidgetState.disabled)) return null;
+                        final width = states.contains(WidgetState.pressed)
+                            ? 4.0
+                            : states.contains(WidgetState.focused)
+                            ? 3.0
+                            : states.contains(WidgetState.hovered)
+                            ? 1.5
+                            : null;
+                        return width == null
+                            ? null
+                            : BorderSide(
+                                color: theme.colorScheme.onPrimary,
+                                width: width,
+                              );
+                      })
+                    : null,
                 textStyle: WidgetStatePropertyAll(text.titleSmall),
               ),
             ),
-            inputDecorationTheme: border == null
+            inputDecorationTheme: border == null && !strong
                 ? null
-                : theme.inputDecorationTheme.copyWith(
-                    border: OutlineInputBorder(borderRadius: border),
+                : input.copyWith(
+                    border: outline,
+                    focusedBorder: focused(theme.colorScheme.primary),
+                    focusedErrorBorder: focused(theme.colorScheme.error),
                   ),
           );
   }

@@ -21,6 +21,8 @@ pub struct Style {
     pub density: Option<String>,
     #[serde(skip_serializing_if = "Option::is_none")]
     pub emphasis: Option<String>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub interaction: Option<String>,
 }
 
 pub type Rules = BTreeMap<String, Style>;
@@ -77,11 +79,15 @@ pub fn validate(rules: &Rules) -> Result<(), String> {
                 .as_deref()
                 .is_some_and(|s| !matches!(s, "normal" | "bold"))
             || style
+                .interaction
+                .as_deref()
+                .is_some_and(|s| !matches!(s, "standard" | "strong"))
+            || style
                 .density
                 .as_deref()
                 .is_some_and(|s| !matches!(s, "compact" | "standard" | "comfortable"))
         {
-            return Err(format!("Check appearance properties for {target}. Use a color seed #RRGGBB, scale 80–200, spacing 0–64 and radius 0–48."));
+            return Err(format!("Check appearance properties for {target}. Use a color seed #RRGGBB, scale 80–200, spacing 0–64, radius 0–48 and standard or strong interaction outlines."));
         }
     }
     check_targets(rules)
@@ -301,8 +307,41 @@ mod tests {
     }
 
     #[test]
+    fn interaction_can_restore_standard_or_inherit_without_affecting_other_tokens() {
+        let base = plan(
+            "",
+            "project",
+            &rules(r#"{"shared":{"interaction":"strong"}}"#),
+        )
+        .unwrap();
+        let scope = "desk.py";
+        let local = plan(
+            &base,
+            scope,
+            &rules(r#"{"web+narrow":{"interaction":"standard","radius":8}}"#),
+        )
+        .unwrap();
+        let layers = cascade(&local, scope, None).unwrap();
+        assert_eq!(
+            layers.last().unwrap().rules["web+narrow"]
+                .interaction
+                .as_deref(),
+            Some("standard")
+        );
+        let cleared = plan(&local, scope, &rules(r#"{"web+narrow":{"radius":8}}"#)).unwrap();
+        assert!(cleared.starts_with(&base));
+        assert_eq!(cleared.matches("interaction").count(), 1);
+        let layers = cascade(&cleared, scope, None).unwrap();
+        let leaf = &layers.last().unwrap().rules["web+narrow"];
+        assert_eq!(leaf.radius, Some(8));
+        assert_eq!(leaf.interaction, None);
+    }
+
+    #[test]
     fn reject_ambiguous_and_unsafe_rules() {
         for bad in [
+            r#"{"shared":{"interaction":"invisible"}}"#,
+            r#"{"web":{"interaction":"strong"},"dark":{"interaction":"standard"}}"#,
             r#"{"dark":{"spacing":6},"web":{"spacing":9}}"#,
             r#"{"web+native":{"spacing":12}}"#,
             r#"{"narrow+web":{"scale":85}}"#,
