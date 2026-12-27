@@ -6,12 +6,28 @@ use std::{env, path::Path, process::Command};
 pub(super) const FAILED: &str = "The native application exited with an error. Check hug[native], the local display and the saved application's imports and components. Review any effects before running it again.";
 const PAGE: &str = "Native Run needs one verified component page at a fixed address. Check its route and provider in Python.";
 
-pub(super) fn sign_in(
+#[derive(Debug, PartialEq, serde::Serialize)]
+pub(super) struct PageContext {
+    pub revision: String,
+    pub actor: Option<serde_json::Value>,
+    focus: Option<serde_json::Value>,
+    opaque: bool,
+}
+
+fn opaque(node: &serde_json::Value) -> bool {
+    node["kind"] == "opaque"
+        || node["children"]
+            .as_array()
+            .is_some_and(|children| children.iter().any(opaque))
+}
+
+pub(super) fn page_context(
     source: &Path,
     name: &str,
     path: &str,
     snapshot: &Snapshot,
-) -> Result<bool, String> {
+    address: Option<&str>,
+) -> Result<PageContext, String> {
     let bytes = snapshot.source_bytes()?;
     let text = std::str::from_utf8(&bytes).map_err(|_| STALE)?;
     let mut claims = hug_author::routes::inspect("application", text).map_err(|_| PAGE)?;
@@ -29,7 +45,21 @@ pub(super) fn sign_in(
     {
         return Err(PAGE.into());
     }
-    Ok(guarded)
+    let root = &opened["page"]["root"];
+    let focus = address.map(|path| super::focus::page(root, path)).transpose()?.map(|node| {
+        // Only identify the selected placement. Never echo inputs, examples,
+        // page text, opaque Python or any values from the identity provider.
+        serde_json::json!({
+            "kind":node["kind"], "target":node["target"], "binding":node["binding"],
+            "key":node["properties"]["key"]["value"], "section":node["properties"]["section"]["value"]
+        })
+    });
+    Ok(PageContext {
+        revision: opened["revision"].as_str().ok_or(STALE)?.to_owned(),
+        actor: opened.get("actor").cloned(),
+        focus,
+        opaque: opaque(root),
+    })
 }
 
 #[cfg(target_os = "linux")]
@@ -96,5 +126,76 @@ mod tests {
         ] {
             assert!(!super::local_x11(name));
         }
+    }
+}
+
+#[cfg(test)]
+mod page_tests {
+    use super::*;
+    use std::fs;
+
+    #[test]
+    fn guarded_context_pins_exact_provider_and_placement_without_execution() {
+        let dir = tempfile::tempdir().unwrap();
+        let root = dir.path().canonicalize().unwrap();
+        let file = root.join("workshop.py");
+        let policy = root.join("policy.py");
+        let source = "import hug
+from policy import member
+def save(title: str, *, _actor):
+    raise RuntimeError
+@hug.page('/work', provide={'_actor': member})
+def home(*, _actor):
+    entry = hug.form(save, key='task')
+    return hug.column(hug.heading('private-canary'), entry)
+";
+        let provider = "def member(request) -> str:\n    raise PermissionError\n";
+        fs::write(&policy, provider).unwrap();
+        fs::write(&file, source).unwrap();
+        let review = || {
+            page_context(
+                &file,
+                "home",
+                "/work",
+                &Snapshot::read(&file).unwrap(),
+                Some("0.1"),
+            )
+        };
+        let context = review().unwrap();
+        assert!(!context.opaque);
+        assert_eq!(
+            context.actor,
+            Some(serde_json::json!({"name":"member","path":"policy.py","line":1}))
+        );
+        let data = serde_json::to_value(&context).unwrap();
+        assert_eq!(data["focus"]["target"], "save");
+        assert_eq!(data["focus"]["binding"], "entry");
+        assert_eq!(data["focus"]["key"], "task");
+        assert!(!data.to_string().contains("canary"));
+        fs::write(&policy, format!("{provider}# changed\n")).unwrap();
+        assert_ne!(review().unwrap(), context);
+        fs::write(
+            &file,
+            format!("{source}\n@hug.get('/{{slug}}')\ndef overlap(slug: str): return slug\n"),
+        )
+        .unwrap();
+        assert!(review().is_err());
+        fs::write(&file, source.replace("{'_actor': member}", "unknown")).unwrap();
+        assert!(review().is_err());
+    }
+
+    #[test]
+    fn warn_for_partial_page_but_never_focus_unverified_python() {
+        let dir = tempfile::tempdir().unwrap();
+        let file = dir.path().canonicalize().unwrap().join("view.py");
+        fs::write(&file, "import hug\n@hug.page('/')\ndef home(): return hug.column(hug.text('Hello'), hug.row(unknown('private-canary')))\n").unwrap();
+        let snapshot = Snapshot::read(&file).unwrap();
+        let review = |focus| page_context(&file, "home", "/", &snapshot, focus);
+        let context = review(None).unwrap();
+        assert!(context.actor.is_none() && context.opaque);
+        assert!(!serde_json::to_string(&context).unwrap().contains("canary"));
+        assert!(review(Some("0.0")).unwrap().opaque);
+        assert!(review(Some("0.1.0")).is_err());
+        assert!(review(Some("0.2")).is_err());
     }
 }

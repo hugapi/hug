@@ -105,7 +105,10 @@ impl Focus {
         }
     }
 }
-pub(super) fn page(mut root: &serde_json::Value, address: &str) -> Result<(), String> {
+pub(super) fn page<'a>(
+    mut root: &'a serde_json::Value,
+    address: &str,
+) -> Result<&'a serde_json::Value, String> {
     let mut parts = address.split('.');
     if parts.next() != Some("0") {
         return Err(STALE.into());
@@ -120,7 +123,7 @@ pub(super) fn page(mut root: &serde_json::Value, address: &str) -> Result<(), St
     if matches!(root["kind"].as_str(), None | Some("opaque")) {
         return Err("Choose a visible component on the saved page.".into());
     }
-    Ok(())
+    Ok(root)
 }
 #[test]
 fn page_focus_requires_a_known_canonical_position() {

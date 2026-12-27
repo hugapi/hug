@@ -1,0 +1,190 @@
+import 'package:flutter_test/flutter_test.dart';
+import 'package:hug_studio_flutter/launch_actions.dart';
+import 'package:hug_studio_flutter/projection.dart';
+
+import 'launch_actions_test.dart' show Session, mount, tap;
+
+const actor = {'name': 'identify', 'path': 'policy.py', 'line': 9};
+const focus = {
+  'kind': 'form',
+  'target': 'record',
+  'binding': 'draft',
+  'key': 'entry',
+  'section': null,
+};
+const context = {
+  'actor': actor,
+  'focus': focus,
+  'revision': 'revision',
+  'opaque': false,
+};
+const review = {
+  'name': 'home',
+  'file': 'tools/events.py',
+  'target': 4,
+  'kind': 'flutter_web',
+  'approval': 'once',
+  'sign_in': true,
+  'focus_node': '0.0',
+  'route': '/work',
+  'page_context': context,
+};
+
+Future<Session> check(
+  WidgetTester t,
+  Data change, {
+  bool guarded = true,
+  bool receives = true,
+}) async {
+  final s = Session()..review = {...review, ...change};
+  await mount(
+    t,
+    s,
+    actions: LaunchActions(
+      call: s.call,
+      target: 4,
+      focusNode: '0.0',
+      document: {
+        'name': 'home',
+        'file': 'tools/events.py',
+        'revision': 'revision',
+        if (guarded) 'actor': actor,
+        if (guarded)
+          'controls': [
+            {
+              'target': 'record',
+              'path': 'actions.py',
+              'receives_actor': receives,
+              'node': [0],
+            },
+            {
+              'target': 'unrelated',
+              'path': 'admin.py',
+              'receives_actor': false,
+              'node': [1],
+            },
+          ],
+        'page': {
+          'route': '/work',
+          'root': {
+            'kind': 'column',
+            'children': [
+              {
+                'kind': 'form',
+                'target': 'record',
+                'binding': 'draft',
+                'properties': {
+                  'key': {'value': 'entry'},
+                },
+              },
+              if (!guarded)
+                {
+                  'kind': 'row',
+                  'children': [
+                    {'kind': 'opaque'},
+                  ],
+                },
+            ],
+          },
+        },
+      },
+    ),
+  );
+  await tap(t, 'Run from component 0.0');
+  await tap(t, 'Browser');
+  expect(s.operations, ['runstatus', 'runreview']);
+  return s;
+}
+
+void main() {
+  for (final receives in [true, false]) {
+    testWidgets(
+      'Inspect saved provider and selected control with receives_actor=$receives',
+      (t) async {
+        final session = await check(t, {}, receives: receives);
+        expect(
+          find.textContaining('Provider identify in policy.py at line 9'),
+          findsOneWidget,
+        );
+        expect(
+          find.textContaining(
+            receives ? 'receives identity' : 'no identity parameter',
+          ),
+          findsOneWidget,
+        );
+        expect(find.textContaining('unrelated'), findsNothing);
+        expect(
+          find.textContaining('form · record · binding draft · key entry'),
+          findsOneWidget,
+        );
+        expect(find.text('Page /work'), findsOneWidget);
+        await tap(t, 'Trust and run');
+        expect(session.calls.last, {
+          'op': 'run',
+          'target': 4,
+          'revision': 'revision',
+          'approval': 'once',
+          'trust': true,
+        });
+        await tap(t, 'Close');
+      },
+    );
+  }
+  testWidgets('Warn before opening a saved page with unverified siblings', (
+    t,
+  ) async {
+    await check(t, {
+      'sign_in': false,
+      'page_context': {...context, 'actor': null, 'opaque': true},
+    }, guarded: false);
+    expect(find.textContaining('cannot inspect'), findsOneWidget);
+    expect(find.textContaining('No identity provider'), findsOneWidget);
+    expect(find.text('Trust and run'), findsOneWidget);
+    await tap(t, 'Cancel');
+  });
+
+  testWidgets(
+    'No approval for a different page, guard, placement or opaque state',
+    (t) async {
+      for (final change in <Data>[
+        {'route': '/other'},
+        {'file': 'other/events.py'},
+        {'sign_in': false},
+        {'page_context': null},
+        for (final replacement in <Data>[
+          {'actor': null},
+          {
+            'actor': {...actor, 'path': 'other.py'},
+          },
+          {
+            'actor': {...actor, 'line': 10},
+          },
+          {'opaque': true},
+          {'revision': 'stale'},
+          {'focus': null},
+          {
+            'focus': {...focus, 'binding': 'other'},
+          },
+          {
+            'focus': {...focus, 'target': 'reassigned'},
+          },
+          {
+            'focus': {...focus, 'key': 'other'},
+          },
+        ])
+          {
+            'page_context': {...context, ...replacement},
+          },
+      ]) {
+        final session = await check(t, change);
+        expect(
+          find.text('Trust and run'),
+          findsNothing,
+          reason: change.toString(),
+        );
+        await tap(t, 'Close');
+        expect(session.operations, ['runstatus', 'runreview']);
+      }
+    },
+  );
+}

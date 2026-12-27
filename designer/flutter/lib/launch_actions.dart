@@ -61,6 +61,7 @@ class LaunchActions extends StatefulWidget {
                },
                document['name'],
                file: document['file'],
+               page: document['page'] == null ? null : document,
              );
 
   LaunchActions.module({
@@ -156,6 +157,7 @@ class _Selection {
     this.name, {
     this.functions,
     this.file,
+    this.page,
     this.origin,
     this.librarySource,
     this.secondary = false,
@@ -164,6 +166,7 @@ class _Selection {
   final Data fields;
   final List<String>? functions;
   final String? file, origin, librarySource;
+  final Data? page;
 
   final bool secondary;
 
@@ -195,6 +198,7 @@ class _Selection {
           (result['review'] as String).trim().isNotEmpty;
     }
     if (source) {
+      if (!_matchesPage(result)) return false;
       return result['name'] == name &&
           result['target'] == fields['target'] &&
           (file == null || file == result['file']) &&
@@ -219,6 +223,79 @@ class _Selection {
         result['source'] == librarySource &&
         result['review'] is String &&
         mapEquals(fields['types'] as Map, result['types'] as Map);
+  }
+
+  // Review the same saved page and placement that opened this dialog.
+  // Nothing in this comparison becomes an argument to a live provider.
+  bool _matchesPage(Data result) {
+    final doc = page;
+    final context = result['page_context'];
+    if (doc == null) return context == null && result['sign_in'] != true;
+    final route = doc['page']['route'];
+    final actor = doc['actor'];
+    if (file == null ||
+        route is! String ||
+        context is! Data ||
+        result['route'] != route ||
+        result['sign_in'] != (actor != null) ||
+        context['revision'] != doc['revision'] ||
+        !mapEquals(context['actor'] as Map?, actor as Map?))
+      return false;
+    bool opaque(Data node) =>
+        node['kind'] == 'opaque' ||
+        ((node['children'] as List?) ?? const []).cast<Data>().any(opaque);
+    Data node = doc['page']['root'];
+    if (opaque(node) != context['opaque']) return false;
+    final address = fields['focus_node'] as String?;
+    if (address == null) return context['focus'] == null;
+    for (final part in address.split('.').skip(1)) {
+      node = node['children'][int.parse(part)];
+    }
+    return node['kind'] != 'opaque' &&
+        mapEquals(context['focus'] as Map?, {
+          'kind': node['kind'],
+          'binding': node['binding'],
+          'target': node['target'],
+          'section': node['properties']?['section']?['value'],
+          'key': node['properties']?['key']?['value'],
+        });
+  }
+
+  Iterable<Widget> pageDetails(Data context) sync* {
+    if (context['actor'] case final Data actor) {
+      yield Text(
+        "Sign-in required. Provider ${actor['name']} in ${actor['path']} at line ${actor['line']}. Verify authorization in each action and reader.",
+      );
+    } else {
+      yield const Text('No identity provider is attached to this page.');
+    }
+    if (context['focus'] case final Data focus) {
+      final name = focus['target'] ?? focus['section'];
+      yield Text(
+        [
+          focus['kind'],
+          if (name != null) name,
+          if (focus['binding'] != null) "binding ${focus['binding']}",
+          if (focus['key'] != null) "key ${focus['key']}",
+        ].join(' · '),
+      );
+      final address = fields['focus_node'];
+      for (final control
+          in (page?['controls'] as List? ?? const []).cast<Data>()) {
+        final path = [0, ...control['node']].join('.');
+        if (path == address || path.startsWith('$address.')) {
+          final scope = control['receives_actor'] == true
+              ? 'receives identity'
+              : 'no identity parameter';
+          yield Text("${control['target']} in ${control['path']} · $scope");
+        }
+      }
+    }
+    if (context['opaque'] == true) {
+      yield _notice(
+        'This page includes Python that studio cannot inspect. Opening the page can run that code. Review it in your editor first.',
+      );
+    }
   }
 
   Data start(String approval) => {
@@ -588,10 +665,8 @@ class _RunState extends State<_RunDialog> {
       ),
       if (widget.selection?.location case final String location)
         Text('Opens the saved app at $location. No action is submitted.'),
-      if (info['sign_in'] == true)
-        const Text(
-          'Sign-in required. The page checks access before showing data.',
-        ),
+      if (info['page_context'] case final Data context)
+        ...widget.selection!.pageDetails(context),
       if (info['functions'] case final List names)
         Text('Opens ${names.join(', ')}.'),
       if (info['functions'] == null && info['route'] is String)

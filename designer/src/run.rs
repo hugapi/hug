@@ -131,13 +131,19 @@ struct Review {
     kind: &'static str,
     page: bool,
     focus_node: Option<String>,
-    sign_in: bool,
+    page_context: Option<native::PageContext>,
     route: Option<String>,
     approval: String,
     issued: Instant,
 }
 
 impl Review {
+    fn sign_in(&self) -> bool {
+        self.page_context
+            .as_ref()
+            .is_some_and(|context| context.actor.is_some())
+    }
+
     fn test_notice(&self, review: &str) -> String {
         match &self.unfinished {
             Some(note) => format!("{note} {review}"),
@@ -163,8 +169,8 @@ impl Review {
         if let Some(node) = &self.focus_node {
             description["focus_node"] = json!(node);
         }
-        if self.kind == "native" || self.sign_in {
-            description["sign_in"] = json!(self.sign_in);
+        if self.kind == "native" || self.page_context.is_some() {
+            description["sign_in"] = json!(self.sign_in());
         }
         if !self.imports.is_empty() {
             description["libraries"] = json!(self
@@ -198,7 +204,7 @@ impl Review {
                 self.flutter_page.as_ref().ok_or(STALE)?.append(
                     &mut cmd,
                     self.route.as_deref().ok_or(STALE)?,
-                    self.sign_in,
+                    self.sign_in(),
                     self.focus_node.as_deref(),
                 );
             } else {
@@ -214,7 +220,7 @@ impl Review {
                     cmd.args(["--page", route]);
                 }
                 cmd.arg(format!("./{file}"));
-                if self.sign_in {
+                if self.sign_in() {
                     cmd.arg("--sign-in");
                 }
             } else {
@@ -316,18 +322,17 @@ impl Running {
         }
         if let Some(page) = &review.flutter_page {
             page.verify()?;
-            if native::sign_in(
+        }
+        if let Some(context) = &review.page_context {
+            let current = native::page_context(
                 &review.source,
                 &review.name,
                 review.route.as_deref().ok_or(STALE)?,
                 &snapshot,
-            )? != review.sign_in
-            {
+                review.focus_node.as_deref(),
+            )?;
+            if &current != context {
                 return Err(STALE.into());
-            }
-            if let Some(address) = &review.focus_node {
-                let doc = pages::describe(&review.source, &review.name, &snapshot)?.ok_or(STALE)?;
-                focus::page(&doc["page"]["root"], address)?;
             }
         }
         if review.check_siblings {
@@ -711,16 +716,24 @@ impl Runner {
         if version(source, &Snapshot::read(source)?, page)? != revision {
             return Err(STALE.into());
         }
-        let sign_in = (native || flutter)
-            && page
-            && native::sign_in(source, name, route.as_deref().ok_or(STALE)?, &snapshot)?;
-        if let Some(address) = &focus_node {
-            if !flutter || !page {
+        if focus_node.is_some() && (!flutter || !page) {
+            return Err(STALE.into());
+        }
+        let page_context = if (native || flutter) && page {
+            let context = native::page_context(
+                source,
+                name,
+                route.as_deref().ok_or(STALE)?,
+                &snapshot,
+                focus_node.as_deref(),
+            )?;
+            if context.revision != revision {
                 return Err(STALE.into());
             }
-            let doc = crate::pages::describe(source, name, &snapshot)?.ok_or(STALE)?;
-            focus::page(&doc["page"]["root"], address)?;
-        }
+            Some(context)
+        } else {
+            None
+        };
         let review = Review {
             flutter_page,
             check_siblings: directory && surfaces.is_empty(),
@@ -737,12 +750,17 @@ impl Runner {
             kind,
             page,
             focus_node,
-            sign_in,
+            page_context,
             route,
             approval: nonce()?,
             issued: Instant::now(),
         };
         let mut response = review.describe();
+        // Scope details belong only to the requesting review, not the
+        // shared running status visible after switching pages.
+        if let Some(context) = &review.page_context {
+            response["page_context"] = json!(context);
+        }
         if let Some(note) = &review.unfinished {
             response["unfinished"] = json!(note);
         }
@@ -895,7 +913,7 @@ mod tests {
             kind: "web",
             page: false,
             focus_node: None,
-            sign_in: false,
+            page_context: None,
             route: None,
             approval: "approval".to_owned(),
             issued: Instant::now(),
