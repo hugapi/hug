@@ -84,6 +84,31 @@ Future<void> tap(WidgetTester tester, Finder where) async {
 Future<void> click(WidgetTester t, String what) => tap(t, find.text(what));
 
 void main() {
+  testWidgets(
+    'Overlapping targets can override separate properties but never the same one',
+    (t) async {
+      final draft = Draft(
+        activity(
+          presentation: {
+            'targets': {
+              'web': {'kind': 'cards'},
+            },
+          },
+        ),
+      );
+      await draft.show(t);
+      await click(t, 'Narrow');
+      await click(t, 'Search this page');
+      expect(draft.views['narrow'], {'search': true});
+      await click(t, 'Table');
+      expect(find.textContaining('already sets kind'), findsOneWidget);
+      expect(draft.views['narrow'], {'search': true});
+      expect(draft.views['targets']['web'], {'kind': 'cards'});
+      await tap(t, find.byTooltip('Reset search'));
+      expect(draft.views['narrow'], isNull);
+    },
+  );
+
   testWidgets('Search inherits until disabled for one width and reset', (
     t,
   ) async {

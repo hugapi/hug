@@ -497,7 +497,21 @@ class _ResultState extends State<_Result> {
     if (!{'chart', 'summary'}.contains(type)) next.remove('metric');
   }
 
+  int rejected = 0;
   void setView(Data? choice) {
+    // Same-specificity rules can intersect when changing independent properties.
+    final clash = OutputTarget.tie(rules, width, choice ?? const {});
+    if (clash != null) {
+      setState(() => rejected++);
+      ScaffoldMessenger.of(context).showSnackBar(
+        SnackBar(
+          content: Text(
+            'No change. ${OutputTarget.label(clash.target)} already sets ${clash.property}. Combine the two filters or reset that property first.',
+          ),
+        ),
+      );
+      return;
+    }
     final next = {...presentation};
     if (!_widths.containsKey(width)) {
       final extra = <String, dynamic>{...?next['targets'] as Data?};
@@ -597,7 +611,6 @@ class _ResultState extends State<_Result> {
   Widget build(BuildContext context) {
     final theme = Theme.of(context);
     final shared = width == 'shared';
-    final tie = OutputTarget.tie(rules, width);
     final fromShared = base.containsKey('kind');
     final inherit = fromShared
         ? '${owner('kind')} · ${_kinds[base['kind']] ?? 'Check mapping'}'
@@ -735,7 +748,7 @@ class _ResultState extends State<_Result> {
         !columns.containsAll(visible) ||
         title != null && !visible.contains(title) ||
         subtitle != null && (!visible.contains(subtitle) || subtitle == title);
-    final mapped = tie == null && !stale;
+    final mapped = !stale;
     final ordered = mapped && !numeric;
 
     Future<String?> chooseField(
@@ -918,6 +931,7 @@ class _ResultState extends State<_Result> {
     }
 
     return SliverPadding(
+      key: ValueKey(rejected),
       padding: const EdgeInsets.symmetric(horizontal: 14),
       sliver: SliverMainAxisGroup(
         slivers: [
@@ -949,11 +963,7 @@ class _ResultState extends State<_Result> {
                   _ => 'Applies to both widths unless overridden.',
                 }, style: theme.textTheme.bodySmall),
                 OutputTarget(target: width, rules: rules, select: selectTarget),
-                if (tie != null)
-                  Text(
-                    'This would overlap ${OutputTarget.label(tie)}. Add another result filter to make the target more specific.',
-                  )
-                else ...[
+                ...[
                   _Gallery(
                     selected: kind,
                     choose: stale ? null : select,

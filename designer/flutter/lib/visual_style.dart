@@ -491,14 +491,24 @@ class OutputTarget extends StatelessWidget {
       ..sort((a, b) => _parts(a).length.compareTo(_parts(b).length));
   }
 
-  static String? tie(Data rules, String target) {
+  static ({String target, String property})? tie(
+    Data rules,
+    String target,
+    Data choice,
+  ) {
     final parts = _parts(target);
     for (final key in rules.keys) {
       final other = _parts(key);
       if (key == target || parts.length != other.length) continue;
       final all = parts.union(other);
-      if (_axes.values.every((axis) => all.where(axis.containsKey).length <= 1))
-        return key;
+      if (_axes.values.every(
+        (axis) => all.where(axis.containsKey).length <= 1,
+      )) {
+        for (final property in choice.keys) {
+          if ((rules[key] as Data).containsKey(property))
+            return (target: key, property: property);
+        }
+      }
     }
     return null;
   }
