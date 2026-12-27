@@ -2035,10 +2035,12 @@ class HugRecords extends StatelessWidget {
     this.prefill,
     this.inert = false,
     this.searchTitle,
+    this.paged = false,
   });
 
   final bool inert;
   final String? searchTitle;
+  final bool paged;
   final HugPrefill? prefill;
 
   /// Stable field names, supplied separately when columns are display labels.
@@ -2085,10 +2087,12 @@ class _RecordView extends StatelessWidget {
     this.names, {
     this.prefill,
     this.positions,
+    required this.paged,
   });
 
   // Filtered positions in this one projected page, never record identifiers.
   final List<int>? positions;
+  final bool paged;
   final HugPrefill? prefill;
 
   final String kind;
@@ -2203,6 +2207,7 @@ class _RecordView extends StatelessWidget {
       metric == null ? null : fields.indexOf(metric),
       [for (final i in indexes) names[i] as String],
       prefill: canCopy ? link : null,
+      paged: source.paged,
     );
     final mode = props['clock'] ?? 'absolute';
     final search = props['search'] ?? false;
@@ -2300,7 +2305,7 @@ class _RecordView extends StatelessWidget {
         decoration: BoxDecoration(border: border, borderRadius: radius),
         alignment: Alignment.center,
         padding: const EdgeInsets.symmetric(vertical: 24),
-        child: const Text('No entries yet.'),
+        child: Text(paged ? 'No entries on this page.' : 'No entries yet.'),
       );
     }
 
