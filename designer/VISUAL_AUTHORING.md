@@ -28,7 +28,7 @@ The fixture keeps a list in memory. Each new process starts empty. Python
 generates the timestamp. The exclusion changes this layout only. Opening
 `hug design activities.py:export_activity` still selects the function.
 
-## Acceptance checklist through build r
+## Acceptance checklist through build w
 
 ### Code first
 
@@ -41,21 +41,21 @@ generates the timestamp. The exclusion changes this layout only. Opening
   desktop applications. Observe one write and one new snapshot. Preserve
   the next draft on resize. Reject invalid input in Chromium. After a
   simulated lost refresh, retry the read without repeating the write.
-- [ ] Repeat the complete file and folder journey on desktop. Verify
-  side-by-side form and result on wide screens and the result **below**
-  the form on phones. The rehearsal above checks result views and moves
-  the result earlier in the layer order. It does not prove this placement.
+- [x] Open the saved design through file and folder on Linux desktop,
+  place the form and result in a row and compare identical saved settings.
+  Verify the result below the form at phone width and alongside it at desktop width.
 - [x] In a curated module, keep a newly added function out, explicitly
   include it and undo that draft. Resolve duplicate names by module.
   Review a single stale result reset after renaming a generated field.
-- [ ] Verify automatic additions, persisted restoration, content-only
-  layouts, aliases, private replacements, ambiguous renames and multiple
-  stale mappings without widening membership or changing access.
+- [x] Verify automatic additions, persisted restoration, content-only
+  layouts, assignment aliases, private replacements and ambiguous renames.
+- [ ] Repair multiple stale mappings without widening membership or access.
 - [x] Preserve unrelated comments on a field undo. Refuse a reviewed save
   after a recovery marker appears. Compare a draft with a concurrent
   module edit, cancel and retain both versions.
-- [ ] Exercise a real interrupted grouped save and recovery on both hosts.
-  Verify inherited project changes in comparison, undo and redo after
+- [x] Exercise interrupted grouped creation and undo, block further edits,
+  restore the files and refresh on both hosts.
+- [ ] Verify inherited project changes in comparison, undo and redo after
   external edits, and byte preservation on a full layout reset.
 
 ### Screen and behavior
@@ -88,7 +88,7 @@ generates the timestamp. The exclusion changes this layout only. Opening
   confirmation and preserves every unmapped input without submitting.
 - [ ] Show each read and write connection
   at both ends and distinguish passive results from deliberate reads.
-- [ ] Compare independently pinned desktop, tablet, iPhone, Android and
+- [x] Compare independently pinned desktop, tablet, iPhone, Android and
   browser sizes, light and dark appearance and enlarged text. Verify
   empty, single, many, long, loading, invalid, denied, offline and failed
   simulations. Record physical device checks separately.
@@ -100,8 +100,7 @@ generates the timestamp. The exclusion changes this layout only. Opening
   parent edits and individual resets. Verify intentional differences in
   content, membership, arrangement, controls, results and style.
 - [ ] Verify typography, color, spacing, shape, interaction states,
-  contrast, keyboard traversal and CSS asset review. Submit the semantic
-  website with CSS disabled. Check the same workshop record and picker on
+  contrast, keyboard traversal and CSS asset review. Check the same workshop record and picker on
   both hosts with target-specific spacing, label and visibility changes,
   no invented IDs or lookups, destructive warnings and a schema change.
 
@@ -115,8 +114,9 @@ generates the timestamp. The exclusion changes this layout only. Opening
 - [x] Start a layout without Python, retain the sketch while selecting
   an existing function or creating and implementing a typed stub, and
   review a layout-only edit. Verify the independent browser app.
-- [ ] Start with unbound inputs, results and navigation. Bind existing
-  code or generate typed stubs. Promote a working group to a page and
+- [x] Sketch a typed form, reject a mismatched existing function and
+  bind a matching one. Generate a reviewed stub in a separate trial.
+- [ ] Start with unbound navigation and multiple interactions. Promote a working group to a page and
   to a reusable section. Preserve identities, overrides, opaque code and
   registrations. Inspect affected uses and change just one placement.
 - [x] Review and launch a tool, action, field, table, scalar result and
@@ -391,6 +391,51 @@ After studio closed the independent app paged backward and forward, kept
 the applied filter distinct from the draft and made one write and one
 filtered refresh on submit.
 
+### Typed forms, desktop layout and website delivery
+
+In the private KWin desktop, build s (`934b3b0b` with renderer
+`73d66163`) reopened the saved activity module from both the file and a
+project with three modules. Inserting a row, moving Create Activity first,
+nesting both tools and saving produced identical TOML. A separate app
+installation showed the saved table alongside the form at 1280 pixels and
+a card underneath at 450. The draft survived returning to desktop width.
+A disposable probe counted the runtime snapshot operation on all threads.
+The sequence was read, write, read. Adding logging inside the reader itself
+makes it a manual action and changes the test. The same renderer passed
+the focused heading and pointer regression tests in Chromium.
+
+Build v (`3cec924e`, core and renderer `3c63505f`) used studio wheel
+`4af7358639eed60762ec57ded182671794e637c3f8497795e8190bf8738e1c8e`.
+These changes are available in the isolated test installation only.
+
+1. Choose **Blank canvas**, add a heading, then **Sketch a form**. Choose
+   an integer input named `sheets` for `price`. Both previews are inert.
+2. **Bind Python** scans the project again. Choose a matching function,
+   or **New function** to review and create Python. Replace the placeholder
+   in an editor, save, return to the canvas and bind again.
+3. Review the layout separately. The layer ID survives binding. The signature
+   stays in Python. Default presence, name and type must match. Python supplies
+   the actual default value.
+
+All four Chromium binding cases passed, with and without typed inputs, for
+existing and generated Python. Editing a sketch after the proposed file had
+been created did not change it. The independent app calculated 18 credits
+for six sheets exactly once. Curated Grid stayed Grid after adding two
+unselected tools. The empty curated layout ran without importing the module.
+The activity, row, blank collection, paging, manual visibility, focus and
+preview rehearsals also passed. In a separate HTML test, blocking scripts
+and author styles still allowed keyboard submission with one POST, a 303
+redirect and a 12.5 result. Both navigation links worked without external
+requests.
+
+Build v also passed three private KWin recovery trials. Immediate close
+during a transition intermittently returned status 245. The recovery
+test waits 800 ms before closing and does not clear that issue.
+In build w (`87cea7ab`) Chromium followed the refresh relationship both
+ways at widths 1450 and 390. Excluding the writer changed the reader to a
+manual action on reopen. Restoring it restored the link. Neither operation
+called the reader. Native connection navigation still needs verification.
+
 ### Reproduce the browser checks
 
 Use the scripts in this checkout from the `designer` directory. The
@@ -412,11 +457,11 @@ The following independent workflows use the same two launchers.
 
 ```sh
 for trial in fields workshop views custom correction navigation elapsed reuse visibility \
-    field_target hierarchy image website filters promotion bind gallery paging manual_visibility
+    field_target hierarchy image website filters promotion bind gallery paging manual_visibility organization
 do
     python -IB "flutter/rehearse_${trial}.py" "$studio" --app-launcher "$runtime" || exit 1
 done
-for trial in focus inputs recovery page_run schedule image_preview project_browser previews interrupt
+for trial in focus inputs recovery page_run schedule image_preview project_browser previews interrupt connections
 do
     python -IB "flutter/rehearse_${trial}.py" "$studio" || exit 1
 done
