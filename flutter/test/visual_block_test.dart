@@ -64,6 +64,34 @@ Future<void> _tap(WidgetTester t, Finder finder) async {
 }
 
 void main() {
+  testWidgets('authored and adaptive headings expose their visual hierarchy', (
+    t,
+  ) async {
+    final session = _Session();
+    await session.open(t, {
+      'kind': 'column',
+      'children': [
+        for (int level = 1; level <= 6; level++)
+          {'kind': 'heading', 'text': 'Level $level', 'level': level},
+        {'kind': 'heading', 'text': 'Adaptive', 'visual_block': true},
+      ],
+    });
+    final inherited = find.text('Adaptive');
+    final theme = Theme.of(t.element(inherited)).textTheme;
+    expect(t.widget<Text>(inherited).style, theme.headlineMedium);
+    expect(t.getSemantics(inherited).getSemanticsData().headingLevel, 1);
+    var previous = double.infinity;
+    for (int level = 1; level <= 6; level++) {
+      final heading = find.text('Level $level');
+      expect(t.getSemantics(heading).getSemanticsData().headingLevel, level);
+      final size = t.widget<Text>(heading).style!.fontSize!;
+      expect(size, lessThan(previous));
+      previous = size;
+    }
+    expect(session.reads, 0);
+    expect(session.writes, 0);
+  });
+
   testWidgets('Crowded rows wrap labels in reading order and stack on phones', (
     t,
   ) async {

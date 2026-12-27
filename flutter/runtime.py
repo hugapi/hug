@@ -301,7 +301,9 @@ class Session:
             }
         if kind == "image":
             return self._image(node[1], node[2])
-        if kind in ("heading", "text"):
+        if kind == "heading":
+            return {"kind": kind, "text": node[1], "level": node[2]}
+        if kind == "text":
             return {"kind": kind, "text": node[1]}
         if kind in ("link", "page_link"):
             if self.link is None or (kind == "page_link" and node[4]):
