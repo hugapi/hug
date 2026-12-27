@@ -30,6 +30,51 @@ Future<void> press(WidgetTester tester, String title) async {
 }
 
 void main() {
+  testWidgets('page search resets on immediate Older and Newest, not Refresh', (
+    tester,
+  ) async {
+    final pages = <String?>[];
+    await tester.pumpWidget(
+      Application(
+        request: (message) async {
+          if (message['action'] == 'open') {
+            return {
+              'root': {
+                ...history,
+                'field_names': ['parcel', 'destination'],
+                'presentation': {
+                  'shared': {'kind': 'table', 'search': true},
+                },
+              },
+            };
+          }
+          expect(message['action'], 'read');
+          pages.add(message['page']);
+          return {
+            'rows': [
+              [message['page'] == null ? 'Current' : 'Previous', 'Oak'],
+            ],
+            if (message['page'] == null) 'next': 'cursor',
+          };
+        },
+      ),
+    );
+    await tester.pumpAndSettle();
+    final field = find.byType(TextField);
+    String query() => tester.widget<TextField>(field).controller!.text;
+    await tester.enterText(field, 'Current');
+    await press(tester, 'Older');
+    expect(query(), isEmpty);
+    expect(find.text('Previous'), findsOneWidget);
+    await tester.enterText(field, 'Previous');
+    await press(tester, 'Refresh');
+    expect(query(), 'Previous');
+    await press(tester, 'Newest');
+    expect(query(), isEmpty);
+    expect(find.text('Current'), findsOneWidget);
+    expect(pages, [null, 'cursor', 'cursor', null]);
+  });
+
   testWidgets('generated history returns to newest after a linked write only', (
     tester,
   ) async {
