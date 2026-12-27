@@ -683,47 +683,71 @@ pub fn propose_result_reset(
     text: &str,
     scope: &str,
 ) -> Option<(String, String, &'static str)> {
+    let draft = propose_result_resets(symbols, text, scope)?;
+    let [(target, width)] = draft.resets.try_into().ok()?;
+    Some((draft.proposal, target, width))
+}
+
+pub struct ResultRepair {
+    pub proposal: String,
+    pub resets: Vec<(String, &'static str)>,
+}
+
+/// Offer only the unique least removal. A valid alternative that keeps a
+/// particular override means we cannot assume that override is stale.
+/// The three built-in scopes have only eight subsets. Never enumerate a
+/// cross-product of renderer, platform or custom target settings.
+pub fn propose_result_resets(symbols: &[Symbol], text: &str, scope: &str) -> Option<ResultRepair> {
     let mut design = edit::read(text, scope).ok()?;
     let mappings = std::mem::take(&mut design.results);
     // Prefills depend on the projected columns. Revalidate every connection
     // with its view restored before returning a proposed change.
     let prefills = std::mem::take(&mut design.prefills);
     let mut draft = describe_design(symbols, text, scope, design).ok()?;
-    let mut repair = None;
-    for (id, mut views) in mappings {
+    let mut resets = Vec::new();
+    for (id, views) in mappings {
         let shape = draft.results.get(&id)?;
-        if views.check(shape).is_err() {
-            if repair.is_some() || !views.targets.is_empty() {
-                return None;
-            }
-            let mut candidate = None;
-            for width in ["shared", "narrow", "wide"] {
-                let mut next = views.clone();
-                let removed = match width {
-                    "shared" => next.shared.take(),
-                    "narrow" => next.narrow.take(),
-                    _ => next.wide.take(),
-                };
-                if removed.is_some() && (next == Views::default() || next.check(shape).is_ok()) {
-                    if candidate.is_some() {
-                        return None;
-                    }
-                    candidate = Some((next, width));
+        if views.check(shape).is_ok() {
+            draft.design.results.insert(id, views);
+            continue;
+        }
+        if !views.targets.is_empty() || views == Views::default() {
+            return None;
+        }
+        let mut required = 0b111;
+        let mut alternatives = Vec::new();
+        for mask in 1..=0b111 {
+            let mut next = views.clone();
+            let mut removed = Vec::new();
+            for (bit, name, slot) in [
+                (1, "shared", &mut next.shared),
+                (2, "narrow", &mut next.narrow),
+                (4, "wide", &mut next.wide),
+            ] {
+                if mask & bit != 0 && slot.take().is_some() {
+                    removed.push(name);
                 }
             }
-            let (next, width) = candidate?;
-            views = next;
-            repair = Some((id.clone(), width));
+            if next == Views::default() || next.check(shape).is_ok() {
+                required &= mask;
+                alternatives.push((mask, next, removed));
+            }
         }
-        if views != Views::default() {
-            draft.design.results.insert(id, views);
+        let (_, next, removed) = alternatives
+            .into_iter()
+            .find(|(mask, _, _)| *mask == required)?;
+        resets.extend(removed.into_iter().map(|width| (id.clone(), width)));
+        if next != Views::default() {
+            draft.design.results.insert(id, next);
         }
     }
-    let (target, width) = repair?;
+    if resets.is_empty() {
+        return None;
+    }
     draft.design.prefills = prefills;
     // The regular writer refuses rewrites that would discard manual comments.
     let proposal = plan(symbols, text, scope, &draft.design).ok()?;
-    Some((proposal, target, width))
+    Some(ResultRepair { proposal, resets })
 }
 
 #[cfg(test)]
