@@ -33,9 +33,88 @@ share one choice. Every choice is public. A Python default must be a member
 of the declared enum. For a registered command, set a CLI-specific default
 with a string such as `@hug.cli(defaults={"speed": "next-day"})`.
 
-This support covers runtime inputs. Return a member's `.value` or `.name`
-when you want string output. Static inspection leaves user-defined enum
-types unresolved and never imports the module to discover their choices.
+## Reuse the same choices on records
+
+Try this in a fresh directory. Save it as `tasks.py`.
+
+```python
+from dataclasses import dataclass
+from enum import StrEnum
+from typing import Literal
+
+import hug
+
+
+class Station(StrEnum):
+    BENCH = "bench"
+    LATHE = "lathe"
+    SPINDLE = LATHE
+
+
+@dataclass
+class Task:
+    station: Station = Station.SPINDLE
+    status: Literal["ready", "done"] = "ready"
+
+
+tasks = hug.store.sqlite("records.sqlite3").collection("tasks", Task)
+
+
+def record(task: Task):
+    return tasks.add(task)
+
+
+def recent() -> list[Task]:
+    return list(tasks.recent().items)
+```
+
+Run `hug inspect record` before importing anything. The station choices are
+`bench` and `lathe`. The alias `SPINDLE` selects `lathe`. Use `hug ui .` or
+`hug web .` to submit a task. Invoke **Recent** to read the saved rows.
+Try the same round trip in the terminal.
+
+```sh
+hug run record --task.station bench --task.status done
+hug run recent
+```
+
+The writer receives `Station.BENCH`. Reading from the collection restores
+that member. An annotated result such as `Station` or `list[Task]` sends its
+declared string value. Returning a bare string in place of a declared
+member fails the output check. A result schema describes the string
+without disclosing the full set of possible values. For an unannotated
+function returning a single member, return `.value` explicitly.
+
+Static discovery recognizes an earlier public class in the same file
+using `Enum`, `StrEnum` or `str, Enum` from Python's `enum` module. Use
+public member names and single string literals. An alias may refer to an
+earlier member or repeat its exact value. A simple type alias such as
+`Place = Station` works too. Decorators, methods, computed members, hidden
+choices and ambiguous names leave the control unresolved. Inspection
+never executes the class body.
+
+## Change the available choices
+
+Use `tasks.count(where={"station": Station.BENCH})` for an exact match.
+For an optional selection use `station: Station | None = None`. Both
+collection writes and reads check declared values. Use plain strings for
+string `Literal` fields and actual members for enum fields.
+
+Renaming a member while keeping its string value preserves stored data.
+So do reordering choices and adding aliases. To add a distinct value,
+stop writers and update the declaration, then check the migration.
+
+```sh
+python -c 'from tasks import tasks; print(tasks.plan_migration())'
+```
+
+Look for the field whose choices you expanded. After reviewing the plan
+use `tasks.migrate(backup="previous.sqlite3")` from a Python session with
+`from tasks import tasks`. The migration verifies existing rows, preserves
+IDs and revisions, and rejects incompatible changes. Removing a choice,
+changing its value or converting an unrestricted string to an enum
+requires an explicit transformation on a copy. See the
+[workshop recovery exercise](workshop-team.md#export-add-a-field-and-rehearse-recovery).
 
 ## Offer line endings in a browser
 
