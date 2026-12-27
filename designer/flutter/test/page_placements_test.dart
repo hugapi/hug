@@ -7,7 +7,11 @@ import 'package:material_ui/material_ui.dart';
 import 'page_image_test.dart' show project, tap;
 import 'page_section_test.dart' show doc;
 
-Future<List<String>> open(WidgetTester t, {bool draft = false}) async {
+Future<List<String>> open(
+  WidgetTester t, {
+  bool draft = false,
+  bool form = false,
+}) async {
   t.view.devicePixelRatio = 1;
   t.view.physicalSize = const Size(1510, 1030);
   addTearDown(t.view.reset);
@@ -50,7 +54,11 @@ Future<List<String>> open(WidgetTester t, {bool draft = false}) async {
       {
         'kind': 'form',
         'target': 'submit',
-        'fields': <String>[],
+        'fields': <String>[if (form) 'task.note'],
+        if (form)
+          'preview_inputs': [
+            {'name': 'task.note', 'control': 'text'},
+          ],
         'properties': {
           'button': {'value': 'Submit example'},
         },
@@ -92,6 +100,34 @@ Future<void> pick(WidgetTester t, Finder item) async {
 }
 
 void main() {
+  testWidgets(
+    'A field, its action and result select distinct addresses without invocation',
+    (t) async {
+      final calls = await open(t, form: true);
+      await pick(t, find.text('Submit example').last);
+      expect(
+        find.text('Selected · action · form submit · 0.3'),
+        findsOneWidget,
+      );
+      await pick(t, find.text('Result · No submission in preview').first);
+      expect(
+        find.text('Selected · result · form submit · 0.3'),
+        findsOneWidget,
+      );
+      await pick(t, find.text('task.note').last);
+      expect(
+        find.text('Selected · field task.note · form submit · 0.3'),
+        findsOneWidget,
+      );
+      await tap(t, 'Show in page');
+      expect(
+        find.text('Run from component 0.3 · field task.note'),
+        findsOneWidget,
+      );
+      expect(calls, ['actors', 'open']);
+    },
+  );
+
   testWidgets(
     'Selections synchronize across page panes and jump to the exact saved placement',
     (t) async {

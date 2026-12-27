@@ -13,6 +13,13 @@ class _PageConnections {
         final address = _address(layer.path);
         placements[address] = _name(layer);
         _anchors[address] = GlobalKey();
+        if (_supportsFormFocus(node)) {
+          formKeys[address] = GlobalKey<_FocusedFormState>();
+          for (final part in _formParts(node)) {
+            placements['$address/$part'] =
+                '${part.replaceAll('/', ' ')} · ${_name(layer)}';
+          }
+        }
       }
       if (node['kind'] == 'form' && node['binding'] is String) {
         final String binding = node['binding'];
@@ -39,6 +46,7 @@ class _PageConnections {
   }
 
   // Use the authored placements, never children projected from a definition.
+  final formKeys = <String, GlobalKey<_FocusedFormState>>{};
   final placements = <String, String>{};
   bool _selectable(Data node) => switch (node['kind']) {
     'heading' || 'text' => _property(node, 'text') != null,
@@ -114,7 +122,13 @@ class _PageConnections {
   }
 
   void focus(String address) {
-    final context = _anchors[address]?.currentContext;
+    final path = address.split('/').first;
+    final context = _anchors[path]?.currentContext;
+    final form = formKeys[path]?.currentState;
+    if (form != null) {
+      form.select(address);
+      if (path != address) return;
+    }
     if (context == null) return;
     Focus.of(context).requestFocus();
     Scrollable.ensureVisible(context, alignment: 0.12);

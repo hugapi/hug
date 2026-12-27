@@ -176,7 +176,13 @@ class _Selection {
       fields['package'] == '' ? 'project browser' : 'package browser';
 
   String? get location {
-    if (fields['focus_node'] case final String path) return 'component $path';
+    if (fields['focus_node'] case final String path) {
+      final parts = path.split('/');
+      return [
+        'component ${parts.first}',
+        if (parts.length > 1) parts.skip(1).join(' '),
+      ].join(' · ');
+    }
     if (fields['focus'] case final Map f)
       return "${f['kind']} ${f['name']}${f['field'] == null ? '' : '.${f['field']}'}";
     return null;
@@ -248,12 +254,24 @@ class _Selection {
     if (opaque(node) != context['opaque']) return false;
     final address = fields['focus_node'] as String?;
     if (address == null) return context['focus'] == null;
-    for (final part in address.split('.').skip(1)) {
+    final parts = address.split('/');
+    for (final part in parts.first.split('.').skip(1)) {
       node = node['children'][int.parse(part)];
     }
+    if (parts.length > 1 &&
+        (node['kind'] != 'form' ||
+            !(switch (parts.skip(1).toList()) {
+              ['action'] || ['result'] => true,
+              ['field', final name] =>
+                (node['fields'] as List?)?.contains(name) == true,
+              _ => false,
+            })))
+      return false;
     return node['kind'] != 'opaque' &&
         mapEquals(context['focus'] as Map?, {
           'kind': node['kind'],
+          if (parts.length > 1) 'part': parts[1],
+          if (parts.length > 2) 'field': parts[2],
           'binding': node['binding'],
           'target': node['target'],
           'section': node['properties']?['section']?['value'],
@@ -277,9 +295,14 @@ class _Selection {
           if (name != null) name,
           if (focus['binding'] != null) "binding ${focus['binding']}",
           if (focus['key'] != null) "key ${focus['key']}",
+          if (focus['part'] != null)
+            [
+              focus['part'],
+              if (focus['field'] != null) focus['field'],
+            ].join(' '),
         ].join(' · '),
       );
-      final address = fields['focus_node'];
+      final address = (fields['focus_node'] as String).split('/').first;
       for (final control
           in (page?['controls'] as List? ?? const []).cast<Data>()) {
         final path = [0, ...control['node']].join('.');

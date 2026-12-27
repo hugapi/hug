@@ -324,8 +324,11 @@ class _Canvas extends StatelessWidget {
   Widget _layer(_Layer layer) {
     final node = layer.node;
     final kind = node['kind'];
+    final formKey = run == null
+        ? null
+        : connections?.formKeys[_address(layer.path)];
     final actions = <Widget>[
-      if (run != null && kind != 'opaque')
+      if (formKey == null && run != null && kind != 'opaque')
         run!(layer.path.isEmpty ? null : _address(layer.path)),
     ];
     final names = _names(doc['success_inputs']?[_address(layer.path)]);
@@ -463,7 +466,10 @@ class _Canvas extends StatelessWidget {
                 _property(node, 'text') ?? 'Dynamic text · inspect in Python',
               )
             else if (kind == 'form') ...[
-              _form(layer),
+              if (formKey == null)
+                _form(layer)
+              else
+                _FocusedForm(key: formKey, layer: layer, canvas: this),
               if (node['binding'] != null)
                 Text('Success event · ${node['binding']}.success'),
               if (node['binding'] case final String writer) ..._effects(writer),
@@ -599,7 +605,7 @@ class _Canvas extends StatelessWidget {
     );
   }
 
-  Widget _form(_Layer layer) {
+  Widget _form(_Layer layer, {Widget Function(String, Widget)? wrap}) {
     final node = layer.node;
     final inputs = _items(node['preview_inputs']);
     final names = _names(node['fields']);
@@ -637,8 +643,12 @@ class _Canvas extends StatelessWidget {
         'Form · ${node['target']} (${names.join(', ')}) · inspect controls in Python',
       );
     }
-    return HugForm(
+    final form = HugForm(
       key: ObjectKey(node),
+      actionBuilder: wrap == null ? null : (child) => wrap('action', child),
+      fieldBuilder: wrap == null
+          ? null
+          : (name, child) => wrap('field/$name', child),
       inert: true,
       form: {
         'id': _address(layer.path),
@@ -648,6 +658,20 @@ class _Canvas extends StatelessWidget {
         'fields': fields,
       },
       submit: (_) => throw StateError('Disabled editor preview'),
+    );
+    if (wrap == null) return form;
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.stretch,
+      children: [
+        form,
+        wrap(
+          'result',
+          const Padding(
+            padding: EdgeInsets.all(12),
+            child: Text('Result · No submission in preview'),
+          ),
+        ),
+      ],
     );
   }
 }

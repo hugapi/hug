@@ -33,6 +33,7 @@ const review = {
 Future<Session> check(
   WidgetTester t,
   Data change, {
+  String part = '',
   bool guarded = true,
   bool receives = true,
 }) async {
@@ -43,7 +44,7 @@ Future<Session> check(
     actions: LaunchActions(
       call: s.call,
       target: 4,
-      focusNode: '0.0',
+      focusNode: '0.0$part',
       document: {
         'name': 'home',
         'file': 'tools/events.py',
@@ -72,6 +73,7 @@ Future<Session> check(
               {
                 'kind': 'form',
                 'target': 'record',
+                'fields': ['task.note'],
                 'binding': 'draft',
                 'properties': {
                   'key': {'value': 'entry'},
@@ -90,13 +92,45 @@ Future<Session> check(
       },
     ),
   );
-  await tap(t, 'Run from component 0.0');
+  await tap(
+    t,
+    'Run from component 0.0${part.isEmpty ? '' : ' · ${part.substring(1).replaceAll('/', ' ')}'}',
+  );
   await tap(t, 'Browser');
   expect(s.operations, ['runstatus', 'runreview']);
   return s;
 }
 
 void main() {
+  for (final leaf in ['field/task.note', 'action', 'result']) {
+    testWidgets('Review $leaf at the verified guarded placement only', (
+      t,
+    ) async {
+      final selected = {
+        ...focus,
+        'part': leaf.split('/').first,
+        if (leaf.startsWith('field')) 'field': 'task.note',
+      };
+      for (final valid in [false, true]) {
+        final session = await check(t, {
+          'focus_node': '0.0/$leaf',
+          'page_context': {...context, 'focus': valid ? selected : focus},
+        }, part: '/$leaf');
+        expect(
+          find.text('Trust and run'),
+          valid ? findsOneWidget : findsNothing,
+        );
+        if (valid)
+          expect(
+            find.textContaining('actions.py · receives identity'),
+            findsOneWidget,
+          );
+        await tap(t, valid ? 'Cancel' : 'Close');
+        expect(session.operations, ['runstatus', 'runreview']);
+      }
+    });
+  }
+
   for (final receives in [true, false]) {
     testWidgets(
       'Inspect saved provider and selected control with receives_actor=$receives',

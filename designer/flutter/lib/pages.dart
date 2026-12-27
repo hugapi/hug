@@ -21,6 +21,7 @@ part 'page_comparison.dart';
 part 'page_components.dart';
 part 'page_connections.dart';
 part 'page_events.dart';
+part 'page_form_focus.dart';
 part 'page_image.dart';
 part 'page_routes.dart';
 part 'page_row.dart';

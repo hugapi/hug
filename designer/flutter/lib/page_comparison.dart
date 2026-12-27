@@ -228,7 +228,11 @@ class _PageScreen extends StatelessWidget {
                                 selected: selected == address,
                                 address: address,
                                 onTap: () => select(address),
-                                child: _group(node)
+                                child:
+                                    _group(node) ||
+                                        placements.containsKey(
+                                          '$address/action',
+                                        )
                                     ? child
                                     : IgnorePointer(child: child),
                               );
@@ -247,8 +251,22 @@ class _PageScreen extends StatelessWidget {
   Widget _control(BuildContext context, Data node) {
     switch (node['kind']) {
       case 'form':
-        return const _Canvas({})
-            ._form((node: node, path: node['_path'] as List<int>));
+        final path = node['_path'] as List<int>;
+        final address = _address(path);
+        return const _Canvas({})._form(
+          (node: node, path: path),
+          wrap: !placements.containsKey('$address/action')
+              ? null
+              : (part, child) {
+                  final here = '$address/$part';
+                  return _Placement(
+                    address: here,
+                    selected: selected == here,
+                    onTap: () => select(here),
+                    child: IgnorePointer(child: child),
+                  );
+                },
+        );
       case 'link':
         return TextButton(
           onPressed: null,
