@@ -121,8 +121,10 @@ generates the timestamp. The exclusion changes this layout only. Opening
 - [x] Copy an unstyled display group into a public page. Extract and reuse
   a section, inspect its uses and customize one placement on that page.
 - [x] Sketch public display pages and try their navigation before creating Python.
-- [ ] Bind multiple unimplemented interactions in a single sketch. Preserve
-  identities, overrides, opaque code and registrations across pages.
+- [x] Bind multiple unimplemented interactions in a single sketch in Chromium.
+  Reopen the saved layout and run both functions independently.
+- [ ] Repeat multi-form creation on desktop. Preserve identities, overrides,
+  opaque code and registrations across pages.
 - [x] Review and launch a tool, action, field, table, scalar result and
   nested heading in Chromium. Stop from a changed selection with a draft.
   Refuse stale approval and deny a guarded component sign-in. Verify a
@@ -132,7 +134,7 @@ generates the timestamp. The exclusion changes this layout only. Opening
   editor and app host pairings. Verify parameters, dependencies, identity,
   credentials and refusal of unresolved or unsaved contexts.
 - [x] Coordinate one private update and verify rollback, QuickPython and
-  pinned sessions with core for build o. Core handles subsequent laptop delivery.
+  pinned sessions with core for build o. Core also verified the private Linux laptop kit, build ab, and retained build o as the previous slot.
 - [ ] Review the complete milestone independently. No public release or external trial.
 
 ## Interaction decisions
@@ -490,6 +492,42 @@ shared sections, the activity write and refresh, stale mapping repair and
 project layout history. Keyboard menu item activation passed after opening
 the menu with a click. Tab-only operation after resize remains unverified.
 
+### Separate development rehearsals after the laptop build
+
+Build ab remains the installed laptop reference. Subsequent tests use
+disposable directories and a second launcher with only the app runtime.
+
+* On an authored board select the writing form. Follow its success
+  connection to the table, disconnect it, review and undo. The Chromium
+  check on build ad verified one additional read after one successful
+  write and no private email in the table. Compound refresh expressions
+  remain read-only in this editor.
+* On the activities canvas map a title and subtitle on cards, switch to
+  Table, and hide the former subtitle. The build ad app hid it at both
+  widths. The authorized reader still returned the field. A role inherited
+  from Shared must be changed at its source before hiding its field.
+
+### Sketch multiple forms before writing Python
+
+In development build ae choose **Blank canvas**, **Sketch a form**, then
+**Add another form**. Give each a name and typed inputs. Use **Bind Python**
+to pair forms with distinct functions in one module, or **New Python module**
+to review two to sixteen stubs together. **Locate** opens the editor handoff.
+Implement the functions and choose **Return to sketch**, then **Bind Python**.
+Review each match before previewing. The layout gets its own diff and save.
+The sketch is in memory until bound and saved. Creating Python alone does
+not save the layout.
+
+Studio `f8c17e58` passed 206 Rust and 221 Flutter tests plus 13 installed
+web host checks. Chromium cancelled creation, approved the module, reversed
+and restored it, then used a disposable Vim adapter to replace both bodies.
+Studio refused to undo the changed file. After saving and reopening the
+layout, the separate app calculated 21 credits for seven sheets and
+displayed the requested paper without losing the first result. The first
+attempt timed out waiting for the editor. The passing check observes the
+location and launch receipts separately. This does not test an actual Vim
+installation.
+
 ### Reproduce the browser checks
 
 Use the scripts in this checkout from the `designer` directory. The
@@ -511,7 +549,7 @@ The following independent workflows use the same two launchers.
 
 ```sh
 for trial in fields workshop views custom correction navigation elapsed reuse visibility \
-    field_target hierarchy image website filters promotion bind gallery paging manual_visibility organization sections result_repairs layers linked_sketch
+    field_target hierarchy image website filters promotion bind gallery paging manual_visibility organization sections result_repairs layers linked_sketch page_edges role_switch multi_bind
 do
     python -IB "flutter/rehearse_${trial}.py" "$studio" --app-launcher "$runtime" || exit 1
 done
