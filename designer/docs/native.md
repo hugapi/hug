@@ -1,3 +1,5 @@
+> Historical Qt implementation. See the [Flutter editor guide](../flutter/README.md) for current builds.
+
 # Try the native editor
 
 Use a fresh virtual environment. Put matching protocol 28 hug and hug studio

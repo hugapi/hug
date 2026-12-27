@@ -115,7 +115,22 @@ shared sizing controls in the inspector.
 Review the diff in `hug.layout.toml`. Resize the running app across
 600 logical pixels to try both layouts with a draft still open.
 
-## Acceptance checklist through build bf
+## Compare pages and connect a reader
+
+On an authored page choose **Compare page sizes**. Inspect the pending
+content at two widths with synthetic table rows. Close the comparison to
+continue editing the same draft. Actor values stay private.
+
+On an inferred module select a writer or its record list and open
+**Refresh connections**. Select the other function and choose **Review
+Python**. Check which public fields will appear and when the app will
+read them. Saving adds a `hug.refresh` declaration to Python. Opening the
+live app can now run the reader. A successful write requests a fresh
+snapshot. If that read fails, retry the read without submitting again.
+Disconnecting can restore an inferred relationship. Check the review
+before saving.
+
+## Acceptance checklist through build bh
 
 ### Code first
 
@@ -196,11 +211,11 @@ Review the diff in `hug.layout.toml`. Resize the running app across
 - [x] Traverse shared display, form and table placements on public pages
   in both installed hosts. Refuse stale targets and exclude guarded links.
 - [ ] Verify navigation between guarded pages without disclosing restricted routes.
-- [ ] Compare unsaved heading text, level, caption and site styles in two
+- [x] Compare unsaved heading text, level, caption and site styles in two
   authored previews. Verify synthetic table scenes without reader calls.
 - [ ] Bind a sketched collection to a compatible existing record reader
   while keeping mappings and overrides. Review incompatible schema changes.
-- [ ] Author an explicit reader refresh from its writer or its table,
+- [x] Author an explicit reader refresh from its writer or its table,
   separate from passive snapshots. Check invocation, undo and failure.
 - [ ] Rehearse exact text undo on parenthesized and single-quoted literals.
 - [x] Compare independently pinned desktop, tablet, iPhone, Android and
@@ -271,6 +286,8 @@ development builds left the active beta slots unchanged.
 
 | Studio | Core and Flutter | Installed check |
 | --- | --- | --- |
+| ce838328 | 8f451812 + c6eebe67 | Installed KWin and Chromium compared unsaved authored content at two widths and returned to the draft without project import. Chromium exercised guarded text, heading level, caption, denied and synthetic states. Native changed table scenes and viewport. Chromium also restored original single quotes and CRLF on undo. |
+| bef481a2 | 8f451812 + c6eebe67 | Installed KWin and Chromium reviewed and saved an explicit refresh, reversed and reapplied the change without importing Python. Standalone clients read once on open and once after a write. Chromium rejected stale review, did not read after write failure and retried a failed read without a duplicate write. |
 | e5c9eb78 | c39affd0 | Chromium opened the file and directory without importing Python. A reviewed layout excluded export, added content, rearranged tools and mapped the table and cards. Invalid input produced no write. Correction produced one write and one refresh. A resize preserved the draft. |
 | e5c9eb78 | c39affd0 | Isolated Linux desktop editor under KWin saved the fictional module layout and left the source and import sentinel untouched. Independent native app showed a generated timestamp, retained the unsent second entry through a 472 px window and back. No separate native refresh count in this check. |
 | 69aa6b84 | 564a8a71 | Installed Chromium repeated the activity workflow, then used a blank folder, typed record, stale-layout rejection, reviewed save, disposable Vim adapter at the stub, implementation, reopen and independent app correction. A third run nested the two tools in tabs, curated membership, added a new function, explicitly included and undid it, and kept a draft while switching tabs. |

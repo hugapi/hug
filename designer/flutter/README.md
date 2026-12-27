@@ -23,7 +23,7 @@ earlier wheel. Check its revision before following this guide.
 5. For a trusted, saved function choose **Run app**, then **Desktop** or
    **Browser**. Read the effect warning and confirm. **Stop app** cannot
    roll back actions. After closing studio the application still runs with
-   `hug ui --flutter file.py:double` or `hug web --flutter file.py:double`
+   `hug ui file.py:double` or `hug web file.py:double`
    using your file and function name. The transition CLI requires these
    explicit flags for Flutter app launches.
 

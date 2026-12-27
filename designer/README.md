@@ -1,21 +1,19 @@
 # hug studio for hug 3
 
-Open an existing Python function, select its controls, and review the change
-before saving. For a literal hug page, inspect the layout and follow the
-relationships between a form and its readers. hug studio is an optional
-local editor under development. See [what works](IMPLEMENTATION_STATUS.md)
-and [known limitations](BACKLOG.md) before using it on a project.
+Open a project with `hug design .` or `hug design --web .`. Select a form,
+field or result on the canvas and compare the same draft at two sizes.
+[Try the activities walkthrough](VISUAL_AUTHORING.md) or
+[start with a blank folder](flutter/README.md). Preview is static.
+Run imports trusted Python and may have lasting effects.
 
-**Desktop is the default.** For the [native editor](docs/native.md), use a
-fresh virtual environment and a trusted wheelhouse with matching protocol
-28 wheels for hug and hug studio, plus PySide6-Essentials and shiboken6.
+The private Linux build uses Flutter for both hosts. Install a matched
+set of hug, hug-studio and hug-flutter wheels in a fresh environment.
 
 ```sh
-python -m pip install --no-index --find-links designer/wheelhouse --pre "hug[native,studio]"
+python -m pip install --no-index --find-links designer/wheelhouse --pre "hug[app,studio]"
 ```
 
-For a browser-only installation, use `"hug[studio]"`. Run these commands
-from the project directory. Replace `TARGET` with a function name such as
+Run these commands from the project directory. Replace `TARGET` with a function name such as
 `calculate_shipping` or a page module such as `board.py`.
 
 | Task | Desktop | Browser |
@@ -25,7 +23,7 @@ from the project directory. Replace `TARGET` with a function name such as
 
 Either editor can launch a desktop window or a browser app for an
 ordinary function or composed page. The [run guide](docs/run.md) covers
-registered forms and access checks. Desktop use requires Qt. To inspect
+registered forms and access checks. To inspect
 an ordinary form without importing Python, try `hug web --preview TARGET`.
 For older development builds,
 follow the [replacement instructions](tools/README.md#moving-from-the-earlier-editor-name).
