@@ -1,6 +1,8 @@
 # Implementation status
 
-Current work follows the [Flutter-first acceptance ledger](FLUTTER_FIRST.md).
+The [Flutter-first checkpoint](FLUTTER_FIRST.md) uses core 907fd808,
+studio b7a20553 and flutter-e88337d7ac56d771. Run `hug-flutter` in a
+fresh beta shell to select it for apps and studio. Qt retirement is pending.
 
 The current priority is [private beta 1](PRIVATE_BETA.md). Production gates remain open.
 

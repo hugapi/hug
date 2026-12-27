@@ -1,12 +1,13 @@
 # hug 3 private beta 1
 
-Current work follows the [Flutter-first acceptance ledger](FLUTTER_FIRST.md).
+The [Flutter-first checkpoint](FLUTTER_FIRST.md) uses core 907fd808,
+studio b7a20553 and flutter-e88337d7ac56d771. Run `hug-flutter` in a
+fresh beta shell to select it for apps and studio. Qt retirement is pending.
 
 For [independent execution](MORNING.md), open a fresh beta terminal and
 type `hug-execution`. The separate worker and Lambda ZIP builder work
 offline. See [private deployment](DEPLOYMENT.md) before using AWS.
-Check `start status` for [foundation](FOUNDATION.md) core 5d325709,
-studio b7a20553 and flutter-2d5062306556acc5. In a fresh shell try
+For the original [foundation](FOUNDATION.md) exercises try
 `cd "$HUG_BETA_HOME/projects/foundation/practice"` and `hug ui .`.
 See the [offline lessons](docs/offline-trial.md).
 

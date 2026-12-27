@@ -1,7 +1,21 @@
 # Only new terminals with a compatible preview load this file.
 source "$HUG_BETA_HOME/shell.bash"
 
+# Scope the migration trial to this shell. An editor or child process must
+# never inherit a switch that changes its reviewed command.
+_hug_flutter_first=0
+hug-flutter() {
+    _hug_flutter_first=1
+    printf 'Flutter selected for ui, web and design in this terminal. Use hug web --html for a semantic page.\n'
+}
+
 hug() {
+    if [[ $_hug_flutter_first == 1 ]]; then
+        case "${1-} ${2-} ${3-}" in
+            "web --html "*|*" --help "*|*" -h "*|*" --flutter "*|"design --web --flutter") ;;
+            "ui "*|"web "*|"design "*) set -- "$1" --flutter "${@:2}" ;;
+        esac
+    fi
     case "${1-} ${2-} ${3-}" in
         "ui --flutter "*|"web --flutter "*|"design --flutter "*|"design --web --flutter")
             "$VIRTUAL_ENV/bin/python" -IB "$HUG_FLUTTER_PREVIEW/dispatch.py" "$@" ;;
@@ -50,10 +64,11 @@ if declare -F _hug_complete >/dev/null; then
     complete -F _hug_preview_complete hug
 fi
 
-printf '\nShared Flutter preview (local trusted projects only)\n'
+printf '\nType hug-flutter to try the Flutter app and studio commands for this terminal.\n'
+printf 'Or select Flutter for one command in a trusted project.\n'
 printf '  hug ui --flutter calculate_shipping\n  hug web --flutter calculate_shipping\n'
 printf '  hug design --flutter calculate_shipping\n  hug design --web --flutter calculate_shipping\n'
-printf 'Type hug-offline to start from scratch. Omit --flutter for the established interfaces.\n'
+printf 'Type hug-offline for examples. A fresh terminal restores the established commands.\n'
 
 hug-offline() {
     cat <<'GUIDE'

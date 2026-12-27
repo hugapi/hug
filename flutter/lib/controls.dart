@@ -538,7 +538,7 @@ class _HugFormState extends State<HugForm> {
           ),
           if (description != null && description.isNotEmpty)
             Semantics(
-              container: widget.autofocusFirst,
+              container: true,
               child: Text(
                 description,
                 style: TextStyle(
@@ -576,6 +576,7 @@ class _HugFormState extends State<HugForm> {
     final body = text.bodyLarge!.copyWith(color: colors.onSecondaryContainer);
     return Semantics(
       key: _outcomeKey,
+      container: true,
       liveRegion: true,
       child: Container(
         padding: const EdgeInsets.all(14),

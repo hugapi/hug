@@ -139,13 +139,17 @@ def exercise(browser, command, folder):
         page.get_by_role("menuitem", name="Repair").dispatch_event("click")
         click(page, "Record")
         expect(
-            page.get_by_text("equipment must be more than whitespace.")
+            page.locator("flt-semantics").get_by_text(
+                "equipment must be more than whitespace."
+            )
         ).to_be_attached()
         if Path(folder, "workshop.db").exists():
             raise RuntimeError("Invalid entry created a database")
         type_in(page, "Equipment", "Drill")
         click(page, "Record")
-        expect(page.get_by_role("group", name="Saved.")).to_be_attached()
+        expect(
+            page.locator("flt-semantics").get_by_text("Saved.", exact=True)
+        ).to_be_attached()
         for name in ("Equipment", "Notes"):
             expect(page.get_by_role("textbox", name=name)).to_have_value("")
         expect(page.get_by_role("textbox", name="Equipment")).to_be_focused()
@@ -156,7 +160,9 @@ def exercise(browser, command, folder):
         type_in(page, "Entry", "99")
         type_in(page, "Replacement", "Fixed grip")
         click(page, "Correct")
-        expect(page.get_by_text("Choose a saved entry.")).to_be_attached()
+        expect(
+            page.locator("flt-semantics").get_by_text("Choose a saved entry.")
+        ).to_be_attached()
         history("Loose grip")
         type_in(page, "Entry", "1")
         click(page, "Correct")
@@ -216,23 +222,23 @@ def sum(number1: int, number2: int):
 
     def results(shipping):
         expect(
-            page.get_by_role(
-                "group",
-                name=f"Calculate the cost of shipping a package. {shipping}",
-                exact=True,
-            )
+            page.locator("flt-semantics").get_by_text(shipping, exact=True)
         ).to_be_attached()
         expect(
-            page.get_by_role("group", name="Adds 2 numbers together 20", exact=True)
+            page.locator("flt-semantics").get_by_text("20", exact=True)
         ).to_be_attached()
         for label, value in (("Weight", "10"), ("Number1", "12"), ("Number2", "8")):
-            expect(page.get_by_role("textbox", name=label)).to_have_value(value)
+            expect(
+                page.get_by_role("textbox", name=f"{label} (required)", exact=True)
+            ).to_have_value(value)
 
     with session(browser, command, folder, ".", 1100) as (page, actions):
         layout(True)
         type_in(page, "Weight", "10")
         click(page, "Calculate Shipping")
-        expect(page.get_by_role("group", name=re.compile(r"12\.5$"))).to_be_attached()
+        expect(
+            page.locator("flt-semantics").get_by_text("12.5", exact=True)
+        ).to_be_attached()
         type_in(page, "Number1", "12")
         type_in(page, "Number2", "8")
         click(page, "Sum")
@@ -266,8 +272,8 @@ def nullable(browser, command, folder):
     def submit(notes, urgent):
         click(page, "Describe")
         expect(
-            page.get_by_role(
-                "group", name=f"Notes {notes!r} and urgent {urgent!r}", exact=True
+            page.locator("flt-semantics").get_by_text(
+                f"Notes {notes!r} and urgent {urgent!r}", exact=True
             )
         ).to_be_attached()
 
