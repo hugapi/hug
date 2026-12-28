@@ -10,15 +10,15 @@ from contextlib import ExitStack
 from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
-from explorer_cases import CASES, CONVERSIONS, METHOD
+from explorer_cases import INSTALLED, journeys
 from native_smoke import controls, isolate, running, wait
 
 
-def check(hug, output):
+def check(hug, output, extended=False, installed=None):
     with tempfile.TemporaryDirectory(dir="/tmp") as scratch, ExitStack() as stack:
         isolate(scratch, stack, width=1366, height=850)
         started = time.monotonic()
-        process = stack.enter_context(running(hug, "ui", "stdlib"))
+        process = stack.enter_context(running(hug, "ui", installed or "stdlib"))
         ui = controls("org.hugapi.hug_flutter")
         from gi.repository import Atspi
 
@@ -50,6 +50,15 @@ def check(hug, output):
                 None,
             )
 
+        def symbol_button(symbol):
+            for node in ui.nodes():
+                label = node.get_name() or ""
+                if node.get_role_name() == "button" and label.startswith(symbol + "\n"):
+                    kind = label.splitlines()[1].split()[0]
+                    if kind in {"function", "method", "class", "property"}:
+                        return node
+            return None
+
         def tap(role, name):
             node = wait(lambda: find(role, name), f"{role} {name}")
             for i in range(node.get_n_actions()):
@@ -78,24 +87,68 @@ def check(hug, output):
                 f"Edit {name}",
             )
 
+        if installed:
+            key, value, expected = INSTALLED[installed]
+            wait(lambda: installed in visible(), installed)
+            enter(key, value, already_focused=True)
+            tap("button", "Run")
+            wait(
+                lambda: any(
+                    "account’s access" in t and "Origin" in t for t in visible()
+                ),
+                "Trust warning",
+            )
+            capture("confirm")
+            tap("button", "Cancel")
+            wait(lambda: not find("button", "Import and run"), "Cancel")
+            assert text(find("text", key)) == value
+            assert not any(t.startswith("Result") for t in visible())
+            tap("button", "Run")
+            tap("button", "Import and run")
+            wait(lambda: "Result\n" + expected in visible(), installed)
+            capture("result")
+            print(f"{installed} passed", flush=True)
+            return
         wait(lambda: find("text", "Search modules"), "Launch")
         print(f"Launch to search {time.monotonic() - started:.3f}s", flush=True)
         capture("modules")
         try:
-            for i, (module, symbol, arguments, expected) in enumerate(
-                CASES + [METHOD] + CONVERSIONS, 1
+            for i, (prefix, (module, symbol, arguments, expected)) in enumerate(
+                journeys(extended), 1
             ):
                 before = time.monotonic()
                 enter("Search modules", module, already_focused=True)
                 tap("button", module)
                 enter("Search symbols", symbol, already_focused=True)
+                name = f"{module}.{symbol}"
+                if prefix == "extended-":
+                    wait(
+                        lambda symbol=symbol: (
+                            symbol_button(symbol)
+                            or any(n.get_name() == "No matches" for n in ui.nodes())
+                        ),
+                        name,
+                    )
+                    node = symbol_button(symbol)
+                    if not node or "read only" in node.get_name():
+                        if node:
+                            ui.tap("button", node.get_name())
+                            wait(lambda name=name: name in visible(), name)
+                            assert not find("button", "Run")
+                        print(
+                            f"{i} {name} {'read-only' if node else 'missing'}",
+                            flush=True,
+                        )
+                        tap("button", "Modules")
+                        focused("Search modules")
+                        continue
                 if symbol == module:
                     ui.tap("button", symbol + "\nfunction")
                 else:
                     tap("button", symbol)
-                name = f"{module}.{symbol}"
                 wait(lambda name=name: name in visible(), name)
-                focused(next(iter(arguments)))
+                if arguments and prefix != "extended-":
+                    focused(next(iter(arguments)))
                 if name == "math.sqrt":
                     enter("x", "-1")
                     tap("button", "Run")
@@ -114,13 +167,13 @@ def check(hug, output):
                 result = (
                     expected
                     if isinstance(expected, str)
-                    else json.dumps(expected, indent=2)
+                    else json.dumps(expected, indent=2, ensure_ascii=False)
                 )
                 wait(
                     lambda result=result: "Result\n" + result in visible(),
                     f"{name} result {result!r}",
                 )
-                capture(("conversion-" if i > len(CASES) + 1 else "") + name)
+                capture(prefix + name)
                 tap("button", "Modules")
                 wait(
                     lambda: (
@@ -142,6 +195,22 @@ if __name__ == "__main__":
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("hug", type=Path)
     parser.add_argument("output", type=Path)
+    suite = parser.add_mutually_exclusive_group()
+    suite.add_argument(
+        "--installed",
+        choices=INSTALLED,
+        help="Run a trusted installed package instead of the standard library",
+    )
+    suite.add_argument(
+        "--extended",
+        action="store_true",
+        help="Include frozen stretch probes and report browse-only entries",
+    )
     args = parser.parse_args()
     args.output.mkdir(parents=True)
-    check(args.hug.resolve(strict=True), args.output.resolve())
+    check(
+        args.hug.resolve(strict=True),
+        args.output.resolve(),
+        args.extended,
+        args.installed,
+    )

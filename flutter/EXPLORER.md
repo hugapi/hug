@@ -101,3 +101,25 @@ the retained year and verified the displayed answer. An additional
 narrow Chromium check opened `math.sqrt` directly, submitted 81 and
 read 9.0, opened `calendar` without a run, and confirmed `os.system`
 had no Run button. Flutter analysis and 204 widget tests passed.
+
+## Broader installed checks
+
+Pass `--extended` to either driver to include 82 more module selections.
+The full set has 112 rows across 108 distinct modules, including dotted
+submodules. The drivers report missing and read-only selections separately.
+A read-only selection must have no Run button. Count a module as successful
+only when a submitted result matches its expected display. The original
+25 examples, method and four conversions stay mandatory in both modes.
+
+On the original CPython 3.12.16 candidate both clients verified 43 results
+across 39 modules. Another 68 selections were read-only and
+`urllib.request.unwrap` was absent. The expected value for
+`imaplib.Int2AP(16)` was corrected against CPython to `b'BA'` after
+freezing the list. This operation was read-only in that baseline.
+
+To exercise installed code separately, use a disposable environment with
+a trusted copy of the corresponding package. Append `--installed idna.encode`,
+`--installed humanize.intcomma` or `--installed packaging.version.parse`
+to either command above, using a new output directory each time. These
+checks cancel the first confirmation, check the draft, then explicitly
+authorize a call. Chromium also checks that cancellation sent no run request.

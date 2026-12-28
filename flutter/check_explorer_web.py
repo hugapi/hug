@@ -10,16 +10,19 @@ from pathlib import Path
 from playwright.sync_api import expect, sync_playwright
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
-from explorer_cases import CASES, CONVERSIONS, METHOD
+from explorer_cases import INSTALLED, journeys
 from test_browser import click, frames, session
 
 
-def check(hug, output):
+def check(hug, output, extended=False, installed=None):
     with (
         tempfile.TemporaryDirectory() as folder,
         sync_playwright() as driver,
         driver.chromium.launch() as browser,
-        session(browser, [hug, "web"], folder, "stdlib", 1280) as (page, actions),
+        session(browser, [hug, "web"], folder, installed or "stdlib", 1280) as (
+            page,
+            actions,
+        ),
     ):
         errors = []
         page.on("pageerror", lambda error: errors.append(str(error)))
@@ -48,7 +51,7 @@ def check(hug, output):
             value = (
                 expected
                 if isinstance(expected, str)
-                else json.dumps(expected, indent=2)
+                else json.dumps(expected, indent=2, ensure_ascii=False)
             )
             expect(
                 page.get_by_role("group", name="Result\n" + value, exact=True)
@@ -65,14 +68,44 @@ def check(hug, output):
             headers={"Origin": endpoint},
         )
         assert denied.status == 403
+        if installed:
+            key, value, expected = INSTALLED[installed]
+            expect(
+                page.get_by_role("heading", name=installed, exact=True)
+            ).to_be_attached()
+            enter(key, value, keyboard=True)
+            page.keyboard.press("Control+Enter")
+            confirm = page.get_by_role("button", name="Import and run", exact=True)
+            expect(confirm).to_be_attached()
+            expect(
+                page.get_by_role(
+                    "group", name=re.compile("account’s access.*Origin", re.DOTALL)
+                )
+            ).to_be_attached()
+            frames(page)
+            page.screenshot(path=output / "confirm.png")
+            click(page, "Cancel")
+            expect(confirm).to_have_count(0)
+            expect(page.get_by_role("textbox", name=key, exact=True)).to_have_value(
+                value
+            )
+            click(page, "Run")
+            expect(confirm).to_be_attached()
+            assert actions == ["open", "describe"], actions
+            click(page, "Import and run")
+            result(expected)
+            assert actions == ["open", "describe", "run"], actions
+            frames(page)
+            page.screenshot(path=output / "result.png")
+            assert not errors, errors
+            print(f"{installed} passed", flush=True)
+            return
         expect(page).to_have_title("Python standard library · Hug")
         expect(
             page.get_by_role("heading", name="Python standard library", level=1)
         ).to_be_attached()
         history = ["open"]
-        for i, (module, symbol, arguments, expected) in enumerate(
-            CASES + [METHOD] + CONVERSIONS, 1
-        ):
+        for prefix, (module, symbol, arguments, expected) in journeys(extended):
             keyboard = module == "math"
             enter("Search modules", module, True, keyboard=keyboard)
             if keyboard:
@@ -80,11 +113,52 @@ def check(hug, output):
             else:
                 choose(module, "source|package|builtin|extension|frozen")
             enter("Search symbols", symbol, True, keyboard=keyboard)
+            history.append("describe")
+            if prefix == "extended-":
+                button = page.get_by_role(
+                    "button",
+                    name=re.compile(
+                        "^"
+                        + re.escape(symbol)
+                        + r"\s+(?:function|method|class|property)"
+                    ),
+                )
+                expect(
+                    button.or_(
+                        page.get_by_role("group", name="No matches", exact=True)
+                    ).first
+                ).to_be_attached()
+                if (
+                    not button.count()
+                    or page.get_by_role(
+                        "button",
+                        name=re.compile("^" + re.escape(symbol) + r"\s+.*read only"),
+                    ).count()
+                ):
+                    if button.count():
+                        button.dispatch_event("click")
+                        expect(
+                            page.get_by_role(
+                                "heading", name=f"{module}.{symbol}", exact=True
+                            )
+                        ).to_be_attached()
+                        expect(
+                            page.get_by_role("button", name="Run", exact=True)
+                        ).to_have_count(0)
+                    print(
+                        f"{module}.{symbol} {'read-only' if button.count() else 'missing'}",
+                        flush=True,
+                    )
+                    assert actions == history, actions
+                    click(page, "Modules")
+                    expect(
+                        page.get_by_role("textbox", name="Search symbols")
+                    ).to_have_count(0)
+                    continue
             if keyboard:
                 page.keyboard.press("Enter")
             else:
-                choose(symbol, "function|class|method")
-            history.append("describe")
+                choose(symbol, "function|class|method|property")
             expect(
                 page.get_by_role(
                     "heading", name=f"{module}.{symbol}", level=2, exact=True
@@ -118,7 +192,6 @@ def check(hug, output):
             history.append("run")
             assert actions == history, actions
             frames(page)
-            prefix = "conversion-" if i > len(CASES) + 1 else ""
             page.screenshot(path=output / f"{prefix}{module}.{symbol}.png")
             if prefix and module == "re":
                 # The same numeric inputs must now produce byte matches.
@@ -151,6 +224,22 @@ if __name__ == "__main__":
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("hug", type=Path)
     parser.add_argument("output", type=Path)
+    suite = parser.add_mutually_exclusive_group()
+    suite.add_argument(
+        "--installed",
+        choices=INSTALLED,
+        help="Run a trusted installed package instead of the standard library",
+    )
+    suite.add_argument(
+        "--extended",
+        action="store_true",
+        help="Include frozen stretch probes and report browse-only entries",
+    )
     args = parser.parse_args()
     args.output.mkdir(parents=True)
-    check(args.hug.resolve(strict=True), args.output.resolve())
+    check(
+        args.hug.resolve(strict=True),
+        args.output.resolve(),
+        args.extended,
+        args.installed,
+    )
