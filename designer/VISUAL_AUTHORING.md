@@ -256,8 +256,9 @@ before saving.
 - [x] Verify paged navigation and local search reset across all twelve
   views in Chromium and native Linux, including a one-row filtered last page.
 - [x] Restore a display selection after resizing and clear it on replacement.
-- [ ] Check tooltip text across the gallery. Check
-  limits, number formats, badges, grouping and reuse across both hosts.
+- [x] Check the Clear search tooltip in every searchable view and the
+  projected chart label on hover and long press.
+- [ ] Check limits, number formats, badges, grouping and reuse across both hosts.
 - [x] Verify confirmation, clear, retain, focus, success navigation,
   guarded row correction and stale refusal. Check applied versus draft
   filters and refusal of an unavailable choice before calling the reader.
@@ -2237,3 +2238,20 @@ Neither displayed labels nor database IDs serve as selection keys.
 * Native prefill cancellation and explicit review passed separately, as
   did native width measurements. The isolated app and studio Flutter suites
   passed 200 and 451 tests respectively. No beta or installer change.
+
+### A single accessible Clear search label
+
+The de Chromium build exposed both a button and separate tooltip text
+named Clear search while hovered. The df renderer (`1458d421`, change
+`1b8f907c`) keeps the visual tooltip and the button's accessible name.
+Long press in each of the eleven searchable views showed the caption
+without clearing the query. A subsequent tap cleared the query and
+dismissed the caption. Summary has no local search. The bar tooltip
+has its own projected label check.
+
+Use the same paged gallery commands as above. Chromium checks the
+accessibility tree while hovering over a query with no matches. Linux
+checks pagination and local search through AT-SPI. The native check
+does not inspect hover pixels. Both installed apps also repeated the
+responsive selection check. The app and studio Flutter suites passed
+200 and 451 tests respectively. These were isolated development builds.

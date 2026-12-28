@@ -135,8 +135,10 @@ def check(page, kind, check_search_reset):
         clear.hover()
         # Flutter's Clear search tooltip intentionally excludes semantics.
         # Check the exposed labels and any DOM tooltip while hovered.
-        page.wait_for_timeout(650)
-        projected(page)
+        page.wait_for_timeout(850)
+        hovered = projected(page)
+        assert hovered.count("Clear search") == 1, hovered
+        assert "No matches on this page." in hovered
         clear.click()
         expect(clear).to_have_count(0)
         local_search(page, kind, "lat", None)
