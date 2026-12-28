@@ -29,6 +29,8 @@ class _Member {
   _Member(this.source, {this.text = false});
   final bool text;
   final String source;
+  final field = GlobalKey<FormFieldState<String>>();
+  final focus = FocusNode();
   late String value = source.trim();
   String get encoded => text
       ? jsonEncode(value)
@@ -83,6 +85,30 @@ class _ExplorerRowsState extends State<_ExplorerRows> {
     }
   }
 
+  @override
+  void dispose() {
+    for (final member in rows) {
+      member.focus.dispose();
+    }
+    super.dispose();
+  }
+
+  void reveal(_Member member) {
+    member.focus.requestFocus();
+    // Wait for the new row or validation message to take up space.
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      if (member.field.currentContext case final target?) {
+        Scrollable.ensureVisible(target, alignment: .35);
+      }
+    });
+  }
+
+  void add({bool text = false}) {
+    final member = _Member('', text: text);
+    setState(() => rows.add(member));
+    reveal(member);
+  }
+
   String wrap(String body) => object! ? '{$body}' : '[$body]';
 
   void start(bool mapping, {bool text = false}) => setState(() {
@@ -103,6 +129,8 @@ class _ExplorerRowsState extends State<_ExplorerRows> {
         children: [
           Expanded(
             child: TextFormField(
+              key: member.field,
+              focusNode: member.focus,
               autofocus: index == 0,
               initialValue: member.value,
               maxLines: 4,
@@ -128,8 +156,17 @@ class _ExplorerRowsState extends State<_ExplorerRows> {
           ),
           IconButton(
             tooltip: 'Remove row ${index + 1}',
-            icon: const Icon(Icons.remove_circle_outline),
-            onPressed: () => setState(() => rows.remove(member)),
+            icon: Icon(
+              Icons.remove_circle_outline,
+              semanticLabel: kIsWeb ? null : 'Remove row ${index + 1}',
+            ),
+            onPressed: () {
+              setState(() => rows.remove(member));
+              if (rows.isNotEmpty) {
+                reveal(rows[index.clamp(0, rows.length - 1)]);
+              }
+              member.focus.dispose();
+            },
           ),
         ],
       ),
@@ -183,13 +220,12 @@ class _ExplorerRowsState extends State<_ExplorerRows> {
                   Wrap(
                     children: [
                       TextButton(
-                        onPressed: () => setState(() => rows.add(_Member(''))),
+                        onPressed: add,
                         child: Text(object! ? 'Add pair' : 'Add item'),
                       ),
                       if (!object!)
                         TextButton(
-                          onPressed: () =>
-                              setState(() => rows.add(_Member('', text: true))),
+                          onPressed: () => add(text: true),
                           child: const Text('Add text'),
                         ),
                     ],
@@ -207,7 +243,12 @@ class _ExplorerRowsState extends State<_ExplorerRows> {
         if (object != null && problem == null)
           FilledButton(
             onPressed: () {
-              if (!form.currentState!.validate()) return;
+              if (!form.currentState!.validate()) {
+                reveal(
+                  rows.firstWhere((row) => row.field.currentState!.hasError),
+                );
+                return;
+              }
               final body = rows.isEmpty
                   ? empty
                   : rows.map((r) => r.encoded).join(',');
