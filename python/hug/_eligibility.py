@@ -215,10 +215,10 @@ _PURE_PATH = (
 )
 # Avoid constructors with ambient effects even for formatting (ArgumentParser
 # uses terminal sizing and gettext). Keep local timezone and clock reads out.
-# In-place operations returning None lose their only result on worker exit.
+# Methods that change a fresh collection are reviewed separately below.
 _MEMBERS = {
     ("array", "array"): "count index pop tobytes tolist tounicode",
-    ("builtins", "bytearray"): _TEXT + " copy decode fromhex hex",
+    ("builtins", "bytearray"): _TEXT + " copy decode fromhex hex pop",
     ("builtins", "bytes"): _TEXT + " decode fromhex hex",
     ("builtins", "frozenset"): _SET,
     ("builtins", "set"): _SET,
@@ -287,7 +287,7 @@ _MEMBERS = {
     + " canonical is_canonical adjusted as_integer_ratio as_tuple conjugate from_float",
     ("decimal", "Context"): _DECIMAL
     + (
-        " Etiny Etop abs add copy copy_decimal create_decimal create_decimal_from_float "
+        " Etiny Etop abs add canonical is_canonical copy copy_decimal create_decimal create_decimal_from_float "
         "divide divide_int divmod minus multiply plus power remainder subtract to_sci_string"
     ),
     (
@@ -391,6 +391,44 @@ _REVIEWED.update(
     for (module, owner), names in _MEMBERS.items()
     for name in names.split()
 )
+
+
+# A mutator needs a visible post-call value before the worker exits. Never
+# infer these permissions from a None return annotation or a class grant.
+_CHANGES = {
+    ("builtins", "list"): "append extend insert remove sort",
+    ("builtins", "bytearray"): "append extend insert remove",
+    ("builtins", "set"): (
+        "add difference_update discard intersection_update remove symmetric_difference_update update"
+    ),
+    (
+        "collections",
+        "deque",
+    ): "append appendleft extend extendleft insert remove rotate",
+    ("collections", "Counter"): "subtract update",
+    ("collections", "UserList"): "append clear extend insert remove reverse sort",
+    ("collections", "OrderedDict"): "move_to_end",
+    (
+        "array",
+        "array",
+    ): "append byteswap extend frombytes fromlist fromunicode insert remove",
+}
+_CHANGED_RECEIVERS = {
+    (module, f"{owner}.{name}")
+    for (module, owner), names in _CHANGES.items()
+    for name in names.split()
+}
+_REVIEWED.update(_CHANGED_RECEIVERS)
+
+
+def receiver_result(module, name):
+    if (module, name) in _CHANGED_RECEIVERS:
+        return (
+            "mapping"
+            if name.partition(".")[0] in {"Counter", "OrderedDict"}
+            else "sequence"
+        )
+    return None
 
 
 def permitted(module, name):

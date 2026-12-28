@@ -133,7 +133,7 @@ def _fields(module, operations, names, convert, prefix=""):
 
 _fields(
     "decimal",
-    "abs copy_abs copy_decimal copy_negate exp is_finite is_infinite is_nan "
+    "abs canonical is_canonical copy_abs copy_decimal copy_negate exp is_finite is_infinite is_nan "
     "is_normal is_qnan is_signed is_snan is_subnormal is_zero ln log10 logb "
     "logical_invert minus next_minus next_plus normalize number_class plus sqrt "
     "to_eng_string to_integral to_integral_exact to_integral_value to_sci_string",
@@ -196,6 +196,13 @@ def _rule(module, operation, key):
 
 def adapt_field(module, operation, field):
     """Keep exact decimal digits out of the automatic JSON float parser."""
+    if (
+        module == "array"
+        and operation in {"array.append", "array.insert", "array.remove"}
+        and field["name"] == "v"
+    ):
+        # Typecode selects either a number or a Unicode character.
+        return dict(field, control="auto")
     rule = _rule(module, operation, field["name"])
     if rule is None:
         return field

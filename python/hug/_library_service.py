@@ -180,6 +180,10 @@ def select(target, *, trusted, overload=None):
     call.__doc__ = f"Call {target}."
     if form["kind"] == "method":
         call.__doc__ += " Each call constructs a new receiver using the new_ inputs."
+    if form.get("receiver_result"):
+        call.__doc__ += (
+            " Returns return_value and the updated receiver. Changes are not saved."
+        )
     return call, signature, form
 
 

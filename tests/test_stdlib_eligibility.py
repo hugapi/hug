@@ -91,10 +91,8 @@ class EligibilityTests(unittest.TestCase):
             ("email.utils", "formatdate"),
             ("email.utils", "mktime_tz"),
             ("heapq", "heapify"),
-            ("collections", "Counter.update"),
+            ("decimal", "Context.clear_flags"),
             ("operator", "setitem"),
-            ("decimal", "Context.canonical"),
-            ("decimal", "Context.is_canonical"),
         ):
             with self.subTest(name=name):
                 self.assertFalse(_eligibility.permitted(module, name))

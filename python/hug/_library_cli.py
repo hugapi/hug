@@ -43,14 +43,10 @@ def _catalog(target, words):
 
 def _inputs(fields, words):
     names = {p["name"]: p for p in fields}
-    positional = iter(
-        p
-        for p in fields
-        if p["kind"] in ("POSITIONAL_ONLY", "POSITIONAL_OR_KEYWORD", "VAR_POSITIONAL")
-    )
+    operands = []
     values = {}
     variadic = None
-    tail = []
+    tails = {}
     literal = False
     words = iter(words)
     for word in words:
@@ -71,24 +67,53 @@ def _inputs(fields, words):
                 if value is None:
                     raise ValueError(f"Supply a value for --{key}.")
         else:
-            field = variadic or next(positional, None)
-            if field is None:
-                raise ValueError(
-                    "Too many positional inputs. Supply keyword-only inputs with --name VALUE."
-                )
-            key, value = field["name"], word
-            if field["kind"] == "VAR_POSITIONAL":
-                variadic = field
-                try:
-                    tail.append(json.loads(word))
-                except json.JSONDecodeError:
-                    tail.append(word)
-                continue
+            operands.append(word)
+            continue
         if key in values:
             raise ValueError(f"Supply {key} only once.")
         values[key] = value
-    if variadic:
-        key = variadic["name"]
+    # Constructor and method are two Python calls. Reserve required method
+    # operands before assigning optional constructor fields (e.g. Context.add).
+    fields = [
+        p
+        for p in fields
+        if p["kind"] in ("POSITIONAL_ONLY", "POSITIONAL_OR_KEYWORD", "VAR_POSITIONAL")
+    ]
+    required = sum(
+        p["required"] and not p["name"].startswith("new.") and p["name"] not in values
+        for p in fields
+    )
+    positional = iter(fields)
+    for i, word in enumerate(operands):
+        field = variadic or next(positional, None)
+        while (
+            field
+            and field["name"].startswith("new.")
+            and (
+                field["name"] in values
+                or not field["required"]
+                and len(operands) - i <= required
+            )
+        ):
+            variadic = None
+            field = next(positional, None)
+        if field is None:
+            raise ValueError(
+                "Too many positional inputs. Supply keyword-only inputs with --name VALUE."
+            )
+        key = field["name"]
+        if field["kind"] == "VAR_POSITIONAL":
+            variadic = field
+            tail = tails.setdefault(key, [])
+            try:
+                tail.append(json.loads(word))
+            except json.JSONDecodeError:
+                tail.append(word)
+            continue
+        if key in values:
+            raise ValueError(f"Supply {key} only once.")
+        values[key] = word
+    for key, tail in tails.items():
         if key in values:
             raise ValueError(f"Supply {key} only once.")
         values[key] = json.dumps(tail)

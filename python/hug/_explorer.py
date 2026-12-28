@@ -189,7 +189,7 @@ def _control(field):
 
 
 def _form(module, symbol, symbols, *, external=False):
-    from ._explorer_call import permitted
+    from ._eligibility import permitted, receiver_result
     from ._stdlib_inputs import adapt_field
 
     name = symbol["name"]
@@ -266,6 +266,12 @@ def _form(module, symbol, symbols, *, external=False):
         return {"reason": reason, "parameters": fields}
 
     form = dict(symbol, **controls(fields))
+    if not external and not reason and (projection := receiver_result(module, name)):
+        form["receiver_result"] = projection
+        form["doc"] = (
+            "Each run changes a fresh collection. The preview shows return_value and the updated receiver. "
+            "No changes are saved.\n\n" + form["doc"]
+        )
     variants = form.pop("variants", [])
     if variants and not reason:
         form["variants"] = [
@@ -321,15 +327,15 @@ class Explorer:
                     or f"No static declaration for {target}. Browse {module} or write an explicit wrapper."
                 )
             data = {**data, "symbols": symbols}
-        return dict(
-            target=target,
-            module=module,
-            external=self.external,
-            origin=data["origin"],
-            revision=data.get("revision"),
-            diagnostics=data.get("diagnostics", []),
-            symbols=data["symbols"],
-        )
+        return {
+            "target": target,
+            "module": module,
+            "external": self.external,
+            "origin": data["origin"],
+            "revision": data.get("revision"),
+            "diagnostics": data.get("diagnostics", []),
+            "symbols": data["symbols"],
+        }
 
     def request(self, message):
         try:

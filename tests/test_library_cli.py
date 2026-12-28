@@ -70,6 +70,25 @@ class LibraryCommand(unittest.TestCase):
         self.assertEqual(result.returncode, status, result)
         return result.stderr if status else result.stdout
 
+    def test_constructor_defaults_leave_room_for_method_operands(self):
+        for target, inputs, expected in (
+            ("decimal.Context.canonical", ["3.00"], "3.00"),
+            ("decimal.Context.is_canonical", ["3.00"], "True"),
+            ("decimal.Context.add", ["0.10", "0.20"], "0.30"),
+            ("decimal.Context.add", ["--new.prec", "2", "1.345", "2"], "3.3"),
+            ("builtins.bytearray.pop", ["AB"], "66"),
+        ):
+            with self.subTest(target=target):
+                self.assertEqual(self.cli("run", target, *inputs).strip(), expected)
+        output = json.loads(self.cli("run", "collections.deque.append", "[1,2]", "3"))
+        self.assertEqual(output, {"return_value": None, "receiver": [1, 2, 3]})
+        self.assertEqual(
+            self.cli(
+                "run", "pathlib.PurePath.with_suffix", "a", "b.txt", ".md"
+            ).strip(),
+            "a/b.md",
+        )
+
     def test_lazy_reexport_must_match_its_type_only_origin(self):
         package = self.site / "deferredkit"
         package.mkdir()

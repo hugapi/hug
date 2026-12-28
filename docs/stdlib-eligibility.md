@@ -93,3 +93,26 @@ truncated or mismatched results. It checks one workflow per selected path,
 including one overload when several exist. The interpreter, available
 modules and stubs affect the forms. These samples measure calls through
 the explorer worker. Rendered interfaces require separate checks.
+
+## See the change to a collection
+
+```sh
+hug run builtins.list.sort '[3,1,2]'
+hug run collections.deque.append '[1,2]' 3
+hug run collections.Counter.subtract '["tea","tea","milk"]' '{"tea":1}'
+hug run decimal.Context.add --new.prec 3 0.10 0.20
+```
+
+For selected in-place methods the result has two parts. Python returns
+`None` (JSON `null` in `return_value`). The `receiver` shows the updated
+collection, such as `[1,2,3]` for the sort. Arrays, byte arrays and sets
+appear as lists. Set order may vary. A subsequent invocation starts from
+the constructor inputs again. In Flutter, inspect the receiver and keep
+its value to supply the changed data explicitly. The usual preview limits
+apply. An explicitly selected HTTP or MCP call returns the same two parts
+and refuses incomplete results.
+
+On the command line, required method operands take precedence over optional
+constructor arguments. Use the constructor's `--new.` names to set optional
+values where named inputs are supported. The last example uses precision
+three and preserves the text `0.30`.
