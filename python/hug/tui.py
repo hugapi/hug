@@ -248,23 +248,16 @@ class Screen:
             5,
         )
         x = 0
-        commands = [
-            ("q", "Back" if self.back else "Quit", self.stop),
-            ("F1", "Help", self.help),
-        ]
+        self.shortcut("q", "Back" if self.back else "Quit", self.stop)
+        if not self.back and "/" not in self.shortcuts:
+            self.shortcut("/", "Find", self.jump_to)
         if getattr(app, "refreshable", True):
-            commands.append(("F5", "Refresh", partial(app.key, self, curses.KEY_F5)))
+            self.shortcut("F5", "Refresh", partial(app.key, self, curses.KEY_F5))
         if self.labels:
-            commands.extend(
-                [
-                    ("←", "Prev", partial(self.relative, -1)),
-                    ("→", "Next", partial(self.relative, 1)),
-                ]
-            )
-        if not self.back:
-            commands.insert(2, ("/", "Find", self.jump_to))
-        for key, label, action in commands:
-            text = f" {key} {label} "
+            self.shortcut("←", "Prev", partial(self.relative, -1))
+            self.shortcut("→", "Next", partial(self.relative, 1))
+        for keys, label, action in self.commands:
+            text = f" {keys[0]} {label} "
             if x + width(text) >= self.cols:
                 break
             self.put(self.height - 1, x, text, 1, width(text))
@@ -297,21 +290,31 @@ class Screen:
                 action()
                 return
 
+    def shortcut(self, key, label, action, *aliases):
+        for name in (key, *aliases):
+            self.shortcuts[name] = action
+        self.commands.append(((key, *aliases), label, action))
+
     def help(self):
-        self.dialog(
-            "Keyboard & mouse",
+        lines = [f"{' or '.join(keys)}   {label}" for keys, label, _ in self.commands]
+        if self.labels:
+            lines.append("Click a tab or use 1–9")
+        if not self.back:
+            lines.append("Ctrl+P   Find a control")
+        if "Esc" not in self.shortcuts:
+            lines.append("Esc   " + ("Back" if self.back else "Quit"))
+        lines.extend(
             [
-                "Click a tab or use ← → and 1–9",
                 "Tab / Shift+Tab   Move between controls",
                 "Enter or click     Open a control",
-                "/ or Ctrl+P        Find a control",
-                "Wheel / PgUp / PgDn   Scroll",
+                "↑ ↓ / Wheel / PgUp / PgDn   Scroll",
                 "Edit: Ctrl+U clears, Esc cancels",
-                "F5 refresh   q quit",
-            ],
-            "Close",
-            info=True,
+            ]
         )
+        self.dialog("Keyboard & mouse", lines, "Close", info=True)
+
+    def choose(self, title, items):
+        return menu(self, title, items, wrap=True)
 
     def confirm(self, label):
         return self.dialog("Confirm action", [label], "Confirm")
@@ -507,6 +510,9 @@ class Screen:
             self.height, self.cols = self.window.getmaxyx()
             self.rows = []
             self.labels = []
+            self.commands = []
+            self.shortcuts = {}
+            self.shortcut("F1", "Help", self.help, "?")
             app.render(self)
             ready = self.draw(app)
             self.window.timeout(1000)
@@ -515,13 +521,24 @@ class Screen:
             except curses.error:
                 app.tick(self)
                 continue
-            if c in ("q", "\x1b"):
+            if (c == "q" and not ready) or (
+                c == "\x1b" and "Esc" not in self.shortcuts
+            ):
                 return 0
             if not ready:
                 if c == curses.KEY_MOUSE:
                     mouse()
                 continue
-            if c == curses.KEY_MOUSE:
+            key = {
+                "\x1b": "Esc",
+                curses.KEY_F1: "F1",
+                curses.KEY_F5: "F5",
+                curses.KEY_LEFT: "←",
+                curses.KEY_RIGHT: "→",
+            }.get(c, c)
+            if key in self.shortcuts:
+                self.shortcuts[key]()
+            elif c == curses.KEY_MOUSE:
                 self.click(mouse())
             elif c in ("\n", "\r", curses.KEY_ENTER, " ") and self.rows:
                 if self.rows[self.index][1]:
@@ -536,14 +553,10 @@ class Screen:
                 self.scroll((self.height - 5) * (1 if c == curses.KEY_NPAGE else -1))
             elif c in (curses.KEY_HOME, curses.KEY_END):
                 self.index = 0 if c == curses.KEY_HOME else len(self.rows) - 1
-            elif c in (curses.KEY_LEFT, curses.KEY_RIGHT):
-                self.relative(1 if c == curses.KEY_RIGHT else -1)
             elif isinstance(c, str) and c in "123456789" and int(c) <= len(self.labels):
                 self.switch(int(c) - 1)
-            elif c in ("/", "\x10") and not self.back:
+            elif c == "\x10" and not self.back:
                 self.jump_to()
-            elif c in (curses.KEY_F1, "?"):
-                self.help()
             else:
                 app.key(self, c)
         return 0
@@ -569,7 +582,7 @@ def appearance(layers, cols):
     return style
 
 
-def menu(screen, title, items):
+def menu(screen, title, items, *, wrap=False):
     """A nested, local choice. Esc cancels without touching the draft."""
 
     class Choices:
@@ -578,7 +591,13 @@ def menu(screen, title, items):
 
         def render(self, s):
             for i, text in enumerate(items):
-                s.button(text, self.pick, s, i)
+                if wrap:
+                    first, *rest = textwrap.wrap(text, max(12, s.cols - 11))
+                    s.button(first, self.pick, s, i)
+                    for line in rest:
+                        s.line(" " + line)
+                else:
+                    s.button(text, self.pick, s, i)
             s.button("Cancel", s.stop)
 
         def pick(self, s, index):
