@@ -92,6 +92,67 @@ def _image_type(cls):
     )
 
 
+def _local_text(value):
+    """Only inspect bounded primitive components of exact loaded value types."""
+    cls = type(value)
+    if cls is _loaded("attr.validators", "_NumberValidator"):
+        op, bound = value.compare_op, value.bound
+        if (
+            type(op) is str
+            and op in (">", ">=", "<", "<=")
+            and (
+                type(bound) is float
+                or (type(bound) is int and bound.bit_length() < 512)
+            )
+        ):
+            return f"<Validator for x {op} {bound}>"
+    if cls is _loaded("httpx", "URL"):
+        try:
+            parts = _stored(value, "_uri_reference")
+        except AttributeError:
+            return None
+        if (
+            type(parts) is _loaded("httpx._urlparse", "ParseResult")
+            and all(type(x) is str or type(x) is int or x is None for x in parts)
+            and not parts.userinfo
+            and parts.query is None
+            and parts.fragment is None
+            and sum(len(x) for x in parts if type(x) is str) <= 2048
+        ):
+            return str(parts)
+    if cls is _loaded("httpx", "QueryParams"):
+        from urllib.parse import urlencode
+
+        from ._object_inputs import SensitiveInput, check_literal
+
+        try:
+            data = _stored(value, "_dict")
+        except AttributeError:
+            return None
+        if type(data) is not dict or len(data) > 24:
+            return None
+        pairs = []
+        for key, values in data.items():
+            if (
+                type(key) is not str
+                or _hidden(key)
+                or type(values) is not list
+                or len(values) + len(pairs) > 24
+            ):
+                return None
+            for item in values:
+                if type(item) is not str or len(item) > 160:
+                    return None
+                try:
+                    check_literal(key + "=" + item)
+                    check_literal(item)
+                except SensitiveInput:
+                    return None
+                pairs.append((key, item))
+        return urlencode(pairs)
+    return None
+
+
 def _timestamp(value):
     # Never ask an arbitrary tzinfo implementation for its offset.
     zone = value.tzinfo
@@ -271,6 +332,19 @@ def _preview(value, start, limit):
             "offset": start,
             "rows": [[_clip(p)] for p in value.parts[start:end]],
         }
+    scalar = _local_text(value)
+    if scalar is not None:
+        return {"kind": "text", "text": _clip(scalar, 4096)}
+    if cls is _loaded("pendulum", "DateTime"):
+        zone = value.tzinfo
+        if (
+            zone is None
+            or type(zone) is _loaded("pendulum.tz.timezone", "Timezone")
+            or type(zone) is _loaded("pendulum.tz.timezone", "FixedTimezone")
+        ):
+            return {"kind": "temporal", "text": value.isoformat()}
+    if cls is _loaded("pendulum", "Date"):
+        return {"kind": "temporal", "text": value.isoformat()}
     if cls is _loaded("uuid", "UUID"):
         return {"kind": "text", "text": _cell(value)}
     if cls is _loaded("fractions", "Fraction"):

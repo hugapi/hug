@@ -75,3 +75,51 @@ class PreviewLabels(unittest.TestCase):
             self.assertIn("png", present(image))
             self.assertIn("png", local_result(image)["preview"])
             self.assertEqual(_present(image), before)
+
+    @unittest.skipUnless(find_spec("httpx"), "requires httpx")
+    def test_web_values_never_fetch_or_reveal_credentials(self):
+        from httpx import URL, QueryParams
+
+        for value, expected in [
+            (URL("https://example.org/a b"), "https://example.org/a%20b"),
+            (
+                QueryParams([("fruit", "red apple"), ("fruit", "pear")]),
+                "fruit=red+apple&fruit=pear",
+            ),
+        ]:
+            self.assertEqual(local_result(value)["result"], expected)
+            self.assertEqual(present(value)["text"], expected)
+            self.assertTrue(_present(value)["truncated"])
+        for value in (
+            URL("https://user:HIDDEN@example.org"),
+            URL("https://example.org/?a=HIDDEN"),
+            URL("https://example.org/#HIDDEN"),
+            QueryParams({"api_key": "HIDDEN"}),
+            QueryParams({"note": "Bearer HIDDEN"}),
+        ):
+            self.assertNotIn("HIDDEN", json.dumps(local_result(value)))
+            self.assertNotIn("HIDDEN", json.dumps(present(value)))
+
+    @unittest.skipUnless(find_spec("attrs"), "requires attrs")
+    def test_numeric_constraints_do_not_format_unknown_bounds(self):
+        from attrs import validators
+
+        for check in (validators.ge, validators.gt, validators.le, validators.lt):
+            rule = check(12)
+            self.assertEqual(present(rule)["text"], repr(rule))
+            self.assertEqual(local_result(rule)["result"], repr(rule))
+
+        class Surprise:
+            def __str__(self):
+                raise AssertionError
+
+        self.assertEqual(present(validators.ge(Surprise()))["kind"], "opaque")
+
+    @unittest.skipUnless(find_spec("pendulum"), "requires pendulum")
+    def test_calendar_uses_iso_without_changing_one_call_format(self):
+        import pendulum
+
+        event = pendulum.datetime(2024, 2, 29)
+        self.assertEqual(present(event)["text"], "2024-02-29T00:00:00+00:00")
+        self.assertEqual(local_result(event)["result"], "2024-02-29 00:00:00+00:00")
+        self.assertEqual(present(event.date())["text"], "2024-02-29")

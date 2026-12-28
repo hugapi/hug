@@ -1,7 +1,14 @@
 """One-call local projections. Public services always use _explorer_call directly."""
 
 from ._explorer_call import _present
-from ._presentation_objects import _hidden, _image_type, _loaded, _pint_type, present
+from ._presentation_objects import (
+    _hidden,
+    _image_type,
+    _loaded,
+    _local_text,
+    _pint_type,
+    present,
+)
 
 # Text is part of the public Python API of these specific value types.
 _TEXT = (
@@ -16,6 +23,9 @@ _TEXT = (
 def local_result(value):
     """Choose a bounded, useful local value without probing arbitrary protocols."""
     cls = type(value)
+    text = _local_text(value)
+    if text is not None:
+        return _present(text)
     if _image_type(cls):
         preview = present(value)
         if "png" in preview:
