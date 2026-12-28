@@ -340,8 +340,17 @@ class Screen:
             self.height, self.cols = win.getmaxyx()
             w = min(60, self.cols - 4)
             if w < 26 or self.height < 10:
-                self.message = "Enlarge the terminal and try again."
-                return None
+                # A resize can be transient. Keep the editor and its cursor
+                # alive without exposing the draft or accepting a blind action.
+                win.erase()
+                self.put(0, 0, "Resize terminal · Esc cancels", 1)
+                win.refresh()
+                key = win.get_wch()
+                if key == "\x1b":
+                    return None
+                if key == curses.KEY_MOUSE:
+                    mouse()
+                continue
             inner = w - 6
             body = [
                 chunk for line in lines for chunk in textwrap.wrap(clean(line), inner)
@@ -723,6 +732,7 @@ class Application:
         self.access = None
         self.labels = {}
         self.jump = None
+        self.advance = None
         self.open(session.respond({"action": "open"}))
 
     def request(self, action, **params):
@@ -930,7 +940,8 @@ class Application:
             if i is not None:
                 values[name] = str(options[i])
         else:
-            self.edit(s, field, values)
+            if self.edit(s, field, values) and values is self.drafts.get(key):
+                self.advance = (key, name)
 
     def collection(self, s, key, field, values):
         name = field["name"]
@@ -985,7 +996,7 @@ class Application:
             if value is None:
                 return
         values[name] = value
-        s.step(1)
+        return True
 
     def submit(self, s, form, key, values):
         if (form.get("destructive") or form.get("confirmation")) and not s.confirm(
@@ -1049,6 +1060,7 @@ class Application:
             if f.get("available_if") and f["available_if"].get("op") != "positive":
                 s.line("Use hug ui for " + f["label"] + ".")
                 return
+        advance = False
         for f in node["fields"]:
             name = f["name"]
             value = values.get(name, f.get("default"))
@@ -1097,6 +1109,9 @@ class Application:
                     if f.get("required")
                     else "optional"
                 )
+            if advance:
+                s.index = len(s.rows)
+                advance = False
             s.line(
                 f"{f['label']}   ‹ {value} ›",
                 partial(self.edit_field, s, key, f, values),
@@ -1109,7 +1124,12 @@ class Application:
                 s.paragraph(f["hint"])
             if error := reply.get("errors", {}).get(name):
                 s.paragraph(error)
-        if self.initial and node.get("initial_action"):
+            # Resolve focus after rebuilding the form. A new Reset control
+            # can occupy the row that previously held the next input.
+            if self.advance == (key, name):
+                self.advance = None
+                advance = True
+        if advance or (self.initial and node.get("initial_action")):
             s.index = len(s.rows)
         s.button(node["button"], self.submit, s, node, key, values)
         if self.initial and node.get("initial_result"):
@@ -1302,9 +1322,19 @@ def main():
     ):
         parser.error("Choose a local module or function and a fixed /page.")
     from . import _app_session as runtime
+    from ._explorer import Explorer, explorer_target
 
     os.umask(0o077)
     try:
+        target = explorer_target(sys.argv[1:])
+        if target:
+            from ._tui_explorer import Library
+
+            try:
+                library = Library(Explorer(target))
+            except ValueError as exc:
+                parser.error(clean(exc))
+            return curses.wrapper(lambda window: Screen(window).loop(library))
         return runtime.main(terminal=run)
     except AccessEnded:
         parser.error(

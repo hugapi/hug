@@ -1,0 +1,223 @@
+"""Keyboard and pointer views over the local, static library catalog."""
+
+
+class Library:
+    refreshable = False
+
+    def __init__(self, explorer):
+        self.explorer = explorer
+        inventory = explorer.request({"action": "inventory"})
+        if error := inventory.get("error"):
+            raise ValueError(error)
+        self.modules = {m["name"]: m for m in inventory["modules"]}
+        self.history = []
+        self.module = self.symbol = None
+        self.query = self.notice = ""
+        self.focus = True
+        if name := inventory["module"]:
+            self.describe(name)
+            if symbol := inventory["symbol"]:
+                if item := self.symbols.get(symbol):
+                    self.open_symbol(item)
+                elif not self.notice:
+                    self.notice = f"No declaration for {symbol}. Choose a listed name."
+
+    @property
+    def title(self):
+        if self.symbol:
+            return self.module["name"] + "." + self.symbol["name"]
+        return self.module["name"] if self.module else "Python standard library"
+
+    def describe(self, name):
+        self.module = self.modules[name]
+        self.symbols = {}
+        self.notice = self.module["reason"]
+        if self.module["available"]:
+            data = self.explorer.request({"action": "describe", "module": name})
+            self.notice = data.get("error", "")
+            if not self.notice:
+                self.module = data
+                self.symbols = {item["name"]: item for item in data["symbols"]}
+
+    def open_symbol(self, item):
+        self.symbol = item
+        self.values = {}
+        self.reply = {}
+
+    def choose(self, s, item, module):
+        self.history.append((self.module, self.query, s.index, s.top))
+        if module:
+            self.query = ""
+            self.describe(item["name"])
+        else:
+            self.open_symbol(item)
+        self.focus = True
+
+    def back(self, s):
+        if not self.module:
+            return
+        if self.history:
+            previous, self.query, s.index, s.top = self.history.pop()
+            if not self.symbol:
+                self.notice = ""
+                self.module = previous
+                if previous:
+                    # Re-establish the worker's current module after a package visit.
+                    self.describe(previous["name"])
+        else:
+            if not self.symbol:
+                self.module = None
+                self.notice = self.query = ""
+            self.focus = True
+        self.symbol = None
+
+    def search(self, s):
+        query = s.ask("Filter names · blank clears", self.query, limit=128)
+        if query is not None:
+            self.query = query.strip()
+            self.focus = True
+
+    def edit(self, s, field):
+        name = field["name"]
+        control = field["control"]
+        if control == "boolean":
+            current = self.values.get(name, field["default"].lower())
+            value = "false" if current == "true" else "true"
+        else:
+            hint = {"auto": "JSON or text", "json": "JSON"}.get(control, control)
+            value = s.ask(f"{name} · {hint}", self.values.get(name, ""))
+            if value is None:
+                return
+        if value or field["required"]:
+            self.values[name] = value
+        else:
+            self.values.pop(name, None)
+        self.reply = {}
+        s.step(1)
+
+    def run(self, s):
+        if not s.confirm(
+            f"Run {self.title}? Imports Python code and can affect this computer."
+        ):
+            return
+        self.reply = self.explorer.request(
+            {
+                "action": "run",
+                "module": self.module["name"],
+                "symbol": self.symbol["name"],
+                "values": self.values.copy(),
+            }
+        )
+        self.show_result = True
+
+    def form(self, s):
+        item = self.symbol
+        s.line(f"{item['kind']} · {item['source']}   b Back")
+        self.first(s)
+        if reason := item["reason"]:
+            s.paragraph("Browse only · " + reason)
+            if item.get("value"):
+                s.paragraph(item["value"])
+        else:
+            for field in item["parameters"]:
+                name = field["name"]
+                value = self.values.get(name)
+                if value is None:
+                    value = field["default"] or (
+                        "required" if field["required"] else "optional"
+                    )
+                elif not value:
+                    value = "(empty text)"
+                s.button(
+                    f"{name}  ‹ {value} ›  {field['control']}", self.edit, s, field
+                )
+            s.button("Run " + self.title + "  [r]", self.run, s)
+            if self.reply:
+                if self.show_result:
+                    s.index = s.top = len(s.rows)
+                    self.show_result = False
+                if error := self.reply.get("error"):
+                    s.paragraph("Error · " + error)
+                else:
+                    s.line(
+                        "Result" + (" · truncated" if self.reply["truncated"] else ""),
+                        color=2,
+                    )
+                    s.paragraph(self.reply["display"] or repr(self.reply["result"]))
+        s.button("Back to " + self.module["name"], self.back, s)
+        s.heading("Declaration")
+        s.paragraph(item["name"] + item["signature"])
+        for signature in item.get("overloads", []):
+            if signature != item["signature"]:
+                s.paragraph(signature)
+        s.paragraph(item["doc"])
+        s.paragraph(self.module["origin"])
+
+    def first(self, s):
+        if self.focus:
+            s.top = 0
+            s.index = len(s.rows)
+            self.focus = False
+
+    def render(self, s):
+        if self.symbol:
+            self.form(s)
+            return
+        if self.module:
+            s.button("Back  [b]", self.back, s)
+        s.button("Filter  [f]  " + (self.query or "all names"), self.search, s)
+        if self.notice:
+            s.paragraph(self.notice)
+        name = self.module["name"] if self.module else ""
+        query = self.query.casefold()
+        modules = [
+            m
+            for key, m in self.modules.items()
+            if (key.rpartition(".")[0] == name or (query and not name))
+            and query in key.casefold()
+        ]
+        symbols = (
+            [v for key, v in self.symbols.items() if query in key.casefold()]
+            if name
+            else []
+        )
+        for group, items, module in (
+            ("Modules", modules, True),
+            ("Declarations", symbols, False),
+        ):
+            if not items:
+                continue
+            items.sort(
+                key=lambda i: (i["name"].casefold() != query, i["name"].startswith("_"))
+            )
+            s.heading(f"{group} · {len(items)}")
+            self.first(s)
+            for item in items:
+                label = f"{item['name']}  ·  {item['kind']}"
+                if item["reason"]:
+                    label += "  ·  browse only"
+                s.button(label, self.choose, s, item, module)
+        if not modules and not symbols:
+            s.paragraph(
+                "No matches. Press f to change the filter."
+                if query
+                else "No declarations."
+            )
+            if self.focus:
+                s.index = int(bool(name))
+                self.focus = False
+        if name:
+            s.heading("Module")
+            s.paragraph(self.module["origin"])
+            s.paragraph(self.module.get("doc", ""))
+
+    def key(self, s, key):
+        if key == "b":
+            self.back(s)
+        elif key == "f" and not self.symbol:
+            self.search(s)
+        elif key == "r" and self.symbol and not self.symbol["reason"]:
+            self.run(s)
+
+    def tick(self, s):
+        pass
