@@ -79,6 +79,38 @@ class Terminal(unittest.TestCase):
             self.expect("45.0")
             self.send("q")
 
+    def test_shipping_nullable_default_and_explicit_values(self):
+        source = (
+            "from typing import Literal\n"
+            "def quote_shipping(weight: float, international: bool = False,\n"
+            "                   service: Literal['Standard', 'Express'] = 'Standard',\n"
+            "                   note: str | None = None):\n"
+            "    return f'{weight}/{international}/{service}/{note!r}'\n"
+        )
+        for keys, note in [
+            ("\t\t\t\t", "None"),  # Leave Note untouched.
+            ("\t\t\t\r\t\t", "None"),  # Set null, skip Reset.
+            ("\t\t\r\r", "''"),  # Apply empty text.
+            ("\t\t\rparcel\r", "'parcel'"),
+        ]:
+            with (
+                self.subTest(note=note, keys=keys),
+                self.launch("quote_shipping", source),
+            ):
+                self.expect("Weight")
+                self.send("\t\r10\r" + keys + "\r")
+                self.expect("10.0/False/Standard/" + note)
+                self.send("q")
+
+    def test_default_checked_and_explicit_unchecked(self):
+        source = "def enabled(active: bool = True): return f'active={active}'\n"
+        for keys, expected in [("\t\t", "True"), ("\t\r", "False")]:
+            with self.subTest(expected=expected), self.launch("enabled", source):
+                self.expect("Active")
+                self.send(keys + "\r")
+                self.expect("active=" + expected)
+                self.send("q")
+
     def test_project_navigation_and_write(self):
         sample = Path(__file__).resolve().parents[1] / "examples/household_clock/app.py"
         for target in (".", "app.py"):
