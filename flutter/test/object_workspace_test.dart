@@ -26,6 +26,21 @@ void main() {
             'signature': name == 'crop' ? '(box=None)' : '',
             'doc': name == 'crop' ? 'Crop this region.' : '',
             'parameters': <Data>[
+              if (name == 'getitem')
+                for (final key in ['a', 'b'])
+                  {
+                    'name': key,
+                    'kind': 'POSITIONAL_OR_KEYWORD',
+                    'control': 'auto',
+                    'required': true,
+                  },
+              if (name == 'save')
+                {
+                  'name': 'fp',
+                  'kind': 'POSITIONAL_OR_KEYWORD',
+                  'control': 'auto',
+                  'required': true,
+                },
               if (name == 'crop')
                 {
                   'name': 'box',
@@ -46,7 +61,9 @@ void main() {
         }
         final image = <String, dynamic>{
           'label': 'image${objects.length}',
-          'type': 'PIL.Image.Image',
+          'type': preview?['kind'] == 'table'
+              ? 'pandas.DataFrame'
+              : 'PIL.Image.Image',
           'token': 'opaque${objects.length}',
         };
         objects.add(image);
@@ -242,12 +259,22 @@ void main() {
     await start(tester);
     await tap(tester, 'Run once');
     await tap(tester, 'save');
+    expect(find.textContaining('Choose a destination'), findsOneWidget);
+    await tester.enterText(find.byType(TextField).first, 'sample.png');
     await tap(tester, 'Review and run');
+    expect(find.textContaining('overwrite an existing file'), findsOneWidget);
     expect(find.text('Approve for session'), findsNothing);
     await tap(tester, 'Cancel');
     await tap(tester, 'crop');
     expect(find.text('Crop this region.'), findsOneWidget);
     await tester.enterText(find.byType(TextField).first, '[0,1,20,30]');
+    await tester.tap(find.byTooltip('Use an object for box'));
+    await tester.pumpAndSettle();
+    await tap(tester, 'image0 · PIL.Image.Image');
+    expect(find.text('box = image0'), findsOneWidget);
+    await tester.tap(find.byTooltip('Remove box = image0'));
+    await tester.pumpAndSettle();
+    expect(find.text('[0,1,20,30]'), findsOneWidget);
     await tap(tester, 'Review and run');
     await tap(tester, 'Run once');
     expect(requests.last['args'], [
@@ -307,6 +334,72 @@ void main() {
       });
     });
   }
+  testWidgets(
+    'successful save returns None and offers inspection without replay',
+    (tester) async {
+      await start(tester);
+      await tap(tester, 'Run once');
+      await tap(tester, 'save');
+      await tester.enterText(find.byType(TextField).first, 'sample.png');
+      await tap(tester, 'Review and run');
+      await tap(tester, 'Cancel');
+      expect(requests.last['op'], 'describe');
+      await tap(tester, 'Review and run');
+      preview = {'kind': 'none', 'text': 'None'};
+      await tap(tester, 'Run once');
+      expect(requests.last['args'], ['sample.png']);
+      expect(find.text('image0.save returned None.'), findsOneWidget);
+      await tap(tester, 'Inspect image0');
+      expect(requests.last, {'op': 'inspect', 'token': 'opaque0'});
+      expect(requests.where((r) => r['op'] == 'invoke'), hasLength(1));
+    },
+  );
+
+  testWidgets(
+    'item selection binds the live object and waits for a reviewed key',
+    (tester) async {
+      await start(tester);
+      preview = {
+        'kind': 'table',
+        'text': 'Sample',
+        'columns': ['city'],
+        'rows': [
+          ['Salem'],
+        ],
+      };
+      await tap(tester, 'Run once');
+      await tap(tester, 'Select item');
+      expect(requests.last, {
+        'op': 'describe',
+        'module': 'operator',
+        'name': 'getitem',
+      });
+      expect(find.text('a = image0'), findsOneWidget);
+      await tap(tester, 'Review and run');
+      expect(find.textContaining('Enter b'), findsOneWidget);
+      expect(requests.last['op'], 'describe');
+      await tester.enterText(find.byType(TextField).at(1), 'city');
+      await tap(tester, 'Review and run');
+      expect(
+        find.textContaining('a = image0 · pandas.DataFrame'),
+        findsOneWidget,
+      );
+      await tap(tester, 'Run once');
+      expect(requests.last, {
+        'op': 'call',
+        'module': 'operator',
+        'name': 'getitem',
+        'args': [
+          {r'$ref': 'opaque0'},
+          'city',
+        ],
+        'kwargs': {},
+        'revision': 'r1',
+        'approval': 'once',
+      });
+    },
+  );
+
   testWidgets('sort and filter the live table projection', (tester) async {
     await start(tester);
     preview = {

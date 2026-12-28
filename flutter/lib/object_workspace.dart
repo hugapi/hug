@@ -39,6 +39,9 @@ class _WorkspaceState extends State<_ObjectWorkspace>
   List<ExplorerData> objects = [];
   ExplorerData? result;
   String? method, error;
+  ({String token, String label, String method})? completed;
+  bool get savingImage =>
+      method == 'save' && result?['preview']?['kind'] == 'image';
 
   bool expanded = false;
   int generation = 0;
@@ -182,6 +185,16 @@ class _WorkspaceState extends State<_ObjectWorkspace>
     return (positional, named);
   }
 
+  // InputChip without an onSelected callback exposes a disabled delete
+  // action in Chromium. Keep removal separately named and focusable.
+  Widget _binding(String text, VoidCallback remove) => Row(
+    mainAxisSize: MainAxisSize.min,
+    children: [
+      Flexible(child: Text(text)),
+      _iconAction(label: 'Remove $text', icon: Icons.close, onPressed: remove),
+    ],
+  );
+
   Widget _parameter(ExplorerData p) {
     final String name = p['name'];
     final object = namedObjects[name];
@@ -191,18 +204,18 @@ class _WorkspaceState extends State<_ObjectWorkspace>
         Expanded(
           child: object == null
               ? _field(p)
-              : Align(
-                  alignment: Alignment.centerLeft,
-                  child: InputChip(
-                    label: Text("$name = ${object['label']}"),
-                    onDeleted: () => setState(() => namedObjects.remove(name)),
-                  ),
+              : _binding(
+                  "$name = ${object['label']}",
+                  () => setState(() => namedObjects.remove(name)),
                 ),
         ),
         if (objects.isNotEmpty && !p['kind'].startsWith('VAR_'))
           PopupMenuButton<ExplorerData>(
             tooltip: 'Use an object for $name',
-            icon: const Icon(Icons.layers_outlined),
+            icon: Icon(
+              Icons.layers_outlined,
+              semanticLabel: kIsWeb ? null : 'Use an object for $name',
+            ),
             onSelected: (item) => setState(() => namedObjects[name] = item),
             itemBuilder: (_) => [
               for (final item in objects)
@@ -249,6 +262,7 @@ class _WorkspaceState extends State<_ObjectWorkspace>
     setState(() {
       busy = false;
       objects = [];
+      completed = null;
       result = null;
       _draft('');
       error = reply['ok'] == true
@@ -357,6 +371,15 @@ class _WorkspaceState extends State<_ObjectWorkspace>
       if (request['op'] == 'revoke') description?['has_grant'] = false;
       if (reply['result'] != null ||
           {'release', 'reset'}.contains(request['op'])) {
+        completed =
+            request['op'] == 'invoke' &&
+                reply['result']?['preview']?['kind'] == 'none'
+            ? (
+                token: result!['token'] as String,
+                label: result!['label'] as String,
+                method: request['name'] as String,
+              )
+            : null;
         result = reply['result'];
         tableOptions = {
           for (final key in ['columns', 'sort', 'descending', 'query'])
@@ -630,6 +653,10 @@ class _WorkspaceState extends State<_ObjectWorkspace>
                     ),
                   for (final ref in references)
                     Text("+ ${ref['label']} · ${ref['type']}"),
+                  if (savingImage)
+                    const Text(
+                      'Saving can overwrite an existing file. Check the destination before running.',
+                    ),
                   if (onceOnly)
                     const Text(
                       'This operation requires one-time approval. Check destinations and possible effects before continuing.',
@@ -812,13 +839,19 @@ class _WorkspaceState extends State<_ObjectWorkspace>
           ),
         ),
         if (target.text.isEmpty && result != null) ...[
-          Text(
-            "Continue with ${result!['label']}",
-            style: Theme.of(context).textTheme.titleMedium,
-          ),
-          const Text(
-            'Choose a method on the selected object, or load another callable and use the layers button beside an input to pass a session object.',
-          ),
+          if (completed != null)
+            const Text(
+              'Inspect the original object to check for changes. Opening it again does not repeat the method.',
+            )
+          else ...[
+            Text(
+              "Continue with ${result!['label']}",
+              style: Theme.of(context).textTheme.titleMedium,
+            ),
+            const Text(
+              'Choose a method on the selected object, or load another callable and use the layers button beside an input to pass a session object.',
+            ),
+          ],
           Align(
             alignment: Alignment.centerLeft,
             child: TextButton.icon(
@@ -914,6 +947,14 @@ class _WorkspaceState extends State<_ObjectWorkspace>
               references.clear();
             }),
           ),
+        if (savingImage)
+          Text(
+            'Choose a destination in ${raw ? 'Arguments, e.g. ["thumbnail.png"]' : 'fp, e.g. thumbnail.png'}. Relative paths start in the Python working directory. Saving can overwrite files.',
+          ),
+        if (target.text == 'operator.getitem' && method == null && !raw)
+          const Text(
+            'Use the original object for a. Enter a key, column name or index for b. List indexes start at 0. Sorting and filtering the preview do not change the object.',
+          ),
         if (raw) ...[
           TextField(
             controller: args,
@@ -923,24 +964,19 @@ class _WorkspaceState extends State<_ObjectWorkspace>
               labelText: 'Arguments · JSON list',
             ),
           ),
-          if (method == 'save' && result?['preview']?['kind'] == 'image')
-            const Text(
-              'Enter a destination such as ["thumbnail.png"]. Saving can overwrite files in the Python process’s working directory.',
-            ),
           if (objects.isNotEmpty)
             Wrap(
               spacing: 6,
               children: [
                 for (final (index, ref) in references.indexed)
-                  InputChip(
-                    label: Text("+ ${ref['label']}"),
-                    onDeleted: () => setState(() => references.removeAt(index)),
+                  _binding(
+                    "+ ${ref['label']}",
+                    () => setState(() => references.removeAt(index)),
                   ),
                 for (final entry in namedObjects.entries)
-                  InputChip(
-                    label: Text("${entry.key} = ${entry.value['label']}"),
-                    onDeleted: () =>
-                        setState(() => namedObjects.remove(entry.key)),
+                  _binding(
+                    "${entry.key} = ${entry.value['label']}",
+                    () => setState(() => namedObjects.remove(entry.key)),
                   ),
                 PopupMenuButton<ExplorerData>(
                   tooltip: 'Append a live object',
@@ -1080,6 +1116,23 @@ class _WorkspaceState extends State<_ObjectWorkspace>
     );
   }
 
+  // The preview may contain clipped keys and reordered rows. Bind only the
+  // original object and let the user specify the exact Python key for review.
+  Future<void> _selectItem(ExplorerData item) async {
+    setState(() => _draft('operator.getitem'));
+    await _describe();
+    if (!mounted ||
+        description == null ||
+        raw ||
+        parameters.length != 2 ||
+        parameters.first['name'] != 'a' ||
+        parameters.last['name'] != 'b') {
+      return;
+    }
+    setState(() => namedObjects['a'] = item);
+    _reveal(formStart);
+  }
+
   Widget _objects() {
     final item = result;
     final theme = Theme.of(context);
@@ -1131,7 +1184,42 @@ class _WorkspaceState extends State<_ObjectWorkspace>
               ),
             ],
           ),
-          _preview(item['preview']),
+          if (completed case final action?)
+            Wrap(
+              crossAxisAlignment: WrapCrossAlignment.center,
+              children: [
+                Semantics(
+                  liveRegion: true,
+                  child: Text(
+                    "${action.label}.${action.method} returned None.",
+                  ),
+                ),
+                TextButton(
+                  onPressed: () =>
+                      _send({'op': 'inspect', 'token': action.token}),
+                  child: Text("Inspect ${action.label}"),
+                ),
+              ],
+            )
+          else
+            _preview(item['preview']),
+          if (const {
+            'list',
+            'dict',
+            'tuple',
+            'collections.Counter',
+            'pandas.DataFrame',
+            'pandas.Series',
+            'numpy.ndarray',
+          }.contains(item['type']))
+            Align(
+              alignment: Alignment.centerLeft,
+              child: OutlinedButton.icon(
+                icon: const Icon(Icons.data_object),
+                label: const Text('Select item'),
+                onPressed: () => _selectItem(item),
+              ),
+            ),
           if ((item['members'] as List).isNotEmpty)
             _methods((item['members'] as List).cast<String>()),
         ],
@@ -1458,13 +1546,22 @@ class _WorkspaceState extends State<_ObjectWorkspace>
         children: [
           if (busy) const LinearProgressIndicator(),
           if (error != null)
-            Semantics(
-              liveRegion: true,
-              child: Padding(
-                padding: const EdgeInsets.all(12),
-                child: _readable(
-                  error!,
-                  style: TextStyle(color: Theme.of(context).colorScheme.error),
+            ConstrainedBox(
+              constraints: BoxConstraints(
+                maxHeight: MediaQuery.sizeOf(context).height * .22,
+              ),
+              child: SingleChildScrollView(
+                child: Semantics(
+                  liveRegion: true,
+                  child: Padding(
+                    padding: const EdgeInsets.all(12),
+                    child: _readable(
+                      error!,
+                      style: TextStyle(
+                        color: Theme.of(context).colorScheme.error,
+                      ),
+                    ),
+                  ),
                 ),
               ),
             ),
