@@ -2,67 +2,24 @@
 
 import curses
 import json
-import re
 
 from . import _example_suite
+from ._example_draft import Draft
 from .tui import Screen
 
 
-class Author:
+class Author(Draft):
     refreshable = False
 
     def __init__(self, window):
         self.window = window
 
     def browse(self, target, report, cases, stub):
-        self.target = ascii(target)
-        self.fields = report["fields"]
-        self.stub = stub
-        options = ["New example"]
-        saved = []
-        # Only offer companion return assertions with the stable ID used by
-        # authoring. Never rewrite inline declarations or drop distinct IDs.
-        scalar = (
-            case
-            for case in report["examples"]["cases"]
-            if case["source"] == "companion"
-        )
-        for index, case in enumerate(scalar):
-            if (
-                case["id"] == case.get("name")
-                and case["expectation"]["kind"] == "returns"
-                and re.fullmatch(r"[A-Za-z0-9][A-Za-z0-9_-]{0,79}", case["id"])
-            ):
-                options.append("Scalar / " + case["name"])
-                saved.append((index, case, False))
-        for index, case in enumerate(cases):
-            if "name" in case:
-                options.append("Interfaces / " + case["name"])
-                saved.append((index, case, True))
+        options = self.choices(target, report, cases, stub)
         choice = Screen(self.window).choose("Examples / " + self.target, options)
         if choice is None:
             raise EOFError
-        self.index = None
-        self.suite = False
-        self.values = {"Name": "", "Expected JSON": "", "Adapters": ""}
-        inputs = {}
-        if choice:
-            self.index, case, self.suite = saved[choice - 1]
-            inputs = case["inputs"]
-            self.values.update(
-                {
-                    "Name": case["name"],
-                    "Expected JSON": json.dumps(
-                        case["expect"] if self.suite else case["expectation"]["value"]
-                    ),
-                    "Adapters": " ".join(case.get("adapters", [])),
-                }
-            )
-        for field in self.fields:
-            key = field["name"]
-            self.values[("input", key)] = (
-                json.dumps(inputs[key]) if key in inputs else ""
-            )
+        self.select(choice)
 
     def tick(self, screen):
         pass
@@ -124,35 +81,10 @@ class Author:
     def edit(self, parse):
         while True:
             self.page("Public JSON / " + self.target, self.form)
-            name = self.values["Name"]
-            if not re.fullmatch(r"[A-Za-z0-9][A-Za-z0-9_-]{0,79}", name):
-                self.error(
-                    "Use 1-80 letters, digits, _ or -, starting with a letter or digit."
-                )
-                continue
-            inputs = {}
             try:
-                for field in self.fields:
-                    key = field["name"]
-                    value = parse(self.values[("input", key)], not field["required"])
-                    if value is not ...:
-                        inputs[key] = value
-                key = "Expected JSON"
-                expected = parse(self.values[key])
+                return self.parse(parse)
             except ValueError as exc:
-                self.error(f"{key}: {exc}")
-                continue
-            choices = self.values["Adapters"].strip()
-            return (
-                {
-                    "name": name,
-                    "inputs": inputs,
-                    "expect": expected,
-                    "adapters": _example_suite.adapter_choices(choices),
-                },
-                self.index,
-                self.suite or bool(choices),
-            )
+                self.error(str(exc))
 
     def confirm(self, screen, word):
         # Discard typeahead from previous screens before accepting a decision.

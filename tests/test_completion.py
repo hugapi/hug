@@ -99,7 +99,7 @@ class LaunchCompletion(unittest.TestCase):
         )
 
     def test_example_editor_completion(self):
-        self.assertEqual(self.complete("example", "quote", "--"), ["--tui"])
+        self.assertEqual(self.complete("example", "quote", "--"), ["--tui", "--ui"])
         self.assertEqual(self.complete("example", "quote", "--tui", "--"), [])
 
     def test_fixture_review_completion(self):

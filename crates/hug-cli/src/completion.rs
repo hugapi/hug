@@ -71,7 +71,7 @@ const BASH: &str = r#"_hug_complete() {
                         --field|--output|--bytes|--result|--overload)
                             context+=("${COMP_WORDS[i]}")
                             if (( i+1 < COMP_CWORD )); then context+=(value); i=$((i+1)); fi ;;
-                        --preview|--construct|--tui) context+=("${COMP_WORDS[i]}") ;;
+                        --preview|--construct|--tui|--ui) context+=("${COMP_WORDS[i]}") ;;
                         *) return 0 ;;
                     esac
                 done ;;
@@ -373,7 +373,10 @@ fn suggestions(root: &Path, context: &[String], prefix: &str) -> BTreeSet<String
         }
         ("docs", Some("--manual")) => add("--build --no-open"),
         ("docs", Some(".")) => add("--build --examples --explain --no-open"),
-        ("example", Some(_)) if context.len() == 2 => add("--tui"),
+        ("example", Some(_)) if context.len() == 2 => {
+            add("--tui");
+            add("--ui");
+        }
         ("mcp" | "example" | "review", None) => targets(root, &mut out, Targets::Endpoints),
         ("adapt", Some(_)) => {
             let args = &context[2..];

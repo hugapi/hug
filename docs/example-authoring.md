@@ -33,6 +33,26 @@ again, edit its expectation or cancel. Hug checks the source, adjacent
 stub, catalog and interface fixture for changes before running and saving.
 Avoid concurrent writers during final replacement.
 
+## Use the native editor
+
+With the matching Linux Flutter wheel installed, run
+`hug example parcel.py:quote --ui`. Choose **New example** and enter the
+same name, labels and independent expected JSON as above. Choose **Review
+example**. To observe one trusted call, select **Run example** and type
+`RUN`. A mismatch leaves your expectation unchanged. **Edit** returns to
+the draft and discards the observation.
+
+Use **Approve expectation** and type `APPROVE` to inspect the exact file
+change. Only **Save example** followed by `SAVE` authorizes writing. Closing
+the window discards pending edits. It cannot cancel an action you already
+confirmed. Reopen the same command and select **Interfaces / Pair** to
+review that case again. Replaying the full suite is separate.
+
+The native editor uses one local renderer process with a private pipe.
+It has the same fixture formats and limits as the keyboard editor. A web
+client cannot authorize edits. Older renderer wheels require an update or
+the text prompts.
+
 ## Use the keyboard editor
 
 Run `hug example parcel.py:quote --tui` in an interactive terminal with

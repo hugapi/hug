@@ -24,6 +24,7 @@ from hug._registry import bindings
 
 ROOT = Path(__file__).resolve().parent
 LIMIT = 65536
+EXAMPLE_AUTHOR_VERSION = 1
 UNKNOWN = "Could not confirm the result. Check the outcome before trying again."
 
 

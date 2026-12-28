@@ -1,5 +1,6 @@
 """Keyboard authoring for a single public, independently specified assertion."""
 
+import contextlib
 import json
 import os
 import re
@@ -12,14 +13,11 @@ from functools import partial
 from pathlib import Path
 
 from . import _example_suite, _fixtures
+from ._example_draft import Refused
 from ._examples import _literal
 
 _CLI = Path(sys.executable).with_name("hug.exe" if os.name == "nt" else "hug")
 _EMPTY = _example_suite.EMPTY
-
-
-class Refused(ValueError):
-    pass
 
 
 def _cli(root, *args):
@@ -218,6 +216,17 @@ def _review(case, suite, run):
 
 
 def _author(target, ui=None):
+    with contextlib.closing(_steps(target, ui is not None)) as steps:
+        answer = None
+        while True:
+            try:
+                action, *args = steps.send(answer)
+            except StopIteration as finished:
+                return finished.value
+            answer = getattr(ui, action)(*args)
+
+
+def _steps(target, ui):
     if target.startswith("-"):
         raise Refused("Use hug example file.py:function.")
     selected = _inspect(Path.cwd(), target)
@@ -293,7 +302,7 @@ def _author(target, ui=None):
                     raise Refused(
                         "Check the existing suite with hug test TARGET --interfaces --plan."
                     ) from None
-            ui.browse(selected["target"], report, cases, stub is not None)
+            yield "browse", selected["target"], report, cases, stub is not None
         else:
             draft, index, requested = _prompt(selected["target"], report, existing)
             if index is not None:
@@ -303,7 +312,7 @@ def _author(target, ui=None):
                 print("Reopened", ascii(draft["name"]), "for", *draft["adapters"])
         while True:
             if ui:
-                draft, index, requested = ui.edit(_parse)
+                draft, index, requested = yield "edit", _parse
             label, inputs, expected = draft["name"], draft["inputs"], draft["expect"]
             suite = (
                 requested
@@ -312,8 +321,9 @@ def _author(target, ui=None):
                 or any(f["type"] == "list[str]" for f in report["fields"])
             )
             if ui and index is not None and suite != requested:
-                ui.error(
-                    "Create a new interface case for structured data or stub inputs."
+                yield (
+                    "error",
+                    "Create a new interface case for structured data or stub inputs.",
                 )
                 continue
             if suite:
@@ -369,7 +379,7 @@ def _author(target, ui=None):
             except Refused as exc:
                 if not ui:
                     raise
-                ui.error(str(exc))
+                yield "error", str(exc)
                 continue
 
             run = partial(
@@ -377,7 +387,7 @@ def _author(target, ui=None):
             )
 
             if ui:
-                if ui.approve(draft, suite, run):
+                if (yield "approve", draft, suite, run):
                     break
                 continue
             _review(case, suite, run)
@@ -406,7 +416,7 @@ def _author(target, ui=None):
     else:
         edit = f"Insert at byte offset {offset} {addition!r}"
     if ui:
-        ui.save(title, edit)
+        yield "save", title, edit
     else:
         print(title)
         print(edit)
@@ -455,9 +465,14 @@ def _start(target, interactive):
 
 def main():
     try:
-        if sys.argv[2:] not in ([], ["--tui"]) or len(sys.argv) < 2:
-            raise Refused("Use hug example file.py:function [--tui].")
-        label, destination, suite = _start(sys.argv[1], len(sys.argv) == 3)
+        if sys.argv[2:] not in ([], ["--tui"], ["--ui"]) or len(sys.argv) < 2:
+            raise Refused("Use hug example file.py:function [--tui | --ui].")
+        if sys.argv[2:] == ["--ui"]:
+            from ._example_flutter import launch
+
+            label, destination, suite = launch(sys.argv[1])
+        else:
+            label, destination, suite = _start(sys.argv[1], len(sys.argv) == 3)
         print("Saved", ascii(label), "in", ascii(str(destination)))
         target = (
             shlex.quote(sys.argv[1])

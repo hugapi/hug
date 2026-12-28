@@ -69,7 +69,8 @@ cd shipping
 ```
 
 Save this as `file.py`. You can [record a public test case](docs/save-example.md)
-with `hug example calculate_shipping` after trying it.
+with `hug example calculate_shipping --ui` after trying it. Use `--tui` for
+the keyboard editor or omit the flag for text prompts.
 
 ```python
 def calculate_shipping(weight: float, international: bool = False):
