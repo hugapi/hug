@@ -97,6 +97,23 @@ def desktop(launcher):
 
             wait(focused, f"Focus {page} section {path}")
 
+        def review(before, after, next_action):
+            wait(lambda: ui.find("check box", "I reviewed"), "Await approval")
+            assert module.read_bytes() == before
+            ui.tap("check box", "I reviewed")
+
+            def ready():
+                save = ui.find("button", "Save changes")
+                return save and any(
+                    save.get_action_name(i) == "Tap"
+                    for i in range(save.get_n_actions())
+                )
+
+            wait(ready, "Save enabled")
+            ui.tap("button", "Save changes")
+            wait(lambda: ui.find("button", next_action), next_action)
+            assert module.read_bytes() == after
+
         def check(data, local):
             module.write_bytes(data)
             os.chdir(root)
@@ -109,6 +126,17 @@ def desktop(launcher):
                     else:
                         follow(0, "loans", "0.0.1")
                         follow(0, "gallery", "0.1")
+                        follow(0, "loans", "0.0.1")
+                        ui.tap("button", "Edit shared section")
+                        ui.enter("Placement text", "Returns")
+                        ui.tap("button", "Review Python")
+                        changed = data.replace(b"Loans desk", b"Returns")
+                        review(data, changed, "Undo")
+                        ui.tap("button", "Undo")
+                        review(changed, data, "Redo")
+                        ui.tap("button", "Redo")
+                        review(data, changed, "Undo")
+                        data = changed
                 except Exception:
                     print(
                         [
@@ -130,8 +158,10 @@ def desktop(launcher):
                 wait(lambda: not list(ui.nodes()), "Close studio")
             assert set(root.iterdir()) == {module} and module.read_bytes() == data
 
-        for widget in (FORM, TABLE):
-            check(SOURCE.replace(b"CONTROL", widget), False)
+        api = b'\n# Unrelated API\n@hug.get("/status")\ndef status():\n    return {"open": True}\n'
+        for widget in (FORM, TABLE, b'hug.text("Ask here.")'):
+            text = SOURCE.replace(b"CONTROL", widget) + api
+            check(text.replace(b"\n", b"\r\n"), False)
         check(DISPLAY, True)
         print(
             "Verified precise section focus across pages and within one page, without imports, reads or writes."

@@ -324,7 +324,15 @@ before saving.
 - [x] Bind multiple unimplemented interactions in a single sketch in Chromium.
   Reopen the saved layout and run both functions independently.
 - [x] Repeat two-form creation and both standalone actions on Linux desktop.
-- [ ] Preserve identities, overrides, opaque code and registrations across pages.
+- [x] Preserve placement identities, overrides, unrelated opaque Python and
+  API registrations across public pages for display, form and table helpers.
+  Build cy changed a nested title on loans only. Both installed editors
+  verified exact CRLF bytes after reviewed save, undo and redo, including
+  both routes, keyed controls, sibling titles and unrelated API code.
+  Chromium checked the reopened value and refused an external edit.
+  Linux followed the nested and original placements with keyboard focus.
+  No imports, reads or writes by the project. See `rehearse_placement.py`
+  and `rehearse_section_routes_native.py`.
 - [x] Review and launch a tool, action, field, table, scalar result and
   nested heading in Chromium. Stop from a changed selection with a draft.
   Refuse stale approval and deny a guarded component sign-in. Verify a
@@ -772,7 +780,11 @@ python -IB flutter/rehearse_measure_native.py "$studio"
 
 The follow-up Layers widget test focuses a layer inside a card. Alt with
 Up or Down moves that same layer repeatedly, stopping at sibling boundaries.
-The Chromium check below covers repeated Alt+Up and Alt+Down on a linked group. Native keyboard shortcut interception still needs a separate check.
+The Chromium check below covers repeated Alt+Up and Alt+Down on a linked group. Linux Xwayland also passed repeated Alt+Up and Alt+Down on a linked
+group and its icon in build cy. Tab reached each layer, focus stayed on
+the moved layer, and the boundary disabled another move. The check used
+saved order because AT-SPI enumeration still reflected insertion order.
+Undo restored the original bytes. See `rehearse_repeat_moves_native.py`.
 
 ### Moving between containers
 
