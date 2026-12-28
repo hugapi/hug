@@ -25,6 +25,29 @@ Only reviewed operations have a Run action. Other entries explain their
 limits, including modules unavailable on this platform. See the
 [explorer walkthrough](docs/explore-python.md).
 
+## Start with a library
+
+In an empty directory, try `hug inspect statistics.mean` followed by
+`hug run statistics.mean '[10,20,30]'`. For a third-party example, use
+an environment where you have also installed `idna`. Check the file
+and [type evidence](docs/type-intelligence.md) before trusting it.
+
+```sh
+hug inspect idna.encode
+hug ui idna.encode
+hug run idna.encode --trust-library example.org
+hug adapt idna.encode --bytes ascii --preview
+```
+
+Imports and calls can run code with your account permissions. A local
+call grants no permission to serve a library to other callers. See
+[explicit selection](docs/commands.md#hug-serve) for HTTP and MCP.
+
+[Save the wrapper](docs/adapt.md) as ordinary Python, edit its fields in
+[Studio](docs/studio-compatibility.md), then [author an example](docs/example-authoring.md)
+and [review changes](docs/change-review.md). The [three application walkthroughs](docs/real-applications.md)
+cover a spreadsheet tool, a persistent workshop journal and a currency labeler.
+
 ## Try one ordinary function
 
 This is a Linux development build. Use matching local wheels in a fresh

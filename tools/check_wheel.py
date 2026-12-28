@@ -339,6 +339,8 @@ def sdist_sources(checkout: Path) -> set[Path]:
             "examples/**/*.md",
             "examples/**/*.html",
             "examples/**/*.css",
+            "designer/tools/check_form.py",
+            "examples/**/*.examples.json",
             "examples/**/*.hug.json",
             "examples/**/*.hug.toml",
             "examples/workshop_schedule/hug.layout.toml",

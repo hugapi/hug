@@ -33,7 +33,7 @@ the proposed edit. Saving writes a companion JSON file.
 
 Use `hug mcp statistics.mean --preview` before configuring an MCP client.
 Launch `hug mcp statistics.mean --expose-library` for one `mean` tool with
-a `data` field containing JSON text. An installed package needs a separate
+a `data` field containing a JSON array. An installed package needs a separate
 trust decision, for example `hug mcp idna.encode --expose-library --trust-library`.
 This authorizes repeated calls by that client. Inspect the import origin first.
 
@@ -596,8 +596,8 @@ never opens a file.
 
 Run `hug serve statistics.mean --preview` to review the selected library
 function and origin. Use `hug serve statistics.mean --expose-library` to
-offer just `POST /mean` on loopback. Send `{"data":"[10,20,30]"}` for
-a result of `20`. Collections use JSON text for these library forms.
+offer just `POST /mean` on loopback. Send `{"data":[10,20,30]}` for
+a result of `20`. Use native arrays and objects as the schema indicates.
 Check the printed address and `/openapi.json` for the exact input schema.
 
 An installed package also requires `--trust-library`. Each request can
