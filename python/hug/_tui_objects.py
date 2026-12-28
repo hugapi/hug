@@ -627,7 +627,14 @@ class Objects:
                 s, "save_function", **plan, filename=filename, digest=preview["digest"]
             ):
                 self.browser.launcher.remember(filename, plan["name"])
-                s.message = f"F5 review · Saved {filename}"
+                receipt = f"Saved {filename} · F5 review"
+                full = f"{receipt} · hug inspect {filename}:{plan['name']} --types"
+                if len(full) <= s.cols - 2:
+                    s.message = full
+                elif len(receipt) <= s.cols - 2:
+                    s.message = receipt
+                else:
+                    s.message = "Saved · F5 to review"
                 return
 
     def render(self, s):

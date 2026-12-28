@@ -117,7 +117,7 @@ class FunctionExport(unittest.TestCase):
         from hug._tui_objects import Objects
 
         self.plan()
-        screen = Mock()
+        screen = Mock(cols=80)
         view = Objects(self.workspace)
         screen.ask.side_effect = ["popular", "count"]
         screen.choose.side_effect = [0, 0, 4, 0]

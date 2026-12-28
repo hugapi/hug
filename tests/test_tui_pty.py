@@ -428,7 +428,7 @@ def quote(weight: int):
             self.send("\x1b[21~")
 
     def test_overload_shortcut_stays_available_on_a_read_only_variant(self):
-        with self.launch("itertools.accumulate"):
+        with self.launch("collections.UserList.sort"):
             self.expect("Signature 1 of 2")
             self.send("o\t\r")
             self.expect("Browse only")

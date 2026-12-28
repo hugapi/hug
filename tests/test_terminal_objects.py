@@ -194,6 +194,7 @@ class TerminalObjects(unittest.TestCase):
 
     def test_function_review_names_operations_and_recovers_from_collision(self):
         s = self.screen
+        s.cols = 38
         view = self.view("datetime", "date")
         view.args = [2024, 2, 29]
         view.run(s)
@@ -235,6 +236,7 @@ class TerminalObjects(unittest.TestCase):
         self.assertEqual(len(view.objects), 2)
         self.assertIn("Saved dates.py", s.message)
         self.assertIn("F5", s.message)
+        self.assertLessEqual(len(s.message), s.cols - 2)
         self.assertEqual(
             view.browser.launcher.saved, [{"module": "dates", "name": "move_date"}]
         )
