@@ -142,6 +142,16 @@ fn check_scope(scope: &str) -> Result<(), String> {
         return check_path(package);
     }
     let (file, page) = scope.split_once(':').unwrap_or((scope, ""));
+    let page = if let Some((name, key)) = page.split_once('/') {
+        if name.is_empty() || !crate::valid_component_key(key) {
+            return Err(
+                "Choose one component key after the page name, such as app.py:home/editor.".into(),
+            );
+        }
+        name
+    } else {
+        page
+    };
     check_path(file)?;
     if !file.ends_with(".py")
         || scope.ends_with(':')
@@ -177,6 +187,40 @@ pub fn cascade(text: &str, file: &str, page: Option<&str>) -> Result<Vec<Layer>,
     collect(&mut parse(text)?, file, page)
 }
 
+fn page_scope(file: &str, page: &str) -> Result<String, String> {
+    if page.contains('/') {
+        return Err("Choose a page name without a placement key.".into());
+    }
+    let scope = format!("{file}:{page}");
+    check_scope(&scope)?;
+    Ok(scope)
+}
+
+/// Look up explicit overrides on one authored page without changing the page
+/// cascade. A stored key alone does not establish that the component exists.
+pub fn placements(text: &str, file: &str, page: &str) -> Result<BTreeMap<String, Layer>, String> {
+    check_path(file)?;
+    Ok(keyed_layers(&parse(text)?, &page_scope(file, page)?))
+}
+
+fn keyed_layers(doc: &Document, scope: &str) -> BTreeMap<String, Layer> {
+    let prefix = format!("{scope}/");
+    doc.appearance
+        .range(prefix.clone()..)
+        .take_while(|(name, _)| name.starts_with(&prefix))
+        .filter(|(_, section)| !section.rules.get_ref().is_empty())
+        .map(|(name, section)| {
+            (
+                name[prefix.len()..].to_owned(),
+                Layer {
+                    scope: name.clone(),
+                    rules: section.rules.get_ref().clone(),
+                },
+            )
+        })
+        .collect()
+}
+
 fn collect(doc: &mut Document, file: &str, page: Option<&str>) -> Result<Vec<Layer>, String> {
     check_path(file)?;
     let mut names = vec!["project".to_owned()];
@@ -185,7 +229,7 @@ fn collect(doc: &mut Document, file: &str, page: Option<&str>) -> Result<Vec<Lay
     }
     names.push(file.to_owned());
     if let Some(name) = page {
-        names.push(format!("{file}:{name}"));
+        names.push(page_scope(file, name)?);
     }
     names
         .into_iter()
@@ -209,11 +253,16 @@ pub fn launch(text: &str, file: &str, symbols: &[crate::Symbol]) -> Result<Optio
         .filter(|l| !l.rules.is_empty())
         .collect::<Vec<_>>();
     let mut pages = BTreeMap::new();
+    let mut placements = BTreeMap::new();
     for s in symbols
         .iter()
         .filter(|s| s.public && s.authored_surfaces.contains(&"page"))
     {
         let scope = format!("{file}:{}", s.name);
+        let keyed = keyed_layers(&doc, &scope);
+        if !keyed.is_empty() {
+            placements.insert(s.name.clone(), keyed);
+        }
         if let Some(section) = doc.appearance.remove(&scope) {
             pages.insert(
                 s.name.clone(),
@@ -224,11 +273,14 @@ pub fn launch(text: &str, file: &str, symbols: &[crate::Symbol]) -> Result<Optio
             );
         }
     }
-    Ok((!layers.is_empty() || !pages.is_empty()).then_some(Launch {
-        version: 1,
-        layers,
-        pages,
-    }))
+    Ok(
+        (!layers.is_empty() || !pages.is_empty() || !placements.is_empty()).then_some(Launch {
+            version: 1,
+            layers,
+            pages,
+            placements,
+        }),
+    )
 }
 
 #[derive(Serialize)]
@@ -236,6 +288,8 @@ pub struct Launch {
     version: u8,
     layers: Vec<Layer>,
     pages: BTreeMap<String, Layer>,
+    #[serde(skip_serializing_if = "BTreeMap::is_empty")]
+    placements: BTreeMap<String, BTreeMap<String, Layer>>,
 }
 
 pub fn plan(text: &str, scope: &str, rules: &Rules) -> Result<String, String> {
@@ -335,6 +389,82 @@ mod tests {
         let leaf = &layers.last().unwrap().rules["web+narrow"];
         assert_eq!(leaf.radius, Some(8));
         assert_eq!(leaf.interaction, None);
+    }
+
+    #[test]
+    fn placements_are_sparse_and_distinct_from_the_page_cascade() {
+        let shared = rules(r#"{"shared":{"spacing":12}}"#);
+        let other = plan("# keep\r\n", "app.py:homework/editor", &shared).unwrap();
+        let base = plan(&other, "app.py:home", &shared).unwrap();
+        let local = rules(r#"{"narrow":{"radius":2}}"#);
+        let scope = "app.py:home/edit-2";
+        let text = plan(&base, scope, &local).unwrap();
+        let chosen = placements(&text, "app.py", "home").unwrap();
+        assert_eq!(chosen.len(), 1);
+        assert_eq!(chosen["edit-2"].rules, local);
+        assert_eq!(chosen["edit-2"].scope, scope);
+        assert_eq!(
+            cascade(&text, "app.py", Some("home"))
+                .unwrap()
+                .last()
+                .unwrap()
+                .rules,
+            shared
+        );
+        assert!(cascade(&text, "app.py", Some("home/edit-2")).is_err());
+        let reset = plan(&text, scope, &Rules::new()).unwrap();
+        assert!(reset.starts_with(&base));
+        assert!(placements(&reset, "app.py", "home").unwrap().is_empty());
+        assert_eq!(
+            placements(&reset, "app.py", "homework").unwrap()["editor"].rules,
+            shared
+        );
+        for bad in [
+            "app.py:home/a.b",
+            "app.py:home/a/b",
+            "app.py:home/",
+            "app.py:/a",
+            "app.py:home/a b",
+            "app.py:home/a:b",
+        ] {
+            assert!(plan("", bad, &local).is_err(), "{bad}");
+        }
+    }
+
+    #[test]
+    fn only_public_authored_pages_transmit_keyed_styles() {
+        let symbols = crate::symbols_from_text(
+            std::path::Path::new("app.py"),
+            r#"
+import hug
+@hug.page("/")
+def home(): return hug.text("Home")
+@hug.page("/private")
+def _private(): return hug.text("Private")
+def helper(): pass
+"#,
+        )
+        .unwrap();
+        let style = rules(r#"{"shared":{"radius":4}}"#);
+        let mut text = String::new();
+        for scope in [
+            "other.py:home/editor",
+            "app.py:_private/editor",
+            "app.py:helper/editor",
+        ] {
+            text = plan(&text, scope, &style).unwrap();
+        }
+        assert!(launch(&text, "app.py", &symbols).unwrap().is_none());
+        let keyed = plan(&text, "app.py:home/editor", &style).unwrap();
+        let data = serde_json::to_value(launch(&keyed, "app.py", &symbols).unwrap()).unwrap();
+        assert_eq!(
+            data["placements"],
+            serde_json::json!({"home":{"editor":{"scope":"app.py:home/editor","rules":style}}})
+        );
+        let plain = plan(&text, "app.py:home", &style).unwrap();
+        let data = serde_json::to_value(launch(&plain, "app.py", &symbols).unwrap()).unwrap();
+        assert!(data.get("placements").is_none());
+        assert_eq!(data["pages"]["home"]["scope"], "app.py:home");
     }
 
     #[test]
