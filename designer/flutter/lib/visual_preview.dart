@@ -752,12 +752,16 @@ class _Screen extends StatelessWidget {
         for (final t in tools)
           <String, dynamic>{
             'group': t['form']?['group'],
-            if (_automatic(t['result']))
+            if (_automatic(t['result'])) ...{
+              'field_names': t['result']['columns'],
+              'presentation': t['result']['presentation'],
               'columns': [
                 for (final name in t['result']['columns']) _columnLabel(name),
-              ]
-            else
+              ],
+            } else ...{
+              'inputs': t['inputs'],
               'fields': t['form']?['fields'],
+            },
           },
       ],
     };

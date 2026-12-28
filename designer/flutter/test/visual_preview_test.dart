@@ -529,6 +529,7 @@ void main() {
       final host = _Host()..layout = 'sidebar';
       final result = host.blocks.last['result'];
       result['columns'] = ['receipt_code'];
+      result['presentation'] = <String, dynamic>{};
       await host.show(t);
       final box = find
           .byWidgetPredicate(
