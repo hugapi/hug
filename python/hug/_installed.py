@@ -319,18 +319,167 @@ def _type_scope(module, use_stubs, revision):
     return None
 
 
+def _bindings(body):
+    """Only a single unconditional binding can establish a class identity."""
+    result = {}
+
+    def record(name, node):
+        result[name] = None if name in result else node
+
+    def visit(node, direct=False):
+        if isinstance(node, (ast.ClassDef, ast.FunctionDef, ast.AsyncFunctionDef)):
+            record(node.name, node if direct else None)
+        elif isinstance(node, (ast.Import, ast.ImportFrom)):
+            for alias in node.names:
+                record(
+                    alias.asname or alias.name.partition(".")[0],
+                    node if direct else None,
+                )
+        elif isinstance(node, ast.Name) and isinstance(node.ctx, (ast.Store, ast.Del)):
+            record(node.id, None)
+        elif direct and isinstance(node, (ast.Assign, ast.AnnAssign)):
+            targets = node.targets if isinstance(node, ast.Assign) else [node.target]
+            if len(targets) == 1 and isinstance(targets[0], ast.Name):
+                record(targets[0].id, node)
+            else:
+                for target in targets:
+                    visit(target)
+        else:
+            for child in ast.iter_child_nodes(node):
+                visit(child)
+
+    for stmt in body:
+        visit(stmt, True)
+    return {} if "*" in result else result
+
+
+def _reference(node, imports):
+    if isinstance(node, ast.AnnAssign):
+        root, dot, tail = ast.unparse(node.annotation).partition(".")
+        if imports.get(root, root) + dot + tail not in (
+            "typing.TypeAlias",
+            "typing_extensions.TypeAlias",
+        ):
+            return None
+    elif not isinstance(node, ast.Assign):
+        return None
+    return node.value
+
+
+def _class_aliases(tree, item, exports):
+    module = item["name"]
+    package = module if item["kind"] == "package" else module.rpartition(".")[0]
+    imports = _type_evidence._imports(tree, package)
+    bindings = _bindings(tree.body)
+    classes = {
+        name: node
+        for name, node in bindings.items()
+        if isinstance(node, ast.ClassDef) and _public(name)
+    }
+    aliases = {}
+    for name, node in bindings.items():
+        if not _public(name) or exports is not None and name not in exports:
+            continue
+        value = _reference(node, imports)
+        attr = ""
+        if isinstance(value, ast.Attribute) and _public(value.attr):
+            value, attr = value.value, value.attr
+        if not isinstance(value, ast.Name):
+            continue
+        source = bindings.get(value.id)
+        if not source or source.lineno >= node.lineno:
+            continue
+        if value.id in classes:
+            target, base = module, value.id
+        elif isinstance(source, ast.ImportFrom) and value.id in imports:
+            target, _, base = imports[value.id].rpartition(".")
+            if (
+                not _public(base)
+                or target.partition(".")[0] != module.partition(".")[0]
+            ):
+                continue
+        else:
+            continue
+        if len(aliases) >= 128:
+            item["diagnostics"].append("Stopped after 128 class alias candidates.")
+            break
+        aliases[name] = target, base, attr
+    return classes, aliases, imports
+
+
+def _typed_constructors(classes, symbols):
+    """Only fill a missing constructor on an actual runtime class."""
+    for name, cls in classes.items():
+        symbol = symbols.get(name)
+        if (
+            not symbol
+            or symbol["kind"] != "class"
+            or cls.decorator_list
+            or cls.keywords
+        ):
+            continue
+        if symbol["signature"] and symbol.get("constructor") != "object":
+            continue
+        members = _bindings(cls.body)
+        constructors = {"__init__", "__new__"}
+        # An unresolved conditional declaration cannot support object().
+        if symbol.get("constructor") == "object" and constructors.intersection(
+            members.keys() | _bindings(cls.type_only).keys()
+        ):
+            symbol.update(
+                signature="",
+                returns="",
+                reason="Unresolved constructor. Use a Python wrapper.",
+            )
+            del symbol["constructor"]
+        if constructors.intersection(members):
+            continue
+        methods = [
+            fn
+            for fn in cls.type_only
+            if isinstance(fn, ast.FunctionDef) and fn.name in constructors
+        ]
+        if (
+            len(methods) < 2
+            or len({fn.name for fn in methods}) != 1
+            or any(
+                not _stdlib._decorated(fn, "overload")
+                or len(fn.decorator_list) != 1
+                or not (fn.args.posonlyargs or fn.args.args)
+                for fn in methods
+            )
+        ):
+            continue
+        symbol.update(reason="", constructor="TYPE_CHECKING")
+        _stdlib._call(symbol, methods, True)
+        # Prefer an explicit scalar over a generic or object-only overload
+        # when the call shapes match. Keep declaration order for selection.
+        for index, variant in enumerate(symbol["variants"]):
+            if _stdlib._shape(dict(variant, kind="class")) == _stdlib._shape(
+                symbol
+            ) and all(
+                not field["required"]
+                or field["annotation"] in {"str", "int", "float", "bool"}
+                for field in variant["parameters"]
+            ):
+                symbol.update(variant, variant=index)
+                break
+
+
 def _read(item, use_stubs, revision, parents, visited, scopes):
     module = item["name"]
     path = Path(item["origin"])
     item.update(doc="", symbols=[], exports=None)
     if item["kind"] == "namespace":
         item["reason"] = "Namespace package. Choose a child module."
-        return
+        return {}
     symbols = {}
     exports = None
     links = {}
     lazy = {}
     blocked = {}
+    classes, aliases, imports = {}, {}, {}
+    origins = {}
     for stub in (False, True):
         try:
             if stub:
@@ -363,7 +512,17 @@ def _read(item, use_stubs, revision, parents, visited, scopes):
             )
             protected = {}
             _protect(tree, protected)
-            _stdlib._merge(item, symbols, tree, provenance, exports)
+            if not stub:
+                classes, aliases, imports = _class_aliases(tree, item, exports)
+                if len(parents) < 2:
+                    for target, _, _ in aliases.values():
+                        if target != module:
+                            links.setdefault(target, {})
+            # Retain the defining class internally even if only its alias is public.
+            visible = None if exports is None else exports | classes.keys()
+            _stdlib._merge(item, symbols, tree, provenance, visible)
+            if not stub:
+                _typed_constructors(classes, symbols)
             for name, reason in protected.items():
                 # A discarded, incompatible stub cannot add inputs to the
                 # selected implementation. Runtime binding is checked again.
@@ -392,8 +551,8 @@ def _read(item, use_stubs, revision, parents, visited, scopes):
                     _links(typed, item, exports, lazy, True)
         except (SyntaxError, ValueError, OSError, RecursionError) as exc:
             item["diagnostics"].append(str(exc))
-    for target, aliases in [*links.items(), *lazy.items()]:
-        deferred = lazy.get(target) is aliases
+    for target, reexports in [*links.items(), *lazy.items()]:
+        deferred = lazy.get(target) is reexports
         if target in parents:
             continue
         if len(visited) >= 64:
@@ -412,10 +571,12 @@ def _read(item, use_stubs, revision, parents, visited, scopes):
                     module,
                 ):
                     _record(revision, Path(parent["origin"]))
-            _read(origin, use_stubs, revision, (*parents, module), visited, scopes)
+            origins[target] = _read(
+                origin, use_stubs, revision, (*parents, module), visited, scopes
+            )
             for member in origin["symbols"]:
                 base, dot, tail = member["name"].partition(".")
-                for public in aliases.get(base, [base] if "*" in aliases else []):
+                for public in reexports.get(base, [base] if "*" in reexports else []):
                     if exports is not None and public not in exports:
                         continue
                     name = public + dot + tail
@@ -448,8 +609,47 @@ def _read(item, use_stubs, revision, parents, visited, scopes):
                 reason=blocked[name],
                 requires_own_interface=True,
             )
+    local = {
+        name: (cls, symbols[name], imports)
+        for name, cls in classes.items()
+        if name in symbols and symbols[name]["kind"] == "class"
+    }
+    origins[module] = local
+    holders = {}
+    for name, (target, base, attr) in aliases.items():
+        declarations = origins.get(target, {})
+        if base not in declarations or name in blocked or name not in symbols:
+            continue
+        holder, symbol, names = declarations[base]
+        original = base
+        if attr:
+            if symbol.get("requires_own_interface") or holder.decorator_list:
+                continue
+            if holder not in holders:
+                holders[holder] = _bindings(holder.body)
+            members = holders[holder]
+            ref = _reference(members.get(attr), names)
+            if not isinstance(ref, ast.Name) or ref.id not in declarations:
+                continue
+            cls, symbol, _ = declarations[ref.id]
+            if cls.lineno >= holder.lineno or (ref.id != attr and ref.id in members):
+                continue
+            original = ref.id
+        symbols[name] = dict(
+            symbol,
+            name=name,
+            original=original,
+            defined_in=target,
+            class_alias=True,
+            holder=(base, attr) if attr else None,
+        )
+    if exports is not None:
+        symbols = {
+            name: s for name, s in symbols.items() if name.partition(".")[0] in exports
+        }
     item["exports"] = sorted(exports) if exports is not None else None
     _stdlib._finish(item, symbols, exports)
+    return local
 
 
 def _links(tree, item, exports, links, stub):
@@ -514,6 +714,12 @@ def _protect(tree, blocked):
             if not prefix:
                 for child in node.body:
                     check(child, name + ".")
+                for child in getattr(node, "type_only", ()):
+                    if isinstance(child, ast.FunctionDef) and child.name in (
+                        "__init__",
+                        "__new__",
+                    ):
+                        check(child, name + ".")
             return
         args = node.args
         # A trailing implementation detail with a Python default can

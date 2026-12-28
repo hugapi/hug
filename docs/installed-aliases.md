@@ -1,0 +1,48 @@
+# Installed class aliases
+
+A package can give a class another public name without wrapping it.
+
+```python
+from typing import TypeAlias
+
+class Distance:
+    def __init__(self, value: float, unit: str = "m"):
+        self.value = value
+        self.unit = unit
+
+class Measures:
+    Length = Distance
+
+Length: TypeAlias = Measures.Length
+Span = Distance
+__all__ = ["Length", "Span"]
+```
+
+Inspection shows the two exported names and identifies `Distance` as the
+declaration behind each. The defining module can also supply the class or
+holder through an explicit same-package `from` import. A literal export
+list continues to filter the displayed names. Aliasing a constructor
+doesn't export its methods. Existing restrictions on authored interfaces,
+private inputs and sensitive defaults still apply.
+
+The reader follows one assignment and at most one class attribute, within
+the existing two-level, 64-target re-export traversal. It considers up to
+128 alias candidates per module. It needs a unique runtime class declaration
+in source. It doesn't execute factories, evaluate descriptors, follow alias
+chains or use type-only imports to establish identity. An unresolved
+assignment stays a value. Version and platform branches use the inspecting
+interpreter.
+
+A real class without an established constructor can supply a set of
+`__new__` or `__init__` overloads under `TYPE_CHECKING`. These are labelled
+as type evidence. A matching scalar input is preferred over an object
+input of the same call shape. Other alternatives remain selectable.
+When no signature is available, use a wrapper that states how to build
+the object. The reader does not choose a constructor from a list of bases.
+
+Only a trusted call imports the package. The worker checks the reviewed
+files, defining module, public binding, original class and any holder
+attribute before invoking the class. Python supplies omitted defaults.
+A stale signature that sends a value into a private or sensitive parameter
+is rejected. A successful call can still yield an opaque object in the
+result viewer.

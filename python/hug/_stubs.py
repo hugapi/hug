@@ -216,7 +216,8 @@ def _active(body, names, checking, type_only=None):
                     "." * node.level + f"{node.module}.{alias.name}"
                 )
         elif isinstance(node, ast.ClassDef):
-            node.body = list(_active(node.body, names.copy(), checking))
+            node.type_only = []
+            node.body = list(_active(node.body, names.copy(), checking, node.type_only))
         elif isinstance(node, ast.If):
             try:
                 active = bool(_condition(node.test, names, checking))

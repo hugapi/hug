@@ -51,6 +51,24 @@ def _load(module, data, symbol):
     owner = sys.modules[defining]
     if obj is None or obj is not vars(owner).get(original):
         raise _ReviewError(_MISMATCH)
+    if symbol.get("class_alias"):
+        if (
+            not isinstance(obj, type)
+            or obj.__qualname__ != original
+            or obj.__module__ != defining
+        ):
+            raise _ReviewError(_MISMATCH)
+        if holder := symbol.get("holder"):
+            base, attr = holder
+            cls = vars(owner).get(base)
+            if (
+                not isinstance(cls, type)
+                or cls.__module__ != defining
+                or cls.__qualname__ != base
+                or vars(cls).get(attr) is not obj
+                or _registered(cls)
+            ):
+                raise _ReviewError(_MISMATCH)
     # Packages may rewrite __module__ for a public API, and decorators
     # may replace a function with a cache or dispatcher. Require the same
     # binding in both modules and the actual function globals at the source.
@@ -91,7 +109,7 @@ def _load(module, data, symbol):
         )
     checked = [obj, implementation, getattr(obj, "__func__", None)]
     if isinstance(obj, type):
-        checked.extend([vars(obj).get("__init__"), vars(obj).get("__new__")])
+        checked.extend([obj.__init__, obj.__new__])
     if member:
         if not isinstance(obj, type) or member not in vars(obj):
             raise _ReviewError(_MISMATCH)
@@ -114,11 +132,15 @@ def _bind(fn, fields, values, prefix=""):
         )
     try:
         signature = shape(fn)
-        signature.bind(*args, **kwargs)
+        bound = signature.bind(*args, **kwargs)
     except (ValueError, TypeError):
         raise _ReviewError(
             "The live signature cannot accept this call. Review its inputs or adapt it."
         ) from None
+    # A stale overload can name an existing parameter while shifting its
+    # positional value into an earlier, undisclosed implementation input.
+    if any(name.startswith("_") or _sensitive(name) for name in bound.arguments):
+        raise _ReviewError("Private or sensitive inputs need a reviewed wrapper.")
     for field in fields:
         key = field["name"]
         if key.startswith("new.") != bool(prefix):
@@ -139,6 +161,12 @@ def _invoke(module, origin, call, values):
     symbol = next((s for s in data["symbols"] if s["name"] == call["name"]), None)
     if not symbol or symbol["kind"] != call["kind"]:
         raise _ReviewError(_MISMATCH)
+    if (
+        symbol.get("requires_own_interface")
+        or symbol["kind"] == "class"
+        and symbol["reason"]
+    ):
+        raise _ReviewError(symbol["reason"])
     obj, member = _load(module, data, symbol)
     # Re-read every reviewed source and stub after import. Rebuilding
     # the complete type graph twice can exhaust the call's CPU budget.
