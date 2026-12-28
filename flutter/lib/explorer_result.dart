@@ -17,6 +17,14 @@ extension _ResultBrowser on _LibraryExplorerState {
       children: [
         if (reply['preview']?['png'] case String png)
           _imagePreview(png, reply['preview']['text']),
+        if (partial)
+          Padding(
+            padding: const EdgeInsets.only(bottom: 8),
+            child: Text(
+              'Incomplete preview · Some data is omitted or hidden. Reuse is unavailable.',
+              style: TextStyle(color: colors.error),
+            ),
+          ),
         if (value is List || value is Map)
           _inspect('Inspect result', value, r'$', partial)
         else if (bytes is ExplorerData)
@@ -36,14 +44,6 @@ extension _ResultBrowser on _LibraryExplorerState {
             for (final entry in date.entries)
               _leaf(entry.key, entry.value, 'text.${entry.key}', partial),
           ]),
-        if (partial)
-          Padding(
-            padding: const EdgeInsets.only(bottom: 8),
-            child: Text(
-              'Incomplete preview · Some data is omitted or hidden. Reuse is unavailable.',
-              style: TextStyle(color: colors.error),
-            ),
-          ),
         if (reply['guidance'] case String guidance)
           Padding(
             padding: const EdgeInsets.only(bottom: 8),
@@ -108,20 +108,55 @@ extension _ResultBrowser on _LibraryExplorerState {
     };
   }
 
-  Widget _section(String title, List<Widget> children) => ExpansionTile(
-    tilePadding: EdgeInsets.zero,
-    childrenPadding: const EdgeInsets.only(left: 10),
-    expandedCrossAxisAlignment: CrossAxisAlignment.stretch,
-    title: Text(title),
-    children: children,
-  );
+  Widget _section(String title, List<Widget> children, {String? summary}) =>
+      ExpansionTile(
+        tilePadding: EdgeInsets.zero,
+        childrenPadding: const EdgeInsets.only(left: 10),
+        expandedCrossAxisAlignment: CrossAxisAlignment.stretch,
+        title: Text(title),
+        subtitle: summary == null
+            ? null
+            : Text(summary, maxLines: 1, overflow: TextOverflow.ellipsis),
+        children: children,
+      );
 
-  Widget _inspect(String label, Object? value, String path, bool partial) {
+  Widget _inspect(
+    String label,
+    Object? value,
+    String path,
+    bool partial, {
+    bool row = false,
+  }) {
     if (value is! List && value is! Map) {
       return _leaf(label, value, path, partial);
     }
     final entries = value is List ? value.asMap() : value as Map;
     final unit = value is List ? 'item' : 'key';
+    final children = [
+      for (final entry in entries.entries)
+        _inspect(
+          value is List ? '[${entry.key}]' : entry.key.toString(),
+          entry.value,
+          '$path[${jsonEncode(entry.key)}]',
+          partial,
+          row: value is List,
+        ),
+    ];
+    final leaves = path == r'$'
+        ? _leaves(value, path).toList()
+        : const <_ResultLeaf>[];
+    final sample = row
+        ? entries.entries
+              .take(3)
+              .map((entry) {
+                final cell = entry.value;
+                final text = cell is List || cell is Map
+                    ? '…'
+                    : _displayLeaf(cell);
+                return value is List ? text : '${entry.key}: $text';
+              })
+              .join(' · ')
+        : '';
     return _section(
       "$label · ${entries.length} $unit${entries.length == 1 ? '' : 's'}",
       [
@@ -136,17 +171,48 @@ extension _ResultBrowser on _LibraryExplorerState {
           ),
         if (path != r'$')
           _valueButton('View $path', value, path, partial)
+        else if (entries.isEmpty)
+          Text(
+            partial
+                ? 'No values are visible in this preview.'
+                : value is List
+                ? 'This list is empty.'
+                : 'This mapping is empty.',
+          )
         else
           const Text('Select a value to see its path and copy its text.'),
-        for (final entry in entries.entries)
-          _inspect(
-            value is List ? '[${entry.key}]' : entry.key.toString(),
-            entry.value,
-            '$path[${jsonEncode(entry.key)}]',
-            partial,
-          ),
+        if (leaves.length > 8)
+          _ResultSearch(
+            values: leaves,
+            open: (match) => _showValue(match.value, match.path, partial),
+            button: (match) => _valueButton(
+              '${match.path}  ·  ${match.text}',
+              match.value,
+              match.path,
+              partial,
+            ),
+            children: children,
+          )
+        else
+          ...children,
       ],
+      summary: sample.isEmpty ? null : sample,
     );
+  }
+
+  Iterable<_ResultLeaf> _leaves(Object? value, String path) sync* {
+    final entries = value is List
+        ? value.asMap()
+        : value is Map
+        ? value
+        : null;
+    if (entries == null || entries.isEmpty) {
+      yield (value: value, path: path, text: _displayLeaf(value));
+    } else {
+      for (final entry in entries.entries) {
+        yield* _leaves(entry.value, '$path[${jsonEncode(entry.key)}]');
+      }
+    }
   }
 
   // A rounded integer can otherwise leak through a parent copied as JSON.
@@ -157,12 +223,11 @@ extension _ResultBrowser on _LibraryExplorerState {
     _ => false,
   };
 
-  Widget _leaf(String label, Object? value, String path, bool partial) {
-    final text = _unsafeNumber(value)
-        ? 'See exact number below'
-        : jsonEncode(value);
-    return _valueButton('$label  ·  $text', value, path, partial);
-  }
+  String _displayLeaf(Object? value) =>
+      _unsafeNumber(value) ? 'See exact number below' : jsonEncode(value);
+
+  Widget _leaf(String label, Object? value, String path, bool partial) =>
+      _valueButton('$label  ·  ${_displayLeaf(value)}', value, path, partial);
 
   Widget _valueButton(String label, Object? value, String path, bool partial) =>
       TextButton(
@@ -242,6 +307,108 @@ extension _ResultBrowser on _LibraryExplorerState {
     ScaffoldMessenger.of(context)
       ..hideCurrentSnackBar()
       ..showSnackBar(SnackBar(content: Text(message)));
+  }
+}
+
+typedef _ResultLeaf = ({Object? value, String path, String text});
+
+class _ResultSearch extends StatefulWidget {
+  const _ResultSearch({
+    required this.values,
+    required this.open,
+    required this.button,
+    required this.children,
+  });
+
+  final List<_ResultLeaf> values;
+  final ValueChanged<_ResultLeaf> open;
+  final Widget Function(_ResultLeaf) button;
+  final List<Widget> children;
+
+  @override
+  State<_ResultSearch> createState() => _ResultSearchState();
+}
+
+class _ResultSearchState extends State<_ResultSearch> {
+  final search = TextEditingController();
+  final focus = FocusNode();
+
+  void clear() {
+    setState(search.clear);
+    focus.requestFocus();
+  }
+
+  @override
+  void dispose() {
+    focus.dispose();
+    search.dispose();
+    super.dispose();
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final query = search.text.toLowerCase();
+    final matches = query.isEmpty
+        ? const <_ResultLeaf>[]
+        : widget.values
+              .where(
+                (item) =>
+                    item.path.toLowerCase().contains(query) ||
+                    item.text.toLowerCase().contains(query),
+              )
+              .toList();
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.stretch,
+      children: [
+        Padding(
+          padding: const EdgeInsets.symmetric(vertical: 10),
+          child: CallbackShortcuts(
+            bindings: {
+              if (query.isNotEmpty)
+                const SingleActivator(LogicalKeyboardKey.escape): clear,
+            },
+            child: TextField(
+              focusNode: focus,
+              controller: search,
+              decoration: InputDecoration(
+                labelText: 'Find a path or value',
+                prefixIcon: const Icon(Icons.search),
+                suffixIcon: query.isEmpty
+                    ? null
+                    : IconButton(
+                        tooltip: 'Clear search',
+                        icon: const Icon(
+                          Icons.clear,
+                          semanticLabel: kIsWeb ? null : 'Clear search',
+                        ),
+                        onPressed: clear,
+                      ),
+              ),
+              onChanged: (_) => setState(() {}),
+              // Keep the query focused after returning from the value dialog.
+              onEditingComplete: () {},
+              onSubmitted: (_) {
+                if (matches.isNotEmpty) widget.open(matches.first);
+              },
+            ),
+          ),
+        ),
+        if (query.isEmpty)
+          ...widget.children
+        else ...[
+          Semantics(
+            container: true,
+            liveRegion: true,
+            child: Text(
+              matches.isEmpty
+                  ? 'No matches in the displayed values.'
+                  : "${matches.length} match${matches.length == 1 ? '' : 'es'} · Enter opens the first",
+            ),
+          ),
+          for (final match in matches) widget.button(match),
+        ],
+      ],
+    );
   }
 }
 
