@@ -32,6 +32,49 @@ class _WorkspaceState extends State<_ObjectWorkspace> {
   String? method, error;
   bool busy = false;
   bool expanded = false;
+  int generation = 0;
+
+  Future<void> _stop() async {
+    final active = generation;
+    final confirm = await showDialog<bool>(
+      context: context,
+      builder: (context) => AlertDialog(
+        title: const Text('Stop and discard all objects?'),
+        scrollable: true,
+        content: const Text(
+          'Stopping the Python process clears history and approvals. It cannot undo changes already made.',
+        ),
+        actions: [
+          TextButton(
+            autofocus: true,
+            onPressed: () => Navigator.pop(context),
+            child: const Text('Cancel'),
+          ),
+          FilledButton(
+            onPressed: () => Navigator.pop(context, true),
+            child: const Text('Stop and discard'),
+          ),
+        ],
+      ),
+    );
+    if (!mounted || confirm != true || !busy || active != generation) return;
+    generation++;
+    final reply = await widget.request({
+      'action': 'workspace',
+      'request': {'op': 'stop'},
+    });
+    if (!mounted) return;
+    setState(() {
+      busy = false;
+      objects = [];
+      result = null;
+      _draft('');
+      error = reply['ok'] == true
+          ? 'Stopped. Session objects and approvals were discarded.'
+          : 'Stop could not be confirmed. Check the session before continuing.';
+    });
+  }
+
   final formStart = GlobalKey();
   final previewStart = GlobalKey();
 
@@ -77,7 +120,8 @@ class _WorkspaceState extends State<_ObjectWorkspace> {
             _ => '[]',
           }
         : examples[name] ?? '[]';
-    kwargs.text = member && name == 'replace' && result?['type'] == 'date'
+    kwargs.text =
+        member && name == 'replace' && result?['type'] == 'datetime.date'
         ? '{"year":2028}'
         : '{}';
   }
@@ -88,11 +132,12 @@ class _WorkspaceState extends State<_ObjectWorkspace> {
       busy = true;
       error = null;
     });
+    final active = ++generation;
     final reply = await widget.request({
       'action': 'workspace',
       'request': request,
     });
-    if (!mounted) return;
+    if (!mounted || active != generation) return;
     setState(() {
       busy = false;
       if (reply['ok'] != true) {
@@ -583,6 +628,8 @@ class _WorkspaceState extends State<_ObjectWorkspace> {
     appBar: AppBar(
       title: const Text('Objects'),
       actions: [
+        if (kIsWeb && busy)
+          TextButton(onPressed: _stop, child: const Text('Stop')),
         IconButton(
           tooltip: 'Export Python',
           onPressed: busy ? null : () => _send({'op': 'source'}),

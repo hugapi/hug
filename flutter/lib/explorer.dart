@@ -9,6 +9,7 @@ part 'explorer_result.dart';
 part 'explorer_rows.dart';
 part 'object_workspace.dart';
 part 'adaptation.dart';
+part 'catalog_picker.dart';
 
 typedef ExplorerData = Map<String, dynamic>;
 
@@ -36,7 +37,8 @@ class _LibraryExplorerState extends State<LibraryExplorer> {
   FocusNode? lastInput;
   final resultFocus = FocusNode(skipTraversal: true);
   final detail = ScrollController();
-  late final catalog = (widget.inventory['modules'] as List? ?? [])
+  late ExplorerData inventory = widget.inventory;
+  late final catalog = (inventory['modules'] as List? ?? [])
       .cast<ExplorerData>()
       .toList();
   late final packages = {
@@ -48,7 +50,7 @@ class _LibraryExplorerState extends State<LibraryExplorer> {
   String? kind;
   final recent = <String>[];
   final runs = <(String, String)>[];
-  bool get external => widget.inventory['external'] == true;
+  bool get external => inventory['external'] == true;
   String get title =>
       external ? 'Installed Python libraries' : 'Python standard library';
   ExplorerData? get selectedModule =>
@@ -79,10 +81,10 @@ class _LibraryExplorerState extends State<LibraryExplorer> {
   @override
   void initState() {
     super.initState();
-    error = widget.inventory['error'];
-    final name = widget.inventory['module'] as String? ?? '';
+    error = inventory['error'];
+    final name = inventory['module'] as String? ?? '';
     if (name.isNotEmpty) {
-      _describe(name, initial: widget.inventory['symbol'] ?? '');
+      _describe(name, initial: inventory['symbol'] ?? '');
     }
   }
 
@@ -385,6 +387,57 @@ class _LibraryExplorerState extends State<LibraryExplorer> {
     onPressed: onPressed,
   );
 
+  void _workspace() {
+    final target = symbol == null
+        ? ''
+        : "${module!['name']}.${symbol!['name']}";
+    Navigator.push<void>(
+      context,
+      MaterialPageRoute(
+        builder: (_) => _ObjectWorkspace(target: target, request: _send),
+      ),
+    );
+  }
+
+  Future<void> _chooseCatalog() async {
+    final selected = await showDialog<String>(
+      context: context,
+      builder: (_) => _CatalogPicker(load: _send({'action': 'packages'})),
+    );
+    if (!mounted || selected == null || busy) return;
+    setState(() => busy = true);
+    final data = await _send({'action': 'catalog', 'target': selected});
+    if (!mounted) return;
+    setState(() {
+      busy = false;
+      if (data['error'] case String message) {
+        error = message;
+        return;
+      }
+      _clear();
+      inventory = data;
+      catalog
+        ..clear()
+        ..addAll((data['modules'] as List).cast<ExplorerData>());
+      packages.clear();
+      for (final item in catalog) {
+        final name = item['name'] as String;
+        if (name.contains('.')) {
+          packages.add(name.substring(0, name.lastIndexOf('.')));
+        }
+      }
+      modules.clear();
+      symbols.clear();
+      recent.clear();
+      runs.clear();
+      package = '';
+      kind = null;
+    });
+    if (data['module'] case String name when name.isNotEmpty) {
+      await _describe(name);
+    }
+  }
+
   Widget _browser(ThemeData theme) {
     final back = symbol != null || module != null || package.isNotEmpty;
     return CallbackShortcuts(
@@ -424,26 +477,24 @@ class _LibraryExplorerState extends State<LibraryExplorer> {
                       child: Text(title, style: theme.textTheme.titleLarge),
                     ),
                   ),
-                  if (widget.inventory['workspace'] == true)
+                  if (inventory['workspace'] == true && module == null)
+                    _iconAction(
+                      label: 'Switch libraries',
+                      icon: Icons.swap_horiz,
+                      onPressed: busy ? null : _chooseCatalog,
+                    ),
+                  if (inventory['workspace'] == true &&
+                      MediaQuery.sizeOf(context).width < 540)
+                    _iconAction(
+                      label: 'Objects',
+                      icon: Icons.layers_outlined,
+                      onPressed: busy ? null : _workspace,
+                    )
+                  else if (inventory['workspace'] == true)
                     TextButton.icon(
                       icon: const Icon(Icons.layers_outlined),
                       label: const Text('Objects'),
-                      onPressed: busy
-                          ? null
-                          : () {
-                              final target = symbol == null
-                                  ? ''
-                                  : "${module!['name']}.${symbol!['name']}";
-                              Navigator.push<void>(
-                                context,
-                                MaterialPageRoute(
-                                  builder: (_) => _ObjectWorkspace(
-                                    target: target,
-                                    request: _send,
-                                  ),
-                                ),
-                              );
-                            },
+                      onPressed: busy ? null : _workspace,
                     ),
                   if (kept != null)
                     _iconAction(
@@ -548,7 +599,7 @@ class _LibraryExplorerState extends State<LibraryExplorer> {
       }
     }
     if (library && query.length >= 2 && kind == null) {
-      final hints = widget.inventory['reviewed'] as Map? ?? {};
+      final hints = inventory['reviewed'] as Map? ?? {};
       for (final entry in hints.entries) {
         for (final member in (entry.value as List).cast<String>()) {
           final target = '${entry.key}.$member';
@@ -1204,6 +1255,12 @@ class _LibraryExplorerState extends State<LibraryExplorer> {
                   const Text(
                     'Enter opens the first match. Ctrl+F focuses search.',
                   ),
+                  if (inventory['workspace'] == true)
+                    TextButton.icon(
+                      onPressed: busy ? null : _chooseCatalog,
+                      icon: const Icon(Icons.inventory_2_outlined),
+                      label: const Text('Browse installed packages'),
+                    ),
                   _starters(),
                   const SizedBox(height: 24),
                   Text(
@@ -1401,7 +1458,7 @@ class _LibraryExplorerState extends State<LibraryExplorer> {
                     children: [_readable(_declaration(current))],
                   ),
                 ],
-                if (widget.inventory['workspace'] == true &&
+                if (inventory['workspace'] == true &&
                     symbol != null &&
                     current['kind'] != 'constant' &&
                     (current['signature'] ?? '') != '')

@@ -61,7 +61,12 @@ void main() {
     objects = [];
     await tester.pumpWidget(Application(request: request));
     await tester.pumpAndSettle();
-    await tap(tester, 'Objects');
+    if (find.byTooltip('Objects').evaluate().isNotEmpty) {
+      await tester.tap(find.byTooltip('Objects'));
+      await tester.pumpAndSettle();
+    } else {
+      await tap(tester, 'Objects');
+    }
     await tap(tester, 'Try PIL.Image.new');
     await tap(tester, 'Review and run');
   }

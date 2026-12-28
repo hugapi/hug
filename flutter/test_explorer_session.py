@@ -1,7 +1,7 @@
 """Exercise the installed Flutter adapter without a graphical session."""
 
 import unittest
-from unittest.mock import Mock
+from unittest.mock import Mock, patch
 
 from hug._flutter_explorer import _Session
 
@@ -33,6 +33,47 @@ class ExplorerSessionTests(unittest.TestCase):
         self.assertEqual(session.respond(message)["error"], "Approve first")
         workspace.request.assert_called_once_with(call)
         explorer.request.assert_called_once_with({"action": "inventory"})
+
+    def test_switch_reads_only_static_package_metadata(self):
+        workspace = Mock()
+        session = _Session(Mock(), workspace=workspace)
+        with (
+            patch(
+                "hug._distributions.discover",
+                return_value=[{"name": "Pillow", "roots": ["PIL"]}],
+            ),
+            patch("hug._explorer.Explorer") as explorer,
+        ):
+            self.assertEqual(
+                session.respond({"action": "packages"})["packages"][0]["roots"], ["PIL"]
+            )
+            for invalid in ("../PIL", "math", "PIL.Image"):
+                self.assertIn(
+                    "error", session.respond({"action": "catalog", "target": invalid})
+                )
+            explorer.assert_not_called()
+            explorer.return_value.request.return_value = {
+                "modules": [],
+                "external": True,
+            }
+            reply = session.respond({"action": "catalog", "target": "PIL"})
+            self.assertTrue(reply["external"])
+            explorer.return_value.request.assert_called_once_with(
+                {"action": "inventory"}
+            )
+        workspace.request.assert_not_called()
+
+    def test_only_explicit_stop_can_interrupt_an_invocation(self):
+        workspace = Mock()
+        workspace.request.return_value = {"ok": True, "objects": []}
+        session = _Session(Mock(), workspace=workspace)
+        with session.lock:
+            for op in ("reset", "list", "call"):
+                request = {"action": "workspace", "request": {"op": op}}
+                self.assertIn("error", session.respond(request))
+            reply = session.respond({"action": "workspace", "request": {"op": "stop"}})
+            self.assertTrue(reply["ok"])
+        workspace.request.assert_called_once_with({"op": "stop"})
 
     def test_busy_or_malformed_request_never_runs(self):
         explorer = Mock()

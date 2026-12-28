@@ -15,15 +15,50 @@ class _Session:
         self.explorer = explorer
         self.lock = threading.Lock()
 
+    def _catalog(self, message):
+        from . import _distributions
+        from ._explorer import Explorer
+
+        if message == {"action": "packages"}:
+            return {"packages": _distributions.discover("")}
+        target = message.get("target")
+        if (
+            set(message) != {"action", "target"}
+            or type(target) is not str
+            or not target.isidentifier()
+            or (target != "stdlib" and target in sys.stdlib_module_names)
+        ):
+            return {"error": "Choose the standard library or an installed package."}
+        try:
+            explorer = Explorer(target)
+        except ValueError as exc:
+            return {"error": str(exc)[:500]}
+        inventory = explorer.request({"action": "inventory"})
+        if "error" not in inventory:
+            self.explorer = explorer
+            self.adaptation = None
+        return dict(inventory, workspace=True)
+
     def respond(self, message):
         if not isinstance(message, dict):
             return {"error": "Expected an explorer request."}
         opening = message == {"action": "open"}
+        # A private browser may stop a blocked worker from a second request.
+        if self.workspace is not None and message == {
+            "action": "workspace",
+            "request": {"op": "stop"},
+        }:
+            return self.workspace.request(message["request"])
         # Several tabs can share a link. Never queue a second invocation.
         if not self.lock.acquire(blocking=False):
             reply = {"error": "Another request is running. Wait for it to finish."}
         else:
             try:
+                if self.workspace is not None and message.get("action") in (
+                    "packages",
+                    "catalog",
+                ):
+                    return self._catalog(message)
                 if self.workspace is not None and message.get("action") in (
                     "adapt",
                     "save_adapt",
