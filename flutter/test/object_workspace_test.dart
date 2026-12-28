@@ -93,6 +93,12 @@ void main() {
         if (!command.containsKey('approval')) {
           return {'ok': false, 'error': 'Approval required'};
         }
+        if (failed) {
+          return {
+            'ok': false,
+            'error': 'TypeError. Inspect before continuing.',
+          };
+        }
         final image = <String, dynamic>{
           'label': command['label'] ?? 'image${objects.length}',
           'type': preview?['kind'] == 'table'
@@ -252,7 +258,15 @@ void main() {
       await tester.tap(find.byTooltip('Manage session'));
       await tester.pumpAndSettle();
       await tap(tester, 'Operation history');
-      expect(find.text('PIL.Image.new → image0'), findsOneWidget);
+      expect(
+        find.descendant(
+          of: find.byType(AlertDialog),
+          matching: find.text('PIL.Image.new'),
+        ),
+        findsOneWidget,
+      );
+      expect(find.text('Result · image0'), findsOneWidget);
+      expect(find.text('Review Python export'), findsNothing);
       await tap(tester, 'Close');
       await tap(tester, 'paste');
       await tap(tester, 'Find matching objects');
@@ -349,6 +363,7 @@ void main() {
       await tester.enterText(fields.at(1), '[1e9999]');
       await tap(tester, 'Review and run');
       expect(find.text('Use finite JSON numbers.'), findsOneWidget);
+      expect(find.text('Review history'), findsNothing);
       await tester.enterText(fields.at(1), 'invalid');
       await tap(tester, 'Review and run');
       expect(find.textContaining('Use a JSON list'), findsOneWidget);
@@ -540,6 +555,46 @@ void main() {
     });
     expect(requests.where((request) => request['op'] == 'call'), hasLength(1));
   });
+
+  testWidgets(
+    'keyboard recovery reviews a failure without discarding or retrying the draft',
+    (tester) async {
+      await start(tester);
+      await tester.binding.setSurfaceSize(const Size(320, 640));
+      addTearDown(() => tester.binding.setSurfaceSize(null));
+      await tester.pumpAndSettle();
+      await tap(tester, 'Run once');
+      await tap(tester, 'resize');
+      final fields = find.byType(TextField);
+      await tester.enterText(fields.first, '[[0, 4]]');
+      await tester.enterText(fields.at(2), 'thumbnail');
+      failed = true;
+      await tap(tester, 'Review and run');
+      await tap(tester, 'Run once');
+      expect(find.textContaining('TypeError.'), findsOneWidget);
+      expect(find.text('Review history').hitTestable(), findsOneWidget);
+      expect(find.text('Review Python export'), findsNothing);
+      Future<void> key(LogicalKeyboardKey key) async {
+        await tester.sendKeyEvent(key);
+        await tester.pumpAndSettle();
+      }
+
+      await key(LogicalKeyboardKey.enter);
+      expect(requests.last, {'op': 'history'});
+      expect(find.text('Attempted name · image1'), findsOneWidget);
+      expect(find.text('failed · TypeError · Effects unknown'), findsOneWidget);
+      await key(LogicalKeyboardKey.tab);
+      await key(LogicalKeyboardKey.enter);
+      expect(requests.last, {'op': 'source'});
+      expect(find.text('Export earlier steps?'), findsOneWidget);
+      await key(LogicalKeyboardKey.enter);
+      expect(find.text('Export earlier steps?'), findsNothing);
+      expect(find.text('thumbnail'), findsOneWidget);
+      expect(find.text('[[0, 4]]'), findsOneWidget);
+      expect(requests.where((r) => r['op'] == 'invoke'), hasLength(1));
+      expect(requests.any((r) => r['prefix'] == true), isFalse);
+    },
+  );
 
   testWidgets('a stale grant never retries or silently reapproves', (
     tester,

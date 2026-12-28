@@ -35,6 +35,7 @@ class _WorkspaceState extends State<_ObjectWorkspace>
   final label = TextEditingController();
   final attribute = TextEditingController();
   final attributeFocus = FocusNode();
+  final recoveryFocus = FocusNode();
   final filter = TextEditingController();
   final references = <ExplorerData>[];
   final namedObjects = <String, ExplorerData>{};
@@ -43,6 +44,7 @@ class _WorkspaceState extends State<_ObjectWorkspace>
   final usedNames = <String>{};
   ExplorerData? result;
   String? error;
+  bool failedCall = false;
   // Inspecting another result must never retarget a prepared method.
   ({String method, String token, String label, String type, bool image})?
   receiver;
@@ -66,13 +68,18 @@ class _WorkspaceState extends State<_ObjectWorkspace>
     _describe();
   }
 
+  void _inputError(String message) {
+    setState(() {
+      failedCall = false;
+      error = message;
+    });
+  }
+
   Future<void> _describe({bool initial = false}) async {
     final name = target.text.trim();
     final dot = name.lastIndexOf('.');
     if (method == null && (dot <= 0 || dot == name.length - 1)) {
-      setState(
-        () => error = 'Enter a module and callable, such as PIL.Image.new.',
-      );
+      _inputError('Enter a module and callable, such as PIL.Image.new.');
       return;
     }
     await _send({
@@ -308,6 +315,7 @@ class _WorkspaceState extends State<_ObjectWorkspace>
   void dispose() {
     _disposeFields();
     attributeFocus.dispose();
+    recoveryFocus.dispose();
     for (final field in [target, args, kwargs, label, attribute, filter]) {
       field.dispose();
     }
@@ -359,6 +367,7 @@ class _WorkspaceState extends State<_ObjectWorkspace>
     }
     setState(() {
       busy = true;
+      failedCall = false;
       error = null;
     });
     final active = ++generation;
@@ -371,6 +380,12 @@ class _WorkspaceState extends State<_ObjectWorkspace>
       busy = false;
       if (reply['ok'] != true) {
         if (request['op'] == 'call' || request['op'] == 'invoke') {
+          failedCall = true;
+          WidgetsBinding.instance.addPostFrameCallback((_) {
+            if (mounted && recoveryFocus.context != null) {
+              recoveryFocus.requestFocus();
+            }
+          });
           description?['has_grant'] = false;
         }
         error = reply['error'] ?? 'Check the outcome before trying again.';
@@ -461,7 +476,7 @@ class _WorkspaceState extends State<_ObjectWorkspace>
       return;
     }
     if (reply['history'] case List steps) {
-      await showDialog<void>(
+      final export = await showDialog<bool>(
         context: context,
         builder: (context) => AlertDialog(
           title: const Text('Operation history'),
@@ -476,8 +491,13 @@ class _WorkspaceState extends State<_ObjectWorkspace>
                   crossAxisAlignment: CrossAxisAlignment.start,
                   children: [
                     _readable(
-                      "${step['callable']} → ${step['label']}",
+                      step['callable'],
                       style: Theme.of(context).textTheme.titleMedium,
+                    ),
+                    Text(
+                      step['status'] == 'failed'
+                          ? "Attempted name · ${step['label']}"
+                          : "Result · ${step['label']}",
                     ),
                     Text(
                       [
@@ -496,12 +516,19 @@ class _WorkspaceState extends State<_ObjectWorkspace>
           ),
           actions: [
             TextButton(
+              autofocus: true,
               onPressed: () => Navigator.pop(context),
               child: const Text('Close'),
             ),
+            if (steps.any((step) => step['status'] == 'failed'))
+              TextButton(
+                onPressed: () => Navigator.pop(context, true),
+                child: const Text('Review Python export'),
+              ),
           ],
         ),
       );
+      if (mounted && export == true) await _send({'op': 'source'});
     } else if (reply['suggestions'] case List hints) {
       await showDialog<void>(
         context: context,
@@ -646,9 +673,7 @@ class _WorkspaceState extends State<_ObjectWorkspace>
     final name = target.text.trim();
     final dot = name.lastIndexOf('.');
     if (method == null && (dot <= 0 || dot == name.length - 1)) {
-      setState(
-        () => error = 'Enter a module and callable, such as PIL.Image.new.',
-      );
+      _inputError('Enter a module and callable, such as PIL.Image.new.');
       return;
     }
     Object? positional, named;
@@ -682,24 +707,23 @@ class _WorkspaceState extends State<_ObjectWorkspace>
       literalArgs = jsonEncode(display(positional));
       literalKeywords = jsonEncode(display(named));
     } on JsonUnsupportedObjectError {
-      setState(() => error = 'Use finite JSON numbers.');
+      _inputError('Use finite JSON numbers.');
       return;
     } on FormatException catch (e) {
       if (!raw || (positional is List && named is Map)) {
-        setState(() => error = e.message);
+        _inputError(e.message);
         return;
       }
     }
     if (positional is! List || named is! Map) {
-      setState(
-        () => error =
-            'Use a JSON list for arguments and a JSON object for keywords.',
+      _inputError(
+        'Use a JSON list for arguments and a JSON object for keywords.',
       );
       return;
     }
     if (raw && namedObjects.keys.any(named.containsKey)) {
-      setState(
-        () => error = 'A keyword has both a literal and an object. Remove one before running.',
+      _inputError(
+        'A keyword has both a literal and an object. Remove one before running.',
       );
       return;
     }
@@ -807,6 +831,7 @@ class _WorkspaceState extends State<_ObjectWorkspace>
     if (busy) return;
     setState(() {
       busy = true;
+      failedCall = false;
       error = null;
     });
     final active = ++generation;
@@ -1855,20 +1880,32 @@ class _WorkspaceState extends State<_ObjectWorkspace>
           if (error != null)
             ConstrainedBox(
               constraints: BoxConstraints(
-                maxHeight: MediaQuery.sizeOf(context).height * .22,
+                maxHeight:
+                    MediaQuery.sizeOf(context).height *
+                    (failedCall ? .30 : .22),
               ),
               child: SingleChildScrollView(
-                child: Semantics(
-                  liveRegion: true,
-                  child: Padding(
-                    padding: const EdgeInsets.all(12),
-                    child: _readable(
-                      error!,
-                      style: TextStyle(
-                        color: Theme.of(context).colorScheme.error,
+                padding: const EdgeInsets.all(12),
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    Semantics(
+                      liveRegion: true,
+                      child: _readable(
+                        error!,
+                        style: TextStyle(
+                          color: Theme.of(context).colorScheme.error,
+                        ),
                       ),
                     ),
-                  ),
+                    if (failedCall)
+                      TextButton.icon(
+                        focusNode: recoveryFocus,
+                        onPressed: () => _send({'op': 'history'}),
+                        icon: const Icon(Icons.history),
+                        label: const Text('Review history'),
+                      ),
+                  ],
                 ),
               ),
             ),
