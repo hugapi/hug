@@ -116,3 +116,26 @@ On the command line, required method operands take precedence over optional
 constructor arguments. Use the constructor's `--new.` names to set optional
 values where named inputs are supported. The last example uses precision
 three and preserves the text `0.30`.
+
+## Inspect a value without opening a resource
+
+Try `ipaddress.IPv4Interface.with_netmask` with `192.0.2.1/24` in
+`new.address`. The result is `192.0.2.1/255.255.255.0`. A property runs
+only on explicit selection, with a fresh receiver. A reviewed constructor
+does not authorize its descriptors. Other examples include normalized
+fractions, CSV column names, path suffixes and the size of a packed record.
+
+`urllib.request.Request.header_items` inspects headers you supply.
+It never sends a request. `zipfile.ZipInfo.is_dir` checks an entry name
+such as `images/` without opening an archive. Openers, proxy changes,
+`ZipInfo.from_file`, archive extraction, formatter attribute traversal
+and doctest execution remain unavailable. Treat HTML diff results as
+text. Python accepts unescaped markup in the column descriptions.
+
+On CPython 3.12.16 with the trial inventory and bundled stubs, this
+receiver change added 2 constructor and 22 instance method forms.
+The 76 additional property reads are separate from the callable benchmark.
+A local installed-wheel probe ran each added operation with supplied
+data and checked for errors and truncation. The receiver tests assert
+representative results for each family, invalid input and adjacent denials.
+These checks did not exercise a rendered interface.

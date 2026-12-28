@@ -188,7 +188,7 @@ _EXPORTS = {
         "is_unicode_scalar_value parse_basic_str_escape parse_hex_char parse_key "
         "parse_key_part parse_literal_str parse_one_line_basic_str parse_multiline_str"
     ),
-    "types": "SimpleNamespace",
+    "types": "SimpleNamespace MappingProxyType",
     "typing": "get_args get_origin is_typeddict",
     "unicodedata": (
         "bidirectional category combining decimal decomposition digit east_asian_width "
@@ -210,6 +210,7 @@ _EXPORTS = {
     "xml.sax.saxutils": "escape unescape quoteattr",
     "xmlrpc.client": "escape",
     "zipfile._path.glob": "translate",
+    "zipfile": "ZipInfo",
     "zlib": "crc32 adler32 compress decompress",
 }
 
@@ -239,8 +240,7 @@ _DECIMAL = (
 )
 _PURE_PATH = (
     "as_posix as_uri is_absolute is_relative_to is_reserved joinpath match "
-    "relative_to with_name with_segments with_stem with_suffix "
-    "parts name stem suffix parent"
+    "relative_to with_name with_segments with_stem with_suffix"
 )
 # Avoid constructors with ambient effects even for formatting (ArgumentParser
 # uses terminal sizing and gettext). Keep local timezone and clock reads out.
@@ -252,7 +252,7 @@ _MEMBERS = {
     ("builtins", "frozenset"): _SET,
     ("builtins", "set"): _SET,
     ("builtins", "list"): "copy count index pop",
-    ("collections", "deque"): "count index pop popleft",
+    ("collections", "deque"): "copy count index pop popleft",
     ("builtins", "complex"): "conjugate",
     ("builtins", "dict"): "copy fromkeys get items keys pop values",
     ("builtins", "float"): "as_integer_ratio conjugate fromhex hex is_integer",
@@ -323,7 +323,9 @@ _MEMBERS = {
         "difflib",
         "SequenceMatcher",
     ): "find_longest_match get_matching_blocks get_opcodes get_grouped_opcodes ratio quick_ratio real_quick_ratio",
+    ("difflib", "HtmlDiff"): "make_table make_file",
     ("difflib", "Differ"): "compare",
+    ("doctest", "OutputChecker"): "check_output",
     ("doctest", "DocTestParser"): "parse get_examples",
     ("email.charset", "Charset"): "get_output_charset header_encode body_encode",
     ("email.header", "Header"): "encode",
@@ -382,18 +384,23 @@ _MEMBERS = {
         "lognormvariate normalvariate paretovariate randbytes randint randrange "
         "sample triangular uniform vonmisesvariate weibullvariate"
     ),
-    ("reprlib", "Repr"): "repr",
+    ("reprlib", "Repr"): "repr repr1 repr_dict repr_list repr_int repr_str",
     ("sched", "scheduler"): "empty",
     (
         "statistics",
         "NormalDist",
     ): "cdf from_samples inv_cdf overlap pdf quantiles samples zscore",
-    ("string", "Formatter"): "parse",
+    ("string", "Formatter"): "parse convert_field format_field",
     ("string", "Template"): "get_identifiers is_valid safe_substitute substitute",
     ("struct", "Struct"): "pack unpack unpack_from iter_unpack",
     ("tarfile", "TarInfo"): "isreg isfile isdir issym islnk ischr isblk isfifo isdev",
     ("textwrap", "TextWrapper"): "fill wrap",
     ("threading", "Event"): "is_set",
+    ("types", "MappingProxyType"): "copy get items keys values",
+    # Request only parses supplied URL and header data. No opener or handler.
+    ("urllib.request", "Request"): (
+        "get_full_url get_header get_method has_header header_items"
+    ),
     (
         "urllib.robotparser",
         "RobotFileParser",
@@ -410,11 +417,54 @@ _MEMBERS = {
     ),
     ("xmlrpc.client", "Marshaller"): "dumps",
     ("xml.sax.xmlreader", "InputSource"): "getSystemId getPublicId getEncoding",
+    ("zipfile", "ZipInfo"): "is_dir",
 }
+
+# Reading a descriptor can run code. Review it independently of methods,
+# even for a type whose constructor is already available.
+_IP_FLAGS = (
+    "is_global is_link_local is_loopback is_multicast is_private is_reserved "
+    "is_unspecified packed"
+)
+_INTERFACE = "hostmask ip with_hostmask with_netmask with_prefixlen"
+_PROPERTIES = {
+    ("array", "array"): "itemsize typecode",
+    ("builtins", "complex"): "imag real",
+    ("builtins", "memoryview"): "format itemsize nbytes shape strides",
+    ("csv", "DictReader"): "fieldnames",
+    ("datetime", "timedelta"): "days seconds microseconds",
+    ("email.headerregistry", "Address"): "addr_spec domain username",
+    ("fractions", "Fraction"): "denominator numerator",
+    ("ipaddress", "IPv4Address"): _IP_FLAGS,
+    ("ipaddress", "IPv6Address"): _IP_FLAGS
+    + " ipv4_mapped is_site_local scope_id sixtofour teredo",
+    ("ipaddress", "IPv4Interface"): _INTERFACE,
+    ("ipaddress", "IPv6Interface"): _INTERFACE + " is_loopback is_unspecified",
+    ("ipaddress", "IPv4Network"): "is_global",
+    ("ipaddress", "IPv6Network"): "is_site_local",
+    ("pathlib", "PurePath"): "anchor drive name parent parts root stem suffix suffixes",
+    ("statistics", "NormalDist"): "variance",
+    ("struct", "Struct"): "format size",
+    ("uuid", "UUID"): (
+        "bytes bytes_le clock_seq clock_seq_hi_variant clock_seq_low fields hex int "
+        "node time time_hi_version time_low time_mid urn variant version"
+    ),
+}
+_READABLE = {
+    (module, f"{owner}.{name}")
+    for (module, owner), names in _PROPERTIES.items()
+    for name in names.split()
+}
+
+
+def readable_property(module, name):
+    return (module, name) in _READABLE
+
 
 _REVIEWED = {
     (module, name) for module, names in _EXPORTS.items() for name in names.split()
 }
+_REVIEWED.update(_READABLE)
 _REVIEWED.update(
     (module, f"{owner}.{name}")
     for (module, owner), names in _MEMBERS.items()

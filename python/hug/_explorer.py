@@ -189,7 +189,7 @@ def _control(field):
 
 
 def _form(module, symbol, symbols, *, external=False):
-    from ._eligibility import permitted, receiver_result
+    from ._eligibility import permitted, readable_property, receiver_result
     from ._stdlib_inputs import adapt_field
 
     name = symbol["name"]
@@ -199,15 +199,8 @@ def _form(module, symbol, symbols, *, external=False):
     if (
         not external
         and symbol["kind"] == "property"
-        and module == "pathlib"
-        and name
-        in {
-            "PurePath.parts",
-            "PurePath.name",
-            "PurePath.stem",
-            "PurePath.suffix",
-            "PurePath.parent",
-        }
+        and reason == "Instance property. Read only."
+        and readable_property(module, name)
     ):
         reason = ""
     if external and reason == "Requires asynchronous execution.":
