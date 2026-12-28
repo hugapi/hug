@@ -108,6 +108,13 @@ pub struct Variant {
         skip_serializing_if = "Option::is_none"
     )]
     pub layout: Option<String>,
+    /// Direct child IDs to place first. Unlisted children follow in shared order.
+    #[serde(
+        default,
+        deserialize_with = "supplied",
+        skip_serializing_if = "Option::is_none"
+    )]
+    pub order: Option<Vec<String>>,
     #[serde(
         default,
         deserialize_with = "supplied",

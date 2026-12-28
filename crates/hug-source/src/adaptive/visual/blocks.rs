@@ -102,6 +102,18 @@ pub(super) fn check(
                         )));
                     }
                 }
+                if let Some(order) = &variant.order {
+                    let mut remaining: BTreeSet<_> =
+                        b.children.iter().map(|child| &child.id).collect();
+                    if !LAYOUTS.contains(&kind)
+                        || order.is_empty()
+                        || !order.iter().all(|id| remaining.remove(id))
+                    {
+                        return Err(invalid(&format!(
+                            "For {target}, order one or more direct children of a row, column or grid. Use each child ID only once."
+                        )));
+                    }
+                }
                 if variant.visible.is_some() {
                     if tab || container {
                         return Err(invalid("Change visibility on a leaf inside a column so its container or tab stays available."));
@@ -507,6 +519,85 @@ mod tests {
         assert!(validate(
             "grid",
             json!({"native":{"layout":"row"},"wide":{"layout":"column"}})
+        )
+        .unwrap_err()
+        .contains("tie"));
+    }
+
+    #[test]
+    fn target_order_preserves_partial_lists_and_resets_exactly() {
+        let symbols = crate::symbols_from_text(
+            std::path::Path::new("file.py"),
+            "def total(n: int): return n",
+        )
+        .unwrap();
+        let base = "[project]\r\nlayout = 'auto' # preserve\r\n";
+        let mut design: Design = serde_json::from_value(json!({"blocks":[{
+            "id":"panel","kind":"column",
+            "children":[
+                {"id":"intro","kind":"text","text":"First"},
+                {"id":"action","kind":"tool","target":"file.py:total"},
+                {"id":"details","kind":"text","text":"Details"}
+            ],
+            "variants":{"narrow":{"layout":"grid"},"web":{"gap":8}}
+        }]}))
+        .unwrap();
+        let original = plan(&symbols, base, "file.py", &design).unwrap();
+        design.blocks[0].variants.get_mut("web").unwrap().order =
+            Some(vec!["details".into(), "action".into()]);
+        let saved = plan(&symbols, &original, "file.py", &design).unwrap();
+        let mut reopened = describe(&symbols, &saved, "file.py").unwrap().design;
+        assert_eq!(reopened, design);
+        assert_eq!(plan(&symbols, &saved, "file.py", &reopened).unwrap(), saved);
+        reopened.blocks[0].variants.get_mut("web").unwrap().order = None;
+        assert_eq!(
+            plan(&symbols, &saved, "file.py", &reopened).unwrap(),
+            original
+        );
+    }
+
+    #[test]
+    fn target_order_requires_distinct_direct_children_and_unambiguous_selectors() {
+        let validate = |kind: &str, variants| {
+            let block: Block = serde_json::from_value(json!({
+                "id":"panel","kind":kind,"variants":variants,
+                "children":[
+                    {"id":"one","kind":"column","children":[{"id":"nested","kind":"spacer"}]},
+                    {"id":"two","kind":"spacer"}
+                ]
+            }))
+            .unwrap();
+            check(&[block], &BTreeSet::new(), "file.py", &BTreeSet::new())
+        };
+        for kind in LAYOUTS {
+            validate(
+                kind,
+                json!({"web":{"order":["two"]},"web+narrow":{"order":["one","two"]}}),
+            )
+            .unwrap();
+        }
+        for kind in ["stack", "tabs", "group", "card"] {
+            assert!(validate(kind, json!({"web":{"order":["two"]}}))
+                .unwrap_err()
+                .contains("direct children"));
+        }
+        for invalid in [
+            json!([]),
+            json!(["one", "one"]),
+            json!(["missing"]),
+            json!(["nested"]),
+            json!(["panel"]),
+        ] {
+            assert!(validate("column", json!({"web":{"order":invalid}})).is_err());
+        }
+        for invalid in [json!(null), json!("one"), json!([1])] {
+            assert!(
+                serde_json::from_value::<super::super::Variant>(json!({"order":invalid})).is_err()
+            );
+        }
+        assert!(validate(
+            "grid",
+            json!({"web":{"order":["one"]},"wide":{"order":["two"]}})
         )
         .unwrap_err()
         .contains("tie"));
