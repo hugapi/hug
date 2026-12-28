@@ -254,6 +254,8 @@ def pretty_json(content, **kwargs):
 
 def image(image_format, doc=None):
     """Dynamically creates an image type handler for the specified image type"""
+    # Pillow has no format called JPG
+    save_format = "JPEG" if image_format == "jpg" else image_format.upper()
 
     @on_valid("image/{0}".format(image_format))
     def image_handler(data, **kwargs):
@@ -264,7 +266,7 @@ def image(image_format, doc=None):
             if introspect.takes_all_arguments(data.save, "format") or introspect.takes_kwargs(
                 data.save
             ):
-                data.save(output, format=image_format.upper())
+                data.save(output, format=save_format)
             else:
                 data.save(output)
             output.seek(0)
