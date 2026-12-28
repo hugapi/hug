@@ -1,5 +1,6 @@
 """Exercise the installed Linux CLI in a real terminal with no graphical client."""
 
+import importlib.util
 import os
 import select
 import signal
@@ -133,33 +134,67 @@ class Terminal(unittest.TestCase):
         with self.launch("stdlib", status=130) as (process, slave):
             self.expect("Modules")
             self.assertFalse(termios.tcgetattr(slave)[3] & termios.ECHO)
-            self.send("f")
+            self.send("/")
             self.expect("Filter names")
             process.send_signal(signal.SIGINT)
 
-    def test_search_cancel_repair_and_back(self):
+    def test_live_dotted_search_repair_and_repeat(self):
         with self.launch("stdlib"):
-            self.expect("Modules")
-            self.send("fmath\r\rfsqrt\r\r\r-1\rr")
-            self.expect("Confirm action")
-            self.send("no\rryes\r")
+            self.expect("Type to search")
+            # Enter opens the best partial match without a filter dialog.
+            self.send("math.sq\r")
+            self.expect("Return the square root of x.")
+            self.expect("Run imports this module")
+            self.send("\r-1\rr")
             self.expect("Error")
-            self.send("\x1bOH\t\r\x15144\rryes\r")
+            self.send("\x1bOH\t\r\x15144\rr")
             self.expect("12.0")
-            self.send("bb")
-            self.expect("Python standard library")
+            self.send("\x1bOH\t\r\x1581\rr")
+            self.expect("9.0")
             self.send("q")
+
+    def test_list_letters_are_search_text_even_when_they_are_shortcuts(self):
+        with self.launch("stdlib"):
+            self.expect("Type to search")
+            self.send("q")
+            self.expect("queue")
+            self.send("\x15json\r")
+            self.expect("Module info")
+            self.send("fkbhixq")
+            self.expect("No matches")
+            self.send("\x15loadz\x7fs\r")
+            self.expect("json.loads")
+            self.send("q")
+
+    @unittest.skipUnless(importlib.util.find_spec("idna"), "needs installed idna")
+    def test_remember_external_call_and_revoke(self):
+        with self.launch("idna.encode"):
+            self.expect("Run idna.encode")
+            self.send("\rbücher.org\rr")
+            self.expect("[x] Remember for this session")
+            self.send(" yes\r")
+            self.expect("xn--bcher-kva.org")
+            self.send("r")
+            self.expect("[x] Remember for this session")
+            self.send("yes\r")
+            self.expect("Approved for this session")
+            self.send("\x1bOH\t\r\x15example.org\rr")
+            self.expect("example.org")
+            self.expect("Result")
+            self.send("tr")
+            self.expect("[x] Remember for this session")
+            self.send("\x1bq")
 
     def test_package_and_read_only_declaration(self):
         with self.launch("stdlib"):
             self.expect("Modules")
-            self.send("furllib\r\r")
+            self.send("urllib\r")
             self.expect("urllib.parse")
-            self.send("fparse\r\ri")
+            self.send("parse\r\x1bOQ")
             self.expect("parse.py")
-            self.send("\rbbf\x15os\r\rfsystem\r\r")
+            self.send("\r\x1b\x1b\x1b\x15os\rsystem\r")
             self.expect("Browse only")
-            self.send("rbq")
+            self.send("rq")
 
     def test_refuse_ambiguous_library_targets_before_import(self):
         marker = "from pathlib import Path\nPath('imported').touch()\n"
@@ -203,11 +238,13 @@ class Terminal(unittest.TestCase):
             self.send("\r")
             self.expect("math.log")
             self.send("\x1b")
-            self.expect("Filter  [f]  log")
+            self.expect("Filter  [/]  log")
+            self.send("\x1b")
+            self.expect("Type to search")
             self.send("\x1b")
             self.expect("Python standard library")
-            self.expect("Filter  [f]  math")
-            self.send("\x1b")
+            self.expect("Filter  [/]  math")
+            self.send("\x1b[21~")
 
     def test_overload_shortcut_stays_available_on_a_read_only_variant(self):
         with self.launch("itertools.accumulate"):
@@ -235,7 +272,7 @@ class Terminal(unittest.TestCase):
             self.expect("Signature 2 of 2")
             self.expect("object  ‹ required ›")
             self.expect("times  ‹ required ›  integer")
-            self.send("\rhello\r\r2\rryes\r")
+            self.send("\rhello\r\r2\rr")
             self.expect("Result")
             self.expect('"hello"')
             self.expect('"hello"')
@@ -257,7 +294,7 @@ class Terminal(unittest.TestCase):
                 self.expect("Run ")
                 for value in fields:
                     self.send("\r" + value + "\r")
-                self.send("ryes\r")
+                self.send("r")
                 self.expect("Result")
                 self.expect(expected)
                 self.send("q")

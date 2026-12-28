@@ -1,7 +1,7 @@
 """Drafts and explicitly copied results stay local to one terminal window."""
 
 import unittest
-from unittest.mock import Mock
+from unittest.mock import Mock, patch
 
 from hug._explorer import Explorer
 from hug._tui_explorer import Library
@@ -28,6 +28,21 @@ class TerminalExplorer(unittest.TestCase):
         self.assertIsNone(view.symbol)
         self.assertIn("No declaration", view.notice)
         screen.confirm.assert_not_called()
+
+    def test_partial_and_exact_dotted_queries_select_without_running(self):
+        view = Library(Explorer())
+        screen = Mock(index=0, top=0, rows=[])
+        for key in "math.sqrt":
+            view.key(screen, key)
+            screen.button.reset_mock()
+            view.render(screen)
+            if view.query in ("math.sq", "math.sqrt"):
+                screen.button.assert_any_call(
+                    "math.sqrt", view.lookup, screen, "math", "sqrt"
+                )
+        self.assertIsNone(view.module)
+        screen.confirm.assert_not_called()
+        screen.ask.assert_not_called()
 
     def test_blank_optional_text_uses_default_even_when_pasted(self):
         view = Library(Explorer("difflib.unified_diff"))
@@ -64,7 +79,54 @@ class TerminalExplorer(unittest.TestCase):
         self.assertEqual(view.title, "datetime.date")
         self.assertEqual(view.values, {})
         self.assertEqual(view.reply, {})
-        self.assertEqual(screen.confirm.call_count, 2)
+        screen.confirm.assert_not_called()
+
+    def test_external_approval_is_scoped_to_this_review_and_callable(self):
+        explorer = Mock()
+        explorer.request.side_effect = [
+            {
+                "module": "sample",
+                "symbol": "sqrt",
+                "external": True,
+                "modules": [{"name": "sample", "available": True, "reason": ""}],
+            },
+            {
+                "name": "sample",
+                "origin": "sample.py",
+                "revision": "one",
+                "symbols": [{"name": "sqrt"}],
+            },
+            *[{"result": 3, "truncated": False}] * 3,
+        ]
+        view = Library(explorer)
+        screen = Mock()
+        screen.confirm_library.side_effect = [
+            None,
+            "once",
+            "session",
+            None,
+            None,
+            None,
+            None,
+        ]
+        view.run(screen)
+        self.assertEqual(explorer.request.call_count, 2)
+        view.run(screen)
+        self.assertEqual(view.reply["result"], 3)
+        self.assertTrue(explorer.request.call_args.args[0]["trust"])
+        view.run(screen)
+        view.run(screen)
+        self.assertEqual(explorer.request.call_count, 5)
+        self.assertEqual(screen.confirm_library.call_count, 3)
+        for key, other in (("revision", "two"), ("origin", "other.py")):
+            with patch.dict(view.module, {key: other}):
+                view.run(screen)
+        with patch.dict(view.symbol, {"name": "another"}):
+            view.run(screen)
+        view.forget_approval(screen)
+        view.run(screen)
+        self.assertEqual(explorer.request.call_count, 5)
+        self.assertEqual(screen.confirm_library.call_count, 7)
 
     def test_copy_requires_confirmation(self):
         view = Library(Explorer("math.sqrt"))
@@ -93,7 +155,7 @@ class TerminalExplorer(unittest.TestCase):
         screen.choose.side_effect = [2, 1, 2, 0, 0]
         view.use_last(screen)
         self.assertEqual(view.values["new.iterable"], "[1, 2]")
-        self.assertEqual(screen.confirm.call_count, 2)
+        screen.confirm.assert_called_once()
         self.assertIn('["receiver"]', screen.choose.call_args.args[0])
         view.forget(screen)
         self.assertIsNone(view.last)

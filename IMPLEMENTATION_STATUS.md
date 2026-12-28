@@ -1,5 +1,14 @@
 # Implementation status
 
+**28 December 2026 · [Terminal explorer](docs/terminal-explorer.md).**
+Typing filters module and declaration lists immediately. Reviewed standard
+library calls run after an explicit Run action. Installed code still needs
+approval, with a checked option to remember it for this callable, origin
+and revision until forgotten or the explorer exits. The updated local
+preview passed 73 installed checks, including Linux pseudo-terminal runs
+for dotted search, input correction, one-time approval and revocation.
+The graphical clients and active beta were unchanged.
+
 **28 December 2026 · [Explorer docstrings](docs/explore-python.md).**
 Source and stub prose takes precedence over selected offline CPython 3.12
 docstrings. Only existing standard library declarations receive fallback

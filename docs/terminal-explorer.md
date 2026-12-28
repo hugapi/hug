@@ -3,20 +3,28 @@
 Run `hug tui stdlib` in a terminal with the Linux core wheel and Python
 with curses. No display, browser, Flutter installation or server is needed.
 
-1. Press **/** or **f**, type **math**, then press Enter to filter. Press Enter again
-   to open the selected module. At the top level, a filter also searches
-   dotted package names. With no filter, open a package to see its children.
-2. Press **i** for the module origin and documentation. Scroll with the
-   arrows and close with Esc. Filter again with **f**, enter **sqrt** and
-   open it. Check the signature above the inputs. Long signatures are clipped
-   to one line there. Scroll down to read the full declaration and documentation.
-3. Press Enter on **x**, type **144** and press Enter to apply. Press **r**
-   or select **Run**. Review the name, then type **yes** and press Enter.
-   Check for **12.0**. If validation fails, correct the input and run again.
-   Resizing or moving around never repeats a call.
-4. Press **Esc** or **b** to return to the filtered list. Clear a filter
-   with **/**, Ctrl+U and Enter. Esc at the library root exits. Press **q**
-   to quit from any list or form.
+1. Start typing **math.sq**. The list filters as you type. Press Enter
+   to open **math.sqrt**. You can also search for **sqrt** or open
+   **math** and type a name in its list of declarations.
+2. Read the description and signature. Press Enter on **x**, type **144**
+   and press Enter to apply. Press **r** or select **Run** to get **12.0**.
+   Reviewed standard library operations run locally without a second prompt.
+   Resizing, filtering and opening a match never run a call.
+3. Press **Esc** or **b** on the form to return to the list. In lists,
+   Backspace edits the filter, **Ctrl+U** or **Esc** clears it and **/**
+   opens the filter editor. With the filter empty, Esc goes back or exits
+   at the root. Use **F10** to quit from a list or **q** from a form.
+
+Letters are search text in module and declaration lists. Use **F2** for
+module information, **F3** for recent calls and **F4** to forget the last
+result. On a form the same actions use **i**, **h** and **x**.
+
+For an installed package such as `hug tui idna.encode`, check the callable
+and its origin before you type **yes** and press Enter. **Remember for this
+session** starts checked. Press Space or click the box to approve just one
+run. Approval applies to the same callable, origin and reviewed revision
+with any inputs for this terminal session. Press **t** on that form to
+forget approval. Closing the explorer clears all approvals.
 
 Press **F1** or **?** for the current shortcuts, including commands that
 do not fit in a narrow footer. **Ctrl+P** finds a control on the current
@@ -25,7 +33,7 @@ screen. On a form, **/** also finds a control.
 Try `hug tui itertools.repeat`. Press **o** to see the available signatures.
 Esc cancels and keeps your draft. Changing signatures clears the inputs and
 result. Choose the signature with **times**, enter **hello** and **2**, then
-run and confirm to see two copies of the text.
+press **r** to see two copies of the text.
 
 Start directly with `hug tui calendar` or `hug tui statistics.mean`. Try
 `[10, 20, 30]` for the mean. A **JSON or text** field tries JSON first.
@@ -39,7 +47,7 @@ with `new.`. Each run constructs a fresh object. No object survives a call.
 Browsing reads declarations without importing the selected target for
 inspection. A declaration or type hint does not grant permission to run.
 The shared explorer chooses which operations it supports and explains
-browse-only entries. Confirmed calls import code on this computer. Only
+browse-only entries. Running a call imports code on this computer. Only
 run code you trust. Results may be truncated. The terminal keeps inputs
 in the open form, including after an error. Closing the form discards them.
 Use [ordinary terminal applications](terminal.md) for local projects.

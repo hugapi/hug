@@ -63,6 +63,7 @@ class Screen:
         self.hits = []
         self.back = False
         self.stopped = False
+        self.typeahead = False
         self.colors = [
             0,
             curses.A_BOLD,
@@ -248,7 +249,9 @@ class Screen:
             5,
         )
         x = 0
-        self.shortcut("q", "Back" if self.back else "Quit", self.stop)
+        self.shortcut(
+            "F10" if self.typeahead else "q", "Back" if self.back else "Quit", self.stop
+        )
         if not self.back and "/" not in self.shortcuts:
             self.shortcut("/", "Find", self.jump_to)
         if getattr(app, "refreshable", True):
@@ -319,13 +322,26 @@ class Screen:
     def confirm(self, label):
         return self.dialog("Confirm action", [label], "Confirm")
 
+    def confirm_library(self, label):
+        """Return 'session', 'once' or None. Checking the box never runs code."""
+        return self.dialog("Trust installed code?", [label], "Confirm", remember=True)
+
     def ask(self, label, value="", *, secret=False, limit=4096):
         return self.dialog(
             label, [], "OK", value=str(value), secret=secret, limit=limit
         )
 
     def dialog(
-        self, title, lines, accept, *, value=None, secret=False, limit=4096, info=False
+        self,
+        title,
+        lines,
+        accept,
+        *,
+        value=None,
+        secret=False,
+        limit=4096,
+        info=False,
+        remember=None,
     ):
         win = self.window
         # Return control to Python periodically even when SIGINT arrives
@@ -365,6 +381,13 @@ class Screen:
             ]
             if secret:
                 body = ["Authorization"]
+            if remember is not None:
+                checkbox = len(body)
+                mark = "x" if remember else " "
+                body.extend(
+                    textwrap.wrap(f"[{mark}] Remember for this session (Space)", inner)
+                )
+                checkbox_end = len(body)
             if confirm:
                 body.append("Type yes or click Confirm")
             h = min(self.height - 1, 7 + len(body) + (0 if info else 2))
@@ -396,6 +419,9 @@ class Screen:
                     "  " + part,
                     2 if secret or (confirm and i == len(body) - 1) else 0,
                 )
+            if remember is not None:
+                for i in range(checkbox, checkbox_end):
+                    line(3 + i, "  " + body[i], 4)
             field = y + h - 5
             if not info:
                 shown = "•" * len(text) if secret else clean(text)
@@ -437,6 +463,9 @@ class Screen:
                     curses.curs_set(0)
             if key == curses.KEY_RESIZE:
                 continue
+            if remember is not None and key == " ":
+                remember = not remember
+                continue
             if key == "\x1b":
                 return None
             if key == curses.KEY_MOUSE:
@@ -450,10 +479,21 @@ class Screen:
                     continue
                 if my == y + 1 and x + w - 5 <= mx < x + w - 2:
                     return None
+                if (
+                    remember is not None
+                    and y + 3 + checkbox <= my < y + 3 + checkbox_end
+                    and x + 3 <= mx < x + w - 3
+                ):
+                    remember = not remember
+                    continue
                 if my == y + h - 2:
                     for left, right, ok in buttons:
                         if left <= mx < right:
-                            return (text if editing else True) if ok else None
+                            if not ok:
+                                return None
+                            if remember is not None:
+                                return "session" if remember else "once"
+                            return text if editing else True
                 if not info and my == field and x + 3 <= mx < x + w - 3:
                     pos = start
                     while (
@@ -467,6 +507,10 @@ class Screen:
                     continue
                 return True
             if key in ("\n", "\r", curses.KEY_ENTER):
+                if remember is not None:
+                    if text.lower() != "yes":
+                        return None
+                    return "session" if remember else "once"
                 return text if editing else text.lower() == "yes"
             if key in (curses.KEY_BACKSPACE, "\b", "\x7f") and pos:
                 text = text[: pos - 1] + text[pos:]
@@ -518,6 +562,7 @@ class Screen:
             self.rows = []
             self.labels = []
             self.commands = []
+            self.typeahead = False
             self.shortcuts = {}
             self.shortcut("F1", "Help", self.help, "?")
             app.render(self)
@@ -539,7 +584,11 @@ class Screen:
             key = {
                 "\x1b": "Esc",
                 curses.KEY_F1: "F1",
+                curses.KEY_F2: "F2",
+                curses.KEY_F3: "F3",
+                curses.KEY_F4: "F4",
                 curses.KEY_F5: "F5",
+                curses.KEY_F10: "F10",
                 curses.KEY_LEFT: "←",
                 curses.KEY_RIGHT: "→",
             }.get(c, c)
@@ -554,7 +603,9 @@ class Screen:
                     self.step(1)
             elif c in ("\t", curses.KEY_BTAB):
                 self.step(1 if c == "\t" else -1)
-            elif c in (curses.KEY_DOWN, "j", curses.KEY_UP, "k"):
+            elif c in (curses.KEY_DOWN, curses.KEY_UP) or (
+                not self.typeahead and c in ("j", "k")
+            ):
                 self.index += 1 if c in (curses.KEY_DOWN, "j") else -1
             elif c in (curses.KEY_NPAGE, curses.KEY_PPAGE):
                 self.scroll((self.height - 5) * (1 if c == curses.KEY_NPAGE else -1))

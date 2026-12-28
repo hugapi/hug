@@ -301,6 +301,25 @@ class PointerTests(unittest.TestCase):
             self.assertTrue(self.screen.confirm("Save?"))
             self.assertTrue(self.screen.confirm("Save?"))
 
+    def test_library_checkbox_needs_explicit_acceptance(self):
+        self.window.get_wch.side_effect = [
+            "\n",
+            " ",
+            "\x1b",
+            *"yes\n",
+            " ",
+            curses.KEY_RESIZE,
+            *"yes\n",
+            curses.KEY_MOUSE,
+            curses.KEY_MOUSE,
+        ]
+        self.assertIsNone(self.screen.confirm_library("Run?"))
+        self.assertIsNone(self.screen.confirm_library("Run?"))
+        self.assertEqual(self.screen.confirm_library("Run?"), "session")
+        self.assertEqual(self.screen.confirm_library("Run?"), "once")
+        with patch("hug.tui.mouse", side_effect=[("click", 18, 10), ("click", 63, 16)]):
+            self.assertEqual(self.screen.confirm_library("Run?"), "once")
+
     def test_masked_dialog_cancel_never_draws_secret(self):
         self.window.get_wch.side_effect = ["x", "y", "z", curses.KEY_MOUSE]
         with patch("hug.tui.mouse", return_value=("click", 17, 15)):

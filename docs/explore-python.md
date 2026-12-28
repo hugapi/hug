@@ -36,9 +36,9 @@ For the terminal see [keyboard instructions](terminal-explorer.md).
 ## Find an operation without its module name
 
 At the top level of the standard library, search for `isleap` or
-`most_common`. In the terminal, press **f** to filter, type the name and
-press Enter. Matching modules appear first. Starting with two characters,
-Hug also searches reviewed operation names. Choose `calendar.isleap`
+`most_common`. In the terminal, start typing to filter the list. Press Enter
+to open the selected match. Matching modules appear first. Starting with
+two characters, Hug also searches reviewed operation names. Choose `calendar.isleap`
 to inspect the declaration, then supply a year and choose **Run**.
 
 These names are shortcuts, not an inventory of every function. Availability

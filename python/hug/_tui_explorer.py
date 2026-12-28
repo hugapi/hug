@@ -1,5 +1,6 @@
 """Keyboard and pointer views over the local, static library catalog."""
 
+import curses
 import json
 from functools import partial
 
@@ -32,6 +33,7 @@ class Library:
         self.external = inventory.get("external", False)
         self.modules = {m["name"]: m for m in inventory["modules"]}
         self.reviewed = inventory.get("reviewed", {})
+        self.approvals = set()
         self.history = []
         self.recent = []
         self.last = None
@@ -289,12 +291,28 @@ class Library:
         self.open_symbol({**item, **item["variants"][index], "variant": index})
         self.focus = True
 
+    def approval_key(self):
+        return (
+            self.module["name"],
+            self.symbol["name"],
+            self.module["origin"],
+            self.module["revision"],
+        )
+
+    def forget_approval(self, s):
+        self.approvals.discard(self.approval_key())
+        s.message = "Approval cleared. The next run will ask again."
+
     def run(self, s):
-        if not s.confirm(
-            (f"Trust {self.module['origin']}? " if self.external else "")
-            + f"Run {self.title}? Imports Python code and can affect this computer."
-        ):
-            return
+        if self.external and self.approval_key() not in self.approvals:
+            choice = s.confirm_library(
+                f"Run {self.title}? Imports and calls Python with your account's access. "
+                f"Origin: {self.module['origin']}"
+            )
+            if choice not in ("once", "session"):
+                return
+            if choice == "session":
+                self.approvals.add(self.approval_key())
         self.reply = self.explorer.request(
             {
                 "action": "run",
@@ -354,7 +372,16 @@ class Library:
                 s.button(
                     f"{name}  ‹ {value} ›  {field_hint(field)}", self.edit, s, field
                 )
+            if not self.external:
+                s.paragraph("Run imports this module and calls Python locally.")
             s.button("Run " + self.title + "  [r]", self.run, s)
+            if self.external and self.approval_key() in self.approvals:
+                s.shortcut("t", "Forget approval", partial(self.forget_approval, s))
+                s.button(
+                    "Approved for this session · Forget approval  [t]",
+                    self.forget_approval,
+                    s,
+                )
             if self.reply:
                 if self.show_result:
                     s.index = len(s.rows)
@@ -414,34 +441,43 @@ class Library:
             self.focus = False
 
     def render(self, s):
-        if self.module:
+        s.typeahead = not self.symbol
+        if not self.symbol and self.query:
+            s.shortcut("Esc", "Clear", partial(self.key, s, "\x15"))
+        elif self.symbol:
             s.shortcut("Esc", "Back", partial(self.back, s), "b")
+        elif self.module:
+            s.shortcut("Esc", "Back", partial(self.back, s))
         if not self.symbol:
-            s.shortcut("/", "Filter", partial(self.search, s), "f")
+            s.shortcut("/", "Filter", partial(self.search, s))
         else:
             if not self.symbol["reason"]:
                 s.shortcut("r", "Run", partial(self.run, s))
             if self.symbol.get("variants"):
                 s.shortcut("o", "Overloads", partial(self.variant, s))
         if self.recent:
-            s.shortcut("h", "Recent", partial(self.reopen, s))
+            s.shortcut("h" if self.symbol else "F3", "Recent", partial(self.reopen, s))
         if self.symbol and not self.symbol["reason"]:
             if self.symbol["kind"] == "class":
                 s.shortcut("m", "Methods", partial(self.methods, s))
             if self.last and self.symbol["parameters"]:
                 s.shortcut("v", "Use result", partial(self.use_last, s))
         if self.last:
-            s.shortcut("x", "Forget result", partial(self.forget, s))
+            s.shortcut(
+                "x" if self.symbol else "F4", "Forget result", partial(self.forget, s)
+            )
         if self.module:
-            s.shortcut("i", "Module info", partial(self.about, s))
+            s.shortcut(
+                "i" if self.symbol else "F2", "Module info", partial(self.about, s)
+            )
         if self.symbol:
             self.form(s)
             return
         if self.module:
-            s.button("Back  [b]", self.back, s)
-        s.button("Filter  [f]  " + (self.query or "all names"), self.search, s)
+            s.button("Back", self.back, s)
+        s.button("Filter  [/]  " + (self.query or "Type to search"), self.search, s)
         if self.module:
-            s.button("Module info  [i]  " + self.module["origin"], self.about, s)
+            s.button("Module info  [F2]  " + self.module["origin"], self.about, s)
         if self.notice:
             s.paragraph(self.notice)
         name = self.module["name"] if self.module else ""
@@ -464,7 +500,11 @@ class Library:
             if not items:
                 continue
             items.sort(
-                key=lambda i: (i["name"].casefold() != query, i["name"].startswith("_"))
+                key=lambda i: (
+                    i["name"].casefold() != query,
+                    not i["name"].casefold().startswith(query),
+                    i["name"].startswith("_"),
+                )
             )
             s.heading(f"{group} · {len(items)}")
             self.first(s)
@@ -479,7 +519,7 @@ class Library:
                 for module, hints in self.reviewed.items()
                 for symbol in hints
                 if query in symbol.casefold()
-                or query == f"{module}.{symbol}".casefold()
+                or ("." in query and f"{module}.{symbol}".casefold().startswith(query))
             ]
             if matches:
                 s.heading(
@@ -487,13 +527,20 @@ class Library:
                 )
                 self.first(s)
                 for module, symbol in sorted(
-                    matches, key=lambda pair: pair[1].casefold() != query
+                    matches,
+                    key=lambda pair: (
+                        ".".join(pair).casefold() != query,
+                        pair[1].casefold() != query,
+                        not pair[1].casefold().startswith(query),
+                        len(pair[0]),
+                        pair,
+                    ),
                 ):
                     s.button(f"{module}.{symbol}", self.lookup, s, module, symbol)
                 return
         if not modules and not symbols:
             s.paragraph(
-                "No matches. Press f to change the filter."
+                "No matches. Backspace to edit or Esc to clear."
                 if query
                 else "No declarations."
             )
@@ -502,7 +549,18 @@ class Library:
                 self.focus = False
 
     def key(self, s, key):
-        pass
+        if self.symbol:
+            return
+        if key in (curses.KEY_BACKSPACE, "\b", "\x7f"):
+            self.query = self.query[:-1]
+        elif key == "\x15":
+            self.query = ""
+        elif isinstance(key, str) and key.isprintable() and len(self.query) < 128:
+            self.query += key
+        else:
+            return
+        s.message = ""
+        self.focus = True
 
     def tick(self, s):
         pass
