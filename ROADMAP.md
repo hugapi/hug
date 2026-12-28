@@ -1,8 +1,14 @@
 # Hug 3 delivery plan
 
-## Priority · portable persistence and synchronization
+## Priority · data modeling, portable persistence and synchronization
 
-[HOPE 334](https://github.com/hugapi/HOPE/blob/bed5b7a5cce0add9b7b1b3bd854322b3701b1018/all/HOPE-334--Portable-Persistence-and-Synchronization.md)
+[HOPE 335](https://github.com/hugapi/HOPE/blob/cb1bb7da45ac4bb47caaef08a96db986839d9d29/all/HOPE-335--First-Class-Data-Modeling-and-Relationships.md)
+is foundational alongside HOPE 334. Use the [linked journal](docs/linked-journal.md)
+to check stable identity, scoped reads and atomic relationship checks on
+both providers. Next verify migration with outstanding drafts and explicit
+recovery for failed dependencies before extending key strategies.
+
+[HOPE 334](https://github.com/hugapi/HOPE/blob/cb1bb7da45ac4bb47caaef08a96db986839d9d29/all/HOPE-334--Portable-Persistence-and-Synchronization.md)
 is foundational. Start with the [joint acceptance checklist](docs/portable-persistence.md#joint-acceptance-checklist).
 Keep a local journal useful independently. Verify the bounded authority
 on SQLite and emulated DynamoDB, then both studio hosts, recovery and

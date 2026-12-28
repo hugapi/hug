@@ -1,6 +1,7 @@
 # Start work on hug 3
 
-For the [portable persistence experiment](docs/portable-persistence.md)
+For [portable persistence](docs/portable-persistence.md) and the
+[linked journal](docs/linked-journal.md),
 keep the development wheel separate from the installed responsive trial.
 
 The [personal application trial](PERSONAL_PLATFORM.md#responsive-linux-update)

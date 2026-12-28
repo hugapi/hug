@@ -92,13 +92,42 @@ class Related:
         self.assertEqual(list(view.get_many([b, a, b])), [b, a])
         self.assertEqual(ref.resolve(a).record.title, "Same")
         with self.assertRaises(store.Conflict):
-            view.get_many([a, 1])
+            view.get_many([a, min({1, 2, 3} - {a, b})])
         self.assertEqual(self.sky.collection(self.a).snapshots().items, ())
+
+    def test_authority_rechecks_missing_target(self):
+        a = self.ari.add(self.a("Wheel"))
+        p = self.ari.add(self.p("Kim"))
+        self.ari.add(self.e(a, p, NOW))
+
+        def missing(request):
+            op = request.get("operation", {})
+            if op.get("table") == "events":
+                op["values"]["activity"] = min({1, 2, 3} - {a, p})
+            return self.server.connect("ari")(request)
+
+        receipts = self.ari.sync(missing)
+        self.assertEqual(
+            [r["state"] for r in receipts.values()],
+            ["confirmed", "confirmed", "failed"],
+        )
+        self.sky.sync(self.server.connect("sky"))
+        self.assertEqual(self.sky.collection(self.e).snapshots().items, ())
 
     def test_denied_pull_write_and_receipt_replay(self):
         self.ari.add(self.a("Clay"))
-        self.ari.sync(self.server.connect("ari"))
+        requests = []
+        send = self.server.connect("ari")
+
+        def remember(request):
+            requests.append(request)
+            return send(request)
+
+        self.ari.sync(remember)
+        self.assertEqual(send(requests[0])["state"], "confirmed")
         self.server.set_members("kiln", ["sky"])
+        with self.assertRaises(PermissionError):
+            send(requests[0])
         with self.assertRaises(PermissionError):
             self.ari.sync(self.server.connect("ari"))
         self.server.set_members("other", ["ari"])

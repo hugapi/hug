@@ -1,5 +1,13 @@
 # Implementation status
 
+**27 December 2026 · [HOPE 335 linked journal](docs/linked-journal.md).**
+The isolated installed core passed 124 Python checks across storage, references
+and synchronization, including 20 linked cases split between SQLite and Moto.
+Both studio hosts inspected the fictional records without opening the database.
+Independent Linux and Chromium clients reopened the synchronized local cache.
+The latest Rust metadata revision passed 353 source tests. No live service,
+physical phones, personal data, beta or installer changes were involved.
+
 **27 December 2026 · [QuickPython menu](PERSONAL_PLATFORM.md#quickpython-menu).**
 The optional companion supplies an explicit command manifest, without
 changing the core wheel or importing project code for discovery.

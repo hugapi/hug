@@ -55,7 +55,8 @@ def exercise(home, provider, order, definitions):
     client("ari").collection(Activity).update(key, 1, title="Blue glaze")
     client("ari").sync(server.connect("ari"))
     stale = client("sky").collection(Activity).update(key, 1, title="Old draft")
-    assert client("sky").sync(server.connect("sky"))[stale]["state"] == "conflict"
+    receipts = client("sky").sync(server.connect("sky"))
+    assert receipts[stale]["state"] == "conflict"
     for subject in order:
         cache = client(subject)
         for user, (project, person, entry) in expected.items():
