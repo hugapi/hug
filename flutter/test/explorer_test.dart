@@ -57,6 +57,30 @@ void main() {
                     'kind': 'method',
                     'reason': 'No static signature',
                   },
+                  {
+                    'name': 'Date',
+                    'kind': 'class',
+                    'parameters': [
+                      {'name': 'year', 'required': true, 'control': 'integer'},
+                    ],
+                  },
+                  {
+                    'name': 'Date.isoformat',
+                    'kind': 'method',
+                    'parameters': [
+                      {
+                        'name': 'new.year',
+                        'required': true,
+                        'control': 'integer',
+                      },
+                    ],
+                  },
+                  {
+                    'name': 'limit',
+                    'kind': 'constant',
+                    'value': '999',
+                    'reason': 'Read only',
+                  },
                 ],
               };
             case 'run':
@@ -148,4 +172,30 @@ void main() {
     expect(find.text('Run'), findsNothing);
     expect(calls.length, 2);
   });
+
+  testWidgets(
+    'filters, visible constructor reuse and constants do not call Python',
+    (tester) async {
+      await open(tester);
+      await tester.tap(find.text('extension · 1'));
+      await tester.pumpAndSettle();
+      await tester.tap(find.text('pkg.math'));
+      await tester.pumpAndSettle();
+      await tester.tap(find.text('Date'));
+      await tester.pumpAndSettle();
+      await tester.enterText(find.byType(TextField).last, '2024');
+      await tester.tap(find.text('Date.isoformat'));
+      await tester.pumpAndSettle();
+      expect(find.text('new.year'), findsOneWidget);
+      expect(find.text('2024'), findsOneWidget);
+      await tester.tap(find.text('limit'));
+      await tester.pumpAndSettle();
+      expect(find.text('999'), findsOneWidget);
+      expect(find.text('Run'), findsNothing);
+      await tester.tap(find.text('Modules'));
+      await tester.pumpAndSettle();
+      expect(find.text('Recently viewed'), findsOneWidget);
+      expect(calls.length, 2);
+    },
+  );
 }
