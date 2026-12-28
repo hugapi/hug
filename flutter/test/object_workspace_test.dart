@@ -29,7 +29,7 @@ void main() {
         objects.add(image);
         result = {
           ...image,
-          'members': ['resize', 'save'],
+          'members': ['resize', 'save', 'paste'],
           'preview': <String, dynamic>{
             'kind': 'image',
             'text': 'Image ${objects.length}',
@@ -44,6 +44,23 @@ void main() {
       'ok': true,
       'objects': [...objects],
       'result': ?result,
+      if (command['op'] == 'history')
+        'history': [
+          {
+            'label': 'image0',
+            'callable': 'PIL.Image.new',
+            'status': 'completed',
+            'replay': 'review',
+          },
+        ],
+      if (command['op'] == 'suggestions')
+        'suggestions': [
+          {
+            'parameter': 'im',
+            'type': 'Image',
+            'tokens': ['opaque0'],
+          },
+        ],
       if (command['op'] == 'source') 'source': 'from PIL import Image',
     };
   }
@@ -70,6 +87,48 @@ void main() {
     await tap(tester, 'Try PIL.Image.new');
     await tap(tester, 'Review and run');
   }
+
+  testWidgets(
+    'history, keyword suggestions and attribute approval are deliberate',
+    (tester) async {
+      await start(tester);
+      await tap(tester, 'Run once');
+      await tester.tap(find.byTooltip('Manage session'));
+      await tester.pumpAndSettle();
+      await tap(tester, 'Operation history');
+      expect(find.text('PIL.Image.new → image0'), findsOneWidget);
+      await tap(tester, 'Close');
+      await tap(tester, 'paste');
+      await tap(tester, 'Find matching objects');
+      expect(requests.last, {
+        'op': 'suggestions',
+        'name': 'paste',
+        'token': 'opaque0',
+      });
+      await tap(tester, 'Use image0 for im');
+      await tap(tester, 'Review and run');
+      expect(find.text('im = image0 · PIL.Image.Image'), findsOneWidget);
+      await tap(tester, 'Run once');
+      expect(requests.last['kwargs'], {
+        'im': {r'$ref': 'opaque0'},
+      });
+      await tester.tap(find.byTooltip('Read a field'));
+      await tester.pumpAndSettle();
+      await tester.enterText(find.byType(TextField).last, 'size');
+      await tap(tester, 'Read once');
+      expect(requests.last, {
+        'op': 'call',
+        'module': 'builtins',
+        'name': 'getattr',
+        'args': [
+          {r'$ref': 'opaque1'},
+          'size',
+        ],
+        'kwargs': {},
+        'approval': 'once',
+      });
+    },
+  );
 
   testWidgets(
     'no implicit approval, reuses the receiver, exports only on request',

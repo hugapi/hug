@@ -27,6 +27,7 @@ class _WorkspaceState extends State<_ObjectWorkspace> {
   final label = TextEditingController();
   final filter = TextEditingController();
   final references = <ExplorerData>[];
+  final namedObjects = <String, ExplorerData>{};
   List<ExplorerData> objects = [];
   ExplorerData? result;
   String? method, error;
@@ -107,6 +108,7 @@ class _WorkspaceState extends State<_ObjectWorkspace> {
 
   void _draft(String name, {bool member = false}) {
     references.clear();
+    namedObjects.clear();
     label.clear();
     method = member ? name : null;
     if (!member) target.text = name;
@@ -156,7 +158,87 @@ class _WorkspaceState extends State<_ObjectWorkspace> {
         if (result != null) _reveal(previewStart);
       }
     });
-    if (reply['source'] case String source) {
+    if (reply['history'] case List steps) {
+      await showDialog<void>(
+        context: context,
+        builder: (context) => AlertDialog(
+          title: const Text('Operation history'),
+          scrollable: true,
+          content: Column(
+            crossAxisAlignment: CrossAxisAlignment.start,
+            spacing: 12,
+            children: [
+              if (steps.isEmpty) const Text('No operations yet.'),
+              for (final step in steps)
+                Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    SelectableText(
+                      "${step['callable']} → ${step['label']}",
+                      style: Theme.of(context).textTheme.titleMedium,
+                    ),
+                    Text(
+                      "${step['status']} · ${step['replay'] == 'consequential' ? 'Review effects before replay' : 'Review before replay'}",
+                    ),
+                  ],
+                ),
+            ],
+          ),
+          actions: [
+            TextButton(
+              onPressed: () => Navigator.pop(context),
+              child: const Text('Close'),
+            ),
+          ],
+        ),
+      );
+    } else if (reply['suggestions'] case List hints) {
+      await showDialog<void>(
+        context: context,
+        builder: (context) => AlertDialog(
+          title: Text('Inputs for $method'),
+          scrollable: true,
+          content: Column(
+            crossAxisAlignment: CrossAxisAlignment.start,
+            spacing: 10,
+            children: [
+              const Text(
+                'Type names are hints. Check that the method accepts the chosen object by keyword.',
+              ),
+              if (hints.isEmpty)
+                const Text(
+                  'No simple type hints found. You can still append an object by position.',
+                ),
+              for (final hint in hints) ...[
+                Text(
+                  "${hint['parameter']} · ${hint['type']}",
+                  style: Theme.of(context).textTheme.titleMedium,
+                ),
+                if (hint['tokens'].isEmpty)
+                  const Text('No matching objects in this session.'),
+                for (final item in objects)
+                  if (hint['tokens'].contains(item['token']))
+                    TextButton(
+                      onPressed: () {
+                        setState(() => namedObjects[hint['parameter']] = item);
+                        Navigator.pop(context);
+                      },
+                      child: Text(
+                        "Use ${item['label']} for ${hint['parameter']}",
+                      ),
+                    ),
+              ],
+            ],
+          ),
+          actions: [
+            TextButton(
+              onPressed: () => Navigator.pop(context),
+              child: const Text('Close'),
+            ),
+          ],
+        ),
+      );
+    } else if (reply['source'] case String source) {
       await showDialog<void>(
         context: context,
         builder: (context) => AlertDialog(
@@ -240,7 +322,14 @@ class _WorkspaceState extends State<_ObjectWorkspace> {
       );
       return;
     }
+    if (namedObjects.keys.any(named.containsKey)) {
+      setState(
+        () => error = 'A keyword has both a literal and an object. Remove one before running.',
+      );
+      return;
+    }
     final action = method == null ? name : "${result!['label']}.$method";
+    final onceOnly = method == 'save' && result?['preview']?['kind'] == 'image';
     final approval = await showDialog<String>(
       context: context,
       builder: (context) => AlertDialog(
@@ -255,13 +344,22 @@ class _WorkspaceState extends State<_ObjectWorkspace> {
             ),
             if (method != null) Text("Receiver · ${result!['type']}"),
             SelectableText(
-              'Arguments · ${args.text}\nKeywords · ${kwargs.text}',
+              'Arguments · ${jsonEncode(positional)}\nKeywords · ${jsonEncode(named)}',
             ),
+            for (final entry in namedObjects.entries)
+              Text(
+                "${entry.key} = ${entry.value['label']} · ${entry.value['type']}",
+              ),
             for (final ref in references)
               Text("+ ${ref['label']} · ${ref['type']}"),
-            const Text(
-              'Session approval applies to this operation with other inputs until revoked or the session ends. Tabs using this private link share the session.',
-            ),
+            if (onceOnly)
+              const Text(
+                'Saving can overwrite an existing file. Check the destination before approving this write.',
+              )
+            else
+              const Text(
+                'Session approval applies to this operation with other inputs until revoked or the session ends. Tabs using this private link share the session.',
+              ),
           ],
         ),
         actions: [
@@ -270,14 +368,16 @@ class _WorkspaceState extends State<_ObjectWorkspace> {
             onPressed: () => Navigator.pop(context),
             child: const Text('Cancel'),
           ),
-          TextButton(
-            onPressed: () => Navigator.pop(context, 'previous'),
-            child: const Text('Use prior approval'),
-          ),
-          TextButton(
-            onPressed: () => Navigator.pop(context, 'session'),
-            child: const Text('Approve for session'),
-          ),
+          if (!onceOnly)
+            TextButton(
+              onPressed: () => Navigator.pop(context, 'previous'),
+              child: const Text('Use prior approval'),
+            ),
+          if (!onceOnly)
+            TextButton(
+              onPressed: () => Navigator.pop(context, 'session'),
+              child: const Text('Approve for session'),
+            ),
           FilledButton(
             onPressed: () => Navigator.pop(context, 'once'),
             child: const Text('Run once'),
@@ -300,9 +400,68 @@ class _WorkspaceState extends State<_ObjectWorkspace> {
         ...positional,
         for (final ref in references) {r'$ref': ref['token']},
       ],
-      'kwargs': named,
+      'kwargs': {
+        ...named,
+        for (final entry in namedObjects.entries)
+          entry.key: {r'$ref': entry.value['token']},
+      },
       if (label.text.trim().isNotEmpty) 'label': label.text.trim(),
       if (approval != 'previous') 'approval': approval,
+    });
+  }
+
+  Future<void> _attribute(ExplorerData item) async {
+    String field = '';
+    final name = await showDialog<String>(
+      context: context,
+      builder: (context) => AlertDialog(
+        title: Text("Read a field of ${item['label']}?"),
+        scrollable: true,
+        content: Column(
+          crossAxisAlignment: CrossAxisAlignment.stretch,
+          spacing: 14,
+          children: [
+            Text("Receiver · ${item['type']}"),
+            const Text(
+              'Python getattr can run a property and other code with your account’s access. Only approve a trusted public field.',
+            ),
+            TextField(
+              autofocus: true,
+              onChanged: (text) => field = text.trim(),
+              decoration: const InputDecoration(
+                labelText: 'Public field',
+                hintText: 'suffix',
+              ),
+            ),
+          ],
+        ),
+        actions: [
+          TextButton(
+            onPressed: () => Navigator.pop(context),
+            child: const Text('Cancel'),
+          ),
+          FilledButton(
+            onPressed: () => Navigator.pop(context, field),
+            child: const Text('Read once'),
+          ),
+        ],
+      ),
+    );
+    if (!mounted || name == null) return;
+    if (name.isEmpty || name.startsWith('_')) {
+      setState(() => error = 'Enter a public field name.');
+      return;
+    }
+    await _send({
+      'op': 'call',
+      'module': 'builtins',
+      'name': 'getattr',
+      'approval': 'once',
+      'args': [
+        {r'$ref': item['token']},
+        name,
+      ],
+      'kwargs': <String, dynamic>{},
     });
   }
 
@@ -347,6 +506,7 @@ class _WorkspaceState extends State<_ObjectWorkspace> {
         Text('Call Python', style: Theme.of(context).textTheme.titleLarge),
         TextField(
           controller: target,
+          onChanged: (_) => setState(() {}),
           decoration: InputDecoration(
             labelText: 'Module and callable',
             hintText: 'PIL.Image.new',
@@ -406,6 +566,11 @@ class _WorkspaceState extends State<_ObjectWorkspace> {
                 label: Text("+ ${ref['label']}"),
                 onDeleted: () => setState(() => references.removeAt(index)),
               ),
+            for (final entry in namedObjects.entries)
+              InputChip(
+                label: Text("${entry.key} = ${entry.value['label']}"),
+                onDeleted: () => setState(() => namedObjects.remove(entry.key)),
+              ),
             PopupMenuButton<ExplorerData>(
               tooltip: 'Append a live object',
               onSelected: (item) => setState(() => references.add(item)),
@@ -421,6 +586,15 @@ class _WorkspaceState extends State<_ObjectWorkspace> {
                 label: Text('Append object'),
               ),
             ),
+            if (method != null)
+              TextButton(
+                onPressed: () => _send({
+                  'op': 'suggestions',
+                  'token': result!['token'],
+                  'name': method,
+                }),
+                child: const Text('Find matching objects'),
+              ),
           ],
         ),
       TextField(
@@ -543,6 +717,14 @@ class _WorkspaceState extends State<_ObjectWorkspace> {
                   style: theme.textTheme.titleMedium,
                 ),
               ),
+              IconButton(
+                tooltip: 'Read a field',
+                icon: const Icon(
+                  Icons.manage_search,
+                  semanticLabel: kIsWeb ? null : 'Read a field',
+                ),
+                onPressed: () => _attribute(item),
+              ),
               TextButton(
                 onPressed: () => _forget(false),
                 child: const Text('Release'),
@@ -647,6 +829,7 @@ class _WorkspaceState extends State<_ObjectWorkspace> {
           ),
           onSelected: (op) => op == 'reset' ? _forget(true) : _send({'op': op}),
           itemBuilder: (_) => const [
+            PopupMenuItem(value: 'history', child: Text('Operation history')),
             PopupMenuItem(value: 'revoke', child: Text('Revoke approvals')),
             PopupMenuItem(value: 'reset', child: Text('Reset workspace')),
           ],
