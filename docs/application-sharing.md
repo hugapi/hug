@@ -148,6 +148,44 @@ system configuration. Other wheels can depend on additional system libraries
 or fixed paths. The [wheel archive](#offline-linux-recipient) below is a
 different option for recipients with an installed Python.
 
+### Send a function saved from an object session
+
+A [saved function](objects.md#turn-several-calls-into-a-function) is ordinary
+Python. Start a new Python process and call it before you pack it. Check
+the recorded imports and inputs for private data and any effects that a
+second call would repeat. Include the libraries used by the function, even
+when no wheel declares them as requirements.
+
+For example, a shop formats a price with Babel and replaces the nonbreaking
+space for printing. Its owner saved those two calls as `shop.py:price_tag`,
+then added optional shelf labels from `labels.csv`. The amount type lives
+in `shop.pyi`. The title and button live in `shop.hug.toml`. Selecting the
+function includes both files and its matching examples automatically.
+Add `--include labels.csv` to the [movable folder build](#a-movable-folder-with-python-included).
+
+On a trusted copy, `./launch run --amount 42 --locale en_US --labelled`
+prints `Price €42.00`. Use `./launch test --example shelf` to check that
+result beside the delivered CSV. Changing `Price` to `Sale` in
+`app/labels.csv` changes the output and fails that assertion. Restore the
+file to check the original again. Keep your edits when replacing a folder.
+
+For [interface checks](#review-and-replay-structured-examples), use the
+plain price. Those checks run in disposable directories without the CSV.
+With the MCP wheel missing, ordinary formatting still works. The suite
+reports `missing_dependency` for MCP and leaves six other checks unexecuted.
+Rebuild from a complete set of wheels matching the bundled Python.
+
+To repeat this acceptance test from the Hug checkout on Fedora x86-64,
+install Hug and Babel in the sender environment and have Bubblewrap
+available. Use a dedicated directory of trusted wheels for Hug, Hug Flutter,
+Babel, MCP and their dependencies. The rehearsal used Python 3.12,
+Babel 2.19.0 and MCP 1.30.0. It creates the session and both deliveries
+in temporary storage, moves the app twice and deletes the copies on exit.
+
+```sh
+python -IB tools/check_portable_function.py "$RUNTIME" "$WHEELS"/*.whl
+```
+
 ## Offline Linux recipient
 
 This option carries Hug and the wheels you choose. The receiving computer
