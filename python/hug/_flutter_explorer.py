@@ -5,6 +5,8 @@ import threading
 
 
 class _Session:
+    stdlib_explorer = True
+
     def __init__(self, explorer):
         self.explorer = explorer
         self.lock = threading.Lock()

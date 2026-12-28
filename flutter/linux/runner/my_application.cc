@@ -35,7 +35,9 @@ static void my_application_activate(GApplication* application) {
   // gtk_header_bar_set_show_close_button(header_bar, TRUE);
   // gtk_window_set_titlebar(window, GTK_WIDGET(header_bar));
 
-  gtk_window_set_title(window, "Application");
+  const bool explorer = g_strcmp0(g_getenv("HUG_STDLIB_EXPLORER"), "1") == 0;
+  gtk_window_set_title(window, explorer ? "Python standard library · Hug"
+                                        : "Application");
 
   g_autoptr(FlDartProject) project = fl_dart_project_new();
   fl_dart_project_set_dart_entrypoint_arguments(
