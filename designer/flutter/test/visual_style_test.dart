@@ -2,7 +2,9 @@ import 'dart:ui' show Tristate;
 
 import 'package:flutter/services.dart' show LogicalKeyboardKey;
 import 'package:flutter_test/flutter_test.dart';
+import 'package:hug_studio_flutter/controls.dart' show hugTheme;
 import 'package:hug_studio_flutter/projection.dart';
+import 'package:hug_studio_flutter/visual_block.dart';
 import 'package:hug_studio_flutter/visual_style.dart';
 import 'package:material_ui/material_ui.dart';
 
@@ -75,6 +77,102 @@ class Panel {
 }
 
 void main() {
+  testWidgets('Shared layout follows the inspector spacing guidance', (
+    t,
+  ) async {
+    Future<void> check(
+      double? spacing,
+      int? gap,
+      double across,
+      double down,
+    ) async {
+      await t.pumpWidget(
+        MaterialApp(
+          home: Scaffold(
+            body: HugVisualBlock(
+              node: {
+                'kind': 'grid',
+                if (gap != null) 'gap': gap,
+                'children': <Data>[
+                  for (final name in ['one', 'two', 'three'])
+                    {'kind': 'tool', 'id': name},
+                ],
+              },
+              render: (node) =>
+                  SizedBox(key: ValueKey('cell-${node['id']}'), height: 30),
+              spacing: spacing,
+            ),
+          ),
+        ),
+      );
+      Rect cell(String id) => t.getRect(find.byKey(ValueKey('cell-$id')));
+      expect(cell('two').left - cell('one').right, across);
+      expect(cell('three').top - cell('one').bottom, down);
+    }
+
+    await check(null, null, 20, 18);
+    await check(18, null, 18, 18);
+    await check(18, 0, 0, 0);
+    await check(null, null, 20, 18);
+  });
+
+  testWidgets('Reset restores automatic directional gaps, not uniform 18 px', (
+    t,
+  ) async {
+    final panel = Panel(t);
+    await panel.show();
+    final guide = find.textContaining(
+      '20 px between columns and 18 px between rows',
+    );
+    expect(guide, findsOneWidget);
+    expect(find.text('Inherits By direction from Automatic'), findsOneWidget);
+    await panel.choose('spacing', '18 px');
+    expect(panel.rules, {
+      'shared': {'spacing': 18},
+    });
+    expect(guide, findsNothing);
+    await panel.tap(find.byTooltip('Reset spacing'));
+    expect(panel.rules, isEmpty);
+    expect(guide, findsOneWidget);
+  });
+
+  testWidgets(
+    'Automatic corners keep role defaults until explicitly overridden',
+    (t) async {
+      final panel = Panel(t);
+      await panel.show();
+      for (final mode in Brightness.values) {
+        final theme = hugTheme(mode);
+        final card = theme.cardTheme.shape! as RoundedRectangleBorder;
+        final input = theme.inputDecorationTheme.border! as OutlineInputBorder;
+        final button =
+            theme.filledButtonTheme.style!.shape!.resolve({})!
+                as RoundedRectangleBorder;
+        expect(card.borderRadius, BorderRadius.circular(18));
+        expect(input.borderRadius, BorderRadius.circular(10));
+        expect(button.borderRadius, BorderRadius.circular(10));
+      }
+      const defaults = 'Cards use 18 px. Inputs and filled buttons use 10 px.';
+      expect(find.text(defaults), findsOneWidget);
+      expect(find.text('Inherits 12 px from Automatic'), findsNothing);
+      expect(find.text('Inherits By control from Automatic'), findsOneWidget);
+      await panel.choose('radius', '12 px');
+      expect(panel.rules, {
+        'shared': {'radius': 12},
+      });
+      await panel.tap(find.byTooltip('Reset corner radius'));
+      expect(panel.rules, isEmpty);
+      expect(find.text(defaults), findsOneWidget);
+      await panel.choose('radius', 'Custom corner radius');
+      expect(
+        t.widget<TextField>(find.byType(TextField)).controller!.text,
+        isEmpty,
+      );
+      await panel.tap(find.text('Cancel'));
+      expect(panel.writes, 2);
+    },
+  );
+
   testWidgets(
     'Copy resets reveal the original selector before less specific local styles',
     (t) async {

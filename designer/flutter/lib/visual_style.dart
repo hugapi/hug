@@ -23,8 +23,8 @@ const _defaults = {
   'accent': '#225E98',
   'font': 'system',
   'scale': 100,
-  'spacing': 18,
-  'radius': 12,
+  'spacing': 'by role',
+  'radius': 'by role',
   'density': 'standard',
   'emphasis': 'by role',
   'interaction': 'standard',
@@ -59,6 +59,8 @@ String _name(String target) => target == 'shared'
 
 String _value(String key, Object value) => switch (key) {
   'scale' => '$value%',
+  'spacing' when value == 'by role' => 'By direction',
+  'radius' when value == 'by role' => 'By control',
   'spacing' || 'radius' => '$value px',
   'accent' => value.toString(),
   _ => switch (value) {
@@ -325,7 +327,7 @@ class _VisualStyleState extends State<VisualStyle> {
                             child: choice(key, value),
                           ),
                         ),
-                      if (key == 'accent' || current is int)
+                      if (key == 'accent' || _options[key]!.first is int)
                         DropdownMenuItem<Object>(
                           value: 'custom',
                           child: Text('Custom ${label.toLowerCase()}'),
@@ -335,9 +337,8 @@ class _VisualStyleState extends State<VisualStyle> {
                         ? null
                         : (value) {
                             if (value == 'custom') {
-                              custom(key, current);
-                            } else if (key == 'emphasis' &&
-                                value == 'by role') {
+                              custom(key, current == 'by role' ? '' : current);
+                            } else if (value == 'by role') {
                               if (here) change(key, null);
                             } else if (value != null) {
                               change(key, value);
@@ -360,6 +361,15 @@ class _VisualStyleState extends State<VisualStyle> {
               : 'Inherits $inheritedText',
           style: Theme.of(context).textTheme.bodySmall,
         ),
+        if (!here && key == 'radius' && inherited.value == 'by role')
+          const Text('Cards use 18 px. Inputs and filled buttons use 10 px.'),
+        if (!here &&
+            key == 'spacing' &&
+            inherited.value == 'by role' &&
+            siteValue == null)
+          const Text(
+            'Automatic layouts use 20 px between columns and 18 px between rows. A group gap overrides both.',
+          ),
         if (siteValue != null)
           Text(
             'hug.site sets $label to ${sourceValue(key, siteValue)} across this module.'

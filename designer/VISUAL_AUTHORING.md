@@ -342,6 +342,8 @@ before saving.
 - [x] Trace result properties separately in each pane. Follow a view
   from another reader and detach it. Keep the reader and local search
   independent. See the field and result history checks below.
+- [x] Distinguish automatic geometry from an explicit uniform setting.
+  Measure grid cells after reset. Compare corners with the app theme.
 - [ ] Trace each inherited value from project through package, module,
   page, nested placement and target. Check ties, authored precedence,
   parent edits and individual resets. Verify intentional differences in
@@ -2652,3 +2654,25 @@ The dr isolated installation used studio wheel `c02ea513`, core
 `e763fe8d` and renderer `31b804c2` on protocol 28. All 293 studio Rust
 tests, 450 studio widget tests and 14 installed web host tests passed.
 The beta and laptop installer remain separate.
+
+### Automatic geometry after dr
+
+The inspector previously showed a uniform radius of 12 px and uniform
+spacing of 18 px when no such setting existed. Choosing one of those
+values explicitly could change the app without changing the number
+shown in studio.
+
+**By control** preserves 18 px card corners and 10 px corners for
+outlined inputs and filled buttons. **By direction** preserves a 20 px
+horizontal gap and an 18 px vertical gap in the automatic grid.
+Choosing 18 px explicitly makes both gaps 18 px. A local group gap of
+zero still wins. Reset removes the setting so a parent override or
+the automatic behavior takes effect. These descriptions are never
+written to the presentation file.
+
+The shared widget checks in `flutter/test/visual_style_test.dart`
+measure three actual grid cells before and after reset and check
+both light and dark app themes. They also exercise the custom numeric
+dialog with an unset radius, cancellation, and exact draft contents.
+All 453 studio widget tests and Flutter analysis passed. This inspector
+change follows the installed dr trial.
