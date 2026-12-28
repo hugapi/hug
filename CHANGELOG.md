@@ -11,6 +11,13 @@ Ideally, within a virtual environment.
 
 Changelog
 =========
+### 2.7.3 - December 28, 2026
+- HTTP service methods now forward URL parameters and honor the configured timeout. A per-call timeout takes precedence. Named fields such as `users/{id}` work alongside existing positional templates such as `users/{0[id]}`. Local service methods also forward URL parameters (#941).
+- Output format selection handles missing headers and media ranges such as `text/*`. A more specific media range determines the quality for that format, including explicit `q=0` exclusions. Missing Content-Type uses the configured fallback or returns 406 (#942).
+- Use Python 3.12 in the development Pipfile for Dependabot. The package's Python requirement is unchanged.
+
+Thanks to @itzzdev09 for both pull requests and their tests.
+
 ### 2.7.2 - December 28, 2026
 - `json_camelcase` preserves leading underscores, empty keys and names that are already camelCase (#943). Check clients that relied on the old key spellings. For example, `_id` now stays `_id` instead of becoming `_d`, and `updatedAt` stays `updatedAt` instead of becoming `updatedat`.
 - `jpg_image` now passes the JPEG format name to Pillow so RGB images save correctly (#944).
