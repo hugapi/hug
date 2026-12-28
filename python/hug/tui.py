@@ -328,7 +328,9 @@ class Screen:
         self, title, lines, accept, *, value=None, secret=False, limit=4096, info=False
     ):
         win = self.window
-        win.timeout(-1)
+        # Return control to Python periodically even when SIGINT arrives
+        # between the screen refresh and curses entering its blocking read.
+        win.timeout(1000)
         editing = value is not None
         confirm = not editing and not info
         text = value or ""
@@ -348,7 +350,10 @@ class Screen:
                 win.erase()
                 self.put(0, 0, "Resize terminal · Esc cancels", 1)
                 win.refresh()
-                key = win.get_wch()
+                try:
+                    key = win.get_wch()
+                except curses.error:
+                    continue
                 if key == "\x1b":
                     return None
                 if key == curses.KEY_MOUSE:
@@ -425,6 +430,8 @@ class Screen:
             win.refresh()
             try:
                 key = win.get_wch()
+            except curses.error:
+                continue
             finally:
                 with suppress(curses.error):
                     curses.curs_set(0)
