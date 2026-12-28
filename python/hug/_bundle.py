@@ -11,11 +11,13 @@ import stat
 import sys
 from pathlib import Path
 
+from ._stubs import find_stub, provenance
+
 _LIMIT = 2 * 1024 * 1024
 _FORMAT = "hug-source-1"
 _IDENTIFIER = r"[A-Za-z_][A-Za-z_0-9]*"
 _TARGET = re.compile(rf"({_IDENTIFIER})\.py(?::({_IDENTIFIER}))?")
-_FILE = re.compile(rf"{_IDENTIFIER}(?:\.py|\.hug\.toml|\.{_IDENTIFIER}\.hug\.json)")
+_FILE = re.compile(rf"{_IDENTIFIER}(?:\.pyi?|\.hug\.toml|\.{_IDENTIFIER}\.hug\.json)")
 
 
 def _read(path):
@@ -79,8 +81,22 @@ def _build(args):
     cases = path.with_suffix(f".{function}.hug.json") if function else None
     if cases and cases.exists():
         extras.append(cases.name)
-    for name in extras:
+    for name in [path.name, *args.include]:
         _check_name(name)
+        if not name.endswith(".py"):
+            continue
+        module = path.absolute().with_name(name)
+        adjacent = module.with_suffix(".pyi")
+        selected = find_stub(module.stem, module)
+        if selected and selected != adjacent:
+            raise ValueError(
+                f"{name} uses {provenance(selected)} declarations from {selected}. "
+                f"Review and copy them to {adjacent.name} beside {name}, then rebuild "
+                "with HUG_STUB_PATH unset and no matching stub package."
+            )
+        if selected or adjacent.is_symlink():
+            extras.append(adjacent.name)
+    for name in extras:
         if name not in files:
             files[name] = _read(path.parent / name)
             if sum(map(len, files.values())) > _LIMIT:
