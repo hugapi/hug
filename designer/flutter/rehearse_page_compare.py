@@ -63,6 +63,9 @@ def trial(root, browser, launcher):
     settings = """[appearance.project]
 version=1
 rules={shared={scale=110, accent="#225e98"}}
+[appearance."shelf.py"]
+version=1
+rules={narrow={scale=115}}
 [appearance."shelf.py:workshop"]
 version=1
 rules={narrow={scale=120}}
@@ -149,6 +152,24 @@ rules={wide={accent="#111122"}}
             assert ("shelf.py:workshop · narrow" in trace) == (index == 2), trace
             assert "Accent · #245c90" in trace and "Inherits #225e98" in trace, trace
             assert "private_example" not in trace and "#111122" not in trace
+            show = "Show all 3 text size sources"
+            earlier = "110% from project · shared"
+            if index == 2:
+                assert "Inherits 115% from shelf.py · narrow" in trace, trace
+                assert earlier not in trace, trace
+                click(page, show)
+                hide = "Hide earlier text size sources"
+                expect(button(page, hide)).to_be_enabled()
+                expanded = safe(page)
+                assert earlier in expanded, expanded
+                assert "private_example" not in expanded and "#111122" not in expanded
+                click(page, hide)
+                expect(button(page, show)).to_be_enabled()
+                assert earlier not in safe(page)
+            else:
+                expect(button(page, show)).to_have_count(0)
+                assert "shelf.py · narrow" not in trace, trace
+            assert operations == [], operations
             click(page, "Close")
         choose(page, 1, "size", "Desktop · 1280 × 800")
         size(page, 1, "Desktop", "1280 × 800")
