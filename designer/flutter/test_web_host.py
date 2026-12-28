@@ -503,6 +503,77 @@ class WebHost(unittest.TestCase):
         self.api("library", module="calendar")
         self.pipe.request.assert_called_once_with("library", module="calendar")
 
+    def test_helper_retirement_cancels_the_pending_launch(self):
+        project = self.root / "scope"
+        project.mkdir()
+        source = project / "app.py"
+        original = b"""import hug
+from pathlib import Path
+Path("imported").touch()
+
+def write(note: str) -> str:
+    return note
+
+def notes():
+    return hug.column(hug.heading("New"), hug.form(write,key="entry"))
+
+@hug.page("/desk")
+def desk():
+    return hug.column(hug.heading("Desk"), notes())
+"""
+        source.write_bytes(original)
+        scripts = Path(sysconfig.get_path("scripts"))
+        suffix = ".exe" if os.name == "nt" else ""
+        session = self.enterContext(
+            Session(
+                scripts / ("hug-studio" + suffix),
+                [
+                    "--project",
+                    str(project),
+                    "--hug",
+                    str(scripts / ("hug" + suffix)),
+                    "--hug-protocol",
+                    PROTOCOL_TAG,
+                ],
+                native=True,
+            )
+        )
+        self.server.session = Forms(session)
+
+        def page(catalog):
+            return next(
+                t.get("target", i)
+                for i, t in enumerate(catalog["targets"])
+                if t["name"] == "desk" and not t.get("removed")
+            )
+
+        index = page(self.api("project"))
+        for event in ("rescan", "actors"):
+            selected = {
+                "target": index,
+                "revision": self.api("open", target=index)["revision"],
+                "focus_node": "0.1.1/field/note",
+            }
+            review = self.api("runreview", surface="flutter_web", **selected)
+            self.assertEqual(review["page_context"]["focus"]["section"], "notes")
+            source.write_bytes(original.replace(b"notes()", b"new_notes()"))
+            self.assertEqual(page(self.api(event)), index)
+            source.write_bytes(original)
+            self.assertEqual(page(self.api("rescan")), index)
+            self.assertEqual(
+                self.api("open", target=index)["revision"], selected["revision"]
+            )
+            self.api(
+                "run",
+                expected=409,
+                approval=review["approval"],
+                trust=True,
+                target=index,
+                revision=selected["revision"],
+            )
+            self.assertFalse(self.api("runstatus")["running"])
+            self.assertEqual(set(project.iterdir()), {source})
+
     def test_real_forms_review_conflict_save_and_reopen_without_import(self):
         project = self.root / "project"
         project.mkdir()

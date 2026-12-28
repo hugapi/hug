@@ -164,7 +164,7 @@ snapshot. If that read fails, retry the read without submitting again.
 Disconnecting can restore an inferred relationship. Check the review
 before saving.
 
-## Acceptance checklist through build cn
+## Acceptance checklist through build co
 
 ### Code first
 
@@ -1560,6 +1560,25 @@ blocked launch before import. No form submitted. Stop closed the app.
 python -IB flutter/rehearse_section_focus.py "$studio"
 python -IB flutter/rehearse_section_focus_native.py "$studio" --chromium "$chromium"
 ```
+
+### Keep shared form approvals tied to visible helpers
+
+In the installed cn editor, renaming the helper, refreshing the
+catalog and restoring the original Python could leave a previous
+approval usable. The page itself remained visible throughout.
+Build co (studio `2ced6fe1`, wheel prefix `e132eacd`, same Flutter
+clients and core pair as cn) now retires the approval when the helper
+leaves scope. The installed regression checks both catalog refresh
+paths. Even with the original bytes and revision restored, the request
+returns 409, no project import occurs and no child starts. The previous
+build started a child in this disposable test. Open the placement again
+and review a fresh launch.
+
+All 286 Rust tests and 14 installed web host checks passed. The Run
+dialog also describes the limits of direct top-level import checks.
+The browser rehearsal checks whole-form focus by requiring both the
+textbox and the button inside the focused panel. A focused submit
+button alone fails that test.
 
 ### Move working forms into linked pages
 
