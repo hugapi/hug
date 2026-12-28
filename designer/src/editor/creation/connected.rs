@@ -249,6 +249,48 @@ def recent() -> list[Entry]:
     }
 
     #[test]
+    fn linked_forms_refuse_lookups_even_inside_records() {
+        let folder = tempfile::tempdir().unwrap();
+        let root = folder.path();
+        let mut payload = connected(root);
+        payload["intent"]["root"]["children"][1]["clear_on_success"] = json!([]);
+        let project = Project::discover(root).unwrap();
+        for owner in ["", ", owner='_owner'"] {
+            for parameter in ["ProjectID", "Draft"] {
+                let source = format!(
+                    r#"from dataclasses import dataclass
+from typing import Annotated
+import hug
+
+projects = dangerous()
+ProjectID = Annotated[int, hug.Reference(projects, label='title'{owner})]
+
+@dataclass
+class Draft:
+    project: ProjectID
+
+def save(title: {parameter}) -> int:
+    return 1
+"#
+                );
+                fs::write(root.join("actions.py"), source).unwrap();
+                let single = json!({"op":"create", "mode":"review","intent":payload["intent"]});
+                for request in [single, payload.clone()] {
+                    let err = api(&project, request).unwrap_err();
+                    // Dotted record parameters can already fail the ordinary
+                    // author planner before placement review.
+                    assert!(
+                        err.contains("record lookups")
+                            || (parameter == "Draft" && err.contains("original bindings")),
+                        "{parameter} {owner} {err}"
+                    );
+                    assert!(!err.contains("_owner"));
+                }
+            }
+        }
+    }
+
+    #[test]
     fn linked_controls_reject_unverified_publication_at_preview() {
         let folder = tempfile::tempdir().unwrap();
         let root = folder.path();

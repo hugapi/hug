@@ -148,6 +148,18 @@ pub(super) fn register(
     (ids.remove(0), ids)
 }
 
+// A lookup can expose collection labels or require a separate owner
+// check, even though its public parameter looks like an integer.
+pub(super) fn check_lookups(fields: &[hug_source::StaticField]) -> Result<(), String> {
+    for field in fields {
+        if field.reference {
+            return Err("Review record lookups and their access requirements in Python before adding this form.".into());
+        }
+        check_lookups(&field.item_fields)?;
+    }
+    Ok(())
+}
+
 fn sources(node: &Component, names: &mut BTreeSet<(String, String)>) {
     match node {
         Component::Column { children } | Component::Row { children } => {
@@ -389,6 +401,15 @@ impl Project {
             } => connected::plan(&inputs, intent, siblings, site.as_ref().ok_or(INVALID)?),
         }
         .map_err(|errors| errors.join(" "))?;
+        if !matches!(intent, Draft::Configured { actor: Some(_), .. }) {
+            let mut pending: Vec<_> = proposal.pages.iter().map(|page| &page.root).collect();
+            while let Some(node) = pending.pop() {
+                if node.kind == "form" {
+                    check_lookups(node.form_fields())?;
+                }
+                pending.extend(&node.children);
+            }
+        }
         let page = proposal.pages.first().ok_or(INVALID)?;
         if site.is_none() && proposal.pages.len() != 1 {
             return Err(INVALID.into());

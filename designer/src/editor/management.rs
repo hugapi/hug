@@ -550,6 +550,7 @@ impl<'a> CopyReview<'a> {
                     }
                 }
                 "form" => {
+                    super::creation::check_lookups(node.form_fields())?;
                     if let Some(route) = props.get("navigate_on_success") {
                         destinations.insert(&route.value);
                         self.success.insert(&route.value);
@@ -1339,6 +1340,37 @@ def home():
         let result = project.manage(id, rev, op, Mode::Review, None, false);
         assert_eq!(fs::read_to_string(file).unwrap(), source);
         result
+    }
+
+    #[test]
+    fn refuse_duplicating_reference_searches_and_private_lookup_requirements() {
+        for parameter in ["ProjectID", "Draft"] {
+            let source = format!(
+                r#"from dataclasses import dataclass
+from typing import Annotated
+import hug
+
+projects = dangerous()
+ProjectID = Annotated[int, hug.Reference(projects, label='title', owner='_owner')]
+
+@dataclass
+class Draft:
+    project: ProjectID
+
+def save(title: {parameter}) -> int:
+    return 1
+
+@hug.page("/")
+def home():
+    return hug.column(hug.form(save))
+"#
+            );
+            for operation in [copy(), duplicate()] {
+                let error = review(&source, false, operation).unwrap_err();
+                assert!(error.contains("record lookups"), "{error}");
+                assert!(!error.contains("_owner"));
+            }
+        }
     }
 
     #[test]
