@@ -1,22 +1,76 @@
 # Household Clock
 
-Use a fresh, writable copy of app.py in an empty folder. Use fictional
-entries only. Run `hug tui app.py`, add **Paint** with unit **ml** under
-Activities, then log 120 ml twice with a note on just one entry. In Journal,
-select a row and correct its note or quantity. A stale revision requires
-refreshing and choosing the row again. Start a timer with no quantity.
-Choose Done in Journal and enter the amount when you finish it.
+Use fictional entries in a fresh, writable folder containing only this
+example's app.py. The three clients below share demo.sqlite3 in that
+folder. Use one installed Hug environment with the paired Flutter client.
+If you already have a fictional journal from the earlier example, read
+**Upgrade a copy** before opening it with this version.
 
-Close the terminal and reopen the same folder with `hug ui app.py` or
-`hug web app.py` using the paired Flutter client. In Timeline, select Day,
-Week or Month, then apply **No note** to find completed entries that need
-context. Whitespace alone counts as empty. The new filter reads existing
-records without changing the database. Renaming Paint updates linked
-rows while keeping each logged unit. Cancelled timers stay out of totals.
+## Check the day's paint use
 
-The installed terminal rehearsal in tests/test_tui_application.py creates
-five entries totaling 480 ml, corrects a note, rejects stale edits, renames
-the activity Glaze and finishes a timer. No note selects one zero-ml entry.
+1. Run `hug tui app.py`. Press **4** for Activities. Use Tab to move and
+   Enter to edit or submit. Create **Paint** with unit **ml**, leaving
+   the timer settings at zero. Press **1** for Home. Open Activity, submit
+   an empty search and select Paint. Leave Action at Log. Record **120**
+   twice, with blank notes. Press **3** for Timeline. Expect two logs
+   totaling **240 ml**. Quit with **q**.
+2. In the same folder run `hug ui app.py`. In Journal choose Edit on the
+   latest row. Try **-10** for Quantity and press Correct. Check that the
+   error identifies the amount and the original row is unchanged. Replace
+   the draft amount with **150**, enter **Cabinet** for Note and press
+   Correct. Timeline now totals **270 ml**. Choose **With note** and
+   **Apply filters** to see one log of **150 ml**. Close the window.
+3. Run `hug web app.py`. Edit the Cabinet row in Journal. Set Review to
+   **Checked** and press Correct. In Timeline choose **Checked** under
+   Review and apply the filters. The **150 ml** result should stay visible
+   when you resize the browser. Stop the local server.
+4. Reopen `hug tui app.py`. In Timeline use Enter on Review to cycle
+   through **All**, **Pending** and **Checked**. Pending leaves **120 ml**
+   to check. **No note** also finds that entry. Whitespace counts as empty.
+   If another client saved a correction first, refresh Journal, select the
+   row again and compare the new values before resubmitting.
+
+Timeline groups completed logs by local finish time. Day shows separate
+hours, including both offsets when the clock goes back. Week starts on
+Sunday. Week and Month show daily totals. Add the rows for the period
+if the logs span multiple buckets. Renaming Paint to Glaze updates linked
+rows. Changing the activity unit leaves previous amounts in their original
+units. To time a job, use Start with no quantity. In Journal choose Done
+and enter the amount, including zero if appropriate. Running timers must
+finish before you check them. Cancelled entries stay out of totals.
+
+## Upgrade a copy
+
+The previous sample at `2b0eae17` had no review field. To rehearse this
+change, complete step 1 with that version. Stop all clients. Keep the
+original folder intact, including SQLite sidecars. Copy the whole folder
+to a new private location and replace only app.py there with this version.
+Use the same Python and Hug installation. From the copy, inspect the plan
+for this trusted example.
+
+```sh
+python -B -c 'from app import events; print(events.plan_migration())'
+```
+
+Expect only `review` and the existing event count (two in step 1).
+Stop on a different change or an unexpected count. Choose a new backup
+name. Apply once on the copy and continue at step 2.
+
+```sh
+python -B -c 'from app import events; print(events.migrate(backup="before.sqlite3"))'
+```
+
+Existing entries start **Pending**. Check IDs, revisions and amounts
+against the original. To go back, stop the clients and reopen the original
+folder with its earlier app.py. Keep any newer work separate.
+
+From the checkout, run these installed tests for the upgrade, clock
+changes, stale submissions, linked rename and timer completion.
+
+```sh
+python -IB tests/test_household_clock.py
+python -IB tests/test_tui_application.py
+```
 
 ## Send a movable Linux folder
 
