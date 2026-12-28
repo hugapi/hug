@@ -204,6 +204,118 @@ class Shipping(unittest.TestCase):
         for cost in self.phases():
             asyncio.run(exercise(cost))
 
+    def terminal(self, weight, keys, expected):
+        import pexpect
+
+        with pexpect.spawn(
+            str(HUG),
+            ["tui", TARGET],
+            cwd=str(self.project),
+            env={
+                "HOME": str(self.project),
+                "HUG_PYTHON": sys.executable,
+                "TERM": "xterm-256color",
+                "LC_ALL": "C.UTF-8",
+            },
+            dimensions=(30, 100),
+            encoding="utf8",
+            timeout=8,
+        ) as tty:
+            tty.expect_exact("Weight")
+            tty.send("\t\r" + weight + "\r" + keys)
+            if isinstance(expected, dict):
+                if tty.expect_exact(['"cost": ', "note is required."]):
+                    self.fail("TUI required optional note")
+                tty.expect_exact(str(expected["cost"]) + ",")
+                tty.expect_exact('"note": ' + json.dumps(expected["note"]))
+            else:
+                tty.expect_exact(expected)
+            tty.send("q")
+            tty.expect(pexpect.EOF)
+
+    def test_tui(self):
+        # After applying weight focus moves to International. Tab past
+        # Service and Note to explicitly set null, then past Reset to submit.
+        null = "\t\t\r\t\t\r"
+        for cost in self.phases():
+            self.terminal("10", "\t" + null, quote(12.5))
+            self.terminal("10", "\r" + null, quote(float(cost)))
+            self.terminal("10", "\t\r\t\r\t\t\rBox\r\r", quote(17.5, "Box"))
+            self.terminal("heavy", "\t" + null, "weight must be a finite number.")
+            for weight in ("-1", "99"):
+                self.terminal(weight, "\t" + null, "Could not confirm the result.")
+
+    def test_tui_omitted(self):
+        self.terminal("10", "\t" * 4 + "\r", quote(12.5))
+
+    def test_native(self):
+        for cost in self.phases():
+            subprocess.run(
+                [
+                    "/usr/bin/python3",
+                    "-I",
+                    Path(__file__).with_name("native.py"),
+                    HUG,
+                    str(cost),
+                ],
+                cwd=self.project,
+                check=True,
+                timeout=60,
+            )
+
+    def test_web(self):
+        from playwright.sync_api import expect, sync_playwright
+
+        sys.path.insert(0, str(ROOT / "flutter"))
+        from test_browser import click, session, type_in
+
+        def submit(expected):
+            click(page, "Quote Shipping")
+            if isinstance(expected, dict):
+                expected = json.dumps(expected, indent=2)
+            expect(page.get_by_text(expected, exact=True).first).to_be_attached()
+            self.assertNotIn(
+                "Internal courier failure", page.locator("body").aria_snapshot()
+            )
+
+        with (
+            sync_playwright() as driver,
+            driver.chromium.launch(executable_path=os.environ.get("CHROME")) as browser,
+        ):
+            for cost in self.phases():
+                with session(browser, [HUG, "web"], self.project, TARGET, 1280) as (
+                    page,
+                    actions,
+                ):
+                    failure = "Could not confirm the result. Check the outcome before trying again."
+                    click(page, "Load example")
+                    click(page, "Negative")
+                    expect(page.get_by_role("textbox", name="Weight")).to_have_value(
+                        "-1"
+                    )
+                    self.assertNotIn("quote_shipping", actions)
+                    submit(failure)
+                    type_in(page, "Weight", "10")
+                    submit(quote(12.5))
+                    type_in(page, "Weight", "heavy")
+                    submit("weight must be a finite number.")
+                    type_in(page, "Weight", "99")
+                    submit(failure)
+                    type_in(page, "Weight", "10")
+                    international = page.get_by_role("checkbox", name="International")
+                    international.dispatch_event("click")
+                    submit(quote(float(cost)))
+                    international.dispatch_event("click")
+                    click(page, "Service Standard")
+                    page.get_by_role("menuitem", name="Express").dispatch_event("click")
+                    page.get_by_role(
+                        "checkbox", name="Use null for Note"
+                    ).dispatch_event("click")
+                    expect(page.get_by_role("textbox", name="Note")).to_be_enabled()
+                    type_in(page, "Note", "Box")
+                    submit(quote(17.5, "Box"))
+                    self.assertEqual(actions, ["open"] + [TARGET] * 6)
+
 
 if __name__ == "__main__":
     os.environ["PYTHONDONTWRITEBYTECODE"] = "1"
