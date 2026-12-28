@@ -1,9 +1,9 @@
-"""Bounded, display-only annotation evidence. No runtime object resolution."""
+"""Bounded, static annotation evidence. No runtime object resolution."""
 
 import ast
 from importlib.util import resolve_name
 
-from . import _stubs
+from . import _stubs, _typed_dict
 from ._signatures import _hide_default
 
 _TYPING = {"typing", "typing_extensions", "collections.abc", "builtins"}
@@ -272,14 +272,25 @@ class _Expansion:
                     return node
                 scope = owner
                 if name in scope.classes:
+                    result = ast.Name(name, ast.Load())
                     if structure := _structure(scope, scope.classes[name]):
                         self.structures[scope.module + "." + name] = structure
-                    return ast.Name(name, ast.Load())
+                        if structure["kind"] == "TypedDict":
+                            result.typed_dict = scope, scope.classes[name]
+                    return result
                 if name in scope.aliases:
                     value = scope.aliases[name]
                     origin = {"name": scope.module + "." + name, "source": scope.source}
                     self.origins.append(origin)
                     if isinstance(value, ast.Call):
+                        if scope.qualified(value.func) in {
+                            "typing.TypedDict",
+                            "typing_extensions.TypedDict",
+                        }:
+                            self.structures[scope.module + "." + name] = {
+                                "kind": "TypedDict"
+                            }
+                            return ast.Name(name, ast.Load())
                         bound, constraints = _variable(scope, name, value)
                         if bindings:
                             if bound or constraints:
@@ -365,8 +376,8 @@ def enrich(item, scopes, load=lambda module: None):
     """Expand only visible signatures. Keep original text and alternatives intact."""
     cache = {}
 
-    def evidence(text, scope):
-        key = scope, text
+    def evidence(text, scope, *, input_field=False):
+        key = scope, text, input_field
         if key in cache:
             return cache[key]
         info = cache[key] = {}
@@ -399,6 +410,10 @@ def enrich(item, scopes, load=lambda module: None):
                 info["aliases"] = expansion.origins
             if expansion.structures:
                 info["structures"] = expansion.structures
+                if input_field and any(
+                    s["kind"] == "TypedDict" for s in expansion.structures.values()
+                ):
+                    info.update(_typed_dict.evidence(node))
         except (ValueError, SyntaxError, RecursionError, OverflowError):
             pass
         return info
@@ -414,6 +429,6 @@ def enrich(item, scopes, load=lambda module: None):
             continue
         for variant in [symbol, *symbol.get("variants", ())]:
             for param in variant["parameters"]:
-                param.update(evidence(param["annotation"], scope))
+                param.update(evidence(param["annotation"], scope, input_field=True))
             if info := evidence(variant["returns"], scope):
                 variant["return_type"] = info

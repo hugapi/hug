@@ -71,7 +71,11 @@ def type_details(evidence):
     for name, structure in evidence.get("structures", {}).items():
         yield f"{structure['kind']} {name}"
         for field, hint in structure.get("fields", {}).items():
-            yield f"  {field} · {hint}"
+            key = evidence.get("typed_dict", {}).get(field)
+            suffix = (
+                (" · required" if key["required"] else " · optional") if key else ""
+            )
+            yield f"  {field} · {hint}{suffix}"
         if members := structure.get("members"):
             yield "  Members " + ", ".join(members)
 
@@ -241,6 +245,16 @@ def _form(module, symbol, symbols, *, external=False):
         fields = []
         for field in prefix + params:
             hint = _hint(field)
+            if external:
+                issue = field.get("input_issue")
+                if "typed_dict" in field and field["kind"].startswith("VAR_"):
+                    issue = "Variadic TypedDict inputs are unsupported."
+                if issue:
+                    return {
+                        "reason": reason
+                        or f"{field['name']} — {issue} Write a wrapper.",
+                        "parameters": [],
+                    }
             if choices := _choices(hint):
                 field = dict(field, choices=choices)
             if hint.startswith(("Callable[", "type[")) or hint == "None":
@@ -252,7 +266,12 @@ def _form(module, symbol, symbols, *, external=False):
                 # Preserve Python defaults. Data-only forms cannot supply classes
                 # or callable objects. The full declaration remains visible.
                 continue
-            field = dict(field, control=_control(field))
+            field = dict(
+                field,
+                control="json"
+                if external and "typed_dict" in field
+                else _control(field),
+            )
             fields.append(
                 field if external or reason else adapt_field(module, name, field)
             )
@@ -394,6 +413,19 @@ class Explorer:
             or sum(map(len, values.values())) > 65536
         ):
             raise ValueError("Use only the displayed fields, up to 65536 characters.")
+        if self.external:
+            from ._typed_dict import convert
+
+            for field in form["parameters"]:
+                if "typed_dict" not in field:
+                    continue
+                key = field["name"]
+                raw = values.get(key, "")
+                if raw or field["required"]:
+                    try:
+                        convert(raw, field["typed_dict"])
+                    except ValueError as exc:
+                        return {"error": f"{key} — {exc}", "input_field": key}
         data = self.current[2]
         reply = _run(
             module,

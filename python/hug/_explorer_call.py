@@ -31,6 +31,10 @@ else:
 
 
 def _convert(field, raw):
+    if __package__ and "typed_dict" in field:
+        from ._typed_dict import convert
+
+        return convert(raw, field["typed_dict"])
     control = field["control"]
     if control == "choice":
         if raw not in field["choices"]:
@@ -96,6 +100,14 @@ def _arguments(fields, values, prefix="", *, operation=None):
         elif kind == "VAR_KEYWORD":
             if not isinstance(value, dict) or kwargs.keys() & value.keys():
                 raise ValueError(f"{key} needs a JSON object with distinct keys.")
+            # An omitted named object must not enter unvalidated via **kwargs.
+            if any(
+                "typed_dict" in other
+                and other["name"].startswith("new.") == bool(prefix)
+                and other["name"].removeprefix(prefix) in value
+                for other in fields
+            ):
+                raise ValueError("Supply TypedDict inputs through their named fields.")
             kwargs.update(value)
         elif kind == "KEYWORD_ONLY" or (gap and kind == "POSITIONAL_OR_KEYWORD"):
             kwargs[name] = value

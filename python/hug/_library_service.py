@@ -42,6 +42,8 @@ def _shapes(node, variables):
 
 
 def _operand(field):
+    if "typed_dict" in field:
+        return dict
     if field["kind"] == "VAR_POSITIONAL":
         return list
     if field["kind"] == "VAR_KEYWORD":
@@ -166,6 +168,11 @@ def select(target, *, trusted, overload=None):
                 **selection,
             }
         )
+        if "input_field" in reply:
+            key = next(
+                k for k, original in names.items() if original == reply["input_field"]
+            )
+            raise InputError(key, reply["error"])
         if "error" in reply:
             raise ValueError(
                 "The library call failed. Check inputs and review the selected origin."
