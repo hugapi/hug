@@ -121,6 +121,8 @@ The editor does not load the file. Flutter apps need a local PNG. Use an
 empty alternative only for decoration. Each destination checks its own
 access. For public pages, **Design** opens the destination in the editor.
 Follow the return link with the placement number to find the exact call.
+For a protected destination, [review a separate sign-in](run.md#test-a-protected-link)
+on the saved placement.
 
 ## Repair a missing menu destination
 

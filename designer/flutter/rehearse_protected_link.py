@@ -21,6 +21,8 @@ def first(request) -> str:
     raise PermissionError
 
 def second(request) -> str:
+    if request.authorization == "fictional-member":
+        return "Reader"
     with Path("access").open("a") as log:
         log.write("denied\\n")
     raise PermissionError
@@ -35,23 +37,48 @@ def review(*, _actor):
 """
 
 
-def trial(browser, launcher, root):
+SHARED = SOURCE.replace('hug.link("Staff only", "/review")', "guide()").replace(
+    '@hug.page("/"',
+    'def guide():\n    return hug.column(hug.link("Staff only", "/review"))\n\n@hug.page("/"',
+)
+
+
+PUBLIC = SHARED.replace(
+    '@hug.page("/", provide={"_actor":first})', '@hug.page("/")'
+).replace("def inbox(*, _actor):", "def inbox():")
+
+
+def trial(browser, launcher, root, source=SOURCE):
+    label = "Review separate sign-in"
+    if source != SOURCE:
+        label += " · /review"
     module = root / "desk.py"
-    module.write_text(SOURCE)
+    module.write_text(source)
     command = [launcher, "hug", "design", "--web", "--no-open", module.name]
     with visit(browser, root, command) as page:
         page.set_viewport_size({"width": 1440, "height": 1250})
         expect(button(page, "Open page inbox · desk.py")).to_be_enabled()
-        expect(button(page, "Review separate sign-in")).to_be_enabled()
-        module.write_text(SOURCE.replace('"_actor":second', '"_actor":first'))
-        click(page, "Review separate sign-in")
+        expect(button(page, label)).to_be_enabled()
+        module.write_text(source.replace('"_actor":second', '"_actor":first'))
+        click(page, label)
         expect(
             page.get_by_text("The protected link changed", exact=False)
         ).to_be_attached()
         click(page, "Back to link")
-        module.write_text(SOURCE)
+        if source != SOURCE:
+            module.write_text(
+                source.replace(", guide())", ', hug.text("Removed"), guide())')
+            )
+            click(page, label)
+            expect(
+                page.get_by_text("The protected link changed", exact=False)
+            ).to_be_attached()
+            expect(button(page, "Back to link")).to_be_enabled()
+            assert "Provider second" not in page.locator("body").aria_snapshot()
+            click(page, "Back to link")
+        module.write_text(source)
         for accept in (False, True):
-            click(page, "Review separate sign-in")
+            click(page, label)
             expect(
                 page.get_by_text("Provider second · desk.py", exact=True)
             ).to_be_attached()
@@ -72,10 +99,11 @@ def trial(browser, launcher, root):
                 with exchange(page, "op", "runreview") as origin:
                     click(page, "Browser")
                 original = origin.value.json()["result"]
-                assert (
-                    original["route"] == "/"
-                    and original["page_context"]["actor"]["name"] == "first"
-                )
+                assert original["route"] == "/"
+                if source == PUBLIC:
+                    assert not original.get("sign_in")
+                else:
+                    assert original["page_context"]["actor"]["name"] == "first"
                 click(page, "Cancel")
                 assert set(root.iterdir()) == {module}
                 continue
@@ -83,17 +111,17 @@ def trial(browser, launcher, root):
                 click(page, "Trust and run")
             running = launched.value.json()["result"]
             try:
-                deny(page, running, root)
+                deny(page, running, root, retry=True)
                 assert not (root / "first").exists()
             finally:
                 with exchange(page, "op", "stop") as stopped:
                     click(page, "Stop app")
                 assert stopped.value.json()["result"] == {"running": False}
-            expect(button(page, "Close")).to_be_enabled()
-            click(page, "Close")
+            expect(page.get_by_text("App stopped.", exact=True).first).to_be_attached()
+            button(page, "Close").click()
             click(page, "Back to link")
             expect(button(page, "Open page inbox · desk.py")).to_be_enabled()
-    assert module.read_text() == SOURCE
+    assert module.read_text() == source
 
 
 if __name__ == "__main__":
@@ -102,7 +130,14 @@ if __name__ == "__main__":
         sync_playwright() as driver,
         driver.chromium.launch() as browser,
     ):
-        trial(browser, Path(sys.argv[1]).resolve(), Path(directory))
+        for name, source in (
+            ("shared", SHARED),
+            ("direct", SOURCE),
+            ("public", PUBLIC),
+        ):
+            root = Path(directory) / name
+            root.mkdir()
+            trial(browser, Path(sys.argv[1]).resolve(), root, source)
     print(
-        "Verified stale refusal, separate review, fresh denial, stop and return to the source."
+        "Verified shared and direct stale refusal, separate review, fresh denial, authorized retry, stop and return to the source."
     )

@@ -265,7 +265,12 @@ before saving.
   public pages. Verify link and success return focus in Linux studio.
 - [x] Traverse shared display, form and table placements on public pages
   in both installed hosts. Refuse stale targets and exclude guarded links.
-- [ ] Verify navigation between guarded pages without disclosing restricted routes.
+- [x] From direct links and shared placements, review a fixed guarded
+  destination independently, cancel, deny and return to the source.
+  Verify an authorized retry in the browser app without showing the
+  destination content in studio.
+- [ ] Verify in-app navigation between guarded pages without disclosing
+  restricted routes. A separate app launch does not meet this check.
 - [x] Compare unsaved heading text, level, caption and site styles in two
   authored previews. Verify synthetic table scenes without reader calls.
 - [x] Bind a sketched collection to a compatible existing record reader
@@ -2104,3 +2109,36 @@ After creating the PNG, the Flutter app showed two images and restored
 both after Back. The semantic HTML site exposed two images with alt
 text and two links. Enter on the second link opened Tools. Tests use
 fictional files and do not change the beta or installer.
+
+### Protected links inside shared sections
+
+Build db (36c8f9ca, studio wheel prefix 41589ead, da app pair) added
+[separate sign-in review](docs/run.md#test-a-protected-link) for fixed
+links inside display helpers. The preceding cz wheel offered this
+review only on a direct link. The shared-link check failed there.
+Reopening the saved origin must still show the same placement, visible
+helper and destination. The destination needs a fresh review and its
+own provider. Never transfer an existing identity, form or draft.
+
+All 435 widget and 14 installed web host checks passed. The 25 route
+tests include shifted placements, missing helpers, changed guards,
+recovery and reduced scope. The independent review noted a gap for a
+public origin. The installed Chromium exercises now include both cases.
+
+* `flutter/rehearse_protected_link.py` opened direct and shared guarded
+  links and a shared link from a public origin. Changing the provider or
+  moving the call after opening caused refusal before import. Canceling
+  restored the source Run review. A fresh browser launch denied the
+  first sign-in and accepted a fictional second one. Only the running
+  application showed the protected heading. The original provider
+  sentinel remained absent. Stop returned to the original page.
+* `flutter/rehearse_page_run_native.py` checked the guarded direct and
+  shared cases through KWin and AT-SPI, including desktop cancellation,
+  one browser denial and return. It also exercised Desktop and Browser
+  Run on page controls, the project, a nested package and a heading.
+* `flutter/rehearse_media_section.py` checked that public destinations
+  still open in Design, with the correct return placement. Both the
+  Flutter app and semantic site still followed the public page link.
+
+These checks use disposable folders. The desktop beta and laptop kit
+retain their prior builds.

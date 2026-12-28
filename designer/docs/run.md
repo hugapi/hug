@@ -1,36 +1,32 @@
 # Run a trusted application
 
-The canvas uses an inert preview. **Run locally** starts a separate hug
+The canvas uses an inert preview. **Run app** starts a separate hug
 process that imports Python from disk. An import can already read files,
 access the network, write data or start other programs with your user
 permissions. Only do this with a project, environment and dependencies you
 trust. The editor never grants permission to publish or deploy.
 
-Choose the editor separately from the app. `hug design TARGET` starts
-the [desktop editor](native.md#run-a-saved-application). Use **File → Run
-app** for a desktop app or **File → Run web app** for a browser app.
-`hug design --web TARGET` starts the browser editor. Choose **Run locally**
-and check **Run on**. The default is **Web**. Choose **Desktop** for
-a native window on the computer running hug studio. Desktop windows
-require Qt and a local display.
+Open a project with `hug design .` on desktop or `hug design --web .`
+in a browser. Both Flutter editors offer **Desktop** and **Browser** in
+the Run dialog. Desktop opens on the machine running studio and requires
+a local display.
 
 ## Try the shipping calculator
 
 1. Use [the paired installation](../tools/README.md). Copy
    [the example](../../examples/shipping/file.py) to a disposable directory
    and read the entire file. From there, run `hug design --web calculate_shipping`.
-2. Review and save any edits. Choose **Run locally**, leave **Run on**
-   set to **Web** and check the file and function. Press Escape
-   to return to editing without importing anything.
-3. Open **Run locally** again. Choose **Trust and run** to import the file.
+2. Review and save any edits. Choose **Run app** → **Browser**.
+   Check the file and function. Press Escape to return to editing without importing anything.
+3. Choose **Run app** → **Browser** again. Select **Trust and run**.
    The editor shows an address on a different loopback port. Choose
-   **Open running app** to navigate to it in another tab. That tab runs
+   **Open app in browser** to navigate to it in another tab. That tab runs
    the application. It can read live data.
 4. Enter `10` and submit the real form. Expect `12.5` for domestic shipping
    and `45.0` with **International** checked. Submitting calls the function.
    A different function can have persistent effects.
 5. Return to hug studio and choose **Stop app**. If you left the dialog,
-   choose **Running · Stop** first. Stopping cannot undo a completed action.
+   choose **Running app** first. Stopping cannot undo a completed action.
    Restart the temporary form to pick up source or settings changes.
 
 ## Know what will run
@@ -40,48 +36,44 @@ require Qt and a local display.
 | Ordinary function | `hug ui file.py:calculate_shipping` | `hug web --no-open file.py:calculate_shipping` |
 | Composed page at `/` | `hug ui app.py` | `hug web --no-open app.py` |
 | Composed page at `/review` | `hug ui --page /review app.py` | `hug web --page /review --no-open app.py` |
-| Registered standalone `@hug.ui` form | Browser only | `hug dev file.py`, then visit its registered route |
 
-With a trusted function, `hug web calculate_shipping` opens the browser.
-The editor uses `--no-open` to get an address you can open yourself.
-For an inert sample form, use `hug web --preview calculate_shipping`.
+These are independent launch commands. Studio also sends a review of
+the saved target and, when available, the exact component to focus.
+**Run from** on a field or action opens the containing app. Focusing a
+button does not submit it. An automatic table can read on open.
 
-Use `--page` to choose a starting page. It is required when the module
-has no page at `/`. Use protocol 27 or later for the web command with `--page`.
-For a composed page, **Web** serves all registered pages in the module
-and mounted assets. It omits standalone forms and HTTP APIs. Stop and
-restart to pick up changes. In the browser editor, a page also offers
-**Web with reload**. This runs `hug dev app.py`, which serves **all**
-registered web routes and reloads watched code changes. Review the other
-routes before starting. A standalone `@hug.ui` registration always uses
-that development server to preserve its route and access checks.
+### Test a protected link
 
-hug supplies the registered surfaces it recognizes. A known CLI-only,
-HTTP-only or stream-only registration cannot start a temporary form
-through this workflow. An empty list of recognized registrations does
-not prove that there are none. hug checks actual bindings at runtime.
-An unrecognized binding can prevent startup after module code has run.
+Open the whole file so studio can inspect both pages. Choose **Review
+separate sign-in** beside a fixed link. In a [shared section](sections.md)
+the button also shows the path. Check the page, provider and module.
+If the link changed on disk, return to it and reload the source.
 
-For a registered standalone form, the review shows its single verified
-route. **Open running app** uses that path. If there is no unambiguous
-literal route, inspect the registration and start `hug dev` from a trusted
-terminal. A [read-only form](functions.md#when-the-form-declares-providers)
-can still have a trusted local run. The application decides who can use
-it and rechecks identity on submission. The editor does not acquire an
-identity for preview or supply one to the running application.
+1. Select **Run app** in the review and choose **Desktop** or **Browser**.
+   Check the destination again. Cancel to return without importing Python.
+2. Stop an existing run before starting a new one. **Trust and run** opens
+   a separate app. Sign in there. The original credentials and drafts stay
+   behind. Each reader and action remains responsible for authorization.
+3. Choose **Stop app**, **Close**, then **Back to link** to return to the
+   original placement.
 
-For a page, the editor needs a concrete local address. A
-[parameterized route](../../docs/routes.md) such as `/shelf/{section}`
-stays read-only. Choose **View Python location** to inspect the definition.
-To test it in a trusted project, start `hug dev file.py` and visit a
-specific path such as `/shelf/Poetry`. The editor never substitutes the
-root for a missing address. A pattern also reserves matching paths when
-you add, duplicate or move a page.
-When using `hug dev`, refresh the application tab after editing source
-externally. A failed reload can leave the worker unavailable until the
-file is corrected.
-A running process alone does not establish a healthy route. Stop it before
-saving grouped Python changes in hug studio.
+Use `hug ui --page /review --sign-in app.py` or
+`hug web --page /review --sign-in app.py` for a separate guarded launch.
+This does not provide in-app navigation between signed-in pages.
+
+### Other routes
+
+For a supported public page with a final integer path parameter, review
+each ID separately. Use only public test IDs because the value appears
+on the command line. Other dynamic routes remain in Python.
+
+For a semantic website use `hug web --html app.py`. For a registered
+standalone `@hug.ui` form, inspect its route, then use `hug dev app.py`
+from a trusted terminal. This development server can expose other
+registered routes and reload watched code. Check all registrations and
+access rules first. A known CLI-only, HTTP-only or stream-only function
+cannot start a temporary form through studio. A runtime binding can also
+prevent launch after module code has run.
 
 The process runs in the selected file's directory with a cleared environment,
 the adjacent Python interpreter and, on Windows, the system root. Desktop

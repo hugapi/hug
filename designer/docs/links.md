@@ -42,9 +42,11 @@ def home():
 4. Select the link in Design. Use **Edit page link** to change the
    label to **Staff only**. Review and save. Reopen the file and
    confirm the label. Preview cannot follow the link or contact the app.
-5. In this trusted example, run the saved app. Use Tab to reach
-   **Staff only** and Enter to follow it. Expect HTTP 403. The link
-   reveals the address and the destination checks the request.
+5. Choose [Review separate sign-in](run.md#test-a-protected-link) and
+   check the provider before launching the destination. Expect denial.
+   To test the semantic website separately, use `hug web --html file.py`.
+   Use Tab to reach **Staff only** and Enter to follow it. Expect HTTP 403.
+   The link reveals the address and the destination checks the request.
 
 ## Add a link while drafting another page
 

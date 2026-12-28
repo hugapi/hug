@@ -67,7 +67,7 @@ def review(page, module):
     return data["approval"]
 
 
-def deny(page, running, root):
+def deny(page, running, root, *, retry=False):
     origin = urlsplit(running["url"])
     assert origin.hostname == "127.0.0.1" and origin.scheme == "http"
     blocked = []
@@ -103,6 +103,16 @@ def deny(page, running, root):
             assert "Authorized content" not in app.locator("body").aria_snapshot()
             assert (root / "access").read_text() == "denied\n"
             assert (root / "loaded").is_file() and not blocked
+            if retry:
+                entry.click()
+                app.keyboard.type("fictional-member", delay=25)
+                click(app, "Sign in")
+                expect(
+                    app.get_by_role("heading", name="Authorized content")
+                ).to_be_attached()
+                assert "Authorized content" not in page.locator("body").aria_snapshot()
+                assert (root / "access").read_text() == "denied\n"
+                assert not blocked
         finally:
             app.close()
     finally:
