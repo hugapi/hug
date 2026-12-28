@@ -1481,6 +1481,43 @@ void main() {
   };
 
   testWidgets(
+    'Draft columns and row limit affect only one placement on both sizes',
+    (t) async {
+      t.view.devicePixelRatio = 1;
+      t.view.physicalSize = const Size(1510, 1400);
+      addTearDown(t.view.reset);
+      final calls = <Data>[];
+      final doc = filteredPage();
+      for (final table in doc['page']['root']['children']) {
+        table['fields'] = ['created', 'text'];
+      }
+      await _open(t, (data) async {
+        calls.add(data);
+        if (data['op'] == 'actors') return _project;
+        if (data['op'] == 'open') return doc;
+        return _review;
+      });
+      await _tap(t, find.text('Table settings').last);
+      await _tap(t, find.byTooltip('Move text up'));
+      await t.enterText(_control('Rows per page'), '101');
+      await _click(t, 'Compare page sizes');
+      expect(find.text('Choose 1–100 rows per page.'), findsOneWidget);
+      expect(find.byType(HugRecordFields), findsNothing);
+      await t.enterText(_control('Rows per page'), '1');
+      await _click(t, 'Compare page sizes');
+      final rows = t.widgetList<HugRecordFields>(find.byType(HugRecordFields));
+      expect(rows.where((r) => r.columns.first == 'Created'), hasLength(6));
+      expect(rows.where((r) => r.columns.first == 'Text'), hasLength(2));
+      await _tap(t, find.byTooltip('Close page preview'));
+      expect(calls.map((q) => q['op']), ['actors', 'open']);
+      await _click(t, 'Review Python');
+      expect(calls.last['operation']['path'], [1]);
+      expect(calls.last['operation']['columns'], ['text', 'created']);
+      expect(calls.last['operation']['page_size'], 1);
+    },
+  );
+
+  testWidgets(
     'Keyboard orders filters on one placement, preview stays inert, then review and undo',
     (t) async {
       t.view.devicePixelRatio = 1;

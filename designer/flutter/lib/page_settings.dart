@@ -11,7 +11,13 @@ extension _Settings on _EditorState {
     final node = d.layer!.node;
     return [
       _heading(_describe(node)),
-      if (const {'text', 'level', 'button', 'site'}.contains(d.kind))
+      if (const {
+        'text',
+        'level',
+        'button',
+        'site',
+        'set_table_options',
+      }.contains(d.kind))
         _ComparePage(d.doc!, draft: d),
       ...switch (d.kind) {
         'site' => site(),

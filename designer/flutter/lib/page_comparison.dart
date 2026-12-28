@@ -47,6 +47,13 @@ class _ComparePage extends StatelessWidget {
         'text': here && edit.kind == 'text'
             ? edit.text
             : _property(node, 'text') ?? 'Dynamic text',
+      if (here && edit.kind == 'set_table_options') ...{
+        'fields': edit.table.selected,
+        'properties': {
+          ...?node['properties'] as Data?,
+          'page_size': {'value': edit.table.rows.toString()},
+        },
+      },
       if (here && edit.kind == 'set_table_filters')
         'preview_filters': edit.filters.preview,
       if (here && edit.kind == 'button')
@@ -76,7 +83,14 @@ class _ComparePage extends StatelessWidget {
       );
       return;
     }
-    final root = _project(doc['page']['root'], []);
+    final Data root;
+    try {
+      root = _project(doc['page']['root'], []);
+    } on FormatException catch (error) {
+      ScaffoldMessenger.of(context)
+          .showSnackBar(SnackBar(content: Text(error.message)));
+      return;
+    }
     final placements = connections?.placements ?? const <String, String>{};
     String? selected;
     final route = MaterialPageRoute<String>(

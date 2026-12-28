@@ -65,6 +65,12 @@ class _TableSettings {
     ...columns,
     if (manual.trim().isNotEmpty) ...manual.split(',').map((s) => s.trim()),
   ];
+  int get rows {
+    final value = _number(size, 'rows per page');
+    if (value > 100) throw const FormatException('Choose 1–100 rows per page.');
+    return value;
+  }
+
   Data get options {
     final fields = selected;
     if (fields.isEmpty ||
@@ -76,7 +82,7 @@ class _TableSettings {
     }
     return {
       'columns': fields,
-      'page_size': _number(size, 'rows per page'),
+      'page_size': rows,
       'refresh_every': interval.trim().isEmpty
           ? null
           : _number(interval, 'refresh interval'),
