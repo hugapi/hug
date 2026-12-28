@@ -1522,10 +1522,11 @@ class _HugFormState extends State<HugForm> {
       );
     }
     final rows = field['rows'] as int?;
+    final resetKey = ValueKey((name, _resets[name]));
     final input = TextField(
       autofillHints: null,
       autocorrect: false,
-      key: ValueKey((name, _resets[name])),
+      key: format == null ? null : resetKey,
       focusNode: _focus[name],
       controller: _text[name],
       decoration: decoration,
@@ -1546,7 +1547,11 @@ class _HugFormState extends State<HugForm> {
       onChanged: (value) => _edit(name, value),
     );
     // Keep the textbox target inside the field, away from adjacent actions.
-    if (format == null) return Semantics(container: true, child: input);
+    if (format == null) {
+      // The browser textbox belongs to this semantics boundary. Replacing
+      // only its child leaves an unfocused DOM input with the previous draft.
+      return Semantics(key: resetKey, container: true, child: input);
+    }
     final shortcut = kind == 'date' ? 'Today' : 'Now';
     return Column(
       crossAxisAlignment: CrossAxisAlignment.end,
