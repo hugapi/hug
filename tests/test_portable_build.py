@@ -42,7 +42,7 @@ class Portable(unittest.TestCase):
         )
 
     def test_clean_copy_and_explicit_resources(self):
-        with patch.object(_portable, "_install", return_value={}):
+        with patch.object(_portable, "_install", return_value=({}, [])):
             self.build()
         self.assertEqual((self.output / "app/items.csv").read_text(), "a,b\n")
         self.assertNotIn(str(self.root), (self.output / "launch").read_text())
@@ -93,7 +93,7 @@ def sample():
             plat = runtime / "lib64/python3.12/site-packages"
             (plat / "cloud").mkdir(parents=True)
             (plat / "native.abi3.so").touch()
-            return {}
+            return {}, []
 
         with (
             patch.object(_portable, "_install", install),
@@ -117,7 +117,7 @@ def sample():
             [], 1, b"private output", b"private error"
         )
         with (
-            patch.object(_portable, "_install", return_value={}),
+            patch.object(_portable, "_install", return_value=({}, [])),
             patch.object(subprocess, "run", return_value=failure),
             redirect_stderr(io.StringIO()) as errors,
         ):
@@ -129,7 +129,7 @@ def sample():
 
     def test_moved_launcher_forwards_interface_requests_to_selected_target(self):
         self.bundle["target"] = "work.py:sample"
-        with patch.object(_portable, "_install", return_value={}):
+        with patch.object(_portable, "_install", return_value=({}, [])):
             self.build()
         moved = self.output.rename(self.root / "Moved app")
         client = moved / "runtime/bin/hug"
@@ -166,6 +166,31 @@ def sample():
         with self.assertRaisesRegex(ValueError, "clean runtime"):
             self.build()
         self.assertFalse(self.output.exists())
+
+    def test_decline_a_runtime_using_the_sender_python(self):
+        (self.source / "bin/python").unlink()
+        (self.source / "bin/python").symlink_to(sys.executable)
+        with self.assertRaisesRegex(ValueError, "self-contained"):
+            _portable._runtime_libraries(self.source)
+
+    def test_missing_library_stops_before_client_even_if_host_has_python(self):
+        library = "lib with spaces/libpython3.12.so.1.0"
+        with patch.object(_portable, "_install", return_value=({}, [library])):
+            self.build()
+        moved = self.output.rename(self.root / "Recipient copy")
+        client = moved / "runtime/bin/hug"
+        client.write_text("#!/bin/sh\necho ran\n")
+        client.chmod(0o700)
+        command = [moved / "launch", "run"]
+        path = moved / "runtime" / library
+        path.parent.mkdir()
+        path.touch()
+        self.assertEqual(subprocess.check_output(command), b"ran\n")
+        path.unlink()
+        stopped = subprocess.run(command, capture_output=True, check=False)
+        self.assertEqual(stopped.returncode, 1)
+        self.assertEqual(stopped.stdout, b"")
+        self.assertIn(b"Missing bundled Python library", stopped.stderr)
 
     def test_install_failure_cleans_new_tree(self):
         with self.assertRaises(OSError):

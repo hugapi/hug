@@ -86,8 +86,42 @@ def _relocate_scripts(runtime):
                 csv.writer(stream).writerows(rows)
 
 
+def _runtime_libraries(runtime):
+    """Reject sender Python paths before pip and retain relative library locations."""
+    probe = """
+import json, sys
+from pathlib import Path
+
+root = Path(sys.argv[1]).resolve()
+libraries = set()
+for line in Path("/proc/self/maps").read_text().splitlines():
+    parts = line.split(maxsplit=5)
+    if len(parts) == 6 and Path(parts[5]).match("libpython*.so*"):
+        libraries.add(parts[5])
+for name in (sys.executable, sys.base_prefix, *sys.path, *libraries):
+    if not Path(name).resolve().is_relative_to(root):
+        sys.exit(1)
+print(json.dumps(sorted(str(Path(name).relative_to(root)) for name in libraries)))
+"""
+    try:
+        result = subprocess.run(
+            [runtime / "bin/python", "-ISB", "-c", probe, runtime],
+            check=True,
+            capture_output=True,
+            env={"PATH": os.defpath},
+            timeout=15,
+        )
+        return json.loads(result.stdout)
+    except (subprocess.SubprocessError, ValueError) as error:
+        raise ValueError(
+            "Could not verify a self-contained Python runtime. Check the bundled "
+            "interpreter, standard library and shared libpython, and Linux /proc access."
+        ) from error
+
+
 def _install(runtime, wheels):
     python = runtime / "bin/python"
+    libraries = _runtime_libraries(runtime)
     with tempfile.TemporaryDirectory(dir=runtime.parent) as directory:
         staging = Path(directory)
         hashes = {}
@@ -143,7 +177,7 @@ def _install(runtime, wheels):
     if not (runtime / "bin/hug").is_file():
         raise ValueError("Hug wheel did not provide a launcher")
     _relocate_scripts(runtime)
-    return hashes
+    return hashes, libraries
 
 
 def _review_imports(runtime, bundle):
@@ -212,7 +246,7 @@ def build(output, source, wheels, bundle, data, launcher):
     try:
         runtime = output.resolve() / "runtime"
         _copy_runtime(source.resolve(), runtime)
-        hashes = _install(runtime, wheels)
+        hashes, libraries = _install(runtime, wheels)
         if review := _review_imports(runtime, bundle):
             (output / "IMPORTS.txt").write_text(review, encoding="utf-8")
             if len(review) > 2048:
@@ -229,7 +263,7 @@ def build(output, source, wheels, bundle, data, launcher):
         for name, contents in bundle["files"].items():
             (app / name).write_bytes(contents.encode())
         script = output / "launch"
-        script.write_text(launcher(bundle["target"], None))
+        script.write_text(launcher(bundle["target"], None, libraries=libraries))
         script.chmod(0o700)
         print(
             "Checked wheel dependencies. Application imports were not run. "

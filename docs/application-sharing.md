@@ -95,6 +95,15 @@ with bundled pip and no added packages, and local wheels for **that tree**.
 A virtual environment can depend on its original interpreter. Use a clean
 standalone Python distribution instead.
 
+During assembly Hug starts the copied interpreter in isolation before
+installing any wheels. It checks the interpreter location, Python search
+paths and mapped shared Python libraries against the copied tree. This
+requires Linux access to `/proc/self/maps`. If a shared Python library
+that was present during assembly goes missing, `launch` asks the recipient
+to restore the complete folder. Test the moved copy on the destination
+system too. The checks do not establish that the host supplies compatible
+system libraries or detect every damaged file.
+
 From the Hug checkout, set `RUNTIME` to that tree and `WHEELS` to a folder
 with one matching wheel for each project below. This example uses CPython
 3.14 and Pillow 13. The workshop creates its sunset in memory. The market

@@ -194,14 +194,22 @@ def _validate(bundle):
     return match[2] or match[1]
 
 
-def _launcher(target, executable):
+def _launcher(target, executable, *, libraries=()):
     if executable is None:
         python = '"$PWD/runtime/bin/python"'
         hug = '"$HUG_CLIENT"'
-        setup = """unset PYTHONHOME PYTHONPATH
+        checks = "".join(
+            f"test -f {shlex.quote('runtime/' + library)} || "
+            "{ echo 'Missing bundled Python library. Restore the complete application folder.' >&2; exit 1; }\n"
+            for library in libraries
+        )
+        setup = (
+            checks
+            + """unset PYTHONHOME PYTHONPATH
 export PYTHONNOUSERSITE=1
 HUG_CLIENT="$PWD/runtime/bin/hug"
 cd app"""
+        )
     else:
         python = shlex.quote(str(executable))
         hug = shlex.quote(str(executable.with_name("hug")))
