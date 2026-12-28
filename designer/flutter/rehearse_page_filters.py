@@ -103,6 +103,26 @@ def trial(root, browser, studio, app):
     source.write_bytes(INITIAL)
     editor = [studio, "hug", "design", "--web", "--no-open", MODULE]
 
+    with visit(browser, root, editor) as page:
+        page.set_viewport_size({"width": 1580, "height": 1680})
+        settings = button(page, "Table settings")
+        expect(settings).to_have_count(2)
+        settings.last.dispatch_event("click")
+        size = page.get_by_role("textbox", name="Rows per page", exact=True)
+        size.click()
+        page.keyboard.press("Control+a")
+        page.keyboard.type("1")
+        expect(size).to_have_value("1")
+        click(page, "Compare page sizes")
+        expect(button(page, "Close page preview")).to_be_enabled()
+        for number, count in [(1, 4), (2, 2), (3, 2)]:
+            expect(page.get_by_text(f"Example {number}", exact=False)).to_have_count(
+                count
+            )
+        click(page, "Close page preview")
+        assert source.read_bytes() == INITIAL
+        assert not (root / "trace").exists()
+
     def edit(page):
         page.set_viewport_size({"width": 1580, "height": 1680})
         expect(button(page, "Open page workshop · shelf.py")).to_be_enabled()
