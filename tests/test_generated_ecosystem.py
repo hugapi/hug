@@ -19,7 +19,7 @@ class GeneratedEcosystem(unittest.TestCase):
         self.assertEqual(len(cases), 54)
         self.assertEqual(
             cases - generated.REVIEWED.keys(),
-            {"msgpack.Packer", "pint.Unit", "pydantic.SecretStr"},
+            {"msgpack.Packer", "pydantic.SecretStr"},
         )
         self.assertLessEqual(generated.SELECTED.keys(), generated.REVIEWED.keys())
         for digest in [
@@ -27,6 +27,21 @@ class GeneratedEcosystem(unittest.TestCase):
             *(d for _, d in generated.SELECTED.values()),
         ]:
             self.assertEqual(len(bytes.fromhex(digest)), 32)
+
+    def test_receiver_match_is_distinct_from_conversion_success(self):
+        outcome = dict(cli=True, match=False, reviewed=True, generated=True)
+        record = dict(
+            default=outcome,
+            selected=None,
+            method=dict(outcome, match=True),
+            manual=outcome,
+        )
+        both = dict(record, default=dict(outcome, match=True))
+        summary = generated.summarize([record, both])
+        self.assertEqual(summary["default_or_selected"]["match"], 1)
+        self.assertEqual(summary["default_or_selected_or_method"]["match"], 2)
+        self.assertEqual(summary["manual"]["match"], 0)
+        self.assertEqual(generated.arguments("pint.Unit", ["kilogram"]), ["kilogram"])
 
     def test_bindings_preserve_values(self):
         merge = [{"a": 1}, {"b": 2}]
