@@ -2,8 +2,10 @@
 
 import ast
 import gzip
+import hashlib
 import importlib.util
 import json
+import runpy
 import tempfile
 import unittest
 from pathlib import Path
@@ -21,6 +23,23 @@ spec.loader.exec_module(transports)
 
 
 class EcosystemAudit(unittest.TestCase):
+    def test_holdout_is_independent_and_comparisons_preserve_types(self):
+        runner = runpy.run_path(str(ROOT / "holdout.py"))
+        for name, key in [("holdout.json", "DIGEST"), ("requirements.txt", "LOCK")]:
+            self.assertEqual(
+                hashlib.sha256((ROOT / name).read_bytes()).hexdigest(), runner[key]
+            )
+        groups = json.loads((ROOT / "holdout.json").read_text())["cases"]
+        names = {name for group in groups.values() for name in group}
+        self.assertEqual(
+            (len(groups), len(names), sum(map(len, groups.values()))), (22, 51, 51)
+        )
+        for group in audit.targets().values():
+            self.assertTrue(names.isdisjoint(group))
+        self.assertFalse(runner["matches"]([True], [1]))
+        self.assertFalse(runner["matches"]("<Series>", [4, 2]))
+        self.assertTrue(runner["matches"]({"b": 1, "a": 2}, {"a": 2, "b": 1}))
+
     def test_frozen_inputs_have_independent_expectations_and_plain_wrappers(self):
         packages = audit.targets()
         cases = {

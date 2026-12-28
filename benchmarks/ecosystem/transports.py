@@ -196,6 +196,11 @@ if __name__ == "__main__":
     (name,) = sys.argv[1:]
     values = next((group[name] for group in manifest.values() if name in group), None)
     if values is None:
+        groups = runpy.run_path(str(Path(__file__).with_name("holdout.py")))["cases"]()
+        values = next(
+            (group[name][0] for group in groups.values() if name in group), None
+        )
+    if values is None:
         sys.exit("Target outside the reviewed manifest.")
     for key, probe in [
         ("native_session", native),

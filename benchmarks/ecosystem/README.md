@@ -203,3 +203,21 @@ means no successful CLI output. Different date or byte encodings can fail
 this test. Matching text cannot establish argument types, object behavior
 or safe exposure. For example, a validator built with text "3" can print
 like one built with integer 3. Use the other audit for interface coverage.
+
+## Independent holdout
+
+Commit `041e0e13` fixed 51 additional calls from 22 distributions and the
+dependency lock. Use the same trusted environment and isolation as above.
+Run `"$python" -IB benchmarks/ecosystem/holdout.py "$trial/holdout.json"`
+with a fresh output path. The runner verifies both file digests and all
+locked versions. Keep the first report when repeating after changes.
+
+The Python control invokes each reviewed target and uses only the conversions
+described in the manifest. CLI and transport scores require the complete
+expected JSON value, preserving booleans, number types and whitespace.
+A useful alternate rendering can therefore score zero. Read the raw results
+before diagnosing a failure. Discovery, signature availability, typed input,
+form eligibility, invocation, exact result and wrapper generation are separate.
+Generation counts parseable drafts only. The PTY checks a displayed result.
+Native and web sessions bypass rendering. HTTP and MCP are explicit local
+grants as in the original audit. No result establishes a rendered GUI journey.
