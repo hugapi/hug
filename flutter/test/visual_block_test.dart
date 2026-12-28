@@ -66,6 +66,67 @@ Future<void> _tap(WidgetTester t, Finder finder) async {
 }
 
 void main() {
+  testWidgets('An unwrapped row can stack without replacing focused tools', (
+    t,
+  ) async {
+    final session = _Session();
+    await session.open(t, const {
+      'kind': 'row',
+      'visual_block': true,
+      'wrap': false,
+      'variants': {
+        'narrow': {'layout': 'column'},
+      },
+      'children': [_writer, _reader],
+    });
+    final field = find.byType(TextField);
+    final reader = find.text('Activities');
+    final editor = t.state<EditableTextState>(find.byType(EditableText));
+    for (final (index, width) in [390.0, 1040.0, 390.0].indexed) {
+      t.view.physicalSize = Size(width, 960);
+      await t.pumpAndSettle();
+      if (width == 390) {
+        expect(t.getTopLeft(reader).dy, greaterThan(t.getBottomLeft(field).dy));
+        expect(t.getTopLeft(reader).dx, lessThan(t.getTopRight(field).dx));
+      } else {
+        expect(t.getTopLeft(reader).dx, greaterThan(t.getTopRight(field).dx));
+      }
+      if (index == 0) {
+        await t.enterText(field, 'Painting');
+        await t.pumpAndSettle();
+      }
+      expect(t.state(find.byType(EditableText)), same(editor));
+      expect(editor.widget.focusNode.hasFocus, isTrue);
+      expect(find.text('Painting'), findsOneWidget);
+      expect((session.reads, session.writes), (1, 0));
+    }
+  });
+
+  testWidgets('A wide grid ignores row wrapping and keeps the heading first', (
+    t,
+  ) async {
+    final session = _Session();
+    await session.open(t, const {
+      'kind': 'row',
+      'visual_block': true,
+      'wrap': false,
+      'variants': {
+        'wide': {'layout': 'grid'},
+      },
+      'children': [
+        {'kind': 'heading', 'text': 'Journal'},
+        _writer,
+        _reader,
+      ],
+    });
+    final heading = find.text('Journal');
+    final form = find.text('Create activity');
+    final reader = find.text('Activities');
+    expect(t.getBottomLeft(heading).dy, lessThan(t.getTopLeft(form).dy));
+    expect(t.getTopLeft(form).dx, lessThan(t.getTopLeft(reader).dx));
+    expect((session.reads, session.writes), (1, 0));
+  });
+
   testWidgets('Run from a linked column identifies just the chosen placement', (
     t,
   ) async {

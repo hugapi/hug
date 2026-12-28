@@ -6,6 +6,8 @@ import 'appearance.dart';
 
 typedef VisualNode = Map<String, dynamic>;
 
+const _arrangements = {'row', 'column', 'grid'};
+
 const _symbols = <String, IconData>{
   'home': Icons.home,
   'info': Icons.info_outline,
@@ -229,6 +231,9 @@ class HugVisualBlock extends StatelessWidget {
       }
       final projected = <String, dynamic>{
         ...item,
+        if (_arrangements.contains(item['kind']) &&
+            _arrangements.contains(values['layout']))
+          'kind': values['layout'],
         for (final key in const [
           'text',
           'label',
@@ -514,7 +519,7 @@ class HugVisualBlock extends StatelessWidget {
     if (children.isEmpty) return _empty(parent);
     final grid = parent['kind'] == 'grid';
     final row = parent['kind'] == 'row';
-    final nowrap = parent['wrap'] == false && (row || grid);
+    final nowrap = row && parent['wrap'] == false;
     final gapX = _number(
       parent,
       'gap',
@@ -540,7 +545,6 @@ class HugVisualBlock extends StatelessWidget {
         var extent = width;
         bool full(VisualNode child) =>
             grid &&
-            !nowrap &&
             const {
               'heading',
               'text',
@@ -613,7 +617,9 @@ class HugVisualBlock extends StatelessWidget {
               ),
           ],
         );
-        if (nowrap || _varies(parent, 'wrap')) {
+        // Keep this ancestor when an unwrapped row becomes a column or
+        // grid. Only the effective row can extend beyond the viewport.
+        if (parent['wrap'] == false || _varies(parent, 'wrap')) {
           content = SingleChildScrollView(
             primary: false,
             scrollDirection: Axis.horizontal,
