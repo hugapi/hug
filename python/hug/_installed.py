@@ -9,6 +9,7 @@ from importlib.util import resolve_name
 from pathlib import Path
 
 from . import _stdlib, _stubs, _type_evidence
+from ._object_inputs import sensitive_name
 from ._signatures import _hide_default, _sensitive
 
 
@@ -535,11 +536,10 @@ def _reference(node, imports):
     return node.value
 
 
-def _class_aliases(tree, item, exports):
+def _class_aliases(tree, item, exports, bindings):
     module = item["name"]
     package = module if item["kind"] == "package" else module.rpartition(".")[0]
     imports = _type_evidence._imports(tree, package)
-    bindings = _bindings(tree.body)
     classes = {
         name: node
         for name, node in bindings.items()
@@ -574,6 +574,137 @@ def _class_aliases(tree, item, exports):
             break
         aliases[name] = target, base, attr
     return classes, aliases, imports
+
+
+def _dataclass_options(node, name, bindings, line):
+    """Recognize only direct standard-library imports and literal options."""
+    ref = node.func if isinstance(node, ast.Call) else node
+    match ref:
+        case ast.Name(id=member) if member == name:
+            source = bindings.get(name)
+            if (
+                not isinstance(source, ast.ImportFrom)
+                or source.level
+                or source.module != "dataclasses"
+            ):
+                return None
+        case ast.Attribute(value=ast.Name(id="dataclasses"), attr=member) if (
+            member == name
+        ):
+            name = "dataclasses"
+            source = bindings.get(name)
+            if not isinstance(source, ast.Import):
+                return None
+        case _:
+            return None
+    if source.lineno >= line or not any(
+        a.name == name and not a.asname for a in source.names
+    ):
+        return None
+    if not isinstance(node, ast.Call):
+        return {}
+    if node.args or any(not isinstance(k.value, ast.Constant) for k in node.keywords):
+        return None
+    options = {k.arg: k.value for k in node.keywords}
+    return options if len(options) == len(node.keywords) else None
+
+
+def _dataclass_signature(cls, bindings):
+    """Model generated scalar inputs only when every field is understood."""
+    if (
+        len(cls.decorator_list) != 1
+        or cls.bases
+        or cls.keywords
+        or cls.type_only
+        or getattr(cls, "type_params", ())
+    ):
+        return
+    options = _dataclass_options(
+        cls.decorator_list[0], "dataclass", bindings, cls.lineno
+    )
+    if (
+        options is None
+        or options.keys() - {"frozen", "slots", "kw_only", "init"}
+        or any(type(o.value) is not bool for o in options.values())
+        or ("init" in options and not options["init"].value)
+    ):
+        return
+    keyword_only = "kw_only" in options and options["kw_only"].value
+    args = ast.arguments(
+        posonlyargs=[],
+        args=[],
+        vararg=None,
+        kwonlyargs=[],
+        kw_defaults=[],
+        kwarg=None,
+        defaults=[],
+    )
+    scalars = {"str": str, "int": int, "float": float, "bool": bool}
+    # Reject duplicate fields and class-local shadows of annotation or field names.
+    names = {"field", "dataclasses", *scalars}
+    for node in cls.body:
+        if isinstance(node, ast.Expr) and isinstance(node.value, ast.Constant):
+            continue
+        if isinstance(node, (ast.FunctionDef, ast.AsyncFunctionDef)):
+            if (
+                node.decorator_list
+                or node.name in {"__init__", "__new__"}
+                or node.name in names
+            ):
+                return
+            names.add(node.name)
+            continue
+        if not isinstance(node, ast.AnnAssign) or not node.simple:
+            return
+        name = node.target.id
+        hint = node.annotation
+        if (
+            not _public(name)
+            or _hide_default(name)
+            or sensitive_name(name)
+            or name in names
+            or not isinstance(hint, ast.Name)
+            or hint.id not in scalars
+            or hint.id in bindings
+        ):
+            return
+        names.add(name)
+        default = node.value
+        kw = keyword_only
+        if isinstance(default, ast.Call):
+            field = _dataclass_options(default, "field", bindings, cls.lineno)
+            if field is None or field.keys() - {"default", "kw_only"}:
+                return
+            if "kw_only" in field:
+                kw = field["kw_only"].value
+                if type(kw) is not bool:
+                    return
+            default = field.get("default")
+        if default is not None and (
+            not isinstance(default, ast.Constant)
+            or type(default.value) is not scalars[hint.id]
+        ):
+            return
+        param = ast.arg(arg=name, annotation=hint)
+        if kw:
+            args.kwonlyargs.append(param)
+            args.kw_defaults.append(default)
+        else:
+            args.args.append(param)
+            if default is not None:
+                args.defaults.append(default)
+            elif args.defaults:
+                return
+    if args.args or args.kwonlyargs:
+        fn = ast.FunctionDef(
+            name="__init__",
+            args=args,
+            body=[],
+            decorator_list=[],
+            returns=None,
+            lineno=cls.lineno,
+        )
+        return _stdlib._signature(fn, False, cls.name)
 
 
 def _typed_constructors(classes, symbols):
@@ -690,7 +821,10 @@ def _read(item, use_stubs, revision, parents, visited, scopes, leaves):
                         if item["kind"] == "package"
                         else module.rpartition(".")[0],
                     )
-                classes, aliases, imports = _class_aliases(tree, item, exports)
+                bindings = _bindings(tree.body)
+                classes, aliases, imports = _class_aliases(
+                    tree, item, exports, bindings
+                )
                 if len(parents) < 2:
                     for target, _, _ in aliases.values():
                         if target != module:
@@ -896,6 +1030,20 @@ def _read(item, use_stubs, revision, parents, visited, scopes, leaves):
         symbols = {
             name: s for name, s in symbols.items() if name.partition(".")[0] in exports
         }
+    # Fill only an unresolved local class after explicit signatures and
+    # aliases have settled. Never infer a shape for a re-export or a stub.
+    if not parents:
+        for name, cls in classes.items():
+            symbol = symbols.get(name)
+            if (
+                symbol
+                and symbol["kind"] == "class"
+                and symbol["source"] == "source"
+                and not symbol["signature"]
+                and symbol["reason"].startswith("No explicit constructor")
+                and (signature := _dataclass_signature(cls, bindings))
+            ):
+                symbol.update(signature, reason="", constructor="dataclass")
     item["exports"] = sorted(exports) if exports is not None else None
     _stdlib._finish(item, symbols, exports)
     return local
