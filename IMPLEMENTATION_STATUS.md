@@ -1,5 +1,14 @@
 # Implementation status
 
+**28 December 2026 · [Local integration trial](MILESTONE.md).**
+The [standard library explorer](docs/explore-python.md) shares the
+interpreter catalog and [offline stub reader](docs/type-stubs.md) across
+terminal, native Flutter and browser. Only selected operations can run.
+Try [local MCP](docs/mcp.md), [reviewed example authoring](docs/save-example.md)
+and [source bundles](docs/application-sharing.md) in a clean environment.
+The [optional editor](docs/studio-trial.md) remains separately pinned.
+Existing beta installations remain unchanged.
+
 **28 December 2026 · [First-class terminal applications](docs/terminal.md).**
 The development wheel includes the shared Python session adapter for Linux
 curses. Tests exercise the fictional SQLite journal, reference selection,

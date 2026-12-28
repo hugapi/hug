@@ -31,7 +31,7 @@ def _read(*args):
 
 
 def _shape(node):
-    return [
+    return isinstance(node, ast.AsyncFunctionDef), [
         (None if kind.name == "POSITIONAL_ONLY" else name, kind, optional)
         for name, kind, optional, _ in _stubs.parameters(node)
     ]
@@ -121,7 +121,35 @@ def _local(snapshot):
     }
 
 
+def _external(target):
+    """Look for declarations only, never ask a loader to resolve the package."""
+    parts = target.split(".")
+    if all(part.isidentifier() for part in parts):
+        for split in range(len(parts) - 1, 0, -1):
+            module = ".".join(parts[:split])
+            name = ".".join(parts[split:])
+            path = _stubs.find_stub(module)
+            if path is None:
+                continue
+            declarations = _stubs.alternatives(_stubs.parse_stub(path), name)
+            if declarations:
+                return {
+                    "target": target,
+                    "implementation": "unverified",
+                    "source": _stubs.provenance(path),
+                    "signature": "",
+                    "declarations": declarations,
+                    "diagnostics": [
+                        "Stub only. Check installation, origin and runtime binding before use."
+                    ],
+                }
+    raise ValueError(
+        "Select a local function, standard library symbol or qualified stub declaration."
+    )
+
+
 def _library(target):
+    from ._explorer import _form
     from ._stdlib import describe, inventory
 
     modules = {entry["name"] for entry in inventory()}
@@ -129,24 +157,25 @@ def _library(target):
     while module and module not in modules:
         module = module.rpartition(".")[0]
     if not module:
-        raise ValueError(
-            "Select a local function or a qualified standard library name."
-        )
+        return _external(target)
     data = describe(module)
     name = target[len(module) + 1 :]
-    symbol = next((s for s in data["symbols"] if s["name"] == name), None)
+    symbols = {s["name"]: s for s in data["symbols"]}
+    symbol = symbols.get(name)
     if not symbol:
         raise ValueError(
             data["reason"] or "Select a listed symbol, for example math.sqrt."
         )
+    form = _form(module, symbol, symbols)
     return {
         "target": target,
+        "inputs": form["parameters"],
         "implementation": data["kind"],
         "source": symbol["source"],
         "signature": symbol["signature"],
         "declarations": symbol["overloads"],
         "diagnostics": data["diagnostics"]
-        + ([symbol["reason"]] if symbol["reason"] else []),
+        + ([form["reason"]] if form["reason"] else []),
     }
 
 
@@ -178,6 +207,8 @@ def _show(report):
         print("  Type evidence", item["source"])
         for signature in item["declarations"]:
             print("   ", signature)
+        for parameter in item.get("inputs", []):
+            print(f"  Suggested input {parameter['name']} · {parameter['control']}")
         for note in item["diagnostics"]:
             print("  Review", note)
         for field in item.get("fields", []):

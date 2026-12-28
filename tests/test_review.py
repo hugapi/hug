@@ -1,11 +1,13 @@
 """Installed, import-free review of the application and its optional declarations."""
 
 import json
+import os
 import subprocess
 import sys
 import tempfile
 import unittest
 from pathlib import Path
+from unittest.mock import patch
 
 
 class Review(unittest.TestCase):
@@ -59,5 +61,27 @@ class Review(unittest.TestCase):
     def test_compiled_and_missing(self):
         text = self.cli("inspect", "math.sqrt", "--types")
         self.assertIn("typeshed", text)
+        self.assertIn("Suggested input x · number", text)
         self.assertIn("float", text)
         self.assertNotIn("Traceback", self.cli("review", "math.nonexistent", status=2))
+
+    def test_external_declarations_preserve_overloads_without_loading(self):
+        folder = self.root / "parcel"
+        folder.mkdir()
+        (folder / "__init__.py").write_text(self.source.read_text())
+        (folder / "__init__.pyi").write_text(
+            "from typing import overload\n"
+            "@overload\ndef cost(weight: float) -> float: ...\n"
+            "@overload\ndef cost(weight: int) -> int: ...\n"
+        )
+        with patch.dict(os.environ, HUG_STUB_PATH=str(self.root)):
+            item = json.loads(self.cli("inspect", "parcel.cost", "--types", "--json"))[
+                "items"
+            ][0]
+        self.assertEqual(item["source"], "override")
+        self.assertEqual(item["implementation"], "unverified")
+        self.assertEqual(len(item["declarations"]), 2)
+
+    def test_async_mismatch(self):
+        self.stub.write_text("async def cost(weight: float) -> float: ...\n")
+        self.assertIn("Stub binding differs", self.cli("review", "cost"))

@@ -195,10 +195,12 @@ const EMPTY_PROJECT: &str = "No public functions found. To create a function or 
 fn dispatch() -> Result<u8, String> {
     let mut args = env::args().skip(1).peekable();
     let action = args.next().unwrap_or_default();
-    if matches!(action.as_str(), "build" | "install" | "mcp" | "review" | "example")
-        && args
-            .peek()
-            .is_some_and(|arg| matches!(arg.as_str(), "-h" | "--help"))
+    if matches!(
+        action.as_str(),
+        "build" | "install" | "mcp" | "review" | "example"
+    ) && args
+        .peek()
+        .is_some_and(|arg| matches!(arg.as_str(), "-h" | "--help"))
     {
         println!("{}", help::command(&action));
         return Ok(0);

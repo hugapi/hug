@@ -64,6 +64,13 @@ with the adjacent stub. Use `hug inspect math.sqrt --types` for a compiled
 library or `hug review` for the public functions in this directory.
 A source comparison can identify a binding mismatch without importing the file.
 
+For external declarations, try `hug inspect parcel.rates.quote --types`
+with an installed stub package or a matching `HUG_STUB_PATH`. Hug lists
+the alternatives and marks the implementation unverified. It does not
+ask Python to import the package or its parents to prove availability.
+A standard library name selects the interpreter catalog. Select a local
+file explicitly with `file.py:quote` to review a project function.
+
 This example reads only stub files. No import of the target is needed.
 
 ```python
