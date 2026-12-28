@@ -412,6 +412,11 @@ def _exercise(adapter, name, case):
             import asyncio
 
             value = asyncio.run(value)
+        if type(value) is tuple and type(case["expect"]) is list:
+            # Keep Python type equality strict. Only send a fixed marker out
+            # of the child, never its data, type names or exception messages.
+            print("fixture tuple for list")
+            return False
         return _equal(value, case["expect"])
     status, media, text = _worker.fixture_http(function, json.dumps(case["http"]))
     if media.split(";")[0] != "application/json":
@@ -570,7 +575,17 @@ def _check(cli, source, name, adapter, case, presentation, *, stub):
         return proc.returncode == 0 and case["docs"] in proc.stdout.splitlines()
     if adapter == "cli":
         return _cli_matches(proc, case, name)
-    return proc.returncode == 0 and proc.stdout.splitlines()[-1:] == ["fixture passed"]
+    last = proc.stdout.splitlines()[-1:]
+    if (
+        adapter == "python"
+        and proc.returncode == 1
+        and last == ["fixture tuple for list"]
+    ):
+        raise AdapterFailure(
+            "Python returned a tuple. The expected JSON array is a list. "
+            "Return list(result) or review hug adapt --result items for up to 100 items."
+        )
+    return proc.returncode == 0 and last == ["fixture passed"]
 
 
 def _revision(*parts):

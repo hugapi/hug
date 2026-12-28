@@ -251,6 +251,22 @@ class ExampleSuite(unittest.TestCase):
             self.assertNotIn("Trust this", output)
         self.assertFalse(self.fixture.exists())
 
+    def test_python_tuple_diagnostic_is_value_free_and_keeps_strict_comparison(self):
+        self.script.write_text("def quote(n: int): return (n, n+1)\n")
+        self.author("SUITE Demo\n35821\n[35821, 35822]\npython http\nRUN\n" + SAVE)
+        text = self.replay(status=1)
+        report = self.replay("--json", status=1)
+        failures = [row for row in report["checks"] if row["status"] == "failed"]
+        (failure,) = failures
+        self.assertEqual(failure["adapter"], "python")
+        self.assertIn("tuple", failure["reason"])
+        self.assertIn("list", failure["reason"])
+        self.assertIn("--result items", failure["reason"])
+        self.assertIn(failure["reason"], text)
+        self.assertNotIn("3582", text + json.dumps(report))
+        self.script.write_text("def quote(n: int): return [n, n+1]\n")
+        self.assertIn("2 passed", self.replay())
+
     def test_currency_spacing_is_exact_and_still_screened(self):
         self.script.write_text('def quote(n: str): return n + "\\u00a0€"\n')
         for unsafe in ("Bearer\u00a0CANARY", "1\u200b€"):

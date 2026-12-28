@@ -33,6 +33,8 @@ class Report:
             "evidence": EVIDENCE[adapter],
             "status": status,
         }
+        if status == "failed" and reason:
+            row["reason"] = reason
         self.rows.append(row)
         if self.machine:
             return

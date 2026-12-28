@@ -135,6 +135,16 @@ companion catalog. A suite can test an exact Unicode result such as
 `"1.234,50\u00a0€"` for a German currency label. The nonbreaking space
 is significant.
 
+### When Python disagrees with a JSON result
+
+For example, Pillow's `PIL.ImageColor.getrgb("#234567")` returns a tuple.
+An HTTP preview shows `[35, 69, 103]`. The Python check compares the
+original return against a list and fails, even when the channels agree.
+If your application promises a list, return `list(result)` or review
+`hug adapt PIL.ImageColor.getrgb --result items --preview` before saving.
+The generated conversion takes at most 100 items. If you need a tuple,
+keep the original Python and test its exact type in Python.
+
 ## Choosing a format
 
 - A [scalar example](save-example.md) normally goes in the separate
