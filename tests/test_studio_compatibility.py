@@ -93,12 +93,15 @@ class StudioCompatibility(unittest.TestCase):
         edits = {
             "fields": {"s": {"label": "Domain", "hint": "Include the suffix"}},
             "button": "Convert",
+            "result_label": "ASCII domain",
+            "wrap_result": False,
             "order": names[::-1],
         }
         with self.open_form(target) as (call, _, opened):
             draft = {"target": 0, "revision": opened["revision"], "overrides": edits}
             plan = call("review", **draft)
             self.assertIn("Domain", plan["diff"])
+            call("preview", **draft)
             call("save", digest=plan["digest"], **draft)
         self.assertEqual(source.read_text(), preview)
         reopened = self.tools["check"](target)
@@ -109,3 +112,27 @@ class StudioCompatibility(unittest.TestCase):
         )
         self.assertEqual(presentation["order"]["value"], names[::-1])
         self.assertEqual(presentation["button"]["value"], "Convert")
+
+        self.assertEqual(presentation["result_label"]["value"], "ASCII domain")
+        self.assertFalse(presentation["wrap_result"]["value"])
+        case = {
+            "name": "Unicode",
+            "inputs": {"s": "bücher.org"},
+            "expectation": {"kind": "returns", "value": "xn--bcher-kva.org"},
+        }
+        with self.open_form(target) as (call, project, opened):
+            opened["overrides"]["wrap_result"] = True
+            with self.assertRaisesRegex(ValueError, "wrap_result"):
+                self.tools["compare"](reopened, project, opened)
+            change = {
+                "target": 0,
+                "revision": opened["revision"],
+                "example_revision": opened.get("example_revision"),
+                "edit": {"kind": "create", "id": "unicode", "case": case},
+            }
+            review = call("examplechange", **change)
+            self.assertIn("Unicode", review["diff"])
+            call("examplechange", **change, digest=review["digest"], acknowledged=True)
+        examples = self.tools["check"](target)["examples"]["cases"]
+        self.assertEqual(examples[0]["expectation"], case["expectation"])
+        self.assertEqual(source.read_text(), preview)

@@ -38,8 +38,12 @@ def compare(core, project, opened):
         raise ValueError("Input descriptions differ. Review hug inspect --json.")
     presentation = core["presentation"]
     defaults, edits = opened["defaults"], opened["overrides"]
-    if edits.keys() - {"button", "order", "fields"}:
+    result_keys = {"result_label", "result_hint", "wrap_result"}
+    if edits.keys() - {"button", "order", "fields"} - result_keys:
         raise ValueError("Unsupported presentation edits. Review the companion file.")
+    for key in result_keys:
+        if presentation.get(key, {}).get("value") != edits.get(key):
+            raise ValueError(f"Readers disagree on {key}.")
     for key in ("button", "order"):
         if presentation[key]["value"] != edits.get(key, defaults[key]["value"]):
             raise ValueError(f"Readers disagree on {key}.")
@@ -66,7 +70,8 @@ def check(target):
     args = session_args(target)
     core = json.loads(
         subprocess.check_output(
-            [CLI, "inspect", target, "--presentation", "--json"], timeout=15
+            [CLI, "inspect", target, "--presentation", "--examples", "--json"],
+            timeout=15,
         )
     )
     with Session(EDITOR, args, native=True) as session:
@@ -74,6 +79,24 @@ def check(target):
         project = call("project")
         opened = call("open", target=0)
         compare(core, project, opened)
+        catalog = core["examples"]
+        examples = opened.get("examples", [])
+        if catalog["issues"] or opened.get("example_issues"):
+            raise ValueError("Resolve example issues before comparing.")
+        if len(examples) != len(catalog["cases"]):
+            raise ValueError("Readers disagree on the number of examples.")
+        for case, example in zip(catalog["cases"], examples):
+            preview = call(
+                "examplepreview",
+                target=0,
+                revision=opened["revision"],
+                id=example["id"],
+            )
+            expected = {key: case[key] for key in ("inputs", "expectation")}
+            if json.dumps(preview, sort_keys=True) != json.dumps(
+                expected, sort_keys=True
+            ):
+                raise ValueError("Readers disagree on example inputs or expectations.")
     return core
 
 
