@@ -396,3 +396,115 @@ class Evidence(unittest.TestCase):
         template["artifact"] = {"build": "trust me"}
         record.write_text(json.dumps(template))
         self.assertEqual(self.state(code=1), "Contradictory evidence")
+
+    def test_parameterized_widget_requires_each_named_case(self):
+        self.row.update(
+            suite="flutter",
+            flutter_template="Show $kind result",
+            tests=[
+                "flutter/test/fixture.dart::Show number result",
+                "flutter/test/fixture.dart::Show bytes result",
+            ],
+        )
+        self.save()
+        file = self.root / "flutter/test/fixture.dart"
+        file.parent.mkdir(parents=True)
+        source = """for (final kind in ['number', 'bytes']) {
+  testWidgets('Show $kind result', (t) async {});
+}"""
+        file.write_text(source)
+        self.assertEqual(self.state(), "Missing evidence")
+        file.write_text(source.replace("bytes", "image"))
+        self.assertEqual(self.state(code=1), "Missing test")
+        file.write_text(source.replace("Show $kind", "Show one $kind"))
+        self.assertEqual(self.state(code=1), "Missing test")
+
+    def test_shared_test_conflict_survives_filters_and_recovers(self):
+        self.test.write_text(
+            SOURCE.replace(
+                "scope = {}",
+                """marker = pathlib.Path("flake")
+        if marker.exists():
+            marker.unlink()
+            self.fail("inconsistent fixture")
+        marker.touch()
+        scope = {}""",
+            )
+        )
+        other = self.row | {"id": "328-other", "description": "Second contract"}
+        (self.data / "requirements.json").write_text(json.dumps([self.row, other]))
+        result = self.check("--verify", code=1)
+        self.assertEqual(result["summary"], {"Contradictory evidence": 2})
+        self.assertIn("328-other", result["requirements"][0]["reason"])
+        self.assertEqual(
+            self.state("--requirement", "328-double", "--unverified", code=1),
+            "Contradictory evidence",
+        )
+        self.assertEqual(len(self.check("--changed", code=1)["requirements"]), 2)
+        self.test.write_text(SOURCE)
+        self.assertEqual(
+            self.check("--changed", "--verify")["summary"], {"Verified": 2}
+        )
+
+    def test_blank_render_does_not_support_a_successful_driver(self):
+        import hashlib
+
+        try:
+            from PIL import Image
+        except ImportError:
+            self.skipTest("Pillow required for screenshot checks")
+        self.row.update(
+            suite="manual",
+            tests=[],
+            renders=["web"],
+            state="Manual verification required",
+        )
+        self.save()
+        template = self.check("--manual-template", "328-double")
+        folder = self.root / "target/hope/receipts"
+        folder.mkdir(parents=True)
+        record = folder / "328-double.json"
+        template.update(
+            revision="d" * 40,
+            observed="2026-12-28T14:20:00+00:00",
+            platform="Chromium",
+            artifact={"wheel_sha256": "e" * 64, "renderer_sha256": "f" * 64},
+        )
+        info = template["manual"]
+        transcript = folder / "driver.log"
+        transcript.write_bytes(b"success")
+        info.update(
+            file=transcript.name,
+            sha256=hashlib.sha256(transcript.read_bytes()).hexdigest(),
+            steps="Double two",
+            actual="Driver reports four",
+        )
+        capture = folder / "result.png"
+
+        def retain():
+            info["renders"]["web"].update(
+                file=capture.name,
+                sha256=hashlib.sha256(capture.read_bytes()).hexdigest(),
+                steps="Type two",
+                actual="Four",
+                state="Verified",
+            )
+            record.write_text(json.dumps(template))
+
+        capture.write_bytes(b"not a screenshot")
+        retain()
+        self.assertEqual(
+            self.state("--check-renders", code=1), "Contradictory evidence"
+        )
+        pixels = Image.new("RGBA", (20, 20), "white")
+        pixels.putpixel((1, 1), (0, 0, 0, 0))
+        pixels.save(capture)
+        retain()
+        self.assertEqual(self.state(), "Manual verification required")
+        self.assertEqual(
+            self.state("--check-renders", code=1), "Contradictory evidence"
+        )
+        pixels.putpixel((1, 1), (0, 0, 0, 255))
+        pixels.save(capture)
+        retain()
+        self.assertEqual(self.state("--check-renders"), "Manual verification required")

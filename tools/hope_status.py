@@ -65,10 +65,26 @@ def references(row):
                 and re.search(rf"^fn {selector}\(", body, re.MULTILINE)
             )
         elif suite == "flutter":
+            # A loop can register several cases from one interpolated title.
+            # Check the declaration and literal input offline. The runner still
+            # needs an exact testStart and testDone for each expanded name.
+            template = row.get("flutter_template", selector)
             ok = re.fullmatch(r"flutter/test/\w+\.dart", name) and re.search(
-                r"""test(?:Widgets)?\(\s*['"]""" + re.escape(selector) + """['"]""",
+                r"""test(?:Widgets)?\(\s*['"]""" + re.escape(template) + """['"]""",
                 body,
             )
+            if "flutter_template" in row:
+                parts = re.split(r"\$[a-zA-Z_]\w*", template)
+                if len(parts) != 2:
+                    raise ValueError("Expected one Flutter title variable")
+                prefix, suffix = parts
+                value = selector.removeprefix(prefix).removesuffix(suffix)
+                ok = (
+                    ok
+                    and selector == prefix + value + suffix
+                    and value
+                    and re.search(r"""['"]""" + re.escape(value) + """['"]""", body)
+                )
         else:
             cls, method = selector.split(".")
             directory = {
@@ -401,6 +417,26 @@ def valid_metadata(receipt):
         return False
 
 
+def check_capture(path):
+    """Decode only on explicit request. Presence of pixels cannot validate a UI."""
+    try:
+        from PIL import Image
+    except ImportError:
+        return UNAVAILABLE, "Install Pillow to check PNG captures"
+    try:
+        with Image.open(path, formats=["PNG"]) as capture:
+            if capture.width * capture.height > 32_000_000:
+                return CONFLICT, "Capture exceeds the 32 megapixel inspection limit"
+            pixels = capture.convert("RGBA")
+            background = Image.new("RGB", capture.size, "white")
+            background.paste(pixels, mask=pixels.getchannel("A"))
+            if all(lo == hi for lo, hi in background.getextrema()):
+                return CONFLICT, "Single-color capture. Check that rendering finished"
+    except (OSError, ValueError, SyntaxError, Image.DecompressionBombError):
+        return CONFLICT, "Cannot decode a PNG capture"
+    return None
+
+
 def manual_state(row, receipt, args):
     # Validate the retained evidence, never infer a verdict from an asset.
     info = receipt.get("manual")
@@ -455,6 +491,14 @@ def manual_state(row, receipt, args):
             return "Missing evidence", receipt, f"Missing {label} attachment"
         if digest(file.read_bytes()) != attachment["sha256"]:
             return STALE, receipt, f"{label} attachment changed"
+        if (
+            args.check_renders
+            and label in ("native", "web")
+            and attachment["state"] == PASS
+        ):
+            problem = check_capture(file)
+            if problem:
+                return problem[0], receipt, f"{label} · {problem[1]}"
     if state == MANUAL:
         if renders and outcome(renders.values()) != PASS:
             return (
@@ -609,6 +653,67 @@ def evaluate(row, proposal, args, inputs, *, execute):
     return receipt["state"], receipt, " · ".join(reasons)
 
 
+def observations(mappings, inventory, args, selected, *, execute):
+    # The same assertion can support two promises. Include its other receipts
+    # for comparison even if the report selects only one of the promises.
+    tests = {t for r in mappings if r["id"] in selected for t in r["tests"]}
+    groups = {}
+    rows = []
+    for row in mappings:
+        wanted = row["id"] in selected
+        if not wanted and tests.isdisjoint(row["tests"]):
+            continue
+        proposal = inventory[row["hope"]]
+        try:
+            inputs = fingerprint(row, proposal)
+        except ValueError:
+            inputs = None
+        state, receipt, reason = evaluate(
+            row, proposal, args, inputs, execute=execute and wanted
+        )
+        result = row | {
+            "inputs": inputs,
+            "state": state,
+            "receipt": receipt,
+            "reason": reason,
+        }
+        if wanted:
+            rows.append(result)
+        if not row["tests"] or state not in (PASS, "Failed"):
+            continue
+        for check in receipt["results"]:
+            if check["state"] in (PASS, "Failed") and check["test"] in tests:
+                identity = (
+                    row["suite"],
+                    check["test"],
+                    receipt["revision"],
+                    receipt["platform"],
+                    encode(receipt.get("python")),
+                    encode(receipt.get("artifact")),
+                    encode(inputs["files"]),
+                )
+                groups.setdefault(identity, []).append((check["state"], result))
+    for identity, group in groups.items():
+        if len({state for state, _ in group}) > 1:
+            ids = ", ".join(sorted(row["id"] for _, row in group))
+            for _, row in group:
+                row.update(
+                    state=CONFLICT,
+                    reason=f"Conflicting outcomes for {identity[1]} in {ids}",
+                )
+    return rows
+
+
+def needs_review(row, previous, baseline):
+    if row["state"] in {STALE, "Missing test", "Invalid reference", CONFLICT}:
+        return True
+    before = previous.get(row["id"], {})
+    return baseline and (
+        row["state"] != before.get("state")
+        or changed_inputs(before, row["receipt"], row["inputs"])
+    )
+
+
 def dashboard(report):
     def links(row):
         return "".join(
@@ -760,6 +865,11 @@ def main():
         type=Path,
         help="Compare desktop and browser observations with this renderer wheel",
     )
+    p.add_argument(
+        "--check-renders",
+        action="store_true",
+        help="Use Pillow to reject unreadable or single-color PNGs for successful rendered interactions",
+    )
     p.add_argument("--suite", choices=(*SUITES, "manual", "review"), action="append")
     p.add_argument(
         "--verify",
@@ -864,6 +974,7 @@ def main():
     rows = []
     failed = False
     seen = set()
+    selected = set()
     for row in mappings:
         key = row["id"]
         if (
@@ -921,33 +1032,20 @@ def main():
             and row["suite"] not in args.suite
         ):
             continue
-        proposal = inventory[row["hope"]]
-        before = previous.get(key, {})
+        selected.add(key)
+    if args.changed:
+        current = [
+            row
+            for row in observations(mappings, inventory, args, selected, execute=False)
+            if needs_review(row, previous, args.baseline)
+        ]
+        selected = {r["id"] for r in current}
+    if not args.changed or args.verify:
+        current = observations(mappings, inventory, args, selected, execute=args.verify)
+    for row in current:
+        before = previous.get(row["id"], {})
         old = before.get("state")
-        try:
-            inputs = fingerprint(row, proposal)
-        except ValueError:
-            inputs = None
-        if args.changed:
-            prior_state, prior_receipt, _ = evaluate(
-                row, proposal, args, inputs, execute=False
-            )
-            if prior_state not in {
-                STALE,
-                "Missing test",
-                "Invalid reference",
-                CONFLICT,
-            } and (
-                not args.baseline
-                or (
-                    prior_state == old
-                    and not changed_inputs(before, prior_receipt, inputs)
-                )
-            ):
-                continue
-        state, receipt, reason = evaluate(
-            row, proposal, args, inputs, execute=args.verify
-        )
+        state = row["state"]
         if not args.baseline:
             change = ""
         elif not old:
@@ -956,7 +1054,7 @@ def main():
             change = "Regression"
         elif old != state:
             change = f"Was {old}"
-        elif changed_inputs(before, receipt, inputs):
+        elif changed_inputs(before, row["receipt"], row["inputs"]):
             change = "Inputs changed"
         else:
             change = "Unchanged"
@@ -964,21 +1062,17 @@ def main():
             continue
         failed |= (
             state in BAD
+            or (
+                args.check_renders
+                and row.get("renders")
+                and state in (UNAVAILABLE, STALE, "Missing evidence")
+            )
             or change == "Regression"
             or bool(args.verify and row["tests"] and state != PASS)
         )
         if args.unverified and state == PASS:
             continue
-        rows.append(
-            row
-            | {
-                "inputs": inputs,
-                "state": state,
-                "receipt": receipt,
-                "reason": reason,
-                "change": change,
-            }
-        )
+        rows.append(row | {"change": change})
     removed = sorted(
         key
         for key, r in previous.items()
@@ -1003,6 +1097,7 @@ def main():
             "unmapped_sections": [s for s in proposal["sections"] if s not in sections],
         }
     report = {
+        "render_check_requested": args.check_renders,
         "removed": removed,
         "inventory": {
             "accepted": sum(v["status"] == "Accepted" for v in inventory.values()),

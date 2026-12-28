@@ -59,7 +59,11 @@ A report is not a release gate.
 3. Read each assertion. Review whether it would fail if the promise broke.
    List every required test and share a test across rows only where it checks
    each promise. Python uses file::Class.test_method, Rust uses a top-level
-   integration test function and Flutter uses a literal widget test title.
+   integration test function and Flutter uses an exact widget test title.
+   For one interpolated variable, set `flutter_template` to the declared
+   title, for example `Show $kind result`, and list each expanded name as
+   a separate test on the same requirement. Offline checks find the title
+   and literal values. Only actual matching test events establish a pass.
 4. Compare a proposed checkout with `--proposals PATH --hope 328`. Repinning a
    proposal, changing a mapping or changing a listed file invalidates the old
    evidence. Reverify, inspect failures and compare the new full report with
@@ -109,8 +113,23 @@ mkdir -p "$DIR"
 cp session.log native.png web.png "$DIR/"
 cp observation.json "$DIR/330-native.json"
 python tools/hope_status.py --evidence "$DIR" --requirement 330-native \
-  --wheel "$WHEEL" --renderer-wheel "$RENDERER" --json
+  --wheel "$WHEEL" --renderer-wheel "$RENDERER" --check-renders --json
 ```
+
+With Pillow installed, `--check-renders` decodes the retained PNGs for
+successful desktop and web interactions. It rejects unreadable files,
+single-color frames and captures over 32 megapixels. Keep the rejected
+capture and repeat the interaction in a new directory. A browser can
+expose a correct accessibility tree before painting a single visible pixel.
+A nonblank frame still needs visual inspection. Without this option the
+offline report only checks the declared files and hashes.
+
+To exercise two concrete rows, use `flutter/check_postcards.py` with the
+installed Hug executable and a fresh output directory. The default checks
+the three-swatch proof for 326-proof. Add `--quote` for 330-native. Run each
+once with `--native` on Linux and once in Chromium. The desktop driver needs
+the system AT-SPI bindings and a private Wayland session. The web driver
+needs Playwright and Chromium. Keep the driver logs and both images.
 
 The renderer option compares the declared digest on graphical observations.
 It does not install, launch or qualify Flutter. The core wheel option also
@@ -176,6 +195,10 @@ changes. Selection happens before test execution. A corpus-only revision
 change retains a receipt if the canonical proposal bytes are identical.
 The original revision remains visible on the receipt. `--regressions`
 requires a baseline and reports lost verification or removed mappings.
+When the same named test has both passing and failing receipts on identical
+mapped inputs, revision, artifacts, interpreter and platform, both rows
+report contradictory evidence. A narrow selection still looks at the
+other receipt. Recheck both and investigate inconsistent outcomes.
 A historical failure can remain red in the full report while the regression
 gate passes. Use the full verification command for release qualification.
 
