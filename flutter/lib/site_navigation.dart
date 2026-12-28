@@ -101,10 +101,16 @@ class _SiteState extends State<_Site> {
                 spacing: 8,
                 children: [
                   if (_nav['back'])
-                    IconButton(
-                      tooltip: 'Back',
-                      onPressed: _opening ? null : visit,
-                      icon: const Icon(Icons.arrow_back),
+                    Tooltip(
+                      message: 'Back',
+                      excludeFromSemantics: true,
+                      child: IconButton(
+                        onPressed: _opening ? null : visit,
+                        icon: const Icon(
+                          Icons.arrow_back,
+                          semanticLabel: 'Back',
+                        ),
+                      ),
                     ),
                   for (final link in _nav['menu']) _PageLink(link: link),
                 ],
