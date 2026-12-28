@@ -494,14 +494,16 @@ impl Edit<'_> {
         {
             return Err(VERIFY.into());
         }
-        Ok(Proposal {
-        files: Workspace::from([(path.into(), updated)]),
-        pages,
-        review: vec![
+        let mut review = vec![
             format!("Place {section} at layer {} on {page}. Review the shared helper at {path} line {}.", layer(&location), after.line),
             effect,
-        ],
-    })
+        ];
+        crate::links::review_display(files, path, &after.root, &mut review)?;
+        Ok(Proposal {
+            files: Workspace::from([(path.into(), updated)]),
+            pages,
+            review,
+        })
     }
 
     fn replace(
@@ -578,10 +580,13 @@ impl Edit<'_> {
         {
             return Err(VERIFY.into());
         }
+        let mut review = vec![format!("Change {parameter} only on the {section} call at layer {} on {page}. Check that everyone admitted to this page may see it.",layer(child_path))];
+        review.extend(effect);
+        crate::links::review_display(files, path, &helper.root, &mut review)?;
         Ok(Proposal {
-        files: Workspace::from([(path.into(), updated)]),
-        pages,
-        review: vec![format!("Change {parameter} only on the {section} call at layer {} on {page}. Check that everyone admitted to this page may see it.",layer(child_path))].into_iter().chain(effect).collect(),
-    })
+            files: Workspace::from([(path.into(), updated)]),
+            pages,
+            review,
+        })
     }
 }

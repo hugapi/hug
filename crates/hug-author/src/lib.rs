@@ -6,7 +6,7 @@ mod images;
 mod links;
 pub use copy_component::copy_component;
 pub use images::{asset_mounts, asset_prefixes};
-pub use links::{set_image, set_link};
+pub use links::{review_section_media, set_image, set_link};
 mod move_component;
 mod placement_key;
 mod repair_section;

@@ -149,9 +149,16 @@ fn propose(files: &Workspace, path: &str, page: &str, new_route: &str) -> Result
         span,
         others: mut claims,
         guarded,
-        ..
+        root,
     } = select(files, path, page)?;
     check_options(source, page, &original.path)?;
+    let mut media = Vec::new();
+    crate::links::review_calls(
+        files,
+        path,
+        guarded.as_ref().map_or(&root, |g| &g.layout.root),
+        &mut media,
+    )?;
     let provider = access(files, path, source, &original, guarded)?;
     let old = original.path.clone();
     if old == new_route {
@@ -191,6 +198,7 @@ fn propose(files: &Workspace, path: &str, page: &str, new_route: &str) -> Result
         },
         "Check links, forms, tests and external clients. Text matches can miss computed addresses.".into(),
     ];
+    review.extend(media);
     // Omit the selected literal from the search without hiding same-line comments.
     let mut masked = source.to_owned();
     masked.replace_range(span.start..span.end, "");
