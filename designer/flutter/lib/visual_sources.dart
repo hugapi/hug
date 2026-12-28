@@ -126,7 +126,9 @@ const styleNames = {
   'scale': 'Text size',
   'spacing': 'Spacing',
 };
+const arrangements = {'row': 'Row', 'column': 'Column', 'grid': 'Grid'};
 const placementNames = {
+  'layout': 'Arrangement',
   'width': 'Width',
   'height': 'Height',
   'padding': 'Padding',
@@ -195,7 +197,9 @@ Map<String, SourceTrace> placementSources(
   }
   final shared = <String, dynamic>{
     for (final key in names.keys)
-      if (key == 'width' || key == 'height') ...{
+      if (key == 'layout' && arrangements.containsKey(node['kind']))
+        key: node['kind']
+      else if (key == 'width' || key == 'height') ...{
         if (node['min_$key'] != null || node['max_$key'] != null)
           key: sharedAxis(node, key),
       } else if (base?[key] != null && (!input || variants != null))
@@ -210,6 +214,7 @@ Map<String, SourceTrace> placementSources(
 }
 
 String sourceValue(String key, Object value) => switch (key) {
+  'layout' => arrangements[value] ?? 'Check arrangement',
   'width' || 'height' => axisSummary(value),
   'scale' => '$value%',
   'spacing' || 'radius' || 'padding' || 'gap' => '$value px',

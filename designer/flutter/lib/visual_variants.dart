@@ -130,6 +130,7 @@ extension _PlacementTarget on _VisualStyleState {
               'rows': 'Text rows',
           }
         : {
+            if (arrangements.containsKey(kind)) 'layout': 'Arrangement',
             if (!widget.tab &&
                 (block['manual_visibility'] == true ||
                     const {
@@ -169,6 +170,7 @@ extension _PlacementTarget on _VisualStyleState {
         },
       },
     ], parts);
+    final layout = local['layout'] ?? inherited['layout']?.value ?? kind;
     return Column(
       crossAxisAlignment: CrossAxisAlignment.stretch,
       children: [
@@ -197,7 +199,11 @@ extension _PlacementTarget on _VisualStyleState {
               final ancestor = inherited[key];
               final base =
                   ancestor?.value ??
-                  (size ? sharedAxis(block, key) : (input ?? block)[key]) ??
+                  (key == 'layout'
+                      ? kind
+                      : size
+                      ? sharedAxis(block, key)
+                      : (input ?? block)[key]) ??
                   (key == 'visible' ? true : null);
               final origin =
                   ancestor?.owner ??
@@ -253,7 +259,27 @@ extension _PlacementTarget on _VisualStyleState {
                       token: value,
                       choose: (v) => patch(key, v),
                     )
-                  else if (key == 'align')
+                  else if (key == 'layout') ...[
+                    DropdownButton<String>(
+                      key: const ValueKey('variant:layout'),
+                      isExpanded: true,
+                      value: value,
+                      items: [
+                        for (final option in arrangements.entries)
+                          DropdownMenuItem(
+                            value: option.key,
+                            child: Semantics(
+                              label: 'Arrangement',
+                              child: Text(option.value),
+                            ),
+                          ),
+                      ],
+                      onChanged: (v) => patch(key, v),
+                    ),
+                    const Text(
+                      'Keeps the same items and reading order. Rows and grids can wrap to fit.',
+                    ),
+                  ] else if (key == 'align')
                     DropdownButton<String>(
                       isExpanded: true,
                       value: value,
@@ -283,6 +309,8 @@ extension _PlacementTarget on _VisualStyleState {
                       value: value,
                       onChanged: (v) => patch(key, v),
                     )
+                  else if (key == 'wrap' && layout != 'row')
+                    const Text('Applies when this layout is a row.')
                   else if (key == 'wrap')
                     Switch(
                       value: value ?? true,
@@ -299,7 +327,11 @@ extension _PlacementTarget on _VisualStyleState {
                       ),
                     ),
                   Text(
-                    '${here ? 'Override · ' : ''}Inherits ${size ? axisSummary(base!) : base ?? 'automatic'} from $origin',
+                    '${here ? 'Override · ' : ''}Inherits ${size
+                        ? axisSummary(base!)
+                        : key == 'layout'
+                        ? arrangements[base]
+                        : base ?? 'automatic'} from $origin',
                     maxLines: 3,
                     overflow: TextOverflow.ellipsis,
                     style: Theme.of(context).textTheme.bodySmall,

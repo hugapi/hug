@@ -6,6 +6,7 @@ import 'package:hug_studio_flutter/controls.dart' show hugTheme;
 import 'package:hug_studio_flutter/projection.dart';
 import 'package:hug_studio_flutter/visual_block.dart';
 import 'package:hug_studio_flutter/visual_style.dart';
+import 'package:hug_studio_flutter/visual_sources.dart';
 import 'package:material_ui/material_ui.dart';
 
 class Panel {
@@ -259,6 +260,72 @@ void main() {
       await panel.tap(find.byTooltip('Reset emphasis'));
       expect(panel.rules, isEmpty);
       expect(find.text('Inherits By role from Automatic'), findsOneWidget);
+    },
+  );
+
+  testWidgets('Narrow arrangement inherits the flow and resets independently', (
+    t,
+  ) async {
+    final panel = Panel(
+      t,
+      block: {
+        'id': 'tools',
+        'kind': 'row',
+        'wrap': false,
+        'variants': {
+          'narrow': {'gap': 4},
+        },
+      },
+    );
+    await panel.show();
+    await panel.tap(find.text('Target filters'));
+    await panel.choose('Width', 'Narrow');
+    await panel.tap(find.byKey(const ValueKey('variant:layout')));
+    await panel.tap(find.text('Column').last);
+    expect(panel.block!['variants'], {
+      'narrow': {'gap': 4, 'layout': 'column'},
+    });
+    expect(find.text('Applies when this layout is a row.'), findsOneWidget);
+    SourceTrace trace(String width) =>
+        placementSources(panel.block!, {width})['layout']!;
+    expect(trace('wide').current.value, 'row');
+    expect(trace('narrow').current.value, 'column');
+    expect(trace('narrow').inherited!.value, 'row');
+    panel.redraw(
+      () => panel.block = {...panel.block!, 'kind': 'grid'}..remove('wrap'),
+    );
+    await t.pumpAndSettle();
+    expect(find.text('Override · Inherits Grid from Shared'), findsOneWidget);
+    expect(trace('narrow').current.value, 'column');
+    await panel.tap(find.byTooltip('Reset target Arrangement'));
+    expect(trace('narrow').current.value, 'grid');
+    expect(panel.block!['variants'], {
+      'narrow': {'gap': 4},
+    });
+  });
+  testWidgets(
+    'Arrangement names the tied target and leaves the choice unavailable',
+    (t) async {
+      final panel = Panel(
+        t,
+        block: {
+          'kind': 'grid',
+          'variants': {
+            'web': {'layout': 'row'},
+          },
+        },
+      );
+      await panel.show();
+      await panel.tap(find.text('Target filters'));
+      await panel.choose('Width', 'Narrow');
+      expect(
+        find.text('Web already supplies this property at equal specificity.'),
+        findsOneWidget,
+      );
+      expect(find.byKey(const ValueKey('variant:layout')), findsNothing);
+      await panel.choose('Renderer', 'Web');
+      expect(find.byKey(const ValueKey('variant:layout')), findsOneWidget);
+      expect(find.text('Inherits Row from Web'), findsOneWidget);
     },
   );
 
