@@ -111,6 +111,10 @@ def home():
             changes,
         )
         self.assertEqual(changes["storage"]["field"], "Receipt.note")
+        lines = self.app.read_text().splitlines()
+        self.assertIn("note: str", lines[changes["storage"]["line"] - 1])
+        for key in ("registrations", "providers", "selection"):
+            self.assertIn("@hug.get", lines[changes[key]["line"] - 1])
         self.assertFalse((self.root / "never.db").exists())
         for text in (
             self.before.read_text(),
@@ -206,7 +210,11 @@ def total(n: int) -> int:
         self.save("total")
         self.assertEqual(self.changes("total"), [])
         (self.root / "app.hug.toml").write_text('[total]\nbutton = "Compute cost"\n')
-        self.assertEqual([c["kind"] for c in self.changes("total")], ["presentation"])
+        (change,) = self.changes("total")
+        self.assertEqual(change["kind"], "presentation")
+        self.assertIn("app.hug.toml [total]", change["message"])
+        self.assertIn("button", change["message"])
+        self.assertNotIn("Compute cost", self.cli("total", "--against", self.before))
 
     def test_stale_presentation_keeps_the_source_diff(self):
         self.app.write_text(GUARD + "def total(n: int) -> int: return n\n")
@@ -374,3 +382,38 @@ def total(n: int) -> int:
         self.assertIn(
             "return str", self.app.read_text().splitlines()[conversion["line"] - 1]
         )
+
+    def test_collection_export_change_is_not_a_runtime_exposure_claim(self):
+        tools = self.root / "tools.py"
+        source = (
+            GUARD + '__all__ = ["quote"]\n'
+            "def quote(n: int) -> int: return n\n"
+            "def bill(n: int) -> int: return n\n"
+        )
+        tools.write_text(source)
+        self.save("tools.py")
+        tools.write_text(source.replace('["quote"]', '["quote", "bill"]'))
+        changes = {c["kind"]: c for c in self.changes("tools.py")}
+        self.assertEqual(changes["exports"]["line"], 3)
+        self.assertIn("MCP tool selection", changes["exports"]["message"])
+        self.assertEqual(changes["function_added"]["target"], "tools.py:bill")
+        self.assertIn(
+            "Test access separately", self.cli("tools.py", "--against", self.before)
+        )
+
+    def test_removing_a_replay_stop_never_runs_the_next_operation(self):
+        source = (
+            "from pathlib import Path\n"
+            'output = Path("private-output.txt")\n'
+            "import builtins as _builtins\n"
+            'raise _builtins.SystemExit("Stopped before output.write_text")\n'
+            'output.write_text("private-input")\n'
+        )
+        self.app.write_text(source)
+        self.save("app.py")
+        self.app.write_text(source.replace("raise ", "# raise "))
+        (change,) = self.changes("app.py")
+        self.assertEqual((change["kind"], change["line"]), ("replay_stop", 4))
+        self.assertIn("may now run", change["message"])
+        self.assertNotIn("private-", self.before.read_text())
+        self.assertFalse((self.root / "private-output.txt").exists())

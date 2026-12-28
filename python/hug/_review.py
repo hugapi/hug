@@ -143,6 +143,7 @@ def _local(snapshot, tree):
         "stub": stub_digest,
         "stub_location": stub_location,
         "examples": changes.examples(examples),
+        "settings": changes.settings(presentation),
         "presentation": changes.fingerprint(presentation)
         if presentation is not None
         else None,
@@ -233,7 +234,24 @@ def _library(target):
 def _module(file, tree):
     layout = _read("inspect", file, "--layout")
     data = _read("inspect", file, "--data")
+    storage = {
+        f"{field['record']}.{field['name']}": field
+        for field in data.get("storage_fields", [])
+    }
+    exports = [
+        stmt
+        for stmt in tree.body
+        if isinstance(stmt, (ast.Assign, ast.AnnAssign, ast.AugAssign))
+        and any(
+            isinstance(target, ast.Name) and target.id == "__all__"
+            for target in (
+                stmt.targets if isinstance(stmt, ast.Assign) else [stmt.target]
+            )
+        )
+    ]
     return {
+        "exports": changes.fingerprint([ast.dump(stmt) for stmt in exports]),
+        "export_line": exports[0].lineno if exports else None,
         "operations": changes.operations(tree.body),
         "site": changes.fingerprint(
             [
@@ -245,10 +263,16 @@ def _module(file, tree):
             ]
         ),
         "layout": {key: layout[key] for key in ("layout", "sections")},
-        "storage": {
-            f"{field['record']}.{field['name']}": field
-            for field in data.get("storage_fields", [])
+        "storage_lines": {
+            f"{cls.name}.{stmt.target.id}": stmt.lineno
+            for cls in tree.body
+            if isinstance(cls, ast.ClassDef)
+            for stmt in cls.body
+            if isinstance(stmt, ast.AnnAssign)
+            and isinstance(stmt.target, ast.Name)
+            and f"{cls.name}.{stmt.target.id}" in storage
         },
+        "storage": storage,
     }
 
 
@@ -336,6 +360,8 @@ def _show_steps(operations):
 
 def _show(report):
     print(report["scope"])
+    if report.get("target") == ".":
+        print("For a saved script without public definitions, use hug review FILE.py.")
     for file, module in report.get("modules", {}).items():
         if (operations := module.get("operations")) and operations["count"]:
             print(

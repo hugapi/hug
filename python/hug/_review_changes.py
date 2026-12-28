@@ -15,6 +15,7 @@ def fingerprint(value):
 def declarations(tree, snapshot):
     """Supplement recognized surfaces without publishing decorator arguments."""
     result = {"registrations": [], "providers": [], "selection": [], "page": None}
+    result["locations"] = {"registrations": [], "providers": [], "selection": []}
     surfaces = snapshot.get("authored_surfaces", [])
     for node in tree.body:
         if not isinstance(node, (ast.FunctionDef, ast.AsyncFunctionDef)):
@@ -34,13 +35,16 @@ def declarations(tree, snapshot):
             ):
                 continue
             index = len(result["registrations"])
+            result["locations"]["registrations"].append(call.lineno)
             options = []
             for keyword in call.keywords:
                 if keyword.arg == "provide":
+                    result["locations"]["providers"].append(keyword.lineno)
                     result["providers"].append(
                         fingerprint([index, ast.dump(keyword.value)])
                     )
                 elif keyword.arg == "include":
+                    result["locations"]["selection"].append(keyword.lineno)
                     result["selection"].append(
                         fingerprint([index, ast.dump(keyword.value)])
                     )
@@ -57,6 +61,31 @@ def declarations(tree, snapshot):
             if func.attr == "page":
                 result["page"] = fingerprint([ast.dump(stmt) for stmt in node.body])
     return result
+
+
+def settings(presentation):
+    if presentation is None:
+        return {}
+    settings = {
+        key: fingerprint(presentation[key])
+        for key in ("button", "order")
+        if key in presentation
+    }
+    for name, options in presentation.get("fields", {}).items():
+        for option, value in options.items():
+            settings[f"fields.{name}.{option}"] = fingerprint(value)
+    return settings
+
+
+def _presentation(old, new):
+    if "settings" not in old:
+        return "Form presentation changed. Check labels and keyboard order."
+    left, right = old["settings"], new["settings"]
+    changed = [key for key in sorted(right) if left.get(key) != right[key]]
+    file, name = new["target"].rsplit(":", 1)
+    path = Path(file).with_suffix(".hug.toml")
+    detail = ", ".join(changed) or "removed field settings"
+    return f"Form presentation changed. Check {path} [{name}] and inferred settings ({detail})."
 
 
 def examples(data):
@@ -149,7 +178,10 @@ def compare(read, before, after):
         old, new = previous.get(target), current.get(target)
         line = (new or old)["line"]
         if old is None:
-            add("function_added", "Public function added. Check intended exposure.")
+            add(
+                "function_added",
+                "Newly discovered public function. Check exports and selected HTTP/MCP interfaces.",
+            )
             continue
         if new is None:
             add(
@@ -166,7 +198,13 @@ def compare(read, before, after):
             if old[key] != new[key]:
                 if key == "stub" and (stub := new.get("stub_location")):
                     message += f" See {stub['file']} (line {stub['line']})."
-                add(key, message)
+                at = None
+                if lines := new.get("locations", {}).get(key):
+                    for index, value in enumerate(new[key]):
+                        if index >= len(old[key]) or old[key][index] != value:
+                            at = lines[index]
+                            break
+                add(key, message, at=at)
         if old["presentation"] is None or new["presentation"] is None:
             add(
                 "presentation",
@@ -176,7 +214,7 @@ def compare(read, before, after):
         elif old["presentation"] != new["presentation"]:
             add(
                 "presentation",
-                "Form presentation changed. Check labels and keyboard order.",
+                _presentation(old, new),
                 evidence="projection",
             )
         left, right = ({f["name"]: f for f in item["fields"]} for item in (old, new))
@@ -192,6 +230,12 @@ def compare(read, before, after):
             line = (new.get("operations") or old.get("operations") or {}).get("line")
             operation_changes(old["operations"], new.get("operations"), add)
             line = None
+        if old and new and "exports" in old and old["exports"] != new["exports"]:
+            add(
+                "exports",
+                "__all__ changed. Check public discovery and any MCP tool selection before restarting.",
+                at=new.get("export_line") or old.get("export_line"),
+            )
         if old and new and old["site"] != new["site"]:
             add("site", "Site declaration changed. Review navigation and page links.")
         if old.get("layout") != new.get("layout"):
@@ -205,6 +249,8 @@ def compare(read, before, after):
                     "storage",
                     "Stored field declaration changed. Check existing records and migration.",
                     field=name,
+                    at=new.get("storage_lines", {}).get(name)
+                    or old.get("storage_lines", {}).get(name),
                 )
     _callers(previous, current, changes, after["modules"])
     return {"changes": changes, "review": any(c["review"] for c in changes)}
@@ -309,6 +355,13 @@ def operations(statements, *, module=()):
             imports.update(aliases)
         elif isinstance(statement, ast.Return):
             kind = "conversion"
+        elif (
+            isinstance(statement, ast.Raise)
+            and isinstance(statement.exc, ast.Call)
+            and _call_name(statement.exc.func, imports)
+            in ("SystemExit", "builtins.SystemExit")
+        ):
+            kind = "replay_stop"
         for node in ast.walk(statement):
             if isinstance(node, ast.Call):
                 calls.append(node)
@@ -365,10 +418,16 @@ def _step_changes(old, new, add):
         if tag == "equal":
             matches.update(zip(range(a, b), range(start, end)))
             continue
-        if b - a > end - start:
-            for step in old[a + end - start : b]:
-                if type(step["line"]) is not int:
-                    raise TypeError("Invalid baseline line.")
+        for offset, step in enumerate(old[a:b]):
+            if type(step["line"]) is not int:
+                raise TypeError("Invalid baseline line.")
+            if step["kind"] == "replay_stop":
+                add(
+                    "replay_stop",
+                    "SystemExit changed or removed at the baseline line. Later calls may now run. Check destinations and effects before replay.",
+                    at=step["line"],
+                )
+            elif offset >= end - start:
                 add(
                     "operations",
                     "Statement removed at the baseline line. Check later uses and effects.",
@@ -377,9 +436,8 @@ def _step_changes(old, new, add):
         edited.update(range(start, end))
     for previous_index, index in matches.items():
         before = old[previous_index]
-        if [matches.get(i) for i in before["depends_on"]] != new[index][
-            "depends_on"
-        ] or before["calls"] != new[index]["calls"]:
+        mapped = [matches.get(i) for i in before["depends_on"]]
+        if mapped != new[index]["depends_on"] or before["calls"] != new[index]["calls"]:
             affected.add(index)
     for index, step in enumerate(new):
         if index in edited:
@@ -388,6 +446,7 @@ def _step_changes(old, new, add):
             message = {
                 "library_import": "Library imports changed. Check the installed origin and version.",
                 "conversion": "Return expression changed. Check the result shape across interfaces.",
+                "replay_stop": "SystemExit added or edited. Check which calls may still run.",
                 "operations": "Statement changed. Review inputs, order and effects before replay.",
             }[kind]
             if step["calls"]:
