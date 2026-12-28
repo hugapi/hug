@@ -88,6 +88,26 @@ class Objects:
             else:
                 self.request(s, "inspect", token=item["token"])
 
+    def read_attribute(self, s):
+        name = s.ask("Public attribute · may execute Python", limit=128)
+        if not name:
+            return
+        if not name.isidentifier() or name.startswith("_"):
+            s.message = "Enter one public attribute name."
+            return
+        if s.confirm(
+            f"Read {self.result['label']}.{name} once? A property can execute trusted Python with your account's access."
+        ):
+            self.request(
+                s,
+                "call",
+                module="builtins",
+                name="getattr",
+                args=[{"$ref": self.result["token"]}, name],
+                kwargs={},
+                approval="once",
+            )
+
     def method_choice(self, s):
         names = self.result["members"]
         text = s.ask("Method name · blank lists all", limit=128)
@@ -209,6 +229,7 @@ class Objects:
                     f"Method on {result['label']} · {len(result['members'])} available",
                     self.method_choice,
                 )
+            action("g", "Read public attribute once", self.read_attribute)
         if self.objects:
             action("i", f"Inspect retained objects ({len(self.objects)})", self.pick)
         if self.method:
@@ -239,6 +260,13 @@ class Objects:
             "kwargs",
         )
         action("n", "Name · " + (self.label or "automatic"), self.name)
+        key = (
+            (self.result["token"], self.method)
+            if self.method
+            else (self.module, self.symbol["name"])
+        )
+        if key in self.grants:
+            s.line("Approved for this session · [t] Revoke")
         action("r", "Run " + target, self.run)
         action("p", "Review Python history", self.source)
         action("e", "Export Python", self.source, True)

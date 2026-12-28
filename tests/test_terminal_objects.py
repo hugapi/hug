@@ -58,6 +58,23 @@ class TerminalObjects(unittest.TestCase):
         view.run(self.screen)
         workspace.request.assert_not_called()
 
+    def test_attribute_requires_separate_one_time_review(self):
+        s = self.screen
+        view = self.view("pathlib", "PurePath")
+        view.args = ["fruit.csv"]
+        view.run(s)
+        s.ask.return_value = "_parts"
+        view.read_attribute(s)
+        s.confirm.assert_not_called()
+        s.ask.return_value = "suffix"
+        s.confirm.return_value = False
+        view.read_attribute(s)
+        self.assertEqual(len(view.objects), 1)
+        s.confirm.return_value = True
+        view.read_attribute(s)
+        self.assertEqual(view.result["preview"]["text"], ".csv")
+        self.assertFalse(view.grants)
+
     def test_date_method_failure_keeps_inputs_without_retry(self):
         s = self.screen
         view = self.view("datetime", "date")
