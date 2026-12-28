@@ -5412,6 +5412,142 @@
     "gap": "POSIX launchers only. This does not test an independent recipient or an upgrade."
   },
   {
+    "id": "328-http-enums",
+    "hope": "328",
+    "section": "One reviewed call at a time",
+    "area": "Callables",
+    "category": "normative",
+    "description": "Read HTTP status and method descriptions from the supplied enum value. Reject replacement fields and keep network operations closed.",
+    "source": [
+      "python/hug/_stdlib.py",
+      "python/hug/_stdlib_inputs.py",
+      "python/hug/_eligibility.py",
+      "python/hug/_explorer_call.py"
+    ],
+    "suite": "installed",
+    "tests": [
+      "tests/test_stdlib_workflows.py::StdlibWorkflows.test_http_enum_lookups"
+    ],
+    "gap": "Status categories are checked where the interpreter provides them."
+  },
+  {
+    "id": "328-byte-inputs",
+    "hope": "328",
+    "section": "One reviewed call at a time",
+    "area": "Callables",
+    "category": "normative",
+    "description": "Require an explicit gzip timestamp and accept bounded hex input for decompression and signed integers. Reject corrupt bytes and keep file access and deserialization closed.",
+    "source": [
+      "python/hug/_stdlib.py",
+      "python/hug/_stdlib_inputs.py",
+      "python/hug/_eligibility.py",
+      "python/hug/_explorer_call.py"
+    ],
+    "suite": "installed",
+    "tests": [
+      "tests/test_stdlib_data_functions.py::DataFunctions.test_gzip_round_trip_requires_an_explicit_timestamp",
+      "tests/test_stdlib_data_functions.py::DataFunctions.test_signed_integer_bytes_without_unpickling"
+    ],
+    "gap": ""
+  },
+  {
+    "id": "328-literal-text",
+    "hope": "328",
+    "section": "Explain every suggested control",
+    "area": "Callables",
+    "category": "normative",
+    "description": "Preserve literal header text, quoted pairs and metadata separators. Reject malformed pairs and avoid enabling unrelated parsing operations.",
+    "source": [
+      "python/hug/_stdlib.py",
+      "python/hug/_stdlib_inputs.py",
+      "python/hug/_eligibility.py",
+      "python/hug/_explorer_call.py"
+    ],
+    "suite": "installed",
+    "tests": [
+      "tests/test_stdlib_data_functions.py::DataFunctions.test_literal_header_quoting_and_metadata"
+    ],
+    "gap": ""
+  },
+  {
+    "id": "328-multibyte",
+    "hope": "328",
+    "section": "One reviewed call at a time",
+    "area": "Callables",
+    "category": "normative",
+    "description": "Match fixed codec declarations and compare multibyte and legacy round trips with known wire bytes. Reject invalid hex, unreviewed handlers and unsupported overrides.",
+    "source": [
+      "python/hug/_stdlib.py",
+      "python/hug/_stdlib_inputs.py",
+      "python/hug/_eligibility.py",
+      "python/hug/_explorer_call.py"
+    ],
+    "suite": "installed",
+    "tests": [
+      "tests/test_stdlib_catalog.py::CatalogTests.test_fixed_codec_requires_matching_source_and_protocol",
+      "tests/test_stdlib_data_functions.py::DataFunctions.test_fixed_multibyte_round_trips",
+      "tests/test_stdlib_data_functions.py::DataFunctions.test_multibyte_failures_and_boundaries",
+      "tests/test_stdlib_data_functions.py::DataFunctions.test_source_backed_legacy_character_maps"
+    ],
+    "gap": "Only source-backed legacy maps available in this interpreter are exercised. Stream readers and incremental encoders stay closed."
+  },
+  {
+    "id": "329-starter",
+    "hope": "329",
+    "section": "Open the application",
+    "area": "Flutter",
+    "category": "normative",
+    "description": "Keep both the starter save confirmation and review action reachable at 375 pixels after recents appear.",
+    "source": [
+      "flutter/lib/launcher.dart"
+    ],
+    "suite": "flutter",
+    "tests": [
+      "flutter/test/launcher_test.dart::a narrow starter receipt stays visible as recents appear"
+    ],
+    "gap": "Widget checks only. Retain real window and browser interactions separately."
+  },
+  {
+    "id": "6-named-null",
+    "hope": "6",
+    "section": "Hug 3 decision",
+    "area": "Adapters",
+    "category": "normative",
+    "description": "Keep omission, explicit null, zero and false distinct in named examples across session adapters. Reject raw form null and nonnullable examples before import.",
+    "source": [
+      "python/hug/_fixtures.py",
+      "python/hug/_fixture_examples.py",
+      "python/hug/_fixture_sessions.py",
+      "python/hug/_example_suite.py",
+      "crates/hug-source/src/parse/adjacent.rs"
+    ],
+    "suite": "installed",
+    "tests": [
+      "tests/test_adjacent_consistency.py::AdjacentConsistency.test_nullable_examples_keep_null_zero_false_and_defaults_distinct",
+      "tests/test_fixture_sessions.py::SessionFixtures.test_raw_form_null_is_rejected_before_import",
+      "tests/test_fixture_sessions.py::SessionFixtures.test_named_null_and_omission_use_distinct_session_values",
+      "tests/test_fixture_examples.py::DirectExamples.test_nonnullable_null_stops_even_a_valid_first_case"
+    ],
+    "gap": "Requires the terminal, Flutter and MCP adapters."
+  },
+  {
+    "id": "307-named-null",
+    "hope": "307",
+    "section": "What the visitor sees",
+    "area": "Browser",
+    "category": "normative",
+    "description": "Select and clear explicit null in named browser examples without confusing the default or a supplied value.",
+    "source": [
+      "python/hug/_browser_fixture.py",
+      "python/hug/_fixtures.py"
+    ],
+    "suite": "browser",
+    "tests": [
+      "browser_tests/test_fixtures.py::BrowserFixtures.test_named_nullable_examples_select_and_clear_null"
+    ],
+    "gap": "Requires Chromium and Playwright."
+  },
+  {
     "id": "0-index",
     "hope": "0",
     "section": "Reading the record",
