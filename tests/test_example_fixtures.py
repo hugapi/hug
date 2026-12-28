@@ -205,7 +205,7 @@ class ExampleFixtures(unittest.TestCase):
                 self.invoke(SELECTED, status=2)
                 self.assertFalse(self.imported.exists())
 
-    def test_null_round_trip_and_no_implicit_form_conversion(self):
+    def test_required_null_round_trip_and_typed_form_values(self):
         self.source(
             """import hug
 @hug.example(weight=None, international=False).named("International").returns(None)
@@ -213,10 +213,12 @@ def quote(weight: float | None, international: bool = True):
     return weight if not international else 1
 """
         )
+        cases = [SELECTED | {"adapters": ["native", "browser"]}]
+        _fixtures._prepare(cases, HUG, self.module, self.module.read_bytes(), "quote")
+        self.assertFalse(self.imported.exists())
         for adapter in ("native", "browser"):
-            report = self.invoke(SELECTED, SELECTED | {"adapters": [adapter]}, status=2)
-            self.assertIn("case 2", report)
-            self.assertFalse(self.imported.exists())
+            self.assertIsNone(cases[0][adapter]["weight"])
+            self.assertIs(cases[0][adapter]["international"], False)
         report = self.invoke(SELECTED)
         for adapter in SELECTED["adapters"]:
             self.assertIn(f"case 1 {adapter}: PASS", report)
