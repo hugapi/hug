@@ -1,4 +1,4 @@
-"""Audit an installed Hug explorer. Only --exercise invokes reviewed targets."""
+"""Audit an installed Hug explorer. Only --exercise and --expanded invoke reviewed targets."""
 
 import argparse
 import ast
@@ -108,6 +108,54 @@ def _controls(forms, declarations):
     return complete, enabled
 
 
+def shape(symbol):
+    if not symbol["signature"]:
+        return "unresolved"
+    fields = symbol["parameters"]
+    if not fields:
+        return "zero_input"
+    kinds = {p["kind"] for p in fields}
+    if kinds & {"VAR_POSITIONAL", "VAR_KEYWORD"}:
+        return "variadic"
+    if "KEYWORD_ONLY" in kinds:
+        return "keyword_only"
+    if "POSITIONAL_ONLY" in kinds:
+        return "positional_only"
+    return "ordinary"
+
+
+def breakdown(symbols, previews, forms, enabled):
+    """Partition callable paths by first unmet requirement in the default form."""
+    counts = defaultdict(Counter)
+    reasons = Counter()
+    by_name = {f["name"]: f for f in previews}
+    for symbol in symbols:
+        name, kind = symbol["name"], symbol["kind"]
+        if kind not in CALLABLE:
+            continue
+        form = by_name.get(name)
+        if not symbol["signature"]:
+            status = "no_signature"
+        elif not form:
+            status = "no_preview"
+        elif name not in forms:
+            status = "incomplete_controls"
+        elif name in enabled:
+            status = "enabled"
+        elif symbol["reason"]:
+            status = "declaration_restriction"
+        else:
+            status = "explorer_restriction"
+        counts["all"][status] += 1
+        counts["kind." + kind][status] += 1
+        counts["shape." + shape(symbol)][status] += 1
+        if symbol["overloads"]:
+            counts["overloaded"][status] += 1
+        if status != "enabled":
+            reasons[(form or symbol)["reason"] or status] += 1
+    return counts, reasons
+
+
 def audit(explorer):
     inventory = _stdlib.inventory()
     names = {row["name"] for row in inventory}
@@ -118,6 +166,7 @@ def audit(explorer):
         }
     modules = []
     totals = defaultdict(Counter)
+    categories = defaultdict(Counter)
     errors = []
     for row in inventory:
         module = row["name"]
@@ -133,6 +182,7 @@ def audit(explorer):
                 s["name"] for s in after["symbols"] if s["kind"] == "unknown"
             ]
             for label, view in (("source_only", before), ("with_stubs", after)):
+                previews = []
                 forms, enabled = set(), set()
                 if explorer and row["available"]:
                     declarations = {s["name"]: s for s in view["symbols"]}
@@ -151,6 +201,17 @@ def audit(explorer):
                         previews = page.get("symbols", [])
                     forms, enabled = _controls(previews, declarations)
                 counts, missing = measure(view["symbols"], expected, forms, enabled)
+                if explorer:
+                    groups, reasons = breakdown(
+                        view["symbols"], previews, forms, enabled
+                    )
+                    detail[label + "_eligibility"] = groups
+                    detail[label + "_reasons"] = reasons
+                    for key, group in groups.items():
+                        categories[label + "." + key].update(group)
+                    categories[label + ".reasons"].update(reasons)
+                    if counts["enabled_forms"]:
+                        counts["enabled_modules"] = 1
                 detail[label] = counts
                 if label == "with_stubs":
                     detail["missing_candidates"] = missing
@@ -191,12 +252,14 @@ def audit(explorer):
         },
         "forms_measured": explorer is not None,
         "totals": totals,
+        "eligibility": categories,
+        "rendering": None,
         "modules": modules,
         "errors": errors,
     }
 
 
-def exercise(explorer):
+def examples():
     """Fixed data-only examples. Never infer execution from inventory or stubs."""
     date = {"year": "2024", "month": "2", "day": "29"}
     cases = [
@@ -223,29 +286,275 @@ def exercise(explorer):
             [[1, 2], [1, 3], [2, 3]],
         ),
     ]
+    return cases
+
+
+def expanded_examples():
+    """Keep this list independent of permissions and discovery, including failures."""
+    return examples() + [
+        ("base64", "b64encode", {"s": "abc"}, "b'YWJj'"),
+        ("binascii", "hexlify", {"data": "hi"}, "b'6869'"),
+        ("bisect", "bisect_left", {"a": "[1,3,5]", "x": "3"}, 1),
+        ("calendar", "monthrange", {"year": "2024", "month": "2"}, [3, 29]),
+        ("cmath", "polar", {"z": "2"}, [2.0, 0.0]),
+        (
+            "collections",
+            "Counter.most_common",
+            {"new.iterable": '["b","a","b"]'},
+            [["b", 2], ["a", 1]],
+        ),
+        ("colorsys", "rgb_to_hsv", {"r": "1", "g": "0", "b": "0"}, [0.0, 1.0, 1.0]),
+        ("csv", "reader", {"csvfile": '["a,b","1,2"]'}, [["a", "b"], ["1", "2"]]),
+        (
+            "datetime",
+            "date.weekday",
+            {"new.year": "2024", "new.month": "2", "new.day": "29"},
+            3,
+        ),
+        ("decimal", "Decimal", {"value": "1.25"}, "1.25"),
+        (
+            "difflib",
+            "get_close_matches",
+            {"word": "cats", "possibilities": '["cat","dog"]'},
+            ["cat"],
+        ),
+        (
+            "email.utils",
+            "parseaddr",
+            {"addr": "Pat <pat@example.org>"},
+            ["Pat", "pat@example.org"],
+        ),
+        ("fnmatch", "fnmatchcase", {"name": "abc.py", "pat": "*.py"}, True),
+        ("fractions", "Fraction", {"numerator": "3", "denominator": "4"}, "3/4"),
+        ("heapq", "nlargest", {"n": "2", "iterable": "[2,4,1]"}, [4, 2]),
+        ("html", "escape", {"s": "a&b"}, "a&amp;b"),
+        ("ipaddress", "ip_address", {"address": "192.0.2.1"}, "192.0.2.1"),
+        ("itertools", "pairwise", {"iterable": "[1,2,4]"}, [[1, 2], [2, 4]]),
+        ("json", "dumps", {"obj": "[1,2]"}, "[1, 2]"),
+        ("keyword", "iskeyword", {"s": "class"}, True),
+        ("locale", "normalize", {"localename": "C"}, "C"),
+        ("math", "gcd", {"integers": "[12,18]"}, 6),
+        ("operator", "add", {"a": "2", "b": "3"}, 5),
+        ("pathlib", "PurePath.suffix", {"new.args": '["item.txt"]'}, ".txt"),
+        ("pprint", "pformat", {"object": "[1,2]"}, "[1, 2]"),
+        ("quopri", "decodestring", {"s": "a=20b"}, "b'a b'"),
+        ("re", "findall", {"pattern": "[0-9]+", "string": "abc12d3"}, ["12", "3"]),
+        ("shlex", "split", {"s": "a 'b c'"}, ["a", "b c"]),
+        ("statistics", "median", {"data": "[1,4,5]"}, 4),
+        ("string", "capwords", {"s": "red fox"}, "Red Fox"),
+        ("stringprep", "in_table_a1", {"code": "A"}, False),
+        ("struct", "calcsize", {"format": ">II"}, 8),
+        ("textwrap", "shorten", {"text": "red fox jumps", "width": "9"}, "red [...]"),
+        ("time", "gmtime", {"seconds": "0"}, [1970, 1, 1, 0, 0, 0, 3, 1, 0]),
+        ("tomllib", "loads", {"s": "n = 2"}, {"n": 2}),
+        ("unicodedata", "name", {"chr": "A"}, "LATIN CAPITAL LETTER A"),
+        ("urllib.parse", "quote", {"string": "a b"}, "a%20b"),
+        (
+            "uuid",
+            "UUID",
+            {"hex": "12345678123456781234567812345678"},
+            "12345678-1234-5678-1234-567812345678",
+        ),
+        ("zlib", "crc32", {"data": "abc"}, 891568578),
+        (
+            "argparse",
+            "ArgumentParser.format_usage",
+            {"new.prog": "demo"},
+            "usage: demo [-h]\n",
+        ),
+        (
+            "array",
+            "array.tolist",
+            {"new.typecode": "i", "new.initializer": "[2,4]"},
+            [2, 4],
+        ),
+        ("ast", "literal_eval", {"node_or_string": "(3, 4)"}, [3, 4]),
+        ("asyncio", "iscoroutine", {"obj": "42"}, False),
+        ("builtins", "sorted", {"iterable": "[2,1]"}, [1, 2]),
+        ("codecs", "encode", {"obj": "Hi"}, "b'Hi'"),
+        (
+            "configparser",
+            "RawConfigParser.optionxform",
+            {"optionstr": "MyKey"},
+            "mykey",
+        ),
+        ("copy", "deepcopy", {"x": "[1,2]"}, [1, 2]),
+        ("curses.ascii", "isdigit", {"c": "7"}, True),
+        ("dataclasses", "is_dataclass", {"obj": "42"}, False),
+        ("datetime", "date.fromisoformat", {"date_string": "2024-02-29"}, "2024-02-29"),
+        (
+            "doctest",
+            "script_from_examples",
+            {"s": ">>> 2 + 2\n4\n"},
+            "2 + 2\n# Expected:\n## 4\n",
+        ),
+        ("email.base64mime", "body_encode", {"s": "abc"}, "YWJj\n"),
+        (
+            "email.charset",
+            "Charset.get_output_charset",
+            {"new.input_charset": "utf-8"},
+            "utf-8",
+        ),
+        ("email.header", "decode_header", {"header": "Hello"}, [["Hello", None]]),
+        ("email.message", "Message.get_content_type", {}, "text/plain"),
+        (
+            "email.parser",
+            "Parser.parsestr",
+            {"text": "Subject: Hi\n\nHello"},
+            "Subject: Hi\n\nHello",
+        ),
+        ("email.quoprimime", "header_decode", {"s": "a_b"}, "a b"),
+        ("encodings", "normalize_encoding", {"encoding": "utf-8"}, "utf_8"),
+        ("encodings.ascii", "Codec.decode", {"data": "Hi"}, ["Hi", 2]),
+        ("encodings.idna", "ToASCII", {"label": "café"}, "b'xn--caf-dma'"),
+        ("encodings.latin_1", "Codec.decode", {"data": "A"}, ["A", 1]),
+        ("encodings.rot_13", "Codec.encode", {"input": "abc"}, ["nop", 3]),
+        ("encodings.utf_8", "decode", {"input": "é"}, ["é", 2]),
+        ("encodings.utf_8_sig", "decode", {"input": "\ufeffhi"}, ["hi", 5]),
+        ("genericpath", "commonprefix", {"m": '["stone","stop"]'}, "sto"),
+        ("glob", "escape", {"pathname": "a*b"}, "a[*]b"),
+        (
+            "graphlib",
+            "TopologicalSorter.static_order",
+            {"new.graph": '{"b":["a"]}'},
+            ["a", "b"],
+        ),
+        ("http.cookies", "BaseCookie.value_decode", {"val": "a"}, ["a", "a"]),
+        ("importlib.util", "resolve_name", {"name": ".y", "package": "x"}, "x.y"),
+        ("inspect", "isclass", {"object": "42"}, False),
+        ("io", "StringIO.getvalue", {"new.initial_value": "Hi"}, "Hi"),
+        ("json.decoder", "JSONDecoder.decode", {"s": "[3]"}, [3]),
+        ("json.encoder", "JSONEncoder.encode", {"o": "[4]"}, "[4]"),
+        ("logging", "getLevelName", {"level": "20"}, "INFO"),
+        ("lzma", "is_check_supported", {"check_id": "1"}, True),
+        ("ntpath", "splitdrive", {"p": "C:/demo"}, ["C:", "/demo"]),
+        ("os", "fspath", {"path": "notes.txt"}, "notes.txt"),
+        ("posixpath", "normpath", {"path": "a/../b"}, "b"),
+        ("queue", "Queue.empty", {}, True),
+        ("random", "Random.randrange", {"new.x": "seed", "start": "5", "stop": "6"}, 5),
+        ("reprlib", "repr", {"x": "[1,2]"}, "[1, 2]"),
+        ("socket", "inet_ntoa", {"packed_ip": "ABCD"}, "65.66.67.68"),
+        ("ssl", "cert_time_to_seconds", {"cert_time": "Jan  1 00:00:00 1970 GMT"}, 0),
+        (
+            "string",
+            "Formatter.parse",
+            {"format_string": "Hi {name}"},
+            [["Hi ", "name", "", None]],
+        ),
+        ("sys", "getdefaultencoding", {}, "utf-8"),
+        ("threading", "Event.is_set", {}, False),
+        ("token", "ISTERMINAL", {"x": "1"}, True),
+        ("tokenize", "untokenize", {"iterable": '[[1,"hello"]]'}, "hello "),
+        ("traceback", "format_list", {"extracted_list": "[]"}, []),
+        ("typing", "get_args", {"tp": "3"}, []),
+        (
+            "unittest.util",
+            "sorted_list_difference",
+            {"expected": "[1,2]", "actual": "[2,3]"},
+            [[1], [3]],
+        ),
+        ("wsgiref.headers", "Headers.keys", {}, []),
+        ("wsgiref.util", "guess_scheme", {"environ": '{"HTTPS":"on"}'}, "https"),
+        ("xml.sax.saxutils", "escape", {"data": "a&b"}, "a&amp;b"),
+        ("xmlrpc.client", "escape", {"s": "<x>"}, "&lt;x&gt;"),
+        (
+            "bz2",
+            "compress",
+            {"data": "abc"},
+            "b'BZh91AY&SYd\\x8c\\xbbs\\x00\\x00\\x00\\x01\\x008\\x00 \\x00!\\x98\\x19\\x84aw$S\\x85\\t\\x06H\\xcb\\xb70'",
+        ),
+        (
+            "email.headerregistry",
+            "Address",
+            {"username": "sam", "domain": "example.org"},
+            "sam@example.org",
+        ),
+        (
+            "email.policy",
+            "EmailPolicy.header_source_parse",
+            {"sourcelines": '["Subject: Hi"]'},
+            ["Subject", "Hi"],
+        ),
+        ("encodings.base64_codec", "base64_decode", {"input": "YWJj"}, ["b'abc'", 4]),
+        ("encodings.hex_codec", "hex_encode", {"input": "Hi"}, ["b'4869'", 2]),
+        ("encodings.punycode", "punycode_encode", {"text": "café"}, "b'caf-dma'"),
+        ("encodings.quopri_codec", "quopri_decode", {"input": "a=20b"}, ["b'a b'", 5]),
+        ("encodings.utf_16_be", "decode", {"input": "AB"}, ["䅂", 2]),
+        ("encodings.utf_16_le", "decode", {"input": "AB"}, ["䉁", 2]),
+        ("html.parser", "HTMLParser.get_starttag_text", {}, None),
+        (
+            "urllib.robotparser",
+            "RobotFileParser.can_fetch",
+            {"useragent": "Demo", "url": "https://example.org/"},
+            False,
+        ),
+        (
+            "xml.dom.minidom",
+            "Element.hasAttribute",
+            {"new.tagName": "demo", "name": "lang"},
+            False,
+        ),
+        (
+            "xml.etree.ElementTree",
+            "Element.get",
+            {
+                "new.tag": "demo",
+                "new.attrib": '{"lang":"en"}',
+                "key": "lang",
+                "default": "none",
+            },
+            "en",
+        ),
+        (
+            "xml.sax.xmlreader",
+            "InputSource.getSystemId",
+            {"new.system_id": "demo"},
+            "demo",
+        ),
+    ]
+
+
+def exercise(explorer, cases=None):
     outcomes = []
+    if cases is None:
+        cases = examples()
     for module, symbol, values, expected in cases:
         page = explorer.request({"action": "describe", "module": module})
-        reply = (
-            page
-            if "error" in page
-            else explorer.request(
+        form = next((s for s in page.get("symbols", []) if s["name"] == symbol), None)
+        reply = {}
+        if "error" in page:
+            status = "description_error"
+        elif not form:
+            status = "missing_symbol"
+        elif form["reason"]:
+            status = "disabled"
+        else:
+            reply = explorer.request(
                 {"action": "run", "module": module, "symbol": symbol, "values": values}
             )
-        )
-        actual = reply.get("result")
-        passed = (
-            type(actual) is type(expected)
-            and actual == expected
-            and not reply.get("truncated")
-        )
+            if "error" in reply:
+                status = "run_error"
+            elif reply.get("truncated"):
+                status = "truncated"
+            elif "result" not in reply or json.dumps(
+                reply["result"], sort_keys=True
+            ) != json.dumps(expected, sort_keys=True):
+                status = "mismatch"
+            else:
+                status = "passed"
         outcomes.append(
             {
                 "name": f"{module}.{symbol}",
-                "passed": passed,
+                "module": module,
+                "kind": form["kind"] if form else None,
+                "values": values,
+                "status": status,
+                "passed": status == "passed",
                 "expected": expected,
-                "actual": actual,
-                "error": reply.get("error"),
+                "actual": reply.get("result"),
+                "error": page.get("error")
+                or (form and form["reason"])
+                or reply.get("error"),
             }
         )
     return outcomes
@@ -255,6 +564,11 @@ def main():
     parser = argparse.ArgumentParser(description=__doc__)
     mode = parser.add_mutually_exclusive_group()
     mode.add_argument("--exercise", action="store_true", help="run reviewed examples")
+    mode.add_argument(
+        "--expanded",
+        action="store_true",
+        help="include reviewed stretch examples, exit nonzero on gaps",
+    )
     mode.add_argument("--static-only", action="store_true", help="skip explorer forms")
     args = parser.parse_args()
     explorer = None
@@ -263,7 +577,17 @@ def main():
 
         explorer = Explorer("stdlib")
     report = audit(explorer)
-    report["execution"] = exercise(explorer) if args.exercise else []
+    cases = (
+        expanded_examples() if args.expanded else examples() if args.exercise else []
+    )
+    outcomes = exercise(explorer, cases)
+    report["execution"] = outcomes
+    report["execution_summary"] = {
+        "examples": len(outcomes),
+        "by_status": Counter(row["status"] for row in outcomes),
+        "modules": len({row["module"] for row in outcomes}),
+        "passed_modules": len({row["module"] for row in outcomes if row["passed"]}),
+    }
     json.dump(report, sys.stdout, sort_keys=True, indent=2)
     print()
     return int(

@@ -12,7 +12,7 @@ python -I -m unittest discover -s tests -p 'test_stdlib*.py'
 
 The default command requests the module list and each available description
 from the local explorer. It never requests a run. Use `--static-only` to omit
-the explorer checks. Only `--exercise` requests execution. It uses 12 fixed
+the explorer checks. `--exercise` requests execution for 12 fixed
 data-only examples covering arithmetic, dates, text, JSON, counting,
 path manipulation and combinations. A missing inventory entry, unclassified
 unavailable module, failed description request, unexpected exception or
@@ -86,3 +86,42 @@ The JSON also breaks out constructors, method kinds, constants, overloads,
 untyped signatures, complex inputs and complex outputs. Missing counter keys
 mean zero within a measured group. Keep the JSON with the tested wheel
 revision as the reviewed execution list and interpreter builds change.
+
+## Expanded comparison
+
+Run `python -IB benchmarks/stdlib.py --expanded > expanded.json` with the
+installed interpreter. This includes the original twelve examples. Use
+the same list on both installations, including unavailable targets. The
+command writes the full report and exits nonzero for any gap. It requests
+runs only for explicitly listed examples with enabled forms. The status
+separates missing symbols, description errors, disabled forms, run errors,
+truncation and mismatches. A pass requires the expected JSON value,
+including nested scalar types. Bytes and several objects use the explorer's
+text representation. A successful result does not establish correct
+behavior for other arguments. Counts include method and property journeys.
+`rendering` is null because these requests do not exercise a renderer.
+
+On the previous installed candidate (core `42ee34ba`, Linux CPython 3.12.16),
+52 of 121 examples passed in 39 of 107 modules. All 69 remaining examples
+were disabled. The original totals above reproduced exactly. The 16,722
+callable paths split as follows.
+
+| Kind | No signature | Incomplete controls | Async | Awaiting review | Enabled |
+| --- | ---: | ---: | ---: | ---: | ---: |
+| Class | 1,408 | 34 | 0 | 1,268 | 35 |
+| Function | 0 | 140 | 16 | 3,699 | 306 |
+| Method | 0 | 268 | 148 | 9,075 | 130 |
+| Class method | 0 | 3 | 0 | 112 | 18 |
+| Static method | 0 | 0 | 0 | 62 | 0 |
+
+`eligibility` and each module's corresponding groups partition callable
+paths by first blocker in the default suggestion. Missing signatures take
+precedence, then missing previews and incomplete controls, followed by
+declaration and explorer restrictions. Raw reasons are counted separately.
+Shapes use the first applicable group among unresolved, zero inputs,
+variadic, keyword-only, positional-only and ordinary. Overloaded paths
+also appear in a separate overlapping group. Disabled method previews can
+omit constructor fields. Complete controls therefore give an upper bound
+on opportunities for review. They cannot establish safe effects or even
+that a receiver can be built. The source-only view describes suggestions
+without stubs. Execution always uses the installed explorer.

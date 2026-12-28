@@ -8,9 +8,10 @@ from unittest.mock import patch
 
 from hug import _explorer, _stdlib
 
-audit = runpy.run_path(
+benchmark = runpy.run_path(
     str(Path(__file__).resolve().parents[1] / "benchmarks" / "stdlib.py")
-)["audit"]
+)
+audit = benchmark["audit"]
 
 
 class AuditTests(unittest.TestCase):
@@ -42,6 +43,26 @@ class AuditTests(unittest.TestCase):
         self.assertEqual(
             counts["candidates"], report["totals"]["source_only"]["candidates"]
         )
+        groups = report["eligibility"]
+        for label in ("source_only", "with_stubs"):
+            totals = report["totals"][label]
+            partition = groups[label + ".all"]
+            self.assertEqual(sum(partition.values()), totals["callables"])
+            self.assertEqual(partition["enabled"], totals["enabled_forms"])
+            self.assertEqual(
+                sum(groups[label + ".reasons"].values()),
+                totals["callables"] - totals["enabled_forms"],
+            )
+            for prefix in ("kind.", "shape."):
+                self.assertEqual(
+                    sum(
+                        sum(group.values())
+                        for key, group in groups.items()
+                        if key.startswith(label + "." + prefix)
+                    ),
+                    totals["callables"],
+                )
+        self.assertIsNone(report["rendering"])
         json.dumps(report)
 
     def test_failed_description_remains_visible(self):
@@ -55,3 +76,34 @@ class AuditTests(unittest.TestCase):
         self.assertEqual(
             report["errors"], [{"name": "calendar", "error": "ValueError: broken"}]
         )
+
+    def test_fixed_examples(self):
+        cases = benchmark["expanded_examples"]()
+        self.assertEqual(cases[:12], benchmark["examples"]())
+        self.assertEqual(len({(m, s) for m, s, _, _ in cases}), len(cases))
+        self.assertGreaterEqual(len({m for m, *_ in cases}), 100)
+        for _, _, values, _ in cases:
+            self.assertTrue(all(isinstance(v, str) for v in values.values()))
+
+    def test_actual_response_required(self):
+        from unittest.mock import Mock
+
+        explorer = Mock()
+        page = {"symbols": [{"name": "example", "kind": "function", "reason": ""}]}
+        denied = {"symbols": [dict(page["symbols"][0], reason="restricted")]}
+        for replies, status in (
+            ([{"error": "unavailable"}], "description_error"),
+            ([{"symbols": []}], "missing_symbol"),
+            ([denied], "disabled"),
+            ([page, {"error": "conversion"}], "run_error"),
+            ([page, {"result": [1], "truncated": True}], "truncated"),
+            ([page, {"result": [True]}], "mismatch"),
+            ([page, {"result": [1]}], "passed"),
+        ):
+            with self.subTest(status=status):
+                explorer.reset_mock()
+                explorer.request.side_effect = replies
+                (row,) = benchmark["exercise"](explorer, [("demo", "example", {}, [1])])
+                self.assertEqual(row["status"], status)
+                self.assertEqual(row["passed"], status == "passed")
+                self.assertEqual(explorer.request.call_count, len(replies))
