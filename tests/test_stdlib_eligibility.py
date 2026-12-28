@@ -189,3 +189,71 @@ class WorkflowTests(unittest.TestCase):
         )
         reply = self.invoke("encodings.idna", "Codec.encode", input="café.test")
         self.assertEqual(reply["result"], ["b'xn--caf-dma.test'", 9])
+
+
+class CodecInputTests(unittest.TestCase):
+    def test_explicit_choices_and_defaults(self):
+        for module, name, values in (
+            ("codecs", "encode", {"obj": "Hi"}),
+            ("codecs", "decode", {"encoding": "rot_13"}),
+            ("codecs", "encode", {"encoding": "hex_codec", "errors": "strict"}),
+            ("builtins", "bytes", {"encoding": "UTF_8", "errors": ""}),
+            ("builtins", "str.encode", {"encoding": "latin-1", "errors": "replace"}),
+            ("email.header", "Header.encode", {"new.charset": "us-ascii"}),
+            ("urllib.parse", "quote", {"encoding": ""}),
+            ("encodings", "normalize_encoding", {"encoding": "custom codec!"}),
+            ("json", "loads", {"s": '{"encoding":"unknown"}'}),
+        ):
+            with self.subTest(name=name):
+                _eligibility.validate_inputs(module, name, values)
+
+    def test_unreviewed_codec_selectors_are_rejected_without_lookup(self):
+        from unittest.mock import patch
+
+        with patch("codecs.lookup") as lookup:
+            for module, name, key, value in (
+                ("codecs", "encode", "encoding", "another_codec"),
+                ("codecs", "decode", "encoding", "encodings.hex_codec"),
+                ("builtins", "bytes.decode", "new.encoding", "custom"),
+                ("builtins", "str.encode", "encoding", "rot_13"),
+                ("builtins", "bytearray", "encoding", "utf-8\x00"),
+                ("urllib.parse", "unquote", "encoding", "unicode–escape"),
+                ("email.header", "Header", "charset", "arbitrary"),
+                ("email.header", "Header.encode", "new.charset", "arbitrary"),
+                ("email.charset", "Charset", "input_charset", "arbitrary"),
+                (
+                    "email.charset",
+                    "Charset.body_encode",
+                    "new.input_charset",
+                    "arbitrary",
+                ),
+                (
+                    "email.utils",
+                    "collapse_rfc2231_value",
+                    "fallback_charset",
+                    "arbitrary",
+                ),
+                ("encodings.utf_8", "decode", "errors", "plugin"),
+                ("email.header", "Header.encode", "new.errors", "plugin"),
+            ):
+                with (
+                    self.subTest(name=name, key=key),
+                    self.assertRaisesRegex(ValueError, key),
+                ):
+                    _eligibility.validate_inputs(module, name, {key: value})
+            lookup.assert_not_called()
+
+    def test_encoding_tokens_in_short_and_full_streams(self):
+        import json
+        import token
+
+        def check(encoding, tail):
+            tokens = [[token.ENCODING, encoding, *tail], [token.NAME, "x"]]
+            _eligibility.validate_inputs(
+                "tokenize", "untokenize", {"iterable": json.dumps(tokens)}
+            )
+
+        for tail in ([], [[0, 0], [0, 0], ""]):
+            check("utf-8", tail)
+            with self.assertRaisesRegex(ValueError, "ENCODING"):
+                check("custom", tail)

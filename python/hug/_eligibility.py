@@ -3,7 +3,7 @@
 Exact paths only. Adding a module, a stub, an overload or a class member
 does not grant execution. Each member entry reviews construction of its
 receiver as well as that operation. A constructor path by itself grants
-no members. Keep this file import-free for the isolated -I -S worker.
+no members. Keep module loading import-free for the isolated -I -S worker.
 
 This decision assumes a trusted standard library, checked origins, a fresh
 resource-limited process and arguments built solely from JSON and scalar
@@ -396,3 +396,108 @@ def permitted(module, name):
         and isinstance(name, str)
         and (module, name) in _REVIEWED
     )
+
+
+# A registry lookup can import an encoding module even when it ultimately
+# rejects the name. Compare spellings without consulting the registry.
+_TEXT_CODECS = frozenset(
+    [
+        "ascii",
+        "us-ascii",
+        "latin1",
+        "latin-1",
+        "iso8859-1",
+        "iso-8859-1",
+        "cp1252",
+        "utf8",
+        "utf-8",
+        "utf-8-sig",
+        "utf-16",
+        "utf-16-le",
+        "utf-16-be",
+        "utf-32",
+        "utf-32-le",
+        "utf-32-be",
+        "unicode-escape",
+        "raw-unicode-escape",
+    ]
+)
+# Only codecs.encode/decode accept text-to-text or bytes-to-bytes transforms.
+_TRANSFORMS = frozenset(
+    [
+        "rot13",
+        "rot-13",
+        "base64",
+        "base-64",
+        "base64-codec",
+        "hex",
+        "hex-codec",
+        "quopri",
+        "quotedprintable",
+        "quoted-printable",
+        "quopri-codec",
+        "bz2",
+        "bz2-codec",
+        "uu",
+        "uu-codec",
+        "zip",
+        "zlib",
+        "zlib-codec",
+    ]
+)
+_ERRORS = frozenset(
+    [
+        "strict",
+        "ignore",
+        "replace",
+        "backslashreplace",
+        "xmlcharrefreplace",
+        "namereplace",
+        "surrogateescape",
+        "surrogatepass",
+    ]
+)
+
+
+def _check_encoding(field, value, *, transforms=False):
+    if isinstance(value, str) and value.isascii():
+        spelling = value.lower().replace("_", "-")
+        if spelling in _TEXT_CODECS or (transforms and spelling in _TRANSFORMS):
+            return
+    raise ValueError(
+        f"{field} — choose a reviewed encoding such as utf-8, ascii or latin-1."
+    )
+
+
+def validate_inputs(module, name, values):
+    """Check raw explorer selections before binding. This grants no operation."""
+    # normalize_encoding only edits punctuation. Its argument is the data.
+    if (module, name) == ("encodings", "normalize_encoding"):
+        return
+    for key, value in values.items():
+        if value == "":
+            continue  # Leave optional defaults to the binder.
+        field = key.removeprefix("new.")
+        if field in ("encoding", "charset", "input_charset", "fallback_charset"):
+            _check_encoding(
+                key,
+                value,
+                transforms=module == "codecs" and name in ("encode", "decode"),
+            )
+        elif field == "errors" and (not isinstance(value, str) or value not in _ERRORS):
+            raise ValueError(
+                f"{key} — choose a reviewed error handler such as strict or replace."
+            )
+
+    if (module, name) == ("tokenize", "untokenize") and values.get("iterable"):
+        # Both token-pair and full token streams can select an output codec.
+        # Match the worker's JSON conversion. No imports during discovery.
+        from json import loads
+        from token import ENCODING
+
+        tokens = loads(values["iterable"])
+        if not isinstance(tokens, list):
+            raise ValueError("iterable — enter a JSON array of tokens.")
+        for token in tokens:
+            if isinstance(token, list) and len(token) >= 2 and token[0] == ENCODING:
+                _check_encoding("iterable ENCODING token", token[1])

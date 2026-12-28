@@ -33,6 +33,19 @@ To enter hex digits directly, `builtins.bytes.fromhex` accepts `41 42`
 in `string` and returns `b'AB'`. A UTF-8 input containing those five
 characters would supply five bytes.
 
+## Choose a codec
+
+Where a field selects an encoding, use a reviewed name such as `utf-8`,
+`ascii`, `latin-1` or `cp1252`. Leave optional fields empty to keep
+Python’s defaults. The check also applies to constructor fields such as
+`new.encoding`, email character sets and encoding tokens submitted to
+`tokenize.untokenize`. Try `strict` or `replace` for error handling.
+The `codecs.encode` and `codecs.decode` forms also support specific
+transforms such as `rot_13` and `hex_codec` with the matching input type.
+The worker checks the spelling before asking Python to load a codec.
+Normalizing a name with `encodings.normalize_encoding` only edits the
+text and never approves it for use.
+
 ## Understand a decision
 
 Static discovery reads declarations without calling the target. A useful
