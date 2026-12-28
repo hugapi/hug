@@ -64,6 +64,7 @@ def sandbox(launcher, projects, *, scenario="interrupt", chromium=None):
         "page_compare": "rehearse_page_compare_native.py",
         "page_styles": "rehearse_page_styles_native.py",
         "page_run": "rehearse_page_run_native.py",
+        "numeric_focus": "rehearse_numeric_focus_native.py",
         "section_focus": "rehearse_section_focus_native.py",
         "adaptive_run": "rehearse_adaptive_run_native.py",
         "cross_run": "rehearse_cross_run.py",
@@ -107,6 +108,7 @@ def sandbox(launcher, projects, *, scenario="interrupt", chromium=None):
         "page_compare",
         "page_styles",
         "page_run",
+        "numeric_focus",
         "section_focus",
         "adaptive_run",
         "cross_run",
@@ -138,7 +140,7 @@ def sandbox(launcher, projects, *, scenario="interrupt", chromium=None):
             path = launcher.with_name(name)
             assert path.exists() and not path.is_symlink()
             mounts.extend(["--ro-bind", path, path])
-    if scenario in {"adaptive_run", "cross_run", "section_focus"}:
+    if scenario in {"adaptive_run", "cross_run", "section_focus", "numeric_focus"}:
         mounts.extend(
             [
                 "--ro-bind",
@@ -146,15 +148,15 @@ def sandbox(launcher, projects, *, scenario="interrupt", chromium=None):
                 "/trial/rehearse_page_run_native.py",
             ]
         )
-    if scenario in {"cross_run", "section_focus"}:
+    if scenario in {"cross_run", "section_focus", "numeric_focus"}:
         helpers = (
             ("rehearse_numeric_page",)
-            if scenario == "cross_run"
+            if scenario != "section_focus"
             else ("rehearse_correction", "rehearse_section_focus")
         )
         for name in ("rehearse", "rehearse_visual", *helpers):
             mounts.extend(["--ro-bind", HERE / f"{name}.py", f"/trial/{name}.py"])
-    if scenario in {"page_run", "cross_run", "section_focus"} or (
+    if scenario in {"page_run", "cross_run", "section_focus", "numeric_focus"} or (
         scenario == "adaptive_run" and chromium is not None
     ):
         import greenlet
