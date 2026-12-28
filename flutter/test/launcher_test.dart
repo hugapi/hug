@@ -5,11 +5,15 @@ import 'package:material_ui/material_ui.dart';
 
 void main() {
   late List<Data> calls;
+  String revision = 'one';
+  bool missing = false;
   Future<void> open(WidgetTester tester, double width) async {
     tester.view.devicePixelRatio = 1;
     tester.view.physicalSize = Size(width, 700);
     addTearDown(tester.view.reset);
     calls = [];
+    revision = 'one';
+    missing = false;
     await tester.pumpWidget(
       Application(
         request: (message) async {
@@ -50,7 +54,52 @@ void main() {
             case 'run':
               return {'result': 12.0};
             case 'launcher':
+              if (message.containsKey('query')) {
+                return {
+                  'matches': [
+                    {
+                      'module': 'ticket',
+                      'name': 'fare',
+                      'doc': 'Estimate cost.',
+                    },
+                  ],
+                  'skipped': 0,
+                  'truncated': false,
+                };
+              }
+              if (message.containsKey('module')) {
+                if (missing) return {'error': 'Selection unavailable.'};
+                final name = message['name'];
+                return {
+                  'revision': revision,
+                  'modules': [],
+                  'functions': [
+                    {'name': 'fare', 'doc': 'Estimate cost.'},
+                  ],
+                  'warnings': [],
+                  'doc': 'Estimate cost.',
+                  'origin': '${message["module"]}.$name',
+                  'signature': '(distance: int)',
+                  'fields': [
+                    {
+                      'name': 'distance',
+                      'control': 'number',
+                      'type': 'int',
+                      'required': true,
+                    },
+                  ],
+                  'commands': {
+                    'Desktop': name == ''
+                        ? 'hug ui ticket.py'
+                        : 'hug ui ticket.py:$name',
+                  },
+                };
+              }
               return {
+                if (calls.any((item) => item['action'] == 'create_project'))
+                  'saved_functions': [
+                    {'module': 'hello_hug', 'name': 'greet'},
+                  ],
                 'projects': [
                   {'name': 'ticket', 'command': 'hug ui ticket.py'},
                   {'name': 'cart', 'command': 'hug ui cart.py'},
@@ -162,16 +211,91 @@ void main() {
     expect(find.text('cart'), findsNothing);
     await tap(tester, 'ticket');
     expect(find.text('hug ui ticket.py'), findsOneWidget);
+    await tap(tester, 'fare');
+    expect(find.text('Required · int · number'), findsOneWidget);
+    await tap(tester, 'Back');
+    await tap(tester, 'Back');
     await tap(tester, 'Current project and saved apps');
     await tap(tester, 'Recent projects');
+    await tap(tester, 'ticket');
     expect(find.text('hug ui ticket.py'), findsOneWidget);
+    await tap(tester, 'Back');
     await tap(tester, 'Documentation');
     expect(find.text('Help text'), findsOneWidget);
     await tap(tester, 'New project');
     expect(find.text('def greet(): pass'), findsOneWidget);
     expect(calls.last['action'], 'launcher');
     await tap(tester, 'Save starter');
-    expect(calls.last, {'action': 'create_project', 'review': 'opaque'});
+    expect(calls[calls.length - 2], {
+      'action': 'create_project',
+      'review': 'opaque',
+    });
     expect(find.textContaining('Saved hello_hug.py'), findsOneWidget);
+
+    await tap(tester, 'Review greet');
+    expect(calls.last, {
+      'action': 'launcher',
+      'module': 'hello_hug',
+      'name': 'greet',
+    });
+    await tap(tester, 'Back');
+    await tap(tester, 'Recently saved functions');
+    await tap(tester, 'hello_hug.greet');
+    expect(calls.last, {
+      'action': 'launcher',
+      'module': 'hello_hug',
+      'name': 'greet',
+    });
+  });
+
+  testWidgets('search with Enter and recheck the preview before copying', (
+    tester,
+  ) async {
+    await open(tester, 375);
+    await tester.tap(find.byTooltip('Launcher'));
+    await tester.pumpAndSettle();
+    await tap(tester, 'Current project and saved apps');
+    final field = find.widgetWithText(TextField, 'Search current project');
+    expect(tester.testTextInput.isVisible, isTrue);
+    await tester.enterText(field, 'fare');
+    await tester.testTextInput.receiveAction(TextInputAction.search);
+    await tester.pumpAndSettle();
+    expect(calls.last, {'action': 'launcher', 'query': 'fare'});
+    await tap(tester, 'ticket.fare');
+    expect(find.text('fare(distance: int)'), findsOneWidget);
+    final copied = <String>[];
+    final messenger = tester.binding.defaultBinaryMessenger;
+    messenger.setMockMethodCallHandler(SystemChannels.platform, (call) async {
+      if (call.method == 'Clipboard.setData') {
+        copied.add(call.arguments['text']);
+      }
+      return null;
+    });
+    addTearDown(
+      () => messenger.setMockMethodCallHandler(SystemChannels.platform, null),
+    );
+    final copy = find.byTooltip('Copy Desktop command');
+    revision = 'two';
+    await tester.ensureVisible(copy);
+    await tester.tap(copy);
+    await tester.pumpAndSettle();
+    expect(find.textContaining('Source changed'), findsOneWidget);
+    expect(copied, isEmpty);
+    await tester.ensureVisible(copy);
+    await tester.tap(copy);
+    await tester.pumpAndSettle();
+    expect(copied, ['hug ui ticket.py:fare']);
+    missing = true;
+    await tap(tester, 'Refresh');
+    expect(find.text('Selection unavailable.'), findsOneWidget);
+    expect(copy, findsNothing);
+    await tester.sendKeyEvent(LogicalKeyboardKey.escape);
+    await tester.pumpAndSettle();
+    expect(find.text('fare'), findsOneWidget);
+    expect(calls.map((c) => c['action']).toSet(), {
+      'open',
+      'describe',
+      'launcher',
+    });
   });
 }
