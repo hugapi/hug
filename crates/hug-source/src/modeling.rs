@@ -240,6 +240,10 @@ fn members(class: &StmtClassDef) -> Option<Vec<(&str, &Expr)>> {
 /// Inspect the supplied revision only. Never copy arbitrary annotations,
 /// field defaults, storage variables, private names or parser diagnostics.
 pub fn describe(path: &Path, text: &str) -> Result<Description, String> {
+    inspect(path, text, None)
+}
+
+fn inspect(path: &Path, text: &str, linked: Option<&str>) -> Result<Description, String> {
     let (parsed, _) = parse_source(path, text)
         .map_err(|_| "Check the Python source before inspecting records.")?;
     let body = &parsed.syntax().body;
@@ -248,6 +252,11 @@ pub fn describe(path: &Path, text: &str) -> Result<Description, String> {
         return Ok(out);
     };
     let names = Names::collect(body);
+    if linked.is_some_and(|id| {
+        !exports.includes(id) || !BindingChanges::stable(body, [id, "sync"].into_iter())
+    }) {
+        return Ok(out);
+    }
     if names.dynamic
         || !names.unique("dataclass")
         || !BindingChanges::stable(body, ["dataclass", "datetime", "typing"].into_iter())
@@ -276,6 +285,13 @@ pub fn describe(path: &Path, text: &str) -> Result<Description, String> {
             _ => None,
         };
         if let Some((Expr::Name(n), expr)) = value {
+            // A second declaration, even an unsupported one, makes the
+            // single-group sibling convention ambiguous.
+            if linked.is_some_and(|id| n.id != id)
+                && matches!(expr, Expr::Call(c) if matches!(c.func.as_ref(), Expr::Attribute(a) if a.attr.as_str() == "model"))
+            {
+                return Ok(Description::default());
+            }
             if scope.names.unique(&n.id) {
                 if let Expr::Call(call) = expr {
                     if let Some(group) = scope.group(call, &out.records, &mut remaining) {
@@ -510,4 +526,209 @@ fn unique_keys(
     }
 
     Some(keys)
+}
+
+/// Source-only relations for a directly imported sibling group. Never echo
+/// a collection binding, location, identity, or argument from the replica.
+#[derive(Debug, Serialize)]
+pub struct Replica {
+    pub module: String,
+    pub modeling: Description,
+    pub collections: Vec<storage::Collection>,
+}
+
+pub fn replica_from_workspace(
+    path: &Path,
+    text: &str,
+    files: &BTreeMap<String, String>,
+) -> Result<Option<Replica>, String> {
+    let Some(name) = path.to_str() else {
+        return Ok(None);
+    };
+    let name = name.replace('\\', "/");
+    if name.contains(':') || name.split('/').any(|p| matches!(p, "" | "." | "..")) {
+        return Ok(None);
+    }
+    let (dir, leaf) = name.split_at(name.rfind('/').map_or(0, |i| i + 1));
+    let (parsed, _) = parse_source(path, text)
+        .map_err(|_| "Check the Python source before inspecting records.")?;
+    let body = &parsed.syntax().body;
+    let Some((module, group_name)) = replica_import(body) else {
+        return Ok(None);
+    };
+    let filename = format!("{module}.py");
+    // Mirrors the single-level sibling convention used by page inspection.
+    // A package or colliding module makes this origin ambiguous.
+    let shadowed = |stem: &str| {
+        let file = format!("{stem}.py");
+        let package = format!("{stem}/__init__.py");
+        files.contains_key(&format!("{dir}{package}"))
+            || (stem != module && files.contains_key(&format!("{dir}{file}")))
+            || (!dir.is_empty() && (files.contains_key(&file) || files.contains_key(&package)))
+    };
+    let reserved = ["hug", "typing", "datetime", "dataclasses"];
+    if !leaf.ends_with(".py")
+        || leaf == filename
+        || reserved.contains(&module)
+        || files.contains_key(&format!("{dir}__init__.py"))
+        || shadowed(module)
+        || reserved.into_iter().any(shadowed)
+    {
+        return Ok(None);
+    }
+    let sibling = format!("{dir}{filename}");
+    let Some(source) = files.get(&sibling) else {
+        return Ok(None);
+    };
+    let Ok(mut modeling) = inspect(Path::new(&sibling), source, Some(group_name)) else {
+        return Ok(None);
+    };
+    let [group] = modeling.groups.as_slice() else {
+        return Ok(None);
+    };
+    let models: BTreeSet<_> = group.models.iter().map(String::as_str).collect();
+    let names = Names::collect(body);
+    let Ok(exports) = exports::read(body) else {
+        return Ok(None);
+    };
+    let Some(bindings) = replica_bindings(body, &names, &models, module, group_name) else {
+        return Ok(None);
+    };
+    modeling
+        .records
+        .retain(|r| models.contains(r.name.as_str()));
+    let collections = storage::linked_operations(body, &names, &exports, bindings)?;
+    Ok(Some(Replica {
+        module: filename,
+        modeling,
+        collections,
+    }))
+}
+
+fn replica_import(body: &[Stmt]) -> Option<(&str, &str)> {
+    let binding = body.iter().find_map(|s| {
+        let Stmt::Assign(a) = s else { return None };
+        let Expr::Call(c) = a.value.as_ref() else {
+            return None;
+        };
+        let Expr::Attribute(attr) = c.func.as_ref() else {
+            return None;
+        };
+        let Expr::Name(n) = attr.value.as_ref() else {
+            return None;
+        };
+        let Expr::Name(group) = c.arguments.args.get(2)? else {
+            return None;
+        };
+        (n.id == "sync" && attr.attr.as_str() == "replica").then_some(group.id.as_str())
+    })?;
+    if binding.starts_with('_') || hide_default(binding) {
+        return None;
+    }
+    body.iter().find_map(|s| {
+        let Stmt::ImportFrom(i) = s else { return None };
+        let module = i.module.as_deref()?;
+        (i.level == 0
+            && !module.contains('.')
+            && !module.starts_with('_')
+            && i.names
+                .iter()
+                .any(|a| a.asname.is_none() && a.name.as_str() == binding))
+        .then_some((module, binding))
+    })
+}
+
+fn replica_bindings<'a>(
+    body: &'a [Stmt],
+    names: &Names<'a>,
+    models: &BTreeSet<&str>,
+    module: &str,
+    group_name: &'a str,
+) -> Option<Vec<(&'a str, &'a str)>> {
+    if names.dynamic || !names.unique("sync") || !names.unique(group_name) {
+        return None;
+    }
+    let mut sync = false;
+    let mut imported = false;
+    let mut cache = None;
+    let mut seen = BTreeSet::new();
+    let mut bindings = Vec::new();
+    for stmt in body {
+        let assign = match stmt {
+            Stmt::ImportFrom(i) if i.level == 0 && i.module.as_deref() == Some("hug") => {
+                sync |= i
+                    .names
+                    .iter()
+                    .any(|a| a.name.as_str() == "sync" && a.asname.is_none());
+                continue;
+            }
+            Stmt::ImportFrom(i) if i.level == 0 && i.module.as_deref() == Some(module) => {
+                if imported
+                    || i.names.len() != models.len() + 1
+                    || !i.names.iter().all(|a| {
+                        a.asname.is_none()
+                            && names.unique(&a.name)
+                            && (a.name.as_str() == group_name || models.contains(a.name.as_str()))
+                    })
+                {
+                    return None;
+                }
+                imported = true;
+                continue;
+            }
+            Stmt::Assign(a) => a,
+            _ => continue,
+        };
+        let Expr::Call(call) = assign.value.as_ref() else {
+            continue;
+        };
+        let Expr::Attribute(attr) = call.func.as_ref() else {
+            continue;
+        };
+        let Expr::Name(n) = attr.value.as_ref() else {
+            continue;
+        };
+        let target = || match assign.targets.as_slice() {
+            [Expr::Name(v)] if names.unique(&v.id) => Some(v.id.as_str()),
+            _ => None,
+        };
+        match (n.id.as_str(), attr.attr.as_str()) {
+            ("sync", "replica") => {
+                let [path, journal, Expr::Name(group)] = call.arguments.args.as_slice() else {
+                    return None;
+                };
+                let keywords = &call.arguments.keywords;
+                if !sync
+                    || !imported
+                    || cache.is_some()
+                    || group.id != group_name
+                    || matches!(path, Expr::Starred(_))
+                    || matches!(journal, Expr::Starred(_))
+                    || keywords.len() != 2
+                    || !["household", "subject"]
+                        .iter()
+                        .all(|name| keywords.iter().any(|k| k.arg.as_deref() == Some(*name)))
+                {
+                    return None;
+                }
+                cache = Some(target()?);
+            }
+            (binding, "collection") if Some(binding) == cache => {
+                let [Expr::Name(record)] = call.arguments.args.as_slice() else {
+                    return None;
+                };
+                let id = record.id.as_str();
+                if !call.arguments.keywords.is_empty() || !models.contains(id) || !seen.insert(id) {
+                    return None;
+                }
+                bindings.push((target()?, id));
+            }
+            _ => {}
+        }
+    }
+    let tracked = bindings
+        .iter()
+        .flat_map(|&(name, id)| [name, id])
+        .chain(["sync", group_name, cache?]);
+    (seen == *models && BindingChanges::stable(body, tracked)).then_some(bindings)
 }

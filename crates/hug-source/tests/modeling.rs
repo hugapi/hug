@@ -267,3 +267,128 @@ fn never_infer_a_partial_group() {
         assert_eq!(model(&invalid)["groups"], json!([]), "{invalid}");
     }
 }
+
+const REPLICA: &str = r#"
+from file import Activity, Event, Person, model
+from hug import sync
+raise RuntimeError("never import")
+cache = sync.replica("secret.db","private-table",model,subject="secret",household="private")
+projects = cache.collection(Activity)
+members = cache.collection(Person)
+history = cache.collection(Event)
+def capture(data):
+    history.add(data)
+def correct(data):
+    history.update(data)
+def _internal(data):
+    history.update(data)
+def entries():
+    rows = history.snapshots()
+    projects.get_many(row.activity for row in rows)
+    members.get_many(row.person for row in rows)
+"#;
+
+fn replica(text: &str, module: &str, sibling: &str) -> Option<Value> {
+    hug_source::modeling::replica_from_workspace(
+        Path::new("demo/replica_app.py"),
+        text,
+        &std::collections::BTreeMap::from([(format!("demo/{module}.py"), sibling.into())]),
+    )
+    .unwrap()
+    .map(|r| json!(r))
+}
+
+#[test]
+fn linked_typed_collections_use_exact_sibling_bindings_and_public_calls() {
+    let sibling = format!("{LINKED}{KEY}\n@dataclass\nclass Unrelated:\n    secret: str\n");
+    let r = replica(REPLICA, "file", &sibling).unwrap();
+    assert_eq!(r["module"], "file.py");
+    assert_eq!(r["modeling"], model(&format!("{LINKED}{KEY}")));
+    let read = json!([{"method":"get_many","function":"entries","effect":"read"}]);
+    assert_eq!(
+        r["collections"],
+        json!([
+            {"model":"Activity","provider":"linked_replica","operations":read},
+            {"model":"Person","provider":"linked_replica","operations":read},
+            {"model":"Event","provider":"linked_replica","operations":[
+                {"method":"add","function":"capture","effect":"write"},
+                {"method":"update","function":"correct","effect":"write"},
+                {"method":"snapshots","function":"entries","effect":"read"}]}
+        ])
+    );
+    for token in [
+        "secret",
+        "sensitive",
+        "private",
+        "cache",
+        "internal",
+        "projects",
+        "history",
+        "subject",
+        "household",
+        "demo/",
+    ] {
+        assert!(!r.to_string().contains(token));
+    }
+    let client = REPLICA
+        .replace("file import", "workshop import")
+        .replace("model", "catalog");
+    let renamed = replica(
+        &client,
+        "workshop",
+        &sibling.replace("model =", "catalog ="),
+    )
+    .unwrap();
+    assert_eq!(renamed["module"], "workshop.py");
+    assert_eq!(renamed["collections"], r["collections"]);
+}
+
+#[test]
+fn uncertain_replica_or_model_bindings_omit_the_whole_projection() {
+    let sibling = format!("{LINKED}{KEY}");
+    for invalid in [
+        REPLICA.replace("file import", ".file import"),
+        REPLICA.replace("Person, model", "Person as Person, model"),
+        REPLICA.replace("Event, Person", "Person"),
+        REPLICA.replace("from hug import sync", "import sync"),
+        REPLICA.replace("model,subject", "Event,subject"),
+        REPLICA.replace("household=", "unknown="),
+        REPLICA.replace("cache.collection(Person)", "cache.collection(Event)"),
+        REPLICA.replace("members = cache", "members = other"),
+        format!("{REPLICA}\nmodel = None"),
+        format!("{REPLICA}\nfrom elsewhere import *"),
+        format!("{REPLICA}\nhistory.add = unknown"),
+        format!("{REPLICA}\ndef shadow(projects): pass"),
+        format!("{REPLICA}\nsync.replica = fake"),
+    ] {
+        assert!(replica(&invalid, "file", &sibling).is_none(), "{invalid}");
+    }
+    for invalid in [
+        sibling.replace("model =", "other ="),
+        format!("{sibling}\nother = sync.model(people)"),
+        format!("{sibling}\nother = sync.model(dynamic)"),
+        format!("{sibling}\nmodel = None"),
+        format!("{sibling}\n__all__ = ['Activity', 'Event', 'Person']"),
+        format!("{sibling}\nPerson = Other"),
+        format!("{sibling}\ninvalid syntax !!!"),
+    ] {
+        assert!(replica(REPLICA, "file", &invalid).is_none(), "{invalid}");
+    }
+    let mut files = std::collections::BTreeMap::from([("file.py".into(), sibling)]);
+    for path in ["../replica_app.py", "other/replica_app.py", "file.py"] {
+        assert!(
+            hug_source::modeling::replica_from_workspace(Path::new(path), REPLICA, &files)
+                .unwrap()
+                .is_none()
+        );
+    }
+    for collision in ["hug.py", "__init__.py", "file/__init__.py"] {
+        files.insert(collision.into(), String::new());
+        assert!(
+            hug_source::modeling::replica_from_workspace(Path::new("app.py"), REPLICA, &files)
+                .unwrap()
+                .is_none()
+        );
+        files.remove(collision);
+    }
+}
