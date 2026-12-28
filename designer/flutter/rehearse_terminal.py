@@ -34,7 +34,7 @@ def web(launcher, root):
             try:
                 expect(label("Terminal preview")).to_be_enabled()
                 previous = "home"
-                for name in ["home", "journal", "history", "settings", "home"]:
+                for name in ["home", "journal", "history", "manage", "home"]:
                     if previous != name:
                         click(page, f"Open page {previous} · app.py")
                         page.get_by_role(
@@ -45,6 +45,9 @@ def web(launcher, root):
                     expect(label("Terminal preview")).to_be_enabled()
                     click(page, "Terminal preview")
                     expect(label("80×24")).to_be_enabled()
+                    expect(
+                        button(page, "1 Home  2 Journal  3 Timeline  4 Activities")
+                    ).to_be_visible()
                     click(page, "40×16")
                     assert "No actions run" in text()
                     click(page, "Close page preview")
@@ -189,6 +192,7 @@ def desktop(launcher):
 
             try:
                 tap("Terminal preview")
+                assert "1 Home 2 Journal 3 Timeline 4 Activities" in text()
                 tap("40×16")
                 assert "No actions run" in text()
                 tap("80×24")

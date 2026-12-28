@@ -61,9 +61,11 @@ app renderer wheel nor a runtime overlay was present.
   after approval, one import marker, and no reviewed process attached to a
   terminal after Stop. These checks verify launch and shutdown. They do
   not exercise entry editing or storage inside the live application.
-- The fixture's Activities page was absent from the verified site route
-  candidates. Studio therefore omitted site navigation while keeping the
-  page chooser available. Do not infer that live navigation is absent.
+- The first fixture named its Activities function `settings`, which the
+  site checker excluded. Both hosts verified the four navigation labels
+  after the fixture switched to `manage` at the same route. Chromium
+  checked the labels on every page. Both Konsole launches passed again
+  with the same installed wheels.
 - The release build passed 473 Flutter tests and analysis. The studio
   backend passed 316 Rust tests and Clippy. The installed web host passed
   14 tests. Widget checks include keyboard and pointer selection and
