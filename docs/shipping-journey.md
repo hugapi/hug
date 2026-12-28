@@ -7,7 +7,7 @@ rate and check for 45 again. The domestic price should stay at 12.50.
 ## Start with the named examples
 
 From the repository root, with the development wheel installed, copy only
-the trusted [quotes example](../examples/quotes/file.py) and its fixture.
+the trusted quotes example (`examples/quotes/file.py`) and its fixture.
 
 ```sh
 trial=$(mktemp -d)
@@ -20,7 +20,7 @@ hug test quote_shipping --interfaces
 
 Inspection lists the expectations without importing the file. The second
 command runs four examples, including the expected `ValueError`. The last
-runs ten checks from the [fixture](../examples/quotes/file.quote_shipping.hug.json).
+runs ten checks from the fixture (`examples/quotes/file.quote_shipping.hug.json`).
 Three prices each go through Python, CLI and HTTP. One malformed weight goes
 through HTTP. The skipped browser and native rows provide no rendering evidence.
 
@@ -67,16 +67,16 @@ never records a draft or converts an observation into an expectation.
 
 ## Replay all seven interfaces
 
-The [opt-in suite](../tests/shipping_journey/journey.py) checks the
+The opt-in suite (`tests/shipping_journey/journey.py`) checks the
 original scalar example contract separately from the seven-interface run.
-The latter uses one [structured quote](../tests/shipping_journey/shipping.py)
+The latter uses one structured quote (`tests/shipping_journey/shipping.py`)
 throughout. Named return expectations are scalar, so the suite checks the
 structured values directly. The synthetic weight 99 simulates an unexpected
 courier failure. Use only fictional inputs.
 
 On Linux, set `CORE` and `RENDERER` to absolute paths to the paired local
 wheels. From the checkout root, run the following in a disposable shell.
-The native driver requires the [private desktop setup](../flutter/native_smoke.py),
+The native driver requires the private desktop setup (`flutter/native_smoke.py`),
 including KWin Wayland with virtual output, D-Bus, AT-SPI and system Python
 with GI. The installed app runs in the virtual environment.
 

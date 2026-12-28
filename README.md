@@ -1,17 +1,47 @@
-# hug 3.0
+# Hug 3
 
-![hug — embrace simplicity.](artwork/hug-3/banner.png)
+![Hug](artwork/hug-3/banner.png)
 
-Turn ordinary Python functions into commands, native apps, web forms and APIs.
+**Write useful Python. Decide how to use it later.**
 
-Early development branch. Build from this checkout using the
-[contributor instructions](https://github.com/hugapi/hug/blob/codex/hug-3/CONTRIBUTING.md). Published hug 2 packages
-do not include these commands.
+Start with the Python already on your computer. After [installing Hug 3](docs/installation.md),
+choose a window, a terminal or a browser.
 
-Run `hug docs --manual` to browse the installed guides offline.
-Start with [five minutes from a blank folder](docs/offline-trial.md) for a working form, a rule and a persistent practice journal.
+```sh
+hug ui stdlib
+hug tui stdlib
+hug web stdlib
+```
 
-Save this as `file.py` in an empty directory.
+Search for **math**, select **sqrt**, enter **144** and choose **Run**.
+You should see **12.0**. Try **-1** to see a domain error, then change
+it to **81** and run again. Go back and try **statistics.mean** with
+`[10, 20, 30]`. The result is **20**. In a terminal use **f** to filter,
+**Enter** to open or edit, **r** to review a call and **b** to go back.
+
+Hug lists the modules for the selected interpreter. Browsing reads
+declarations. Run imports Python and executes the selected operation.
+Only reviewed operations have a Run action. Other entries explain their
+limits, including modules unavailable on this platform. See the
+[explorer walkthrough](docs/explore-python.md).
+
+## Try one ordinary function
+
+This is a Linux development build. Use matching local wheels in a fresh
+CPython 3.12 environment. The terminal needs only the core wheel and curses.
+Flutter windows and browser apps need the app wheel. The MCP client example
+also needs the optional SDK. The following offline install assumes the
+wheelhouse contains those wheels and the SDK dependencies.
+
+```sh
+python3.12 -m venv .venv
+. .venv/bin/activate
+python -m pip install --no-index --find-links=wheelhouse --only-binary=:all: "hug[app,mcp]==3.0.0a2"
+mkdir shipping
+cd shipping
+```
+
+Save this as `file.py`.
 
 ```python
 def calculate_shipping(weight: float, international: bool = False):
@@ -19,42 +49,62 @@ def calculate_shipping(weight: float, international: bool = False):
     return weight * (4.50 if international else 1.25)
 ```
 
-Run these in that directory after [installing the development wheel](docs/installation.md)
-with `hug[app]` for Flutter desktop and browser applications.
+Try these commands one at a time. Close each app or stop its server with
+Ctrl+C before moving on. The same file still works as a normal Python module.
 
 ```sh
 hug inspect calculate_shipping
+hug run calculate_shipping 10
 hug run calculate_shipping 10 --international
+hug tui calculate_shipping
 hug ui calculate_shipping
+hug web calculate_shipping
+hug serve calculate_shipping
+hug mcp calculate_shipping --preview
 ```
 
-The command prints `45.0`. The form opens in a native window. Enter 10,
-submit, then check International and submit again. Expect 12.5 and 45.0.
-Close the window to exit.
+Expect **12.5** for a domestic shipment and **45.0** for an international one.
+In the form, enter **10**, select **International** and submit.
+Try a nonnumeric weight, correct it and submit again. The [first steps](docs/1.-first-steps.md)
+add a delivery speed and show how one edit changes the command and form.
 
-For a browser, use `hug web calculate_shipping`. For semantic HTML with the base wheel,
-use `hug web --html calculate_shipping`. Use `--no-open` to print a local URL without
-opening a tab. Stop the web server with Ctrl+C.
+Use `hug mcp calculate_shipping` as the command in a [local MCP client](docs/mcp.md).
+It waits for protocol messages on standard input. The preview above lists the
+selected tool without importing it. For ordinary HTML from the core wheel,
+run `hug web --html calculate_shipping`. For an inert sample use
+`hug web --preview calculate_shipping`.
 
-Install `hug[app,studio]` with the matching [hug studio](docs/designer.md)
-wheel to edit the same project with `hug design calculate_shipping`.
-It also opens natively. Use `hug design --web calculate_shipping` for the
-browser editor with `hug[studio]`.
+## Grow the same application
 
-For a complete application try the
-[message board](https://github.com/hugapi/hug/tree/codex/hug-3/examples/board).
-In its directory run `hug web board.py` or `hug ui board.py`.
-Both use the same SQLite file. The [library](https://github.com/hugapi/hug/tree/codex/hug-3/examples/library)
-shows how to bind an edit to one record and check permission again on save.
+- **Hug Core** reads source, binds inputs and runs commands, HTTP endpoints,
+  HTML forms and MCP tools. Use `hug inspect calculate_shipping --types`
+  to compare your source with [type stubs](docs/type-stubs.md).
+- **Hug App** presents the same functions and pages in the terminal, on
+  desktop and in a browser. Try a [persistent journal](docs/reference-apps.md)
+  or [start with a blank folder](docs/offline-trial.md).
+- **Hug Studio** is optional. With the [matching editor](docs/studio-trial.md)
+  installed, use `hug design calculate_shipping` to change a label, review
+  the proposed files and reopen the project.
+- **Extensions** add capabilities like [portable persistence](docs/portable-persistence.md)
+  and [synchronization](docs/linked-journal.md) when you need them.
 
-Try `hug web --preview calculate_shipping` to explore the form with sample
-values and submission disabled. Preview, static inspection and `hug docs
-calculate_shipping` read source without importing it. Live forms, run and
-serve load real project code. Use trusted files
-and non-sensitive test data. The current form is for local development.
-Each submission invokes the function. Do not use it for consequential writes.
+Run `hug review` to see static evidence before changing your project. Use
+`hug build calculate_shipping` and `hug install calculate_shipping.hug --inspect`
+to [share a readable bundle](docs/application-sharing.md). It includes the
+defining file. Check its entire contents before sharing or running it.
 
-[Command reference](docs/commands.md) · [Troubleshooting](docs/troubleshooting.md)
+Live apps import trusted Python. Each submission may have effects. A
+generated interface gives no assurance that an operation is safe or that
+its caller has permission. Keep trial data fictional.
+
+## Moving from Hug 2
+
+Hug 3 is a new implementation. The published Hug 2 package does not include
+these commands. Keep your old environment intact. Start with a copy of a
+standalone function and test its behavior before moving application-specific
+routes, validation, providers and access checks. See the
+[command reference](docs/commands.md) and [troubleshooting](docs/troubleshooting.md).
+Run `hug docs --manual` for an offline copy.
 
 ## Start with code you already have
 
@@ -67,6 +117,7 @@ function. See [using an existing library](docs/library-api.md).
 
 ## Keep an example with the function
 
+Follow [the shipping regression walkthrough](docs/shipping-journey.md) to verify a deliberate change.
 The [shipping examples](https://github.com/hugapi/hug/tree/codex/hug-3/examples/quotes)
 record four cases, including a rejected negative weight. From that directory,
 run `hug inspect quote_shipping --examples` to read them. Open

@@ -1,0 +1,55 @@
+# Explore your Python installation
+
+Run `hug ui stdlib` with the app wheel or `hug tui stdlib` with the core
+wheel. Use `hug web stdlib --no-open` to print a private browser link on
+this computer. Keep the link private. Close the window or press Ctrl+C
+in the server terminal when finished.
+
+## Read a declaration before running it
+
+Open **math** and search for **sqrt**. The implementation may be a compiled
+extension. Hug reads the offline Typeshed declaration and shows the origin
+and the input it can represent. The slash in the signature means Python
+takes the argument by position. The field still has a name, **x**.
+Enter **144** and choose **Run**. Try **-1**, then **81** to recover.
+
+For direct access use `hug ui math.sqrt` or `hug web calendar`. To inspect
+without opening an application, use `hug inspect math.sqrt --types`.
+For the terminal see [keyboard instructions](terminal-explorer.md).
+
+## Try another module
+
+| Selection | Values to enter | Expected result |
+| --- | --- | --- |
+| calendar.isleap | year `2024` | True |
+| statistics.mean | data `[10, 20, 30]` | 20 |
+| textwrap.fill | text `red blue`, width `4` | Two lines |
+| json.loads | s `{"stock":[1,2]}` | An object with two stock values |
+| datetime.date | year `2024`, month `2`, day `29` | 2024-02-29 |
+| datetime.date.isoformat | Enter the same three constructor fields | 2024-02-29 |
+| collections.Counter | iterable `["a","b","a"]` | Two a entries and one b |
+| pathlib.PurePath | args `["one","two"]` | one/two on Linux |
+| itertools.combinations | iterable `[1,2,3]`, r `2` | Three pairs |
+
+Text fields take literal text. JSON fields take an array or object.
+Automatic fields try JSON first, then plain text. For a string that looks
+like a number, use a quoted JSON string in an automatic field. Leave
+optional inputs blank for Python defaults. A method constructs a new
+object on every run using the fields prefixed with `new.`.
+
+## What the results establish
+
+The catalog uses interpreter metadata, source and [offline stubs](type-stubs.md).
+Static declarations may differ from live callables. A suggested form shows
+one representable signature. Read the overloads before relying on it.
+Runtime-only attributes, inherited members and some extension exports may
+be missing. Incompatible interpreters and unsupported arguments can fail
+at invocation. A listed module may still require an unavailable library.
+
+The explorer runs a reviewed subset of data operations in separate local
+Python processes. It limits input size, stops a stalled call after five
+seconds and shows up to 50 items per collection. These are resource limits,
+not a sandbox. There is no general expression evaluator. Filesystem writes,
+process launch and other unreviewed operations are browse-only. To use your
+own library, start with [a reviewed selection](library-api.md). To offer
+a function to another program, select it separately with [MCP](mcp.md).

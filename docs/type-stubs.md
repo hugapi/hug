@@ -59,6 +59,11 @@ a module is installed, available on this platform or safe to run.
 
 ## Inspect the evidence
 
+Try `hug inspect calculate_shipping --types` to compare the source signature
+with the adjacent stub. Use `hug inspect math.sqrt --types` for a compiled
+library or `hug review` for the public functions in this directory.
+A source comparison can identify a binding mismatch without importing the file.
+
 This example reads only stub files. No import of the target is needed.
 
 ```python

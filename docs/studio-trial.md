@@ -41,7 +41,7 @@ do
 done
 ```
 
-Run [the shipping regression](../designer/flutter/test_installed_run.py)
+Run the shipping regression (`designer/flutter/test_installed_run.py`)
 from the core checkout with the same pair interpreter. The ordinary
 `pip wheel ./designer` build uses a different launcher and lacks the
 Flutter clients. Both variants use the same wheel filename.
