@@ -21,6 +21,7 @@ def declarations(tree, snapshot):
             continue
         if node.name != snapshot["name"] or node.lineno != snapshot["line"]:
             continue
+        result["operations"] = operations(node.body)
         for call in node.decorator_list:
             if not isinstance(call, ast.Call):
                 continue
@@ -159,6 +160,8 @@ def compare(read, before, after):
         for change in _source_diff(read, old, new):
             evidence = "unknown" if change["kind"] == "unknown" else "source"
             changes.append(dict(change, target=target, line=line, evidence=evidence))
+        if "operations" in old:
+            operation_changes(old["operations"], new.get("operations"), add)
         for key, message in _CHECKS.items():
             if old[key] != new[key]:
                 add(key, message)
@@ -183,6 +186,10 @@ def compare(read, before, after):
     for target in sorted(before["modules"].keys() | after["modules"].keys()):
         line = None
         old, new = (report["modules"].get(target, {}) for report in (before, after))
+        if "operations" in old:
+            line = (new.get("operations") or old.get("operations") or {}).get("line")
+            operation_changes(old["operations"], new.get("operations"), add)
+            line = None
         if old and new and old["site"] != new["site"]:
             add("site", "Site declaration changed. Review navigation and page links.")
         if old.get("layout") != new.get("layout"):
@@ -198,3 +205,103 @@ def compare(read, before, after):
                     field=name,
                 )
     return {"changes": changes, "review": any(c["review"] for c in changes)}
+
+
+def operations(statements):
+    """Summarize Python call sites without serializing arguments or private names."""
+    calls = []
+    imports = []
+    returns = []
+    for statement in statements:
+        if isinstance(statement, (ast.FunctionDef, ast.AsyncFunctionDef, ast.ClassDef)):
+            continue
+        for node in ast.walk(statement):
+            if isinstance(node, ast.Call):
+                calls.append(node)
+            elif isinstance(node, (ast.Import, ast.ImportFrom)):
+                imports.append(ast.dump(node))
+            elif isinstance(node, ast.Return):
+                returns.append(ast.dump(node))
+    if not calls:
+        return None
+    return {
+        "line": min(call.lineno for call in calls),
+        "count": len(calls),
+        "imports": fingerprint(imports),
+        "calls": fingerprint([ast.dump(call) for call in calls]),
+        "result": fingerprint(returns),
+    }
+
+
+def operation_changes(old, new, add):
+    if old is None and new is None:
+        return
+    for key, kind, message in (
+        (
+            "imports",
+            "library_import",
+            "Library imports changed. Check the installed origin and version.",
+        ),
+        (
+            "calls",
+            "operations",
+            "Python calls or inputs changed. Review the order and effects before replay.",
+        ),
+        (
+            "result",
+            "conversion",
+            "Return expression changed. Check the result shape across interfaces.",
+        ),
+    ):
+        if (old or {}).get(key) != (new or {}).get(key):
+            add(kind, message)
+
+
+def compare_library(before, after):
+    """Compare evidence already obtained from the currently selected target."""
+    items = before.get("items") if isinstance(before, dict) else None
+    if not (
+        isinstance(items, list)
+        and len(items) == 1
+        and isinstance(items[0], dict)
+        and before.get("version") == 1
+        and items[0].get("target") == after["target"]
+        and "implementation" in items[0]
+    ):
+        raise ValueError(
+            "Save a library review for the same target with hug review TARGET --json."
+        )
+    changes = []
+    for key, message in (
+        (
+            "origin",
+            "Library origin changed. Review the selected installation before trusting it.",
+        ),
+        (
+            "revision",
+            "Library files changed. Check the installed version and rerun examples.",
+        ),
+        (
+            "implementation",
+            "Implementation evidence changed. Check whether the callable is installed.",
+        ),
+        ("kind", "Callable kind changed. Check constructor and method binding."),
+        ("signature", "Library signature changed. Check callers and saved wrappers."),
+        (
+            "declarations",
+            "Stub or overload evidence changed. Review the selected signature.",
+        ),
+        ("inputs", "Input descriptions changed. Check generated conversions."),
+        ("diagnostics", "Availability or diagnostics changed. Inspect before running."),
+    ):
+        if items[0].get(key) != after.get(key):
+            changes.append(
+                {
+                    "target": after["target"],
+                    "kind": key,
+                    "evidence": "projection",
+                    "message": message,
+                    "review": True,
+                }
+            )
+    return {"changes": changes, "review": bool(changes)}

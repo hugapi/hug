@@ -190,6 +190,8 @@ def _library(target):
         **({"return_type": form["return_type"]} if form.get("return_type") else {}),
         "implementation": explorer.modules[explorer.module]["kind"],
         "origin": form["origin"],
+        "revision": form.get("revision"),
+        "kind": form.get("kind"),
         "source": form["source"],
         "signature": form["signature"],
         "declarations": form["overloads"],
@@ -202,6 +204,7 @@ def _module(file, tree):
     layout = _read("inspect", file, "--layout")
     data = _read("inspect", file, "--data")
     return {
+        "operations": changes.operations(tree.body),
         "site": changes.fingerprint(
             [
                 ast.dump(stmt.value)
@@ -227,9 +230,13 @@ def review(target, against):
         if target != "." and not files and not targets:
             files.add(target)
     elif "." in target and ":" not in target:
+        selected = _library(target)
+        report = {"version": 1, "scope": _SCOPE, "items": [selected]}
         if against:
-            raise ValueError("Choose a local function for a source comparison.")
-        return {"version": 1, "scope": _SCOPE, "items": [_library(target)]}
+            report["comparison"] = changes.compare_library(
+                json.loads(Path(against).read_bytes()), selected
+            )
+        return report
     else:
         targets, files = [target], set()
 
@@ -279,6 +286,10 @@ def _show_types(evidence):
 def _show(report):
     print(report["scope"])
     for file, module in report.get("modules", {}).items():
+        if operations := module.get("operations"):
+            print(
+                f"  {file} (line {operations['line']}) · {operations['count']} module-level calls. Review effects before running."
+            )
         if module["storage"]:
             print(f"  {file} · declared storage", ", ".join(module["storage"]))
         if module["layout"]["layout"]:

@@ -217,3 +217,33 @@ def total(n: int) -> int:
         self.assertIn(
             "unknown public field", self.cli("app.py", "--against", self.before)
         )
+
+    def test_wrapper_and_source_export_review_never_runs_or_copies_inputs(self):
+        self.app.write_text(GUARD + "from math import sqrt\nvalue = sqrt(1234567)\n")
+        self.save("app.py")
+        self.assertNotIn("1234567", self.before.read_text())
+        self.app.write_text(GUARD + "from math import ceil\nvalue = ceil(1.2)\n")
+        kinds = {entry["kind"] for entry in self.changes("app.py")}
+        self.assertTrue({"library_import", "operations"} <= kinds)
+        self.app.write_text(
+            GUARD
+            + "def transform(n: int):\n    from math import sqrt\n    return sqrt(n)\n"
+        )
+        self.save("transform")
+        self.app.write_text(
+            self.app.read_text().replace("return sqrt(n)", "return str(sqrt(n))")
+        )
+        changes = self.changes("transform")
+        self.assertIn("conversion", {entry["kind"] for entry in changes})
+        self.assertTrue(all(entry["target"] == "app.py:transform" for entry in changes))
+
+    def test_compare_same_library_selection_only(self):
+        self.save("math.sqrt")
+        self.assertEqual(self.changes("math.sqrt"), [])
+        report = json.loads(self.before.read_text())
+        report["items"][0]["origin"] = "another installation"
+        self.before.write_text(json.dumps(report))
+        self.assertEqual(self.changes("math.sqrt")[0]["kind"], "origin")
+        self.assertIn(
+            "same target", self.cli("math.sin", "--against", self.before, status=2)
+        )
