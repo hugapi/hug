@@ -221,3 +221,26 @@ form eligibility, invocation, exact result and wrapper generation are separate.
 Generation counts parseable drafts only. The PTY checks a displayed result.
 Native and web sessions bypass rendering. HTTP and MCP are explicit local
 grants as in the original audit. No result establishes a rendered GUI journey.
+
+## Seven adapter regressions
+
+Run `"$python" -IB benchmarks/ecosystem/seven.py "$trial/seven"` in the
+same trusted installation. It creates a fresh report directory. Each case
+uses an import-free plan, a successful call, a deliberate source regression
+and a restoration. The verifier requires the original revision after
+restoration and an explicit outcome from all seven adapters at every step.
+The examples cover a local function, an explicit IDNA conversion, an
+adjacent stub and a Pillow workflow with structured inputs and outputs.
+The last example constructs and transforms the image inside ordinary Python.
+Only JSON data crosses the adapter boundary. The terminal and Flutter checks
+here use sessions. Browser evidence is the Flutter web loopback.
+
+## Terminal rendering
+
+Run `"$python" -IB benchmarks/ecosystem/terminal_objects.py` for a real PTY
+Pillow session. It accepts only the reviewed export syntax before checking
+the pixels in a fresh Python process. Add a new output path as the sole
+argument for separate standard-library keyboard journeys. Each opens one
+reviewed callable, explicitly grants the initial and method calls, and
+compares the visible second result. These supplemental cases leave the
+existing standard-library benchmark unchanged.
