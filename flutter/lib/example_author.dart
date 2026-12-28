@@ -152,7 +152,7 @@ class _ExampleAuthorState extends State<ExampleAuthor> {
           padding: const EdgeInsets.all(20),
           child: Column(
             crossAxisAlignment: CrossAxisAlignment.stretch,
-            spacing: 16,
+            spacing: 12,
             children: [
               Semantics(
                 header: true,
@@ -214,11 +214,13 @@ class _ExampleAuthorState extends State<ExampleAuthor> {
                   ],
                 ),
               ] else if (kind == 'review') ...[
-                detail('Name', page['name']),
+                Text(
+                  "${page['name']} · Observe via ${page['method']}",
+                  style: theme.textTheme.titleMedium,
+                ),
                 detail('Inputs', page['inputs']),
                 detail('Your independent expectation', page['expected']),
-                detail('Adapters', page['adapters']),
-                detail('Method', page['method']),
+                Text("Replay via ${page['adapters']}"),
                 if (page['observed'] case final String observed)
                   detail('Observed result', observed),
                 const Text(

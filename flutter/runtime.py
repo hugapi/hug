@@ -2057,6 +2057,8 @@ def desktop(session):
     environment = _client_environment()
     if getattr(session, "stdlib_explorer", False) is True:
         environment["HUG_STDLIB_EXPLORER"] = "1"
+    if getattr(session, "example_author", False) is True:
+        environment["HUG_EXAMPLE_AUTHOR"] = "1"
     bundle = ROOT / "build/linux/x64/release/bundle"
     try:
         process = subprocess.Popen(

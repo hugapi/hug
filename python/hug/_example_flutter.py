@@ -87,8 +87,8 @@ class _Editor(Draft):
         page = {
             "page": "review",
             "name": draft["name"],
-            "inputs": json.dumps(draft["inputs"], indent=2),
-            "expected": json.dumps(draft["expect"], indent=2),
+            "inputs": json.dumps(draft["inputs"]),
+            "expected": json.dumps(draft["expect"]),
             "adapters": " ".join(draft["adapters"]) if suite else "Python",
             "method": "HTTP" if suite else "Python",
             "canRun": suite or not self.stub,
@@ -123,6 +123,7 @@ class _Editor(Draft):
 class Session:
     """Each reply permits one transition. Closing never implies consent."""
 
+    example_author = True
     request_limit = 1 << 20
 
     def __init__(self, target):
