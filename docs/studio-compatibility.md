@@ -96,7 +96,7 @@ skips. Qt and desktop-dependent behavior remains unverified. The legacy
 installer's outdated Core wheel inventory is a separate packaging issue.
 Keep the Core wheel checker and the pinned Flutter installation.
 
-### Shared settings and the remaining build dependency
+### Shared settings and section media
 
 Core now exports both picker operations from `hug_source::adaptive::settings`.
 `membership_without` validates the document and omits only the edited
@@ -107,22 +107,28 @@ modules. Removing the list restores automatic selection. Studio still
 checks the current inventory, stale entries, inherited exclusions and
 the reviewed revision. Neither operation grants runtime access.
 
-A direct transplant of the pinned editor now has one compiler error in
-`designer/src/editor/management/detach.rs`. The missing
-`hug_author::review_section_media` belongs with the authoring planners.
-Core deliberately treats helper calls containing links or images as
-opaque. Recognizing them in isolation would let operations such as placing,
-copying or extracting helpers bypass review of destinations, overlapping
-routes, access, image alternatives and asset mounts. A stub would omit
-those checks on detach. Keep the parser change and author checks together.
+Core and the pinned editor now share the section media contract.
+A display helper may contain a local link with a literal label and path,
+or an image with a literal path and explicit text alternative. An empty
+alternative marks a decorative image. Computed media, external links and
+images with missing alternatives leave the helper call opaque.
+
+Before detaching a call, the pinned editor uses
+`hug_author::review_section_media` to check the helper in the same file.
+The authoring planners also review media when placing, moving, copying,
+extracting or editing a section, duplicating a page or changing its route.
+Review shows the destination's access and the image mount. A link grants
+no access and a page guard does not protect mounted files. Missing mounts,
+unknown destination access and overlapping routes block sharing. Review
+reads source without importing the app or opening the mounted directory.
 
 ### Reproduce the disposable build
 
 From this checkout with both commits available, use an empty temporary
-directory. The following applies only the matching media changes from the
-pin to a copy. It keeps Core's reserved module names and Household Clock
-test. Review the two compatibility patches (`designer/compat`) before
-applying them. Neither runs during installation.
+directory. Use this checkout's crates unchanged, including its reserved
+module names and Household Clock test. Review the two
+compatibility patches (`designer/compat`) before applying them.
+Neither runs during installation.
 
 ```sh
 set -eu
@@ -131,12 +137,9 @@ pin=653a1b156e4b0364bf9e88d1de3aa5e716be1179
 git archive HEAD | tar -x -C "$trial"
 mv "$trial/designer" "$trial/earlier"
 git archive "$pin" designer | tar -x -C "$trial"
-git diff 22b1b93e "$pin" -- crates/hug-author/src \
-  crates/hug-author/tests/section_media.rs crates/hug-source/src/parse/layouts.rs \
-  crates/hug-source/src/parse/layouts/sections.rs > "$trial/media.diff"
 (
   cd "$trial"
-  git apply media.diff
+  cargo test --locked --manifest-path designer/Cargo.toml
   git apply earlier/compat/653a1b15-membership.patch
   git apply earlier/compat/653a1b15-legacy.patch
   cargo test --locked -p hug-source -p hug-author
@@ -159,8 +162,18 @@ with the built executable in a disposable legacy environment, including
 `designer/tests/test_adaptive_organization_runtime.py`. Run the Flutter
 checks separately with its own launcher. Do not replace the installed pin.
 
-The disposable trial passed 629 source and author tests, 316 editor Rust
-tests and 284 legacy runtime checks. This checkout passed 369 source tests,
+With the section media changes, 630 source and author tests passed.
+The transplanted editor passed 316 Rust tests both before and after the
+compatibility patches. The earlier editor passed 166. With a fresh Core
+wheel built for the test interpreter (Python 3.12), the patched transplant
+passed 22 Flutter host checks and both paired checks. The pinned
+`designer/flutter/rehearse_media_section.py` passed twice in Chromium.
+It extracts a group, inserts a second call, follows the link back to its
+source, detaches, undoes and reopens. It then checks navigation in the
+Flutter and HTML apps. Use disposable launchers for this rehearsal.
+
+The earlier trial passed 629 source and author tests, 316 editor Rust
+tests and 284 legacy runtime checks. The earlier Core passed 369 source tests,
 166 editor Rust tests and 275 runtime checks. Each runtime run skipped nine
 Qt checks. Both included Chromium keyboard, conflict and reopen checks.
 The transplanted executable passed 22 Flutter host checks and both paired
