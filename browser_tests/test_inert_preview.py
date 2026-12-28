@@ -219,7 +219,7 @@ class InertFileInput(unittest.TestCase):
                         (request.method, request.url)
                     ),
                 )
-                page.on("filechooser", pickers.append)
+                page.on("filechooser", lambda picker: pickers.append(picker))
                 page.goto(url)
                 picker = page.locator('input[type="file"]')
                 expect(picker).to_be_disabled()
