@@ -10,6 +10,7 @@ _TEXT = {
     "babel": {"Locale"},
     "packaging": {"Version", "Requirement", "SpecifierSet", "Specifier"},
     "pendulum": {"Duration", "Date | Time | DateTime | Duration"},
+    "pydantic": {"HttpUrl", "AnyHttpUrl"},
     "pint": {"Quantity", "Unit"},
     "bs4": {"BeautifulSoup", "Tag", "NavigableString"},
     "rich": {"Style"},
@@ -23,6 +24,8 @@ def defaults(module, form):
     hint = form["returns"].strip("'\"")
     if hint in _TEXT.get(package, ()):
         return {"result": "text"}
+    if package == "PIL" and hint in ("Image", "Image.Image"):
+        return {"result": "image"}
     if package == "rich" and hint in ("Color", "Text"):
         return {"field": "name" if hint == "Color" else "plain"}
     if package == "bs4" and hint == "UnicodeDammit":

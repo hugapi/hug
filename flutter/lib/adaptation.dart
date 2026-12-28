@@ -19,6 +19,8 @@ class _AdaptationState extends State<_Adaptation> {
   static const choices = {
     '': 'Generated default',
     'raw': 'Keep the original result',
+    'image': 'Mode, dimensions and top-left pixel',
+    'records': 'Table rows · records',
     'size': 'Image dimensions · .size',
     'mode': 'Image mode · .mode',
     'columns': 'Table columns · to_dict',
@@ -61,6 +63,7 @@ class _AdaptationState extends State<_Adaptation> {
         .split('.')
         .last;
     if (hint == 'Image' && widget.module.startsWith('PIL.')) {
+      yield 'image';
       yield 'size';
       yield 'mode';
     } else if (hint == 'bytes' || hint == 'bytearray') {
@@ -68,6 +71,7 @@ class _AdaptationState extends State<_Adaptation> {
     } else if (hint == 'DataFrame' &&
         widget.module.split('.').first == 'pandas') {
       yield 'columns';
+      yield 'records';
     } else if (['NDArray', 'ndarray'].contains(hint) ||
         widget.form['instance_type'] == 'numpy.ufunc') {
       yield 'array';

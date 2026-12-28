@@ -1,10 +1,13 @@
 """Private projections and statically proposed adaptations have separate boundaries."""
 
 import json
+import runpy
+import tempfile
 import unittest
 from dataclasses import dataclass, field
 from decimal import Decimal
 from importlib.util import find_spec
+from pathlib import Path
 
 from hug._adapt import _render
 from hug._explorer import Explorer
@@ -14,6 +17,12 @@ from hug._presentation_objects import present
 
 
 class ResultAdapters(unittest.TestCase):
+    def saved(self, source):
+        folder = self.enterContext(tempfile.TemporaryDirectory())
+        path = Path(folder, "reviewed.py")
+        path.write_text(source, encoding="utf-8")
+        return runpy.run_path(str(path))
+
     def test_private_fields_and_exact_decimal(self):
         @dataclass(slots=True)
         class Parcel:
@@ -47,6 +56,31 @@ class ResultAdapters(unittest.TestCase):
         self.assertNotIn("hidden", json.dumps(present(value)))
         self.assertTrue(local_result(value)["truncated"])
         self.assertTrue(_present(value)["truncated"])
+
+    @unittest.skipUnless(find_spec("PIL"), "requires Pillow")
+    def test_reviewed_image_wrapper_preserves_omitted_fill(self):
+        from hug._adapt import _select
+
+        source = _render(*_select("PIL.Image.new", construct=False))
+        scope = self.saved(source)
+        self.assertEqual(
+            scope["new"]("RGB", "[1,2]", "blue"), ("RGB", (1, 2), (0, 0, 255))
+        )
+        self.assertEqual(scope["new"]("L", "[2,2]"), ("L", (2, 2), 0))
+        self.assertEqual(scope["new"]("L", "[0,2]"), ("L", (0, 2), None))
+        self.assertNotIn("as int", source)
+
+    @unittest.skipUnless(find_spec("pandas"), "requires pandas")
+    def test_explicit_records_projection(self):
+        from hug._adapt import _select
+
+        source = _render(
+            *_select("pandas.DataFrame", construct=False),
+            json_inputs=["data"],
+            result="records",
+        )
+        scope = self.saved(source)
+        self.assertEqual(scope["DataFrame"](data='{"n":[2,3]}'), [{"n": 2}, {"n": 3}])
 
     def test_defaults_are_scoped_and_overridable(self):
         form = {

@@ -127,6 +127,8 @@ def _preview(current, message):
         "size": {"field": "size"},
         "mode": {"field": "mode"},
         "array": {"result": "array"},
+        "records": {"result": "records"},
+        "image": {"result": "image"},
         "columns": {"result": "columns"},
         "items": {"result": "items"},
         "text": {"result": "text"},

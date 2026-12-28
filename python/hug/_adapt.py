@@ -138,6 +138,12 @@ def _control(field, default):
         "utf8",
     }:
         return "auto"
+    if (
+        field["required"]
+        and field["control"] == "auto"
+        and "str" in (field.get("resolved") or field["annotation"]).split(" | ")
+    ):
+        return "text"
     collections = (
         "Iterable[",
         "Sequence[",
@@ -277,6 +283,7 @@ def _arguments(module, form, notes, helpers, json_inputs, tips, *, prefix=""):
         if decode:
             json_inputs.remove(name)
         rule = _stdlib_inputs._rule(module, form["name"], key)
+        preserve_sentinel = False
         if rule:
             _include_converter(rule, helpers)
             # Fraction's default numerator is 0, but the converter takes text.
@@ -289,6 +296,17 @@ def _arguments(module, form, notes, helpers, json_inputs, tips, *, prefix=""):
                 )
                 raw = f"_json.loads({name})"
             kind, value = "str", f"{rule.__name__}({raw})"
+        elif (
+            control == "text"
+            and type(default) in (float, int)
+            and "str" in field["annotation"].split(" | ")
+            and optional
+        ):
+            # A numeric sentinel must not turn a text field into an integer.
+            notes.append(f"{name} accepts text. Omit it to pass {default!r}.")
+            kind, value = "str", f"{name} if {name} is not None else {default!r}"
+            default = None
+            preserve_sentinel = True
         else:
             kind, value = _input(dict(field, name=name), control, default, notes, tips)
         if mode == "VAR_POSITIONAL":
@@ -298,7 +316,7 @@ def _arguments(module, form, notes, helpers, json_inputs, tips, *, prefix=""):
             default = "[]"
         if optional and default is None:
             kind += " | None"
-            if value != name:
+            if value != name and not preserve_sentinel:
                 value = f"{value} if {name} is not None else None"
         if mode == "KEYWORD_ONLY" and not keyword_only:
             params.append("*")
@@ -336,6 +354,19 @@ def _result(hint, notes, byte_format, result, field):
             "Call tolist() on the result. Review array size and element types."
         )
         return "", "{}.tolist()"
+    if result == "image":
+        notes.append(
+            "Return mode, size and the top-left pixel. Reading pixels can load image data."
+        )
+        return (
+            "",
+            "({0}.mode, {0}.size, {0}.getpixel((0, 0)) if {0}.width and {0}.height else None)",
+        )
+    if result == "records":
+        notes.append(
+            "Export all rows as records. Review size, column names and sensitive data."
+        )
+        return "", '{}.to_dict(orient="records")'
     if result == "columns":
         notes.append(
             "Call to_dict(orient='list'). Review the columns and data before sharing."
@@ -599,7 +630,7 @@ def main():
     conversions = parser.add_mutually_exclusive_group()
     conversions.add_argument(
         "--result",
-        choices=["text", "array", "columns", "items", "raw"],
+        choices=["text", "array", "columns", "records", "image", "items", "raw"],
         help="explicit result conversion",
     )
     conversions.add_argument(
