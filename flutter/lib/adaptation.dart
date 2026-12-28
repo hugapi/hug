@@ -113,6 +113,10 @@ class _AdaptationState extends State<_Adaptation> {
     };
   }
 
+  bool get includeExample =>
+      (values['Example inputs'] ?? '').isNotEmpty ||
+      (values['Expected result'] ?? '').isNotEmpty;
+
   ExplorerData _review() {
     dynamic decode(String name) {
       try {
@@ -124,9 +128,6 @@ class _AdaptationState extends State<_Adaptation> {
       }
     }
 
-    final includeExample =
-        (values['Example inputs'] ?? '').isNotEmpty ||
-        (values['Expected result'] ?? '').isNotEmpty;
     if (includeExample &&
         ((values['Example inputs'] ?? '').isEmpty ||
             (values['Expected result'] ?? '').isEmpty)) {
@@ -165,6 +166,8 @@ class _AdaptationState extends State<_Adaptation> {
     if (busy) return;
     setState(() {
       busy = true;
+      // A failed recheck must not leave a previous copy looking current.
+      if (reopen) preview = null;
       error = null;
     });
     ExplorerData response;
@@ -270,9 +273,21 @@ class _AdaptationState extends State<_Adaptation> {
     final saved = receipt == null
         ? null
         : "${receipt!['saved']}:${receipt!['function']}";
+    final showCommands = !busy && error == null;
+    final test = saved != null && includeExample
+        ? 'hug test $saved --interfaces --examples all'
+        : null;
     final theme = Theme.of(context).textTheme;
+    final back = MaterialLocalizations.of(context).backButtonTooltip;
     return Scaffold(
-      appBar: AppBar(title: const Text('Adapt as Python')),
+      appBar: AppBar(
+        leading: IconButton(
+          tooltip: back,
+          icon: Icon(Icons.arrow_back, semanticLabel: kIsWeb ? null : back),
+          onPressed: () => Navigator.maybePop(context),
+        ),
+        title: const Text('Adapt as Python'),
+      ),
       body: SafeArea(
         child: SingleChildScrollView(
           controller: scroll,
@@ -346,6 +361,13 @@ class _AdaptationState extends State<_Adaptation> {
                     if (fields.isNotEmpty && !requiredOnly)
                       ExpansionTile(
                         key: ValueKey(revision),
+                        initiallyExpanded:
+                            omitted.isNotEmpty ||
+                            values.entries.any(
+                              (e) =>
+                                  e.key.startsWith('Default for ') &&
+                                  e.value.isNotEmpty,
+                            ),
                         tilePadding: EdgeInsets.zero,
                         title: const Text('Parameters and defaults'),
                         children: [
@@ -408,6 +430,8 @@ class _AdaptationState extends State<_Adaptation> {
                       ),
                     ],
                     ExpansionTile(
+                      key: ValueKey((revision, 'example')),
+                      initiallyExpanded: includeExample,
                       tilePadding: EdgeInsets.zero,
                       title: const Text('Add a public example'),
                       children: [
@@ -432,19 +456,31 @@ class _AdaptationState extends State<_Adaptation> {
                         'Review the full file. Saving creates one new file and leaves existing files untouched.',
                       ),
                     ] else ...[
-                      _readable(
-                        'Saved. Review before running.\n\nhug inspect $saved\nhug design $saved\nhug ui $saved\nhug tui $saved\nhug web $saved',
-                      ),
+                      if (showCommands) ...[
+                        _readable(
+                          'Saved. Review before running.\n\nhug inspect $saved\nhug design $saved\nhug ui $saved\nhug tui $saved\nhug web $saved',
+                        ),
+                        if (test != null)
+                          _readable(
+                            'Run the public example across interfaces only if it is safe to repeat the call.\n\n$test',
+                          ),
+                      ],
                       Wrap(
                         spacing: 8,
                         children: [
-                          TextButton.icon(
-                            onPressed: busy
-                                ? null
-                                : () => _copy('hug design $saved'),
-                            icon: const Icon(Icons.copy),
-                            label: const Text('Copy Studio command'),
-                          ),
+                          if (showCommands) ...[
+                            TextButton.icon(
+                              onPressed: () => _copy('hug design $saved'),
+                              icon: const Icon(Icons.copy),
+                              label: const Text('Copy Studio command'),
+                            ),
+                            if (test != null)
+                              TextButton.icon(
+                                onPressed: () => _copy(test),
+                                icon: const Icon(Icons.copy),
+                                label: const Text('Copy test command'),
+                              ),
+                          ],
                           TextButton(
                             onPressed: busy
                                 ? null

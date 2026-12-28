@@ -11,11 +11,22 @@ void main() {
     await tester.pumpAndSettle();
   }
 
+  Future<void> enter(WidgetTester tester, String label, String value) async {
+    final field = find.byWidgetPredicate(
+      (w) => w is TextField && w.decoration?.labelText == label,
+    );
+    await tester.ensureVisible(field);
+    await tester.enterText(field, value);
+    await tester.pumpAndSettle();
+  }
+
   Future<List<Data>> open(
     WidgetTester tester,
     String module,
-    String hint,
-  ) async {
+    String hint, {
+    bool save = false,
+  }) async {
+    var reopens = 0;
     final calls = <Data>[];
     await tester.pumpWidget(
       Application(
@@ -56,12 +67,22 @@ void main() {
                 ],
               };
             case 'adapt':
+              if (message.containsKey('reopen') && ++reopens == 2) {
+                return {'error': 'Saved file changed.'};
+              }
               return {
                 'review': 'token',
                 'file': message['filename'],
                 'source': '# Reviewed Python',
               };
             case 'save_adapt':
+              if (save) {
+                return {
+                  'saved': 'app.py',
+                  'function': 'create',
+                  'reopen': 'latest',
+                };
+              }
               return {'error': 'File already exists.'};
             default:
               throw StateError('Unexpected action');
@@ -92,31 +113,65 @@ void main() {
     });
   }
 
+  testWidgets('Rechecking a changed save removes stale source and actions', (
+    tester,
+  ) async {
+    final calls = await open(tester, 'math', 'float', save: true);
+    await tap(tester, 'Preview Python');
+    await tap(tester, 'Save new file');
+    expect(find.text('Copy test command'), findsNothing);
+    await tap(tester, 'Reopen saved Python');
+    expect(find.text('# Reviewed Python'), findsOneWidget);
+    expect(find.text('Copy Python'), findsOneWidget);
+    await tap(tester, 'Reopen saved Python');
+    expect(find.text('Saved file changed.'), findsOneWidget);
+    expect(find.text('# Reviewed Python'), findsNothing);
+    expect(find.text('Copy Python'), findsNothing);
+    expect(find.text('Copy Studio command'), findsNothing);
+    await tap(tester, 'Reopen saved Python');
+    expect(find.text('Saved file changed.'), findsNothing);
+    expect(find.text('Copy Studio command'), findsOneWidget);
+    expect(calls.last, {'action': 'adapt', 'reopen': 'latest'});
+    expect(calls.where((call) => call['action'] == 'save_adapt'), hasLength(1));
+    await tester.tap(find.byIcon(Icons.arrow_back));
+    await tester.pumpAndSettle();
+    expect(find.text('Reopen saved Python'), findsNothing);
+    expect(find.text('Adapt as Python'), findsOneWidget);
+  });
+
+  testWidgets('Offer a test command for a saved public assertion', (
+    tester,
+  ) async {
+    await open(tester, 'math', 'float', save: true);
+    await tap(tester, 'Add a public example');
+    await enter(tester, 'Example inputs', '{"x":9}');
+    await enter(tester, 'Expected result', '3.0');
+    await tap(tester, 'Preview Python');
+    expect(find.text('Copy test command'), findsNothing);
+    await tap(tester, 'Save new file');
+    expect(find.text('Copy test command'), findsOneWidget);
+    expect(
+      find.textContaining('hug test app.py:create --interfaces --examples'),
+      findsOneWidget,
+    );
+  });
+
   testWidgets('Edit, undo, preview and preserve source after a conflict', (
     tester,
   ) async {
     final calls = await open(tester, 'math', 'float');
-    Future<void> enter(String label, String value) async {
-      final field = find.byWidgetPredicate(
-        (w) => w is TextField && w.decoration?.labelText == label,
-      );
-      await tester.ensureVisible(field);
-      await tester.enterText(field, value);
-      await tester.pumpAndSettle();
-    }
-
-    await enter('Filename', 'roots.py');
-    await enter('Function name', 'root');
+    await enter(tester, 'Filename', 'roots.py');
+    await enter(tester, 'Function name', 'root');
     await tap(tester, 'Parameters and defaults');
     await tap(tester, 'Expose flag');
-    await enter('Default for x', 'bad');
+    await enter(tester, 'Default for x', 'bad');
     await tap(tester, 'Preview Python');
     expect(find.textContaining('Enter valid JSON'), findsOneWidget);
     expect(calls, hasLength(2));
-    await enter('Default for x', '4.0');
+    await enter(tester, 'Default for x', '4.0');
     await tap(tester, 'Add a public example');
-    await enter('Example inputs', '{"x":9}');
-    await enter('Expected result', '3.0');
+    await enter(tester, 'Example inputs', '{"x":9}');
+    await enter(tester, 'Expected result', '3.0');
     await tap(tester, 'Preview Python');
     final review = calls.last;
     expect(review['omit'], ['flag']);
@@ -127,7 +182,9 @@ void main() {
       'expected': 3.0,
     });
     await tap(tester, 'Edit choices');
-    await enter('Filename', 'changed.py');
+    expect(find.text('4.0'), findsOneWidget);
+    expect(find.text('{"x":9}'), findsOneWidget);
+    await enter(tester, 'Filename', 'changed.py');
     await tap(tester, 'Undo edits');
     await tap(tester, 'Preview Python');
     expect(calls.last, review);
