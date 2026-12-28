@@ -244,3 +244,15 @@ argument for separate standard-library keyboard journeys. Each opens one
 reviewed callable, explicitly grants the initial and method calls, and
 compares the visible second result. These supplemental cases leave the
 existing standard-library benchmark unchanged.
+
+## Explicit local composition
+
+With a workspace-enabled wheel, run
+`"$python" -IB benchmarks/ecosystem/composition.py "$trial/composition.json"`.
+This separate control tries the original reviewed projections using approved
+calls in a fresh local workspace per target. Only enabled top-level functions
+and classes are selected. The sensitive case stays excluded. For example,
+the Pillow projection reads mode and size and calls getpixel. The Jinja
+projection calls render. Even converting a result to text requires a
+separate approved operation. These results measure explicit composition,
+and do not increase the direct, default or generated adaptation scores.
