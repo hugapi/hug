@@ -149,8 +149,11 @@ On a saved page, click an input or use **Select layer** and then **Show
 in page**. In the form, **Run focus** lets you switch between the whole
 form, an input, the submit button and the idle result. Review the route,
 placement, binding, key and provider where applicable. Run opens the saved
-page in that context without submitting. Unsupported shapes and shared
-section internals do not offer separate field launches.
+page in that context without submitting. A keyed form in a verified shared
+section also offers **Run focus**. Open the module containing the helper,
+then choose its placement on the page you intend to run. Editing still
+targets the section call. Missing or opaque definitions do not expose
+child launches.
 
 On an inferred module select a writer or its record list and open
 **Refresh connections**. Select the other function and choose **Review
@@ -161,7 +164,7 @@ snapshot. If that read fails, retry the read without submitting again.
 Disconnecting can restore an inferred relationship. Check the review
 before saving.
 
-## Acceptance checklist through build cl
+## Acceptance checklist through build cm
 
 ### Code first
 
@@ -321,6 +324,9 @@ before saving.
   before import, check focus and Stop, and never submit on focus.
 - [x] Explain saved and draft Run states. Refuse changes to a direct
   local dependency after directory review. Require fresh approval.
+- [x] Focus a verified keyed form inside a shared section on two guarded
+  pages. Verify separate sign-in, denial, retry and exact placement
+  across Linux and Chromium. Refuse a changed helper before import.
 - [ ] Run each exact project, package, module, page, route, group, section,
   component, function, field, action and result context across the four
   editor and app host pairings. Verify parameters, dependencies, identity,
@@ -1491,6 +1497,29 @@ protected route denial. No owner installation changed.
 python -IB flutter/rehearse_run_context.py "$studio"
 python -IB flutter/rehearse_cross_run.py "$studio" --chromium "$chromium"
 python -IB flutter/rehearse_adaptive_run_native.py "$studio" --chromium "$chromium"
+```
+
+### Launch a shared form in context
+
+Development build cm paired studio `9b31ec1d` (Linux wheel prefix
+`966e7665`) with core `6b80b5e1` and renderer `ac1f67ff`. All 407
+studio widget tests, 282 studio Rust tests and 13 installed web host
+checks passed. The previous editor could focus the enclosing column
+only. A single verified writer inside a section now has a separate
+launch address. Studio checks the helper, writer, key, provider and
+placement at review and launch.
+
+The fictional desk and returns pages use the same helper at different
+positions. In all four Linux and Chromium host combinations the note
+field on the desk and submit button on returns received focus after
+fresh authentication. Denial exposed no protected form. Retrying in
+the same window worked. Chromium also focused the same field on returns,
+the whole form and the idle result. Changing the shared key after review
+blocked launch before import. No form submitted. Stop closed the app.
+
+```sh
+python -IB flutter/rehearse_section_focus.py "$studio"
+python -IB flutter/rehearse_section_focus_native.py "$studio" --chromium "$chromium"
 ```
 
 ### Move working forms into linked pages
