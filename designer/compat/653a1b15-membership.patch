@@ -1,0 +1,57 @@
+--- a/designer/src/editor/adaptive/membership.rs
++++ b/designer/src/editor/adaptive/membership.rs
+@@ -71,7 +71,19 @@
+         })
+     };
+     let before = project(text).or_else(|error| {
+-        // Repairs change result mappings only. Use the same proposed baseline
++        // A rename can invalidate several module preferences together. For
++        // comparison only, remove missing IDs while retaining every live hide
++        // and the original visual design. Never save this temporary document.
++        let (layout, mut order) = settings::scope_preferences(text, scope)?;
++        let mut org = settings::organization(text, scope)?;
++        order.retain(|id| eligible.contains(id));
++        org.hidden.retain(|id| eligible.contains(id));
++        org.groups.retain(|id, _| eligible.contains(id));
++        let baseline = settings::plan_file(module, text, scope, layout.as_deref(), &order, &org)?;
++        if baseline != text {
++            return project(&baseline);
++        }
++        // Result repairs use the same proposed baseline
+         // as the canvas without treating a stale mapping as automatic membership.
+         let proposal = visual::propose_result_unlinks(module, text, scope)
+             .map(|r| r.proposal)
+--- a/designer/tests/test_adaptive_organization_runtime.py
++++ b/designer/tests/test_adaptive_organization_runtime.py
+@@ -303,6 +303,31 @@
+             )
+         self.assert_inert()
+
++    def test_reset_reviews_live_hides_and_refuses_stale_curation(self):
++        before = (
++            b"[modules.'parcel/tools.py']\norder = ['parcel/tools.py:gone']\n"
++            b"hidden = ['parcel/tools.py:gone', 'parcel/tools.py:quote']\n"
++        )
++        reset = CHANGE | {"organization": EMPTY}
++        self.layout.write_bytes(before)
++        with self.launch() as url:
++            review = api(url, "adaptive_layout", **reset)
++            change = review["membership"]
++            self.assertEqual(change["before"]["included"], [DAYS, SUM])
++            self.assertEqual(change["after"]["included"], [DAYS, QUOTE, SUM])
++            self.assertNotIn("gone", str(change))
++            self.assertEqual(self.layout.read_bytes(), before)
++            stale = before + (
++                b"[visual.'parcel/tools.py']\nversion = 1\n"
++                b"members = ['parcel/tools.py:gone']\n"
++            )
++            self.layout.write_bytes(stale)
++            api(url, "adaptive_layout", digest=review["digest"], status=409, **reset)
++            api(url, "rescan")
++            api(url, "adaptive_layout", status=409, **reset)
++            self.assertEqual(self.layout.read_bytes(), stale)
++        self.assert_inert()
++
+     def test_new_tool_is_visible_and_does_not_join_an_authored_group(self):
+         self.layout.write_bytes(b"[packages.parcel]\norder = ['parcel/tools.py:sum']\n")
+         with self.launch() as url:
