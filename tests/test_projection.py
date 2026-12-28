@@ -10,7 +10,7 @@ from datetime import UTC, date, datetime, time
 from typing import Annotated, Any, ClassVar, Literal
 
 import hug
-from hug import _native, _worker
+from hug import _native, _pages, _worker
 from hug._projection import ProjectionError, compile_result
 
 SECRET = "canary-9a2f"
@@ -159,6 +159,10 @@ class ProjectionTests(unittest.TestCase):
             (record,) = records
             expected = {"name": "Sand", "added_time": record.added_time.isoformat()}
             self.assertEqual(read.submit({})["value"], [expected])
+            # A page promoted from the same form must still refresh its table.
+            table = hug.table(recent, columns=["name"])
+            build = _pages.describe(lambda: table, None, None, desktop=True)
+            self.assertEqual(build()[2](None, 5, {})["items"], [expected])
             with self.assertRaisesRegex(
                 ProjectionError, r"result\[0\]\.added_time: expected an aware datetime"
             ):

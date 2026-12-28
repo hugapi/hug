@@ -298,7 +298,7 @@ def describe(
             cached_signature if stable_function(function) else resolved_signature
         )
         signature = unbound(inspect_reader(function), resources)
-        return _table_reader(function, signature, names, call)
+        return _table_reader(function, signature, names, call, local_datetime=desktop)
 
     cached_action = lru_cache(maxsize=256)(action)
     # One reader can back several placements with different filter lists.
