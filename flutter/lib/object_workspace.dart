@@ -31,6 +31,21 @@ class _WorkspaceState extends State<_ObjectWorkspace> {
   ExplorerData? result;
   String? method, error;
   bool busy = false;
+  bool expanded = false;
+  final formStart = GlobalKey();
+  final previewStart = GlobalKey();
+
+  void _reveal(GlobalKey key) {
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      if (!mounted) return;
+      if (key.currentContext case final BuildContext anchor) {
+        Scrollable.ensureVisible(
+          anchor,
+          duration: const Duration(milliseconds: 200),
+        );
+      }
+    });
+  }
 
   @override
   void initState() {
@@ -62,8 +77,7 @@ class _WorkspaceState extends State<_ObjectWorkspace> {
             _ => '[]',
           }
         : examples[name] ?? '[]';
-    kwargs.text =
-        member && name == 'replace' && result?['type'] == 'datetime.date'
+    kwargs.text = member && name == 'replace' && result?['type'] == 'date'
         ? '{"year":2028}'
         : '{}';
   }
@@ -89,8 +103,12 @@ class _WorkspaceState extends State<_ObjectWorkspace> {
       if (reply['result'] != null ||
           {'release', 'reset'}.contains(request['op'])) {
         result = reply['result'];
-        filter.clear();
-        _draft('');
+        if (!request.containsKey('offset')) {
+          expanded = false;
+          filter.clear();
+          _draft('');
+        }
+        if (result != null) _reveal(previewStart);
       }
     });
     if (reply['source'] case String source) {
@@ -114,7 +132,29 @@ class _WorkspaceState extends State<_ObjectWorkspace> {
               TextButton.icon(
                 icon: const Icon(Icons.copy),
                 label: const Text('Copy Python'),
-                onPressed: () => Clipboard.setData(ClipboardData(text: source)),
+                onPressed: () async {
+                  try {
+                    await Clipboard.setData(ClipboardData(text: source));
+                    if (context.mounted) Navigator.pop(context);
+                  } catch (_) {
+                    if (context.mounted) {
+                      await showDialog<void>(
+                        context: context,
+                        builder: (context) => AlertDialog(
+                          content: const Text(
+                            'Clipboard unavailable. Select the Python to copy it manually.',
+                          ),
+                          actions: [
+                            TextButton(
+                              onPressed: () => Navigator.pop(context),
+                              child: const Text('OK'),
+                            ),
+                          ],
+                        ),
+                      );
+                    }
+                  }
+                },
               ),
             TextButton(
               onPressed: () => Navigator.pop(context),
@@ -254,6 +294,7 @@ class _WorkspaceState extends State<_ObjectWorkspace> {
   }
 
   Widget _form() => Column(
+    key: formStart,
     crossAxisAlignment: CrossAxisAlignment.stretch,
     spacing: 14,
     children: [
@@ -266,7 +307,10 @@ class _WorkspaceState extends State<_ObjectWorkspace> {
             hintText: 'PIL.Image.new',
             suffixIcon: PopupMenuButton<String>(
               tooltip: 'Load example',
-              icon: const Icon(Icons.auto_stories_outlined),
+              icon: const Icon(
+                Icons.auto_stories_outlined,
+                semanticLabel: kIsWeb ? null : 'Load example',
+              ),
               onSelected: (name) => setState(() => _draft(name)),
               itemBuilder: (_) => [
                 for (final name in examples.keys)
@@ -304,6 +348,10 @@ class _WorkspaceState extends State<_ObjectWorkspace> {
         minLines: 1,
         decoration: const InputDecoration(labelText: 'Arguments · JSON list'),
       ),
+      if (method == 'save' && result?['preview']?['kind'] == 'image')
+        const Text(
+          'Enter a destination such as ["thumbnail.png"]. Saving can overwrite files in the Python process’s working directory.',
+        ),
       if (objects.isNotEmpty)
         Wrap(
           spacing: 6,
@@ -348,6 +396,71 @@ class _WorkspaceState extends State<_ObjectWorkspace> {
     ],
   );
 
+  Widget _methods(List<String> members) {
+    const common = [
+      'resize',
+      'convert',
+      'crop',
+      'rotate',
+      'save',
+      'copy',
+      'paste',
+      'isoformat',
+      'weekday',
+      'replace',
+      'most_common',
+      'update',
+      'with_suffix',
+      'head',
+      'describe',
+      'sort_values',
+      'sum',
+      'to',
+    ];
+    final preferred = common.where(members.contains);
+    final matches = filter.text.isEmpty
+        ? [...preferred, ...members.where((m) => !common.contains(m))]
+        : members
+              .where((s) => s.toLowerCase().contains(filter.text.toLowerCase()))
+              .toList();
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.stretch,
+      spacing: 10,
+      children: [
+        TextField(
+          controller: filter,
+          onChanged: (_) => setState(() => expanded = false),
+          decoration: const InputDecoration(
+            prefixIcon: Icon(Icons.search),
+            labelText: 'Find a method',
+          ),
+        ),
+        if (matches.isEmpty) const Text('No matching methods.'),
+        Wrap(
+          spacing: 8,
+          runSpacing: 8,
+          children: [
+            for (final member in matches.take(expanded ? matches.length : 8))
+              OutlinedButton(
+                onPressed: () {
+                  setState(() => _draft(member, member: true));
+                  _reveal(formStart);
+                },
+                child: Text(member),
+              ),
+            if (matches.length > 8)
+              TextButton(
+                onPressed: () => setState(() => expanded = !expanded),
+                child: Text(
+                  expanded ? 'Show fewer' : 'All ${matches.length} methods',
+                ),
+              ),
+          ],
+        ),
+      ],
+    );
+  }
+
   Widget _objects() {
     final item = result;
     final theme = Theme.of(context);
@@ -357,6 +470,7 @@ class _WorkspaceState extends State<_ObjectWorkspace> {
       children: [
         Text(
           'Session objects · ${objects.length}',
+          key: previewStart,
           style: theme.textTheme.titleLarge,
         ),
         if (objects.isEmpty)
@@ -391,35 +505,27 @@ class _WorkspaceState extends State<_ObjectWorkspace> {
             ],
           ),
           _preview(item['preview']),
-          if ((item['members'] as List).isNotEmpty) ...[
-            TextField(
-              controller: filter,
-              onChanged: (_) => setState(() {}),
-              decoration: const InputDecoration(
-                prefixIcon: Icon(Icons.search),
-                labelText: 'Find a method',
-              ),
-            ),
-            Wrap(
-              spacing: 6,
-              children: [
-                for (final member
-                    in (item['members'] as List).cast<String>().where(
-                      (s) =>
-                          s.toLowerCase().contains(filter.text.toLowerCase()),
-                    ))
-                  ActionChip(
-                    label: Text(member),
-                    onPressed: () =>
-                        setState(() => _draft(member, member: true)),
-                  ),
-              ],
-            ),
-          ],
+          if ((item['members'] as List).isNotEmpty)
+            _methods((item['members'] as List).cast<String>()),
         ],
       ],
     );
   }
+
+  Widget _tree(ExplorerData node, String label) => ExpansionTile(
+    title: Text("$label · ${node['type']} (${node['count']})"),
+    childrenPadding: const EdgeInsets.only(left: 12),
+    expandedCrossAxisAlignment: CrossAxisAlignment.stretch,
+    children: [
+      for (final pair in node['items'])
+        if (pair[1] case ExplorerData child)
+          _tree(child, pair[0])
+        else
+          SelectableText("${pair[0]} · ${pair[1]}"),
+      if (node['items'].length < node['count'])
+        const Text('Some items are hidden or omitted.'),
+    ],
+  );
 
   Widget _preview(ExplorerData preview) => Column(
     crossAxisAlignment: CrossAxisAlignment.stretch,
@@ -433,7 +539,9 @@ class _WorkspaceState extends State<_ObjectWorkspace> {
           semanticLabel: preview['text'],
         ),
       SelectableText(preview['text']),
-      if (preview['columns'] case List columns)
+      if (preview['tree'] case ExplorerData tree)
+        _tree(tree, 'Inspect fields')
+      else if (preview['columns'] case List columns when columns.isNotEmpty)
         SingleChildScrollView(
           scrollDirection: Axis.horizontal,
           child: DataTable(
@@ -450,6 +558,23 @@ class _WorkspaceState extends State<_ObjectWorkspace> {
             ],
           ),
         ),
+      if (preview['count'] case int count when count > 20)
+        Wrap(
+          spacing: 8,
+          children: [
+            for (final delta in [-20, 20])
+              if ((preview['offset'] + delta) >= 0 &&
+                  (preview['offset'] + delta) < count)
+                TextButton(
+                  onPressed: () => _send({
+                    'op': 'inspect',
+                    'token': result!['token'],
+                    'offset': preview['offset'] + delta,
+                  }),
+                  child: Text(delta < 0 ? 'Previous rows' : 'Next rows'),
+                ),
+          ],
+        ),
     ],
   );
 
@@ -461,11 +586,18 @@ class _WorkspaceState extends State<_ObjectWorkspace> {
         IconButton(
           tooltip: 'Export Python',
           onPressed: busy ? null : () => _send({'op': 'source'}),
-          icon: const Icon(Icons.code),
+          icon: const Icon(
+            Icons.code,
+            semanticLabel: kIsWeb ? null : 'Export Python',
+          ),
         ),
         PopupMenuButton<String>(
           enabled: !busy,
           tooltip: 'Manage session',
+          icon: const Icon(
+            Icons.more_vert,
+            semanticLabel: kIsWeb ? null : 'Manage session',
+          ),
           onSelected: (op) => op == 'reset' ? _forget(true) : _send({'op': op}),
           itemBuilder: (_) => const [
             PopupMenuItem(value: 'revoke', child: Text('Revoke approvals')),
