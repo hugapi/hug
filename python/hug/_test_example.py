@@ -6,6 +6,7 @@ import json
 import math
 import os
 import sys
+import typing
 
 from ._async import AsyncBridge
 from ._fixtures import _assertion_args, _equal, _scalar
@@ -26,7 +27,24 @@ def run(path, name, load, select):
         function, _ = select(module, "serve", name)[0]
         if not inspect.isfunction(function) or function.__qualname__ != name:
             return 2
-        positional = _assertion_args(shape(function), fields, inputs)
+        if isinstance(fields, dict):
+            from ._worker import selected_signature
+
+            choices = fields["choices"]
+            review = fields["line"], [f[0] for f in fields["fields"]], choices
+            signature = selected_signature(function, path, name, review)
+            for key, values in choices.items():
+                annotation = signature.parameters[key].annotation
+                if (
+                    typing.get_origin(annotation) is not typing.Literal
+                    or list(typing.get_args(annotation)) != values
+                    or inputs[key] not in values
+                ):
+                    return 2
+            fields = fields["fields"]
+        else:
+            signature = shape(function)
+        positional = _assertion_args(signature, fields, inputs)
 
         kind = expected["kind"]
         value = expected["value"]

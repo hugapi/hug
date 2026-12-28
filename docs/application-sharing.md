@@ -155,6 +155,40 @@ Hug never passes those instructions to pip. Adjacent stubs and the override
 checks described above still apply. A stub wheel can change validation.
 Test the exact combination on a clean recipient before sharing.
 
+### Replay a named example on the recipient
+
+For example, suppose `parcel.py` defines `encode(label)` and calls
+`idna.encode(label).decode()`. Carry this adjacent `parcel.pyi` with it.
+
+```python
+from typing import Literal
+
+def encode(label: Literal["café", "example"]) -> str: ...
+```
+
+Save the independent expectation in `parcel.encode.examples.json` before
+building the function bundle.
+
+```json
+{"version":1,"cases":[{"id":"Cafe","name":"Cafe","inputs":{"label":"café"},"expectation":{"kind":"returns","value":"xn--caf-dma"}}]}
+```
+
+After review and installation, run `./encode/launch test --example Cafe`.
+Expect `PASS`. This runs trusted code. The launcher uses its installed
+environment and the bundled function. An input-only example cannot pass.
+A label outside the declared choices stops replay before application import.
+If a higher-priority stub changes the choices, the worker refuses the call
+after import.
+
+Named replay can fill bare required inputs on a plain public function from
+one matching adjacent UTF-8 stub up to 64 KiB. Use string `Literal` choices
+for each bare input and explicit scalar annotations for other parameters.
+For overloads or more complex types, expose a small typed function instead.
+This applies to companion replay only. Source-only inspection and example
+editing still use the Python declarations.
+
+### Offline archive limits
+
 The standalone file is a stored ZIP up to 128 MiB containing the ordinary
 `hug-source-1.json` document and up to 64 wheels, one per project.
 Inspection reads the document and hashes the wheel bytes without importing

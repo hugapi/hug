@@ -196,7 +196,12 @@ fi
 case "$mode" in
     web) exec {hug} web --html "$@" {shlex.quote(target)} ;;
     ui|run) exec {hug} "$mode" {shlex.quote(target)} "$@" ;;
-    *) echo 'Use launch [web|ui|run] [arguments]' >&2; exit 2 ;;
+    test)
+        if [ "$#" -ge 2 ] && [ "$1" = --example ]; then
+            exec {hug} test {shlex.quote(target)} "$@"
+        fi
+        echo 'Use launch test --example NAME' >&2; exit 2 ;;
+    *) echo 'Use launch [web|ui|run] [arguments] or launch test --example NAME' >&2; exit 2 ;;
 esac
 """
 

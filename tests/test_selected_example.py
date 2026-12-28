@@ -7,6 +7,7 @@ import sys
 import tempfile
 import unittest
 from pathlib import Path
+from unittest.mock import patch
 
 from test_runtime import HUG
 
@@ -71,6 +72,63 @@ class SelectOneExample(unittest.TestCase):
         self.assertEqual(result.returncode, status, result)
         if status < 2:
             self.assertIn("PASS" if not status else "FAIL", report)
+
+        return report
+
+    def choice_case(self):
+        self.file.write_text(
+            'from pathlib import Path\nPath("imported").touch()\n'
+            'def quote(label):\n    Path("calls").touch()\n    return label.upper()\n'
+        )
+        stub = self.file.with_suffix(".pyi")
+        stub.write_text(
+            'from typing import Literal\ndef quote(label: Literal["café", "example"]) -> str: ...\n',
+            encoding="utf-8",
+        )
+        self.companion("café", key="label", label="Cafe", expected="CAFÉ")
+        return stub
+
+    def test_adjacent_choices_replay_requires_independent_expectation(self):
+        self.choice_case()
+        self.invoke("Cafe")
+        self.assertTrue(self.calls.exists())
+        self.companion("example", key="label", expected="CANARY")
+        self.invoke("zero", status=1)
+        self.imported.unlink()
+        companion = self.root / "parcel.quote.examples.json"
+        data = json.loads(companion.read_text())
+        data["cases"][0]["expectation"] = {"kind": "input"}
+        companion.write_text(json.dumps(data))
+        self.assertIn("Input-only", self.invoke("zero", status=2))
+        self.assertFalse(self.imported.exists())
+
+    def test_choice_and_stub_failures_precede_import(self):
+        stub = self.choice_case()
+        original = stub.read_text(encoding="utf-8")
+        for invalid in ("CANARY", 1, None):
+            self.companion(invalid, key="label")
+            self.assertIn("Literal", self.invoke("zero", status=2))
+        self.choice_case()
+        for declaration in (
+            original.replace("label:", "other:"),
+            original.replace("label:", "*, label:"),
+            original + original,
+            "def quote(label: str): ...",
+        ):
+            stub.write_text(declaration, encoding="utf-8")
+            self.invoke("Cafe", status=2)
+        self.assertFalse(self.imported.exists())
+
+    def test_changed_runtime_choices_cannot_call_handler(self):
+        self.choice_case()
+        override = self.root / "override"
+        override.mkdir()
+        (override / "parcel.pyi").write_text(
+            'from typing import Literal\ndef quote(label: Literal["example"]): ...'
+        )
+        with patch.dict(os.environ, HUG_STUB_PATH=str(override)):
+            self.invoke("Cafe", status=2)
+        self.assertFalse(self.calls.exists())
 
     def test_selects_only_one_by_exact_name_or_id(self):
         self.companion()

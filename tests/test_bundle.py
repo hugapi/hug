@@ -121,6 +121,36 @@ class Bundle(unittest.TestCase):
         )
         self.assertIn("PASS", result)
 
+    def test_launcher_replays_adjacent_choices_only_on_explicit_request(self):
+        self.file.write_text(self.file.read_text().replace("name: str", "name"))
+        self.file.with_suffix(".pyi").write_text(
+            'from typing import Literal\ndef greet(name: Literal["Ada", "Kim"]) -> str: ...\n'
+        )
+        (self.sender / "file.greet.examples.json").write_text(
+            '{"version":1,"cases":[{"id":"Greeting","inputs":{"name":"Ada"},'
+            '"expectation":{"kind":"returns","value":"Welcome Ada"}}]}'
+        )
+        self.command("build", "greet")
+        self.command("install", self.sender / "greet.hug")
+        app = self.receiver / "greet"
+        denied = subprocess.run(
+            [app / "launch", "test"],
+            cwd=self.root,
+            capture_output=True,
+            timeout=15,
+            check=False,
+        )
+        self.assertEqual(denied.returncode, 2)
+        self.assertIn(b"--example", denied.stderr)
+        self.assertFalse((app / "imported").exists())
+        result = subprocess.check_output(
+            [app / "launch", "test", "--example", "Greeting"],
+            cwd=self.root,
+            timeout=15,
+            text=True,
+        )
+        self.assertIn("PASS", result)
+
     def test_transferred_stub_preserves_choices_and_sibling_declarations(self):
         (self.sender / "ship.py").write_text("def mode(kind='fast'): return kind\n")
         (self.sender / "ship.pyi").write_text(

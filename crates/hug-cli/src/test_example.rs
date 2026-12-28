@@ -4,8 +4,75 @@ use hug_source::{read_examples, resolve, Example, ExampleExpectation, Symbol};
 use std::io::{Read, Write};
 use std::process::Stdio;
 
+// Only named tests can borrow choice evidence. Discovery, editing and
+// serving keep their original source-only eligibility.
+fn with_stub_choices(source: Symbol) -> Result<Symbol, String> {
+    const HELP: &str = "For bare required inputs, provide one matching adjacent .pyi declaration with string Literal choices, or annotate the Python function.";
+    let mut target = hug_source::selected_text(&source);
+    if !target.fields.iter().any(|f| f.is_selected_text())
+        || target.fields.iter().any(|f| {
+            f.control.is_none()
+                || f.reference
+                || f.has_file_hint()
+                || f.name.contains('.')
+                || f.inferred_from_default
+        })
+    {
+        return Ok(source);
+    }
+    let path = target.path.with_extension("pyi");
+    const STUB_LIMIT: u64 = 64 * 1024;
+    let file = hug_core::companion::open(&path).map_err(|_| HELP)?;
+    if !file.metadata().is_ok_and(|m| m.is_file()) {
+        return Err(HELP.into());
+    }
+    let mut text = String::new();
+    file.take(STUB_LIMIT + 1)
+        .read_to_string(&mut text)
+        .map_err(|_| HELP)?;
+    if text.len() as u64 > STUB_LIMIT {
+        return Err("Use an adjacent UTF-8 stub up to 64 KiB for named replay.".into());
+    }
+    let mut matches = hug_source::symbols_from_text(&path, &text)?
+        .into_iter()
+        .filter(|s| s.name == target.name);
+    let stub = matches
+        .next()
+        .filter(|_| matches.next().is_none())
+        .ok_or(HELP)?;
+    if !stub.library_bindable
+        || stub.is_async != target.is_async
+        || stub.fields.len() != target.fields.len()
+    {
+        return Err(HELP.into());
+    }
+    for (field, typed) in target.fields.iter_mut().zip(stub.fields) {
+        if field.name != typed.name
+            || field.binding != typed.binding
+            || field.required != typed.required
+        {
+            return Err(HELP.into());
+        }
+        if field.is_selected_text() {
+            if typed.choices.is_empty()
+                || typed.control != Some("select")
+                || !typed
+                    .annotation
+                    .as_deref()
+                    .is_some_and(|ty| ty.starts_with("Literal["))
+            {
+                return Err(HELP.into());
+            }
+            field.choices = typed.choices;
+        }
+    }
+    target.example_eligible = true;
+    Ok(target)
+}
+
 fn select(
     target: &str,
+    replay: bool,
     mut args: impl Iterator<Item = String>,
 ) -> Result<(Symbol, Example), String> {
     let selector = args
@@ -16,14 +83,21 @@ fn select(
         .and_then(|p| p.canonicalize())
         .map_err(|e| e.to_string())?;
     let word = crate::static_tools::command_word(target).unwrap_or_else(|| "TARGET".into());
-    let target = resolve(&root, target)?;
+    let mut target = resolve(&root, target)?;
+    if replay && !target.example_eligible {
+        target = with_stub_choices(target)?;
+    }
     if !target.example_eligible || !target.authored_surfaces.is_empty() {
         return Err(
             "Choose an unregistered public function with nonsensitive scalar inputs.".into(),
         );
     }
+    let stub_choices = target.fields.iter().any(|f| f.is_selected_text());
     let catalog = read_examples(&target)?;
     if !catalog.issues.is_empty() {
+        if stub_choices {
+            return Err("Check companion names, required inputs and exact Literal choices in the adjacent stub before replay.".into());
+        }
         return Err(format!(
             "Repair example declarations first. Check hug inspect {word} --examples."
         ));
@@ -36,13 +110,17 @@ fn select(
         .next()
         .filter(|_| matches.next().is_none())
         .ok_or_else(|| {
+            if stub_choices {
+                return "Choose one exact example name or id from the companion examples file."
+                    .into();
+            }
             format!("Choose one exact example name or id. Check hug inspect {word} --examples.")
         })?;
     Ok((target, selected.example))
 }
 
 pub fn serve(target: &str, args: impl Iterator<Item = String>) -> Result<u8, String> {
-    let (target, selected) = select(target, args)?;
+    let (target, selected) = select(target, false, args)?;
     if matches!(selected.expectation, ExampleExpectation::Raises(_)) {
         return Err("Choose request inputs without an expected exception.".into());
     }
@@ -108,7 +186,7 @@ pub fn run(target: &str, mut args: impl Iterator<Item = String>) -> Result<u8, S
             "Use --show-result with --json only after reviewing the possible output.".into(),
         );
     }
-    let (target, selected) = select(target, id.into_iter())?;
+    let (target, selected) = select(target, true, id.into_iter())?;
     if matches!(selected.expectation, ExampleExpectation::Unspecified) {
         return Err("Input-only example. Declare an independent return value or expected exception before testing.".into());
     }
@@ -117,6 +195,17 @@ pub fn run(target: &str, mut args: impl Iterator<Item = String>) -> Result<u8, S
         .iter()
         .map(|f| (&f.name, f.binding, f.required))
         .collect();
+    let choices: std::collections::BTreeMap<_, _> = target
+        .fields
+        .iter()
+        .filter(|f| f.is_selected_text())
+        .map(|f| (&f.name, &f.choices))
+        .collect();
+    let fields = if choices.is_empty() {
+        serde_json::json!(fields)
+    } else {
+        serde_json::json!({"fields":fields, "choices":choices, "line":target.line})
+    };
     let body = if show {
         serde_json::to_vec(&(
             fields,
@@ -155,7 +244,7 @@ pub fn run(target: &str, mut args: impl Iterator<Item = String>) -> Result<u8, S
     let status = child
         .wait()
         .map_err(|_| "Cannot wait for example worker.")?;
-    const FAILED: &str = "Cannot verify the selected example. Check the interpreter, imports, signature and registrations with hug check --runtime FILE.py.";
+    const FAILED: &str = "Cannot verify the selected example. Check the interpreter, imports, signature, stub choices and registrations with hug check --runtime FILE.py.";
     if !sent || !received || !status.success() || reply.len() > 32768 {
         return Err(FAILED.into());
     }
