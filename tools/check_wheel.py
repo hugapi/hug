@@ -232,6 +232,8 @@ def verify_payload(wheel: Path, checkout: Path = ROOT) -> int:
         for path in (checkout / "python/hug").rglob("*")
         if path.suffix in (".py", ".pyi") or path.name == "py.typed"
     }
+    if "class ApplicationSources(" in (checkout / "setup.py").read_text():
+        sources["hug/_app_session.py"] = checkout / "flutter/runtime.py"
     # Historical upgrade baselines have only the project license.
     licenses = ["LICENSE"]
     if (checkout / "THIRD_PARTY_NOTICES.txt").is_file():
@@ -302,6 +304,7 @@ def sdist_sources(checkout: Path) -> set[Path]:
             "MANIFEST.in",
             "pyproject.toml",
             "setup.py",
+            "flutter/runtime.py",
             "setup.cfg",
             "crates/**/*",
             "python/hug/**/*.py",

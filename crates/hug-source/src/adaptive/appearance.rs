@@ -453,7 +453,9 @@ mod tests {
     }
     #[test]
     fn terminal_is_an_independent_renderer() {
-        let all = rules(r#"{"native":{"emphasis":"normal"},"web":{"emphasis":"normal"},"terminal":{"emphasis":"bold"},"terminal+narrow":{"spacing":4}}"#);
+        let all = rules(
+            r#"{"native":{"emphasis":"normal"},"web":{"emphasis":"normal"},"terminal":{"emphasis":"bold"},"terminal+narrow":{"spacing":4}}"#,
+        );
         let saved = plan("# keep\n", "project", &all).unwrap();
         assert_eq!(cascade(&saved, "file.py", None).unwrap()[0].rules, all);
         for key in ["native+terminal", "terminal+web", "narrow+terminal"] {

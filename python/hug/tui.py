@@ -1,12 +1,16 @@
 """Keyboard and mouse local host for hug application sessions."""
 
 import argparse
+import base64
 import curses
 import os
+import stat
 import sys
 import textwrap
 import time
 import unicodedata
+from contextlib import suppress
+from decimal import Decimal, InvalidOperation
 from functools import partial
 
 
@@ -57,6 +61,7 @@ class Screen:
         self.message = ""
         self.rows = []
         self.hits = []
+        self.back = False
         self.stopped = False
         self.colors = [
             0,
@@ -172,6 +177,24 @@ class Screen:
             self.target(y, x, size, partial(self.switch, i))
         return 2 + (len(indices) - 1) // count
 
+    def theme(self, style):
+        if not curses.has_colors() or curses.COLORS < 256:
+            return
+        accent = style.get("accent") or "#16599b"
+        rgb = bytes.fromhex(accent.lstrip("#"))
+        indices = [
+            min(range(6), key=lambda n: abs((0, 95, 135, 175, 215, 255)[n] - v))
+            for v in rgb
+        ]
+        r, g, b = indices
+        color = 16 + 36 * r + 6 * g + b
+        fg = 16 if sum(a * b for a, b in zip(rgb, (299, 587, 114))) > 140000 else 231
+        curses.init_pair(7, fg, color)
+        self.colors[1] = self.colors[4] = curses.color_pair(7) | (
+            0 if style.get("emphasis") == "normal" else curses.A_BOLD
+        )
+        self.colors[0] = curses.A_BOLD if style.get("emphasis") == "bold" else 0
+
     def draw(self, app):
         self.window.erase()
         self.hits = []
@@ -225,7 +248,10 @@ class Screen:
             5,
         )
         x = 0
-        commands = [("q", "Quit", self.stop), ("F1", "Help", self.help)]
+        commands = [
+            ("q", "Back" if self.back else "Quit", self.stop),
+            ("F1", "Help", self.help),
+        ]
         if getattr(app, "refreshable", True):
             commands.append(("F5", "Refresh", partial(app.key, self, curses.KEY_F5)))
         if self.labels:
@@ -235,6 +261,8 @@ class Screen:
                     ("→", "Next", partial(self.relative, 1)),
                 ]
             )
+        if not self.back:
+            commands.insert(2, ("/", "Find", self.jump_to))
         for key, label, action in commands:
             text = f" {key} {label} "
             if x + width(text) >= self.cols:
@@ -276,6 +304,7 @@ class Screen:
                 "Click a tab or use ← → and 1–9",
                 "Tab / Shift+Tab   Move between controls",
                 "Enter or click     Open a control",
+                "/ or Ctrl+P        Find a control",
                 "Wheel / PgUp / PgDn   Scroll",
                 "Edit: Ctrl+U clears, Esc cancels",
                 "F5 refresh   q quit",
@@ -295,109 +324,166 @@ class Screen:
     def dialog(
         self, title, lines, accept, *, value=None, secret=False, limit=4096, info=False
     ):
-        """Modal input owns the pointer until accepted or cancelled."""
-        answer = ""
-        pos = len(value or "")
-        self.window.timeout(-1)
+        win = self.window
+        win.timeout(-1)
+        editing = value is not None
+        confirm = not editing and not info
+        text = value or ""
+        pos = len(text)
+        offset = 0
+        if secret:
+            title = "Sign in"
+            accept = "Sign in"
+        elif editing:
+            accept = "Apply"
         while True:
-            self.height, self.cols = self.window.getmaxyx()
-            w = min(64, self.cols - 4)
-            if w < 22 or self.height < 8:
+            self.height, self.cols = win.getmaxyx()
+            w = min(60, self.cols - 4)
+            if w < 26 or self.height < 10:
+                self.message = "Enlarge the terminal and try again."
                 return None
+            inner = w - 6
             body = [
-                chunk for line in lines for chunk in textwrap.wrap(clean(line), w - 4)
+                chunk for line in lines for chunk in textwrap.wrap(clean(line), inner)
             ]
-            if value is not None:
-                body = ["", ""]
-            elif not info:
-                body.append("Type yes ↵    " + answer)
-            h = len(body) + 5
-            if h > self.height:
-                self.message = "Enlarge the terminal to view the full dialog."
+            if secret:
+                body = ["Authorization"]
+            if confirm:
+                body.append("Type yes or click Confirm")
+            h = min(self.height - 1, 7 + len(body) + (0 if info else 2))
+            capacity = h - 7 - (0 if info else 2)
+            if not info and len(body) > capacity:
+                self.message = "Enlarge the terminal to review this action."
                 return None
+            offset = min(max(offset, 0), max(0, len(body) - capacity))
             x = (self.cols - w) // 2
             y = (self.height - h) // 2
-            for row in range(y, y + h):
-                self.put(row, x, "", 5, w)
-            self.put(y, x, " " + title, 1, w)
-            for i, line in enumerate(body):
-                self.put(y + 2 + i, x + 2, line, 5, w - 4)
-            buttons = []
-            for word, offset, ok in [(accept, 2, True), ("Cancel", w - 10, False)]:
-                if info and not ok:
-                    continue
-                size = len(word) + 2
-                self.put(y + h - 2, x + offset, " " + word + " ", 6 if ok else 4, size)
-                buttons.append((x + offset, x + offset + size, ok))
-            if value is not None:
-                shown = "*" * len(value) if secret else clean(value)
+            # A quiet background keeps adjacent controls out of the dialog.
+            win.erase()
+            self.put(0, 0, "  hug   /   Terminal", 5)
+
+            def line(row, content, color=0, x=x, y=y, w=w):
+                self.put(y + row, x, "│", 2, 1)
+                self.put(y + row, x + 1, content, color, w - 2)
+                self.put(y + row, x + w - 1, "│", 2, 1)
+
+            self.put(y, x, "╭" + "─" * (w - 2) + "╮", 2, w)
+            for row in range(1, h - 1):
+                line(row, "")
+            self.put(y + h - 1, x, "╰" + "─" * (w - 2) + "╯", 2, w)
+            line(1, "  " + fit(title, w - 9), 1)
+            self.put(y + 1, x + w - 5, " × ", 1, 3)
+            for i, part in enumerate(body[offset : offset + capacity]):
+                line(
+                    3 + i,
+                    "  " + part,
+                    2 if secret or (confirm and i == len(body) - 1) else 0,
+                )
+            field = y + h - 5
+            if not info:
+                shown = "•" * len(text) if secret else clean(text)
                 start = pos
                 used = 0
-                while start and used + width(shown[start - 1]) < w - 5:
+                while start and used + width(shown[start - 1]) < inner - 3:
                     start -= 1
                     used += width(shown[start])
-                self.put(y + 2, x + 2, shown[start:], 3, w - 4)
-                self.window.move(y + 2, x + 2 + used)
-                curses.curs_set(1)
-            self.window.refresh()
-            try:
-                c = self.window.get_wch()
-            finally:
-                curses.curs_set(0)
-            if c == curses.KEY_RESIZE:
-                self.window.erase()
-                continue
-            if c == curses.KEY_MOUSE:
-                event = mouse()
-                if not event or event[0] != "click":
+                self.put(field, x + 3, " " + shown[start:], 3, inner)
+                hint = (
+                    "Ctrl+U  Clear   ·   Enter  Apply"
+                    if editing
+                    else "Enter  Confirm    Esc  Back"
+                )
+                if secret:
+                    hint = "Masked   ·   Enter to sign in"
+                self.put(field + 1, x + 3, hint, 5, inner)
+            elif len(body) > capacity:
+                line(h - 3, "  ↑ ↓  Scroll", 5)
+            buttons = []
+            for label, ok in [(accept, True), ("Cancel", False)]:
+                if info and not ok:
                     continue
-                _, mx, my = event
+                size = len(label) + 4
+                left = x + w - 3 - size if ok else x + 3
+                self.put(y + h - 2, left, "  " + label + "  ", 6 if ok else 4, size)
+                buttons.append((left, left + size, ok))
+            if not info:
+                win.move(field, x + 4 + used)
+                with suppress(curses.error):
+                    curses.curs_set(1)
+            win.refresh()
+            try:
+                key = win.get_wch()
+            finally:
+                with suppress(curses.error):
+                    curses.curs_set(0)
+            if key == curses.KEY_RESIZE:
+                continue
+            if key == "\x1b":
+                return None
+            if key == curses.KEY_MOUSE:
+                event = mouse()
+                if not event:
+                    continue
+                kind, mx, my = event
+                if kind != "click":
+                    if info:
+                        offset += 1 if kind == "down" else -1
+                    continue
+                if my == y + 1 and x + w - 5 <= mx < x + w - 2:
+                    return None
                 if my == y + h - 2:
                     for left, right, ok in buttons:
                         if left <= mx < right:
-                            return (True if value is None else value) if ok else None
-                if value is not None and my == y + 2 and x + 2 <= mx < x + w - 2:
+                            return (text if editing else True) if ok else None
+                if not info and my == field and x + 3 <= mx < x + w - 3:
                     pos = start
                     while (
-                        pos < len(shown) and width(shown[start : pos + 1]) <= mx - x - 2
+                        pos < len(shown) and width(shown[start : pos + 1]) <= mx - x - 4
                     ):
                         pos += 1
                 continue
-            if c == "\x1b":
-                return None
-            if value is None:
-                if info:
-                    return True
-                if c in ("\n", "\r", curses.KEY_ENTER):
-                    return answer == "yes"
-                if c in (curses.KEY_BACKSPACE, "\b", "\x7f"):
-                    answer = answer[:-1]
-                elif c == "\x15":
-                    answer = ""
-                elif isinstance(c, str) and c.isprintable():
-                    answer = (answer + c.lower())[:4]
-                continue
-            if c in ("\n", "\r", curses.KEY_ENTER):
-                return value
-            if c in (curses.KEY_BACKSPACE, "\b", "\x7f") and pos:
-                value = value[: pos - 1] + value[pos:]
+            if info:
+                if key in (curses.KEY_DOWN, curses.KEY_UP):
+                    offset += 1 if key == curses.KEY_DOWN else -1
+                    continue
+                return True
+            if key in ("\n", "\r", curses.KEY_ENTER):
+                return text if editing else text.lower() == "yes"
+            if key in (curses.KEY_BACKSPACE, "\b", "\x7f") and pos:
+                text = text[: pos - 1] + text[pos:]
                 pos -= 1
-            elif c == curses.KEY_DC:
-                value = value[:pos] + value[pos + 1 :]
-            elif c == "\x15":
-                value = ""
+            elif key == curses.KEY_DC:
+                text = text[:pos] + text[pos + 1 :]
+            elif key == "\x15":
+                text = ""
                 pos = 0
-            elif c in (curses.KEY_HOME, "\x01"):
+            elif key in (curses.KEY_HOME, "\x01"):
                 pos = 0
-            elif c in (curses.KEY_END, "\x05"):
-                pos = len(value)
-            elif c == curses.KEY_LEFT:
+            elif key in (curses.KEY_END, "\x05"):
+                pos = len(text)
+            elif key == curses.KEY_LEFT:
                 pos = max(0, pos - 1)
-            elif c == curses.KEY_RIGHT:
-                pos = min(len(value), pos + 1)
-            elif isinstance(c, str) and c.isprintable() and len(value) < limit:
-                value = value[:pos] + c + value[pos:]
+            elif key == curses.KEY_RIGHT:
+                pos = min(len(text), pos + 1)
+            elif isinstance(key, str) and key.isprintable() and len(text) < limit:
+                text = text[:pos] + key + text[pos:]
                 pos += 1
+
+    def jump_to(self):
+        query = self.ask("Find a control · blank lists all", limit=128)
+        if query is None:
+            return
+        matches = [
+            (i, text)
+            for i, (text, action, _) in enumerate(self.rows)
+            if action and query.casefold() in text.casefold()
+        ]
+        if not matches:
+            self.message = "No matching controls."
+            return
+        choice = menu(self, "Jump to control", [text for _, text in matches])
+        if choice is not None:
+            self.index = matches[choice][0]
 
     def step(self, direction):
         for n in range(1, len(self.rows) + 1):
@@ -445,6 +531,8 @@ class Screen:
                 self.relative(1 if c == curses.KEY_RIGHT else -1)
             elif isinstance(c, str) and c in "123456789" and int(c) <= len(self.labels):
                 self.switch(int(c) - 1)
+            elif c in ("/", "\x10") and not self.back:
+                self.jump_to()
             elif c in (curses.KEY_F1, "?"):
                 self.help()
             else:
@@ -452,9 +540,172 @@ class Screen:
         return 0
 
 
+class AccessEnded(Exception):
+    """Exit the protected session without painting another frame."""
+
+
+def appearance(layers, cols):
+    axes = {"terminal", "narrow" if cols < 60 else "wide"}
+    if sys.platform.startswith("linux"):
+        axes.add("linux")
+    if sys.platform == "darwin":
+        axes.add("macos")
+    style = {}
+    for layer in layers:
+        rules = layer.get("rules", {})
+        style.update(rules.get("shared", {}))
+        for selector in sorted(rules, key=lambda key: len(key.split("+"))):
+            if set(selector.split("+")) <= axes:
+                style.update(rules[selector])
+    return style
+
+
+def menu(screen, title, items):
+    """A nested, local choice. Esc cancels without touching the draft."""
+
+    class Choices:
+        refreshable = False
+        result = None
+
+        def render(self, s):
+            for i, text in enumerate(items):
+                s.button(text, self.pick, s, i)
+            s.button("Cancel", s.stop)
+
+        def pick(self, s, index):
+            self.result = index
+            s.stop()
+
+        def tick(self, s):
+            pass
+
+        def key(self, s, c):
+            pass
+
+    choices = Choices()
+    choices.title = title
+    nested = Screen(screen.window)
+    nested.back = True
+    nested.loop(choices)
+    return choices.result
+
+
+def selected_bytes(path, limit):
+    """Read a selected regular file once. Never wait on a pipe or follow a leaf link."""
+    flags = os.O_RDONLY | os.O_NOFOLLOW | os.O_NONBLOCK
+    with os.fdopen(os.open(path, flags), "rb") as stream:
+        meta = os.fstat(stream.fileno())
+        if not stat.S_ISREG(meta.st_mode) or meta.st_size > limit:
+            raise ValueError
+        contents = stream.read(limit + 1)
+        if len(contents) > limit:
+            raise ValueError
+    return {"base64": base64.b64encode(contents).decode("ascii")}
+
+
+def projection(node, cols, columns, rows):
+    views = node.get("presentation") or {}
+    config = appearance(
+        [
+            {
+                "rules": {
+                    **{
+                        k: v
+                        for k, v in views.items()
+                        if k in ("shared", "wide", "narrow") and v
+                    },
+                    **views.get("targets", {}),
+                }
+            }
+        ],
+        cols,
+    )
+    names = node.get("field_names", [])
+    if "fields" not in config:
+        return columns, rows
+    if len(names) != len(columns) or not set(config["fields"]) <= set(names):
+        return [], []
+    indices = [names.index(name) for name in config["fields"]]
+    return [columns[i] for i in indices], [[row[i] for i in indices] for row in rows]
+
+
+def metrics(rows):
+    """Only offer a chart when every populated cell is a finite decimal."""
+    for i, values in enumerate(zip(*rows)):
+        try:
+            numbers = [
+                Decimal(str(v)) if v not in ("", "—", None) else None for v in values
+            ]
+        except InvalidOperation:
+            continue
+        if any(n is not None for n in numbers) and all(
+            n is None or (n.is_finite() and abs(n.adjusted()) <= 100) for n in numbers
+        ):
+            yield i, numbers
+
+
+def chart(screen, columns, rows):
+    candidates = dict(metrics(rows))
+    selected = menu(
+        screen, "Plot one column · current page", [columns[i] for i in candidates]
+    )
+    if selected is None:
+        return
+    index = list(candidates)[selected]
+    numbers = candidates[index]
+    peak = max((abs(v) for v in numbers if v is not None), default=0) or Decimal(1)
+
+    class Chart:
+        title = columns[index] + " · current page"
+        refreshable = False
+
+        def render(self, s):
+            for row, value in zip(rows, numbers):
+                s.paragraph(
+                    " · ".join(
+                        clean(cell)
+                        for j, cell in enumerate(row)
+                        if j != index and cell != ""
+                    )
+                )
+                size = min(44, max(1, s.cols - width(clean(row[index])) - 13))
+                bar = (
+                    "—"
+                    if value is None
+                    else "0"
+                    if not value
+                    else ("−" if value < 0 else "")
+                    + "█" * max(1, round(abs(value) / peak * size))
+                )
+                s.line(f"{row[index]}  {bar}", color=2)
+            s.button("Back", s.stop)
+
+        def tick(self, s):
+            pass
+
+        def key(self, s, c):
+            pass
+
+    nested = Screen(screen.window)
+    nested.back = True
+    nested.loop(Chart())
+
+
+def record_lines(columns, row, cols):
+    text = "   ·   ".join(
+        f"{label}: {clean(cell)}" for label, cell in zip(columns, row)
+    )
+    if width(text) <= cols - 9:
+        return [text]
+    return [f"{label}: {clean(cell)}" for label, cell in zip(columns, row)]
+
+
 def flatten(node):
     if node["kind"] == "tool":
-        yield from flatten(node["control"])
+        control = dict(node["control"])
+        if node.get("initial_target"):
+            control["initial_target"] = True
+        yield from flatten(control)
     elif node.get("children") is not None:
         for child in node["children"]:
             yield from flatten(child)
@@ -469,17 +720,42 @@ class Application:
         self.session = session
         self.drafts = {}
         self.results = {}
+        self.access = None
+        self.labels = {}
+        self.jump = None
         self.open(session.respond({"action": "open"}))
 
     def request(self, action, **params):
         if self.nav:
             params["view"] = self.nav["view"]
-        return self.session.respond({"action": action, **params})
+        if self.access:
+            params["access"] = self.access
+        reply = self.session.respond({"action": action, **params})
+        if reply.get("denied"):
+            self.drafts.clear()
+            self.results.clear()
+            self.tables.clear()
+            self.labels.clear()
+            self.nodes = []
+            self.access = None
+            raise AccessEnded
+        return reply
 
     def open(self, data):
+        if self.access:
+            self.drafts.clear()
+            self.results.clear()
+            self.labels.clear()
         self.nav = data.get("navigation", {})
         self.project = data.get("project")
         self.nodes = list(flatten(data["root"])) if "root" in data else []
+        self.jump = None
+        self.queries = {}
+        self.pages = {}
+        self.editors = {n["edit"]["id"]: n["edit"] for n in self.nodes if n.get("edit")}
+        self.layers = data.get("root", {}).get("appearance", [])
+        self.initial = True
+        self.focus = None
         self.filters = {}
         self.tables = {}
         self.title = next(
@@ -488,11 +764,10 @@ class Application:
                 for m in self.nav.get("menu", [])
                 if m.get("path") and m["path"] == self.nav.get("route")
             ),
-            self.nav.get("route") or "Terminal",
+            "Protected page" if self.access else self.nav.get("route") or "Terminal",
         )
         self.notice = data.get("error", "")
-        if data.get("sign_in"):
-            self.notice = "Protected page. Open with hug ui --sign-in."
+        self.locked = bool(data.get("sign_in"))
         for node in self.nodes:
             if node["kind"] == "table":
                 self.read(node)
@@ -506,6 +781,8 @@ class Application:
         if page:
             args["page"] = page
         reply = self.request("read", **args)
+        if not reply.get("error"):
+            self.pages[node["id"]] = page
         self.tables[node["id"]] = (reply, time.monotonic())
 
     def tick(self, screen):
@@ -529,9 +806,25 @@ class Application:
         else:
             screen.message = data.get("error", "Cannot open selection.")
 
+    def project_search(self, s):
+        query = s.ask("Search project", limit=128)
+        if query and query.strip():
+            self.go(s, "search", query=query)
+
     def picker(self, s, p):
         s.heading(p.get("module") or "Project")
         s.line("Review local sources before importing.")
+        s.button("Search project", self.project_search, s)
+        if "matches" in p:
+            s.button("Browse", partial(self.go, s, "browse", module=p.get("scope", "")))
+            if not p["matches"]:
+                s.line("No matching tools.")
+            for item in p["matches"]:
+                s.button(
+                    f"{item['module']}.{item['name']}",
+                    partial(self.go, s, "browse", module=item["module"]),
+                )
+            return
         if p.get("module") and p["module"] != p.get("scope", ""):
             s.button(
                 "Up",
@@ -553,30 +846,159 @@ class Application:
         elif not p["modules"]:
             s.line("No runnable module here. Check the target and access rules.")
 
+    def login(self, s):
+        value = s.ask("Sign in · authorization", secret=True, limit=8192)
+        if not value:
+            return
+        reply = self.session.respond({"action": "sign_in", "authorization": value})
+        if "access" not in reply or "root" not in reply:
+            s.message = "Sign-in declined. Check access."
+            return
+        self.access = reply["access"]
+        self.open(reply)
+        s.index = s.top = 0
+
+    def choose_reference(self, s, key, field, values):
+        name = field["name"]
+        query = s.ask(field["label"] + " · Search (empty for all)", limit=100)
+        if query is None:
+            return
+        args = {"id": key[1], "field": name, "query": query}
+        while True:
+            result = self.request("lookup", **args)
+            items = result.get("items", [])
+            if not items:
+                s.message = result.get("error", "No matching choices.")
+                return
+            labels = [f"{item['label']} · #{item['id']}" for item in items]
+            if result.get("next"):
+                labels.append("More choices")
+            i = menu(s, field["label"], labels)
+            if i is None:
+                return
+            if i < len(items):
+                values[name] = items[i]["id"]
+                self.labels[key, name] = labels[i]
+                return
+            args["page"] = result["next"]
+
+    def select_row(self, s, edit, row):
+        key = (self.nav.get("route"), edit["id"])
+        if self.drafts.get(key) and not s.confirm(
+            "Discard the current draft and load this row?"
+        ):
+            return
+        self.drafts[key] = {name: row[index] for name, index in edit["fields"].items()}
+        self.results.pop(key, None)
+        self.jump = edit["id"]
+        s.message = "Review the selected row. Submit to save."
+
+    def clear_row(self, key):
+        self.drafts.pop(key, None)
+        self.results.pop(key, None)
+
+    def search(self, s, node):
+        key = node["id"]
+        query = s.ask(
+            "Find on this page · clear with Ctrl+U",
+            self.queries.get(key, ""),
+            limit=128,
+        )
+        if query is not None:
+            self.queries[key] = query
+
+    def edit_field(self, s, key, field, values):
+        name = field["name"]
+        if field["kind"] == "file":
+            path = s.ask(f"Local file · up to {field['max_bytes']} bytes", limit=2048)
+            if path and s.confirm(
+                "Read "
+                + path
+                + " into this draft? Submit separately to send its contents."
+            ):
+                try:
+                    values[name] = selected_bytes(path, field["max_bytes"])
+                except (ValueError, OSError):
+                    s.message = "Choose a readable regular file within the size limit."
+        elif field.get("reference"):
+            self.choose_reference(s, key, field, values)
+        elif field["kind"] in ("records", "strings"):
+            self.collection(s, key, field, values)
+        elif field.get("choices"):
+            options = field["choices"]
+            i = menu(s, field["label"], list(map(str, options)))
+            if i is not None:
+                values[name] = str(options[i])
+        else:
+            self.edit(s, field, values)
+
+    def collection(self, s, key, field, values):
+        name = field["name"]
+        items = list(values.get(name) or [])
+        while True:
+            choices = [f"{i + 1}  {v}" for i, v in enumerate(items)]
+            actions = ["Add item", "Use this list"]
+            i = menu(s, field["label"], choices + actions)
+            if i is None:
+                return
+            if i == len(items) + 1:
+                values[name] = items
+                return
+            if i < len(items):
+                action = menu(s, "Item " + str(i + 1), ["Edit", "Remove"])
+                if action is None:
+                    continue
+                if action == 1:
+                    items.pop(i)
+                    continue
+            elif len(items) >= field["max_items"]:
+                s.message = "Maximum list size reached."
+                return
+            if field["kind"] == "strings":
+                value = s.ask("Item", items[i] if i < len(items) else "")
+                if value is None:
+                    continue
+            else:
+                value = dict(items[i]) if i < len(items) else {}
+                fields = field["item_fields"]
+                while True:
+                    position = menu(
+                        s,
+                        "Edit item",
+                        [f"{f['label']}  {value.get(f['name'], '')}" for f in fields]
+                        + ["Keep item"],
+                    )
+                    if position is None:
+                        return
+                    if position == len(fields):
+                        break
+                    self.edit_field(s, key, fields[position], value)
+            items[i : i + 1] = [value]
+
     def edit(self, s, field, values):
         name = field["name"]
         value = values.get(name, field.get("default"))
         if field["kind"] == "bool":
             value = str(value).lower() != "true"
-        elif field.get("choices"):
-            options = list(map(str, field["choices"]))
-            value = (
-                options[(options.index(str(value)) + 1) % len(options)]
-                if str(value) in options
-                else options[0]
-            )
         else:
             value = s.ask(field["label"], "" if value is None else value)
             if value is None:
                 return
         values[name] = value
-        if not field.get("choices"):
-            s.step(1)
+        s.step(1)
 
     def submit(self, s, form, key, values):
         if (form.get("destructive") or form.get("confirmation")) and not s.confirm(
             form.get("confirmation") or "Continue?"
         ):
+            return
+        if form["id"] in self.editors and not s.confirm(
+            "Save changes to the selected row?"
+        ):
+            return
+        if any(
+            f["kind"] == "file" and values.get(f["name"]) for f in form["fields"]
+        ) and not s.confirm("Send the selected file to this function?"):
             return
         reply = self.request("submit", id=form["id"], values=dict(values))
         self.results[key] = reply
@@ -584,6 +1006,13 @@ class Application:
             s.message = reply.get("error", "Check the outcome before retrying.")
             return
         s.message = "Completed · " + form["title"]
+        if form["id"] in self.editors:
+            values.clear()
+        for field in form["fields"]:
+            if field["kind"] == "file":
+                values.pop(field["name"], None)
+        if form.get("focus_on_success"):
+            self.focus = (form["id"], form["focus_on_success"])
         for name in form.get("clear_on_success") or ():
             values.pop(name, None)
         for node in self.nodes:
@@ -608,18 +1037,57 @@ class Application:
         s.heading(node["title"])
         if node.get("description"):
             s.paragraph(node["description"])
+        locked = set()
+        if node["id"] in self.editors:
+            edit = self.editors[node["id"]]
+            locked = {edit["identity"], edit["revision"]}
+            if not locked <= values.keys():
+                s.line("Select a row above to edit.")
+                return
+            s.button("Discard correction", self.clear_row, key)
         for f in node["fields"]:
-            if (
-                f.get("reference")
-                or f.get("available_if")
-                or f["kind"] in ("file", "strings", "records")
-            ):
+            if f.get("available_if") and f["available_if"].get("op") != "positive":
                 s.line("Use hug ui for " + f["label"] + ".")
                 return
         for f in node["fields"]:
             name = f["name"]
             value = values.get(name, f.get("default"))
-            if f["kind"] == "bool":
+            if name in locked:
+                s.line(f"{f['label']}  {value} · fixed")
+                if error := reply.get("errors", {}).get(name):
+                    s.paragraph(error)
+                continue
+            if (self.initial and node.get("initial_field") == name) or self.focus == (
+                node["id"],
+                name,
+            ):
+                self.focus = None
+                s.index = len(s.rows)
+            if condition := f.get("available_if"):
+                source = condition["field"]
+                default = next(
+                    (
+                        item.get("default")
+                        for item in node["fields"]
+                        if item["name"] == source
+                    ),
+                    None,
+                )
+                raw = str(values.get(source, default))
+                if not raw.isdecimal() or not raw.strip("0"):
+                    s.paragraph(f["label"] + " · " + condition["message"])
+                    if name in values:
+                        s.button("Reset " + f["label"], values.pop, name)
+                    continue
+            if f.get("reference") and name in values:
+                value = self.labels.get((key, name), value)
+            if f["kind"] == "file" and isinstance(value, dict):
+                value = f"Selected {len(base64.b64decode(value['base64']))} bytes"
+            if name in values and value is None:
+                value = "null"
+            elif value == "" and name in values:
+                value = "(empty text)"
+            elif f["kind"] == "bool":
                 value = "[x]" if str(value).lower() == "true" else "[ ]"
             elif value is None:
                 value = (
@@ -629,37 +1097,105 @@ class Application:
                     if f.get("required")
                     else "optional"
                 )
-            s.line(f"{f['label']}   ‹ {value} ›", partial(self.edit, s, f, values))
+            s.line(
+                f"{f['label']}   ‹ {value} ›",
+                partial(self.edit_field, s, key, f, values),
+            )
+            if f.get("nullable"):
+                s.button("Set null", values.__setitem__, name, None)
+            if name in values and not locked:
+                s.button("Reset " + f["label"], values.pop, name)
             if f.get("hint"):
                 s.paragraph(f["hint"])
             if error := reply.get("errors", {}).get(name):
                 s.paragraph(error)
+        if self.initial and node.get("initial_action"):
+            s.index = len(s.rows)
         s.button(node["button"], self.submit, s, node, key, values)
+        if self.initial and node.get("initial_result"):
+            s.index = len(s.rows)
+            s.line(node.get("result_label", "Result"))
         if reply.get("error"):
             s.paragraph(reply["error"])
         if "result" in reply:
             s.paragraph(str(reply["result"]))
         if records := reply.get("records"):
-            self.rows(s, records["columns"], records["rows"])
+            self.rows(s, records["columns"], records["rows"], node)
 
     def filter_table(self, node, field):
         values = self.filters[node["id"]]
         choices = field["choices"]
         name = field["name"]
         values[name] = choices[(choices.index(values[name]) + 1) % len(choices)]
-        self.read(node)
+        self.next_page(node, None)
 
-    def rows(self, s, columns, rows):
+    def rows(self, s, columns, rows, node=None):
         if not rows:
             s.line("No entries on this page.")
-        for row in rows:
-            s.paragraph(
-                "   ·   ".join(
-                    f"{label}: {clean(cell)}" for label, cell in zip(columns, row)
-                )
+            return
+        cols = s.cols if isinstance(s.cols, int) else 80
+        if node:
+            columns, rows = projection(node, cols, columns, rows)
+            if not columns:
+                s.line("Result mapping changed. Review the fields in Studio.")
+                return
+            query = self.queries.get(node["id"], "")
+            s.button(
+                "Find on page" + (" · " + query if query else ""), self.search, s, node
+            )
+            if query:
+                rows = [
+                    r
+                    for r in rows
+                    if any(query.casefold() in str(v).casefold() for v in r)
+                ]
+                if not rows:
+                    s.line("No matching entries on this page.")
+        if next(metrics(rows), None) is not None:
+            s.button("Chart this page", chart, s, columns, rows)
+        sizes = (
+            [
+                max(width(label), *(width(clean(row[i])) for row in rows))
+                for i, label in enumerate(columns)
+            ]
+            if rows
+            else []
+        )
+        grid = bool(sizes) and sum(sizes) + 3 * len(sizes) < cols - 6
+
+        def cells(data):
+            return "   ".join(
+                clean(value) + " " * (size - width(clean(value)))
+                for value, size in zip(data, sizes)
             )
 
+        if grid:
+            s.line(cells(columns), color=2)
+        for row in rows:
+            if node and (edit := node.get("edit")):
+                s.button(
+                    "Edit · " + str(row[edit["fields"][edit["identity"]]]),
+                    self.select_row,
+                    s,
+                    edit,
+                    row,
+                )
+            if grid:
+                s.line(cells(row))
+                continue
+            for line in record_lines(columns, row, cols):
+                s.paragraph(line)
+            s.line("")
+
     def render(self, s):
+        if self.locked:
+            s.button("Sign in", self.login, s)
+            return
+        if isinstance(s, Screen):
+            style = appearance(self.layers, s.cols)
+            if accent := self.nav.get("theme", {}).get("accent"):
+                style["accent"] = accent
+            s.theme(style)
         if self.notice:
             s.paragraph(self.notice)
         if self.project is not None:
@@ -682,7 +1218,17 @@ class Application:
                 active,
                 lambda i: self.go(s, "navigate", path=menu[i]["path"]),
             )
+        group = None
         for node in self.nodes:
+            if node.get("group") and node["group"] != group:
+                group = node["group"]
+                s.heading(group)
+            if (self.jump and self.jump == node.get("id")) or (
+                self.initial
+                and (node.get("initial_target") or node.get("initial_result"))
+            ):
+                s.index = len(s.rows)
+                self.jump = None
             kind = node["kind"]
             if kind == "form":
                 self.form(s, node)
@@ -703,14 +1249,25 @@ class Application:
                 if reply.get("error"):
                     s.paragraph(reply["error"])
                 else:
-                    self.rows(s, node["columns"], reply["rows"])
+                    self.rows(s, node["columns"], reply["rows"], node)
                 s.button("Refresh", self.read, node)
+                if self.pages.get(node["id"]):
+                    s.button("First page", self.next_page, node, None)
                 if reply.get("next"):
-                    s.button("Next page", self.read, node, reply["next"])
+                    s.button("Next page", self.next_page, node, reply["next"])
+            elif kind in ("spacer", "divider"):
+                s.line("─" * (s.cols - 9) if kind == "divider" else "")
             elif node.get("text"):
                 s.paragraph(node["text"])
             elif kind == "image":
                 s.line(node.get("alt", "Image"))
+
+        self.initial = False
+
+    def next_page(self, node, token):
+        self.queries.pop(node["id"], None)
+        self.read(node, token)
+        self.jump = node["id"]
 
 
 def run(session):
@@ -723,6 +1280,15 @@ def main():
     _worker._handshake(sys.argv.pop(1))
     parser = argparse.ArgumentParser(prog="hug tui", allow_abbrev=False)
     parser.add_argument("--page")
+    parser.add_argument("--sign-in", action="store_true")
+    parser.add_argument("--project-review")
+    parser.add_argument("--project-browser", action="store_true")
+    parser.add_argument("--package")
+    parser.add_argument("--page-param", action="append")
+    for option in ("node", "tool", "block", "field"):
+        parser.add_argument("--focus-" + option)
+    for option in ("action", "result"):
+        parser.add_argument("--focus-" + option, action="store_true")
     parser.add_argument("target", nargs="?", default=".")
     args = parser.parse_args()
     if (
@@ -735,22 +1301,15 @@ def main():
         args.page is not None and not args.page.startswith("/")
     ):
         parser.error("Choose a local module or function and a fixed /page.")
-    try:
-        import hug_flutter
-        from hug_flutter import runtime
-    except ImportError:
-        parser.error("Install the matching hug-flutter runtime for hug tui.")
-    import inspect
+    from . import _app_session as runtime
 
-    if (
-        getattr(hug_flutter, "PROTOCOL_TAG", None)
-        != _worker._VERSION + "+protocol." + str(_worker._PROTOCOL)
-        or "terminal" not in inspect.signature(runtime.main).parameters
-    ):
-        parser.error("Update hug and hug-flutter together for terminal support.")
     os.umask(0o077)
     try:
         return runtime.main(terminal=run)
+    except AccessEnded:
+        parser.error(
+            "Access ended. Check the outcome before retrying. Reopen to sign in."
+        )
     except runtime.Unsupported as exc:
         parser.error(clean(exc))
     except KeyboardInterrupt:

@@ -1,5 +1,13 @@
 # Hug 3 delivery plan
 
+## Priority · first-class terminal applications
+
+[HOPE 336](https://github.com/hugapi/HOPE/blob/3f176a0e14584ae7a685a4b2f5ccaa265b9ffac1/all/HOPE-336--First-Class-Terminal-Applications.md)
+makes terminal applications a foundational target alongside Flutter and
+semantic HTML. Use the [Household Clock acceptance checklist](docs/terminal-acceptance.md)
+for core, both Studio hosts and independent clients. Preserve existing
+graphical commands and test a terminal-only installation separately.
+
 ## Priority · data modeling, portable persistence and synchronization
 
 [HOPE 335](https://github.com/hugapi/HOPE/blob/5604e05c2b6c2daac9c13272efc9348bb518d591/all/HOPE-335--First-Class-Data-Modeling-and-Relationships.md)

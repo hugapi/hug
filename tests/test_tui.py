@@ -88,6 +88,114 @@ class TerminalTests(unittest.TestCase):
     def test_terminal_control_characters_are_inert(self):
         self.assertEqual(clean("Hi\x1b[2J\n"), "Hi [2J ")
 
+    def test_reference_picker_and_replace_draft(self):
+        s = self.screen
+        s.ask.return_value = "paint"
+        key = ("/", "save")
+        values = {}
+        with (
+            patch.object(
+                self.app,
+                "request",
+                return_value={
+                    "items": [
+                        {"id": "1", "label": "Paint"},
+                        {"id": "2", "label": "Paint"},
+                    ]
+                },
+            ) as request,
+            patch("hug.tui.menu", return_value=1),
+        ):
+            self.app.choose_reference(
+                s, key, {"name": "project", "label": "Project"}, values
+            )
+            self.assertEqual(values, {"project": "2"})
+            request.assert_called_once_with(
+                "lookup", id="save", field="project", query="paint"
+            )
+        binding = {
+            "id": "record",
+            "identity": "entry",
+            "revision": "revision",
+            "fields": {"entry": 0, "revision": 1, "note": 2},
+        }
+        self.app.select_row(s, binding, ["1", "2", "first"])
+        s.confirm.return_value = False
+        self.app.select_row(s, binding, ["3", "4", "second"])
+        self.assertEqual(
+            self.app.drafts[self.key], {"entry": "1", "revision": "2", "note": "first"}
+        )
+        self.assertEqual(self.events, ["open", "read"])
+
+    def test_projection_before_search_and_chart(self):
+        from hug.tui import appearance, metrics, projection
+
+        node = {
+            "field_names": ["label", "amount"],
+            "presentation": {
+                "shared": {"fields": ["label", "amount"]},
+                "narrow": {"fields": ["amount"]},
+            },
+        }
+        self.assertEqual(
+            projection(node, 40, ["Label", "Amount"], [["Hidden", "0"]]),
+            (["Amount"], [["0"]]),
+        )
+        self.assertEqual(list(metrics([["0", "NaN"], ["1", "2"]])), [(0, [0, 1])])
+        layers = [
+            {
+                "rules": {
+                    "native": {"accent": "#ffeedd"},
+                    "terminal": {"accent": "#ffffff"},
+                    "terminal+narrow": {"accent": "#0088bb"},
+                }
+            }
+        ]
+        self.assertEqual(appearance(layers, 59)["accent"], "#0088bb")
+        self.assertEqual(appearance(layers, 60)["accent"], "#ffffff")
+
+    def test_file_selection_has_limit_and_no_leaf_links(self):
+        from hug.tui import selected_bytes
+
+        with tempfile.TemporaryDirectory() as folder:
+            file = Path(folder) / "file"
+            file.write_bytes(b"abc")
+            self.assertEqual(selected_bytes(file, 3), {"base64": "YWJj"})
+            with self.assertRaises(ValueError):
+                selected_bytes(file, 2)
+            link = file.with_name("alias")
+            link.symlink_to(file)
+            with self.assertRaises(OSError):
+                selected_bytes(link, 4)
+
+    def test_review_changed_before_import(self):
+        from hug._app_session import Unsupported, select
+
+        from hug._flutter_project import catalog
+
+        with tempfile.TemporaryDirectory() as folder:
+            previous = Path.cwd()
+            try:
+                os.chdir(folder)
+                app = Path("app.py")
+                app.write_text(
+                    "import hug\nfrom pathlib import Path\nPath('started').touch()\n@hug.page('/')\ndef home():return hug.text('Home')\n"
+                )
+                revision = catalog("app")["module_review"]
+                select("app.py", reviewed=revision)
+                Path("hug.layout.toml").write_text(
+                    '[appearance."app.py:home"]\nversion = 1\nrules = { terminal = { emphasis = "bold" } }\n'
+                )
+                with self.assertRaises(Unsupported):
+                    select("app.py", reviewed=revision)
+                revision = catalog("app")["module_review"]
+                app.write_text(app.read_text() + "# newer\n")
+                with self.assertRaises(Unsupported):
+                    select("app.py", reviewed=revision)
+                self.assertFalse(Path("started").exists())
+            finally:
+                os.chdir(previous)
+
 
 class PointerTests(unittest.TestCase):
     def setUp(self):
@@ -164,14 +272,14 @@ class PointerTests(unittest.TestCase):
             "\n",
             curses.KEY_MOUSE,
         ]
-        with patch("hug.tui.mouse", side_effect=[("click", 7, 1), ("click", 14, 13)]):
+        with patch("hug.tui.mouse", side_effect=[("click", 7, 1), ("click", 63, 15)]):
             self.assertFalse(self.screen.confirm("Save?"))
             self.assertTrue(self.screen.confirm("Save?"))
             self.assertTrue(self.screen.confirm("Save?"))
 
     def test_masked_dialog_cancel_never_draws_secret(self):
         self.window.get_wch.side_effect = ["x", "y", "z", curses.KEY_MOUSE]
-        with patch("hug.tui.mouse", return_value=("click", 66, 13)):
+        with patch("hug.tui.mouse", return_value=("click", 17, 15)):
             self.assertIsNone(self.screen.ask("Code", secret=True))
         self.assertNotIn("xyz", str(self.window.addstr.call_args_list))
 

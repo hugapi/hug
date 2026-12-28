@@ -10,11 +10,22 @@ from pathlib import Path
 
 from setuptools import setup
 from setuptools.command.bdist_wheel import bdist_wheel
+from setuptools.command.build_py import build_py
 from setuptools.command.sdist import sdist
 from setuptools_rust import build_rust
 
 ROOT = Path(__file__).resolve().parent
 checker = runpy.run_path(str(ROOT / "tools/check_wheel.py"))
+
+
+class ApplicationSources(build_py):
+    """Package the same session bridge for terminals without a graphical client."""
+
+    def find_package_modules(self, package, package_dir):
+        modules = super().find_package_modules(package, package_dir)
+        if package == "hug":
+            modules.append(("hug", "_app_session", "flutter/runtime.py"))
+        return modules
 
 
 class SourceArchive(sdist):
@@ -92,7 +103,11 @@ class MacOSWheel(bdist_wheel):
         return python, abi, platform_tag(platform, native, binary)
 
 
-commands = {"build_rust": NativeBuild, "sdist": SourceArchive}
+commands = {
+    "build_py": ApplicationSources,
+    "build_rust": NativeBuild,
+    "sdist": SourceArchive,
+}
 if sys.platform == "darwin":
     commands["bdist_wheel"] = MacOSWheel
 setup(cmdclass=commands)

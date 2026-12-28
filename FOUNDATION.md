@@ -1,5 +1,9 @@
 # Start work on hug 3
 
+For [interactive terminal applications](docs/terminal.md), run the
+[Household Clock checklist](docs/terminal-acceptance.md). Keep activation
+of the existing beta and private clients separate from development trials.
+
 For [portable persistence](docs/portable-persistence.md) and the
 [linked journal](docs/linked-journal.md),
 keep the development wheel separate from the installed responsive trial.

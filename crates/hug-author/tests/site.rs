@@ -394,3 +394,11 @@ fn repair_dialog_gets_exact_literal_settings_but_cannot_authorize_a_broken_previ
     workspace.insert("app.py".into(), changed);
     assert!(hug_author::site_for_repair(&workspace, "app.py").is_err());
 }
+
+#[test]
+fn household_clock_has_four_verified_destinations_without_importing_python() {
+    let app = include_str!("../../../examples/household_clock/app.py");
+    let files = Workspace::from([("app.py".to_string(), app.to_string())]);
+    let site = inspect_site(&files, "app.py").unwrap().unwrap();
+    assert_eq!(site.navigation.len(), 4);
+}

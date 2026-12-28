@@ -156,9 +156,10 @@ Use --page /review FILE.py to select a fixed page and --sign-in for a protected 
 For a website with mounted assets use hug web --html FILE.py.
 Use hug serve for JSON endpoints. This command does not publish your app."
         }
-        "tui" => "Usage: hug tui [--page /PATH] [TARGET]
-Open a trusted local function, module or public page in a terminal.
-Try hug tui greeting, hug tui app.py or hug tui . with the matching app runtime.
+        "tui" => "Usage: hug tui [--page /PATH] [--sign-in] [TARGET]
+Open a trusted local function, module or page in a terminal. Use --sign-in for a protected page.
+Use --project-browser . [--package NAME] for reviewed project discovery.
+Try hug tui greeting, hug tui app.py or hug tui . in an interactive terminal.
 Tab or arrows move, Enter edits or activates, Esc cancels, q quits.
 Opening a trusted app can import Python and run its declared readers.",
         "ui" => {

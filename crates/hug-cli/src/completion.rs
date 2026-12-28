@@ -332,7 +332,7 @@ fn suggestions(root: &Path, context: &[String], prefix: &str) -> BTreeSet<String
         ("docs", Some(".")) => add("--build --examples --explain --no-open"),
         ("tui", _) => {
             if target.is_none() {
-                add("--page .");
+                add("--page --sign-in --project-browser .");
                 targets(root, &mut out, Targets::FormsAndPages);
             } else if let [_, flag, route] = context {
                 if flag == "--page" && route.starts_with('/') {

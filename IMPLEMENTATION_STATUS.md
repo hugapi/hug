@@ -1,5 +1,12 @@
 # Implementation status
 
+**28 December 2026 · [First-class terminal applications](docs/terminal.md).**
+The development wheel includes the shared Python session adapter for Linux
+curses. Tests exercise the fictional SQLite journal, reference selection,
+revision-bound correction, linked refresh, guarded access and stale review.
+The [joint checklist](docs/terminal-acceptance.md) tracks incomplete parity.
+This is separate from the installed beta and private Household Clock client.
+
 **27 December 2026 · [Local terminal apps](docs/terminal.md).**
 Clickable site tabs, actions and modal prompts work alongside keyboard
 shortcuts. A terminal rehearsal switched between Quote and Packing guide
