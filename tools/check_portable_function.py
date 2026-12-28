@@ -177,6 +177,33 @@ def launch(folder, *args, error=None):
     return result.stdout.strip()
 
 
+def check_interpreter(folder):
+    # A missing shared libpython can silently fall back to Fedora's copy.
+    # A statically linked interpreter has no such mapping.
+    command = recipient(folder)
+    runtime = Path(command[-1]).parent / "runtime"
+    probe = """
+import sys
+from pathlib import Path
+
+root = Path(sys.argv[1])
+libraries = set()
+for line in Path("/proc/self/maps").read_text().splitlines():
+    fields = line.split(maxsplit=5)
+    if len(fields) == 6 and Path(fields[5]).match("libpython*.so*"):
+        libraries.add(fields[5])
+for path in [sys.executable, sys.base_prefix, *sys.path, *libraries]:
+    if not Path(path).resolve().is_relative_to(root):
+        sys.exit(f"Python depends on a path outside the delivered runtime: {path}")
+print("Bundled Python", sys.version.split()[0], sys.executable, sorted(libraries))
+"""
+    subprocess.run(
+        [*command[:-1], runtime / "bin/python", "-IB", "-c", probe, runtime],
+        check=True,
+        timeout=15,
+    )
+
+
 def check(work, runtime, wheels):
     sender = work / "sender"
     sender.mkdir()
@@ -233,6 +260,7 @@ def check(work, runtime, wheels):
     assert amount["name"] == "amount" and amount["type_source"] == "adjacent"
     for destination in ("Shop copy", "Reopened shop"):
         folder = folder.rename(work / destination)
+        check_interpreter(folder)
         assert (
             launch(folder, "run", "--amount", "42", "--locale", "en_US", "--labelled")
             == "Price €42.00"
