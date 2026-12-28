@@ -55,6 +55,79 @@ class AdaptationTests(unittest.TestCase):
             self.assertIn("error", self.session.respond({**self.preview, **options}))
         self.assertFalse(list(Path.cwd().iterdir()))
 
+    def test_custom_source_example_and_reopen_without_disclosing_local_edits(self):
+        with patch("hug._explorer.subprocess.run") as launch:
+            draft = self.session.respond(
+                dict(
+                    self.preview,
+                    filename="roots.py",
+                    function="root",
+                    defaults={"x": 4.0},
+                    example={"inputs": {"x": 9.0}, "expected": 3.0},
+                )
+            )
+            self.assertIn("def root(x: float = 4.0)", draft["source"])
+            self.assertIn("from math import sqrt as _call", draft["source"])
+            self.assertIn("@hug.example(x=9.0).returns(3.0)", draft["source"])
+            saved = self.save(draft)
+            path = Path("roots.py")
+            self.assertEqual(path.read_text(), draft["source"])
+            reopen = {"action": "adapt", "reopen": saved["reopen"]}
+            self.assertEqual(self.session.respond(reopen)["source"], draft["source"])
+            self.assertIn(
+                "error", self.session.respond(dict(reopen, filename="other.py"))
+            )
+            path.write_text("local private edits")
+            reply = self.session.respond(reopen)
+            self.assertIn("changed", reply["error"])
+            self.assertNotIn("private", str(reply))
+            path.unlink()
+            path.symlink_to("elsewhere.py")
+            Path("elsewhere.py").write_text(draft["source"])
+            self.assertIn("error", self.session.respond(reopen))
+            launch.assert_not_called()
+        self.session.workspace.request.assert_not_called()
+
+    def test_invalid_names_and_examples_never_write(self):
+        for changes in (
+            {"filename": "../app.py"},
+            {"filename": "/tmp/a.py"},
+            {"filename": "a.b.py"},
+            {"filename": "math.py"},
+            {"filename": "sitecustomize.py"},
+            {"filename": "hug"},
+            {"function": "for"},
+            {"function": "_hidden"},
+            {"function": "x(): pass #"},
+            {"omit": ["x"]},
+            {"defaults": {"x": True}},
+            {"defaults": {"x": "print(1)"}},
+            {"example": {"inputs": {}, "expected": 3}},
+            {"example": {"inputs": {"x": 9}, "expected": []}},
+            {"example": {"inputs": {"x": 9, "secret": "abc"}, "expected": 3}},
+        ):
+            with self.subTest(changes=changes):
+                self.assertIn(
+                    "error", self.session.respond({**self.preview, **changes})
+                )
+        self.assertFalse(list(Path.cwd().iterdir()))
+
+    def test_omitted_input_does_not_shift_later_argument(self):
+        session = _Session(Explorer("difflib.get_close_matches"), workspace=Mock())
+        session.respond({"action": "describe", "module": "difflib"})
+        reply = session.respond(
+            {
+                "action": "adapt",
+                "module": "difflib",
+                "symbol": "get_close_matches",
+                "omit": ["n"],
+                "defaults": {"cutoff": 0.8},
+            }
+        )
+        self.assertIn("cutoff: float = 0.8", reply["source"])
+        self.assertNotIn("n=n", reply["source"])
+        self.assertIn("cutoff=cutoff", reply["source"])
+
 
 if __name__ == "__main__":
     unittest.main()
