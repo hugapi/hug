@@ -64,6 +64,28 @@ Future<Session> open(WidgetTester t, Data page) async {
 }
 
 void main() {
+  testWidgets(
+    'Comparison selects the shared input at this use without editing its definition',
+    (t) async {
+      final s = await open(t, saved());
+      await tap(t, 'Compare page sizes');
+      await tap(t, 'Select layer');
+      final entry = find.textContaining('field note · ');
+      expect(entry, findsOneWidget);
+      final title = t.widget<Text>(entry).data!;
+      expect(title, contains('form add · 0.1.1'));
+      await tap(t, title);
+      await tap(t, 'Show in page');
+      expect(
+        find.text('Run from component 0.1.1 · field note'),
+        findsOneWidget,
+      );
+      expect(find.text('Run from component 0.1'), findsOneWidget);
+      expect(find.text('Edit shared section'), findsOneWidget);
+      expect(s.calls, isEmpty);
+    },
+  );
+
   for (final (choice, suffix) in [
     ('Whole form', ''),
     ('Field · note', '/field/note'),

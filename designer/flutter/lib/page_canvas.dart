@@ -616,7 +616,7 @@ class _Canvas extends StatelessWidget {
                 return null;
               final path = [...layer.path, ...child.path];
               return _FocusedForm(
-                key: ValueKey((connections, _address(path))),
+                key: connections!.formKeys[_address(path)],
                 layer: (node: child.node, path: path),
                 canvas: this,
               );

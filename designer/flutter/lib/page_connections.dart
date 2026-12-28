@@ -3,7 +3,8 @@ part of 'pages.dart';
 /// Scoped to one opened document. A new review, reload or route must never
 /// reuse focus targets from a previous tree with the same structural paths.
 class _PageConnections {
-  _PageConnections(Data root) {
+  _PageConnections(Data doc) {
+    final Data root = doc['page']['root'];
     final forms = <String, _Layer?>{};
     final tables = <_Layer>[];
     for (final layer in _layers(root)) {
@@ -14,10 +15,13 @@ class _PageConnections {
         placements[address] = _name(layer);
         _anchors[address] = GlobalKey();
         if (_supportsFormFocus(node)) {
-          formKeys[address] = GlobalKey<_FocusedFormState>();
-          for (final part in _formParts(node)) {
-            placements['$address/$part'] =
-                '${part.replaceAll('/', ' ')} · ${_name(layer)}';
+          _registerForm(layer);
+        } else if (placedWriter(doc, node, layer.path) case final writer?) {
+          if (_supportsFormFocus(writer.form)) {
+            _registerForm((
+              node: writer.form,
+              path: [...layer.path, ...writer.relative],
+            ), section: writer.section);
           }
         }
       }
@@ -45,7 +49,18 @@ class _PageConnections {
     }
   }
 
-  // Use the authored placements, never children projected from a definition.
+  // The expanded writer is a Run target at this call site. It never
+  // enters the editable layer list or the connection graph.
+  void _registerForm(_Layer layer, {String? section}) {
+    final address = _address(layer.path);
+    final name = section == null ? _name(layer) : '$section › ${_name(layer)}';
+    placements[address] = name;
+    formKeys[address] = GlobalKey<_FocusedFormState>();
+    for (final part in _formParts(layer.node)) {
+      placements['$address/$part'] = '${part.replaceAll('/', ' ')} · $name';
+    }
+  }
+
   final formKeys = <String, GlobalKey<_FocusedFormState>>{};
   final placements = <String, String>{};
   bool _selectable(Data node) => switch (node['kind']) {

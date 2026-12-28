@@ -178,7 +178,7 @@ class _PagesState extends State<_Pages> {
           );
         }
         connections = doc['page_parameter'] == null
-            ? _PageConnections(doc['page']['root'])
+            ? _PageConnections(doc)
             : null;
         opened = doc;
       } else if (creating && canCreate) {

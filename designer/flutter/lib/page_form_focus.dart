@@ -41,7 +41,10 @@ class _FocusedFormState extends State<_FocusedForm> {
     if (!mounted) return;
     setState(() => selected = address);
     WidgetsBinding.instance.addPostFrameCallback((_) {
-      if (!mounted || address != selected || address == path) return;
+      if (!mounted || address != selected) return;
+      if (address == path &&
+          widget.canvas.connections?._anchors.containsKey(path) == true)
+        return;
       final target = anchor.currentContext;
       if (target == null) return;
       Focus.of(target).requestFocus();
