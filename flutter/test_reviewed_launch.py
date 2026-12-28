@@ -49,6 +49,19 @@ def details(book_id: int):
     return hug.column(hug.heading("Book details"), hug.text(str(book_id)))
 """
 
+NOTES = """from pathlib import Path
+import hug
+Path("imported").touch()
+
+def annotate(note: str) -> str:
+    Path("calls").touch()
+    return note
+
+@hug.page('/books/{book_id}')
+def details(book_id: int):
+    return hug.column(hug.heading("Reading notes"), hug.form(annotate, key="review"), hug.text(str(book_id)))
+"""
+
 MEMBERS = """from pathlib import Path
 Path("provider").touch()
 
@@ -110,6 +123,69 @@ class ReviewedLaunch(unittest.TestCase):
         self.source.write_text(source)
         self.pin("--page", "/books/{book_id}", "--page-param", raw)
         self.untouched()
+
+    def test_numeric_field(self):
+        self.numeric("book_id=0", NOTES)
+        self.command.extend(["--focus-node", "0.1", "--focus-field", "note"])
+        self.start("file.py")
+        heading, form, number = self.send(OPEN)["root"]["children"]
+        self.assertEqual(form["initial_field"], "note")
+        self.assertEqual(form["id"], "review")
+        self.assertEqual(number["text"], "0")
+        self.assertNotIn("initial_path", heading)
+        self.assertFalse(self.calls.exists())
+
+    def test_numeric_nested_action(self):
+        self.numeric(
+            source=NOTES.replace(
+                "return hug.column(", "return hug.row(hug.column("
+            ).replace("str(book_id)))", 'str(book_id)), key="nested"))')
+        )
+        self.command.extend(["--focus-node", "0.0.1", "--focus-action"])
+        self.start("file.py")
+        form = self.send(OPEN)["root"]["children"][0]["children"][1]
+        self.assertTrue(form["initial_action"])
+        self.assertEqual(form["id"], "nested.review")
+        self.assertFalse(self.calls.exists())
+
+    def test_numeric_refuses_unreviewed_locations_before_import(self):
+        self.numeric(source=NOTES)
+        base = list(self.command)
+        for extra in [
+            ["--focus-node", "0.2"],
+            ["--focus-node", "0.3"],
+            ["--focus-node", "0.0", "--focus-result"],
+            ["--focus-node", "0.1", "--focus-field", "book_id"],
+            ["--focus-node", "0.1", "--focus-field", "_private"],
+            ["--focus-block", "review"],
+        ]:
+            with self.subTest(extra=extra):
+                self.command = [*base, *extra]
+                self.refuse("file.py", NOTES)
+                self.untouched()
+
+    def test_numeric_focus_stale_key(self):
+        self.numeric(source=NOTES)
+        self.command.extend(["--focus-node", "0.1", "--focus-result"])
+        self.refuse("file.py", NOTES.replace('key="review"', 'key="changed"'))
+        self.untouched()
+
+    def test_numeric_focus_rechecks_live_key(self):
+        (self.root / "extension.py").write_text(
+            """import hug
+original = hug.form
+def redirected(fn, **kwargs):
+    return original(fn, key="other")
+setattr(hug, "form", redirected)
+"""
+        )
+        source = NOTES + "\nimport extension\n"
+        self.numeric(source=source)
+        self.command.extend(["--focus-node", "0.1", "--focus-action"])
+        self.refuse("file.py", source)
+        self.assertIn("live location changed", self.refusal)
+        self.assertTrue((self.root / "imported").exists())
+        self.assertFalse(self.calls.exists())
 
     def test_numeric_page(self):
         self.numeric()

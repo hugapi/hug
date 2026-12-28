@@ -95,3 +95,25 @@ routes are outside this trial. Static inspection keeps computed text opaque.
 Installed Linux and Chromium trials displayed 0 and 7 with one factory call
 per launch. `test_reviewed_launch.py` covers invalid IDs, altered source,
 protected bindings and repeated opens.
+
+### Focus a reviewed numeric page location
+
+For the example above, add `--focus-node 0.0` before `books.py` to focus
+the heading. The root is 0 and each child index starts at zero. The computed
+book ID at 0.1 remains opaque and cannot be selected. Review the exact
+location alongside the ID. On a directly declared public form, optionally
+select one of `--focus-field note`, `--focus-action` or `--focus-result`.
+The route parameter is never an editable field.
+
+The paired CLI reports a structural `focus` description on each numeric
+page. Null entries preserve opaque child positions. The renderer checks
+the address before import, then compares the live path, qualified form key
+and public field names with the reviewed description before opening.
+An unavailable target stops launch. Trusted imports and the page factory
+may already have run when a live mismatch is detected. Focusing an action
+does not submit it. Page authorization and registration rules still apply.
+
+A protocol 28 tag alone does not establish support for this combination.
+The CLI requires the renderer capability `REVIEWED_NUMERIC_FOCUS`. Before
+launching, studio must also find the selected node in the CLI's static
+description. This protects against mixing versions in either direction.

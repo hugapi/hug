@@ -1,5 +1,12 @@
 # Implementation status
 
+**27 December 2026 · [Reviewed numeric focus](flutter/NAVIGATION.md#focus-a-reviewed-numeric-page-location).**
+Isolated core bba07a58 and renderer 9865ae1c passed 13 contextual launches
+each on Linux and Chromium, including heading, dotted input, submit button
+and idle result on a numeric page. No form dispatched. The bridge suite
+passed 26 checks, including pre-import refusal of opaque addresses and
+post-import refusal of a replaced form key. The CLI passed 13 tests.
+
 **27 December 2026 · [Nested heading focus](flutter/test_context_live.py).**
 Isolated renderer 5b27a5ec with core wheel 68a87c6d passed nine contextual
 launches each on Linux AT-SPI and Chromium. The selected History heading

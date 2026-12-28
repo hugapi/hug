@@ -12,6 +12,10 @@ if importlib.util.find_spec('hug_flutter') is None:
 import hug_flutter
 if getattr(hug_flutter, 'PROTOCOL_TAG', None) != tag:
     refuse('Incompatible Flutter client. Reinstall matching hug and hug-flutter wheels.')
+options = {arg.partition('=')[0] for arg in sys.argv[1:]}
+if '--page-param' in options and any(flag.startswith('--focus-') for flag in options):
+    if getattr(hug_flutter, 'REVIEWED_NUMERIC_FOCUS', None) is not True:
+        refuse('Update hug-flutter before focusing a location on a numeric page.')
 from hug._worker import _handshake
 _handshake(tag)
 runpy.run_module('hug_flutter.runtime', run_name='__main__', alter_sys=True)

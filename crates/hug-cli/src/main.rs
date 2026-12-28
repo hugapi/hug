@@ -398,6 +398,13 @@ fn dispatch() -> Result<u8, String> {
             ui_option(&flag, &mut args)?;
         }
         if let Some(raw) = page_param {
+            if !context_flags.is_empty()
+                && (!context_flags.contains("--focus-node")
+                    || context_flags.contains("--focus-tool")
+                    || context_flags.contains("--focus-block"))
+            {
+                return Err("Choose a reviewed --focus-node on this numeric page.".into());
+            }
             if project_review.is_none()
                 || sign_in
                 || html

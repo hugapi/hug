@@ -148,6 +148,37 @@ impl ModuleOptions {
     }
 }
 
+// Preserve child indices without serializing expressions, captions or defaults.
+// Only direct public forms with complete control evidence support subtargets.
+fn numeric_focus(node: &hug_source::LayoutNode, symbols: &[hug_source::Symbol]) -> Value {
+    let key = node.properties.get("key").map(|p| p.value.as_str());
+    match node.kind.as_str() {
+        "row" | "column" => {
+            let children: Vec<_> = node
+                .children
+                .iter()
+                .map(|child| numeric_focus(child, symbols))
+                .collect();
+            json!({"kind":node.kind, "key":key, "children":children})
+        }
+        "heading" | "text" => json!({"kind":node.kind}),
+        "form" if node.library_target.is_none() => {
+            let Some(target) = node.target.as_deref() else {
+                return Value::Null;
+            };
+            if !symbols
+                .iter()
+                .any(|s| s.name == target && !s.has_private_input && s.placeholder_line.is_none())
+                || node.form_fields().iter().any(|f| f.control.is_none())
+            {
+                return Value::Null;
+            }
+            json!({"kind":"form", "key":key.unwrap_or(target), "fields":node.fields})
+        }
+        _ => Value::Null,
+    }
+}
+
 pub(super) fn module_options(root: &Path, module: &str) -> ModuleOptions {
     use hug_source::adaptive;
     let mut options = ModuleOptions::default();
@@ -186,7 +217,11 @@ pub(super) fn module_options(root: &Path, module: &str) -> ModuleOptions {
                 for page in
                     hug_source::numeric_pages_from_text(&review.path, &text).unwrap_or_default()
                 {
-                    options.numeric_pages.push(json!({"route":page.layout.route,"name":page.layout.name,"parameter":page.parameter}));
+                    options.numeric_pages.push(json!({
+                        "route":page.layout.route, "name":page.layout.name,
+                        "parameter":page.parameter,
+                        "focus":numeric_focus(&page.layout.root, &symbols),
+                    }));
                 }
             }
             options.launch = Some(("page", review));

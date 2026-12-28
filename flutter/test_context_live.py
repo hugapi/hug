@@ -128,6 +128,31 @@ def cases(root, revision, hug):
     yield "field", [*node, "--focus-field", "task.code"]
     yield "action", [*node, "--focus-action"]
     yield "result", [*node, "--focus-result"]
+    (root / "file.py").write_text(
+        SOURCE.split("def recent")[0]
+        + """
+@hug.page("/books/{book_id}")
+def book(book_id: int):
+    return hug.column(hug.heading("History"), hug.form(record, key="review"), hug.text(str(book_id)))
+""",
+        encoding="utf-8",
+    )
+    catalog = subprocess.check_output(
+        [hug, "library", "file", "--root", ".", "--json"], cwd=root, timeout=12
+    )
+    numeric = [
+        "--project-review",
+        json.loads(catalog)["module_review"],
+        "--page",
+        "/books/{book_id}",
+        "--page-param",
+        "book_id=7",
+        "--focus-node",
+    ]
+    yield "block", [*numeric, "0.0"]
+    yield "field", [*numeric, "0.1", "--focus-field", "task.code"]
+    yield "action", [*numeric, "0.1", "--focus-action"]
+    yield "result", [*numeric, "0.1", "--focus-result"]
 
 
 def browser_check(root, hug, revision, chrome, follow):

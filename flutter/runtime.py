@@ -1649,17 +1649,22 @@ def _visual_nodes(session, forms, presentation, functions=()):
     return pages
 
 
+def _page_path(root, address):
+    path = [root]
+    for part in address.split(".")[1:]:
+        children = (path[-1] or {}).get("children", ())
+        if int(part) >= len(children):
+            raise Unsupported("The page location changed. Reopen the page.")
+        path.append(children[int(part)])
+    return path
+
+
 def _initial(root, focus):
     """Mark the path to exactly one live placement. Do not visit other pages."""
     if not focus:
         return
-    path = [root]
     if focus.focus_node is not None:
-        for part in focus.focus_node.split(".")[1:]:
-            children = path[-1].get("children", ())
-            if int(part) >= len(children):
-                raise Unsupported("The page location changed. Reopen the page.")
-            path.append(children[int(part)])
+        path = _page_path(root, focus.focus_node)
     else:
 
         def find(node):
@@ -1722,7 +1727,7 @@ def _style(root, appearance, page=None):
         root["appearance"] = layers
 
 
-def _page_argument(presentation, route, raw):
+def _page_argument(presentation, route, raw, focus):
     parameter, _, number = raw.partition("=")
     matches = [
         item
@@ -1737,12 +1742,38 @@ def _page_argument(presentation, route, raw):
         raise Unsupported(
             "Review a public page with one final integer ID from 0 to 2147483647."
         )
-    return matches[0]["name"], parameter, int(number)
+    page = matches[0]
+    expected = None
+    if focus:
+        if focus.focus_node is None:
+            raise Unsupported("Choose a location on the reviewed numeric page.")
+        path = _page_path(page.get("focus"), focus.focus_node)
+        node = path[-1]
+        if not node:
+            raise Unsupported("Choose a statically described location on this page.")
+        control = (
+            focus.focus_field is not None or focus.focus_action or focus.focus_result
+        )
+        if control and (
+            node["kind"] != "form"
+            or (
+                focus.focus_field is not None
+                and focus.focus_field not in node["fields"]
+            )
+        ):
+            raise Unsupported("Choose a reviewed form or one of its public inputs.")
+        expected = (
+            focus.focus_node,
+            [part["kind"] for part in path],
+            ".".join(part["key"] for part in path if part.get("key")),
+            node.get("fields"),
+        )
+    return page["name"], parameter, int(number), expected
 
 
 def _numeric_root(session, module, binding, argument, entries, aw):
     """Bind one reviewed value to the factory, never to editable form inputs."""
-    name, parameter, value = argument
+    name, parameter, value, expected = argument
     fn = binding.function
     if (
         binding.provide
@@ -1779,6 +1810,18 @@ def _numeric_root(session, module, binding, argument, entries, aw):
         fn, aw, _worker._handler, desktop=True, destinations=entries, row_edits=True
     )
     session.root = session.component(build(**{parameter: value}))
+    if expected:
+        address, kinds, key, fields = expected
+        path = _page_path(session.root, address)
+        item = path[-1]
+        if [part["kind"] for part in path] != kinds or (
+            fields is not None
+            and (
+                item.get("id") != key
+                or [f["name"] for f in item.get("fields", ())] != fields
+            )
+        ):
+            raise Unsupported("The live location changed. Review the page again.")
     _style(session.root, session.appearance, name)
 
 
@@ -2606,7 +2649,7 @@ def main():
                         )
                     if args.page_param:
                         presentation["page_argument"] = _page_argument(
-                            presentation, args.page, args.page_param[0]
+                            presentation, args.page, args.page_param[0], focus
                         )
                     presentation.update(sign_in=args.sign_in, page=args.page)
                 for directory in path.parents:
