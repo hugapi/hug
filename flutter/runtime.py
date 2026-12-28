@@ -1618,6 +1618,41 @@ def _visual_nodes(session, forms, presentation, functions=()):
     containers = ("row", "column", "stack", "grid", "group", "card", "tabs")
     blocks = dict(_blocks(design["blocks"]))
 
+    # Bind snapshots before placing tools, regardless of their display order.
+    # A snapshot has no dispatch ID, reader, event edge or independent cursor.
+    snapshots = {}
+    sources = design.get("result_sources", {})
+    for block in blocks.values():
+        if block["kind"] != "snapshot":
+            continue
+        target = block.get("target")
+        table = tools.get(target, {})
+        view = table.get("presentation", {})
+        variants = [view.get(k, {}) for k in ("shared", "narrow", "wide")]
+        variants.extend(view.get("targets", {}).values())
+        if (
+            block.get("view") not in ("table", "cards", "list", "grid")
+            or table.get("kind") != "table"
+            or table.get("automatic") is not True
+            or not table.get("refresh")
+            or table.get("prefill")
+            or target in sources
+            or target in sources.values()
+            or target in design.get("prefills", {})
+            or table["id"] not in session.tables
+            or session.tables[table["id"]][1]
+            != visual.get("results", {}).get(target, {}).get("columns")
+            or any(
+                v.get("kind", "auto") not in ("auto", "table", "cards", "list", "grid")
+                for v in variants
+            )
+        ):
+            raise Unsupported(
+                "Restore a visible automatic reader with a compatible view or remove the snapshot."
+            )
+        snapshots[target] = table
+        table["snapshot_source"] = True
+
     def expand(placement):
         definition = blocks.get(placement["target"])
         if not definition or definition["kind"] not in containers:
@@ -1626,7 +1661,7 @@ def _visual_nodes(session, forms, presentation, functions=()):
             )
 
         def copy_child(item):
-            if item["kind"] in ("tool", "reuse"):
+            if item["kind"] in ("tool", "reuse", "snapshot"):
                 raise Unsupported("Only share groups containing display content.")
             child = dict(item, id=f"{placement['id']}/{item['id']}")
             if "children" in item:
@@ -1660,6 +1695,11 @@ def _visual_nodes(session, forms, presentation, functions=()):
         if block["kind"] == "reuse":
             block = expand(block)
         kind = block["kind"]
+        if kind == "snapshot":
+            source = snapshots[block["target"]]
+            return dict(
+                block, visual_block=True, source=source["id"], title=source["title"]
+            )
         if kind == "tool":
             control = tools.pop(block["target"], None)
             if control is None:

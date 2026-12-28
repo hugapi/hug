@@ -2113,11 +2113,16 @@ class HugRecords extends StatefulWidget {
     this.inert = false,
     this.searchTitle,
     this.paged = false,
+    this.snapshotView,
   });
 
   final bool inert;
   final String? searchTitle;
   final bool paged;
+
+  /// A second, read-only layout of the same loaded page. Reuse the source
+  /// projection including sparse target rules and rounding.
+  final String? snapshotView;
   final HugPrefill? prefill;
 
   /// Stable field names, supplied separately when columns are display labels.
@@ -2240,6 +2245,20 @@ class _RecordView extends StatelessWidget {
     final props = resolveAppearance([
       {'rules': rules},
     ], axes);
+    final snapshot = source.snapshotView;
+    if (snapshot != null) {
+      const views = {'table', 'cards', 'list', 'grid'};
+      final original = props['kind'] ?? 'auto';
+      if (!views.contains(snapshot) ||
+          original != 'auto' && !views.contains(original) ||
+          source.prefill != null) {
+        return null;
+      }
+      props['kind'] = snapshot;
+      // Share the loaded page, without local search, selection or a timer.
+      props['search'] = false;
+      props['clock'] = 'absolute';
+    }
     final kind = props['kind'] ?? 'auto';
     if (!const {
       'auto',

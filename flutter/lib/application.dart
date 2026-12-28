@@ -56,7 +56,19 @@ class _ManualDraft {
   bool review = false;
 }
 
+// Only the original table owns requests, pagination and writer events.
+// Mirror its current rows by reference within one authorized page.
+typedef _LoadedPage = ({Data table, List<dynamic> rows, bool paged});
+
 class _PageState extends State<ApplicationPage> {
+  final _snapshots = <String, ValueNotifier<_LoadedPage?>>{};
+
+  void _discardSnapshots() {
+    for (final page in _snapshots.values) {
+      page.value = null;
+    }
+  }
+
   final _manual = <String, _ManualDraft>{};
   final _editors = <String, GlobalKey<_RowEditorState>>{};
   final _drafts = <String, GlobalKey<State<HugForm>>>{};
@@ -84,7 +96,8 @@ class _PageState extends State<ApplicationPage> {
     try {
       response = await widget.request({...message, 'access': ?_access});
     } catch (_) {
-      if (mounted && (message['action'] == 'navigate' || message['action'] == 'back')) {
+      if (mounted &&
+          (message['action'] == 'navigate' || message['action'] == 'back')) {
         // A session check cannot recover which page the worker selected.
         setState(() => _lostPage = true);
       } else if (message['action'] != 'wait_changes' &&
@@ -99,6 +112,7 @@ class _PageState extends State<ApplicationPage> {
     if (response['denied'] == true && mounted) {
       setState(() {
         _watch?.close();
+        _discardSnapshots();
         _ended = 'Access ended. Check the outcome of any pending action before reopening.';
         _access = null;
         _model = Future.value({});
@@ -126,7 +140,9 @@ class _PageState extends State<ApplicationPage> {
   }
 
   Widget _connectionNotice() {
-    if (_lostPage || _connection == _Connection.ready) return const SizedBox.shrink();
+    if (_lostPage || _connection == _Connection.ready) {
+      return const SizedBox.shrink();
+    }
     final connected = _connection == _Connection.restored;
     final checking = _connection == _Connection.checking;
     return Material(
@@ -193,6 +209,7 @@ class _PageState extends State<ApplicationPage> {
     setState(() {
       _access = null;
       _watch?.close();
+      _discardSnapshots();
       _ended = 'Signing out…';
       _model = Future.value({});
     });
@@ -225,6 +242,11 @@ class _PageState extends State<ApplicationPage> {
       independent =
           independent && node['kind'] != 'tabs' && node['kind'] != 'sidebar';
       if (node['kind'] == 'table') {
+        if (node['snapshot_source'] == true &&
+            node['automatic'] == true &&
+            node['prefill'] == null) {
+          _snapshots[node['id']] = ValueNotifier(null);
+        }
         linked.addAll((node['refresh'] as String? ?? '').split(' '));
         if (node['invalidate'] case final String writer) linked.add(writer);
       }
@@ -307,6 +329,9 @@ class _PageState extends State<ApplicationPage> {
   @override
   void dispose() {
     _watch?.close();
+    for (final page in _snapshots.values) {
+      page.dispose();
+    }
     _events.close();
     super.dispose();
   }
@@ -426,9 +451,45 @@ class _PageState extends State<ApplicationPage> {
                   lookup: lookup,
                 ),
         );
+      case 'snapshot':
+        final page = _snapshots[node['source']];
+        if (page == null || node['view'] is! String) {
+          return const Text('Snapshot unavailable.');
+        }
+        return _panel(
+          Column(
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              Text(
+                node['label'] ?? 'Snapshot · ${node['title']}',
+                style: Theme.of(context).textTheme.titleLarge,
+              ),
+              ValueListenableBuilder(
+                valueListenable: page,
+                builder: (context, current, _) {
+                  if (current == null) {
+                    return const Text(
+                      'No snapshot available. Open or refresh the source.',
+                    );
+                  }
+                  return HugRecords(
+                    snapshotView: node['view'],
+                    columns: current.table['columns'],
+                    rows: current.rows,
+                    fieldNames: current.table['field_names'],
+                    presentation: current.table['presentation'],
+                    paged: current.paged,
+                    inert: true,
+                  );
+                },
+              ),
+            ],
+          ),
+        );
       case 'table':
         return _panel(
           _Recent(
+            snapshot: _snapshots[node['id']],
             editor: _editors[node['edit']?['id']],
             prefill: _prefill(node),
             node: node,
@@ -588,6 +649,7 @@ class _PageState extends State<ApplicationPage> {
 
 class _Recent extends StatefulWidget {
   const _Recent({
+    required this.snapshot,
     required this.editor,
     required this.prefill,
     required this.node,
@@ -597,6 +659,7 @@ class _Recent extends StatefulWidget {
     required this.watch,
     required this.offerRefreshOnReturn,
   });
+  final ValueNotifier<_LoadedPage?>? snapshot;
   final GlobalKey<_RowEditorState>? editor;
   final HugPrefill? prefill;
   final Data node;
@@ -675,6 +738,7 @@ class _RecentState extends State<_Recent> {
     setState(() {
       _generation++;
       _stale = true;
+      widget.snapshot?.value = null;
       _notice = null;
     });
     widget.watch?.update(this);
@@ -716,7 +780,10 @@ class _RecentState extends State<_Recent> {
       _navigation++;
       _page = page;
       _next = null;
+      // Invalidate late replies even if this tab cannot load the next page yet.
+      _generation++;
       _rows = null;
+      widget.snapshot?.value = null;
       _error = false;
     });
     _load();
@@ -762,6 +829,13 @@ class _RecentState extends State<_Recent> {
     if (mounted && generation == _generation) {
       setState(() {
         _rows = rows;
+        widget.snapshot?.value = rows == null
+            ? null
+            : (
+                table: widget.node,
+                rows: rows,
+                paged: _page != null || next != null,
+              );
         _notice = null;
         _next = next;
         _error = rows == null;
