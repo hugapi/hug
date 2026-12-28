@@ -1163,9 +1163,9 @@ fn dispatch() -> Result<u8, String> {
         && args
             .peek()
             .is_some_and(|arg| arg == "--help" || arg == "-h");
-    // Keep diagnostics, help and named drafts on one description. The
-    // worker still receives the original implementation shape below.
-    let reviewed = (run_help
+    // Compare live bindings against the same public description as help.
+    // Bare-name checks still use the original implementation below.
+    let reviewed = (matches!(action.as_str(), "run" | "serve")
         || named && ui
         || !s.warnings.is_empty() && !matches!(action.as_str(), "inspect" | "docs"))
     .then(|| source::inspect_adjacent(s.clone()));
@@ -1290,10 +1290,16 @@ fn dispatch() -> Result<u8, String> {
             );
         }
     }
-    if !s.warnings.is_empty() && matches!(mode, "run" | "ui" | "serve" | "desktop") {
+    if matches!(mode, "run" | "ui" | "serve" | "desktop")
+        && (!s.warnings.is_empty()
+            || display_symbol
+                .fields
+                .iter()
+                .any(|f| f.type_source == Some("adjacent")))
+    {
         // Carry only public input shape across the worker boundary.
         // In particular, Literal annotations may contain application values.
-        let fields: Vec<_> = s
+        let fields: Vec<_> = display_symbol
             .fields
             .iter()
             .map(|field| {

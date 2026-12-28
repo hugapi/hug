@@ -89,6 +89,25 @@ class AdjacentConsistency(unittest.TestCase):
             self.command(*run, "--no-international", machine=False).strip(), "12.5"
         )
 
+        self.assertNotIn("Runtime signature differs", self.stderr)
+
+    def test_live_override_is_visible_only_after_trusted_import(self):
+        self.source.write_text(
+            'from pathlib import Path\nPath("imported").touch()\n'
+            'def quote(weight):\n    Path("called").touch()\n    return type(weight).__name__\n'
+            'quote.__annotations__["weight"] = str\n'
+        )
+        self.stub.write_text("def quote(weight: float) -> str: ...")
+        static, _ = self.inspect()
+        self.assertEqual(static["fields"][0]["type"], "float")
+        self.command("run", "quote", "--help", machine=False)
+        self.assertIn("input 1: float -> str", self.stderr)
+        self.assertFalse((self.root / "called").exists())
+        self.assertEqual(
+            self.command("run", "quote", "10", machine=False).strip(), "str"
+        )
+        self.assertIn("input 1: float -> str", self.stderr)
+
     def test_default_inference_cannot_stand_in_for_unapplied_hints(self):
         self.source.write_text(
             QUOTE.replace("weight, international", "weight=1, international")
