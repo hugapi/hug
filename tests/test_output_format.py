@@ -161,6 +161,14 @@ def test_image():
 
     assert hasattr(hug.output_format.png_image(FakeImageWithSave(), hug.Response()), "read")
 
+    class FakePillowImage:
+        def save(self, to, format):
+            to.write({"JPEG": b"jpeg", "PNG": b"png"}[format])
+
+    for image_format, contents in (("jpg", b"jpeg"), ("jpeg", b"jpeg"), ("png", b"png")):
+        output_format = getattr(hug.output_format, "{0}_image".format(image_format))
+        assert output_format(FakePillowImage(), hug.Response()).read() == contents
+
     class FakeImageWithRender:
         def render(self):
             return "test"
