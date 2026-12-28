@@ -766,6 +766,91 @@ def _typed_constructors(classes, symbols):
                 break
 
 
+def _inherited_stub_inputs(classes, symbols, tree, provenance, blocked):
+    """Refine existing local calls only. A base stub cannot add a selection."""
+    stubs = _bindings(tree.body)
+    members = {}
+
+    def plain(cls):
+        return (
+            isinstance(cls, ast.ClassDef)
+            and not cls.decorator_list
+            and not cls.keywords
+            and not getattr(cls, "type_params", ())
+        )
+
+    def direct(cls, parent):
+        return (
+            plain(cls)
+            and len(cls.bases) == 1
+            and isinstance(cls.bases[0], ast.Name)
+            and cls.bases[0].id == parent
+        )
+
+    def fields(cls):
+        if cls not in members:
+            members[cls] = _bindings([*cls.body, *cls.type_only])
+        return members[cls]
+
+    def declaration(declarations, child, parent, key):
+        base = declarations.get(parent)
+        if not plain(base) or base.bases:
+            return None
+        owner = fields(base)
+        subclass = fields(declarations[child]) if child in declarations else {}
+        fn = owner.get(key)
+        if (
+            key in subclass
+            or "__init_subclass__" in owner
+            or "__new__" in owner
+            or "__new__" in subclass
+            or "__getattribute__" in owner
+            or "__getattribute__" in subclass
+            or not isinstance(fn, ast.FunctionDef)
+            or fn.decorator_list
+            or not (fn.args.posonlyargs or fn.args.args)
+        ):
+            return None
+        return fn
+
+    for name, symbol in symbols.items():
+        child, dot, method = name.partition(".")
+        parent = symbol.get("method_owner" if dot else "constructor")
+        if (
+            not parent
+            or symbol["source"] != "source"
+            or not symbol["signature"]
+            or symbol["reason"]
+            or symbol["overloads"]
+            or symbol["kind"] not in ("class", "method")
+            or not direct(classes.get(child), parent)
+            or (child in stubs and not direct(stubs[child], parent))
+        ):
+            continue
+        target = parent + dot + method
+        hint = symbols.get(target)
+        if (
+            not hint
+            or hint["source"] != provenance
+            or hint["reason"]
+            or hint["overloads"]
+            or _stdlib._shape(hint) != _stdlib._shape(symbol)
+            or {child, name, parent, target}.intersection(blocked)
+            or (dot and symbol["returns"])
+            or any(p["annotation"] for p in symbol["parameters"])
+            or not any(p["annotation"] for p in hint["parameters"])
+        ):
+            continue
+        # Reject shadowing, decorators and ambiguous bindings even when the
+        # selected signature happens to match. Never follow a second base.
+        key = method or "__init__"
+        if declaration(classes, child, parent, key) and (
+            fn := declaration(stubs, child, parent, key)
+        ):
+            symbol.update(source=provenance)
+            _stdlib._call(symbol, [fn], True)
+
+
 def _read(item, use_stubs, revision, parents, visited, scopes, leaves):
     module = item["name"]
     path = Path(item["origin"])
@@ -839,6 +924,8 @@ def _read(item, use_stubs, revision, parents, visited, scopes, leaves):
                 # selected implementation. Runtime binding is checked again.
                 if not stub or symbols.get(name, {}).get("source") != "source":
                     blocked[name] = reason
+            if stub and classes:
+                _inherited_stub_inputs(classes, symbols, tree, provenance, blocked)
             if len(parents) < 2:
                 _links(tree, item, exports, links, stub)
                 if (
