@@ -11,6 +11,7 @@ typedef _Destination = ({
 class _Launcher extends StatefulWidget {
   const _Launcher({
     required this.guide,
+    required this.readable,
     required this.request,
     required this.runs,
     required this.projects,
@@ -18,6 +19,7 @@ class _Launcher extends StatefulWidget {
   });
 
   final ExplorerData guide;
+  final Widget Function(String) readable;
   final Future<ExplorerData> Function(ExplorerData) request;
   final List<(String, String)> runs;
   final List<String> projects;
@@ -82,7 +84,7 @@ class _LauncherState extends State<_Launcher> {
           leading: const Icon(Icons.folder_open),
           title: const Text('Current project and saved apps'),
           children: [
-            const SelectableText(
+            widget.readable(
               'Review source and imports before running any command. '
               'Browse the launch folder with hug ui --project-browser .',
             ),
@@ -105,7 +107,7 @@ class _LauncherState extends State<_Launcher> {
                   onExpansionChanged: (open) {
                     if (open) setState(() => widget.remember(item['name']));
                   },
-                  children: [SelectableText(item['command'])],
+                  children: [widget.readable(item['command'])],
                 ),
               if (matches.length > 30)
                 const Text('Showing 30 matches. Refine your search.'),
@@ -121,7 +123,7 @@ class _LauncherState extends State<_Launcher> {
             for (final project in recent)
               ListTile(
                 title: Text(project['name']),
-                subtitle: SelectableText(project['command']),
+                subtitle: widget.readable(project['command']),
               ),
           ],
         ),
@@ -132,20 +134,20 @@ class _LauncherState extends State<_Launcher> {
             Text(
               'Create ${data["file"]} in the launch folder. Existing files are kept.',
             ),
-            SelectableText(data['create']),
+            widget.readable(data['create']),
             if (outcome == null)
               FilledButton(
                 onPressed: saving ? null : () => _create(data),
                 child: const Text('Save starter'),
               )
             else
-              Semantics(liveRegion: true, child: SelectableText(outcome!)),
+              Semantics(liveRegion: true, child: widget.readable(outcome!)),
           ],
         ),
         ExpansionTile(
           leading: const Icon(Icons.menu_book_outlined),
           title: const Text('Documentation'),
-          children: [SelectableText(data['docs'])],
+          children: [widget.readable(data['docs'])],
         ),
       ],
     );

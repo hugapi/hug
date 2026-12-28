@@ -622,6 +622,7 @@ class _LibraryExplorerState extends State<LibraryExplorer>
       context: context,
       builder: (_) => _Launcher(
         guide: guide,
+        readable: _readable,
         request: _send,
         runs: runs,
         projects: _projects,
