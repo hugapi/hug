@@ -187,6 +187,26 @@ For overloads or more complex types, expose a small typed function instead.
 This applies to companion replay only. Source-only inspection and example
 editing still use the Python declarations.
 
+### Review and replay structured examples
+
+A saved function such as `app.py:resize_sample` can carry structured
+expectations in `app.resize_sample.hug.json`. Build the named function
+to include its matching file. With a newly generated launcher, first
+review the plan for the selected target. Planning reads source and
+declarations without importing the application.
+
+```sh
+./launch test --interfaces --plan
+```
+
+After trusting the code and reviewing its effects, use a disposable copy
+and run `./launch test --interfaces`. This can call the function several
+times. Each requested adapter needs its dependencies. For example, a
+Pillow function can work in the desktop app while a requested MCP check
+stops the suite because the MCP dependencies are missing. Session checks
+do not prove a window rendered. Keep using `--example NAME` for named
+expectations in `.examples.json`.
+
 ### Offline archive limits
 
 The standalone file is a stored ZIP up to 128 MiB containing the ordinary

@@ -47,6 +47,32 @@ class Portable(unittest.TestCase):
             self.build()
         self.assertTrue((self.output / "launch").is_file())
 
+    def test_moved_launcher_forwards_explicit_interface_requests_to_selected_target(self):
+        self.bundle["target"] = "work.py:sample"
+        with patch.object(_portable, "_install", return_value={}):
+            self.build()
+        moved = self.output.rename(self.root / "Moved app")
+        client = moved / "runtime/bin/hug"
+        client.write_text('#!/bin/sh\nprintf "%s\\n" "$@"\n')
+        client.chmod(0o700)
+        for options in ((), ("--example",), ("--plan",)):
+            denied = subprocess.run(
+                [moved / "launch", "test", *options],
+                capture_output=True,
+                timeout=5,
+                check=False,
+            )
+            self.assertEqual(denied.returncode, 2)
+            self.assertIn(b"--interfaces", denied.stderr)
+        for flags in (["--plan", "--json"], [], ["--json"]):
+            args = ["test", "--interfaces", *flags]
+            actual = subprocess.check_output(
+                [moved / "launch", *args], text=True, timeout=5
+            )
+            self.assertEqual(
+                actual.splitlines(), ["test", "work.py:sample", "--interfaces", *flags]
+            )
+
     def test_reject_outside_link_and_unrelated_packages(self):
         link = self.source / "external"
         link.symlink_to("../sender-private")

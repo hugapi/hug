@@ -218,11 +218,12 @@ case "$mode" in
     flutter-web) exec {hug} web "$@" {shlex.quote(target)} ;;
     ui|tui|run) exec {hug} "$mode" {shlex.quote(target)} "$@" ;;
     test)
-        if [ "$#" -ge 2 ] && [ "$1" = --example ]; then
+        if [ "${{1-}}" = --interfaces ] ||
+           {{ [ "$#" -ge 2 ] && [ "$1" = --example ]; }}; then
             exec {hug} test {shlex.quote(target)} "$@"
         fi
-        echo 'Use launch test --example NAME' >&2; exit 2 ;;
-    *) echo 'Use launch [web|flutter-web|ui|tui|run] [arguments] or launch test --example NAME' >&2; exit 2 ;;
+        echo 'Use launch test --example NAME or launch test --interfaces [--plan]' >&2; exit 2 ;;
+    *) echo 'Use launch [web|flutter-web|ui|tui|run] [arguments] or launch test (--example NAME | --interfaces [--plan])' >&2; exit 2 ;;
 esac
 """
 
