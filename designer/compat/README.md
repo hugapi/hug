@@ -23,6 +23,8 @@ The script reads committed files only. It stages the pinned editor with
 the legacy HTML, membership and adjacent type patches, plus Core's form checker.
 The confirmation patch makes the rehearsal wait for the enabled Save button
 after checking the review box. It changes only the Playwright driver.
+The defaults patch shows public field defaults in the inert Flutter preview.
+Missing or unsupported declarations still use labeled sample values.
 The two file checks catch older revisions. Only the installed tests
 establish behavior. Use new disposable environments, keeping the original
 pair available for rollback. Install both newly built wheels in each.
