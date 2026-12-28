@@ -35,7 +35,17 @@ class Scope:
         self.imports = _imports(tree, module if package else module.rpartition(".")[0])
         self.aliases = _stubs.aliases(tree)
         self.classes = {}
+        self.parameters = {}
+        self.shadowed = set()
         for node in tree.body:
+            if isinstance(node, (ast.ClassDef, ast.FunctionDef, ast.AsyncFunctionDef)):
+                self.shadowed.add(node.name)
+            if isinstance(node, ast.Assign):
+                self.shadowed.update(
+                    t.id for t in node.targets if isinstance(t, ast.Name)
+                )
+            if hasattr(ast, "TypeAlias") and isinstance(node, ast.TypeAlias):
+                self.parameters[node.name.id] = node.type_params
             if isinstance(node, ast.ClassDef):
                 self.classes[node.name] = node
             elif (
@@ -120,6 +130,80 @@ def _choices(node):
     return None
 
 
+def _union(values):
+    result = values[0]
+    for value in values[1:]:
+        result = ast.BinOp(result, ast.BitOr(), value)
+    return result
+
+
+def _variable(scope, name, call):
+    """Recognize an explicit typing declaration, never a name convention."""
+    root = ast.unparse(call.func).partition(".")[0]
+    if (
+        root not in scope.imports
+        or root in scope.shadowed
+        or scope.qualified(call.func)
+        not in ("typing.TypeVar", "typing_extensions.TypeVar")
+        or not call.args
+        or not isinstance(call.args[0], ast.Constant)
+        or call.args[0].value != name
+        or len(call.args) == 2
+    ):
+        raise ValueError
+    options = {kw.arg: kw.value for kw in call.keywords}
+    if len(options) != len(call.keywords) or options.keys() - {
+        "bound",
+        "default",
+        "covariant",
+        "contravariant",
+        "infer_variance",
+    }:
+        raise ValueError
+    variance = [
+        v
+        for k, v in options.items()
+        if k in {"covariant", "contravariant", "infer_variance"}
+    ]
+    if (
+        any(
+            not isinstance(v, ast.Constant) or type(v.value) is not bool
+            for v in variance
+        )
+        or sum(v.value for v in variance) > 1
+    ):
+        raise ValueError
+    bound = options.get("bound")
+    constraints = call.args[1:]
+    if bound and constraints:
+        raise ValueError
+    return bound, constraints
+
+
+class _Bindings:
+    """Legacy aliases bind in first-use order. New aliases declare their order."""
+
+    def __init__(self, scope, name, values):
+        self.values = values
+        self.names = {}
+        self.explicit = name in scope.parameters
+        if self.explicit:
+            for param in scope.parameters[name]:
+                if not isinstance(param, ast.TypeVar) or param.bound:
+                    raise ValueError
+                self.names[scope.module, param.name] = len(self.names)
+
+    def lookup(self, scope, name):
+        key = scope.module, name
+        if not self.explicit:
+            self.names.setdefault(key, len(self.names))
+        if key in self.names:
+            index = self.names[key]
+            if index >= len(self.values):
+                raise ValueError
+            return self.values[index]
+
+
 class _Expansion:
     def __init__(self, load):
         self.load = load
@@ -127,13 +211,43 @@ class _Expansion:
         self.origins = []
         self.structures = {}
 
-    def expand(self, node, scope, depth=0):
+    def insert(self, actual):
+        # Repeated parameters can otherwise double an already expanded tree.
+        for _ in ast.walk(actual):
+            self.remaining -= 1
+            if self.remaining < 0:
+                raise ValueError
+        return actual
+
+    def head(self, node, scope, depth):
+        """Follow explicit imports only, preserving an unknown generic head."""
+        while True:
+            if depth > 16 or self.remaining < 0:
+                raise ValueError
+            if not isinstance(node, (ast.Name, ast.Attribute)) or any(
+                not part.isidentifier() for part in ast.unparse(node).split(".")
+            ):
+                raise ValueError
+            path = scope.qualified(node)
+            module, _, name = path.rpartition(".")
+            if not module or module in _TYPING:
+                return scope, path
+            if ast.unparse(node).partition(".")[0] not in scope.imports:
+                return None, path
+            scope = self.load(module)
+            if scope is None:
+                return None, path
+            node = ast.Name(name, ast.Load())
+            depth += 1
+            self.remaining -= 1
+
+    def expand(self, node, scope, depth=0, bindings=None):
         self.remaining -= 1
         if depth > 16 or self.remaining < 0:
             raise ValueError
 
         def child(expr, context=scope):
-            return self.expand(expr, context, depth + 1)
+            return self.expand(expr, context, depth + 1, bindings)
 
         match node:
             case ast.Constant(str() as text):
@@ -143,65 +257,67 @@ class _Expansion:
             case ast.Constant(value=value) if value is None or value is Ellipsis:
                 return node
             case ast.Name() | ast.Attribute():
-                path = scope.qualified(node)
+                if (
+                    bindings
+                    and bindings.explicit
+                    and isinstance(node, ast.Name)
+                    and (actual := bindings.lookup(scope, node.id)) is not None
+                ):
+                    return self.insert(actual)
+                owner, path = self.head(node, scope, depth)
                 module, _, name = path.rpartition(".")
                 if module in _TYPING:
                     return ast.Name(id=name, ctx=ast.Load())
-                if module:
-                    if ast.unparse(node).partition(".")[0] not in scope.imports:
-                        return node
-                    other = self.load(module)
-                    if other is None or (
-                        name not in other.aliases
-                        and name not in other.classes
-                        and name not in other.imports
-                    ):
-                        return node
-                    return child(ast.Name(id=name, ctx=ast.Load()), other)
-                if _hide_default(name):
+                if owner is None or _hide_default(name):
                     return node
+                scope = owner
                 if name in scope.classes:
                     if structure := _structure(scope, scope.classes[name]):
                         self.structures[scope.module + "." + name] = structure
-                    return node
+                    return ast.Name(name, ast.Load())
                 if name in scope.aliases:
                     value = scope.aliases[name]
-                    self.origins.append(
-                        {"name": scope.module + "." + name, "source": scope.source}
-                    )
-                    if (
-                        isinstance(value, ast.Call)
-                        and scope.qualified(value.func).split(".")[-1] == "TypeVar"
-                    ):
-                        bound = next(
-                            (kw.value for kw in value.keywords if kw.arg == "bound"),
-                            None,
-                        )
+                    origin = {"name": scope.module + "." + name, "source": scope.source}
+                    self.origins.append(origin)
+                    if isinstance(value, ast.Call):
+                        bound, constraints = _variable(scope, name, value)
+                        if bindings:
+                            if bound or constraints:
+                                raise ValueError
+                            if (actual := bindings.lookup(scope, name)) is not None:
+                                return self.insert(actual)
+                        if not bound and not constraints:
+                            free = ast.Name(name, ast.Load())
+                            free.variable = scope.module + "." + name
+                            return free
+                        options = [
+                            child(v, scope) for v in ([bound] if bound else constraints)
+                        ]
+                        if any(
+                            hasattr(n, "variable") for v in options for n in ast.walk(v)
+                        ):
+                            raise ValueError
                         if bound:
-                            return child(bound)
-                        if len(value.args) < 3:
-                            return node
-                        value = ast.Subscript(
-                            ast.Name("Union", ast.Load()),
-                            ast.Tuple(value.args[1:], ast.Load()),
-                            ast.Load(),
-                        )
-                    return child(value)
+                            origin["bound"] = ast.unparse(options[0])
+                            return options[0]
+                        origin["constraints"] = [ast.unparse(v) for v in options]
+                        return _union(options)
+                    if scope.parameters.get(name):
+                        raise ValueError
+                    return child(value, scope)
                 return node
             case ast.BinOp(left, ast.BitOr(), right):
                 return ast.BinOp(child(left), ast.BitOr(), child(right))
             case ast.List(elts):
                 return ast.List([child(e) for e in elts], ast.Load())
             case ast.Subscript():
-                # Generic aliases need substitution. Leave an unknown generic
-                # head intact instead of subscripting its expanded union.
-                path = scope.qualified(node.value)
+                owner, path = self.head(node.value, scope, depth)
                 module, _, name = path.rpartition(".")
                 base = ast.Name(name, ast.Load()) if module in _TYPING else node.value
                 args = _args(node)
                 kind = ast.unparse(base)
                 if kind == "Literal":
-                    if any(
+                    if len(args) > 64 or any(
                         not isinstance(v, (ast.Constant, ast.UnaryOp, ast.Attribute))
                         for v in args
                     ):
@@ -210,13 +326,32 @@ class _Expansion:
                 if kind == "Annotated" and args:
                     return child(args[0])
                 values = [child(v) for v in args]
+                if owner and not module and not _hide_default(name):
+                    if name in owner.classes:
+                        if structure := _structure(owner, owner.classes[name]):
+                            structure["source"] = owner.source
+                            self.structures[owner.module + "." + name] = structure
+                    elif name in owner.aliases:
+                        formal = _Bindings(owner, name, values)
+                        origin = {
+                            "name": owner.module + "." + name,
+                            "source": owner.source,
+                        }
+                        self.origins.append(origin)
+                        result = self.expand(
+                            owner.aliases[name], owner, depth + 1, formal
+                        )
+                        if not values or len(formal.names) != len(values):
+                            raise ValueError
+                        arguments = [ast.unparse(v) for v in values]
+                        if sum(map(len, arguments)) > 2048:
+                            raise ValueError
+                        origin["arguments"] = arguments
+                        return result
                 if kind in ("Union", "Optional") and values:
                     if kind == "Optional":
                         values.append(ast.Constant(None))
-                    result = values[0]
-                    for v in values[1:]:
-                        result = ast.BinOp(result, ast.BitOr(), v)
-                    return result
+                    return _union(values)
                 sub = (
                     ast.Tuple(values, ast.Load())
                     if isinstance(node.slice, ast.Tuple)
@@ -243,6 +378,19 @@ def enrich(item, scopes, load=lambda module: None):
             resolved = ast.unparse(node)
             if len(resolved) > 2048:
                 return info
+            # A spelling shared with an unresolved name or another declaration
+            # is ambiguous for consumers of the rendered annotation.
+            names = {}
+            for part in ast.walk(node):
+                if isinstance(part, ast.Name):
+                    names.setdefault(part.id, set()).add(
+                        getattr(part, "variable", None)
+                    )
+            variables = sorted(
+                k for k, v in names.items() if len(v) == 1 and None not in v
+            )
+            if variables:
+                info["type_variables"] = variables
             if resolved != text:
                 info["resolved"] = resolved
             if choices := _choices(node):
