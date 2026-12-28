@@ -3,6 +3,38 @@ import 'package:hug_flutter/tool_browser.dart';
 import 'package:material_ui/material_ui.dart';
 
 void main() {
+  testWidgets(
+    'Chooser keeps a local query and reindexes changed group labels without selecting',
+    (t) async {
+      final seen = <int>[];
+      Future<void> render(String group) => t.pumpWidget(
+        MaterialApp(
+          home: Scaffold(
+            body: HugToolChooser(
+              tools: [
+                {'title': 'Add', 'id': 'create', 'group': group},
+                {'title': 'Report', 'id': 'recent'},
+              ],
+              selected: 1,
+              onSelect: seen.add,
+            ),
+          ),
+        ),
+      );
+      await render('Workshop');
+      await t.enterText(find.byType(TextField), 'workshop');
+      await t.pumpAndSettle();
+      expect(find.text('Add'), findsOneWidget);
+      expect(find.text('Report'), findsNothing);
+      await render('Archive');
+      expect(find.text('No matching tools'), findsOneWidget);
+      expect(seen, isEmpty);
+      await t.enterText(find.byType(TextField), 'rep');
+      await t.pumpAndSettle();
+      await t.tap(find.text('Report'));
+      expect(seen, [1]);
+    },
+  );
   testWidgets('filters lazily, retains drafts and selection through reflow', (
     tester,
   ) async {
