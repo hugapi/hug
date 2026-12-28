@@ -60,6 +60,34 @@ the data used in subsequent calls. Table search and ordering consider
 up to 1,000 rows of displayed cells. Wide columns and long cells can be
 clipped. Previewing a generator leaves it untouched until you take items.
 
+## Color a fractal postcard
+
+Start a fresh `hug ui PIL.Image.new` or `hug web PIL.Image.new` session.
+Choose **Objects**. In **Module and callable**, enter
+`PIL.Image.effect_mandelbrot` and choose **Load inputs**. Use these values.
+
+| Input | Value |
+| --- | --- |
+| size | `[600, 400]` |
+| extent | `[-2, -1, 1, 1]` |
+| quality | `48` |
+
+Review the call and run once. The grayscale image is still in Python.
+Keep it there while you apply a palette.
+
+1. Enter `PIL.ImageOps.colorize` and load inputs. Use the layers button
+   beside **image** to select `result_1`. Check for `image = result_1`.
+2. Enter `#141535` for **black** and `#ffda82` for **white**. Under
+   **More inputs**, add `#ce3869` for **mid** and `40` for **midpoint**.
+   Review and run once. You should see a dark center and a coral rim.
+3. Select **crop** on the color result and use `[100, 50, 400, 350]`
+   for **box**. Run once. The 300 × 300 crop is a third object.
+   Select the first object to compare it with the grayscale original.
+4. Export the Python as `postcard.py`. Try a different mid color in the
+   saved program. To keep a PNG, add `result_3.save("postcard.png")`
+   only after checking the name is free. Running that line again can
+   overwrite the earlier file.
+
 ## Inspect the visible data
 
 Use **View preview data** (the braces icon beside the result type) to
