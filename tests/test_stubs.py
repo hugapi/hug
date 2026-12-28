@@ -323,3 +323,40 @@ def book(size: Size, box: Box) -> Receipt: ...
         for path in paths:
             with self.subTest(path=path):
                 _stubs.parse_stub(path)
+
+    def test_installed_command_coerces_only_with_type_evidence(self):
+        import subprocess
+
+        from test_runtime import HUG
+
+        self.write(
+            "file.py",
+            "def calculate_shipping(weight, international=False):\n    return weight * (4.5 if international else 1.25)\n",
+        )
+        stub = self.write(
+            "file.pyi",
+            "def calculate_shipping(weight: float, international: bool = False) -> float: ...",
+        )
+
+        def run(*args):
+            return subprocess.run(
+                [HUG, "run", "calculate_shipping", *args],
+                cwd=self.root,
+                capture_output=True,
+                text=True,
+                timeout=15,
+                check=False,
+                env={**os.environ, "HUG_PYTHON": sys.executable},
+            )
+
+        for args, result in ((["10"], "12.5"), (["10", "--international"], "45.0")):
+            process = run(*args)
+            self.assertEqual(process.returncode, 0, process.stderr)
+            self.assertEqual(process.stdout.strip(), result)
+        bad = run("oops")
+        self.assertNotEqual(bad.returncode, 0)
+        self.assertIn("invalid_float", bad.stderr)
+        stub.unlink()
+        bare = run("10")
+        self.assertNotEqual(bare.returncode, 0)
+        self.assertIn("weight", bare.stderr)
