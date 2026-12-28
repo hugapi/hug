@@ -690,7 +690,7 @@ class _Canvas extends StatelessWidget {
         'name': input['name'],
         ...fieldHints(input),
         if (input['rows'] != null) 'rows': input['rows'],
-        'label': input['name'],
+        'label': defaultFieldLabel(input['name']),
         'required': input['required'] == true,
         'kind': kind,
         'nullable': input['control'].startsWith('nullable_'),

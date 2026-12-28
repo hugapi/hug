@@ -128,7 +128,7 @@ void main() {
         find.text('Selected · result · form submit · 0.3'),
         findsOneWidget,
       );
-      await pick(t, find.text('task.note').last);
+      await pick(t, find.text('Task · Note').last);
       expect(
         find.text('Selected · field task.note · form submit · 0.3'),
         findsOneWidget,

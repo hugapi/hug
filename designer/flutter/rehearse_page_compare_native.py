@@ -68,6 +68,65 @@ def home():
 """
 
 
+RETIRE = b"""from dataclasses import dataclass
+from pathlib import Path
+from typing import Annotated
+
+import hug
+
+Path("imported").touch()
+
+
+@dataclass
+class Project:
+    title: str
+    archived: bool = False
+
+
+projects = hug.store.sqlite("projects.sqlite3").collection("projects", Project)
+ProjectID = Annotated[int, hug.Reference(projects, label="title", archived="archived")]
+
+
+def retire(project: ProjectID):
+    Path("submitted").touch()
+
+
+@hug.page("/")
+def workshop():
+    return hug.form(retire, key="archive", button="Archive project", destructive=True)
+"""
+
+
+def picker_desktop(launcher, root, tmp):
+    from native_smoke import controls, running, wait
+
+    os.chdir(root)
+    with running(launcher, "hug", "design", "retire.py") as child:
+        os.chdir(tmp)
+        ui = controls("com.example.hug_studio_flutter")
+        ui.tap("button", "Compare page sizes")
+        wait(lambda: ui.find("button", "Close page preview"), "Compare pickers")
+        time.sleep(0.5)
+        names = " ".join(" ".join(n.get_name() or "" for n in ui.nodes()).split())
+        for name in ("Choose Project", "Archive project", "Destructive action"):
+            assert names.count(name) == 2, names
+        assert "ID 10" not in names
+        for name in ("Choose Project", "Archive project"):
+            buttons = [
+                n
+                for n in ui.nodes()
+                if n.get_role_name() == "button" and n.get_name() == name
+            ]
+            assert len(buttons) == 2 and not any(n.get_n_actions() for n in buttons), (
+                names
+            )
+        assert child.poll() is None
+    assert {file.name: file.read_bytes() for file in root.iterdir()} == {
+        "retire.py": RETIRE
+    }
+    print("Native archive picker and destructive action inert in both panes.")
+
+
 def desktop(launcher):
     assert socket.if_nameindex() == [(1, "lo")]
     assert not Path("/run/user").exists()
@@ -80,6 +139,8 @@ def desktop(launcher):
     with tempfile.TemporaryDirectory() as tmp, ExitStack() as stack:
         isolate(Path(tmp), stack)
         root = Path("/projects")
+        if (root / "retire.py").exists():
+            return picker_desktop(launcher, root, tmp)
         module = root / "app.py"
         module.write_bytes(SOURCE)
         layout = root / "hug.layout.toml"
@@ -209,6 +270,7 @@ def desktop(launcher):
                     and "Wide web size" in text
                 ), text
                 assert text.count(title) == 2 and text.count(navigation) == 2, text
+                assert text.count("Task · Code") == 2, text
                 assert text.count("Store part") == 2 and text.count("Example 1") == 2, (
                     text
                 )
@@ -386,6 +448,9 @@ if __name__ == "__main__":
     else:
         from rehearse_interrupt_native import sandbox
 
+        with tempfile.TemporaryDirectory(dir=launcher.parent) as folder:
+            (Path(folder) / "retire.py").write_bytes(RETIRE)
+            sandbox(launcher, folder, scenario="page_compare")
         with tempfile.TemporaryDirectory(dir=launcher.parent) as folder:
             sandbox(launcher, folder, scenario="page_compare")
             assert (Path(folder) / "app.py").read_bytes() == SOURCE

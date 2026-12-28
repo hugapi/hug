@@ -294,7 +294,7 @@ class _PageScreen extends StatelessWidget {
       case 'actor_text':
         return const Text('Personalized text · Hidden in preview');
       case 'table':
-        final columns = _names(node['fields']).map(_humanize).toList();
+        final columns = _names(node['fields']).map(defaultCaption).toList();
         final key = _property(node, 'key') ?? node['target'] ?? 'Table';
         final count = scene == 'single' ? 1 : 3;
         final limit = int.tryParse(_property(node, 'page_size') ?? '') ?? 20;
@@ -305,7 +305,7 @@ class _PageScreen extends StatelessWidget {
               children: [
                 Expanded(
                   child: Text(
-                    _humanize(key),
+                    defaultCaption(key),
                     style: Theme.of(context).textTheme.titleLarge,
                   ),
                 ),
@@ -313,7 +313,7 @@ class _PageScreen extends StatelessWidget {
               ],
             ),
             for (final filter in _items(node['preview_filters']))
-              _previewFilter(filter, _humanize(key)),
+              _previewFilter(filter, defaultCaption(key)),
             if (scene == 'empty')
               const Text('No entries yet.')
             else if (scene == 'loading')

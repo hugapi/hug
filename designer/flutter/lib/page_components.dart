@@ -93,16 +93,8 @@ class _TableSettings {
 int _headingLevel(Data node) =>
     int.tryParse(_property(node, 'level') ?? '') ?? 1;
 
-// Mirror the runtime's title(name) for public ASCII identifiers.
 String _defaultCaption(Data node) =>
-    _humanize(node['target'] as String? ?? 'Form');
-String _humanize(String raw) => raw
-    .replaceAll('_', ' ')
-    .toLowerCase()
-    .replaceAllMapped(RegExp(r'[a-z]+'), (match) {
-      final word = match[0]!;
-      return word[0].toUpperCase() + word.substring(1);
-    });
+    defaultCaption(node['target'] as String? ?? 'Form');
 
 class _Draft {
   bool resetDisplay = false;

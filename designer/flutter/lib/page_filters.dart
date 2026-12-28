@@ -91,7 +91,7 @@ Widget _previewFilter(Data filter, String title) {
   final choices = _names(filter['choices']);
   return previewFilter({
     ...filter,
-    'label': _humanize(filter['name']),
+    'label': defaultCaption(filter['name']),
     'selected': choices.indexOf(filter['default']),
   }, title);
 }

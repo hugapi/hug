@@ -186,7 +186,7 @@ extension _SketchLinks on _EditorState {
         if (inputs.isNotEmpty) Text('Inputs · ${inputs.join(', ')}'),
         FilledButton(
           onPressed: null,
-          child: Text(node['button'] ?? _humanize(target['name'])),
+          child: Text(node['button'] ?? defaultCaption(target['name'])),
         ),
         if (clear.isNotEmpty) Text('Clear on success · ${clear.join(', ')}'),
         if (node['focus_on_success'] != null)

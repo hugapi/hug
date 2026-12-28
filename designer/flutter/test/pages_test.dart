@@ -157,6 +157,11 @@ Future<void> _save(WidgetTester t) async {
 }
 
 void main() {
+  test('Field captions follow runtime segment titles including numeric word boundaries', () {
+    expect(defaultFieldLabel('task.project_id'), 'Task · Project Id');
+    expect(defaultFieldLabel('item2code'), 'Item2Code');
+    expect(defaultFieldLabel('project'), 'Project');
+  });
   final catalog = {
     ..._project,
     'targets': [

@@ -2,6 +2,18 @@
 typedef Data = Map<String, dynamic>;
 typedef Request = Future<Data> Function(Data);
 
+// Match the app caption for public ASCII names. Keep binding paths intact.
+String defaultCaption(String raw) => raw
+    .replaceAll('_', ' ')
+    .toLowerCase()
+    .replaceAllMapped(RegExp(r'[a-z]+'), (match) {
+      final word = match[0]!;
+      return word[0].toUpperCase() + word.substring(1);
+    });
+
+String defaultFieldLabel(String path) =>
+    path.split('.').map(defaultCaption).join(' · ');
+
 List<String> orderOf(Data doc, Data draft) =>
     ((draft['order'] ?? doc['defaults']['order']['value']) as List)
         .cast<String>();
@@ -136,7 +148,7 @@ Data fieldHints(Data field) {
             in (field['item_fields'] as List? ?? const []).whereType<Data>())
           <String, dynamic>{
             'name': row['name'],
-            'label': row['name'],
+            'label': defaultFieldLabel(row['name']),
             'required': row['required'],
             'kind': inputKind(row),
             'choices': inputChoices(row),
