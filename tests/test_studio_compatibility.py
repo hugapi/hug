@@ -39,6 +39,35 @@ class StudioCompatibility(unittest.TestCase):
             call = self.tools["Forms"](session).request
             yield call, call("project"), call("open", target=0)
 
+    def test_preview_defaults_are_typed_and_leave_expressions_out(self):
+        Path("cost.py").write_text(
+            'def cost(strict: bool = False, count: int = 9007199254740993, label: str = "draft"):\n'
+            "    return count\n"
+        )
+        target = "cost.py:cost"
+        core = self.tools["check"](target)
+        with self.open_form(target) as (_, project, opened):
+            flag, count, label = opened["fields"]
+            self.assertIs(flag["preview_default"], False)
+            self.assertEqual(count["preview_default"], "9007199254740993")
+            self.assertNotIn("preview_default", label)
+            for field in opened["fields"]:
+                self.assertNotIn("default", field)
+            for field, wrong in (
+                (flag, 0),
+                (count, "9007199254740992"),
+                (label, "draft"),
+            ):
+                with self.subTest(field=field["name"]):
+                    changed = [
+                        f | {"preview_default": wrong} if f is field else f
+                        for f in opened["fields"]
+                    ]
+                    with self.assertRaisesRegex(ValueError, "Input descriptions"):
+                        self.tools["compare"](
+                            core, project, opened | {"fields": changed}
+                        )
+
     def test_inert_projection_and_disagreement(self):
         source = Path("shop.py")
         source.write_text(

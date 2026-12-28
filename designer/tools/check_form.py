@@ -2,6 +2,7 @@
 
 import argparse
 import json
+import re
 import subprocess
 from pathlib import Path
 
@@ -14,6 +15,25 @@ from hug_studio.launch import (
     check_tools,
     session_args,
 )
+
+
+def preview_field(field):
+    """Check Studio against Core without copying arbitrary default expressions."""
+    projected = field.copy()
+    value = projected.pop("default", None)
+    if (
+        field.get("required") is False
+        and not field.get("reference")
+        and isinstance(value, str)
+    ):
+        control = field["control"].removeprefix("nullable_")
+        if control == "checkbox" and value in {"True", "False"}:
+            projected["preview_default"] = value == "True"
+        elif control in {"integer", "number"} and re.fullmatch(
+            r"-?[0-9]+(?:\.[0-9]+)?(?:[eE][+-]?[0-9]+)?", value
+        ):
+            projected["preview_default"] = value
+    return projected
 
 
 def compare(core, project, opened):
@@ -32,9 +52,11 @@ def compare(core, project, opened):
     fields = core["fields"]
     if target["fields"] != [field["name"] for field in fields]:
         raise ValueError("Readers disagree on public inputs or their order.")
-    # Studio deliberately omits Python default expressions from the editor.
-    projected = [{k: v for k, v in field.items() if k != "default"} for field in fields]
-    if projected != opened["fields"]:
+    projected = [preview_field(field) for field in fields]
+    # Python considers False and 0 equal. The editor distinguishes JSON types.
+    if json.dumps(projected, sort_keys=True) != json.dumps(
+        opened["fields"], sort_keys=True
+    ):
         raise ValueError("Input descriptions differ. Review hug inspect --json.")
     presentation = core["presentation"]
     defaults, edits = opened["defaults"], opened["overrides"]
