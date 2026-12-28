@@ -1,0 +1,73 @@
+# Trying standard-library operations locally
+
+Open `hug tui stdlib`, `hug ui stdlib` or `hug web stdlib`. Choose the
+module, select a symbol, review the inputs and run it. The examples below
+use the explorer's field names. A field beginning with `new.` supplies
+the constructor of the object used for this call.
+
+## Read a small table
+
+Select `csv.DictReader`. Paste `["sku,qty","p,2","q"]` into `f`.
+This is a JSON list of lines. No file is opened. The first line provides
+the keys. The missing field in the second record becomes null.
+
+```json
+[{"sku": "p", "qty": "2"}, {"sku": "q", "qty": null}]
+```
+
+CSV keeps the quantity as text. To try Python's configuration conversions,
+open `configparser.RawConfigParser.get`. Set `new.defaults` to
+`{"qty":"0012"}`, `section` to `DEFAULT` and `option` to `qty`.
+The result is the text `0012`. Use the same inputs with `getint` to get
+the number `12`. Try `"a dozen"` in place of `"0012"` to see the conversion
+error. Each invocation constructs a fresh parser.
+
+## Inspect bytes
+
+Try `builtins.memoryview.hex` with `new.obj` set to `é` and `sep` set to
+`:`. The UTF-8 bytes are `c3:a9`. In `struct.Struct.unpack_from`, set
+`new.format` to `>H`, `buffer` to `xAB` and `offset` to `1`. The result
+is `[16706]`, the unsigned big-endian value of the last two bytes.
+An offset of `2` leaves only one byte. Correct the offset and retry.
+To enter hex digits directly, `builtins.bytes.fromhex` accepts `41 42`
+in `string` and returns `b'AB'`. A UTF-8 input containing those five
+characters would supply five bytes.
+
+## Understand a decision
+
+Static discovery reads declarations without calling the target. A useful
+signature and editable controls still need a reviewed exact operation.
+Review a method together with its constructor. A class grant never grants
+other members. The isolated worker checks the operation and origin again.
+A result preview may stop at 50 items per collection or earlier under
+the shared output budget. Only submit small, trusted examples. A worker
+process and resource limits do not provide a sandbox. HTTP and MCP require
+separate selection and review.
+
+The local policy excludes operations such as reading a configuration
+file, resolving a path on disk or fetching a cookie jar. Even help
+formatting can use terminal width and translated messages. Traceback
+formatting can retrieve source lines. An empty receiver can also make a
+seemingly valid query useless. Where the constructor cannot take your
+data, write a small Python wrapper that constructs the object explicitly
+and returns the values you need. Keep effects visible in that wrapper.
+
+## Reproduce the measurements
+
+Run these commands from a checkout with the matching wheel installed.
+The first command describes the available inventory. The other two
+execute only the named examples.
+
+```sh
+python -I benchmarks/stdlib.py > inventory.json
+python -I benchmarks/stdlib.py --expanded > frozen.json
+python -I benchmarks/stdlib_families.py > families.json
+```
+
+Keep the frozen sample intact. A denied or mismatched case makes the
+execution benchmark exit nonzero after writing the report. The supplemental
+sample records exact inputs, expected values and returned data. It rejects
+truncated or mismatched results. It checks one workflow per selected path,
+including one overload when several exist. The interpreter, available
+modules and stubs affect the forms. These samples measure calls through
+the explorer worker. Rendered interfaces require separate checks.
