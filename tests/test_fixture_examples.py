@@ -76,6 +76,7 @@ record("import")
                 capture_output=True,
                 text=True,
                 timeout=45,
+                check=False,
             )
             self.assertEqual(result.returncode, 0, result)
             return json.loads(result.stdout)

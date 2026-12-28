@@ -37,6 +37,32 @@ class ObjectWrapperTests(unittest.TestCase):
         self.assertNotIn("Traceback", process.stderr)
         return process.stdout.strip()
 
+    def test_fresh_mutation_wrapper_keeps_return_and_changed_collection(self):
+        for name, args, expected in (
+            ("builtins.list.sort", {"new_iterable": "[2,1]"}, [1, 2]),
+            (
+                "collections.Counter.subtract",
+                {"new_iterable": '["a","a"]', "mapping": '{"a":1}'},
+                {"a": 1},
+            ),
+        ):
+            self.command("adapt", name, "--construct")
+            source = self.root / (name.replace(".", "_") + ".py")
+            method = runpy.run_path(str(source))[name.split(".")[-1]]
+            for _ in range(2):
+                self.assertEqual(
+                    method(**args), {"return_value": None, "receiver": expected}
+                )
+        self.command(
+            "adapt",
+            "builtins.list.sort",
+            "--construct",
+            "--result",
+            "text",
+            "--preview",
+            status=2,
+        )
+
     def test_field_is_one_public_name_and_conversions_are_exclusive(self):
         for field in (
             "",

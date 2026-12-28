@@ -53,18 +53,18 @@ class ExplorerTests(unittest.TestCase):
     def test_incomplete_library_result_preserves_reviewed_selection(self):
         self.app.external = True
         self.app.modules = {"example": {"available": True}}
-        form = dict(
-            kind="method",
-            name="Box.show",
-            reason="",
-            variant=0,
-            variants=[{}, {}],
-            parameters=[],
-        )
+        form = {
+            "kind": "method",
+            "name": "Box.show",
+            "reason": "",
+            "variant": 0,
+            "variants": [{}, {}],
+            "parameters": [],
+        }
         self.app.current = (
             "example",
             {"Box.show": form},
-            dict(origin="file", revision="rev"),
+            {"origin": "file", "revision": "rev"},
         )
         with patch("hug._explorer._run", return_value={"truncated": True}) as call:
             result = self.run_form("example", "Box.show", {}, trust=True, variant=1)

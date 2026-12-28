@@ -59,3 +59,22 @@ Keep using the pinned [Studio compatibility contract](docs/studio-compatibility.
 until the remaining source and editor differences are reconciled. No
 package publication, remote deployment or migration of real records is
 required to exercise these flows.
+
+## Follow-up compatibility work
+
+The 9cf72fef build reached 1,209 forms across 136 modules. Of the
+13,824 unreviewed paths, 7,569 were methods on a class whose default
+constructor preview had complete controls but lacked execution approval.
+See [the measurement guide](docs/stdlib-measurement.md) for the limits of
+these inferences. Both installed widget clients displayed 51 of the 54
+third-party results after explicit confirmation. Eight previews were
+incomplete, 42 matched the expected meaning and 36 matched literally.
+A generated wrapper and a hand-written application are separate checks.
+
+Subsequent work identifies conditional imports without choosing a runtime
+branch, checks positional destinations, and connects incomplete previews
+to explicit wrapper review. For reviewed in-place collection methods,
+a fresh receiver snapshot makes the effect visible alongside the Python
+return value. No object survives the worker. Local type declarations can
+describe a [public class alias](docs/installed-aliases.md). Date and
+decimal wrappers include the relevant conversion code as ordinary Python.

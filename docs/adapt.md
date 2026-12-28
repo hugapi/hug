@@ -225,3 +225,8 @@ For conversions requiring a method call, review and edit the return
 expression yourself. With `tomlkit.parse`, use
 `return _call(string).unwrap()` for plain data. Check the fields you
 intend to share and test representative nested values.
+
+Selected in-place methods such as `hug adapt builtins.list.sort --construct`
+produce a wrapper returning both `return_value` and the changed `receiver`.
+Edit that wrapper to choose which data to share. The local Explorer limits
+its preview. A generated application returns its own full result.

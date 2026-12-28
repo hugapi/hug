@@ -217,17 +217,29 @@ Alias = Box
         def call(first=None, second=None, *rest): ...
 
         fields = [
-            dict(name=name, kind="POSITIONAL_OR_KEYWORD", control="text", required=True)
+            {
+                "name": name,
+                "kind": "POSITIONAL_OR_KEYWORD",
+                "control": "text",
+                "required": True,
+            }
             for name in ("second", "first")
         ]
         with self.assertRaisesRegex(_installed_call._ReviewError, "order"):
-            _installed_call._bind(call, fields, dict(first="a", second="a"))
-        rest = dict(name="rest", kind="VAR_POSITIONAL", control="json", required=True)
+            _installed_call._bind(call, fields, {"first": "a", "second": "a"})
+        rest = {
+            "name": "rest",
+            "kind": "VAR_POSITIONAL",
+            "control": "json",
+            "required": True,
+        }
         with self.assertRaisesRegex(_installed_call._ReviewError, "order"):
-            _installed_call._bind(call, [rest], dict(rest="[1]"))
+            _installed_call._bind(call, [rest], {"rest": "[1]"})
         self.assertEqual(
             _installed_call._bind(
-                call, [*reversed(fields), rest], dict(first="a", second="b", rest="[1]")
+                call,
+                [*reversed(fields), rest],
+                {"first": "a", "second": "b", "rest": "[1]"},
             ),
             (["a", "b", 1], {}),
         )

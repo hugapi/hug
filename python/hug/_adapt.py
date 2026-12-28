@@ -342,7 +342,20 @@ def _render(module, form, *, byte_format="hex", result=None, field=None):
         params.extend(inputs)
     else:
         params, args = _arguments(module, form, notes, helpers)
-    returns, projection = _result(form["returns"], notes, byte_format, result, field)
+    change = form.get("receiver_result")
+    if change:
+        if result or field:
+            raise ValueError(
+                "This method changes its receiver. Edit the wrapper to project the updated collection."
+            )
+        notes.append(
+            "Return both the method result and the collection after the change."
+        )
+        returns, projection = "", "{}"
+    else:
+        returns, projection = _result(
+            form["returns"], notes, byte_format, result, field
+        )
     header = [
         f"# Adapted from {target}. Review imports, effects and output before running.",
         "#",
@@ -367,6 +380,9 @@ def _render(module, form, *, byte_format="hex", result=None, field=None):
     )
     summary = form["doc"].strip().split("\n\n", 1)[0] or f"Call {target}."
     header.append("    " + repr(" ".join(summary.splitlines())))
+    if change:
+        convert = "dict" if change == "mapping" else "list"
+        header.append(f"    from builtins import {convert} as _snapshot")
     if result == "text":
         header.append("    from builtins import str as _text")
     if any("_json.loads(" in arg for arg in init + args):
@@ -383,7 +399,10 @@ def _render(module, form, *, byte_format="hex", result=None, field=None):
     body = call if form["kind"] == "property" else f"{call}({_values(args)})"
     if asynchronous:
         body = "await " + body
-    if result or field:
+    if change:
+        header.append(f"    _result = {body}")
+        body = '{"return_value": _result, "receiver": _snapshot(_receiver)}'
+    elif result or field:
         header.append(f"    _result = {body}")
         body = "_result"
     elif asynchronous and projection != "{}":
