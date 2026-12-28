@@ -38,7 +38,10 @@ def listening(folder, *arguments):
 def destination(operation):
     """Only the serving side may import and run the marked function."""
     # Keep AF_UNIX paths short even when the wheel test directory is long.
-    with tempfile.TemporaryDirectory(dir="/tmp") as directory:
+    parent = tempfile.gettempdir()
+    if len(os.fsencode(parent)) > 70:
+        parent = "/tmp"
+    with tempfile.TemporaryDirectory(dir=parent) as directory:
         root = Path(directory)
         server, client = root / "server", root / "client"
         server.mkdir()

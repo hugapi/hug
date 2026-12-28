@@ -30,7 +30,7 @@ class _Session:
         ):
             return {"error": "Choose the standard library or an installed package."}
         try:
-            explorer = Explorer(target)
+            explorer = Explorer(target, local_results=True)
         except ValueError as exc:
             return {"error": str(exc)[:500]}
         inventory = explorer.request({"action": "inventory"})
