@@ -48,11 +48,17 @@ def _local(snapshot, tree):
     diagnostics = []
     source = "source"
     stub_digest = None
+    stub_location = None
     if stub:
         source = _stubs.provenance(stub)
         stub_tree = _stubs.parse_stub(stub)
         signatures = _stubs.alternatives(stub_tree, name)
         overloads = _stubs.overloads(stub_tree, name)
+        if source == "adjacent" and overloads:
+            stub_location = {
+                "file": str(Path(file).with_suffix(".pyi")),
+                "line": overloads[0].lineno,
+            }
         stub_digest = changes.fingerprint(
             [signatures, [isinstance(fn, ast.AsyncFunctionDef) for fn in overloads]]
         )
@@ -135,6 +141,7 @@ def _local(snapshot, tree):
         **changes.declarations(tree, snapshot),
         "snapshot": snapshot,
         "stub": stub_digest,
+        "stub_location": stub_location,
         "examples": changes.examples(examples),
         "presentation": changes.fingerprint(presentation)
         if presentation is not None
@@ -149,6 +156,10 @@ def _local(snapshot, tree):
     }
 
 
+class _Unavailable(ValueError):
+    """No static declaration could be located for the selected symbol."""
+
+
 def _external(target):
     """Look for declarations only, never ask a loader to resolve the package."""
     parts = target.split(".")
@@ -159,11 +170,24 @@ def _external(target):
             path = _stubs.find_stub(module)
             if path is None:
                 continue
-            declarations = _stubs.alternatives(_stubs.parse_stub(path), name)
+            tree = _stubs.parse_stub(path)
+            declarations = _stubs.alternatives(tree, name)
+            owner = name.rpartition(".")[0]
+            kind = "method" if owner else "function"
+            if not declarations and not owner:
+                for init in ("__init__", "__new__"):
+                    declarations = _stubs.alternatives(tree, f"{name}.{init}")
+                    if declarations:
+                        name = f"{name}.{init}"
+                        kind = "class"
+                        break
             if declarations:
                 return {
+                    "kind": kind,
                     "target": target,
                     "implementation": "unverified",
+                    "line": _stubs.overloads(tree, name)[0].lineno,
+                    "declaration": str(path),
                     "source": _stubs.provenance(path),
                     "signature": "",
                     "declarations": declarations,
@@ -171,7 +195,7 @@ def _external(target):
                         "Stub only. Check installation, origin and runtime binding before use."
                     ],
                 }
-    raise ValueError(
+    raise _Unavailable(
         "Select a local function, standard library symbol or qualified stub declaration."
     )
 
@@ -187,6 +211,12 @@ def _library(target):
     return {
         "target": target,
         "inputs": form["parameters"],
+        "line": form.get("line"),
+        "declaration": form.get("declaration_module")
+        or form.get("defined_in")
+        or explorer.module,
+        "constructor": form.get("constructor"),
+        "receiver_result": form.get("receiver_result"),
         **({"return_type": form["return_type"]} if form.get("return_type") else {}),
         "implementation": explorer.modules[explorer.module]["kind"],
         "origin": form["origin"],
@@ -230,12 +260,23 @@ def review(target, against):
         if target != "." and not files and not targets:
             files.add(target)
     elif "." in target and ":" not in target:
-        selected = _library(target)
-        report = {"version": 1, "scope": _SCOPE, "items": [selected]}
+        before = json.loads(Path(against).read_bytes()) if against else None
         if against:
-            report["comparison"] = changes.compare_library(
-                json.loads(Path(against).read_bytes()), selected
-            )
+            changes.library_baseline(before, target)
+        try:
+            selected = _library(target)
+        except _Unavailable:
+            if not against:
+                raise
+            selected = None
+        report = {
+            "version": 1,
+            "target": target,
+            "scope": _SCOPE,
+            "items": [selected] if selected else [],
+        }
+        if against:
+            report["comparison"] = changes.compare_library(before["items"][0], selected)
         return report
     else:
         targets, files = [target], set()
@@ -295,11 +336,19 @@ def _show(report):
         if module["layout"]["layout"]:
             print(f"  {file} · proposed layout", module["layout"]["layout"])
     for item in report["items"]:
-        location = f" (line {item['line']})" if "line" in item else ""
+        location = f" (line {item['line']})" if item.get("line") else ""
         print(f"\n{item['target']}{item['signature']}{location}")
         if "implementation" in item:
             print("  Implementation", item["implementation"])
+            if item.get("declaration"):
+                print("  Declaration", item["declaration"], "·", item["source"])
+            if item.get("kind"):
+                print("  Callable kind", item["kind"])
+            if item.get("constructor"):
+                print("  Constructor", item["constructor"])
         print("  Type evidence", item["source"])
+        if stub := item.get("stub_location"):
+            print(f"  Stub {stub['file']} (line {stub['line']})")
         for signature in item["declarations"]:
             print("   ", signature)
         for parameter in item.get("inputs", []):

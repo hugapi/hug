@@ -164,6 +164,8 @@ def compare(read, before, after):
             operation_changes(old["operations"], new.get("operations"), add)
         for key, message in _CHECKS.items():
             if old[key] != new[key]:
+                if key == "stub" and (stub := new.get("stub_location")):
+                    message += f" See {stub['file']} (line {stub['line']})."
                 add(key, message)
         if old["presentation"] is None or new["presentation"] is None:
             add(
@@ -257,7 +259,7 @@ def operation_changes(old, new, add):
             add(kind, message)
 
 
-def compare_library(before, after):
+def library_baseline(before, target):
     """Compare evidence already obtained from the currently selected target."""
     items = before.get("items") if isinstance(before, dict) else None
     if not (
@@ -265,14 +267,40 @@ def compare_library(before, after):
         and len(items) == 1
         and isinstance(items[0], dict)
         and before.get("version") == 1
-        and items[0].get("target") == after["target"]
+        and items[0].get("target") == target
         and "implementation" in items[0]
     ):
         raise ValueError(
             "Save a library review for the same target with hug review TARGET --json."
         )
+
+
+def compare_library(old, after):
+    if after is None:
+        return {
+            "review": True,
+            "changes": [
+                {
+                    "target": old["target"],
+                    "kind": "availability",
+                    "evidence": "unknown",
+                    "message": "Cannot resolve this selection now. Check the environment, spelling and available methods before adapting it again.",
+                    "review": True,
+                }
+            ],
+        }
     changes = []
     for key, message in (
+        ("source", "Type evidence changed. Check the selected source or stub."),
+        (
+            "constructor",
+            "Constructor origin changed. Check initialization and cleanup.",
+        ),
+        (
+            "receiver_result",
+            "Receiver projection changed. Check mutation and returned fields.",
+        ),
+        ("return_type", "Return type evidence changed. Check result conversions."),
         (
             "origin",
             "Library origin changed. Review the selected installation before trusting it.",
@@ -294,10 +322,11 @@ def compare_library(before, after):
         ("inputs", "Input descriptions changed. Check generated conversions."),
         ("diagnostics", "Availability or diagnostics changed. Inspect before running."),
     ):
-        if items[0].get(key) != after.get(key):
+        if old.get(key) != after.get(key):
             changes.append(
                 {
                     "target": after["target"],
+                    "line": after.get("line"),
                     "kind": key,
                     "evidence": "projection",
                     "message": message,

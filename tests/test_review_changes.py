@@ -1,12 +1,14 @@
 """Installed before/after reviews must never execute an application or its cases."""
 
 import json
+import os
 import subprocess
 import sys
 import sysconfig
 import tempfile
 import unittest
 from pathlib import Path
+from unittest.mock import patch
 
 HUG = Path(sysconfig.get_path("scripts")) / (
     "hug.exe" if sys.platform == "win32" else "hug"
@@ -52,7 +54,7 @@ class ApplicationReview(unittest.TestCase):
         )
         stub.write_text("def total(cost: bool) -> bool: ...\n")
         changes = {c["kind"]: c for c in self.changes("total")}
-        self.assertIn("stub", changes)
+        self.assertIn("app.pyi (line 1)", changes["stub"]["message"])
         projection = changes["interfaces"]
         self.assertEqual(projection["line"], 4)
         self.assertEqual(projection["evidence"], "projection")
@@ -245,5 +247,37 @@ def total(n: int) -> int:
         self.before.write_text(json.dumps(report))
         self.assertEqual(self.changes("math.sqrt")[0]["kind"], "origin")
         self.assertIn(
+            "Library origin changed", self.cli("math.sqrt", "--against", self.before)
+        )
+        self.assertIn(
             "same target", self.cli("math.sin", "--against", self.before, status=2)
         )
+
+    def test_method_and_constructor_stub_changes_and_missing_selection(self):
+        stub = self.root / "shippingkit.pyi"
+        (self.root / "shippingkit.py").write_text(GUARD)
+        source = (
+            "class Parcel:\n"
+            "    def __init__(self, weight: int = 34567891): ...\n"
+            "    def quote(self, distance: int) -> float: ...\n"
+        )
+        stub.write_text(source)
+        with patch.dict(os.environ, HUG_STUB_PATH=str(self.root)):
+            for target, line in (
+                ("shippingkit.Parcel", 2),
+                ("shippingkit.Parcel.quote", 3),
+            ):
+                self.save(target)
+                self.assertNotIn("34567891", self.before.read_text())
+                stub.write_text(source.replace("int", "float"))
+                change = next(
+                    c for c in self.changes(target) if c["kind"] == "declarations"
+                )
+                self.assertEqual(change["line"], line)
+                self.assertIn(
+                    f"line {line}", self.cli(target, "--against", self.before)
+                )
+                stub.write_text(source)
+            stub.write_text(source.replace("quote", "estimate"))
+            self.assertEqual(self.changes(target)[0]["evidence"], "unknown")
+            self.assertIn("Cannot resolve", self.cli(target, "--against", self.before))
