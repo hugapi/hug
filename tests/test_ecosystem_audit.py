@@ -13,6 +13,11 @@ ROOT = Path(__file__).resolve().parents[1] / "benchmarks" / "ecosystem"
 spec = importlib.util.spec_from_file_location("ecosystem_audit", ROOT / "audit.py")
 audit = importlib.util.module_from_spec(spec)
 spec.loader.exec_module(audit)
+spec = importlib.util.spec_from_file_location(
+    "ecosystem_transports", ROOT / "transports.py"
+)
+transports = importlib.util.module_from_spec(spec)
+spec.loader.exec_module(transports)
 
 
 class EcosystemAudit(unittest.TestCase):
@@ -131,6 +136,7 @@ class EcosystemAudit(unittest.TestCase):
         values = [{"a": 1}, {"b": 2}]
         with (
             patch.object(audit, "static", return_value={"varargs_at": 0}),
+            patch.object(audit, "transport_results", return_value={}),
             patch.object(audit, "command", return_value=(None, "missing")),
             patch.object(audit, "terminal", return_value="displayed") as terminal,
             patch.object(audit, "interfaces", return_value=({}, None)),
@@ -174,3 +180,118 @@ class EcosystemAudit(unittest.TestCase):
         self.assertFalse(results["http"])
         self.assertIsNone(results["mcp"])
         self.assertEqual(error, "failure")
+
+    def test_reversible_differences_do_not_change_literal_scores(self):
+        expected = json.loads((ROOT / "expected.json").read_text())
+        for name, output in [
+            ("idna.encode", "b'example.com'"),
+            ("msgpack.packb", repr(bytes.fromhex(expected["msgpack.packb"]))),
+            ("toolz.partition_all", [[1, 2], [3]]),
+        ]:
+            reply = json.dumps(
+                {"result": output, "display": str(output), "truncated": False}
+            )
+            with patch.object(
+                audit, "command", side_effect=[(None, "denied"), (reply, None)]
+            ):
+                row = audit.direct(".", name, [], expected[name])
+            self.assertFalse(row["result_match"])
+            self.assertTrue(row["semantic_match"])
+            self.assertFalse(audit.semantic_match(name, output, expected[name], True))
+        for name, output in [
+            ("toolz.partition_all", [[True, 2], [3]]),
+            ("toolz.partition_all", [1, 2, 3]),
+            ("idna.encode", "b'example.org'"),
+            ("jinja2.Template", "<Template>"),
+            ("rich.color.Color.parse", ["red", 1, 1, None]),
+            ("PIL.Image.new", "<PIL.Image.Image image mode=RGB size=2x3>"),
+        ]:
+            self.assertFalse(audit.semantic_match(name, output, expected[name]))
+
+    def test_fields_follow_transport_schema_without_replacing_arguments(self):
+        fields = [
+            {"name": "n", "kind": "POSITIONAL_ONLY"},
+            {"name": "tail", "kind": "VAR_POSITIONAL"},
+            {"name": "option", "kind": "KEYWORD_ONLY"},
+        ]
+        args = [2, {"x": 1}, {"y": 2}]
+        schema = {
+            "properties": {
+                "n": {"type": "integer"},
+                "tail": {"type": ["string", "null"]},
+            }
+        }
+        self.assertEqual(
+            transports.arguments(fields, args), {"n": "2", "tail": json.dumps(args[1:])}
+        )
+        self.assertEqual(
+            transports.arguments(fields, args, schema),
+            {"n": 2, "tail": json.dumps(args[1:])},
+        )
+        schema["properties"]["tail"]["type"] = ["array", "null"]
+        self.assertEqual(
+            transports.arguments(fields, args, schema), {"n": 2, "tail": args[1:]}
+        )
+        with self.assertRaisesRegex(ValueError, "Too many"):
+            transports.arguments(fields[:1] + fields[2:], args)
+
+    def test_session_denial_does_not_dispatch_or_change_selection(self):
+        opened = {"explorer": {"module": "idna", "symbol": "encode", "external": True}}
+        blocked = {"symbols": [{"name": "encode", "reason": "blocked"}]}
+        with patch.object(transports, "request", side_effect=[opened, blocked]) as send:
+            with self.assertRaisesRegex(ValueError, "blocked"):
+                transports.explorer(send, "idna.encode", ["example.com"])
+            self.assertEqual(send.call_count, 2)
+        with patch.object(transports, "request", return_value=opened) as send:
+            with self.assertRaisesRegex(ValueError, "selection"):
+                transports.explorer(send, "idna.decode", ["example.com"])
+            send.assert_called_once_with({"action": "open"})
+
+    def test_transport_missing_response_and_denial_stay_separate_from_mismatch(self):
+        lines = [
+            ["native_session", {"output": "b'example.com'"}],
+            ["web_session", {"error": "blocked"}],
+            ["http", {"output": "different"}],
+        ]
+        with patch.object(audit.subprocess, "Popen") as process:
+            process.return_value.__enter__.return_value.communicate.return_value = (
+                "\n".join(map(json.dumps, lines)),
+                "",
+            )
+            results = audit.transport_results("/tmp/work", "idna.encode", "example.com")
+        self.assertFalse(results["native_session"]["result_match"])
+        self.assertTrue(results["native_session"]["semantic_match"])
+        self.assertIsNone(results["web_session"]["semantic_match"])
+        self.assertFalse(results["http"]["semantic_match"])
+        self.assertFalse(results["mcp_call"]["success"])
+        self.assertIn("stopped", results["mcp_call"]["error"])
+
+    def test_worker_refuses_unreviewed_target_before_launch(self):
+        with tempfile.TemporaryDirectory() as root:
+            results = audit.transport_results(root, "unreviewed.example", "ignored")
+        for key in audit.TRANSPORTS:
+            self.assertIn("outside the reviewed manifest", results[key]["error"])
+            self.assertFalse(results[key]["success"])
+
+    def test_summary_keeps_transports_independent_of_original_counts(self):
+        with gzip.open(ROOT / "baseline.json.gz", "rt") as stream:
+            report = json.load(stream)
+        for index, row in enumerate(report["rows"]):
+            row["semantic_match"] = False
+            row["transports"] = {
+                key: {
+                    "success": index <= number,
+                    "result_match": False,
+                    "semantic_match": index == number,
+                }
+                for number, key in enumerate(audit.TRANSPORTS)
+            }
+        counts = audit.summarize(report["rows"])
+        self.assertEqual(counts.pop("semantic_match"), 0)
+        scores = counts.pop("transports")
+        self.assertEqual(counts, report["counts"])
+        for index, key in enumerate(audit.TRANSPORTS):
+            self.assertEqual(
+                scores[key],
+                {"success": index + 1, "result_match": 0, "semantic_match": 1},
+            )

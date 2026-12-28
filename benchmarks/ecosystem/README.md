@@ -5,6 +5,8 @@ before the resolver changes. Commit `68c99ad3` includes the original inputs.
 Each array lists positional arguments. A nested array is one collection.
 Run only with trusted wheels and dependencies. This benchmark imports real
 packages and invokes their code with the current user's permissions.
+It also grants local HTTP and MCP access for one named target at a time.
+Use an isolated host where other local processes are trusted.
 
 ## Repeat on Linux
 
@@ -23,9 +25,11 @@ uv pip install --python "$python" "$CORE" "$FLUTTER" -r "$suite/requirements.txt
 "$python" -IB "$suite/audit.py" "$trial/matrix.json"
 ```
 
-For quick feedback add `--direct-only` to skip the wrapper suite and both
-terminal probes. Set `--jobs 1` on a memory-constrained machine. The
-default is three concurrent targets. CLI subprocesses run in new temporary directories. The output
+Add `--direct-only` to skip the wrapper suite and both terminal probes.
+The four direct transport checks still run. The default is three concurrent
+targets. On a busy or memory-constrained host use `--jobs 1` to reduce
+contention during timed imports. CLI subprocesses run in new temporary
+directories. The output
 records the selected Python and distribution versions, executable hash,
 Hug installation records, manifest digest, aggregate counts and one row
 per frozen call. Keep the full reports for both builds. Compare package
@@ -69,8 +73,32 @@ and unexpected success without trust.
   for navigation, launch and timeout failures separately.
 - `generated` checks whether `hug adapt TARGET` emits Python containing a
   top-level function in the temporary directory or on stdout. The audit
-  never runs generated code. `mcp_preview` checks selection only. Direct
-  HTTP, MCP calls, native and browser submissions are untested.
+  never runs generated code. `mcp_preview` checks selection only.
+- Each row's `transports` contains four independent observations from the
+  [transport worker](transports.py). `native_session` opens the Flutter
+  explorer session directly in Python. `web_session` launches Hug's Flutter
+  web host and POSTs to its loopback session endpoint with the session
+  token and origin. Both open, describe and submit the selected default
+  form with explicit trust. These measure session behavior only. They
+  bypass CLI routing and do not test widgets, rendering or human input.
+- `http` starts `hug serve`, verifies the single OpenAPI path and POSTs
+  JSON to the listener. `mcp_call` starts `hug mcp` over stdio with the
+  Python MCP SDK, checks the single advertised tool and reads its
+  structured result. Both use `--expose-library --trust-library`. Each
+  binds the original positions by the default form and packs variadic
+  tails into one array. Only text fields receive JSON-encoded non-string
+  values. The actual submitted inputs accompany each successful result.
+  Unsupported selections remain in the denominator. No failed call is
+  retried with a different argument or a wrapper.
+- `success` requires an observed result. `result_match` applies the same
+  text comparison as CLI. The separate `semantic_match` for CLI and
+  transports excludes truncated replies and also accepts nested tuple
+  projections as JSON arrays and the exact bytes representations of
+  the reviewed IDNA ASCII and msgpack hex expectations. It does not
+  parse opaque text, infer object properties or evaluate templates.
+  A match describes the reviewed projection only. A missing result
+  leaves both comparisons null. A worker timeout retains earlier
+  replies and marks missing observations as failures.
 - The comparison uses [reviewed Python wrappers](audit.py) with one
   argument per original input. Wrappers decode JSON collections and
   project outputs to stable text. Examples include materialized iterators,
@@ -104,6 +132,8 @@ core wheel from `42ee34ba` (SHA-256
 with the companion Flutter wheel (SHA-256
 `4590138cfeafbc5b2feb00a2f4311ea90b1ff163737e2c7cb843e3d1b13c8435`).
 Read it with `gzip -dc benchmarks/ecosystem/baseline.json.gz`.
+This historical run predates the four transport checks and semantic
+comparison. Absent metrics were unmeasured.
 
 Of 54 targets, the focused library lookup found 24. Static signatures
 were available for 26 across all probes, including stub-only information.

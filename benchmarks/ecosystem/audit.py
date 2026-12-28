@@ -7,6 +7,7 @@ import json
 import os
 import platform
 import re
+import signal
 import subprocess
 import sys
 import tempfile
@@ -286,6 +287,78 @@ def generated(directory, name):
     return False, "No top-level function in stdout or generated Python files."
 
 
+TRANSPORTS = ("native_session", "web_session", "http", "mcp_call")
+
+
+def semantic_match(name, result, expected, truncated=False):
+    """Allow only reversible changes to the reviewed representation."""
+    if truncated:
+        return False
+    if str(result).rstrip() == expected:
+        return True
+    if name in {"idna.encode", "msgpack.packb"}:
+        raw = (
+            expected.encode("ascii")
+            if name == "idna.encode"
+            else bytes.fromhex(expected)
+        )
+        return result == repr(raw)
+    if isinstance(result, list) and expected.startswith(("(", "[(")):
+        # Parse only trusted wrapper expectations. JSON arrays lose tuple
+        # identity, but preserve nesting and element types (including bool).
+        reference = ast.literal_eval(expected)
+        return json.dumps(result) == json.dumps(reference)
+    return False
+
+
+def transport_results(directory, name, expected):
+    # Bound the whole tree, including listeners that fail to announce a port.
+    # Keep completed observations even if a later transport hangs.
+    with subprocess.Popen(
+        [sys.executable, "-IB", ROOT / "transports.py", name],
+        env=environment(),
+        cwd=directory,
+        start_new_session=True,
+        stdin=subprocess.DEVNULL,
+        stdout=subprocess.PIPE,
+        stderr=subprocess.PIPE,
+        text=True,
+    ) as worker:
+        failure = "Worker stopped before reporting."
+        try:
+            output, errors = worker.communicate(timeout=120)
+        except subprocess.TimeoutExpired:
+            os.killpg(worker.pid, signal.SIGKILL)
+            output, errors = worker.communicate()
+            failure = "Transport worker timed out."
+    observations = {}
+    for line in output.splitlines():
+        try:
+            key, result = json.loads(line)
+        except (ValueError, TypeError):
+            continue
+        if key in TRANSPORTS and isinstance(result, dict):
+            observations[key] = result
+    for key in TRANSPORTS:
+        row = observations.setdefault(key, {"error": failure + errors[-250:]})
+        if "error" in row:
+            row["error"] = (
+                row["error"]
+                .replace(str(directory), "<project>")
+                .replace(sys.prefix, "<venv>")
+                .replace(str(Path.home()), "<home>")
+            )
+        valid = "output" in row and "error" not in row
+        row["success"] = valid
+        row["result_match"] = str(row["output"]).rstrip() == expected if valid else None
+        row["semantic_match"] = (
+            semantic_match(name, row["output"], expected, row.get("truncated"))
+            if valid
+            else None
+        )
+    return observations
+
+
 def direct(directory, name, values, expected):
     args = cli_args(values)
     _, untrusted_error = command(directory, "run", name, *args)
@@ -316,6 +389,9 @@ def direct(directory, name, values, expected):
         "truncated": reply["truncated"] if valid else None,
         "error": error,
         "result_match": match,
+        "semantic_match": semantic_match(name, result, expected, reply["truncated"])
+        if valid
+        else None,
         "needs_conversion": needs_conversion,
         "conversion_match": match if needs_conversion else None,
     }
@@ -328,6 +404,7 @@ def probe(case):
         _, row["mcp_preview_error"] = command(directory, "mcp", name, "--preview")
         row["mcp_preview"] = not row["mcp_preview_error"]
         row.update(direct(directory, name, values, expected))
+        row["transports"] = transport_results(directory, name, expected)
         if not direct_only:
             # One JSON array supplies all trailing positional values on a form.
             index = row["varargs_at"]
@@ -363,6 +440,16 @@ def summarize(rows):
     counts = {k: sum(row[k] is True for row in rows) for k in keys}
     counts["signature"] = sum(bool(row["signatures"]) for row in rows)
     counts["discovery"] = sum(row["library"] or row["inspect"] for row in rows)
+    if "semantic_match" in rows[0]:
+        counts["semantic_match"] = sum(row["semantic_match"] is True for row in rows)
+    if "transports" in rows[0]:
+        counts["transports"] = {
+            key: {
+                metric: sum(row["transports"][key][metric] is True for row in rows)
+                for metric in ("success", "result_match", "semantic_match")
+            }
+            for key in TRANSPORTS
+        }
     if "wrapper" in rows[0]:
         counts["terminal"] = sum(row["terminal"] == "displayed" for row in rows)
         counts["wrapper"] = {
@@ -398,7 +485,7 @@ def main():
         "cli_sha256": hashlib.sha256(HUG.read_bytes()).hexdigest(),
         "packages": versions,
         "untested_direct": (["tui"] if options.direct_only else [])
-        + ["native", "browser", "http", "mcp_call"],
+        + ["native_rendered", "flutter_web_rendered", "browser"],
         "hug_records": {
             pkg: hashlib.sha256(
                 metadata.distribution(pkg).read_text("RECORD").encode()
