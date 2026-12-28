@@ -208,6 +208,74 @@ def spacing(browser, root, studio, runtime):
     assert not (root / "called").exists()
 
 
+def keyed(browser, root, studio, runtime):
+    first = b'hug.form(store,key="first",button="Keep first")'
+    second = b'hug.row(hug.form(store,key="second",button="Keep second"))'
+    original = SOURCE.replace(b"hug.form(store)", first + b", " + second)
+    layout = root / "hug.layout.toml"
+    source = root / MODULE
+    source.write_bytes(original)
+    layout.write_bytes(BASE)
+    command = [studio, "hug", "design", "--web", "--no-open", MODULE]
+    with visit(browser, root, command) as page:
+        page.set_viewport_size({"width": 1510, "height": 1750})
+        click(page, "Style form · second")
+        expect(button(page, "Text size 100%")).to_be_attached()
+        assert SCOPE + "/second" in safe(page)
+        pick(page, "Text size 100%", "Text size 150%")
+        click(page, "Compare page sizes")
+        expect(button(page, "Close page preview")).to_be_attached()
+        click(page, "Preview 2 style sources")
+        expect(button(page, "Close")).to_be_attached()
+        trace = safe(page)
+        assert "Text size · 150%" in trace and SCOPE + "/second · shared" in trace, (
+            trace
+        )
+        click(page, "Close")
+        assert layout.read_bytes() == BASE
+        click(page, "Close page preview")
+        save(page, "Review styles")
+        changed = layout.read_bytes()
+        assert changed.startswith(BASE) and tomllib.loads(changed.decode())[
+            "appearance"
+        ][SCOPE + "/second"]["rules"] == {"shared": {"scale": 150}}
+        save(page, "Undo")
+        assert layout.read_bytes() == BASE
+        save(page, "Redo")
+        assert layout.read_bytes() == changed
+    with visit(browser, root, command) as page:
+        click(page, "Style form · second")
+        expect(button(page, "Text size 150%")).to_be_attached()
+        click(page, "Reset control styles")
+        save(page, "Review styles")
+        reset = layout.read_bytes()
+        assert (
+            tomllib.loads(reset.decode())["appearance"][SCOPE + "/second"]["rules"]
+            == {}
+        )
+    assert source.read_bytes() == original and set(root.iterdir()) == {source, layout}
+    for swapped in (False, True):
+        if swapped:
+            source.write_bytes(
+                original.replace(first + b", " + second, second + b", " + first)
+            )
+        sizes = []
+        for rules in [changed, reset]:
+            layout.write_bytes(rules)
+            with visit(
+                browser, root, [runtime, "hug", "web", "--no-open", MODULE]
+            ) as page:
+                for name in ("Keep first", "Keep second"):
+                    expect(button(page, name)).to_be_enabled()
+                notes = page.get_by_role("textbox", name="Note")
+                expect(notes).to_have_count(2)
+                heights = [notes.nth(i).bounding_box()["height"] for i in range(2)]
+                sizes.append(heights[::-1] if swapped else heights)
+                assert not (root / "called").exists()
+        print("Swapped", swapped, "styled vs reset", sizes, flush=True)
+        assert sizes[0][0] == sizes[1][0] and sizes[0][1] > sizes[1][1], sizes
+
+
 if __name__ == "__main__":
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("studio", type=Path)
@@ -218,6 +286,13 @@ if __name__ == "__main__":
         sync_playwright() as client,
         client.chromium.launch() as browser,
     ):
+        with tempfile.TemporaryDirectory() as folder:
+            keyed(
+                browser,
+                Path(folder),
+                args.studio.resolve(),
+                args.app_launcher.resolve(),
+            )
         with tempfile.TemporaryDirectory() as folder:
             spacing(
                 browser,

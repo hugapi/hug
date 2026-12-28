@@ -251,3 +251,21 @@ to the selected file. Pending saves take priority over the browser. The
 [nested trial](../research/acceptance/adaptive-roundtrip.md) and
 [discovery measurements](../benchmarks/adaptive_discovery.md) describe
 the checks and remaining limits.
+
+## Give a form its own appearance on a Python page
+
+If the same function appears twice, use a distinct key on each form,
+such as `hug.form(store, key="first")` and `hug.form(store, key="second")`.
+On a public page, open **Style form · second**, choose **Text size**,
+then **Compare page sizes**. In the style sources for a preview, check
+the current value and the one you would inherit. Review the change
+before saving. Moving the controls in Python leaves their styles
+attached to the same keys. Use **Reset control styles** to follow the
+page and site again. Page spacing belongs to the layout.
+
+This editor supports explicit form and table keys on directly described
+public pages. It skips shared sections, guarded pages, ambiguous keys and
+children of keyed containers. Saved styles match the effective component
+key on that page, even when a later Python edit reuses it as the default
+function name. Check the appearance settings before reusing a key.
+These choices affect Flutter apps. The HTML website keeps its own CSS.

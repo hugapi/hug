@@ -200,6 +200,8 @@ class _Canvas extends StatelessWidget {
           if (doc['site_error'] != null)
             _banner(doc['site_error'], error: true),
           if (doc['site_unavailable'] != null) Text(doc['site_unavailable']),
+          if (doc['placement_warning'] case final String message)
+            _banner(message, error: true),
           if (doc['website_error'] != null)
             _banner(doc['website_error'], error: true),
           Wrap(

@@ -78,6 +78,7 @@ class _PageStyles {
       children: [
         _ComparePage({
           ...doc,
+          'inspecting_key': placement,
           if (placement != null)
             'placement_styles': <String, dynamic>{
               ...doc['placement_styles'] as Data,
@@ -103,7 +104,15 @@ class _PageStyles {
       site: placement == null ? doc['site'] : null,
       scope: scope,
       rules: rules,
-      ancestors: ancestors,
+      controlOnly: placement != null,
+      ancestors: [
+        ...ancestors,
+        if (placement != null && doc['site'] != null)
+          {
+            'scope': 'hug.site',
+            'rules': {'shared': siteOverrides(doc['site'])..remove('spacing')},
+          },
+      ],
       onChange: change,
     ),
   ];

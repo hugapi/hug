@@ -81,6 +81,7 @@ class VisualStyle extends StatefulWidget {
     required this.ancestors,
     required this.scope,
     this.site,
+    this.controlOnly = false,
     this.originalStyle,
     this.block,
     this.input,
@@ -90,7 +91,7 @@ class VisualStyle extends StatefulWidget {
   });
   final Data rules;
   final Data? block, input, site, originalStyle;
-  final bool tab;
+  final bool tab, controlOnly;
   final bool initiallyExpanded;
   final ValueChanged<Data>? onBlock;
   final ValueChanged<Data> onChange;
@@ -461,10 +462,11 @@ class _VisualStyleState extends State<VisualStyle> {
           ),
           const SizedBox(height: 8),
           for (final key in _labels.keys)
-            Padding(
-              padding: const EdgeInsets.only(bottom: 12),
-              child: property(key, values[key]!),
-            ),
+            if (!widget.controlOnly || key != 'spacing')
+              Padding(
+                padding: const EdgeInsets.only(bottom: 12),
+                child: property(key, values[key]!),
+              ),
           const Text(
             'Strong outlines highlight focused inputs and filled buttons on focus, hover and press. System high contrast takes precedence.',
           ),

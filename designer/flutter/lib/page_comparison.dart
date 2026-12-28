@@ -95,6 +95,20 @@ class _ComparePage extends StatelessWidget {
     }
     final placements = connections?.placements ?? const <String, String>{};
     String? selected;
+    Data? controlLayer() {
+      String? key = doc['inspecting_key'];
+      if (selected != null) {
+        final position = selected!.split('/').first;
+        final layer = _layers(doc['page']['root'])
+            .where((item) => _address(item.path) == position)
+            .firstOrNull;
+        key = layer == null ? null : _placementKey(doc, layer);
+      }
+      final scope = _items(doc['appearance']).lastOrNull?['scope'];
+      if (key == null || scope == null) return null;
+      return {'scope': '$scope/$key', 'rules': doc['placement_styles'][key]};
+    }
+
     final route = MaterialPageRoute<String>(
       fullscreenDialog: true,
       builder: (context) => StatefulBuilder(
@@ -123,8 +137,9 @@ class _ComparePage extends StatelessWidget {
                       layers: warning == null
                           ? _items(doc['appearance'])
                           : const [],
-                      appearanceWarning: warning,
+                      appearanceWarning: warning ?? doc['placement_warning'],
                       pageSite: style,
+                      pageControl: controlLayer(),
                       blocks: const [],
                       selected: null,
                       onSelect: (_) =>

@@ -50,13 +50,14 @@ class VisualPreview extends StatefulWidget {
     this.layers = const [],
     this.pageBuilder,
     this.pageSite,
+    this.pageControl,
     this.appearanceWarning,
   });
 
   /// An authored page shares pane sizing and sample controls with the
   /// inferred canvas. Its Python structure is edited in the page inspector.
   final Widget Function(BuildContext context, String scene)? pageBuilder;
-  final Data? pageSite;
+  final Data? pageSite, pageControl;
   final String? appearanceWarning;
   final List<Data> blocks;
   final List<Data> layers;
@@ -346,6 +347,7 @@ class _Pane extends StatelessWidget {
             'scope': 'hug.site',
             'rules': {'shared': explicit},
           },
+        if (canvas.pageControl case final layer?) layer,
       ],
       [
         if (chain != null)

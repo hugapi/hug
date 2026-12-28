@@ -174,8 +174,17 @@ void main() {
           findsOneWidget,
         );
         await tap(t, find.byKey(const ValueKey('style:scale')));
+        expect(find.byKey(const ValueKey('style:spacing')), findsNothing);
         await tap(t, find.text('150%').last);
         await click(t, 'Compare page sizes');
+        await tap(t, find.byTooltip('Preview 2 style sources'));
+        expect(find.text('Text size · 150%'), findsOneWidget);
+        expect(find.text('desk/app.py:home/entry · shared'), findsOneWidget);
+        expect(
+          find.text('Inherits 125% from desk/app.py:home · shared'),
+          findsOneWidget,
+        );
+        await click(t, 'Close');
         await tap(t, find.byTooltip('Close page preview'));
         await click(t, 'Review styles');
         expect(host.calls.last, {
