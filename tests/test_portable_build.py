@@ -9,6 +9,7 @@ import subprocess
 import sys
 import tempfile
 import unittest
+from itertools import product
 from pathlib import Path
 from unittest.mock import patch
 
@@ -94,9 +95,11 @@ class Portable(unittest.TestCase):
         self.assertTrue(self.source.exists())
 
     def test_dependency_scripts_follow_the_runtime_and_match_installed_record(self):
-        for name in ("short", "with spaces", "long" * 40):
-            with self.subTest(name=name):
-                runtime = self.root / name
+        for library, name in product(
+            ("lib", "lib64"), ("short", "with spaces", "long" * 40)
+        ):
+            with self.subTest(library=library, name=name):
+                runtime = self.root / library / name
                 scripts = runtime / "bin"
                 scripts.mkdir(parents=True)
                 python = scripts / "python"
@@ -115,7 +118,9 @@ class Portable(unittest.TestCase):
                 script.chmod(0o755)
                 other = scripts / "tool"
                 other.write_text("#!/bin/sh\nexit 1\n")
-                record = runtime / "lib/python3.12/site-packages/tool.dist-info/RECORD"
+                record = (
+                    runtime / library / "python3.12/site-packages/tool.dist-info/RECORD"
+                )
                 record.parent.mkdir(parents=True)
                 record.write_text("../../../bin/convert,,\n../../../bin/tool,,\n")
 
@@ -136,7 +141,7 @@ class Portable(unittest.TestCase):
                             ["../../../bin/tool", "", ""],
                         ],
                     )
-                moved = runtime.rename(self.root / ("Recipient " + name))
+                moved = runtime.rename(runtime.parent / ("Recipient " + name))
                 self.assertEqual(
                     subprocess.check_output(
                         [moved / "bin/convert", "a b", "$x"], text=True, timeout=5

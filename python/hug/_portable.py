@@ -51,7 +51,15 @@ def _relocate_scripts(runtime):
 """
     # Match only installed scripts in bin. Never use an unchecked RECORD path
     # as a write destination, or change the contents of the original wheels.
-    for record in runtime.glob("lib/python*/site-packages/*.dist-info/RECORD"):
+    # Some Linux runtimes install platform wheels separately from pure Python.
+    records = (
+        record
+        for library in ("lib", "lib64")
+        for record in (runtime / library).glob(
+            "python*/site-packages/*.dist-info/RECORD"
+        )
+    )
+    for record in records:
         with record.open(encoding="utf-8", newline="") as stream:
             rows = list(csv.reader(stream))
         changed = False
