@@ -232,9 +232,17 @@ void main() {
       await t.pumpAndSettle();
       expect(find.text('1 of 2 on this page'), findsOneWidget);
       expect(find.textContaining('Pack'), findsNothing);
+      final clear = find.bySemanticsLabel('Clear search');
+      expect(clear, findsOneWidget);
+      await t.longPress(clear);
+      await t.pump(const Duration(milliseconds: 200));
+      expect(find.text('Clear search'), findsOneWidget);
+      expect(find.textContaining('hidden'), findsNothing);
+      expect(t.widget<TextField>(input).controller!.text, '  sOr ');
       expect(find.bySemanticsLabel('Clear search'), findsOneWidget);
       await t.tap(find.bySemanticsLabel('Clear search'));
       await t.pumpAndSettle();
+      expect(find.text('Clear search'), findsNothing);
       expect(t.widget<TextField>(input).controller!.text, isEmpty);
       expect(find.text('1 of 2 on this page'), findsNothing);
     });
