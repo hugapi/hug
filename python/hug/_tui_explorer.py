@@ -22,11 +22,187 @@ def field_hint(field):
     }.get(control, control)
 
 
+class ProjectBrowser:
+    """A temporary view over the same launch-folder picker as Flutter."""
+
+    refreshable = False
+
+    def __init__(self):
+        from ._launcher import Launcher
+
+        self.launcher = Launcher()
+        self.recent = []
+
+    def open(self, s):
+        from .tui import Screen
+
+        nested = Screen(s.window)
+        nested.back = True
+        # Freeze the order while browsing so Back still selects the same row.
+        self.pinned = tuple(self.recent)
+        self.stack = []
+        self.location = {}
+        try:
+            self.refresh()
+            nested.loop(self)
+        finally:
+            # Drop queries and previews. Only the session's names survive.
+            self.pinned = ()
+            self.stack.clear()
+            self.location = {}
+            self.data = {}
+
+    def refresh(self):
+        self.data = self.launcher.respond({"action": "launcher", **self.location})
+
+    def enter(self, s, location):
+        self.stack.append((self.location, s.index, s.top))
+        self.location = location
+        s.index = s.top = 0
+        self.refresh()
+        if "module" in location and "error" not in self.data:
+            self.visited(location["module"])
+
+    def visited(self, module):
+        root = module.split(".")[0]
+        self.recent = [root, *(m for m in self.recent if m != root)][:5]
+
+    def back(self, s):
+        if not self.stack:
+            s.stop()
+            return
+        self.location, s.index, s.top = self.stack.pop()
+        self.refresh()
+
+    def search(self, s):
+        query = s.ask(
+            "Find a project function", self.location.get("query", ""), limit=128
+        )
+        if query and query.strip():
+            if "query" in self.location:
+                self.location = {"query": query.strip()}
+                self.refresh()
+                s.index = s.top = 0
+            else:
+                self.enter(s, {"query": query.strip()})
+
+    def review(self, s, module, name=""):
+        data = self.launcher.respond(
+            {"action": "launcher", "module": module, "name": name}
+        )
+        if "error" in data:
+            s.dialog("Project changed", [data["error"]], "Close", info=True)
+            return
+        self.visited(module)
+        lines = [module]
+        if name:
+            lines += [name + (data["signature"] or ""), data["doc"] or ""]
+            if data["origin"] != f"{module}.{name}":
+                lines.append(f"From {data['origin']}")
+            for field in data["fields"] or []:
+                required = "required" if field["required"] else "optional"
+                details = [
+                    field["name"],
+                    field.get("type") or field.get("control"),
+                    required,
+                ]
+                if field.get("default") is not None:
+                    details.append(f"Default {field['default']}")
+                lines.append(" · ".join(filter(None, details)))
+            if data.get("examples"):
+                lines.append("Example inputs")
+                for example in data["examples"]:
+                    if example["name"]:
+                        lines.append(example["name"])
+                    lines.append(example["inputs"])
+        lines.extend(data["warnings"])
+        lines += [
+            "",
+            "Review source and imports before running.",
+            *data["commands"].values(),
+        ]
+        s.dialog("Static preview", lines, "Close", info=True)
+
+    @property
+    def title(self):
+        if "query" in self.location:
+            return "Results · " + self.location["query"]
+        return self.location.get("module") or "Current project"
+
+    def render(self, s):
+        data = self.data
+        s.shortcut("/", "Search", partial(self.search, s))
+        s.shortcut("F5", "Refresh", self.refresh)
+        if self.stack:
+            s.shortcut("Esc", "Back", partial(self.back, s))
+        if "error" in data:
+            s.paragraph(data["error"])
+        elif "matches" in data:
+            for match in data["matches"]:
+                self.function(s, match)
+            if not data["matches"]:
+                s.paragraph("No matches. Press / to change the search.")
+            if data["truncated"]:
+                s.paragraph("More matches available. Narrow the search with /.")
+            if data["skipped"]:
+                s.paragraph(f"Skipped {data['skipped']} modules.")
+        elif "module" in data:
+            for child in data["modules"]:
+                self.module(s, child)
+            for item in data["functions"]:
+                s.button(item["name"], self.review, s, data["module"], item["name"])
+            if not data["modules"] and not data["functions"]:
+                s.paragraph("No visible modules or functions.")
+            s.button("Review app commands", self.review, s, data["module"])
+        else:
+            for item in data["saved_functions"]:
+                self.function(s, item, "Saved · ")
+            s.button("[/] Find a function", self.search, s)
+            names = [p["name"] for p in data["projects"]]
+            for name in self.pinned:
+                if name in names:
+                    self.module(s, name, "Recent · ")
+            remaining = [name for name in names if name not in self.pinned]
+            if remaining:
+                s.heading("Launch folder")
+                for name in remaining:
+                    self.module(s, name)
+            if not names:
+                s.paragraph(
+                    data.get("notice")
+                    or "No visible modules. Try the new Python starter from F5 in the library."
+                )
+            s.button("How to open this project", self.help, s)
+        s.button("Back", self.back, s)
+
+    def help(self, s):
+        s.dialog(
+            "Launch folder",
+            [self.data["docs"], "hug docs --manual"],
+            "Close",
+            info=True,
+        )
+
+    def function(self, s, item, prefix=""):
+        module, name = item["module"], item["name"]
+        s.button(f"{prefix}{module}.{name}", self.review, s, module, name)
+
+    def module(self, s, name, prefix=""):
+        s.button(prefix + name, self.enter, s, {"module": name, "name": ""})
+
+    def tick(self, s):
+        pass
+
+    def key(self, s, key):
+        pass
+
+
 class Library:
     refreshable = False
 
     def __init__(self, explorer):
         self.objects = None
+        self.browser = ProjectBrowser()
         self.load_catalog(explorer, explorer.request({"action": "inventory"}))
 
     def load_catalog(self, explorer, inventory):
@@ -334,11 +510,27 @@ class Library:
                 "Standard library",
                 "Installed packages",
                 "Open a dotted name",
-                "Local projects and help",
+                "Current project and saves",
                 "Review a new Python starter",
+                "Examples and documentation",
             ],
         )
         if choice is None:
+            return
+        if choice == 5:
+            s.dialog(
+                "Examples and documentation",
+                [
+                    "In the standard library, type math.sqrt and press Enter. Enter 144 for x, then press r to run.",
+                    "For project examples, choose Current project and saves, then / to find a function. Preview shows available public inputs without running code.",
+                    "From your shell:",
+                    "hug docs --manual",
+                    "hug tui --help",
+                    "hug --help",
+                ],
+                "Close",
+                info=True,
+            )
             return
         if choice >= 3:
             self.projects(s, choice == 4)
@@ -387,19 +579,11 @@ class Library:
         s.message = ""
 
     def projects(self, s, create):
-        from ._launcher import Launcher
-
-        launcher = Launcher()
-        info = launcher.respond({"action": "launcher"})
         if not create:
-            lines = [item["command"] for item in info["projects"]]
-            s.dialog(
-                "Local projects · review before running",
-                [*lines, info.get("notice", ""), info["docs"]],
-                "Close",
-                info=True,
-            )
+            self.browser.open(s)
             return
+        launcher = self.browser.launcher
+        info = launcher.respond({"action": "launcher"})
         filename = info["file"]
         if not s.dialog(
             f"Review {filename}", info["create"].splitlines(), "Continue", info=True
@@ -409,17 +593,14 @@ class Library:
             reply = launcher.respond(
                 {"action": "create_project", "review": info["review"]}
             )
-            s.message = (
-                reply.get("error")
-                or f"Saved {filename}. Run hug tui {filename} to open it."
-            )
+            s.message = reply.get("error") or f"Saved {filename} · F5 for projects"
 
     def open_objects(self, s):
         if self.objects is None:
             from ._tui_objects import Objects
             from ._workspace import Workspace
 
-            self.objects = Objects(Workspace())
+            self.objects = Objects(Workspace(), self.browser)
         self.objects.open(s, self.module["name"], self.symbol, self.values)
 
     def close(self):
@@ -540,6 +721,7 @@ class Library:
         if self.constructor:
             parent += "." + self.constructor[0]["name"]
         s.button("Back to " + parent, self.back, s)
+        s.button("[F5] Launcher", self.launcher, s)
         s.heading("Declaration")
         s.paragraph(item["name"] + item["signature"])
         if not item.get("variants"):
@@ -599,10 +781,10 @@ class Library:
                         if self.objects and self.objects.objects:
                             s.message = "[w] Objects · reuse live results"
                         elif s.cols < 41:  # The fourth shortcut no longer fits.
-                            s.message = "Tab to move · [w] Objects for reuse"
+                            s.message = "[w] Objects for reuse · F5 Launcher"
             if self.symbol.get("variants"):
                 s.shortcut("o", "Overloads", partial(self.variant, s))
-        s.shortcut("F5", "Libraries", partial(self.launcher, s))
+        s.shortcut("F5", "Launcher", partial(self.launcher, s))
         if self.recent:
             s.shortcut("h" if self.symbol else "F3", "Recent", partial(self.reopen, s))
         if self.symbol and not self.symbol["reason"]:
@@ -627,7 +809,7 @@ class Library:
         if self.module:
             s.button("Module info  [F2]  " + self.module["origin"], self.about, s)
         if not self.module and not self.query:
-            s.button("[F5] Installed packages, projects and help", self.launcher, s)
+            s.button("F5  Projects, packages, docs", self.launcher, s)
         if self.notice:
             s.paragraph(self.notice)
         name = self.module["name"] if self.module else ""

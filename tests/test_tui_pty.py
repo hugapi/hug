@@ -28,7 +28,8 @@ class Terminal(unittest.TestCase):
                 before = termios.tcgetattr(slave)
                 termios.tcsetwinsize(slave, (24, 80))
                 with subprocess.Popen(
-                    [Path(sys.executable).with_name("hug"), "tui", target],
+                    [Path(sys.executable).with_name("hug"), "tui"]
+                    + ([] if target is None else [target]),
                     env={
                         "HUG_PYTHON": sys.executable,
                         "TERM": "xterm-256color",
@@ -199,6 +200,42 @@ class Terminal(unittest.TestCase):
                 self.send(keys + "\r")
                 self.expect("active=" + expected)
                 self.send("q")
+
+    def test_bare_project_and_named_form_keep_their_starting_screen(self):
+        source = 'def welcome(person: str = "Reader") -> str: return person'
+        for target in (None, ".", "app.py:welcome"):
+            with self.subTest(target=target), self.launch(target, source):
+                self.expect("Person   ‹ Reader ›")
+                self.send("q")
+        with self.launch(None):
+            self.expect("Type to search")
+            self.send("\x1b[21~")
+
+    def test_launcher_back_reopens_the_same_module_and_preserves_the_draft(self):
+        source = '''open("imported", "w")
+def quote(weight: int):
+    """Estimate postage."""
+    open("called", "w")
+    return weight
+'''
+        with self.launch("math.sqrt", source):
+            self.expect("Run math.sqrt")
+            self.send("\r81\r\x1b[15~\t\t\t\r")
+            self.expect("Current project")
+            self.send("\t\r")
+            self.expect("Review app commands")
+            self.send("\x1b")
+            self.expect("Current project")
+            self.send("\r")
+            self.expect("Review app commands")
+            self.send("\r")
+            self.expect("Estimate postage.")
+            self.expect("hug inspect app.py:quote --types")
+            self.send("\x1b\x1b\x1b")
+            self.expect("x  ‹ 81 ›")
+            self.send("q")
+            self.assertFalse((self.project / "imported").exists())
+            self.assertFalse((self.project / "called").exists())
 
     def test_project_navigation_and_write(self):
         sample = Path(__file__).resolve().parents[1] / "examples/household_clock/app.py"

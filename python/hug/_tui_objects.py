@@ -10,7 +10,10 @@ from concurrent.futures import ThreadPoolExecutor, wait
 class Objects:
     refreshable = False
 
-    def __init__(self, workspace):
+    def __init__(self, workspace, browser=None):
+        from ._tui_explorer import ProjectBrowser
+
+        self.browser = browser or ProjectBrowser()
         self.workspace = workspace
         self.objects = []
         self.result = None
@@ -623,7 +626,8 @@ class Objects:
             if self.request(
                 s, "save_function", **plan, filename=filename, digest=preview["digest"]
             ):
-                s.message = f"Saved {filename}. Review with hug inspect {filename}:{plan['name']} --types"
+                self.browser.launcher.remember(filename, plan["name"])
+                s.message = f"F5 review · Saved {filename}"
                 return
 
     def render(self, s):
@@ -754,6 +758,7 @@ class Objects:
         action("p", "Review Python", self.source)
         action("e", "Export Python", self.source, True)
         s.button("[u] Save as function", function)
+        action("F5", "Review project and saves", self.browser.open)
         if self.result:
             action("d", "Release " + self.result["label"], self.clear, "release")
         action("t", "Revoke approvals", self.clear, "revoke")

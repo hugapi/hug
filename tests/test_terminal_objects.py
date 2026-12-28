@@ -234,3 +234,7 @@ class TerminalObjects(unittest.TestCase):
         self.assertIn("    result_2 = result_1.replace(year=year)", review)
         self.assertEqual(len(view.objects), 2)
         self.assertIn("Saved dates.py", s.message)
+        self.assertIn("F5", s.message)
+        self.assertEqual(
+            view.browser.launcher.saved, [{"module": "dates", "name": "move_date"}]
+        )
