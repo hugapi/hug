@@ -1669,7 +1669,7 @@
     "section": "Acceptance",
     "area": "Composition",
     "category": "normative",
-    "description": "Preserve Pillow identity, independent resize and mutation through pixel-equivalent replay.",
+    "description": "Preserve Pillow identity, independent resize and mutation through pixel-equivalent replay. Record the interpreter and observed Pillow distribution.",
     "source": [
       "python/hug/_objects.py"
     ],
@@ -1677,7 +1677,7 @@
     "tests": [
       "tests/test_object_session.py::ObjectTests.test_pillow"
     ],
-    "gap": ""
+    "gap": "Observed versions are not a dependency lock or a reproducibility guarantee."
   },
   {
     "id": "python-operation-export-preview",
@@ -2061,15 +2061,19 @@
     "section": "A later edit with consequences",
     "area": "Applications",
     "category": "guidance",
-    "description": "Transfer a data explorer and independently check a reviewed export.",
+    "description": "Transfer the data explorer, replay adjusted totals, and preserve the original ledger and existing exports on failure.",
     "source": [
       "examples/data_explorer/explorer.py",
       "examples/data_explorer/sales.csv",
-      "python/hug/_bundle.py"
+      "python/hug/_bundle.py",
+      "examples/data_explorer/explorer.report.examples.json",
+      "examples/data_explorer/explorer.hug.toml"
     ],
     "suite": "installed",
     "tests": [
-      "tests/test_workshop_transfers.py::References.test_market"
+      "tests/test_workshop_transfers.py::References.test_market",
+      "tests/test_workshop_transfers.py::References.test_market_scenario_and_recovery",
+      "tests/test_workshop_transfers.py::References.test_market_rejects_bad_ledger_before_export_and_bounds_preview"
     ],
     "gap": "Source bundle only."
   },
@@ -2082,7 +2086,8 @@
     "description": "Transfer the image workshop and compare replayed pixels without overwriting prior output.",
     "source": [
       "examples/image_workshop/workshop.py",
-      "python/hug/_bundle.py"
+      "python/hug/_bundle.py",
+      "examples/image_workshop/workshop.hug.toml"
     ],
     "suite": "installed",
     "tests": [
@@ -2329,7 +2334,7 @@
     "section": "Field selection",
     "area": "Projection",
     "category": "normative",
-    "description": "Hide sensitive DataFrame columns and withhold automatic export.",
+    "description": "Withhold sensitive DataFrame columns and derived Series from previews and automatic exports.",
     "source": [
       "python/hug/_explorer_call.py",
       "python/hug/_local_result.py",
@@ -2479,14 +2484,15 @@
     "section": "Record data dependencies",
     "area": "Authoring",
     "category": "normative",
-    "description": "Save only the reviewed export revision and refuse an occupied path.",
+    "description": "Reject occupied paths and filenames that would shadow an imported module. Keep reviewed metadata stable until the import set changes or the session resets.",
     "source": [
       "python/hug/_workspace.py",
       "python/hug/_objects.py"
     ],
     "suite": "installed",
     "tests": [
-      "tests/test_workspace.py::WorkspaceTests.test_source_save_is_exclusive_and_revision_bound"
+      "tests/test_workspace.py::WorkspaceTests.test_source_save_is_exclusive_and_revision_bound",
+      "tests/test_object_session.py::ObjectTests.test_export_metadata_snapshot_follows_the_import_set"
     ],
     "gap": ""
   },
@@ -3513,13 +3519,14 @@
     "section": "Evidence contract",
     "area": "Tooling",
     "category": "draft",
-    "description": "Reject incomplete, inconsistent or malformed receipts while preserving the rest of the report.",
+    "description": "Reject malformed receipts and conflicting outcomes for one test under equivalent inputs, including filtered reports.",
     "source": [
       "tools/hope_status.py"
     ],
     "suite": "checkout",
     "tests": [
-      "tests/test_hope_status.py::Evidence.test_invalid_receipt_cannot_hide_report_or_imply_pass"
+      "tests/test_hope_status.py::Evidence.test_invalid_receipt_cannot_hide_report_or_imply_pass",
+      "tests/test_hope_status.py::Evidence.test_shared_test_conflict_survives_filters_and_recovers"
     ],
     "gap": ""
   },
@@ -4302,6 +4309,447 @@
     "gap": "Installer evidence only. Does not establish a relocatable runtime."
   },
   {
+    "id": "328-display-choices",
+    "hope": "328",
+    "section": "Explain every suggested control",
+    "area": "Flutter",
+    "category": "normative",
+    "description": "Offer only relevant result conversions for image, bytes, table and array declarations before invocation.",
+    "source": [
+      "flutter/lib/adaptation.dart"
+    ],
+    "suite": "flutter",
+    "tests": [
+      "flutter/test/adaptation_test.dart::Only relevant conversions for Image",
+      "flutter/test/adaptation_test.dart::Only relevant conversions for bytes",
+      "flutter/test/adaptation_test.dart::Only relevant conversions for DataFrame",
+      "flutter/test/adaptation_test.dart::Only relevant conversions for NDArray[Any]"
+    ],
+    "gap": "Widget checks only. Retain real window and browser interactions separately.",
+    "flutter_template": "Only relevant conversions for $hint"
+  },
+  {
+    "id": "interactive-python-objects-consume",
+    "hope": "interactive-python-objects",
+    "section": "Review and display",
+    "area": "Flutter",
+    "category": "draft",
+    "description": "Require explicit approval before consuming iterator items or decoding bytes.",
+    "source": [
+      "flutter/lib/object_workspace.dart"
+    ],
+    "suite": "flutter",
+    "tests": [
+      "flutter/test/object_workspace_test.dart::explicit approval for iterator conversion",
+      "flutter/test/object_workspace_test.dart::explicit approval for bytes conversion"
+    ],
+    "gap": "Widget checks only. Retain real window and browser interactions separately.",
+    "flutter_template": "explicit approval for $kind conversion"
+  },
+  {
+    "id": "interactive-python-objects-item",
+    "hope": "interactive-python-objects",
+    "section": "Review and display",
+    "area": "Flutter",
+    "category": "draft",
+    "description": "Use the live binding for collection item selection and wait for the user to review the key.",
+    "source": [
+      "flutter/lib/object_workspace.dart"
+    ],
+    "suite": "flutter",
+    "tests": [
+      "flutter/test/object_workspace_test.dart::item selection binds the live object and waits for a reviewed key"
+    ],
+    "gap": "Widget checks only. Retain real window and browser interactions separately."
+  },
+  {
+    "id": "interactive-python-objects-none",
+    "hope": "interactive-python-objects",
+    "section": "Keep the receiver",
+    "area": "Flutter",
+    "category": "draft",
+    "description": "Explain a save returning None and offer to inspect the retained receiver without invoking save again.",
+    "source": [
+      "flutter/lib/object_workspace.dart"
+    ],
+    "suite": "flutter",
+    "tests": [
+      "flutter/test/object_workspace_test.dart::successful save returns None and offers inspection without replay"
+    ],
+    "gap": "Widget checks only. Retain real window and browser interactions separately."
+  },
+  {
+    "id": "311-proof",
+    "hope": "311",
+    "section": "Style the same screen at several sizes",
+    "area": "Flutter",
+    "category": "normative",
+    "description": "Reflow a pair of private image previews without replaying the form and retain selectable text when a preview is malformed or oversized.",
+    "source": [
+      "flutter/lib/controls.dart",
+      "flutter/lib/image_proof.dart"
+    ],
+    "suite": "flutter",
+    "tests": [
+      "flutter/test/image_proof_test.dart::Reflow keeps both images and text without another call",
+      "flutter/test/image_proof_test.dart::Malformed and oversized previews leave selectable text"
+    ],
+    "gap": "Widget checks only. Retain real window and browser interactions separately."
+  },
+  {
+    "id": "317-proof",
+    "hope": "317",
+    "section": "Switch views without expanding disclosure",
+    "area": "Projection",
+    "category": "normative",
+    "description": "Keep bounded, metadata-free Pillow snapshots confined to successful private forms. Reject unsupported inputs and ignore late captures.",
+    "source": [
+      "python/hug/_image_proof.py",
+      "flutter/runtime.py"
+    ],
+    "suite": "installed",
+    "tests": [
+      "tests/test_image_proof.py::ImageProof.test_snapshot_is_bounded_without_metadata_or_late_changes",
+      "tests/test_image_proof.py::ImageProof.test_unsupported_input_and_limits",
+      "tests/test_image_proof.py::ImageProof.test_only_successful_private_form_gets_images"
+    ],
+    "gap": "Requires Pillow. Renderer sessions are separate from HTTP and MCP projection."
+  },
+  {
+    "id": "311-numeric",
+    "hope": "311",
+    "section": "A useful default for every state",
+    "area": "Presentation",
+    "category": "normative",
+    "description": "Display exact NumPy numeric and boolean scalars while leaving subclasses with custom hooks opaque.",
+    "source": [
+      "python/hug/_presentation_objects.py"
+    ],
+    "suite": "installed",
+    "tests": [
+      "tests/test_object_adapters.py::ResultAdapters.test_numeric_scalars_keep_value_without_custom_display_hooks"
+    ],
+    "gap": "Requires NumPy. With pandas, checks a table sum too."
+  },
+  {
+    "id": "305-numeric-inheritance",
+    "hope": "305",
+    "section": "Where inference stops",
+    "area": "Binding",
+    "category": "normative",
+    "description": "Resolve inherited int and float construction only for supported direct bases and reject changed live slots before entry.",
+    "source": [
+      "python/hug/_installed.py",
+      "python/hug/_installed_call.py",
+      "python/hug/_typeshed/builtins.pyi"
+    ],
+    "suite": "installed",
+    "tests": [
+      "tests/test_library_binding.py::LibraryBinding.test_inherited_numeric_constructor_and_method",
+      "tests/test_library_binding.py::LibraryBinding.test_unverified_numeric_base_stays_unavailable",
+      "tests/test_library_binding.py::LibraryBinding.test_live_numeric_slot_change_stops_before_construction"
+    ],
+    "gap": ""
+  },
+  {
+    "id": "327-stub-author",
+    "hope": "327",
+    "section": "Test an expectation independently",
+    "area": "Examples",
+    "category": "normative",
+    "description": "Refuse direct replay as stub verification and keep ordinary saved assertions when the stub adds no required input evidence.",
+    "source": [
+      "python/hug/_save_example.py"
+    ],
+    "suite": "installed",
+    "tests": [
+      "tests/test_save_example.py::SaveExample.test_stubbed_run_cannot_report_a_false_adapter_pass"
+    ],
+    "gap": ""
+  },
+  {
+    "id": "327-stub-guidance",
+    "hope": "327",
+    "section": "One description, different uses",
+    "area": "Examples",
+    "category": "normative",
+    "description": "Keep example checking, documentation and help consistent with adjacent declarations. Report stale evidence and recommend an interface plan.",
+    "source": [
+      "crates/hug-cli/src/main.rs",
+      "crates/hug-cli/src/static_tools.rs",
+      "crates/hug-source/src/parse/checks.rs"
+    ],
+    "suite": "installed",
+    "tests": [
+      "tests/test_adjacent_consistency.py::AdjacentConsistency.test_saved_checks_and_guidance_share_the_inspected_contract",
+      "tests/test_adjacent_consistency.py::AdjacentConsistency.test_help_and_run_report_only_unresolved_warnings"
+    ],
+    "gap": ""
+  },
+  {
+    "id": "304-decorated",
+    "hope": "304",
+    "section": "One fixture for every adapter",
+    "area": "Binding",
+    "category": "normative",
+    "description": "Open a named decorated quote with adjacent controls, keep examples inert until submission and decline mismatched or unsafe declarations.",
+    "source": [
+      "crates/hug-cli/src/library.rs",
+      "crates/hug-source/src/adaptive.rs",
+      "crates/hug-source/src/parse.rs",
+      "crates/hug-source/src/parse/adjacent.rs",
+      "flutter/runtime.py"
+    ],
+    "suite": "installed",
+    "tests": [
+      "flutter/test_runtime.py::InstalledBridge.test_named_adjacent_example_is_reviewed_before_import",
+      "flutter/test_runtime.py::InstalledBridge.test_named_stub_form_loads_only_typed_example_inputs"
+    ],
+    "gap": "Installed bridge protocol only. Does not launch Flutter."
+  },
+  {
+    "id": "320-postcards",
+    "hope": "320",
+    "section": "Check one promise through selected adapters",
+    "area": "Adapters",
+    "category": "normative",
+    "description": "Detect a changed result and restore the expected answer in seven adapters for local, external, stub, method and image workflows. Reject malformed image inputs before import.",
+    "source": [
+      "benchmarks/ecosystem/postcards.py",
+      "tests/test_fixture_sessions.py",
+      "python/hug/_fixture_sessions.py",
+      "python/hug/_fixture_mcp.py",
+      "python/hug/_fixture_plan.py",
+      "examples/postcards/cards.py",
+      "examples/postcards/file.py",
+      "examples/postcards/file.pyi",
+      "examples/postcards/cards.sheets.hug.json",
+      "examples/postcards/cards.address.hug.json",
+      "examples/postcards/cards.postmark.hug.json",
+      "examples/postcards/cards.proof.hug.json",
+      "examples/postcards/file.quote.hug.json"
+    ],
+    "suite": "installed",
+    "tests": [
+      "tests/test_postcards.py::Postcards.test_reject_invalid_strip_before_import",
+      "tests/test_postcards.py::Postcards.test_detect_and_restore"
+    ],
+    "gap": "Needs curses, Flutter, MCP, Pillow and idna. Session checks do not demonstrate rendered interaction."
+  },
+  {
+    "id": "320-generated",
+    "hope": "320",
+    "section": "Exercise both starting points",
+    "area": "Adapters",
+    "category": "normative",
+    "description": "Adapt idna encoding, date construction with isoformat and a JSON-input mean, then plan and check the saved wrappers through seven adapters.",
+    "source": [
+      "benchmarks/ecosystem/postcards.py",
+      "tests/test_fixture_sessions.py",
+      "python/hug/_fixture_sessions.py",
+      "python/hug/_fixture_mcp.py",
+      "python/hug/_fixture_plan.py",
+      "python/hug/_adapt.py"
+    ],
+    "suite": "installed",
+    "tests": [
+      "tests/test_postcards.py::Postcards.test_generated_applications"
+    ],
+    "gap": "Requires curses, Flutter, MCP and idna. Programmatic sessions only."
+  },
+  {
+    "id": "336-postcards",
+    "hope": "336",
+    "section": "Interaction contract",
+    "area": "Terminal",
+    "category": "normative",
+    "description": "Enter colors through the terminal list editor, run the postcard proof and scroll to its last swatch. Submit the named adjacent quote from the keyboard.",
+    "source": [
+      "examples/postcards/cards.py",
+      "examples/postcards/file.py",
+      "examples/postcards/file.pyi",
+      "python/hug/tui.py",
+      "flutter/runtime.py"
+    ],
+    "suite": "installed",
+    "tests": [
+      "tests/test_tui_pty.py::Terminal.test_postcard_proof_list_and_scrolled_result",
+      "tests/test_tui_pty.py::Terminal.test_postcard_adjacent_quote"
+    ],
+    "gap": "POSIX pseudo-terminal with Pillow. No physical terminal claim."
+  },
+  {
+    "id": "executable-hope-verification-variants",
+    "hope": "executable-hope-verification",
+    "section": "Evidence contract",
+    "area": "Tooling",
+    "category": "draft",
+    "description": "Check the declared widget title and each named loop value before running exact cases.",
+    "source": [
+      "tools/hope_status.py"
+    ],
+    "suite": "checkout",
+    "tests": [
+      "tests/test_hope_status.py::Evidence.test_parameterized_widget_requires_each_named_case"
+    ],
+    "gap": "Literal title templates with a single variable only. Runtime reporting still requires the exact expanded test name."
+  },
+  {
+    "id": "executable-hope-verification-paint",
+    "hope": "executable-hope-verification",
+    "section": "Evidence contract",
+    "area": "Tooling",
+    "category": "draft",
+    "description": "Detect a corrupt or blank PNG even when the interaction driver reports success. Keep a nonblank capture pending manual assessment.",
+    "source": [
+      "tools/hope_status.py"
+    ],
+    "suite": "checkout",
+    "tests": [
+      "tests/test_hope_status.py::Evidence.test_blank_render_does_not_support_a_successful_driver"
+    ],
+    "gap": "Optional --check-renders requires Pillow."
+  },
+  {
+    "id": "317-table-preview",
+    "hope": "317",
+    "section": "Switch views without expanding disclosure",
+    "area": "Projection",
+    "category": "normative",
+    "description": "Only a successful opted-in local form can attach a bounded table. Reject private or inconsistent rows without display hooks and preserve a declared record projection.",
+    "source": [
+      "python/hug/_table_proof.py",
+      "flutter/runtime.py"
+    ],
+    "suite": "installed",
+    "tests": [
+      "tests/test_table_proof.py::TableProof.test_snapshot_keeps_public_order_and_one_submission",
+      "tests/test_table_proof.py::TableProof.test_refuse_whole_preview_without_running_user_hooks",
+      "tests/test_table_proof.py::TableProof.test_only_local_success_can_attach_records"
+    ],
+    "gap": ""
+  },
+  {
+    "id": "interactive-python-objects-paging",
+    "hope": "interactive-python-objects",
+    "section": "Review and display",
+    "area": "Presentation",
+    "category": "draft",
+    "description": "Keep nested collection previews bounded while preserving sibling indices on later pages and withholding sensitive keys.",
+    "source": [
+      "python/hug/_presentation_objects.py"
+    ],
+    "suite": "installed",
+    "tests": [
+      "tests/test_workspace.py::PresentationTests.test_collection_pages_keep_indices_and_reserve_space_for_siblings"
+    ],
+    "gap": ""
+  },
+  {
+    "id": "319-unresolved",
+    "hope": "319",
+    "section": "Evidence and reporting",
+    "area": "Review",
+    "category": "normative",
+    "description": "Locate changed constructor and method stubs without copying defaults. Report an unresolved selection when the reviewed method disappears.",
+    "source": [
+      "python/hug/_review.py",
+      "python/hug/_review_changes.py"
+    ],
+    "suite": "installed",
+    "tests": [
+      "tests/test_review_changes.py::ApplicationReview.test_method_and_constructor_stub_changes_and_missing_selection"
+    ],
+    "gap": ""
+  },
+  {
+    "id": "330-form-focus",
+    "hope": "330",
+    "section": "One application across device sizes",
+    "area": "Flutter",
+    "category": "normative",
+    "description": "Keep the first optional constructor operand visible and preserve keyboard traversal within the selected method form.",
+    "source": [
+      "flutter/lib/explorer.dart"
+    ],
+    "suite": "flutter",
+    "tests": [
+      "flutter/test/explorer_test.dart::first optional constructor field stays in the main form"
+    ],
+    "gap": "Widget checks only. Retain real window and browser interactions separately."
+  },
+  {
+    "id": "329-return-focus",
+    "hope": "329",
+    "section": "Open the application",
+    "area": "Flutter",
+    "category": "normative",
+    "description": "Return to the library search field after catalog navigation without handing focus to the Objects button.",
+    "source": [
+      "flutter/lib/explorer.dart",
+      "flutter/lib/catalog_picker.dart"
+    ],
+    "suite": "flutter",
+    "tests": [
+      "flutter/test/explorer_test.dart::Modules returns focus without reusing its button for Objects",
+      "flutter/test/launcher_test.dart::returning to the library focuses the existing search field"
+    ],
+    "gap": "Widget checks only. Retain real window and browser interactions separately."
+  },
+  {
+    "id": "328-evidence",
+    "hope": "328",
+    "section": "Evidence before release",
+    "area": "Tooling",
+    "category": "guidance",
+    "description": "Keep the frozen target list and exact holdout inputs separate from successful generated methods.",
+    "source": [
+      "tools/compatibility_report.py"
+    ],
+    "suite": "checkout",
+    "tests": [
+      "tests/test_compatibility_report.py::CompatibilityReport.test_rejects_changed_manifest_and_duplicate_or_missing_targets",
+      "tests/test_compatibility_report.py::CompatibilityReport.test_holdout_requires_original_lock_inputs_and_exact_expectations",
+      "tests/test_compatibility_report.py::CompatibilityReport.test_generated_method_does_not_change_original_score"
+    ],
+    "gap": "Synthetic report fixtures. No additional live compatibility claim."
+  },
+  {
+    "id": "320-render-report",
+    "hope": "320",
+    "section": "Check one promise through selected adapters",
+    "area": "Tooling",
+    "category": "guidance",
+    "description": "Keep rendered and session evidence separate and retain interruptions, source and denominators through retries.",
+    "source": [
+      "tools/compatibility_report.py"
+    ],
+    "suite": "checkout",
+    "tests": [
+      "tests/test_compatibility_report.py::CompatibilityReport.test_rendered_modules_are_deduplicated_and_session_is_separate",
+      "tests/test_compatibility_report.py::CompatibilityReport.test_rendered_retries_do_not_erase_interruptions",
+      "tests/test_compatibility_report.py::CompatibilityReport.test_rendered_objects_retain_their_source_and_denominator"
+    ],
+    "gap": "Synthetic report fixtures. No additional live compatibility claim."
+  },
+  {
+    "id": "314-offline-report",
+    "hope": "314",
+    "section": "Explain the limits of the evidence",
+    "area": "Tooling",
+    "category": "guidance",
+    "description": "Distinguish stale inputs in offline compatibility reports and escape receipt text without loading external assets.",
+    "source": [
+      "tools/compatibility_report.py"
+    ],
+    "suite": "checkout",
+    "tests": [
+      "tests/test_compatibility_report.py::CompatibilityReport.test_recounts_results_and_labels_stale_sources_without_payloads",
+      "tests/test_compatibility_report.py::CompatibilityReport.test_no_external_assets_and_escaped_evidence"
+    ],
+    "gap": "Synthetic report fixtures. No additional live compatibility claim."
+  },
+  {
     "id": "0-index",
     "hope": "0",
     "section": "Reading the record",
@@ -4337,14 +4785,18 @@
     "section": "Hug 3 decision",
     "area": "Architecture",
     "category": "normative",
-    "description": "Keep independently testable interfaces in one Rust workspace.",
+    "description": "Keep Studio out of the core distribution and allow native help without starting Python.",
     "source": [
-      "Cargo.toml"
+      "setup.py",
+      "pyproject.toml",
+      "crates/hug-cli/src/main.rs"
     ],
-    "suite": "review",
-    "tests": [],
-    "gap": "Run each adapter in isolation and inspect optional dependency boundaries.",
-    "state": "Implemented but unverified"
+    "suite": "installed",
+    "tests": [
+      "tests/test_designer_packaging.py::DesignerIsolation.test_hug_owns_neither_designer_package_nor_executable",
+      "tests/test_packaging.py::InstalledPackageTests.test_help_needs_no_interpreter"
+    ],
+    "gap": "Checks package ownership and the help path, not every optional adapter."
   },
   {
     "id": "8-style",
@@ -4481,7 +4933,7 @@
     ],
     "suite": "review",
     "tests": [],
-    "gap": "Recheck the adjacent-stub quote across inspection, adapters and rendered hosts.",
+    "gap": "Exercise the same unsupported decorator and stale stub in real hosts. The installed bridge refusal only covers its tested path.",
     "state": "Partial"
   },
   {
@@ -4505,14 +4957,16 @@
     "section": "Command behavior",
     "area": "CLI",
     "category": "normative",
-    "description": "Show correction paths for unavailable optional hosts.",
+    "description": "When Studio is unavailable, ignore project shadows and explain interpreter selection and the preview alternative.",
     "source": [
-      "crates/hug-cli/src/help.rs"
+      "crates/hug-cli/src/designer.rs",
+      "crates/hug-cli/src/main.rs"
     ],
-    "suite": "review",
-    "tests": [],
-    "gap": "Exercise a core-only environment before importing a selected project.",
-    "state": "Implemented but unverified"
+    "suite": "installed",
+    "tests": [
+      "tests/test_designer_launch.py::DesignerLaunchTests.test_missing_editor_ignores_project_shadow"
+    ],
+    "gap": "Isolated missing editor fixture. Other optional host diagnostics require separate checks."
   },
   {
     "id": "307-local",
@@ -4730,16 +5184,18 @@
     "section": "Evidence",
     "area": "Flutter",
     "category": "normative",
-    "description": "Exercise the same application in desktop and web Flutter.",
+    "description": "Load the adjacent quote example and submit 10 with International selected in desktop and web Flutter. Both should show 45.0.",
     "source": [
       "flutter/runtime.py",
       "flutter/lib/application.dart",
       "flutter/lib/controls.dart",
-      "flutter/lib/pipe.dart"
+      "examples/postcards/file.py",
+      "examples/postcards/file.pyi",
+      "examples/postcards/file.quote.hug.json"
     ],
     "suite": "manual",
     "tests": [],
-    "gap": "Run a real desktop journey and a distinct Chromium journey with screenshots.",
+    "gap": "Use flutter/check_postcards.py --quote on each host. Record both captures and any unexpected submissions.",
     "state": "Manual verification required",
     "renders": [
       "native",
@@ -4980,5 +5436,48 @@
     "tests": [],
     "gap": "Human assessment of relevance remains necessary even when a runner succeeds.",
     "state": "Draft"
+  },
+  {
+    "id": "326-proof",
+    "hope": "326",
+    "section": "Evidence before release",
+    "area": "Flutter",
+    "category": "example",
+    "description": "Compare all three postcard swatches from one submission in a native window and a narrow browser.",
+    "source": [
+      "flutter/runtime.py",
+      "flutter/lib/application.dart",
+      "flutter/lib/controls.dart",
+      "examples/postcards/cards.py",
+      "examples/postcards/cards.proof.hug.json"
+    ],
+    "suite": "manual",
+    "tests": [],
+    "gap": "Run flutter/check_postcards.py with and without --native and inspect the full result, keyboard access and clipping.",
+    "state": "Manual verification required",
+    "renders": [
+      "native",
+      "web"
+    ]
+  },
+  {
+    "id": "336-ledger",
+    "hope": "336",
+    "section": "Interaction contract",
+    "area": "Terminal",
+    "category": "example",
+    "description": "Filter and adjust the fictional ledger from the keyboard, scroll the table and check the exported rows against the displayed total.",
+    "source": [
+      "examples/data_explorer/explorer.py",
+      "examples/data_explorer/explorer.hug.toml",
+      "examples/data_explorer/sales.csv",
+      "python/hug/tui.py",
+      "flutter/runtime.py"
+    ],
+    "suite": "installed",
+    "tests": [
+      "tests/test_tui_pty.py::Terminal.test_market_table_and_filtered_export"
+    ],
+    "gap": "Requires a POSIX pseudo-terminal and pandas."
   }
 ]
