@@ -1,0 +1,96 @@
+{
+  "idna": {
+    "idna.encode": ["example.com"],
+    "idna.decode": ["xn--bcher-kva.org"],
+    "idna.uts46_remap": ["Example.COM"]
+  },
+  "attrs": {
+    "attrs.validators.ge": [3],
+    "attrs.converters.to_bool": ["yes"]
+  },
+  "Pillow": {
+    "PIL.ImageColor.getrgb": ["#804020"],
+    "PIL.ImageColor.getcolor": ["red", "RGBA"],
+    "PIL.Image.new": ["RGB", [2, 3], "blue"]
+  },
+  "numpy": {
+    "numpy.sqrt": [144],
+    "numpy.mean": [[2, 4, 6]],
+    "numpy.array": [[1, 2, 3]],
+    "numpy.add": [[1, 2], [3, 4]]
+  },
+  "pandas": {
+    "pandas.DataFrame": [{"count": [1, 2]}],
+    "pandas.to_datetime": ["2024-02-29"],
+    "pandas.isna": [[1, null, 3]]
+  },
+  "python-dateutil": {
+    "dateutil.parser.isoparse": ["2024-01-02T03:04:05Z"],
+    "dateutil.parser.parse": ["Jan 2 2024"],
+    "dateutil.easter.easter": [2024]
+  },
+  "PyYAML": {
+    "yaml.safe_load": ["colors: [red, blue]"],
+    "yaml.safe_dump": [{"count": 2}]
+  },
+  "packaging": {
+    "packaging.version.parse": ["1.2rc3"],
+    "packaging.version.Version": ["1.0.0"],
+    "packaging.utils.canonicalize_name": ["My_Package"]
+  },
+  "humanize": {
+    "humanize.intcomma": [12345],
+    "humanize.naturalsize": [1234567],
+    "humanize.ordinal": [21]
+  },
+  "more-itertools": {
+    "more_itertools.chunked": [[1, 2, 3], 2],
+    "more_itertools.first": [[4, 5]],
+    "more_itertools.distinct_permutations": ["aba"]
+  },
+  "toolz": {
+    "toolz.frequencies": ["banana"],
+    "toolz.merge": [{"a": 1}, {"b": 2}],
+    "toolz.partition_all": [2, [1, 2, 3]]
+  },
+  "Babel": {
+    "babel.numbers.format_decimal": [1234, "#,##0", "en_US"],
+    "babel.numbers.parse_decimal": ["1.234,50", "de_DE"],
+    "babel.core.Locale": ["fr", "FR"]
+  },
+  "pint": {
+    "pint.Quantity": ["2 meter"],
+    "pint.Unit": ["kilogram"]
+  },
+  "msgpack": {
+    "msgpack.packb": [{"name": "Ada"}],
+    "msgpack.Packer": []
+  },
+  "pendulum": {
+    "pendulum.date": [2024, 2, 29],
+    "pendulum.duration": [2],
+    "pendulum.parse": ["2024-02-29T12:00:00Z"]
+  },
+  "rich": {
+    "rich.markup.escape": ["[blue]hello"],
+    "rich.text.Text": ["hello"],
+    "rich.color.Color.parse": ["red"]
+  },
+  "beautifulsoup4": {
+    "bs4.BeautifulSoup": ["<p>Hello</p>", "html.parser"],
+    "bs4.dammit.UnicodeDammit": ["café"]
+  },
+  "pydantic": {
+    "pydantic.HttpUrl": ["https://example.com/"],
+    "pydantic.SecretStr": ["fictional"]
+  },
+  "jinja2": {
+    "jinja2.Template": ["Hello {{ name }}"],
+    "jinja2.utils.url_quote": ["two words"]
+  },
+  "tomlkit": {
+    "tomlkit.parse": ["count = 2"],
+    "tomlkit.dumps": [{"count": 2}],
+    "tomlkit.string": ["hello"]
+  }
+}
