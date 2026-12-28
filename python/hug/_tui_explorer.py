@@ -26,6 +26,7 @@ class Library:
     refreshable = False
 
     def __init__(self, explorer):
+        self.objects = None
         self.explorer = explorer
         inventory = explorer.request({"action": "inventory"})
         if error := inventory.get("error"):
@@ -303,6 +304,19 @@ class Library:
         self.approvals.discard(self.approval_key())
         s.message = "Approval cleared. The next run will ask again."
 
+    def open_objects(self, s):
+        if self.objects is None:
+            from ._tui_objects import Objects
+            from ._workspace import Workspace
+
+            self.objects = Objects(Workspace())
+        self.objects.open(s, self.module["name"], self.symbol)
+
+    def close(self):
+        if self.objects is not None:
+            self.objects.workspace.close()
+            self.objects = None
+
     def run(self, s):
         if self.external and self.approval_key() not in self.approvals:
             choice = s.confirm_library(
@@ -375,6 +389,13 @@ class Library:
             if not self.external:
                 s.paragraph("Run imports this module and calls Python locally.")
             s.button("Run " + self.title + "  [r]", self.run, s)
+            if item["kind"] in {"function", "class"}:
+                s.shortcut("w", "Objects", partial(self.open_objects, s))
+                s.button(
+                    "Objects · keep results, use methods and export Python  [w]",
+                    self.open_objects,
+                    s,
+                )
             if self.external and self.approval_key() in self.approvals:
                 s.shortcut("t", "Forget approval", partial(self.forget_approval, s))
                 s.button(

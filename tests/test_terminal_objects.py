@@ -1,0 +1,123 @@
+"""Local object actions stay separate from one-shot calls and public APIs."""
+
+import subprocess
+import sys
+import tempfile
+import unittest
+from pathlib import Path
+from unittest.mock import Mock
+
+from hug._explorer import Explorer
+from hug._tui_explorer import Library
+from hug._tui_objects import Objects
+
+
+class TerminalObjects(unittest.TestCase):
+    def setUp(self):
+        self.screen = Mock(rows=[])
+        self.screen.confirm_library.return_value = "once"
+        self.screen.confirm.return_value = True
+
+    def view(self, module, name):
+        from hug._workspace import Workspace
+
+        workspace = Workspace()
+        self.addCleanup(workspace.close)
+        view = Objects(workspace)
+        view.module = module
+        view.symbol = {"name": name, "signature": "()"}
+        view.prepare()
+        return view
+
+    def test_browse_only_and_one_shot_are_separate(self):
+        view = Library(Explorer("os.system"))
+        view.render(self.screen)
+        self.assertFalse(
+            any(call.args[0] == "w" for call in self.screen.shortcut.call_args_list)
+        )
+        self.assertIsNone(view.objects)
+        view = Library(Explorer("datetime.date"))
+        view.render(self.screen)
+        self.assertTrue(
+            any(call.args[0] == "w" for call in self.screen.shortcut.call_args_list)
+        )
+        self.assertIsNone(view.objects)
+
+    def test_bad_json_and_denial_never_send(self):
+        workspace = Mock()
+        view = Objects(workspace)
+        view.module = "datetime"
+        view.symbol = {"name": "date"}
+        view.prepare()
+        for invalid in ["{}", "[1,", "[" * 2000]:
+            self.screen.ask.return_value = invalid
+            view.edit(self.screen, "args")
+            self.assertEqual(view.args, [])
+            self.assertIn("JSON array", self.screen.message)
+        self.screen.confirm_library.return_value = None
+        view.run(self.screen)
+        workspace.request.assert_not_called()
+
+    def test_date_method_failure_keeps_inputs_without_retry(self):
+        s = self.screen
+        view = self.view("datetime", "date")
+        view.args = [2024, 2, 29]
+        view.label = "original"
+        view.run(s)
+        self.assertIn("2024-02-29", view.result["preview"]["text"])
+        s.ask.return_value = "replace"
+        view.method_choice(s)
+        view.kwargs = {"year": 2025}
+        view.run(s)
+        s.dialog.assert_called_once()
+        self.assertEqual(len(view.objects), 1)
+        self.assertEqual(view.method, "replace")
+        self.assertEqual(view.kwargs, {"year": 2025})
+
+    def test_date_export_and_release(self):
+        s = self.screen
+        view = self.view("datetime", "date")
+        view.args = [2024, 2, 29]
+        view.label = "original"
+        view.run(s)
+        s.ask.return_value = "replace"
+        view.method_choice(s)
+        view.kwargs = {"year": 2028}
+        view.label = "later"
+        view.run(s)
+        self.assertIn("2028-02-29", view.result["preview"]["text"])
+        s.choose.return_value = 0
+        view.pick(s)
+        self.assertEqual(view.result["label"], "original")
+        view.clear(s, "release")
+        self.assertEqual([item["label"] for item in view.objects], ["later"])
+        with tempfile.TemporaryDirectory() as folder:
+            path = Path(folder, "replay.py")
+            s.ask.return_value = str(path)
+            view.source(s, True)
+            self.assertNotIn("2025", path.read_text())
+            self.assertEqual(path.stat().st_mode & 0o777, 0o600)
+            with path.open("a") as file:
+                file.write("\nprint(original, later)\n")
+            view.source(s, True)
+            self.assertIn("Could not create", s.message)
+            replay = subprocess.check_output([sys.executable, "-I", path], text=True)
+            self.assertEqual(replay.strip(), "2024-02-29 2028-02-29")
+        view.clear(s, "reset")
+        self.assertFalse(view.objects)
+
+    def test_append_retained_value_and_revoke_session(self):
+        s = self.screen
+        view = self.view("collections", "Counter")
+        s.confirm_library.return_value = "session"
+        view.args = [["pear", "pear"]]
+        view.run(s)
+        s.choose.return_value = 0
+        view.pick(s, True)
+        view.run(s)
+        self.assertEqual(len(view.objects), 2)
+        self.assertIn("pear", str(view.result["preview"]))
+        s.confirm_library.assert_called_once()
+        view.clear(s, "revoke")
+        view.run(s)
+        self.assertEqual(s.confirm_library.call_count, 2)

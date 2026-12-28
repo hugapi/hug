@@ -1439,7 +1439,10 @@ def main():
                 library = Library(Explorer(target))
             except ValueError as exc:
                 parser.error(clean(exc))
-            return curses.wrapper(lambda window: Screen(window).loop(library))
+            try:
+                return curses.wrapper(lambda window: Screen(window).loop(library))
+            finally:
+                library.close()
         return runtime.main(terminal=run)
     except AccessEnded:
         parser.error(
