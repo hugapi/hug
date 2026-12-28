@@ -8357,5 +8357,230 @@
       "crates/hug-source/tests/visual.rs::reset_retires_only_generated_visual_lines"
     ],
     "gap": "Source planning only. Does not measure effort or exercise an editor host."
+  },
+  {
+    "id": "304-dataclass-construction",
+    "hope": "304",
+    "section": "Describe once, bind at the boundary",
+    "area": "Callables",
+    "category": "normative",
+    "description": "Agree on direct scalar dataclass constructor inputs with or without a sibling signature. Require approval before import and reject source or stub drift.",
+    "source": [
+      "python/hug/_installed.py",
+      "python/hug/_object_description.py",
+      "python/hug/_explorer_call.py",
+      "python/hug/_objects.py"
+    ],
+    "suite": "installed",
+    "tests": [
+      "tests/test_dataclass_forms.py::DataclassForms.test_generated_initializer",
+      "tests/test_dataclass_forms.py::DataclassForms.test_generated_initializer_with_adjacent_signature"
+    ],
+    "gap": "Synthetic installed dataclass and local session."
+  },
+  {
+    "id": "304-dataclass-order",
+    "hope": "304",
+    "section": "Binding rules",
+    "area": "Callables",
+    "category": "normative",
+    "description": "Honor an explicit initializer before fields. Preserve required keyword-only parameters, omitted defaults and false when a later argument is supplied.",
+    "source": [
+      "python/hug/_installed.py",
+      "python/hug/_object_description.py",
+      "python/hug/_explorer_call.py",
+      "python/hug/_objects.py"
+    ],
+    "suite": "installed",
+    "tests": [
+      "tests/test_dataclass_forms.py::DataclassForms.test_explicit_initializer_takes_priority_over_fields",
+      "tests/test_dataclass_forms.py::DataclassForms.test_keyword_only_order_and_required_fields",
+      "tests/test_dataclass_forms.py::DataclassForms.test_false_default_and_omitted_positional_gap"
+    ],
+    "gap": ""
+  },
+  {
+    "id": "305-dataclass-limits",
+    "hope": "305",
+    "section": "A record through its lifecycle",
+    "area": "Callables",
+    "category": "normative",
+    "description": "Do not guess constructor fields for disabled, factory-based or ambiguous dataclasses. Refuse unsupported or private fields without importing the module.",
+    "source": [
+      "python/hug/_installed.py",
+      "python/hug/_object_description.py",
+      "python/hug/_explorer_call.py",
+      "python/hug/_objects.py"
+    ],
+    "suite": "installed",
+    "tests": [
+      "tests/test_dataclass_forms.py::DataclassForms.test_ambiguous_declarations_do_not_guess_inputs",
+      "tests/test_dataclass_forms.py::DataclassForms.test_unsupported_field_abandons_the_entire_form"
+    ],
+    "gap": "Import-free catalog fixture. Does not test lifecycle persistence or nested record editing."
+  },
+  {
+    "id": "328-dataclass-origin",
+    "hope": "328",
+    "section": "Find the right code",
+    "area": "Discovery",
+    "category": "normative",
+    "description": "Withhold inferred dataclass inputs for shadowed names, unsupported imports and class aliases even when the direct class has a signature.",
+    "source": [
+      "python/hug/_installed.py",
+      "python/hug/_object_description.py"
+    ],
+    "suite": "installed",
+    "tests": [
+      "tests/test_dataclass_forms.py::DataclassForms.test_unverified_imports_and_shadowed_names",
+      "tests/test_dataclass_forms.py::DataclassForms.test_class_alias_does_not_inherit_inference"
+    ],
+    "gap": "Static form evidence only."
+  },
+  {
+    "id": "interactive-python-objects-terminal-item",
+    "hope": "interactive-python-objects",
+    "section": "Review and display",
+    "area": "Terminal",
+    "category": "draft",
+    "description": "Review a quoted dictionary key and a negative list index separately against retained objects. Keep labels in prompts and record each selection in exported Python.",
+    "source": [
+      "python/hug/_tui_objects.py",
+      "python/hug/_workspace.py",
+      "python/hug/_objects.py"
+    ],
+    "suite": "installed",
+    "tests": [
+      "tests/test_terminal_selection.py::TerminalSelection.test_quoted_key_then_negative_index_are_independent_calls"
+    ],
+    "gap": "Real workspace with a simulated terminal screen."
+  },
+  {
+    "id": "interactive-python-objects-terminal-item-retry",
+    "hope": "interactive-python-objects",
+    "section": "Review and display",
+    "area": "Terminal",
+    "category": "draft",
+    "description": "Keep history intact after invalid or cancelled selection. Preserve the method draft after a missing key and require fresh approval on retry.",
+    "source": [
+      "python/hug/_tui_objects.py",
+      "python/hug/_workspace.py",
+      "python/hug/_objects.py"
+    ],
+    "suite": "installed",
+    "tests": [
+      "tests/test_terminal_selection.py::TerminalSelection.test_cancel_and_invalid_keys_leave_history_unchanged",
+      "tests/test_terminal_selection.py::TerminalSelection.test_failed_lookup_preserves_method_and_requires_fresh_review"
+    ],
+    "gap": "Real workspace with a simulated terminal screen."
+  },
+  {
+    "id": "317-markup-fragments",
+    "hope": "317",
+    "section": "Switch views without expanding disclosure",
+    "area": "Projection",
+    "category": "normative",
+    "description": "Keep small mixed-content HTML fragments as local text without calling formatters. Withhold attributes, scripts, comments, excessive content, cycles and foreign nodes.",
+    "source": [
+      "python/hug/_local_result.py",
+      "python/hug/_explorer_call.py"
+    ],
+    "suite": "installed",
+    "tests": [
+      "tests/test_markup_preview.py::MarkupPreview.test_mixed_content_and_entities_without_formatters",
+      "tests/test_markup_preview.py::MarkupPreview.test_decline_partial_or_sensitive_documents",
+      "tests/test_markup_preview.py::MarkupPreview.test_decline_cycles_and_user_owned_nodes"
+    ],
+    "gap": "Requires Beautiful Soup. Tests local preview data, not browser rendering."
+  },
+  {
+    "id": "interactive-python-objects-receiver-draft",
+    "hope": "interactive-python-objects",
+    "section": "Review and display",
+    "area": "Bridge",
+    "category": "draft",
+    "description": "Keep method arguments, result label and reviewed receiver bound while inspecting a different object. Invoke only the original method after explicit approval.",
+    "source": [
+      "flutter/lib/object_workspace.dart"
+    ],
+    "suite": "flutter",
+    "tests": [
+      "flutter/test/object_workspace_test.dart::reading a field and inspecting objects keep the method draft bound"
+    ],
+    "gap": "Flutter widget with a simulated workspace."
+  },
+  {
+    "id": "328-undo-conversion",
+    "hope": "328",
+    "section": "One reviewed call at a time",
+    "area": "Authoring",
+    "category": "normative",
+    "description": "Restore the previous JSON conversion when undoing parameter visibility changes and support redo before preview.",
+    "source": [
+      "flutter/lib/adaptation.dart"
+    ],
+    "suite": "flutter",
+    "tests": [
+      "flutter/test/adaptation_recovery_test.dart::Undo and redo Expose size with its JSON selection",
+      "flutter/test/adaptation_recovery_test.dart::Undo and redo Expose required inputs only with its JSON selection"
+    ],
+    "gap": "Flutter widget only.",
+    "flutter_template": "Undo and redo $toggle with its JSON selection"
+  },
+  {
+    "id": "328-history-branch",
+    "hope": "328",
+    "section": "One reviewed call at a time",
+    "area": "Authoring",
+    "category": "normative",
+    "description": "Group typing into reversible edits and discard the old redo branch on a new edit. Lock history during review and recover choices after refusal.",
+    "source": [
+      "flutter/lib/adaptation.dart"
+    ],
+    "suite": "flutter",
+    "tests": [
+      "flutter/test/adaptation_recovery_test.dart::Group typing, branch after undo and recover a reviewed draft",
+      "flutter/test/adaptation_recovery_test.dart::Lock history during review and recover after refusal"
+    ],
+    "gap": "Widget request sequence only. No file system conflict or editor launch."
+  },
+  {
+    "id": "328-time-alternatives",
+    "hope": "328",
+    "section": "Start with software that already works",
+    "area": "Discovery",
+    "category": "normative",
+    "description": "Suggest explicit ISO or UTC operations for clock, local time and locale queries. Preserve the reference text and refuse the browse-only call before worker launch.",
+    "source": [
+      "python/hug/_stdlib.py",
+      "python/hug/_stdlib_docs.py",
+      "python/hug/_eligibility.py",
+      "python/hug/_explorer.py"
+    ],
+    "suite": "installed",
+    "tests": [
+      "tests/test_stdlib_time_guidance.py::TimeGuidance.test_guidance_preserves_denials_and_reference_text"
+    ],
+    "gap": ""
+  },
+  {
+    "id": "328-time-inputs",
+    "hope": "328",
+    "section": "One reviewed call at a time",
+    "area": "Callables",
+    "category": "normative",
+    "description": "Run reviewed conversions with supplied dates, offsets and UTC values. Reject an invalid leap day and accept the corrected date.",
+    "source": [
+      "python/hug/_stdlib.py",
+      "python/hug/_stdlib_inputs.py",
+      "python/hug/_eligibility.py",
+      "python/hug/_explorer_call.py"
+    ],
+    "suite": "installed",
+    "tests": [
+      "tests/test_stdlib_time_guidance.py::TimeGuidance.test_fixed_inputs",
+      "tests/test_stdlib_time_guidance.py::TimeGuidance.test_correct_invalid_day"
+    ],
+    "gap": ""
   }
 ]
