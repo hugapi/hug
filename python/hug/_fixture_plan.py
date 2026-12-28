@@ -44,6 +44,10 @@ def plan(path: Path, name: str, cli: Path) -> int:
             file=sys.stderr,
         )
         return 2
+    return show(fixture, named, selected, presentation, revision)
+
+
+def show(fixture, named, selected, presentation, revision):
     page = fixture["version"] == 2
     report = {
         "version": fixture["version"],
@@ -61,7 +65,11 @@ def plan(path: Path, name: str, cli: Path) -> int:
             for index, case in enumerate(fixture["cases"], 1)
         ],
     }
-    if selected.intersection(_SESSIONS):
+    if "origins" in fixture:
+        report["excluded"] = fixture["excluded"]
+        for case, origin in zip(report["cases"], fixture["origins"]):
+            case["source"] = origin
+    if selected.intersection(_SESSIONS) or "origins" in fixture:
         from ._fixture_report import EVIDENCE
 
         report["evidence"] = {

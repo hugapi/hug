@@ -24,6 +24,7 @@ class Report:
     def __init__(self, machine):
         self.machine = machine
         self.rows = []
+        self.excluded = None
 
     def record(self, index, adapter, status, reason=""):
         row = {
@@ -58,6 +59,11 @@ class Report:
                         "status": status,
                         "counts": counts,
                         "checks": self.rows,
+                        **(
+                            {"excluded": self.excluded}
+                            if self.excluded is not None
+                            else {}
+                        ),
                     }
                 )
             )

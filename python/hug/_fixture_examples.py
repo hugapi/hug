@@ -1,0 +1,94 @@
+"""Explicitly replay public return assertions without reading or writing fixtures."""
+
+import json
+import sys
+from pathlib import Path
+
+from . import _fixtures as fixtures
+from ._example_suite import ADAPTERS
+from ._fixture_files import FileFixtureError
+from ._fixture_plan import show
+from ._fixture_report import Report
+from ._worker import _handshake
+
+
+def prepare(path, name, cli, selection):
+    adapters = list(ADAPTERS) if selection == "all" else selection.split(",")
+    if len(set(adapters)) != len(adapters) or not set(adapters) <= set(
+        fixtures._ADAPTERS
+    ):
+        raise ValueError("Choose all or distinct comma-separated interface names.")
+    source = path.read_bytes()
+    stub = fixtures._adjacent_stub(path)
+    description, companion = fixtures._examples(
+        cli, path, source, name, stub, suite=True
+    )
+    catalog = description["examples"]["cases"]
+    fields = description["fields"]
+    cases = []
+    origins = []
+    for example in catalog:
+        if (
+            example["source"] not in ("decorator", "companion")
+            or example["expectation"]["kind"] != "returns"
+        ):
+            continue
+        case = fixtures._expand_example(example, fields, adapters)
+        fixtures._validate_inputs(case, fields)
+        cases.append(case)
+        origins.append(example["source"])
+    if not cases:
+        raise ValueError(
+            "Declare a public @hug.example or companion case with a returns expectation."
+        )
+    fixture = {
+        "version": 1,
+        "cases": cases,
+        "origins": origins,
+        "excluded": len(catalog) - len(cases),
+    }
+    return fixtures._snapshot(
+        path,
+        name,
+        cli,
+        source,
+        stub,
+        fixture,
+        b"examples\0" + selection.encode(),
+        set(range(1, len(cases) + 1)),
+        companion,
+    )
+
+
+def run(path, name, cli, metadata, selection, mode):
+    report = Report(mode != "text")
+    try:
+        if mode not in ("plan", "json", "text"):
+            raise ValueError("Choose plan, json or text.")
+        snapshot = prepare(path, name, cli, selection)
+    except (fixtures.UnsupportedFixture, FileFixtureError) as error:
+        return report.finish("unsupported", diagnostic=str(error))
+    except (OSError, RecursionError, UnicodeError):
+        return report.finish(
+            "not_executed",
+            diagnostic="Check the script, adjacent stub and public examples.",
+        )
+    except ValueError as error:
+        return report.finish("not_executed", diagnostic=str(error))
+    fixture, _, named, selected, presentation, _, revision = snapshot
+    if mode == "plan":
+        return show(fixture, named, selected, presentation, revision)
+    if mode == "text" and fixture["excluded"]:
+        print(f"Excluded {fixture['excluded']} drafts, exception examples or doctests.")
+    report.excluded = fixture["excluded"]
+    return fixtures._execute(
+        path, name, cli, report, snapshot, metadata, options=f" --examples {selection}"
+    )
+
+
+if __name__ == "__main__":
+    file, function, executable, tag, script, selection, mode = sys.argv[1:]
+    _handshake(tag)
+    sys.exit(
+        run(Path(file), function, Path(executable), json.loads(script), selection, mode)
+    )

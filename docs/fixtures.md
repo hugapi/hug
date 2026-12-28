@@ -25,6 +25,35 @@ To execute the suite on trusted code, omit `--plan`.
 hug test calculate_shipping --interfaces
 ```
 
+## Replay public assertions without a fixture
+
+In `examples/quotes`, try the three return assertions on `quote_shipping`.
+Choose adapters explicitly. The first command only plans. The second
+can call the function **six times**, once per assertion per adapter.
+
+```sh
+hug test quote_shipping --interfaces --examples cli,http --plan
+hug test quote_shipping --interfaces --examples cli,http --json
+```
+
+Hug reads literal `@hug.example(...).returns(...)` declarations in source
+order, followed by `returns` cases in `file.quote_shipping.examples.json`
+in file order. The plan numbers those cases and identifies their origins.
+The `excluded` count covers drafts, expected exceptions and cataloged
+doctests. In this example the negative-weight case stays out. Invalid
+catalogs and selections with no return assertions stop before import.
+Hug leaves any `.hug.json` alone and never records a result. Use synthetic
+public values, including in the expected answers.
+
+To exercise [all seven adapters](#check-one-example-across-seven-interfaces),
+replace `cli,http` with `all`. Review the plan again before authorizing
+**21 calls**. This selects Python, CLI, TUI, Flutter, Flutter web, HTTP
+and MCP. It requires the app and MCP extras and a local loopback listener.
+The three session checks run without rendering a client. Choose `browser`
+explicitly for rendered HTML. A missing adapter blocks the entire run.
+A matching adjacent stub can supply simple missing input annotations.
+For individual case selection and revision-bound replay, use a fixture.
+
 ## Run one reviewed check
 
 In `examples/quotes`, run `hug test quote_shipping --interfaces --plan`.
@@ -181,7 +210,7 @@ text. They run without a terminal screen, Dart, a window or a browser.
 They cannot verify layout, focus, keystrokes or accessibility. Use the
 [headless browser check](#add-a-browser-keyboard-check) for rendered HTML.
 Selecting both `native` and `flutter` runs the desktop session twice.
-The three new names require a version 1 named example or ID. Version 2
+In a fixture, select sessions through version 1 examples. Version 2
 page fixtures keep their existing adapters.
 
 The suite JSON includes a review revision, overall `status`, `counts` and
@@ -208,8 +237,8 @@ loading the project or the SDK. Then run `hug test quote --interfaces`.
 Change the international rate from 4.50 to 5.00 and repeat. All four
 checks should fail against the original 45. Restore 4.50 and rerun.
 
-Only a named example or ID with a scalar return expectation can request
-`mcp`. The SDK client starts a fresh local Hug server over stdio, checks
+Select `mcp` through an example with a return expectation.
+The SDK client starts a fresh local Hug server over stdio, checks
 that it lists just the selected tool and calls it once. Hug compares the
 structured result with the example. Tool errors and mismatches fail the
 check without printing arguments, results or application output. There

@@ -74,6 +74,7 @@ def _prepare(cases, cli, path, source, name, stub=None):
     previous = []
     for index, case in enumerate(cases, 1):
         try:
+            fields = None
             selected = isinstance(case, dict) and "example" in case
             inline = isinstance(case, dict) and "name" in case
             if inline:
@@ -83,30 +84,33 @@ def _prepare(cases, cli, path, source, name, stub=None):
                     suite, companion = _examples(
                         cli, path, source, name, stub, suite=True
                     )
+                fields = suite["fields"]
                 validate(case, suite, previous)
                 previous.append(case)
                 case = cases[index - 1] = _wire(
-                    suite["fields"], case["inputs"], case["expect"], case["adapters"]
+                    fields, case["inputs"], case["expect"], case["adapters"]
                 )
                 named.add(index)
             elif selected:
                 if description is None:
                     description, companion = _examples(cli, path, source, name, stub)
+                fields = description["fields"]
                 case = cases[index - 1] = _expand(case, description)
                 named.add(index)
-            _validate(case, named=selected or inline, inline=inline)
-            # This private shape is never accepted from a fixture. Explicit
-            # python cases retain their original keyword-only call semantics.
-            if (selected or inline) and "python" in case:
-                case["_parameters"] = [
-                    [f["name"], f["binding"], f["required"]]
-                    for f in (suite if inline else description)["fields"]
-                ]
+            _validate_inputs(case, fields, inline=inline)
         except UnsupportedFixture as error:
             raise UnsupportedFixture(f"case {index}: {error}") from None
         except ValueError as error:
             raise ValueError(f"case {index}: {error}") from None
     return named, companion
+
+
+def _validate_inputs(case, fields, *, inline=False):
+    _validate(case, named=fields is not None, inline=inline)
+    # Only trusted expansion can add this private shape. Explicit Python
+    # cases retain their original keyword-only call semantics.
+    if fields is not None and "python" in case:
+        case["_parameters"] = [[f["name"], f["binding"], f["required"]] for f in fields]
 
 
 def _examples(cli, path, source, name, stub, *, suite=False):
@@ -218,11 +222,13 @@ def _expand(case, description):
     ]
     if len(matches) != 1:
         raise ValueError("Choose one matching public example by its exact name or id.")
-    example = matches[0]
+    return _expand_example(matches[0], description["fields"], adapters)
+
+
+def _expand_example(example, fields, adapters):
     expected = example["expectation"]
     if expected["kind"] != "returns" or "value" not in expected:
         raise ValueError("Select an example with an independent returns expectation.")
-    fields = description["fields"]
     inputs = example["inputs"]
     if any(
         not field.get("control")
@@ -608,10 +614,15 @@ def prepared(path, name, cli):
     if page:
         named, companion = set(), None
     else:
-        from ._fixture_files import check_files
-
         named, companion = _prepare(fixture["cases"], cli, path, source, name, stub)
-        check_files(cli, path, name, fixture, source=source, stub=stub)
+    return _snapshot(path, name, cli, source, stub, fixture, raw, named, companion)
+
+
+def _snapshot(path, name, cli, source, stub, fixture, raw, named, companion):
+    from ._fixture_files import check_files
+
+    page = fixture["version"] == 2
+    check_files(cli, path, name, fixture, source=source, stub=stub)
     selected = {key for case in fixture["cases"] for key in _ADAPTERS if key in case}
     presentation = None
     if selected.intersection(_FORMS):
@@ -671,9 +682,7 @@ def run(path: Path, name: str, cli: Path, *, machine=False, metadata=None) -> in
     report = Report(machine)
     sidecar = path.with_suffix(f".{name}.hug.json")
     try:
-        fixture, source, named, selected, presentation, stub, revision = prepared(
-            path, name, cli
-        )
+        snapshot = prepared(path, name, cli)
     except FileNotFoundError:
         return report.finish(
             "not_executed",
@@ -687,22 +696,30 @@ def run(path: Path, name: str, cli: Path, *, machine=False, metadata=None) -> in
         )
         return report.finish(status, diagnostic=f"Invalid {sidecar.name}: {error}")
 
+    return _execute(path, name, cli, report, snapshot, metadata)
+
+
+def _execute(path, name, cli, report, snapshot, metadata, *, options=""):
+    fixture, source, named, selected, presentation, stub, revision = snapshot
+    machine = report.machine
     checks = []
-    if fixture["version"] == 2:
-        report.record(None, "test", "skipped", "page state fixture")
-    elif named:
-        report.record(None, "test", "skipped", "explicit example selection")
-    else:
-        checks.append((None, "test", {}))
-    if "docs" in fixture:
-        checks.append((None, "docs", fixture))
-    else:
-        report.record(None, "docs", "skipped", "not declared")
+    direct = "origins" in fixture
+    if not direct:
+        if fixture["version"] == 2:
+            report.record(None, "test", "skipped", "page state fixture")
+        elif named:
+            report.record(None, "test", "skipped", "explicit example selection")
+        else:
+            checks.append((None, "test", {}))
+        if "docs" in fixture:
+            checks.append((None, "docs", fixture))
+        else:
+            report.record(None, "docs", "skipped", "not declared")
     for index, case in enumerate(fixture["cases"], 1):
         for key in _ADAPTERS:
             if key in case:
                 checks.append((index, key, case))
-            elif key in selected or key not in (*_SESSIONS, "mcp"):
+            elif not direct and (key in selected or key not in (*_SESSIONS, "mcp")):
                 report.record(index, key, "skipped", "not declared")
     if metadata:
         from ._requirements import verify
@@ -765,7 +782,10 @@ def run(path: Path, name: str, cli: Path, *, machine=False, metadata=None) -> in
             file=sys.stderr,
         )
     if failed and not machine:
-        print(f"Reproduce: hug test {path.name}:{name} --interfaces", file=sys.stderr)
+        print(
+            f"Reproduce: hug test {path.name}:{name} --interfaces{options}",
+            file=sys.stderr,
+        )
     return report.finish("failed" if failed else "passed", revision)
 
 
