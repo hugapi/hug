@@ -34,7 +34,8 @@ class LibraryService(unittest.TestCase):
         for command in ("mcp", "serve"):
             self.assertIn("--expose-library", self.cli(command, "statistics.mean"))
             self.assertIn(
-                "JSON text", self.cli(command, "statistics.mean", "--preview", status=0)
+                "data: list",
+                self.cli(command, "statistics.mean", "--preview", status=0),
             )
             self.assertIn(
                 "Browse only", self.cli(command, "os.system", "--expose-library")
@@ -47,18 +48,93 @@ class LibraryService(unittest.TestCase):
             self.root, "statistics.mean", api=True, api_options=["--expose-library"]
         ) as host:
             self.assertEqual(
-                api_request(host, "/mean", '{"data":"[10,20,30]"}'), (200, b"20")
+                api_request(host, "/mean", '{"data":[10,20,30]}'), (200, b"20")
             )
-            self.assertEqual(api_request(host, "/mean", "{}")[0], 400)
+            for invalid in (
+                {},
+                {"data": None},
+                {"data": [1], "extra": 1},
+                {"data": "[1]"},
+                {"data": {"secret": 1}},
+            ):
+                code, body = api_request(host, "/mean", json.dumps(invalid))
+                self.assertEqual(code, 400)
+                self.assertNotIn(b"secret", body)
+            self.assertIn(b"data must be a JSON array", body)
+            self.assertEqual(
+                api_request(host, "/mean", '{"data":[1],"data":[2]}')[0], 400
+            )
+            self.assertEqual(
+                api_request(host, "/mean", json.dumps({"data": ["x" * 65536]}))[0], 413
+            )
             self.assertEqual(api_request(host, "/median", "{}")[0], 404)
             self.assertEqual(
                 api_request(
-                    host, "/mean", '{"data":"[1]"}', Origin="https://foreign.test"
+                    host, "/mean", '{"data":[1]}', Origin="https://foreign.test"
                 )[0],
                 403,
             )
             schema = json.loads(api_request(host, "/openapi.json")[1])
             self.assertEqual(set(schema["paths"]), {"/mean"})
+            request = schema["paths"]["/mean"]["post"]["requestBody"]
+            inputs = request["content"]["application/json"]["schema"]
+            self.assertEqual(inputs["properties"]["data"], {"type": "array"})
+            self.assertEqual(inputs["required"], ["data"])
+            self.assertFalse(inputs["additionalProperties"])
+
+    def test_ordinary_text_stays_text(self):
+        (self.root / "file.py").write_text("def echo(data: str): return data\n")
+        with server(self.root, "file.py:echo", api=True) as host:
+            self.assertEqual(api_request(host, "/echo", '{"data":[1]}')[0], 400)
+            self.assertEqual(
+                api_request(host, "/echo", '{"data":"[1]"}'), (200, b'"[1]"')
+            )
+
+    def test_variadic_operand(self):
+        with server(
+            self.root, "math.gcd", api=True, api_options=["--expose-library"]
+        ) as host:
+            for body, result in [
+                ("{}", b"0"),
+                ('{"integers":null}', b"0"),
+                ('{"integers":[12,18]}', b"6"),
+            ]:
+                self.assertEqual(api_request(host, "/gcd", body), (200, result))
+            self.assertEqual(api_request(host, "/gcd", '{"integers":12}')[0], 400)
+
+    def test_objects_and_optional_operands(self):
+        with server(
+            self.root, "json.dumps", api=True, api_options=["--expose-library"]
+        ) as host:
+            value = {"items": [1, True, None]}
+            for inputs, result in [
+                ({"obj": value}, json.dumps(value)),
+                ({"obj": value, "separators": None}, json.dumps(value)),
+                (
+                    {"obj": value, "separators": [",", ":"]},
+                    json.dumps(value, separators=(",", ":")),
+                ),
+                ({"obj": "true"}, json.dumps("true")),
+            ]:
+                code, body = api_request(host, "/dumps", json.dumps(inputs))
+                self.assertEqual(code, 200)
+                self.assertEqual(json.loads(body), result)
+            for bad in [{"kwds": []}, {"separators": {}}, {"sort_keys": 1}]:
+                self.assertEqual(
+                    api_request(host, "/dumps", json.dumps({"obj": value, **bad}))[0],
+                    400,
+                )
+            self.assertEqual(
+                api_request(host, "/dumps", '{"obj":{"x":1,"x":2}}')[0], 400
+            )
+            schema = json.loads(api_request(host, "/openapi.json")[1])
+            request = schema["paths"]["/dumps"]["post"]["requestBody"]
+            inputs = request["content"]["application/json"]["schema"]
+            self.assertEqual(inputs["required"], ["obj"])
+            self.assertEqual(inputs["properties"]["kwds"]["type"], ["object", "null"])
+            self.assertEqual(
+                inputs["properties"]["separators"]["type"], ["array", "null"]
+            )
 
     @unittest.skipUnless(importlib.util.find_spec("idna"), "needs idna")
     def test_external(self):
@@ -94,16 +170,41 @@ class LibraryService(unittest.TestCase):
                 ClientSession(*streams) as client,
             ):
                 await client.initialize()
-                self.assertEqual(
-                    [t.name for t in (await client.list_tools()).tools], [tool]
-                )
+                tools = (await client.list_tools()).tools
+                self.assertEqual([t.name for t in tools], [tool])
+                schema = tools[0].inputSchema
+                if tool == "mean":
+                    self.assertEqual(schema["properties"]["data"], {"type": "array"})
+                    self.assertEqual(schema["required"], ["data"])
+                    bad = await client.call_tool(tool, {"data": {"secret": 1}})
+                    self.assertTrue(bad.isError)
+                    self.assertEqual(bad.content[0].text, "data must be a JSON array.")
+                    oversized = await client.call_tool(tool, {"data": ["x" * 65536]})
+                    self.assertTrue(oversized.isError)
+                    self.assertIn("65536 characters", oversized.content[0].text)
+                if tool == "urlencode":
+                    self.assertEqual(
+                        schema["properties"]["query"]["type"], ["array", "object"]
+                    )
+                    self.assertTrue(
+                        (await client.call_tool(tool, {"query": True})).isError
+                    )
                 reply = await client.call_tool(tool, inputs)
                 self.assertFalse(reply.isError, reply)
                 self.assertEqual(reply.structuredContent, {"result": expected})
                 self.assertTrue((await client.call_tool(tool, {})).isError)
                 self.assertTrue((await client.call_tool("other", inputs)).isError)
 
-        asyncio.run(exercise("statistics.mean", "mean", {"data": "[10,20,30]"}, 20, []))
+        asyncio.run(exercise("statistics.mean", "mean", {"data": [10, 20, 30]}, 20, []))
+        asyncio.run(
+            exercise(
+                "urllib.parse.urlencode",
+                "urlencode",
+                {"query": {"q": ["a", "b"]}, "doseq": True},
+                "q=a&q=b",
+                [],
+            )
+        )
         if importlib.util.find_spec("idna"):
             asyncio.run(
                 exercise(

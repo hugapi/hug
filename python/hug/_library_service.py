@@ -1,6 +1,7 @@
 """An explicit grant for one reviewed library form on a local transport."""
 
 import argparse
+import ast
 import inspect
 import json
 import sys
@@ -9,8 +10,50 @@ from typing import Literal
 
 from . import _native, _worker
 from ._async import AsyncBridge
+from ._errors import InputError
+from ._explorer import _hint
 from ._library_cli import describe
 from ._signatures import _hide_default
+
+
+def _shapes(node):
+    # Look only at the outer collection. A union in the item annotation
+    # does not make the parameter itself a union.
+    if isinstance(node, ast.BinOp) and isinstance(node.op, ast.BitOr):
+        return _shapes(node.left) | _shapes(node.right)
+    if isinstance(node, ast.Subscript):
+        node = node.value
+    name = node.id if isinstance(node, ast.Name) else getattr(node, "attr", None)
+    if name in {"dict", "Dict", "Mapping", "MutableMapping"}:
+        return {dict}
+    if name in {"list", "List", "tuple", "Tuple", "set", "Set", "Sequence", "Iterable"}:
+        return {list}
+    return {object}
+
+
+def _operand(field):
+    if field["kind"] == "VAR_POSITIONAL":
+        return list
+    if field["kind"] == "VAR_KEYWORD":
+        return dict
+    if field["control"] not in {"auto", "json"}:
+        return None
+    try:
+        shapes = _shapes(ast.parse(_hint(field), mode="eval").body)
+    except (SyntaxError, ValueError, RecursionError):
+        return object
+    if object in shapes:
+        return object
+    return list | dict if len(shapes) > 1 else shapes.pop()
+
+
+_OPERANDS = {
+    list: "library_array",
+    dict: "library_object",
+    list | dict: "library_collection",
+    object: "library_value",
+}
+_OPERANDS.update({shape | None: tag for shape, tag in _OPERANDS.items()})
 
 
 def _parameter(field):
@@ -18,7 +61,11 @@ def _parameter(field):
     if not name.isidentifier() or name.startswith("_") or _hide_default(name):
         raise ValueError("For private inputs or a receiver, write a reviewed wrapper.")
     kind = field["control"]
-    annotation = {"integer": int, "number": float, "boolean": bool}.get(kind, str)
+    annotation = _operand(field) or {
+        "integer": int,
+        "number": float,
+        "boolean": bool,
+    }.get(kind, str)
     if kind == "choice":
         annotation = Literal[tuple(field["choices"])]
     # Omitted library defaults stay in Python, including non-literal defaults.
@@ -58,6 +105,11 @@ def select(target, *, trusted):
             for key, value in arguments.items()
             if value is not None
         }
+        if sum(map(len, values.values())) > 65536:
+            raise InputError(
+                max(values, key=lambda key: len(values[key])),
+                "Use at most 65536 characters across all inputs.",
+            )
         reply = explorer.request(
             {
                 "action": "run",
@@ -78,21 +130,33 @@ def select(target, *, trusted):
         return reply["result"]
 
     call.__name__ = explorer.symbol.rsplit(".", 1)[-1]
-    encoded = [
-        f["name"] for f in form["parameters"] if f["control"] in {"auto", "json"}
-    ]
     call.__doc__ = f"Call {target}."
-    if encoded:
-        call.__doc__ += (
-            " Supply collections as JSON text for " + ", ".join(encoded) + "."
-        )
     return call, signature, form
 
 
 def plan(selection, bridge):
     call, signature, _ = selection
+    # The explorer consumes text. Keep the worker's normal field checks,
+    # then mark only library operands for native JSON binding.
+    operands = {}
+    parameters = []
+    for parameter in signature.parameters.values():
+        if tag := _OPERANDS.get(parameter.annotation):
+            operands[parameter.name] = tag
+            parameter = parameter.replace(
+                annotation=str | None if parameter.default is None else str
+            )
+        parameters.append(parameter)
     with _worker.planning():
-        return _worker._handler(call, signature, "serve", None, bridge)
+        handler, name, doc, fields = _worker._handler(
+            call, signature.replace(parameters=parameters), "serve", None, bridge
+        )
+    return (
+        handler,
+        name,
+        doc,
+        [(key, operands.get(key, kind), *rest) for key, kind, *rest in fields],
+    )
 
 
 def main():

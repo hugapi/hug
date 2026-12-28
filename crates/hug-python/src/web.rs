@@ -827,7 +827,7 @@ async fn json_response(
         "POST"
     };
     match site.measure(method, "binding", || {
-        site.app.plan.bind_http(input, source, captures)
+        site.app.bind_http(input, source, captures)
     }) {
         Ok(args) => {
             let result =
@@ -958,6 +958,7 @@ fn build_router(
         if api {
             let schema = axum::Json(super::api::schema(
                 &site.app.plan,
+                &site.app.operands,
                 &path,
                 site.app.response_schema.clone(),
                 site.app.request_example.as_ref(),

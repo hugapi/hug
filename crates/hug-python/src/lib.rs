@@ -134,6 +134,7 @@ struct App {
     request_example: Option<Inputs>,
     response_schema: Option<Value>,
     plan: Plan,
+    operands: api::Operands,
     function: Py<PyAny>,
     form_identity: Option<Py<PyAny>>,
 }
@@ -221,9 +222,24 @@ fn display(value: Value) -> String {
 
 type Handler = (Py<PyAny>, String, String, Vec<Description>);
 
-fn compile(py: Python<'_>, (function, name, doc, fields): Handler) -> PyResult<App> {
+fn compile(py: Python<'_>, (function, name, doc, mut fields): Handler) -> PyResult<App> {
+    // Only the explicit library adapter marks these fields. Its isolated
+    // worker consumes encoded JSON through the existing text form.
+    let mut operands = api::Operands::new();
+    for (name, ty, ..) in &mut fields {
+        let types: &[&str] = match ty.as_str() {
+            "library_array" => &["array"],
+            "library_object" => &["object"],
+            "library_collection" => &["array", "object"],
+            "library_value" => &["array", "object", "string", "number", "boolean"],
+            _ => continue,
+        };
+        operands.insert(name.clone(), types);
+        *ty = "str".into();
+    }
     let fields = compile_fields(py, fields, false)?;
     Ok(App {
+        operands,
         install: None,
         timeout: None,
         presentation: Default::default(),
@@ -529,7 +545,7 @@ fn openapi_operation(
         .map_err(|_| PyValueError::new_err("Invalid response schema"))?;
     let app = compile(py, handler)?;
     app.plan.validate_route(path).map_err(PlanError::new_err)?;
-    Ok(api::operation(&app.plan, method, path, result, timeout_ms).to_string())
+    Ok(api::operation(&app.plan, &app.operands, method, path, result, timeout_ms).to_string())
 }
 
 /// A JSON call without an HTTP listener. Reuse the real binder, public
@@ -541,7 +557,7 @@ fn invoke_json(py: Python<'_>, handler: Handler, body: String) -> PyResult<Strin
     let Ok(inputs) = api::parse(body.as_bytes()) else {
         return Ok(json!({"status":"invalid","errors":[]}).to_string());
     };
-    let reply = match app.plan.bind(&inputs, hug_core::Source::Json) {
+    let reply = match app.bind_http(inputs, hug_core::Source::Json, Inputs::new()) {
         Err(errors) => json!({"status":"invalid","errors":errors}),
         Ok(values) => match app.call(py, values, None)? {
             Outcome::Success(value) => json!({"status":"ok","value":value}),

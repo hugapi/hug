@@ -2,6 +2,42 @@
 use hug_core::{Field, Inputs, Kind, Plan};
 use serde::de::Error;
 use serde_json::{json, Value};
+pub type Operands = std::collections::BTreeMap<String, &'static [&'static str]>;
+
+impl super::App {
+    pub fn bind_http(
+        &self,
+        mut input: Inputs,
+        source: hug_core::Source,
+        captures: Inputs,
+    ) -> Result<Inputs, hug_core::Errors> {
+        if source == hug_core::Source::Json {
+            for (name, types) in &self.operands {
+                let Some(value) = input.get_mut(name) else {
+                    continue;
+                };
+                let kind = match value {
+                    Value::Null => continue, // The ordinary binder checks nullability.
+                    Value::Bool(_) => "boolean",
+                    Value::Number(_) => "number",
+                    Value::String(_) => "string",
+                    Value::Array(_) => "array",
+                    Value::Object(_) => "object",
+                };
+                if !types.contains(&kind) {
+                    return Err(vec![hug_core::FieldError {
+                        field: name.clone(),
+                        code: "invalid_operand",
+                        message: format!("{name} must be a JSON {}.", types.join(" or ")),
+                    }]);
+                }
+                *value = Value::String(value.to_string());
+            }
+        }
+        self.plan.bind_http(input, source, captures)
+    }
+}
+
 pub fn parse(bytes: &[u8]) -> serde_json::Result<Inputs> {
     let Value::Object(fields) = hug_core::unique_json(bytes)? else {
         return Err(serde_json::Error::custom("expected an object"));
@@ -119,6 +155,7 @@ fn parameter(field: &Field, location: &str) -> Value {
 
 pub fn operation(
     plan: &Plan,
+    operands: &Operands,
     method: &str,
     path: &str,
     result: Value,
@@ -155,12 +192,20 @@ pub fn operation(
         debug_assert_eq!(method, "post");
         let mut body = record();
         for field in remaining {
-            add_field(
-                &mut body,
-                &field.name,
-                field_schema(field, false),
-                field.default.is_none(),
-            );
+            let schema = if let Some(types) = operands.get(&field.name) {
+                let mut kinds = types.to_vec();
+                if field.nullable {
+                    kinds.push("null");
+                }
+                if kinds.len() == 1 {
+                    json!({"type": kinds[0]})
+                } else {
+                    json!({"type": kinds})
+                }
+            } else {
+                field_schema(field, false)
+            };
+            add_field(&mut body, &field.name, schema, field.default.is_none());
         }
         op["requestBody"] = json!({"required":true,"content":{"application/json":{"schema":body}}});
         op["responses"]["400"] = json!({"description":if captures.is_empty() {
@@ -180,9 +225,16 @@ pub fn operation(
     op
 }
 
-pub fn schema(plan: &Plan, path: &str, result: Option<Value>, example: Option<&Inputs>) -> Value {
+pub fn schema(
+    plan: &Plan,
+    operands: &Operands,
+    path: &str,
+    result: Option<Value>,
+    example: Option<&Inputs>,
+) -> Value {
     let mut post = operation(
         plan,
+        operands,
         "post",
         path,
         result.unwrap_or_else(|| json!({})),

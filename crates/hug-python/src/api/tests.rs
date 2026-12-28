@@ -34,6 +34,7 @@ fn example() -> Plan {
 fn get_uses_dotted_query_keys_and_repeated_array_values() {
     let op = operation(
         &example(),
+        &Operands::new(),
         "get",
         "/search",
         json!({"type":"integer"}),
@@ -68,16 +69,17 @@ fn get_uses_dotted_query_keys_and_repeated_array_values() {
 #[test]
 fn post_and_standalone_share_nested_body_without_sensitive_defaults() {
     let plan = example();
-    let published = operation(&plan, "post", "/search", json!({}), None);
-    let standalone = &schema(&plan, "/search", None, None)["paths"]["/search"]["post"];
+    let published = operation(&plan, &Operands::new(), "post", "/search", json!({}), None);
+    let standalone =
+        &schema(&plan, &Operands::new(), "/search", None, None)["paths"]["/search"]["post"];
     assert_eq!(standalone["operationId"], "search");
     assert_ne!(
         published["operationId"],
-        operation(&plan, "get", "/search", json!({}), None)["operationId"]
+        operation(&plan, &Operands::new(), "get", "/search", json!({}), None)["operationId"]
     );
     assert_ne!(
         published["operationId"],
-        operation(&plan, "post", "/find", json!({}), None)["operationId"]
+        operation(&plan, &Operands::new(), "post", "/find", json!({}), None)["operationId"]
     );
     assert!(published["responses"].get("504").is_none());
     assert!(published.get("parameters").is_none());
