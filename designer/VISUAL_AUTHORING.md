@@ -349,7 +349,7 @@ before saving.
   the saved layout independently. See dt below.
 - [x] Support target-specific sibling order while keeping keyboard and
   assistive technology order consistent and retaining live state. See du below.
-- [ ] Place a second view of a snapshot in a different container with
+- [x] Place a second view of a snapshot in a different container with
   independent presentation and the same authorized read.
 - [ ] Promote a composed writer and reader together, preserving supported
   connections and overrides. Explain any unrepresentable choices before save.
@@ -2750,3 +2750,26 @@ No beta or installer change.
   installed web host checks passed. The app widget tests include focus
   and Tab traversal through a reordered layout. The paired core run
   covered 68 source tests and six guarded runtime cases.
+
+### Two placements of a loaded page (dv)
+
+Studio 025775ad (wheel 5a13b828) used isolated core 17dfcd58 and
+renderer 87676e46, with shared 8c8d3f9c and e97031a2. See the
+[second view guide](docs/adaptive.md#show-the-same-records-in-another-part-of-the-layout).
+The view can choose its own layout. It cannot expand the source fields,
+supply a second cursor or submit actions. No change to installed beta.
+
+- Run `flutter/rehearse_snapshot.py STUDIO` and repeat with `--native`
+  using a sibling app-only installation. Chromium placed a second table
+  in a separate column above its reader, undid and redid insertion,
+  saved, reopened and selected the original. Linux studio added the
+  second view through AT-SPI and saved. Neither editor imported Python.
+- Each standalone app showed the same fictional inventory twice from
+  one read. Searching hid a row only in the original. The omitted shelf
+  stayed absent. Browser resize did no work on the server. Submitting
+  once updated both views with one write and one additional read.
+  The Linux trial covered opening and searching, without submitting.
+- 460 studio widget, 293 studio Rust and 14 installed web host tests
+  passed. The shared suite passed 366 source and 221 Flutter tests,
+  including hidden-tab updates, failed paging, sign-out and access loss.
+  Those lifecycle cases used widgets, not live accounts.

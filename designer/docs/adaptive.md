@@ -59,6 +59,24 @@ submit the form or which results it refreshes.
 Use **Layers** to change the shared order. **Reset target Reading order**
 returns to the inherited order without resetting the layout or spacing.
 
+## Show the same records in another part of the layout
+
+Select an automatic result and choose **Add second view**. Choose a
+table, cards, list or grid. Move this view in Layers or drag it into a
+different container. Use **Show original result** to change which
+fields appear. Review and save the layout as usual.
+
+Both views display the same loaded page. Applying a reader filter,
+paging or refreshing changes both. Searching within the original is
+local to that view. The second view has no submit, refresh or prefill
+action. It shows absolute timestamps and follows the original's field
+selection and decimal formatting for the current screen.
+
+Keep the reader and a linked writer visible. Use automatic, table,
+cards, list or grid on all source targets. Readers with a shared
+presentation link or prefill cannot supply a second view. Remove the
+second view before changing to an incompatible presentation.
+
 ## Follow the layout through a package
 
 Imagine two files named `delivery/north/tools.py` and
