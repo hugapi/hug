@@ -49,6 +49,54 @@ Data visualSource() => {
 };
 
 void main() {
+  test('Membership explains newly automatic calls and surviving writers by identity', () {
+    final source = jsonDecode(jsonEncode(visualSource())) as Data;
+    source['results'][result]['after'] = [create, exportKey, 'other.py:secret'];
+    source['design']['members'] = [result];
+    final model = VisualDesign(source);
+    expect(model.membershipReview(), isEmpty);
+    final message = model
+        .membershipReview(returningToAutomatic: true)
+        .join(' ');
+    expect(message, contains('Opening the app can call $result'));
+    expect(message, contains(create));
+    expect(message, contains(exportKey));
+    expect(message, isNot(contains('secret')));
+    expect(model.members, [result]);
+    expect(model.dirty, isFalse);
+    model.curate(false);
+    expect(
+      model.membershipReview().join(' '),
+      contains('Opening the app can call $result'),
+    );
+    final revised = VisualDesign({...source, 'design': model.design});
+    revised.exclude(create);
+    final review = revised.membershipReview().join(' ');
+    expect(review, contains('Stop refreshing $result after $create'));
+    expect(review, contains('successful submission to $exportKey'));
+    expect(review, isNot(contains('Opening the app')));
+    revised.exclude(exportKey);
+    expect(
+      revised.membershipReview().join(' '),
+      contains('Automatic reads for $result stop'),
+    );
+  });
+
+  test('Hidden tools stay excluded and passive list readers are not calls', () {
+    final source = jsonDecode(jsonEncode(visualSource())) as Data;
+    source['results'][result]['passive_after'] = [create];
+    source['design']['members'] = [];
+    source['organization']['hidden'] = [exportKey];
+    final model = VisualDesign(source);
+    model.curate(false);
+    final review = model.membershipReview().join(' ');
+    expect(review, contains('list snapshot'));
+    expect(review, isNot(contains(exportKey)));
+    expect(model.excluded, [exportKey]);
+    model.step(redo: false);
+    expect(model.membershipReview(), isEmpty);
+  });
+
   test('Share a mapping without sharing reader facts, detach and undo', () {
     final source = jsonDecode(jsonEncode(visualSource())) as Data;
     source['results'][exportKey] = <String, dynamic>{

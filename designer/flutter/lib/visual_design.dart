@@ -179,19 +179,73 @@ class VisualDesign {
       if (id is String) names.add(id);
     }
     names.addAll(tools.keys);
-    return names
-        .where(
-          (name) =>
-              tools.containsKey(name) &&
-              !hidden.contains(name) &&
-              (!curated || design['members'].contains(name)),
-        )
-        .toList();
+    final shown = _included(draft);
+    return names.where(shown.contains).toList();
   }
 
   bool get curated => design['members'] != null;
-  List<String> get excluded =>
-      tools.keys.where((k) => !members.contains(k)).toList();
+  Set<String> _included(Data settings) {
+    final only = (settings['visual']['members'] as List?)?.toSet();
+    final hidden = (settings['organization']['hidden'] as List).toSet();
+    return {
+      for (final key in tools.keys)
+        if (!hidden.contains(key) && (only == null || only.contains(key))) key,
+    };
+  }
+
+  List<String> get excluded {
+    final shown = _included(draft);
+    return tools.keys.where((key) => !shown.contains(key)).toList();
+  }
+
+  // Compare qualified IDs, not labels or result record types. A hidden
+  // writer may turn an automatic result back into a manual form and vice versa.
+  List<String> membershipReview({bool returningToAutomatic = false}) {
+    if (!returningToAutomatic && saved.isEmpty) return [];
+    final before = returningToAutomatic ? draft : jsonDecode(saved) as Data;
+    final previous = _included(before);
+    final next = returningToAutomatic
+        ? (tools.keys.toSet()..removeAll(hidden))
+        : _included(draft);
+    final added = next.difference(previous);
+    final removed = previous.difference(next);
+    final notes = [
+      if (!returningToAutomatic) ...[
+        if ((before['visual']['members'] != null) != curated)
+          curated
+              ? 'Curated membership keeps new functions out until you include them.'
+              : 'Automatic membership includes new eligible functions.',
+        if (added.isNotEmpty) 'Added to this view\n${added.join("\n")}',
+        if (removed.isNotEmpty) 'Removed from this view\n${removed.join("\n")}',
+      ],
+    ];
+    if (added.isEmpty && removed.isEmpty) return notes;
+    for (final reader in results.keys) {
+      final links = writers(reader).where(tools.containsKey).toSet();
+      if (links.isEmpty) continue;
+      final was = previous.contains(reader)
+          ? links.intersection(previous)
+          : <String>{};
+      final now = next.contains(reader) ? links.intersection(next) : <String>{};
+      if (was.length == now.length && was.containsAll(now)) continue;
+      final explicit = results[reader]['after'] != null;
+      final changes = [
+        if (was.isEmpty && now.isNotEmpty)
+          explicit
+              ? 'Opening the app can call $reader.'
+              : 'Opening the app can read a list snapshot for $reader without calling the function.',
+        if (now.isEmpty && was.isNotEmpty)
+          'Automatic reads for $reader stop in this view.',
+        if (now.isNotEmpty)
+          'Refresh $reader after a successful submission to ${now.join(", ")}.',
+        if (now.isNotEmpty && was.difference(now).isNotEmpty)
+          'Stop refreshing $reader after ${was.difference(now).join(", ")}.',
+      ];
+      notes.add(changes.join(' '));
+    }
+    return notes;
+  }
+
   void curate(bool enabled) => edit(() {
     if (enabled) {
       design['members'] = members;

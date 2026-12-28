@@ -524,6 +524,7 @@ class _CanvasState extends State<_Canvas> {
                 : 'Tools that will reappear\n${restored.join("\n")}',
             if (model.hidden.isNotEmpty)
               'Still excluded\n${model.hidden.join("\n")}',
+            ...model.membershipReview(returningToAutomatic: true),
             'Future eligible tools will appear automatically. Review the changes before saving.',
           ].join('\n\n'),
           accept: 'Use automatic',
@@ -799,6 +800,7 @@ class _CanvasState extends State<_Canvas> {
             message: [
               fields?.module ?? model.scope,
               ..._strings(reply["review"]),
+              if (!creating && !history) ...model.membershipReview(),
               if (!history)
                 for (final e in model.resultSources.entries)
                   '${e.key} follows the appearance of ${e.value}. Each reader still loads its own records.',
