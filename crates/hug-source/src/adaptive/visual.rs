@@ -330,7 +330,7 @@ impl FormOptions {
 }
 
 impl Views {
-    fn check(&self, shape: &ResultShape) -> Result<(), String> {
+    pub(super) fn check(&self, shape: &ResultShape) -> Result<(), String> {
         if self == &Self::default() {
             return Err("Choose a result view or remove this override.".into());
         }

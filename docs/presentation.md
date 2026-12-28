@@ -134,3 +134,30 @@ a narrow screen. Text stays selectable and HTML characters are displayed
 literally. Browsers normalize line endings, so use Python when you need
 the original line endings. Run `hug inspect convert_csv --presentation`
 to check which settings came from the file.
+
+## Show a page table as cards on narrow screens
+
+In the development Flutter renderer, a page can present the same loaded
+rows in two ways. For example, suppose the public page function `home`
+in `file.py` returns `hug.table(activities, columns=["entry_name", "author"])`.
+Add this section to the project's `hug.layout.toml`.
+
+```toml
+[appearance."file.py:home/activities"]
+version = 1
+rules = {}
+columns = ["entry_name", "author"]
+result = { wide = { kind = "table" }, narrow = { kind = "cards", title = "entry_name" } }
+```
+
+The last part of the scope is the table key. It defaults to the reader
+name. An explicit key lets two tables using the same reader have different
+views. Keep the raw column names in Python order, even when the display
+labels look identical. A changed projection or an attached row editor
+requires removing or revising the mapping. Switching widths reuses the
+loaded rows and never changes who can read them.
+
+Use `rules` for local style choices such as `{ shared = { radius = 3 } }`.
+An explicit `hug.site` accent or font takes precedence over the corresponding
+page and control settings, including an explicit `font="system"`. Omit that
+property from Python to let the presentation settings choose it.

@@ -88,6 +88,47 @@ wide = { kind = "table", fields = ["timestamp", "title"] }
         )
         return session
 
+    def test_placement_appearance_follows_exact_key_within_a_page(self):
+        local = {"narrow": {"scale": 120}}
+        layer = {"scope": "app.py:desk/entry", "rules": local}
+        appearance = {"placements": {"desk": {"entry": layer}}}
+        for kind in ("table", "form"):
+            target = {"kind": kind, "id": "entry"}
+            sibling = {"kind": kind, "id": "group.entry"}
+            row = {"kind": "row", "children": [sibling, target]}
+            root = {"kind": "column", "children": [row]}
+            for name in ("other", None):
+                runtime._style(root, appearance, name)
+                self.assertNotIn("style", target)
+            row["children"].reverse()
+            runtime._style(root, appearance, "desk")
+            self.assertEqual(target.pop("style"), local)
+            self.assertNotIn("style", sibling)
+            row["children"].append(dict(target))
+            with self.assertRaises(runtime.Unsupported):
+                runtime._style(root, appearance, "desk")
+            self.assertNotIn("style", target)
+
+    def test_keyed_result_rejects_changed_columns_forms_and_row_editors(self):
+        columns = ["entry_name", "author"]
+        layer = {"rules": {}, "columns": columns, "result": {"wide": {"kind": "table"}}}
+        appearance = {"placements": {"home": {"entries": layer}}}
+        for node in (
+            {"kind": "form", "id": "entries"},
+            runtime._TableNode(
+                ["author", "entry_name"], {"kind": "table", "id": "entries"}
+            ),
+            runtime._TableNode(
+                ["entry_Name", "author"], {"kind": "table", "id": "entries"}
+            ),
+            runtime._TableNode(
+                columns, {"kind": "table", "id": "entries", "edit": {"id": "fix"}}
+            ),
+        ):
+            with self.assertRaisesRegex(runtime.Unsupported, "read-only table"):
+                runtime._style(node, appearance, "home")
+            self.assertNotIn("presentation", node)
+
     def test_inferred_activity_controls_keep_bindings_and_visibility(self):
         session = self.open()
         nodes = session.respond({"action": "open"})["root"]["children"]
