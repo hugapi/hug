@@ -2306,6 +2306,322 @@
     "gap": ""
   },
   {
+    "id": "317-local-image",
+    "hope": "317",
+    "section": "Field selection",
+    "area": "Projection",
+    "category": "normative",
+    "description": "Keep a local image preview separate from the public result.",
+    "source": [
+      "python/hug/_explorer_call.py",
+      "python/hug/_local_result.py",
+      "python/hug/_presentation_objects.py"
+    ],
+    "suite": "installed",
+    "tests": [
+      "tests/test_object_adapters.py::ResultAdapters.test_local_image_never_changes_public_projection"
+    ],
+    "gap": ""
+  },
+  {
+    "id": "317-columns",
+    "hope": "317",
+    "section": "Field selection",
+    "area": "Projection",
+    "category": "normative",
+    "description": "Hide sensitive DataFrame columns and withhold automatic export.",
+    "source": [
+      "python/hug/_explorer_call.py",
+      "python/hug/_local_result.py",
+      "python/hug/_presentation_objects.py"
+    ],
+    "suite": "installed",
+    "tests": [
+      "tests/test_object_adapters.py::ResultAdapters.test_private_columns_are_not_automatic_exports"
+    ],
+    "gap": ""
+  },
+  {
+    "id": "311-decimal",
+    "hope": "311",
+    "section": "A useful default for every state",
+    "area": "Presentation",
+    "category": "normative",
+    "description": "Keep exact decimal text and exclude non-display dataclass fields.",
+    "source": [
+      "python/hug/_presentation_objects.py",
+      "python/hug/_explorer.py"
+    ],
+    "suite": "installed",
+    "tests": [
+      "tests/test_object_adapters.py::ResultAdapters.test_private_fields_and_exact_decimal"
+    ],
+    "gap": ""
+  },
+  {
+    "id": "328-choices",
+    "hope": "328",
+    "section": "One reviewed call at a time",
+    "area": "Authoring",
+    "category": "normative",
+    "description": "Scope suggested result conversions by origin and preserve raw and field overrides.",
+    "source": [
+      "python/hug/_adapt.py",
+      "python/hug/_adapt_defaults.py"
+    ],
+    "suite": "installed",
+    "tests": [
+      "tests/test_object_adapters.py::ResultAdapters.test_defaults_are_scoped_and_overridable"
+    ],
+    "gap": ""
+  },
+  {
+    "id": "328-scalar",
+    "hope": "328",
+    "section": "One reviewed call at a time",
+    "area": "Authoring",
+    "category": "normative",
+    "description": "Require an explicit byte conversion for unannotated output.",
+    "source": [
+      "python/hug/_adapt.py"
+    ],
+    "suite": "installed",
+    "tests": [
+      "tests/test_adapt_inputs.py::AdaptInputs.test_explicit_byte_conversion_for_unannotated_result"
+    ],
+    "gap": ""
+  },
+  {
+    "id": "333-handoff",
+    "hope": "333",
+    "section": "Save decisions, preserve ownership",
+    "area": "Authoring",
+    "category": "guidance",
+    "description": "Hand off a reviewed wrapper without running application code.",
+    "source": [
+      "python/hug/_adapt.py"
+    ],
+    "suite": "installed",
+    "tests": [
+      "tests/test_adapt_design.py::AdaptDesignTests.test_exact_preview_then_inert_handoff"
+    ],
+    "gap": ""
+  },
+  {
+    "id": "333-conflict",
+    "hope": "333",
+    "section": "Save decisions, preserve ownership",
+    "area": "Authoring",
+    "category": "guidance",
+    "description": "Preserve rejected or failed saves during authoring handoff.",
+    "source": [
+      "python/hug/_adapt.py"
+    ],
+    "suite": "installed",
+    "tests": [
+      "tests/test_adapt_design.py::AdaptDesignTests.test_preview_conflict_save_only_and_failed_saves"
+    ],
+    "gap": ""
+  },
+  {
+    "id": "333-failed-launch",
+    "hope": "333",
+    "section": "Save decisions, preserve ownership",
+    "area": "Authoring",
+    "category": "guidance",
+    "description": "Preserve the wrapper if Studio launch fails after saving.",
+    "source": [
+      "python/hug/_adapt.py"
+    ],
+    "suite": "installed",
+    "tests": [
+      "tests/test_adapt_design.py::AdaptDesignTests.test_failed_launch_preserves_wrapper_and_status"
+    ],
+    "gap": ""
+  },
+  {
+    "id": "317-accessors",
+    "hope": "317",
+    "section": "Field selection",
+    "area": "Projection",
+    "category": "normative",
+    "description": "Reject getters, iterators and unbounded pages in table adapters.",
+    "source": [
+      "python/hug/_projection.py",
+      "python/hug/_components.py"
+    ],
+    "suite": "installed",
+    "tests": [
+      "tests/test_table_adapters.py::AdapterTests.test_no_getter_or_iterator_and_no_unbounded_page"
+    ],
+    "gap": ""
+  },
+  {
+    "id": "interactive-python-objects-iterator",
+    "hope": "interactive-python-objects",
+    "section": "Review and display",
+    "area": "Presentation",
+    "category": "normative",
+    "description": "Take bounded iterator samples and decode bytes only after an explicit choice.",
+    "source": [
+      "python/hug/_workspace.py",
+      "python/hug/_presentation_objects.py"
+    ],
+    "suite": "installed",
+    "tests": [
+      "tests/test_workspace.py::WorkspaceTests.test_iterator_and_bytes_require_explicit_conversion"
+    ],
+    "gap": ""
+  },
+  {
+    "id": "python-operation-export-save",
+    "hope": "python-operation-export",
+    "section": "Record data dependencies",
+    "area": "Authoring",
+    "category": "normative",
+    "description": "Save only the reviewed export revision and refuse an occupied path.",
+    "source": [
+      "python/hug/_workspace.py",
+      "python/hug/_objects.py"
+    ],
+    "suite": "installed",
+    "tests": [
+      "tests/test_workspace.py::WorkspaceTests.test_source_save_is_exclusive_and_revision_bound"
+    ],
+    "gap": ""
+  },
+  {
+    "id": "328-namespace",
+    "hope": "328",
+    "section": "Find the right code",
+    "area": "Discovery",
+    "category": "normative",
+    "description": "Preserve namespace package and separate stub-distribution evidence.",
+    "source": [
+      "python/hug/_installed.py"
+    ],
+    "suite": "installed",
+    "tests": [
+      "tests/test_installed_catalog.py::InstalledCatalog.test_namespace_and_separate_stub_distribution"
+    ],
+    "gap": ""
+  },
+  {
+    "id": "328-reexport-method",
+    "hope": "328",
+    "section": "Find the right code",
+    "area": "Discovery",
+    "category": "normative",
+    "description": "Resolve a re-exported class sharing its name with a child module.",
+    "source": [
+      "python/hug/_installed.py"
+    ],
+    "suite": "installed",
+    "tests": [
+      "tests/test_installed_catalog.py::InstalledCatalog.test_reexported_class_sharing_child_name"
+    ],
+    "gap": ""
+  },
+  {
+    "id": "328-deterministic",
+    "hope": "328",
+    "section": "Find the right code",
+    "area": "Discovery",
+    "category": "normative",
+    "description": "Keep conditional declaration revisions stable across process hash seeds.",
+    "source": [
+      "python/hug/_installed.py"
+    ],
+    "suite": "installed",
+    "tests": [
+      "tests/test_installed_catalog.py::InstalledCatalog.test_conditional_revision_stable_across_hash_seeds"
+    ],
+    "gap": ""
+  },
+  {
+    "id": "328-descriptor",
+    "hope": "328",
+    "section": "One reviewed call at a time",
+    "area": "Authority",
+    "category": "normative",
+    "description": "Leave neighboring unreviewed descriptors unavailable.",
+    "source": [
+      "python/hug/_stdlib.py"
+    ],
+    "suite": "installed",
+    "tests": [
+      "tests/test_stdlib_receivers.py::ReceiverTests.test_neighbours_and_unreviewed_descriptors_stay_closed"
+    ],
+    "gap": ""
+  },
+  {
+    "id": "328-inherited-standard",
+    "hope": "328",
+    "section": "One reviewed call at a time",
+    "area": "Callables",
+    "category": "normative",
+    "description": "Permit reviewed inherited standard-library operations on supplied data.",
+    "source": [
+      "python/hug/_stdlib.py"
+    ],
+    "suite": "installed",
+    "tests": [
+      "tests/test_stdlib_receivers.py::ReceiverTests.test_reviewed_inherited_methods"
+    ],
+    "gap": ""
+  },
+  {
+    "id": "310-snapshot",
+    "hope": "310",
+    "section": "Refresh what changed",
+    "area": "Flutter",
+    "category": "normative",
+    "description": "Reuse a loaded page and avoid new reads on resize.",
+    "source": [
+      "flutter/lib/application.dart",
+      "flutter/lib/visual_block.dart"
+    ],
+    "suite": "flutter",
+    "tests": [
+      "flutter/test/snapshot_test.dart::one loaded page, one search, one refresh, no reads on resize"
+    ],
+    "gap": "Widget interaction only."
+  },
+  {
+    "id": "310-late",
+    "hope": "310",
+    "section": "Failure tests",
+    "area": "Flutter",
+    "category": "normative",
+    "description": "Clear obsolete rows even if a response arrives late or fails.",
+    "source": [
+      "flutter/lib/application.dart",
+      "flutter/lib/visual_block.dart"
+    ],
+    "suite": "flutter",
+    "tests": [
+      "flutter/test/snapshot_test.dart::changing page clears old rows even on failure or late arrival"
+    ],
+    "gap": "Widget interaction only."
+  },
+  {
+    "id": "330-snapshot",
+    "hope": "330",
+    "section": "Which side enforces a rule?",
+    "area": "Flutter",
+    "category": "normative",
+    "description": "A hidden reader cannot republish stale content across tabs.",
+    "source": [
+      "flutter/lib/application.dart",
+      "flutter/lib/visual_block.dart"
+    ],
+    "suite": "flutter",
+    "tests": [
+      "flutter/test/snapshot_test.dart::hidden reader cannot republish after another tab saves"
+    ],
+    "gap": "Widget interaction only."
+  },
+  {
     "id": "0-index",
     "hope": "0",
     "section": "Reading the record",

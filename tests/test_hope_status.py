@@ -216,3 +216,40 @@ class Evidence(unittest.TestCase):
         (self.root / "unrelated.py").write_text("raise AssertionError")
         self.test.write_text(SOURCE)
         self.assertEqual(self.state(), "Verified")
+
+    def test_incremental_verification_runs_only_changed_inputs(self):
+        original = self.check("--verify")
+        (self.root / "before").write_text(json.dumps(original))
+        self.proposal["revision"] = "c" * 40
+        self.save()
+        self.assertFalse(self.check("--changed", "--verify")["requirements"])
+        self.assertEqual(
+            original["requirements"][0]["receipt"],
+            self.check()["requirements"][0]["receipt"],
+        )
+        self.impl.write_text("def double(x): return x+x")
+        changed = self.check("--verify", "--changed", "--baseline", "before")
+        self.assertEqual(changed["requirements"][0]["change"], "Inputs changed")
+        self.assertFalse(
+            self.check("--baseline", "before", "--regressions")["requirements"]
+        )
+        self.impl.write_text("def double(x): return x")
+        self.assertEqual(
+            self.state("--verify", "--baseline", "before", "--regressions", code=1),
+            "Failed",
+        )
+        (self.root / "broken").write_text(json.dumps(self.check(code=1)))
+        self.assertFalse(
+            self.check("--baseline", "broken", "--regressions")["requirements"]
+        )
+
+    def test_unittest_output_cannot_imply_success_or_hide_a_real_pass(self):
+        noisy = SOURCE.replace(
+            "scope = {}", "print('skipped=1', flush=True)\n        scope = {}"
+        )
+        self.test.write_text(noisy)
+        self.assertEqual(self.state("--verify"), "Verified")
+        self.test.write_text(
+            SOURCE.replace("scope = {}", "import os\n        os._exit(0)")
+        )
+        self.assertEqual(self.state("--verify", code=1), "Missing test")

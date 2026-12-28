@@ -150,6 +150,32 @@ def installed(row, wheel):
     }
 
 
+# Run one exact unittest in a separate interpreter. Child processes sometimes
+# print between the test name and the result. Never parse that prose as proof.
+UNITTEST_RUNNER = r"""
+import json, sys, unittest
+
+folder, name = sys.argv[1:]
+sys.path.insert(0, folder)
+sys.argv[:] = [name]
+
+class Observed(unittest.TextTestResult):
+    def startTest(self, test):
+        self.observed = test.id()
+        super().startTest(test)
+
+suite = unittest.defaultTestLoader.loadTestsFromName(name)
+result = unittest.TextTestRunner(resultclass=Observed).run(suite)
+print("\nHOPE-RESULT", json.dumps({
+    "id": getattr(result, "observed", None),
+    "count": result.testsRun,
+    "skipped": bool(result.skipped or result.expectedFailures),
+    "success": result.wasSuccessful(),
+}))
+sys.exit(0 if result.wasSuccessful() else 1)
+"""
+
+
 def run_test(suite, test):
     name, selector = test.split("::", 1)
     path = local(name)
@@ -179,6 +205,7 @@ def run_test(suite, test):
         cwd = ROOT / "flutter"
         command = [
             "flutter",
+            "--no-version-check",
             "test",
             "--no-pub",
             "--machine",
@@ -192,7 +219,7 @@ def run_test(suite, test):
             sys.executable,
             "-IB",
             "-c",
-            "import sys,unittest; sys.path.insert(0,sys.argv.pop(1)); unittest.main(module=None,verbosity=2)",
+            UNITTEST_RUNNER,
             str(path.parent),
             f"{path.stem}.{selector}",
         ]
@@ -244,21 +271,28 @@ def run_test(suite, test):
             ]
             if len(ends) == 1 and ends[0]["result"] == "success":
                 state = "Skipped" if ends[0]["skipped"] else PASS
-        elif re.search(r"^Ran 1 test in ", output, re.MULTILINE):
-            if "skipped=" in output or "expected failures=" in output:
-                state = "Skipped"
-            elif re.search(
-                rf"^{re.escape(selector.split('.')[-1])} \({re.escape(path.stem + '.' + selector)}\).*ok$",
-                output,
-                re.MULTILINE,
-            ) and output.rstrip().endswith("OK"):
-                state = PASS
+        else:
+            reports = [
+                json.loads(line.removeprefix("HOPE-RESULT "))
+                for line in output.splitlines()
+                if line.startswith("HOPE-RESULT ")
+            ]
+            if len(reports) == 1:
+                result = reports[0]
+                if (
+                    result["success"]
+                    and result["count"] == 1
+                    and result["id"] == f"{path.stem}.{selector}"
+                ):
+                    state = "Skipped" if result["skipped"] else PASS
     if state != PASS:
         print(test, state, output[-1200:], file=sys.stderr)
     return {
         "test": test,
         "state": state,
-        "command": command,
+        "command": command
+        if suite in ("rust", "flutter")
+        else [*command[:3], "<UNITTEST_RUNNER>", *command[4:]],
         "exit": proc.returncode,
         "output_sha256": digest(proc.stdout),
     }
@@ -288,6 +322,7 @@ def verify(row, inputs, wheel):
         ]
     return {
         "inputs": inputs,
+        "verifier_sha256": digest(Path(__file__).read_bytes()),
         "revision": revision,
         "artifact": artifact,
         "platform": platform.platform(),
@@ -331,7 +366,24 @@ def manual_state(receipt, directory):
     return receipt["state"], receipt, "Manual observation"
 
 
-def evaluate(row, proposal, args):
+def same_inputs(before, after):
+    # A corpus commit can change while this proposal remains byte-identical.
+    return before | {"revision": after.get("revision")} == after
+
+
+def changed_inputs(before, receipt):
+    prior = before.get("receipt")
+    return bool(
+        prior
+        and receipt
+        and (
+            not same_inputs(prior["inputs"], receipt["inputs"])
+            or prior.get("artifact") != receipt.get("artifact")
+        )
+    )
+
+
+def evaluate(row, proposal, args, *, execute):
     path = args.evidence / (row["id"] + ".json")
     receipt = read(path) if path.exists() else None
     if row["section"] not in proposal["sections"]:
@@ -350,7 +402,7 @@ def evaluate(row, proposal, args):
             return STALE, receipt, "Review changed or missing proposal before repinning"
     if not row["tests"] and (row["suite"] != "manual" or receipt is None):
         return row["state"], None, ""
-    if args.verify and row["tests"]:
+    if execute and row["tests"]:
         receipt = verify(row, inputs, args.wheel)
         path.parent.mkdir(parents=True, exist_ok=True)
         with tempfile.NamedTemporaryFile(
@@ -361,7 +413,7 @@ def evaluate(row, proposal, args):
         inputs = fingerprint(row, proposal)
     if receipt is None:
         return "Missing evidence", None, "Run the mapped checks"
-    if receipt["inputs"] != inputs:
+    if not same_inputs(receipt["inputs"], inputs):
         return STALE, receipt, "Proposal, mapping, implementation or test changed"
     if not valid_metadata(receipt):
         return (
@@ -530,7 +582,16 @@ def main():
         help="Run selected tests in this trusted checkout",
     )
     p.add_argument("--all", action="store_true", help="Show all proposals (default)")
-    p.add_argument("--changed", action="store_true")
+    p.add_argument(
+        "--changed",
+        action="store_true",
+        help="Select stale checks or changes since --baseline before verification",
+    )
+    p.add_argument(
+        "--regressions",
+        action="store_true",
+        help="Gate only on lost verification and removed baseline rows",
+    )
     p.add_argument("--unverified", action="store_true")
     p.add_argument("--json", action="store_true")
     p.add_argument(
@@ -544,6 +605,8 @@ def main():
     p.add_argument("--baseline", type=Path, help="Previous JSON report")
     p.add_argument("--evidence", type=Path)
     args = p.parse_args()
+    if args.regressions and not args.baseline:
+        p.error("--regressions requires --baseline")
     if args.checkout:
         ROOT = args.checkout.resolve(strict=True)
     if args.evidence is None:
@@ -638,33 +701,36 @@ def main():
         ):
             continue
         proposal = inventory[row["hope"]]
-        state, receipt, reason = evaluate(row, proposal, args)
-        old = previous.get(key, {}).get("state")
-        change = (
-            ""
-            if not args.baseline
-            else (
-                "New"
-                if not old
-                else "Unchanged"
-                if old == state
-                else "Regression"
-                if old == PASS
-                else f"Was {old}"
-            )
-        )
+        before = previous.get(key, {})
+        old = before.get("state")
+        if args.changed:
+            prior_state, prior_receipt, _ = evaluate(row, proposal, args, execute=False)
+            if prior_state not in {STALE, "Missing test", "Invalid reference"} and (
+                not args.baseline
+                or (prior_state == old and not changed_inputs(before, prior_receipt))
+            ):
+                continue
+        state, receipt, reason = evaluate(row, proposal, args, execute=args.verify)
+        if not args.baseline:
+            change = ""
+        elif not old:
+            change = "New"
+        elif old == PASS and state != PASS:
+            change = "Regression"
+        elif old != state:
+            change = f"Was {old}"
+        elif changed_inputs(before, receipt):
+            change = "Inputs changed"
+        else:
+            change = "Unchanged"
+        if args.regressions and change != "Regression":
+            continue
         failed |= (
             state in BAD
             or change == "Regression"
             or bool(args.verify and row["tests"] and state != PASS)
         )
-        if (
-            args.changed
-            and state != STALE
-            and change in ("", "Unchanged")
-            or args.unverified
-            and state == PASS
-        ):
+        if args.unverified and state == PASS:
             continue
         rows.append(
             row

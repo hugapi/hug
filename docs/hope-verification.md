@@ -114,3 +114,28 @@ alongside the run. For final qualification run from the integrated checkout
 with its own mappings. A source mismatch is an unavailable environment and
 requires a matching installation. A changed test or implementation requires
 fresh evidence. A passing draft check still leaves the design in Draft.
+
+## Compare with yesterday
+
+Generate a full baseline before editing and keep its receipts.
+
+```sh
+python tools/hope_status.py --json > before.json
+python tools/hope_status.py --changed --baseline before.json
+python tools/hope_status.py --verify --changed --baseline before.json
+python tools/hope_status.py --regressions --baseline before.json
+```
+
+Without a baseline, `--changed` selects stale inputs and invalid references.
+With a baseline it also selects new checks, changed observations and artifact
+changes. Selection happens before test execution. A corpus-only revision
+change retains a receipt if the canonical proposal bytes are identical.
+The original revision remains visible on the receipt. `--regressions`
+requires a baseline and reports lost verification or removed mappings.
+A historical failure can remain red in the full report while the regression
+gate passes. Use the full verification command for release qualification.
+
+Run `tools/build_flutter.sh prepare` with the cached SDK and packages before
+widget checks. For independent reviews keep the generated HTML and JSON
+together with their receipts. The HTML includes embedded styles and search,
+with links back to the local checkout. The JSON retains all per-test outcomes.
