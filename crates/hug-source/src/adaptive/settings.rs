@@ -6,7 +6,9 @@ use std::collections::{BTreeMap, BTreeSet};
 use toml::Spanned;
 
 mod edit;
+mod selection;
 pub use edit::{plan, plan_file, plan_module, plan_organization, plan_scope};
+pub use selection::{membership, module_selection, Membership, ModuleSelection};
 
 /// Module-local presentation by project-relative file.py:name. Hidden tools
 /// retain their group when restored. Neither choice changes eligibility.
@@ -49,18 +51,20 @@ struct Document {
     #[serde(default)]
     packages: BTreeMap<String, Spanned<Settings>>,
     #[serde(default)]
-    visual: BTreeMap<String, Membership>,
+    visual: BTreeMap<String, ToolMembership>,
 }
 
 // Project only membership here. Full validation belongs to visual::describe.
 #[derive(Deserialize)]
-struct Membership {
+struct ToolMembership {
     members: Option<Vec<String>>,
 }
 
 #[derive(Default, Deserialize)]
 #[serde(deny_unknown_fields)]
 struct Settings {
+    included_modules: Option<Spanned<Vec<String>>>,
+    excluded_modules: Option<Spanned<Vec<String>>>,
     layout: Option<Spanned<String>>,
     order: Option<Spanned<Vec<String>>>,
     hidden: Option<Spanned<Vec<String>>>,
@@ -80,6 +84,7 @@ fn parse(text: &str) -> Result<Document, String> {
             return Err("Use hidden and groups only in module settings.".into());
         }
     }
+    selection::validate(&document)?;
     Ok(document)
 }
 
