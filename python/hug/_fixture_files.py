@@ -7,15 +7,15 @@ class FileFixtureError(ValueError):
     """A value-free diagnostic safe to show during review and execution."""
 
 
-def check_files(cli, path, name, fixture, *, source=None):
+def check_files(cli, path, name, fixture, *, source=None, stub=None):
     """Inspect the same frozen bytes that the disposable adapters receive."""
-    from ._fixtures import _json, _process
+    from ._fixtures import _FORMS, _json, _process
 
     if fixture["version"] != 1:
         return
     for index, case in enumerate(fixture["cases"], 1):
-        if "browser" in case or "native" in case:
-            adapter = "browser" if "browser" in case else "native"
+        adapter = next((key for key in _FORMS if key in case), None)
+        if adapter:
             break
     else:
         return
@@ -24,6 +24,7 @@ def check_files(cli, path, name, fixture, *, source=None):
             [cli, "inspect", f"case.py:{name}", "--json"],
             "inspect",
             source if source is not None else path.read_bytes(),
+            stub=stub,
         )
         if result.returncode:
             raise ValueError

@@ -5,7 +5,7 @@ import sys
 from pathlib import Path
 
 from ._fixture_files import FileFixtureError
-from ._fixtures import _ADAPTERS, prepared
+from ._fixtures import _ADAPTERS, _SESSIONS, prepared
 from ._worker import _handshake
 
 
@@ -25,7 +25,9 @@ def _summary(index, case, named):
 
 def plan(path: Path, name: str, cli: Path) -> int:
     try:
-        fixture, _, named, _, presentation, _, revision = prepared(path, name, cli)
+        fixture, _, named, selected, presentation, _, revision = prepared(
+            path, name, cli
+        )
     except FileNotFoundError:
         print(
             "Missing fixture. Declare disposable cases in FILE.FUNCTION.hug.json.",
@@ -59,6 +61,12 @@ def plan(path: Path, name: str, cli: Path) -> int:
             for index, case in enumerate(fixture["cases"], 1)
         ],
     }
+    if selected.intersection(_SESSIONS):
+        from ._fixture_report import EVIDENCE
+
+        report["evidence"] = {
+            key: EVIDENCE[key] for key in _ADAPTERS if key in selected
+        }
     if page and any("native" in case for case in fixture["cases"]):
         report["native_contract"] = {
             "transport": "flutter_session",

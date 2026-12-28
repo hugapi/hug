@@ -9,7 +9,14 @@ import sys
 import tempfile
 from pathlib import Path
 
-_ADAPTERS = ("python", "cli", "http", "browser", "native", "mcp")
+_SESSIONS = ("tui", "flutter", "flutter_web")
+_FORMS = ("browser", "native", *_SESSIONS)
+_ADAPTERS = ("python", "cli", "http", "browser", "native", *_SESSIONS, "mcp")
+_OPTIONAL = (*_FORMS, "mcp")
+
+
+class UnsupportedFixture(ValueError):
+    """The requested example cannot be encoded for these adapters."""
 
 
 def _unique(pairs):
@@ -61,7 +68,7 @@ def _read(raw):
     return fixture
 
 
-def _prepare(cases, cli, path, source, name):
+def _prepare(cases, cli, path, source, name, stub=None):
     named = set()
     description = companion = None
     for index, case in enumerate(cases, 1):
@@ -69,7 +76,7 @@ def _prepare(cases, cli, path, source, name):
             selected = isinstance(case, dict) and "example" in case
             if selected:
                 if description is None:
-                    description, companion = _examples(cli, path, source, name)
+                    description, companion = _examples(cli, path, source, name, stub)
                 case = cases[index - 1] = _expand(case, description)
                 named.add(index)
             _validate(case, named=selected)
@@ -80,12 +87,14 @@ def _prepare(cases, cli, path, source, name):
                     [f["name"], f["binding"], f["required"]]
                     for f in description["fields"]
                 ]
+        except UnsupportedFixture as error:
+            raise UnsupportedFixture(f"case {index}: {error}") from None
         except ValueError as error:
             raise ValueError(f"case {index}: {error}") from None
     return named, companion
 
 
-def _examples(cli, path, source, name):
+def _examples(cli, path, source, name, stub):
     # Inspect exactly the bytes the children will get, before any trusted import.
     suffix = f".{name}.examples.json"
     companion = path.with_suffix(suffix)
@@ -104,6 +113,7 @@ def _examples(cli, path, source, name):
             "examples",
             source,
             companion=extra,
+            stub=stub,
         )
         if result.returncode:
             raise ValueError
@@ -192,16 +202,18 @@ def _expand(case, description):
         not in ("positional_only", "positional_or_keyword", "keyword_only")
         for field in fields
     ):
-        raise ValueError(
+        raise UnsupportedFixture(
             "Use a supported scalar signature or specify explicit wire cases."
         )
     expanded = {"expect": expected["value"]}
     for adapter in adapters:
         if adapter == "cli":
             expanded[adapter] = _arguments(fields, inputs)
-        elif adapter in ("native", "browser"):
+        elif adapter in _FORMS:
             if None in inputs.values():
-                raise ValueError("Use explicit form cases for nullable controls.")
+                raise UnsupportedFixture(
+                    "Use explicit form cases for nullable controls."
+                )
             expanded[adapter] = {
                 key: value if type(value) is bool else str(value)
                 for key, value in inputs.items()
@@ -218,6 +230,8 @@ def _public_path(name):
 
 
 def _validate(case, *, named=False):
+    if not named and isinstance(case, dict) and set(case).intersection(_SESSIONS):
+        raise ValueError("Select sessions in a named example's adapters list.")
     if not named and isinstance(case, dict) and "mcp" in case:
         raise ValueError("Select mcp in a named example's adapters list.")
     if (
@@ -234,7 +248,7 @@ def _validate(case, *, named=False):
         or not all(_scalar(v) for v in case["python"].values())
     ):
         raise ValueError("Give python an object of scalar inputs.")
-    for adapter in ("browser", "native"):
+    for adapter in _FORMS:
         if adapter not in case:
             continue
         values = case[adapter]
@@ -329,6 +343,10 @@ def _exercise(adapter, name, case):
             runtime if adapter == "native" else None,
         )
     function, _ = _worker._select(module, "serve", name)[0]
+    if adapter in _SESSIONS:
+        from ._fixture_sessions import run
+
+        return run(adapter, function, case, Path("case.py"))
     if adapter == "browser":
         from ._browser_fixture import run
 
@@ -421,7 +439,7 @@ def _process(
         if companion is not None:
             filename, contents = companion
             Path(root, filename).write_bytes(contents)
-        if presentation is not None and adapter in ("native", "browser"):
+        if presentation is not None and adapter in _FORMS:
             Path(root, "case.hug.toml").write_bytes(presentation)
         env = _environment(root)
         if adapter == "test":
@@ -459,6 +477,12 @@ def _ready(adapter):
     # Probe optional runtimes before copying any project files. Import checks
     # alone miss missing browser binaries and incompatible Flutter bridges.
     probe = {
+        "tui": "from hug import tui, _app_session",
+        "flutter": "from hug._native_fixture import probe; probe()",
+        "flutter_web": (
+            "from hug._native_fixture import probe; runtime = probe(); "
+            "runtime.web; (runtime.ROOT / 'build/web/index.html').stat()"
+        ),
         "native": "from hug._native_fixture import probe; probe()",
         "browser": "from hug._browser_fixture import probe; probe()",
         "mcp": (
@@ -555,11 +579,11 @@ def prepared(path, name, cli):
     else:
         from ._fixture_files import check_files
 
-        named, companion = _prepare(fixture["cases"], cli, path, source, name)
-        check_files(cli, path, name, fixture, source=source)
+        named, companion = _prepare(fixture["cases"], cli, path, source, name, stub)
+        check_files(cli, path, name, fixture, source=source, stub=stub)
     selected = {key for case in fixture["cases"] for key in _ADAPTERS if key in case}
     presentation = None
-    if selected.intersection(("native", "browser")):
+    if selected.intersection(_FORMS):
         from . import _native
 
         if not hasattr(_native, "fixture_page" if page else "presentation_source"):
@@ -581,99 +605,134 @@ def prepared(path, name, cli):
     return fixture, source, named, selected, presentation, stub, revision
 
 
-def run(path: Path, name: str, cli: Path) -> int:
-    """Validate every case before importing even the first disposable copy."""
-    sidecar = path.with_suffix(f".{name}.hug.json")
-    try:
-        fixture, source, named, selected, presentation, stub, _ = prepared(
-            path, name, cli
-        )
-    except FileNotFoundError:
-        print(
-            f"Missing {sidecar.name}. Declare disposable test cases before using --interfaces.",
-            file=sys.stderr,
-        )
-        return 2
-    except (OSError, ValueError, RecursionError) as error:
-        print(f"Invalid {sidecar.name}: {error}", file=sys.stderr)
-        return 2
-
-    checks = []
-    if fixture["version"] == 2:
-        print("doctest: SKIP (page state fixture)")
-    elif named:
-        print("doctest: SKIP (explicit example selection)")
-    else:
-        checks.append(("doctest", "test", {}))
-    if "docs" in fixture:
-        checks.append(("docs", "docs", fixture))
-    else:
-        print("docs: SKIP (not declared)")
-    if "mcp" in selected and not _ready("mcp"):
-        print(
-            "MCP fixtures need hug[mcp] in the selected interpreter. No examples ran.",
-            file=sys.stderr,
-        )
-        return 2
-    if "browser" in selected:
+def unavailable(adapter):
+    if adapter not in _OPTIONAL:
+        return None
+    if adapter == "browser":
         from ._browser_fixture import browser_name
 
         try:
             engine = browser_name()
         except ValueError as error:
-            print(str(error), file=sys.stderr)
-            return 2
-        if not _ready("browser"):
-            print(
-                f"Cannot start {engine}. Install hug[browser] and run python -m playwright install {engine}. No examples ran.",
-                file=sys.stderr,
-            )
-            return 2
-    if "native" in selected and not _ready("native"):
-        print(
-            "Native fixtures need hug[app] with a matching Flutter bridge. No examples ran.",
-            file=sys.stderr,
+            return "unsupported", f"{error} Check hug[browser]."
+    if _ready(adapter):
+        return None
+    if adapter == "browser":
+        message = f"Cannot start {engine}. Install hug[browser] and run python -m playwright install {engine}."
+    elif adapter == "mcp":
+        message = "MCP fixtures need hug[mcp] in the selected interpreter."
+    elif adapter == "tui":
+        message = (
+            "Terminal fixtures need a matching Hug session and Python curses support."
         )
-        return 2
+    else:
+        message = f"{adapter} fixtures need hug[app] with a matching Flutter bridge."
+    return "missing_dependency", message
+
+
+def run(path: Path, name: str, cli: Path, *, machine=False, metadata=None) -> int:
+    """Validate every case before importing even the first disposable copy."""
+    from ._fixture_files import FileFixtureError
+    from ._fixture_report import Report
+
+    report = Report(machine)
+    sidecar = path.with_suffix(f".{name}.hug.json")
+    try:
+        fixture, source, named, selected, presentation, stub, revision = prepared(
+            path, name, cli
+        )
+    except FileNotFoundError:
+        return report.finish(
+            "not_executed",
+            diagnostic=f"Missing {sidecar.name}. Declare disposable test cases before using --interfaces.",
+        )
+    except (OSError, ValueError, RecursionError) as error:
+        status = (
+            "unsupported"
+            if isinstance(error, (UnsupportedFixture, FileFixtureError))
+            else "not_executed"
+        )
+        return report.finish(status, diagnostic=f"Invalid {sidecar.name}: {error}")
+
+    if metadata:
+        from ._requirements import verify
+
+        try:
+            verify(metadata["requires_python"], metadata["dependencies"])
+        except ValueError:
+            return report.finish(
+                "missing_dependency",
+                revision,
+                "Check script requirements in the selected interpreter.",
+            )
+
+    blocked = {
+        key: issue
+        for key in _OPTIONAL
+        if key in selected and (issue := unavailable(key))
+    }
+    checks = []
+    if fixture["version"] == 2:
+        report.record(None, "test", "skipped", "page state fixture")
+    elif named:
+        report.record(None, "test", "skipped", "explicit example selection")
+    else:
+        checks.append((None, "test", {}))
+    if "docs" in fixture:
+        checks.append((None, "docs", fixture))
+    else:
+        report.record(None, "docs", "skipped", "not declared")
     for index, case in enumerate(fixture["cases"], 1):
         for key in _ADAPTERS:
-            label = f"case {index} {key}"
             if key in case:
-                checks.append((label, key, case))
-            elif key != "mcp" or key in selected:
-                print(f"{label}: SKIP (not declared)")
+                checks.append((index, key, case))
+            elif key in selected or key not in (*_SESSIONS, "mcp"):
+                report.record(index, key, "skipped", "not declared")
+    if blocked:
+        for index, adapter, _ in checks:
+            report.record(
+                index,
+                adapter,
+                blocked[adapter][0] if adapter in blocked else "not_executed",
+            )
+        status, message = next(iter(blocked.values()))
+        return report.finish(status, revision, f"{message} No examples ran.")
+    sessions = [key for key in ("native", *_SESSIONS) if key in selected]
+    if sessions and not machine:
+        print(
+            f"Session checks ({', '.join(sessions)}) exercise adapters without rendering a UI."
+        )
     failed = False
     check_settings = False
-    for label, adapter, case in checks:
-        failure = "FAIL"
+    for index, adapter, case in checks:
+        reason = ""
         try:
             result = _check(cli, source, name, adapter, case, presentation, stub=stub)
         except AdapterFailure as error:
-            failure = f"FAIL ({error})"
+            reason = str(error)
             result = False
         except subprocess.TimeoutExpired as error:
-            # The exception also contains the invocation and captured output.
-            failure = f"FAIL (timed out after {error.timeout} seconds)"
+            reason = f"timed out after {error.timeout} seconds"
             result = False
         except (OSError, ValueError):
             result = False
         if result is None:
-            print(f"{label}: SKIP (no examples)")
+            report.record(index, adapter, "skipped", "no examples")
         elif result:
-            print(f"{label}: PASS")
+            report.record(index, adapter, "passed")
         else:
             failed = True
-            if presentation is not None and adapter in ("browser", "native"):
+            if presentation is not None and adapter in _FORMS:
                 check_settings = True
-            print(f"{label}: {failure}", file=sys.stderr)
-    if check_settings:
+            report.record(index, adapter, "failed", reason)
+    if check_settings and not machine:
         print(
             f"Check form overrides with hug inspect {path.name}:{name} --presentation",
             file=sys.stderr,
         )
-    if failed:
+    if failed and not machine:
         print(f"Reproduce: hug test {path.name}:{name} --interfaces", file=sys.stderr)
-    return int(failed)
+    return report.finish("failed" if failed else "passed", revision)
 
 
 if __name__ == "__main__":

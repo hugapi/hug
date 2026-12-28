@@ -228,6 +228,10 @@ class FixturePlan(unittest.TestCase):
         self.invoke(status=2)
         self.fixture.rmdir()
         self.configure({"python": {"weight": 1}, "expect": 1.25})
-        for options in (("--json",), ("--plan", "--plan"), ("--plan", "--show-result")):
+        for options in (
+            ("--json", "--json"),
+            ("--plan", "--plan"),
+            ("--plan", "--show-result"),
+        ):
             with self.subTest(options=options):
                 self.invoke(status=2, options=options)
