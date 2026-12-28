@@ -390,12 +390,13 @@ class _Pane extends StatelessWidget {
           children: [
             Text('${token.value} · ${sourceValue(token.key, item.value)}'),
             Text('${item.owner} · ${item.rule}', style: small),
-            Text(
-              fallback == null
-                  ? 'Inherits automatic'
-                  : 'Inherits ${describe(fallback)}',
-              style: small,
-            ),
+            if (fallback != null || item.owner != 'Automatic')
+              Text(
+                fallback == null
+                    ? 'Inherits automatic'
+                    : 'Inherits ${describe(fallback)}',
+                style: small,
+              ),
             if (count > 2)
               StatefulBuilder(
                 builder: (context, redraw) => Column(

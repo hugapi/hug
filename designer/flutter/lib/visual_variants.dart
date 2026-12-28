@@ -199,6 +199,11 @@ extension _PlacementTarget on _VisualStyleState {
                   ancestor?.value ??
                   (size ? sharedAxis(block, key) : (input ?? block)[key]) ??
                   (key == 'visible' ? true : null);
+              final origin =
+                  ancestor?.owner ??
+                  (input?['automatic'] == null
+                      ? 'Shared'
+                      : '${inputOrigin(input!, key)} · Shared');
               final value = local[key] ?? base;
               final enabled =
                   tie == null && (variants.length < 96 || local.isNotEmpty);
@@ -294,7 +299,7 @@ extension _PlacementTarget on _VisualStyleState {
                       ),
                     ),
                   Text(
-                    '${here ? 'Override · ' : ''}Inherits ${size ? axisSummary(base!) : base ?? 'automatic'} from ${ancestor?.owner ?? 'Shared'}',
+                    '${here ? 'Override · ' : ''}Inherits ${size ? axisSummary(base!) : base ?? 'automatic'} from $origin',
                     maxLines: 3,
                     overflow: TextOverflow.ellipsis,
                     style: Theme.of(context).textTheme.bodySmall,

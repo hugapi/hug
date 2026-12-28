@@ -429,12 +429,17 @@ class VisualDesign {
   });
 
   // Editing temporarily overlays any already staged values.
-  List<Data> fieldPreview(VisualInput input, Data presentation) {
+  List<Data> fieldPreview(
+    VisualInput input,
+    Data presentation,
+    Data overrides,
+  ) {
     final result = preview;
     for (final block in flatten(result)) {
       if (block['kind'] != 'tool' || block['target'] != input.tool) continue;
       for (final field in block['form']['fields']) {
         if (field['name'] == input.name) {
+          field['draft'] = overrides;
           for (final key in ['label', 'hint', 'rows']) {
             if (presentation.containsKey(key)) field[key] = presentation[key];
           }
@@ -490,7 +495,10 @@ class VisualDesign {
               ...f,
               'kind': inputKind(f),
               ...fieldHints(f),
-              ...?stagedFields[key]?[f['name']]?['preview'] as Data?,
+              if (stagedFields[key]?[f['name']] case final Data staged) ...{
+                ...staged['preview'] as Data,
+                'draft': staged['request']['values'],
+              },
               'choices': inputChoices(f),
               'default':
                   f['reference'] == true ||

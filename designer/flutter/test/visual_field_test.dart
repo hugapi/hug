@@ -5,6 +5,7 @@ import 'package:hug_studio_flutter/projection.dart';
 import 'package:hug_studio_flutter/visual_field.dart';
 import 'package:hug_studio_flutter/visual_design.dart';
 import 'package:hug_studio_flutter/visual_preview.dart';
+import 'package:hug_studio_flutter/visual_sources.dart';
 import 'package:material_ui/material_ui.dart';
 
 import 'visual_design_test.dart' show visualSource, create, exportKey;
@@ -241,6 +242,50 @@ Future<void> stage(WidgetTester t) async {
 }
 
 void main() {
+  test('Field sources follow a staged reset, undo and the active editor without copying inputs', () {
+    final session = Combined();
+    final source = session.project['adaptive']['visual'];
+    final field = source['tools'][create]['fields'][0] as Data;
+    field.addAll({
+      'automatic': {'label': inherited, 'rows': 4},
+      'saved': {'label': inherited, 'hint': 'On disk'},
+      'default': 'Never show',
+      'hint': 'On disk',
+      'rows': 4,
+    });
+    final model = VisualDesign(source);
+    final input = model.inputAt('writer/$name')!;
+    Map<String, SourceTrace> traces(List<Data> blocks) => placementSources(
+      blocks.firstWhere((b) => b['id'] == 'writer'),
+      {'wide'},
+      field: name,
+    );
+    final saved = traces(model.preview);
+    expect(saved['label']!.current.owner, 'Saved');
+    expect(saved['label']!.inherited!.owner, 'Automatic');
+    expect(saved['rows']!.current.owner, 'Automatic');
+    expect(saved.keys, unorderedEquals(['label', 'hint', 'rows']));
+    final draft = {'label': 'New title', 'hint': 'On disk'};
+    final editing = traces(
+      model.fieldPreview(input, {...draft, 'rows': 4}, draft),
+    );
+    expect(editing['label']!.current.owner, 'Draft');
+    expect(editing['label']!.inherited!.value, inherited);
+    expect(editing['hint']!.current.owner, 'Saved');
+    expect(traces(model.preview)['label']!.current.owner, 'Saved');
+    model.stageField(input, session.revision, {}, {
+      'label': inherited,
+      'hint': null,
+      'rows': 4,
+    });
+    final cleared = traces(model.preview);
+    expect(cleared['label']!.current.owner, 'Automatic');
+    expect(cleared.containsKey('hint'), isFalse);
+    expect(model.proposal().toString(), isNot(contains('Never show')));
+    model.step(redo: false);
+    expect(traces(model.preview)['hint']!.current.value, 'On disk');
+  });
+
   test('Restoring layout retains only staged overrides, prevents hiding, and unstages cleanly', () {
     final session = Combined();
     final model = VisualDesign(session.project['adaptive']['visual']);

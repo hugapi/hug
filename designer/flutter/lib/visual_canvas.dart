@@ -1944,7 +1944,7 @@ class _CanvasState extends State<_Canvas> {
     request: widget.request,
     preview: (values) => VisualPreview(
       key: previewKey,
-      blocks: model.fieldPreview(field.input, values),
+      blocks: model.fieldPreview(field.input, values, field.values),
       layout: model.layout,
       layers: model.layers,
       selected: selection,

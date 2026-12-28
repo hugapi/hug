@@ -98,6 +98,32 @@ const inputNames = {
   'rows': 'Text rows',
 };
 
+// A staged set replaces the saved one. Missing properties are resets.
+String inputOrigin(Data field, String key) {
+  final Data saved = field['saved'] ?? <String, dynamic>{};
+  final Data current = field['draft'] ?? saved;
+  if (!current.containsKey(key)) return 'Automatic';
+  return saved[key] == current[key] ? 'Saved' : 'Draft';
+}
+
+Iterable<Data> _inputLayers(Data base) sync* {
+  final Data current = base['draft'] ?? base['saved'] ?? <String, dynamic>{};
+  for (final scope in ['Automatic', 'Saved', 'Draft']) {
+    final Data values = scope == 'Automatic' ? base['automatic'] : current;
+    yield {
+      'scope': scope,
+      'rules': {
+        'shared': {
+          for (final key in inputNames.keys)
+            if (values[key] != null &&
+                (scope == 'Automatic' || inputOrigin(base, key) == scope))
+              key: values[key],
+        },
+      },
+    };
+  }
+}
+
 /// A shared placement value is the final fallback for its own axis.
 /// A parent's padding or width constrains its children but is never inherited.
 Map<String, SourceTrace> placementSources(
@@ -114,6 +140,12 @@ Map<String, SourceTrace> placementSources(
             .where((f) => f['name'] == field)
             .firstOrNull
       : node;
+  if (input && base != null && base['automatic'] != null) {
+    return traceSources([
+      ..._inputLayers(base),
+      if (variants != null) {'scope': field, 'rules': variants},
+    ], axes);
+  }
   final shared = <String, dynamic>{
     for (final key in names.keys)
       if (key == 'width' || key == 'height') ...{
