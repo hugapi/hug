@@ -102,6 +102,8 @@ class EligibilityTests(unittest.TestCase):
 
     def test_data_transforms_do_not_grant_adjacent_effects(self):
         for module, symbol in (
+            ("configparser", "ConfigParser.read"),
+            ("configparser", "RawConfigParser.read"),
             ("csv", "DictWriter.writerow"),
             ("http.cookiejar", "MozillaCookieJar.load"),
             ("http.cookiejar", "DefaultCookiePolicy.return_ok"),
@@ -137,6 +139,21 @@ class WorkflowTests(unittest.TestCase):
         result = self.invoke("csv", "DictReader", f='["sku,qty","p,2","q"]')
         self.assertEqual(
             result["result"], [{"sku": "p", "qty": "2"}, {"sku": "q", "qty": None}]
+        )
+
+    def test_configuration_preserves_text_until_a_conversion_is_selected(self):
+        values = {
+            "new.defaults": '{"qty":"0012"}',
+            "section": "DEFAULT",
+            "option": "qty",
+        }
+        raw = self.invoke("configparser", "RawConfigParser.get", **values)
+        number = self.invoke("configparser", "RawConfigParser.getint", **values)
+        self.assertEqual(raw["result"], "0012")
+        self.assertEqual(number["result"], 12)
+        values["new.defaults"] = '{"qty":"a dozen"}'
+        self.assertIn(
+            "error", self.invoke("configparser", "RawConfigParser.getint", **values)
         )
 
     def test_offsets_and_recovery(self):

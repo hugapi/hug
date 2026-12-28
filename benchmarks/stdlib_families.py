@@ -51,6 +51,33 @@ def cases():
     ):
         yield "struct", symbol, {field: ">H", "buffer": "xAB", "offset": "1"}, [16706]
 
+    for method, value, expected in (
+        ("get", "0012", "0012"),
+        ("getboolean", "on", True),
+        ("getint", "0012", 12),
+        ("getfloat", "2.5", 2.5),
+    ):
+        yield (
+            "configparser",
+            "RawConfigParser." + method,
+            {
+                "new.defaults": json.dumps({"qty": value}),
+                "section": "DEFAULT",
+                "option": "Qty",
+            },
+            expected,
+        )
+    yield (
+        "configparser",
+        "ConfigParser.get",
+        {
+            "new.defaults": '{"unit":"kg","label":"Mass (%(unit)s)"}',
+            "section": "DEFAULT",
+            "option": "label",
+        },
+        "Mass (kg)",
+    )
+
     maps = {"new.maps": '[{"a":1},{"a":2}]'}
     yield (
         "collections",

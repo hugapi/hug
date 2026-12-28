@@ -259,10 +259,12 @@ _MEMBERS = {
     ("collections", "UserList"): "copy count index pop",
     ("collections", "UserDict"): "copy fromkeys get",
     ("collections", "ChainMap"): "copy fromkeys get new_child pop popitem setdefault",
-    (
-        "configparser",
-        "RawConfigParser",
-    ): "sections has_section has_option defaults optionxform",
+    # Only caller-supplied defaults and overrides. No read, read_file or
+    # read_dict: mutating a disposable parser would discard its result.
+    ("configparser", "ConfigParser"): "get",
+    ("configparser", "RawConfigParser"): (
+        "sections has_section has_option defaults optionxform get getboolean getfloat getint"
+    ),
     ("csv", "Sniffer"): "has_header",
     ("datetime", "date"): (
         "ctime fromisocalendar fromisoformat fromordinal isocalendar "
