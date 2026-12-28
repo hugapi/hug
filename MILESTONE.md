@@ -71,3 +71,28 @@ and terminal 3f176a0 are clean, with 336 on the latter.
   trial guide. Keep both existing beta installations unchanged.
 - Finish clean installation, renderer, persistence, coverage, regression,
   accessibility, independent review and rollback trials before handoff.
+
+## Gate D · 09:37 UTC
+
+- Clean source and wheel 55016331 passed offline install, manual, reinstall
+  and removal. Base environment ran 1,808 tests with 369 optional skips,
+  no failures. Rust workspace passed 718 tests. Independent TypeScript
+  SDK verified stdio discovery, schema, denial, invocation and shutdown.
+  All nine installed shipping checks passed including seven interfaces.
+- Final keyboard renderer 300209bd passed 206 Flutter tests. After a stale
+  accessibility node interrupted an earlier trial, the driver now looks
+  up the active editor after reflow. Two complete native runs and one
+  Chromium run passed 25 modules plus a method and four conversions.
+  The Linux explorer title subsequently changed in a8e3c11f.
+- 301 top-level names, 664 entries, 653 located, 11 classified unavailable.
+  The revised audit counts forms only when every required input remains.
+  Across suggested signatures the typed count went from 175 to 12,700,
+  complete control descriptions from 10,421 to 14,869 and enabled forms
+  from 238 to 489. All 12 fixed backend calls passed.
+- Fresh synthetic persistence trial saved from the terminal, added a row
+  from Flutter, edited it back in the terminal and read both in Chromium.
+  CSV conversion and changing the greeting signature were also exercised.
+  A Flutter web CSV result required a tap to expose selectable text.
+- Separately pinned Studio passed the installed Flutter host suite and
+  source-preserving shipping check. No parity claim for other editors.
+  Final tasks are a matched rebuild, second review, rollback and handoff.
