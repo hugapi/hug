@@ -236,3 +236,27 @@ def alternatives(tree: ast.Module, qualname: str) -> list[str]:
         returns = f" -> {ast.unparse(node.returns)}" if node.returns else ""
         result.append(f"({ast.unparse(display)}){returns}")
     return result
+
+
+def aliases(tree: ast.Module) -> dict[str, ast.expr]:
+    """Local type aliases and renamed typing imports, without following imports."""
+    result = {}
+    for item in tree.body:
+        match item:
+            case ast.ImportFrom(
+                module="typing" | "typing_extensions" | "collections.abc" | "builtins",
+                names=names,
+            ):
+                for name in names:
+                    if name.asname:
+                        result[name.asname] = ast.Name(id=name.name, ctx=ast.Load())
+            case ast.Assign(targets=[ast.Name(name)], value=value):
+                result[name] = value
+            case ast.AnnAssign(
+                target=ast.Name(name), annotation=annotation, value=value
+            ) if value and ast.unparse(annotation).split(".")[-1] == "TypeAlias":
+                result[name] = value
+            case _:
+                if hasattr(ast, "TypeAlias") and isinstance(item, ast.TypeAlias):
+                    result[item.name.id] = item.value
+    return result
