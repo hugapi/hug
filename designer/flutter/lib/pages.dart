@@ -464,6 +464,8 @@ class _PagesState extends State<_Pages> {
                 .where((p) => p['target'] == selected && p['removed'] != true)
                 .firstOrNull?['file'],
           };
+    final back = edit != null && doc != null;
+    final backLabel = back ? 'Back to page' : 'Close pages';
     final title = edit?.title ?? doc?['name'] ?? 'Pages';
     return PopScope<bool>(
       canPop: false,
@@ -475,11 +477,10 @@ class _PagesState extends State<_Pages> {
           leading: IconButton(
             onPressed: busy ? null : _leave,
             icon: Icon(
-              edit != null && doc != null ? Icons.arrow_back : Icons.close,
+              back ? Icons.arrow_back : Icons.close,
+              semanticLabel: kIsWeb ? null : backLabel,
             ),
-            tooltip: edit != null && doc != null
-                ? 'Back to page'
-                : 'Close pages',
+            tooltip: backLabel,
           ),
           title: Text(title, overflow: TextOverflow.ellipsis),
           actions: [
@@ -492,7 +493,10 @@ class _PagesState extends State<_Pages> {
             IconButton(
               tooltip: 'Reload from disk',
               onPressed: busy ? null : () => _switch(selected),
-              icon: const Icon(Icons.refresh),
+              icon: const Icon(
+                Icons.refresh,
+                semanticLabel: kIsWeb ? null : 'Reload from disk',
+              ),
             ),
           ],
         ),
@@ -648,7 +652,10 @@ class _ReviewState extends State<_Review> {
           ),
           leading: IconButton(
             tooltip: 'Back to choices',
-            icon: const Icon(Icons.arrow_back),
+            icon: const Icon(
+              Icons.arrow_back,
+              semanticLabel: kIsWeb ? null : 'Back to choices',
+            ),
             onPressed: () => Navigator.pop(context, false),
           ),
         ),

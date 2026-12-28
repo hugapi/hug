@@ -980,12 +980,18 @@ List<Widget> _reorder(List<String> names, void Function(int, int) move) => [
         IconButton(
           onPressed: i == 0 ? null : () => move(i, i - 1),
           tooltip: 'Move $name up',
-          icon: const Icon(Icons.arrow_upward),
+          icon: Icon(
+            Icons.arrow_upward,
+            semanticLabel: kIsWeb ? null : 'Move $name up',
+          ),
         ),
         IconButton(
           onPressed: i == names.length - 1 ? null : () => move(i, i + 1),
           tooltip: 'Move $name down',
-          icon: const Icon(Icons.arrow_downward),
+          icon: Icon(
+            Icons.arrow_downward,
+            semanticLabel: kIsWeb ? null : 'Move $name down',
+          ),
         ),
       ],
     ),

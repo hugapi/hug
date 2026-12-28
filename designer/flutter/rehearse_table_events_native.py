@@ -62,6 +62,22 @@ def desktop(launcher):
                 wait(lambda: ui.find("button", "Table events"), "Reload page")
 
             try:
+                if b"refresh_on=intake.success" in before:
+                    ui.tap("button", "Table settings")
+                    ui.tap("button", "Move station up")
+                    notice("1 · station")
+                    ui.enter("Rows per page", "1")
+                    ui.tap("button", "Compare page sizes")
+                    notice("Example 1")
+                    names = [n.get_name() or "" for n in ui.nodes()]
+                    assert sum(name.count("Example 1") for name in names) == 4
+                    assert not any("Example 2" in name for name in names)
+                    ui.tap("button", "Close page preview")
+                    wait(lambda: ui.value("Rows per page") == "1", "Draft retained")
+                    ui.tap("button", "Back to page")
+                    assert source.read_bytes() == before and set(root.iterdir()) == {
+                        source
+                    }
                 ui.tap("button", "Table events")
                 if b"invalidate_on=" in before:
                     notice("Currently marked stale after finish.success")
@@ -112,12 +128,18 @@ if __name__ == "__main__":
         with tempfile.TemporaryDirectory(dir=launcher.parent) as folder:
             root = Path(folder)
             source = root / MODULE
-            source.write_bytes(INITIAL)
+
+            def with_station(data):
+                return data.replace(
+                    b"    label: str", b'    label: str\n    station: str = "Bench"'
+                ).replace(b'columns=["label"]', b'columns=["label", "station"]')
+
+            source.write_bytes(with_station(INITIAL))
             for expected in (MULTIPLE, STALE, STALE):
                 sandbox(launcher, folder, scenario="table_events")
-                assert source.read_bytes() == expected and set(root.iterdir()) == {
-                    source
-                }
+                assert source.read_bytes() == with_station(expected) and set(
+                    root.iterdir()
+                ) == {source}
         print(
             "Verified reviewed multiple writers, stale notice and reopen on Linux without imports."
         )

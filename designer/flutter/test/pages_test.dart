@@ -1498,6 +1498,8 @@ void main() {
         return _review;
       });
       await _tap(t, find.text('Table settings').last);
+      expect(find.bySemanticsLabel('Back to page'), findsOneWidget);
+      expect(find.bySemanticsLabel('Move text up'), findsOneWidget);
       await _tap(t, find.byTooltip('Move text up'));
       await t.enterText(_control('Rows per page'), '101');
       await _click(t, 'Compare page sizes');
