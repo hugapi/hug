@@ -43,8 +43,24 @@ def cases():
         ("extend", ["[67]"], [65, 66, 67]),
         ("insert", ["1", "67"], [65, 67, 66]),
         ("remove", ["66"], [65]),
+        ("reverse", [], [66, 65]),
     ):
         yield "builtins", "bytearray." + name, {"new.ints": "AB"}, args, expected
+    source = {"new.kwargs": '{"a":1,"b":2}'}
+    yield (
+        "builtins",
+        "dict.update",
+        source | {"kwargs": '{"b":3}'},
+        [],
+        {"a": 1, "b": 3},
+    )
+    yield (
+        "builtins",
+        "dict.setdefault",
+        source | {"key": "c", "default": "3"},
+        [],
+        {"a": 1, "b": 2, "c": 3},
+    )
     for name, arg, expected in (
         ("add", "3", [1, 2, 3]),
         ("discard", "1", [2]),
@@ -98,7 +114,10 @@ class CollectionChanges(unittest.TestCase):
                 self.assertIn("result", reply, reply)
                 self.assertFalse(reply["truncated"])
                 result = reply["result"]
-                self.assertIsNone(result["return_value"])
+                if name == "dict.setdefault":
+                    self.assertEqual(result["return_value"], 3)
+                else:
+                    self.assertIsNone(result["return_value"])
                 actual = result["receiver"]
                 if name.startswith("set."):
                     actual = sorted(actual)
