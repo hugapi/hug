@@ -8,7 +8,6 @@ import sys
 from pathlib import Path
 
 from . import _stubs
-from ._signatures import _parameters
 
 _SCOPE = (
     "Static review only. No application code ran. Controls and request fields are "
@@ -34,7 +33,7 @@ def _read(*args):
 def _shape(node):
     return [
         (None if kind.name == "POSITIONAL_ONLY" else name, kind, optional)
-        for name, kind, optional, _ in _parameters(node)
+        for name, kind, optional, _ in _stubs.parameters(node)
     ]
 
 
@@ -43,6 +42,7 @@ def _local(snapshot):
     path = Path(file).resolve()
     stub = _stubs.find_stub(path.stem, path)
     signatures = []
+    hints = {}
     diagnostics = []
     source = "source"
     if stub:
@@ -59,16 +59,50 @@ def _local(snapshot):
             diagnostics.append(
                 "Stub binding differs from source. Check parameter names, kinds and defaults."
             )
+        else:
+            declarations = [
+                list(_stubs.parameters(node)) for node in _stubs.overloads(tree, name)
+            ]
+            for index, (key, _, _, annotation) in enumerate(
+                _stubs.parameters(implementation[0])
+            ):
+                if annotation is not None:
+                    continue
+                types = {
+                    ast.unparse(row[index][3]) if row[index][3] else None
+                    for row in declarations
+                }
+                if len(types) == 1:
+                    hints[key] = types.pop()
+                else:
+                    diagnostics.append(
+                        f"{key} varies by overload. Review the alternatives."
+                    )
     cases = snapshot.get("examples", {}).get("cases", [])
     fields = []
     for field in snapshot["fields"]:
         key = field["name"]
         if key.startswith("_"):
             continue
+        annotation = hints.get(key)
+        control = {
+            "float": "number",
+            "int": "number",
+            "str": "text",
+            "bool": "checkbox",
+        }.get(annotation) or field["control"]
+        named = (
+            not field["required"]
+            or field["binding"] == "keyword_only"
+            or (control or "").startswith("nullable_")
+            or control in ("repeatable_text", "repeatable_record")
+        )
         fields.append(
             {
                 "name": key,
-                "control": field["control"],
+                "control": control,
+                "cli": "--" + key.replace("_", "-") if named else key,
+                "stub_type": annotation,
                 "type": field["type"],
                 "required": field["required"],
                 "example": any(key in case["inputs"] for case in cases)
@@ -151,7 +185,7 @@ def _show(report):
             required = "required" if field["required"] else "optional"
             example = " · no explicit example" if field["example"] is False else ""
             print(
-                f"  {name} · CLI --{name.replace('_', '-')} · TUI/desktop/web "
+                f"  {name} · CLI {field['cli']} · TUI/desktop/web "
                 f"{field['control'] or 'unresolved'} · HTTP/MCP {required}{example}"
             )
     if "comparison" in report:

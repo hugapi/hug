@@ -1174,6 +1174,20 @@ def home():
             )
             self.assertEqual(json.loads(result["result"]), [notes, urgent])
 
+    def test_stub_control_takes_precedence_over_text_fallback(self):
+        self.source.write_text("def cost(weight): return weight * 1.25\n")
+        self.source.with_suffix(".pyi").write_text(
+            "def cost(weight: float) -> float: ...\n"
+        )
+        self.start("cost")
+        (field,) = self.send(OPEN)["root"]["fields"]
+        self.assertEqual(field["kind"], "float")
+        self.assertNotIn("Python type unknown", field.get("hint") or "")
+        reply = self.send(
+            {"action": "submit", "id": "cost", "values": {"weight": "10"}}
+        )
+        self.assertEqual(reply, {"result": "12.5"})
+
     def test_named_greeting_preserves_raw_text_and_missing_is_distinct(self):
         from hug import _worker
 

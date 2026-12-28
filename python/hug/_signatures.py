@@ -222,33 +222,10 @@ def _records(tree, module):
     return records
 
 
-def _parameters(node):
-    """Yield name, kind, default presence and annotation in binding order."""
-    args = node.args
-    positional = args.posonlyargs + args.args
-    p = inspect.Parameter
-    for index, arg in enumerate(positional):
-        kind = (
-            p.POSITIONAL_ONLY
-            if index < len(args.posonlyargs)
-            else p.POSITIONAL_OR_KEYWORD
-        )
-        yield (
-            arg.arg,
-            kind,
-            index >= len(positional) - len(args.defaults),
-            arg.annotation,
-        )
-    if args.vararg:
-        yield args.vararg.arg, p.VAR_POSITIONAL, False, args.vararg.annotation
-    for arg, default in zip(args.kwonlyargs, args.kw_defaults):
-        yield arg.arg, p.KEYWORD_ONLY, default is not None, arg.annotation
-    if args.kwarg:
-        yield args.kwarg.arg, p.VAR_KEYWORD, False, args.kwarg.annotation
-
-
 def _matches(node, sig, bound, constructor):
-    fields = list(_parameters(node))
+    from ._stubs import parameters
+
+    fields = list(parameters(node))
     if bound:
         if not fields or fields[0][1] not in (
             inspect.Parameter.POSITIONAL_ONLY,

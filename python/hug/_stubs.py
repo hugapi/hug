@@ -1,6 +1,7 @@
 """File-only stub lookup. Never import a target, run finders or evaluate a stub."""
 
 import ast
+import inspect
 import operator
 import os
 import sys
@@ -268,3 +269,28 @@ def aliases(tree: ast.Module) -> dict[str, ast.expr]:
                 if hasattr(ast, "TypeAlias") and isinstance(item, ast.TypeAlias):
                     result[item.name.id] = item.value
     return result
+
+
+def parameters(node):
+    """Yield name, kind, default presence and annotation in binding order."""
+    args = node.args
+    positional = args.posonlyargs + args.args
+    p = inspect.Parameter
+    for index, arg in enumerate(positional):
+        kind = (
+            p.POSITIONAL_ONLY
+            if index < len(args.posonlyargs)
+            else p.POSITIONAL_OR_KEYWORD
+        )
+        yield (
+            arg.arg,
+            kind,
+            index >= len(positional) - len(args.defaults),
+            arg.annotation,
+        )
+    if args.vararg:
+        yield args.vararg.arg, p.VAR_POSITIONAL, False, args.vararg.annotation
+    for arg, default in zip(args.kwonlyargs, args.kw_defaults):
+        yield arg.arg, p.KEYWORD_ONLY, default is not None, arg.annotation
+    if args.kwarg:
+        yield args.kwarg.arg, p.VAR_KEYWORD, False, args.kwarg.annotation

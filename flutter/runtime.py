@@ -1975,7 +1975,13 @@ def prepare(session, module, path, names, aw, text_review, presentation=None):
                 name,
                 (_native.desktop_form(plan), name, doc, fields),
                 settings,
-                selected_text=text_review[2] if text_review else (),
+                selected_text=tuple(
+                    field
+                    for field in text_review[2]
+                    if signature.parameters[field].annotation is str
+                )
+                if text_review
+                else (),
                 file=(presentation or {}).get("file"),
             )
             cases = (presentation or {}).get("examples", {}).get(name)

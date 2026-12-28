@@ -39,6 +39,8 @@ class Review(unittest.TestCase):
         item = json.loads(self.cli("inspect", "cost", "--types", "--json"))["items"][0]
         self.assertEqual(item["source"], "adjacent")
         self.assertEqual(item["diagnostics"], [])
+        self.assertEqual(item["fields"][0]["control"], "number")
+        self.assertEqual(item["fields"][0]["cli"], "weight")
         (self.root / "before.json").write_text(self.cli("inspect", "cost", "--json"))
         self.source.write_text(
             self.source.read_text().replace(

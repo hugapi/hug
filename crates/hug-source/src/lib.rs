@@ -241,7 +241,7 @@ pub fn selected_text(symbol: &Symbol) -> Symbol {
         for field in &mut selected.fields {
             if field.raw_text_eligible && field.control.is_none() {
                 field.control = Some("text");
-                field.reason = "Explicit selection passes raw text. Python type unknown.".into();
+                field.reason = "Source type unknown. Explicit selection uses raw text unless a compatible stub supplies a type.".into();
             }
         }
     }
