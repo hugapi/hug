@@ -917,3 +917,63 @@ fn shared_fields_decline_inline_tables_with_neighbor_values() {
     assert_eq!(fs::read_to_string(companion).unwrap(), original);
     assert!(!root.join("hug.layout.toml").exists());
 }
+
+#[test]
+fn label_review_consent_stale_refusal_and_exact_inverse() {
+    let (_dir, root) = project();
+    let path = root.join("file.py");
+    let source = r#"import hug
+from typing import Annotated
+from dataclasses import dataclass
+
+@dataclass
+class Activity:
+    title:str
+    nickname:str
+
+db=hug.store.sqlite('not-opened.db')
+items=db.collection('things',Activity)
+ActivityID=Annotated[int,hug.Reference(items,label='title')] # unrelated-canary
+
+@dataclass
+class Event:
+    activity:ActivityID
+
+def record(activity:ActivityID):
+    return activity
+"#
+    .replace('\n', "\r\n");
+    fs::remove_file(root.join("file.hug.toml")).unwrap();
+    fs::write(&path, &source).unwrap();
+    let project = open(&root, true);
+    let view = canvas(&project);
+    let request = json!({"op":"reference_label","scope":"file.py","visual_revision":view["revision"],"record":"Event","field":"activity","label":"nickname"});
+    let review = api(&project, request.clone()).unwrap();
+    assert_eq!(review["label_change"], true);
+    assert!(!review.to_string().contains("canary"));
+    assert!(review["review"].to_string().contains("record(activity)"));
+    let mut save = request.clone();
+    save["digest"] = review["digest"].clone();
+    assert!(api(&project, save.clone()).is_err());
+    save["acknowledged"] = json!(true);
+    fs::write(&path, format!("{source}# outside")).unwrap();
+    assert!(api(&project, save.clone()).is_err());
+    fs::write(&path, &source).unwrap();
+    assert!(api(&project, save.clone()).is_err());
+    save["digest"] = api(&project, request).unwrap()["digest"].clone();
+    api(&project, save).unwrap();
+    let changed = source.replace("'title'", "'nickname'");
+    assert_eq!(fs::read_to_string(&path).unwrap(), changed);
+    for expected in [source, changed] {
+        let review = api(&project, json!({"op":"adaptive_undo"})).unwrap();
+        assert_eq!(review["label_change"], true);
+        assert!(!review.to_string().contains("canary"));
+        api(
+            &project,
+            json!({"op":"adaptive_undo","digest":review["digest"],"acknowledged":true}),
+        )
+        .unwrap();
+        assert_eq!(fs::read_to_string(&path).unwrap(), expected);
+    }
+    assert!(!root.join("not-opened.db").exists());
+}

@@ -402,7 +402,7 @@ impl Project {
             return Err(REVIEW.into());
         }
         let mut state = self.arrangement.lock().map_err(|_| STALE)?;
-        state.pending_refresh = None;
+        state.pending_source = None;
         let approved = if let Some(digest) = &draft.digest {
             if !state
                 .pending_sketch
@@ -437,6 +437,7 @@ impl Project {
             Mode::Save => {}
         }
         state.inverse = Some(tx.commit()?);
+        state.label_review = None;
         state.redo = false;
         drop(state);
         let updated = self

@@ -3,7 +3,8 @@
 mod canvas;
 mod fields;
 mod refresh_edit;
-pub use refresh_edit::RefreshEdit;
+pub(super) use refresh_edit::SourceEdit;
+pub use refresh_edit::{LabelEdit, RefreshEdit};
 mod sketch;
 use super::{creation::diff, rescan::Scope, reversal::nonce, Project, Target, STALE};
 use crate::storage::Snapshot;
@@ -412,7 +413,8 @@ impl Overview {
 #[derive(Default)]
 pub(super) struct State {
     pending: Option<Review>,
-    pending_refresh: Option<(String, RefreshEdit, Transaction)>,
+    pending_source: Option<refresh_edit::PendingSource>,
+    label_review: Option<Value>,
     pending_sketch: Option<(String, String)>,
     inverse: Option<Transaction>,
     reviewed: Option<String>,
@@ -514,7 +516,7 @@ impl Project {
         let targets = self.targets.lock().map_err(|_| STALE)?;
         let mut state = self.arrangement.lock().map_err(|_| STALE)?;
         state.pending_sketch = None;
-        state.pending_refresh = None;
+        state.pending_source = None;
         if let Some(token) = edit.digest.take() {
             if !state.pending.as_ref().is_some_and(|r| r.token == token) {
                 return Err(STALE.into());
@@ -527,6 +529,7 @@ impl Project {
                 canvas::verify(&self.root, scope, revision)?;
             }
             state.inverse = Some(review.tx.commit()?);
+            state.label_review = None;
             state.reviewed = None;
             state.redo = false;
             return Ok(json!({"saved":true}));
@@ -715,9 +718,9 @@ impl Project {
     ) -> Result<Value, String> {
         let mut state = self.arrangement.lock().map_err(|_| STALE)?;
         state.pending_sketch = None;
-        state.pending_refresh = None;
-        // Only refresh history replaces an existing Python module.
-        let refresh = state
+        state.pending_source = None;
+        // Every replacement of an existing Python module requires explicit consent.
+        let replacement = state
             .inverse
             .as_ref()
             .ok_or(STALE)?
@@ -731,12 +734,13 @@ impl Project {
         transaction::begin_inverse(
             &mut state.reviewed,
             digest.as_deref(),
-            if refresh.is_some() {
+            if replacement.is_some() {
                 acknowledged
             } else {
                 digest.is_some()
             },
         )?;
+        let state = &mut *state;
         let tx = state.inverse.as_mut().ok_or(STALE)?;
         if digest.is_some() {
             let removed_module = tx.changes().iter().any(|change| {
@@ -751,7 +755,9 @@ impl Project {
         }
         tx.verify_current()?;
         let token = nonce()?;
-        let response = if let Some(index) = refresh {
+        let response = if let Some(label) = &state.label_review {
+            refresh_edit::label_response(tx, &token, label)?
+        } else if let Some(index) = replacement {
             let change = &tx.changes()[index];
             let settings = tx.reviewed_layout()?.unwrap_or_default();
             let review = crate::refresh::history(

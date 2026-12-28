@@ -632,6 +632,36 @@ class _CanvasState extends State<_Canvas> {
     });
   }
 
+  Future<void> editLabel(String record, String field, String label) => guard(
+    () async {
+      if (blank || creating || !VisualProperties.commitFocused() || model.dirty)
+        return;
+      final edit = <String, dynamic>{
+        'op': 'reference_label',
+        'scope': model.scope,
+        'visual_revision': model.source['revision'],
+        'record': record,
+        'field': field,
+        'label': label,
+      };
+      final review = await widget.request(edit);
+      if (!mounted ||
+          !await _confirmLabel(context, review, scope: model.scope) ||
+          !mounted)
+        return;
+      final response = await widget.request({
+        ...edit,
+        'digest': review['digest'],
+        'acknowledged': true,
+      });
+      if (response['saved'] != true)
+        throw const FormatException(
+          'Check the reference label in Python before trying again.',
+        );
+      await reload();
+    },
+  );
+
   Future<void> editRefresh(_RefreshLinks links) => guard(() async {
     if (blank || creating || !VisualProperties.commitFocused() || model.dirty)
       return;
@@ -706,7 +736,10 @@ class _CanvasState extends State<_Canvas> {
         'The review did not match the field draft. Check your installed studio version.',
       );
     }
-    final approved = refreshHistory
+    final labelHistory = history && reply['label_change'] == true;
+    final approved = labelHistory
+        ? await _confirmLabel(context, reply, direction: plan['history'])
+        : refreshHistory
         ? await _confirmRefresh(context, reply, history: plan['history'])
         : await _confirm(
             context,
@@ -743,7 +776,7 @@ class _CanvasState extends State<_Canvas> {
       ...change,
       'digest': digest,
       if (creating) 'mode': 'save',
-      if (creating || refreshHistory) 'acknowledged': true,
+      if (creating || refreshHistory || labelHistory) 'acknowledged': true,
     });
     if (response['saved'] != true)
       throw const FormatException(
@@ -1025,6 +1058,18 @@ class _CanvasState extends State<_Canvas> {
                   when records.isNotEmpty)
                 DataModel(
                   records: records.cast<Data>(),
+                  groups:
+                      ((model.source['modeling']['groups'] as List?) ??
+                              const [])
+                          .cast<Data>(),
+                  onLabel:
+                      blank ||
+                          creating ||
+                          busy ||
+                          model.dirty ||
+                          model.scope.contains('/')
+                      ? null
+                      : editLabel,
                   collections: ((model.source['storage'] as List?) ?? const [])
                       .cast<Data>(),
                 ),

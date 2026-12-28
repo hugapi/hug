@@ -202,7 +202,14 @@ class _ArrangementState extends State<_Arrangement> {
           : 'Save layout';
       final refreshHistory =
           widget.history && result['refresh_history'] == true;
-      final ok = refreshHistory
+      final labelHistory = widget.history && result['label_change'] == true;
+      final ok = labelHistory
+          ? await _confirmLabel(
+              context,
+              result,
+              direction: widget.plan['history'],
+            )
+          : refreshHistory
           ? await _confirmRefresh(
               context,
               result,
@@ -234,7 +241,7 @@ class _ArrangementState extends State<_Arrangement> {
       final saved = await widget.request({
         ...change,
         'digest': digest,
-        if (refreshHistory) 'acknowledged': true,
+        if (refreshHistory || labelHistory) 'acknowledged': true,
       });
       if (saved['saved'] != true)
         throw const FormatException(
@@ -407,5 +414,46 @@ class _ArrangementState extends State<_Arrangement> {
         ),
       ),
     ),
+  );
+}
+
+Future<bool> _confirmLabel(
+  BuildContext context,
+  Data reply, {
+  String? scope,
+  String? direction,
+}) {
+  final module = reply['scope'],
+      review = reply['review'],
+      diff = reply['diff'],
+      digest = reply['digest'];
+  if (reply['label_change'] != true ||
+      module is! String ||
+      !module.endsWith('.py') ||
+      (scope == null
+          ? direction != 'undo' && direction != 'redo'
+          : scope != module) ||
+      diff is! String ||
+      diff.isEmpty ||
+      digest is! String ||
+      digest.isEmpty ||
+      review is! List ||
+      review.length < 3 ||
+      review.any((value) => value is! String || value.trim().isEmpty)) {
+    throw const FormatException(
+      'Incomplete label review. Refresh the module and try again.',
+    );
+  }
+  return _confirm(
+    context,
+    title: 'Review picker label',
+    message: review.join('\\n\\n'),
+    diff: diff,
+    consent: 'I reviewed who may see the new label',
+    accept: switch (direction) {
+      'undo' => 'Undo label change',
+      'redo' => 'Redo label change',
+      _ => 'Save picker label',
+    },
   );
 }

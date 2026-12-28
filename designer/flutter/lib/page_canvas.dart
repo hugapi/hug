@@ -187,6 +187,7 @@ class _Canvas extends StatelessWidget {
                   when records.isNotEmpty)
                 DataModel(
                   records: records.cast<Data>(),
+                  groups: _items(doc['modeling']?['groups']),
                   collections: ((doc['storage'] as List?) ?? const [])
                       .cast<Data>(),
                 ),

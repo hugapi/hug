@@ -7,23 +7,27 @@ class DataModel extends StatelessWidget {
   const DataModel({
     super.key,
     required this.records,
+    this.groups = const [],
+    this.onLabel,
     required this.collections,
   });
-  final List<Data> records, collections;
+  final List<Data> records, collections, groups;
+  final void Function(String, String, String)? onLabel;
   @override
   Widget build(BuildContext context) => TextButton.icon(
     icon: const Icon(Icons.account_tree_outlined),
     label: const Text('Data model'),
     onPressed: () => showDialog<void>(
       context: context,
-      builder: (_) => _Records(records, collections),
+      builder: (_) => _Records(records, collections, groups, onLabel),
     ),
   );
 }
 
 class _Records extends StatefulWidget {
-  const _Records(this.records, this.collections);
-  final List<Data> records, collections;
+  const _Records(this.records, this.collections, this.groups, this.onLabel);
+  final List<Data> records, collections, groups;
+  final void Function(String, String, String)? onLabel;
   @override
   State<_Records> createState() => _RecordsState();
 }
@@ -112,6 +116,22 @@ class _RecordsState extends State<_Records> {
                   ? 'Zero or one target per record'
                   : 'One target per record',
             ),
+          if (widget.onLabel != null &&
+              relation == 'reference' &&
+              f['label'] != null)
+            for (final choice
+                in (records[target]?['fields'] as List? ?? const [])
+                    .cast<Data>())
+              if (choice['kind'] == 'str' &&
+                  choice['optional'] != true &&
+                  choice['name'] != f['label'])
+                TextButton(
+                  onPressed: () {
+                    Navigator.pop(context);
+                    widget.onLabel!(selected, name, choice['name']);
+                  },
+                  child: Text("Review ${choice['name']} as $name label"),
+                ),
           if (relation == 'reference' && f['label'] != null)
             OutlinedButton(
               onPressed: () => picker(f),
@@ -169,6 +189,18 @@ class _RecordsState extends State<_Records> {
               child: Text('Record · $selected', style: text.titleLarge),
             ),
             Text('Python line ${record["line"]}'),
+            for (final group in widget.groups)
+              if ((group['models'] as List).contains(selected)) ...[
+                Text("Sync model · ${(group['models'] as List).join(' · ')}"),
+                const Text(
+                  'A declaration alone copies no data. Verify household membership and sharing before connecting.',
+                ),
+                for (final key in (group['unique'] as List).cast<Data>())
+                  if (key['model'] == selected)
+                    Text(
+                      "Unique together on sync apply · ${(key['fields'] as List).join(' + ')}. Nulls are exempt. Local SQLite writes need separate checks.",
+                    ),
+              ],
             for (final c in locations) ...[
               Text(switch (c['provider']) {
                 'sqlite' => 'SQLite · generated row ID and revision',
