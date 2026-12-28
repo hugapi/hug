@@ -340,6 +340,22 @@ pub(crate) fn provider(
     }))
 }
 
+// Visible pages alone omit other claims, including parameterized API routes.
+// Check both sides of the selected registration without exposing other routes.
+fn check_address(
+    claims: &[hug_author::routes::Route],
+    name: &str,
+    address: &str,
+) -> Result<(), String> {
+    let own = claims
+        .iter()
+        .position(|r| r.name == name && r.path == address && !r.asset_prefix)
+        .ok_or(CHECK)?;
+    hug_author::routes::check_page(address, &claims[..own])
+        .and_then(|()| hug_author::routes::check_page(address, &claims[own + 1..]))
+        .map_err(|_| "Choose a page whose address does not overlap another route.".into())
+}
+
 /// An address change can reveal a computed argument on the same line
 /// as the path. Require a literal page or an existing, verified provider.
 /// hug permits unannotated providers on whole-page edits only.
@@ -795,8 +811,10 @@ impl Project {
         if !destinations.is_empty() {
             let visible = self.visible_pages(&selected)?;
             let routes = super::site_routes(&files, path)?;
+            let claims = hug_author::routes::inspect(path, &files[path])?;
             for route in routes {
-                if visible.contains(&route.name) {
+                if visible.contains(&route.name) && destinations.contains(route.route.as_str()) {
+                    check_address(&claims, &route.name, &route.route)?;
                     if copy.success.contains(route.route.as_str()) {
                         if guarded.is_some() || route.guarded || route.name == *page {
                             return Err(
@@ -1382,6 +1400,54 @@ def home():
         let result = project.manage(id, rev, op, Mode::Review, None, false);
         assert_eq!(fs::read_to_string(file).unwrap(), source);
         result
+    }
+
+    const BOOKS: &str = r#"import hug
+
+def marker():
+    return hug.heading("Reader")
+
+def save(title: str): pass
+
+@hug.page("/")
+def home():
+    return hug.column(hug.link("Book", "/books/7"), hug.form(save, navigate_on_success="/books/7"))
+
+@hug.page("/books/7")
+def book():
+    return hug.column(marker())
+
+@hug.get("/books/{book_id}")
+def lookup(book_id: int): return book_id
+"#;
+
+    #[test]
+    fn copied_destinations_must_not_overlap_dynamic_registrations() {
+        let mut writer = copy();
+        writer["path"] = json!([1]);
+        let unrelated = BOOKS.replace("/books/{book_id}", "/other/{book_id}");
+        let sibling =
+            format!("{unrelated}\n@hug.page('/other/7')\ndef other(): return hug.text('Other')\n");
+        for op in [copy(), writer, duplicate()] {
+            let error = review(BOOKS, false, op.clone()).unwrap_err();
+            assert!(
+                error.contains("overlap") && !error.contains("book_id"),
+                "{op}"
+            );
+            review(&sibling, false, op.clone()).unwrap();
+            review(&unrelated, false, op).unwrap();
+        }
+    }
+
+    #[test]
+    fn detach_requires_unique_route_ownership() {
+        let source = BOOKS
+            .replace("def home():", "def index():")
+            .replace("def book():", "def home():");
+        let op = json!({"kind":"detach_section","path":[0]});
+        assert!(review(&source, false, op.clone()).is_err());
+        let unrelated = source.replace("/books/{book_id}", "/other/{book_id}");
+        review(&unrelated, false, op).unwrap();
     }
 
     const LOOKUPS: &str = r#"from typing import Annotated

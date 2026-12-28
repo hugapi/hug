@@ -91,6 +91,11 @@ pub(super) fn detach(
     {
         return Err(SELECT.into());
     }
+    super::check_address(
+        &hug_author::routes::inspect(path, &files[path])?,
+        &page.name,
+        page.route.as_deref().ok_or(SELECT)?,
+    )?;
     let call = selected(&page.root, indices)?;
     if call.kind != "section" {
         return Err(SELECT.into());
