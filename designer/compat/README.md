@@ -1,0 +1,66 @@
+# Rehearse a Studio and Core pair
+
+Use a checkout containing the Studio pin and the integrated snapshot
+changes (first paired in Core `e3b9b450`). The earlier editor in Core
+lacks newer authoring tools. Retain the Flutter Studio host from
+`653a1b156e4b0364bf9e88d1de3aa5e716be1179` and build its editor against
+the **same shared crates** used to build the application wheel.
+
+From the repository root, with a new destination outside any checkout, run
+
+```sh
+trial=$(mktemp -d)
+designer/compat/prepare-pair.sh "$trial/source" HEAD
+cd "$trial/source"
+cargo test --locked --manifest-path designer/Cargo.toml
+cargo build --locked --manifest-path designer/Cargo.toml
+uv build --offline --python 3.12 --wheel --out-dir "$trial/core"
+tools/build_flutter.sh
+python3 -IB tools/build_flutter_wheel.py --out "$trial/renderer"
+```
+
+The script reads committed files only. It stages the pinned editor with
+the legacy HTML and membership repair patches, plus Core's form checker.
+The two file checks catch older revisions. Only the installed tests
+establish behavior. Use new disposable environments, keeping the original
+pair available for rollback. Install both newly built wheels in each.
+
+* In `$trial/start-env`, also install the pinned Flutter Studio wheel,
+  idna and Playwright with Chromium. Replace only this environment's
+  `bin/hug-studio` with `designer/target/debug/hug-studio`.
+* Keep `$trial/app-only-env` free of Studio. Put executable launchers
+  `start` and `app-only` beside the two environments. Each launcher
+  prepends its own sibling `$0-env/bin` to PATH, sets HUG_PYTHON to
+  `$0-env/bin/python` and executes the supplied arguments. Use absolute
+  launcher paths. The native tests mount these directories read-only.
+
+Run sequentially in the foreground so the host receives shutdown signals.
+
+```sh
+studio="$trial/start"
+app="$trial/app-only"
+"$app" python -IB -c 'from importlib.util import find_spec; assert find_spec("hug_studio") is None'
+"$studio" python -IB -m unittest discover -s tests -p test_studio_compatibility.py -v
+for test in designer/flutter/test_*.py; do "$studio" python -IB "$test" || exit 1; done
+cd designer/flutter
+"$studio" python -IB rehearse_placement.py "$studio"
+"$studio" python -IB rehearse_result_repairs.py "$studio" --app-launcher "$app"
+"$studio" python -IB rehearse_snapshot.py "$studio"
+"$studio" python -IB rehearse_responsive_selection.py "$app"
+"$studio" python -IB rehearse_snapshot.py "$studio" --native
+"$studio" python -IB rehearse_geometry_native.py "$studio" --selection
+```
+
+The native rehearsals need the Linux desktop test dependencies, including
+Bubblewrap, KWin, AT-SPI, Xwayland and system Pillow. A snapshot must
+reuse the loaded public rows without its own read or writer. Two equal
+labels may represent different records. Restore the exact selected slot
+after resizing and forget it on replacement or filtering it out.
+Reject a pair that loses the second view, fails to reopen the layout or
+restores a selection from a previous read.
+
+The form test edits a generated PurePath method through the installed
+Studio session. The constructor and method arguments remain JSON text.
+Only the final explicit CLI run executes the reviewed method. These checks
+do not certify every layout from the pinned editor, including per-target
+flow and sibling order, or provide live object editing.
