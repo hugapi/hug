@@ -11,7 +11,7 @@ controls. It grants no access to project code, server or agent interfaces.
 """
 
 # Include transformations of in-memory values, not file-like arguments,
-# callbacks, dynamic lookups or operations on the surrounding environment.
+# user callbacks, dynamic lookups or operations on the surrounding environment.
 # Even numeric and text libraries may grow unrelated public exports.
 _EXPORTS = {
     # Fixed codecs only. No registry selection, lookup or handler registration.
@@ -47,7 +47,7 @@ _EXPORTS = {
     "bisect": "bisect bisect_left bisect_right",
     "builtins": (
         "abs all any ascii bin bool bytearray bytes chr complex dict divmod "
-        "enumerate float format frozenset hex int iter len list max memoryview min oct ord "
+        "enumerate filter float format frozenset hex int iter len list map max memoryview min oct ord "
         "pow range repr reversed round set slice sorted str sum tuple zip"
     ),
     "bz2": "compress decompress",
@@ -122,6 +122,7 @@ _EXPORTS = {
     "encodings.zlib_codec": "zlib_encode",
     "fnmatch": "filter fnmatch fnmatchcase translate",
     "fractions": "Fraction",
+    "functools": "reduce",
     "genericpath": "commonprefix",
     "graphlib": "TopologicalSorter",
     "getopt": "getopt",
@@ -141,7 +142,7 @@ _EXPORTS = {
     ),
     "itertools": (
         "accumulate batched chain combinations combinations_with_replacement "
-        "compress count cycle groupby islice pairwise permutations product repeat tee zip_longest"
+        "compress count cycle dropwhile filterfalse groupby islice pairwise permutations product repeat tee zip_longest"
     ),
     "json": "loads dumps",
     "json.decoder": "JSONDecoder",

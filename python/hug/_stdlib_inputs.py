@@ -202,6 +202,73 @@ def _fields(module, operations, names, convert, prefix=""):
             _FIELDS[module, prefix + operation, name] = convert
 
 
+# Only fixed operations on data. Never resolve user-provided module paths,
+# attributes or expressions. Check the selection again inside the worker.
+_UNARY = {
+    "abs": abs,
+    "len": len,
+    "str.strip": str.strip,
+    "str.casefold": str.casefold,
+    "str.lower": str.lower,
+    "str.upper": str.upper,
+}
+_BINARY = {
+    "add": lambda left, right: left + right,
+    "subtract": lambda left, right: left - right,
+    "min": min,
+    "max": max,
+}
+_PREDICATES = {
+    "bool": bool,
+    "str.isalpha": str.isalpha,
+    "str.isdecimal": str.isdecimal,
+    "str.isspace": str.isspace,
+}
+_FUNCTIONS = {
+    ("builtins", "map", "func"): _UNARY | _BINARY,
+    ("builtins", "filter", "function"): {"None": None, **_PREDICATES},
+    ("functools", "reduce", "function"): _BINARY,
+    ("itertools", "dropwhile", "predicate"): _PREDICATES,
+    ("itertools", "filterfalse", "function"): _PREDICATES,
+    ("itertools", "accumulate", "func"): _BINARY,
+    ("itertools", "groupby", "key"): _UNARY,
+    **{
+        ("builtins", name, "key"): _UNARY
+        for name in ("list.sort", "sorted", "min", "max")
+    },
+}
+
+
+def _selection(options):
+    def select(name):
+        if type(name) is not str or name not in options:
+            raise ValueError("choose a listed function")
+        return options[name]
+
+    return select
+
+
+for _key, _options in _FUNCTIONS.items():
+    _FIELDS[_key] = _selection(_options)
+
+
+def function_field(module, operation, field, hint, params):
+    """Match required function inputs to the selected bundled overload."""
+    choices = _FUNCTIONS.get((module, operation, field["name"]))
+    if not choices or not field["required"] or hint.startswith("type["):
+        return None
+    if (module, operation) == ("builtins", "map"):
+        arity = sum(p["kind"] == "POSITIONAL_ONLY" for p in params) - 1
+        choices = {1: _UNARY, 2: _BINARY}.get(arity)
+    elif (module, operation) == ("builtins", "filter"):
+        if "TypeGuard[" in hint or "TypeIs[" in hint:
+            return None
+        choices = ["None"] if hint == "None" else _PREDICATES
+    if choices:
+        return dict(field, control="choice", choices=list(choices))
+    return None
+
+
 _fields(
     "decimal",
     "abs canonical is_canonical copy_abs copy_decimal copy_negate exp is_finite is_infinite is_nan "

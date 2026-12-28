@@ -245,3 +245,115 @@ class Ambiguous(External, _Base[int]): ...
         self.assertIn("error", invalid)
         valid = self.app.request(dict(request, values={"m": '[["x",2],["y",3]]'}))
         self.assertEqual(valid["result"]["receiver"], {"x": 2, "y": 3})
+
+    def test_fixed_function_inputs(self):
+        for module, name, variant, values, expected in [
+            (
+                "builtins",
+                "map",
+                0,
+                {"func": "str.strip", "iterable": '[" tea ", " cocoa"]'},
+                ["tea", "cocoa"],
+            ),
+            (
+                "builtins",
+                "map",
+                1,
+                {"func": "add", "iterable": "[1,2]", "iter2": "[3,4]"},
+                [4, 6],
+            ),
+            (
+                "builtins",
+                "filter",
+                0,
+                {"function": "None", "iterable": "[0,1,null,2]"},
+                [1, 2],
+            ),
+            (
+                "builtins",
+                "filter",
+                3,
+                {"function": "str.isalpha", "iterable": '["a","1","ß"]'},
+                ["a", "ß"],
+            ),
+            (
+                "builtins",
+                "sorted",
+                1,
+                {"key": "str.casefold", "iterable": '["tea","Z","Ana"]'},
+                ["Ana", "tea", "Z"],
+            ),
+            ("functools", "reduce", 1, {"function": "add", "iterable": "[1,2,3]"}, 6),
+            (
+                "itertools",
+                "accumulate",
+                1,
+                {"func": "max", "iterable": "[4,1,5]"},
+                [4, 4, 5],
+            ),
+            (
+                "itertools",
+                "groupby",
+                1,
+                {"key": "str.casefold", "iterable": '["A","a","B"]'},
+                [["a", ["A", "a"]], ["b", ["B"]]],
+            ),
+            (
+                "itertools",
+                "dropwhile",
+                None,
+                {"predicate": "str.isspace", "iterable": '[" ","a"," ","b"]'},
+                ["a", " ", "b"],
+            ),
+            (
+                "itertools",
+                "filterfalse",
+                None,
+                {"function": "str.isdecimal", "iterable": '["1","abc","3"]'},
+                ["abc"],
+            ),
+        ]:
+            with self.subTest(name=name, variant=variant):
+                if not self.app.current or self.app.current[0] != module:
+                    self.app.request({"action": "describe", "module": module})
+                request = {
+                    "action": "run",
+                    "module": module,
+                    "symbol": name,
+                    "values": values,
+                }
+                if variant is not None:
+                    request["variant"] = variant
+                reply = self.app.request(request)
+                self.assertEqual(reply.get("result"), expected, reply)
+
+    def test_choices_do_not_resolve_names_or_grant_other_signatures(self):
+        from hug._explorer import _form
+        from hug._stdlib_inputs import convert_input
+
+        for name in ("open", "str.format", "lambda x: x", "operator.attrgetter"):
+            with self.subTest(name), self.assertRaisesRegex(ValueError, "listed"):
+                convert_input("builtins", "map", "func", name)
+            reply = self.invoke("builtins", "map", func=name, iterable="[]")
+            self.assertIn("listed", reply["error"])
+        self.assertIn(
+            "listed", self.invoke("builtins", "map", func="add", iterable="[]")["error"]
+        )
+        self.assertIn(
+            "error", self.invoke("builtins", "map", func="len", iterable="[1]")
+        )
+        self.assertEqual(
+            self.invoke("builtins", "map", func="len", iterable='["ok"]')["result"], [2]
+        )
+        forms = self.app.current[1]
+        self.assertTrue(forms["map"]["variants"][2]["reason"])
+        self.assertTrue(forms["filter"]["variants"][1]["reason"])
+        original = next(s for s in self.app.current[2]["symbols"] if s["name"] == "map")
+        self.assertTrue(_form("builtins", original, {})["reason"])
+        self.assertTrue(
+            _form("builtins", original, {"map": original}, external=True)["reason"]
+        )
+        override = dict(original, source="override")
+        self.assertTrue(_form("builtins", override, {"map": override})["reason"])
+        self.assertFalse(permitted("operator", "call"))
+        self.assertFalse(permitted("itertools", "starmap"))

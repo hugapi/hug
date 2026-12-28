@@ -194,7 +194,7 @@ def _control(field):
 
 def _form(module, symbol, symbols, *, external=False):
     from ._eligibility import permitted, readable_property, receiver_result
-    from ._stdlib_inputs import adapt_field
+    from ._stdlib_inputs import adapt_field, function_field
 
     name = symbol["name"]
     reason = symbol["reason"]
@@ -268,6 +268,17 @@ def _form(module, symbol, symbols, *, external=False):
             if choices := _choices(hint):
                 field = dict(field, choices=choices)
             if hint.startswith(("Callable[", "type[")) or hint == "None":
+                # Only the one-shot stdlib catalog supplies these conversions.
+                # Object-session descriptions have no constructor catalog.
+                if (
+                    not external
+                    and not reason
+                    and name in symbols
+                    and symbol.get("source") == "typeshed"
+                    and (choice := function_field(module, name, field, hint, params))
+                ):
+                    fields.append(choice)
+                    continue
                 if field["required"]:
                     return {
                         "reason": "This signature needs a Python object. Choose another overload or write a wrapper.",
