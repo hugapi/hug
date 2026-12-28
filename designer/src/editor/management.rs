@@ -730,7 +730,7 @@ impl Project {
                     std::str::from_utf8(bytes.as_deref().unwrap_or_default()).map_err(|_| STALE)?;
                 let layers =
                     hug_source::adaptive::appearance::cascade(text, &file, Some(&target.name))?;
-                super::page_styles::placement_styles(&mut document, text, &file, &target.name)?;
+                super::page_styles::placement_appearance(&mut document, text, &file, &target.name)?;
                 if document["page"]["root"]["kind"]
                     .as_str()
                     .is_some_and(|kind| kind != "opaque")

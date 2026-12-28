@@ -62,8 +62,8 @@ pub(super) fn stamp(bytes: Option<&[u8]>) -> String {
 // Resolve only the direct public page. An explicit container key starts
 // another namespace. Unkeyed controls still claim their function names and
 // can collide with explicit keys even though we do not offer to style them.
-fn placement_keys(doc: &Value) -> BTreeSet<&str> {
-    let mut keys = BTreeSet::new();
+fn placement_nodes(doc: &Value) -> BTreeMap<&str, &Value> {
+    let mut controls = BTreeMap::new();
     if !doc["readonly"].is_null()
         || doc.get("actor").is_some()
         || doc["shared"] == true
@@ -72,7 +72,7 @@ fn placement_keys(doc: &Value) -> BTreeSet<&str> {
             .as_str()
             .is_some_and(hug_source::literal_route)
     {
-        return keys;
+        return controls;
     }
     let mut claimed = BTreeSet::new();
     let mut handlers = BTreeMap::new();
@@ -81,7 +81,7 @@ fn placement_keys(doc: &Value) -> BTreeSet<&str> {
         let key = node["properties"]["key"]["value"].as_str();
         if let Some(id) = key {
             if !hug_source::valid_component_key(id) || !claimed.insert(id) {
-                return BTreeSet::new();
+                return BTreeMap::new();
             }
         }
         match node["kind"].as_str() {
@@ -92,48 +92,61 @@ fn placement_keys(doc: &Value) -> BTreeSet<&str> {
             }
             Some("form" | "table") => {
                 let Some(name) = node["target"].as_str() else {
-                    return BTreeSet::new();
+                    return BTreeMap::new();
                 };
                 if handlers
                     .insert(name, key.is_some())
                     .is_some_and(|explicit| !explicit || key.is_none())
                 {
-                    return BTreeSet::new();
+                    return BTreeMap::new();
                 }
-                if let Some(id) = key {
-                    keys.insert(id);
-                } else if !claimed.insert(name) {
-                    return BTreeSet::new();
+                if key.is_none() && !claimed.insert(name) {
+                    return BTreeMap::new();
                 }
+                controls.insert(key.unwrap_or(name), node);
             }
             Some("heading" | "text" | "link" | "image") => (),
-            _ => return BTreeSet::new(),
+            _ => return BTreeMap::new(),
         }
     }
-    keys
+    controls
 }
 
-pub(super) fn placement_styles(
+pub(super) fn placement_appearance(
     doc: &mut Value,
     text: &str,
     file: &str,
     page: &str,
 ) -> Result<(), String> {
     let mut saved = appearance::placements(text, file, page)?;
-    let visible: BTreeMap<_, _> = placement_keys(doc)
-        .into_iter()
-        .map(|key| {
-            let rules = saved
-                .remove(key)
-                .map(|layer| layer.rules)
-                .unwrap_or_default();
-            (key.to_owned(), rules)
-        })
-        .collect();
-    if !saved.is_empty() {
-        doc["placement_warning"] = json!("Some saved control styles on this page cannot be previewed or edited here. Check the component keys and hug.layout.toml before reusing a key.");
+    let mut styles = BTreeMap::new();
+    let mut results = BTreeMap::new();
+    let mut unmatched = false;
+    for (key, node) in placement_nodes(doc) {
+        let layer = saved.remove(key).unwrap_or_default();
+        if node["properties"]["key"]["value"].is_string() {
+            styles.insert(key.to_owned(), layer.rules);
+        } else if !layer.rules.is_empty() {
+            unmatched = true;
+        }
+        // The authored reader's implicit key is sufficient to preview a
+        // promoted result. It never grants permission to edit a style.
+        if let Some(view) = layer.result {
+            if node["kind"] == "table"
+                && node.get("row_edit").is_none()
+                && node["fields"] == json!(layer.columns)
+            {
+                results.insert(key.to_owned(), view);
+            } else {
+                unmatched = true;
+            }
+        }
     }
-    doc["placement_styles"] = json!(visible);
+    if unmatched || !saved.is_empty() {
+        doc["placement_warning"] = json!("Some saved styles or result views cannot be previewed here. Check the component keys, ordered table columns and hug.layout.toml before reusing a key.");
+    }
+    doc["placement_styles"] = json!(styles);
+    doc["placement_results"] = json!(results);
     Ok(())
 }
 
@@ -263,7 +276,10 @@ impl Project {
         let text = std::str::from_utf8(before.as_deref().unwrap_or_default()).map_err(|_| STALE)?;
         let mut scope = format!("{file}:{}", target.name);
         if let Some(key) = &edit.placement {
-            if !placement_keys(&doc).contains(key.as_str()) {
+            if !placement_nodes(&doc)
+                .get(key.as_str())
+                .is_some_and(|node| node["properties"]["key"]["value"].is_string())
+            {
                 return Err(
                     "Select a direct form or table with a unique explicit key on a public page."
                         .into(),
@@ -617,5 +633,107 @@ def home():
             .as_str()
             .unwrap()
             .contains("editor"));
+    }
+
+    #[test]
+    fn promoted_views_reopen_on_the_exact_public_table_only() {
+        let dir = tempfile::tempdir().unwrap();
+        let root = dir.path().canonicalize().unwrap();
+        let file = root.join("app.py");
+        let layout = root.join("hug.layout.toml");
+        let source = r#"import hug
+from activities import activities, create_activity
+@hug.page("/")
+def home():
+    create_activity_form = hug.form(create_activity)
+    return hug.column(hug.row(create_activity_form, hug.table(activities, columns=["title", "author", "timestamp"], page_size=20, refresh_on=create_activity_form.success)))
+"#;
+        let fixture = include_str!("../../flutter/fixtures/activities.py");
+        fs::write(root.join("activities.py"), format!("from pathlib import Path\nPath(__file__).with_suffix('.imported').touch()\n{fixture}")).unwrap();
+        let original =
+            "[appearance.\"app.py:other/unrelated\"]\nversion=1\nrules={shared={scale=170}}\n";
+        let view = json!({"narrow":{"kind":"cards","title":"title","subtitle":"author"},"wide":{"kind":"table","fields":["title","timestamp","author"]}});
+        let columns = [
+            "title".to_owned(),
+            "author".to_owned(),
+            "timestamp".to_owned(),
+        ];
+        let mapped = |key: &str| {
+            appearance::plan_result(
+                original,
+                &format!("app.py:home/{key}"),
+                &columns,
+                &serde_json::from_value(view.clone()).unwrap(),
+            )
+            .unwrap()
+        };
+        for (key, app) in [
+            ("activities", source.to_owned()),
+            (
+                "history",
+                source.replace("page_size=20", "key='history', page_size=20"),
+            ),
+        ] {
+            fs::write(&file, app).unwrap();
+            fs::write(&layout, mapped(key)).unwrap();
+            let project = Project::one(&file, "home").unwrap();
+            let doc = project.open_target(0).unwrap();
+            assert_eq!(doc["placement_results"], json!({(key):view}), "{doc}");
+            assert!(doc.get("placement_warning").is_none());
+            assert!(!doc.to_string().contains("unrelated"));
+            assert_eq!(doc["placement_styles"].get(key).is_some(), key == "history");
+            let mut command = edit(&project);
+            command["placement"] = json!(key);
+            if key == "activities" {
+                assert!(call(&project, command).is_err());
+            } else {
+                call(&project, approve(&project, command)).unwrap();
+                let after = project.open_target(0).unwrap();
+                assert_eq!(after["placement_results"], doc["placement_results"]);
+                assert_eq!(
+                    after["placement_styles"][key],
+                    json!({"narrow":{"scale":125}})
+                );
+            }
+        }
+        fs::write(&layout, mapped("activities")).unwrap();
+        for changed in [
+            source.replace(r#""title", "author""#, r#""author", "title""#),
+            source.replace("page_size=20", "key='other', page_size=20"),
+            source.replace("hug.form(create_activity)", "hug.form(create_activity, key='activities')"),
+            source.replace(".success)))", ".success), key='group'))"),
+            source.replace("@hug.page(\"/\")\ndef home():", "def identify(request) -> str: raise PermissionError\n@hug.page('/', provide={'_actor': identify})\ndef home(*, _actor):"),
+        ] {
+            fs::write(&file, &changed).unwrap();
+            let doc = Project::one(&file, "home").unwrap().open_target(0).unwrap();
+            assert_eq!(doc["placement_results"], json!({}), "{changed}");
+            assert!(doc["placement_warning"].is_string());
+            assert!(!doc.to_string().contains("unrelated"));
+        }
+        assert!(!root.join("activities.imported").exists());
+        assert_eq!(fs::read_to_string(layout).unwrap(), mapped("activities"));
+    }
+
+    #[test]
+    fn never_apply_a_result_to_a_correction_table_or_to_a_form() {
+        let text = r#"[appearance."app.py:home/history"]
+version=1
+rules={wide={scale=125}}
+columns=["title"]
+result={shared={kind="table"}}
+"#;
+        for (kind, edit) in [("table", true), ("form", false)] {
+            let mut doc = json!({"page":{"route":"/","root":{"kind":kind,"target":"recent","properties":{"key":{"value":"history"}},"fields":["title"]}}});
+            if edit {
+                doc["page"]["root"]["row_edit"] = json!({"form":"correct"});
+            }
+            placement_appearance(&mut doc, text, "app.py", "home").unwrap();
+            assert!(doc["placement_warning"].is_string());
+            assert_eq!(doc["placement_results"], json!({}));
+            assert_eq!(
+                doc["placement_styles"]["history"],
+                json!({"wide":{"scale":125}})
+            );
+        }
     }
 }
