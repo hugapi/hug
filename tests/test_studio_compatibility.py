@@ -75,6 +75,21 @@ class StudioCompatibility(unittest.TestCase):
         self.assertFalse(Path("imported").exists())
         self.assertFalse(Path("called").exists())
 
+    def test_shared_workshop_titles_and_examples(self):
+        examples = CHECK.parents[2] / "examples"
+        for folder, name, function, title in (
+            ("image_workshop", "workshop", "compare", "Image workshop"),
+            ("data_explorer", "explorer", "report", "Ceramics market"),
+        ):
+            with self.subTest(folder=folder):
+                for source in (examples / folder).glob(f"{name}.*"):
+                    Path(source.name).write_bytes(source.read_bytes())
+                core = self.tools["check"](f"{name}.py:{function}")
+                self.assertEqual(core["presentation"]["title"]["value"], title)
+                self.assertEqual(len(core["examples"]["cases"]), 2)
+                self.assertFalse(Path("selection.csv").exists())
+                self.assertFalse(Path("landscape.png").exists())
+
     @unittest.skipUnless(find_spec("idna"), "requires the idna fixture")
     def test_installed_declaration_to_reviewed_wrapper(self):
         evidence = json.loads(self.cli("inspect", "idna.encode", "--json"))

@@ -38,10 +38,10 @@ def compare(core, project, opened):
         raise ValueError("Input descriptions differ. Review hug inspect --json.")
     presentation = core["presentation"]
     defaults, edits = opened["defaults"], opened["overrides"]
-    result_keys = {"result_label", "result_hint", "wrap_result"}
-    if edits.keys() - {"button", "order", "fields"} - result_keys:
+    form_keys = {"title", "result_label", "result_hint", "wrap_result"}
+    if edits.keys() - {"button", "order", "fields"} - form_keys:
         raise ValueError("Unsupported presentation edits. Review the companion file.")
-    for key in result_keys:
+    for key in form_keys:
         if presentation.get(key, {}).get("value") != edits.get(key):
             raise ValueError(f"Readers disagree on {key}.")
     for key in ("button", "order"):
