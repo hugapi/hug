@@ -12,7 +12,12 @@ import types
 from contextlib import contextmanager
 from dataclasses import dataclass
 
-from ._signatures import _sensitive
+from ._object_inputs import (
+    SensitiveInput,
+    check_literal,
+    check_parameters,
+    sensitive_name,
+)
 
 
 @dataclass(frozen=True)
@@ -30,7 +35,7 @@ def _public(name):
         and name.isidentifier()
         and not keyword.iskeyword(name)
         and not name.startswith("_")
-        and not _sensitive(name)
+        and not sensitive_name(name)
     )
 
 
@@ -197,7 +202,11 @@ class ObjectSession:
         if type(item) is dict:
             values, fields = {}, []
             for key, child in item.items():
-                if type(key) is not str or _sensitive(key) or key.startswith("_"):
+                if type(key) is str:
+                    check_literal(key)
+                    if sensitive_name(key):
+                        raise SensitiveInput()
+                if type(key) is not str or key.startswith("_"):
                     raise ValueError("Use public, non-sensitive string keys.")
                 values[key], expr = self._argument(child, depth + 1)
                 fields.append(f"{key!r}: {expr}")
@@ -214,6 +223,7 @@ class ObjectSession:
             or type(item) in (str, bytes, int, bool)
             or (type(item) is float and math.isfinite(item))
         ):
+            check_literal(item)
             return item, repr(item)
         raise TypeError("Pass finite Python literals or a Ref to a session result.")
 
@@ -237,6 +247,10 @@ class ObjectSession:
                 raise RuntimeError("Operation limit reached. Export source and reset.")
             if not _public(name):
                 raise ValueError("Select a public, non-sensitive callable.")
+            if type(kwargs) is dict and any(
+                type(k) is str and sensitive_name(k) for k in kwargs
+            ):
+                raise SensitiveInput()
             if (
                 type(args) is not list
                 or type(kwargs) is not dict
@@ -362,17 +376,7 @@ class ObjectSession:
             if type(implementation) is types.FunctionType
             else None
         )
-        if code is not None:
-            offset = int(type(target) is types.MethodType or type(target) is type)
-            if any(
-                _sensitive(arg)
-                for arg in code.co_varnames[
-                    offset : min(code.co_argcount, offset + arity)
-                ]
-            ):
-                raise ValueError(
-                    "Sensitive inputs cannot be recorded in exported Python."
-                )
+        check_parameters(target, arity)
         grant = None
         if approval != "once":
             if revision is None:
