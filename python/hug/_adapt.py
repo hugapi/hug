@@ -45,6 +45,35 @@ def _receiver(form, symbols):
     raise ValueError("No matching constructor signature. Write a Python wrapper.")
 
 
+def _conditional_review(symbol, suffix):
+    """Suggest separate public selections. Never select a branch on the user's behalf."""
+    commands = []
+    for path in symbol["conditional_candidates"]:
+        target = path + suffix
+        try:
+            catalog = Explorer(target).catalog()
+        except (ValueError, OSError):
+            continue
+        if catalog["module"] != path.rpartition(".")[0]:
+            continue
+        (entry,) = catalog["symbols"]
+        if (
+            entry["kind"] not in ({"method"} if suffix else {"class", "function"})
+            or entry["source"] != "source"
+            or "defined_in" in entry
+            or entry["reason"]
+            or not entry["signature"]
+        ):
+            continue
+        option = " --construct" if suffix else ""
+        commands.append(f"hug adapt {target}{option} --preview")
+    reason = symbol["reason"]
+    if commands:
+        reason += " Preview a separate implementation. Behavior may differ.\n"
+        reason += "\n".join(commands)
+    return reason
+
+
 def _select(target, *, construct=False):
     for part in target.split("."):
         if _identifier(part).startswith("_"):
@@ -60,6 +89,8 @@ def _select(target, *, construct=False):
         raise ValueError(data["error"])
     for form in data["symbols"]:
         if form["name"] == explorer.symbol:
+            if "conditional_candidates" in form:
+                raise ValueError(_conditional_review(form, ""))
             if form["kind"] in {"method", "property"}:
                 if form["reason"]:
                     if form["kind"] == "property" and explorer.external:
@@ -110,6 +141,11 @@ def _select(target, *, construct=False):
                     form["reason"] or "No editable inputs. Write a Python wrapper."
                 )
             return explorer.module, dict(form, origin=data["origin"])
+    owner, dot, member = explorer.symbol.partition(".")
+    if dot and "." not in member:
+        for form in data["symbols"]:
+            if form["name"] == owner and "conditional_candidates" in form:
+                raise ValueError(_conditional_review(form, dot + member))
     raise ValueError(f"No public declaration for {target}. Inspect {explorer.module}.")
 
 

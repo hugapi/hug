@@ -880,7 +880,17 @@ def _read(item, use_stubs, revision, parents, visited, scopes, leaves):
             choices = ", ".join(sorted(paths)[:4])
             symbols[name] = dict(
                 _stdlib._symbol(name, "unknown", "export"),
-                reason=f"Conditional import ({choices}). Review the installed implementation and write a wrapper.",
+                # These spellings are hints only. Unlike conditional_origins,
+                # they establish neither a signature nor an allowed live origin.
+                conditional_candidates=[
+                    path
+                    for path in sorted(paths)
+                    if path.rpartition(".")[2] == name
+                    and all(map(_public, path.split(".")))
+                ][:4]
+                if name not in blocked
+                else [],
+                reason=f"Conditional import ({choices}). Review a public implementation separately or write a wrapper.",
             )
     if exports is not None:
         symbols = {
