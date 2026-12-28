@@ -1,3 +1,4 @@
+import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:hug_flutter/application.dart';
 import 'package:material_ui/material_ui.dart';
@@ -201,7 +202,8 @@ void main() {
     final count = requests.length;
     await tester.tap(find.byTooltip('Read a field'));
     await tester.pumpAndSettle();
-    await tap(tester, 'size');
+    await tester.sendKeyEvent(LogicalKeyboardKey.enter);
+    await tester.pumpAndSettle();
     expect(
       tester.widget<TextField>(find.byType(TextField).last).focusNode!.hasFocus,
       isTrue,

@@ -827,6 +827,7 @@ class _WorkspaceState extends State<_ObjectWorkspace>
                 children: [
                   for (final field in fields)
                     OutlinedButton(
+                      autofocus: field == fields.first,
                       onPressed: () {
                         attribute.text = field;
                         attributeFocus.requestFocus();
@@ -836,13 +837,10 @@ class _WorkspaceState extends State<_ObjectWorkspace>
                 ],
               ),
             TextField(
-              autofocus: true,
+              autofocus: fields.isEmpty,
               controller: attribute,
               focusNode: attributeFocus,
-              decoration: const InputDecoration(
-                labelText: 'Public field',
-                hintText: 'Enter a name',
-              ),
+              decoration: const InputDecoration(labelText: 'Public field'),
             ),
           ],
         ),
