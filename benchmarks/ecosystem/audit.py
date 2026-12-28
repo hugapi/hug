@@ -1,0 +1,366 @@
+"""Exercise installed Hug against only the frozen, reviewed operations."""
+
+import argparse
+import ast
+import hashlib
+import json
+import os
+import platform
+import re
+import subprocess
+import sys
+import tempfile
+from concurrent.futures import ThreadPoolExecutor
+from importlib import metadata
+from pathlib import Path
+
+ROOT = Path(__file__).resolve().parent
+DIGEST = "ddd287b678508d18ef8d70cd220432b593f8900757da06571f49a3e22be60da5"
+HUG = Path(sys.executable).with_name("hug")
+
+
+def targets():
+    data = (ROOT / "targets.json").read_bytes()
+    if hashlib.sha256(data).hexdigest() != DIGEST:
+        raise ValueError("Unexpected manifest. Review inputs before executing.")
+    return json.loads(data)
+
+
+def cli_args(values):
+    return [x if isinstance(x, str) else json.dumps(x) for x in values]
+
+
+def environment():
+    env = dict(
+        os.environ,
+        HUG_PYTHON=sys.executable,
+        OPENBLAS_NUM_THREADS="1",
+        PYTHONNOUSERSITE="1",
+        TZ="UTC",
+        LC_ALL="C.UTF-8",
+    )
+    for key in ("PYTHONPATH", "PYTHONHOME", "HUG_STUB_PATH"):
+        env.pop(key, None)
+    env["HUG_BROWSER"] = "chromium"
+    return env
+
+
+def command(directory, *args):
+    try:
+        result = subprocess.run(
+            [HUG, *args],
+            check=False,
+            cwd=directory,
+            env=environment(),
+            text=True,
+            stdin=subprocess.DEVNULL,
+            capture_output=True,
+            timeout=75 if args[0] == "test" else 30,
+        )
+    except subprocess.TimeoutExpired:
+        return None, "timeout"
+    if result.returncode:
+        message = (result.stderr or result.stdout).strip()
+        message = message.replace(str(directory), "<project>").replace(
+            sys.prefix, "<venv>"
+        )
+        message = message.replace(str(Path.home()), "<home>")
+        output = result.stdout + result.stderr if args[0] == "test" else None
+        return output, message[:400] or f"exit {result.returncode}"
+    return result.stdout.removesuffix("\n"), None
+
+
+def static(directory, name):
+    catalog, browse_error = command(directory, "library", name, "--only", "--json")
+    types, types_error = command(directory, "inspect", name, "--types", "--json")
+    plain, plain_error = command(directory, "inspect", name, "--json")
+    description = json.loads(plain) if plain else {}
+    entry = (
+        next(
+            (
+                x
+                for x in json.loads(catalog)["callables"]
+                if x["name"] == name.split(".")[-1]
+            ),
+            {},
+        )
+        if catalog
+        else {}
+    )
+    review = json.loads(types) if types else {}
+    item = (
+        next((x for x in review.get("items", [review]) if x["target"] == name), {})
+        if types
+        else {}
+    )
+    fields = entry.get("fields", [])
+    parameters = description.get("parameters", [])
+    form = (
+        bool(description.get("signature"))
+        and "parameters" in description
+        and all(p.get("control") for p in parameters if p["required"])
+    )
+    signatures = list(
+        dict.fromkeys(
+            s
+            for s in [
+                entry.get("signature"),
+                entry.get("stub_signature"),
+                description.get("signature"),
+                *(v.get("signature") for v in description.get("variants", [])),
+                item.get("signature"),
+                *item.get("declarations", []),
+            ]
+            if s
+        )
+    )
+    return {
+        "inspect": description.get("target") == name,
+        "kind": description.get("kind"),
+        "form": form,
+        "enabled": form and not description.get("reason"),
+        "reason": description.get("reason"),
+        "parameters": {p["name"]: p.get("control") for p in parameters},
+        "inspect_error": plain_error,
+        "library": bool(entry),
+        "inspect_types": bool(item),
+        "origin": entry.get("origin"),
+        "source": description.get("source")
+        or item.get("source")
+        or entry.get("evidence"),
+        "signatures": signatures,
+        "typed_input": any(re.search(r"\w+: (?!\?|Any\b)", s) for s in signatures),
+        "inspect_controls": {
+            f["name"]: f.get("control") for f in item.get("inputs", [])
+        },
+        "controls": {f["name"]: f.get("control") for f in fields},
+        "library_form": bool(entry)
+        and not entry.get("requires_own_interface")
+        and all(f.get("control") for f in fields if f["required"]),
+        "library_error": browse_error,
+        "types_error": types_error,
+    }
+
+
+# Only these reviewed calls need anything beyond str(result).
+PROJECTIONS = {
+    "idna.encode": "result.decode('ascii')",
+    "PIL.Image.new": "(result.mode, result.size, result.getpixel((0, 0)))",
+    "pandas.DataFrame": "result.to_dict('list')",
+    "numpy.array": "result.tolist()",
+    "numpy.add": "result.tolist()",
+    "pandas.isna": "result.tolist()",
+    "more_itertools.chunked": "list(result)",
+    "more_itertools.distinct_permutations": "list(result)",
+    "toolz.partition_all": "list(result)",
+    "msgpack.packb": "result.hex()",
+    "msgpack.Packer": "result.pack(1).hex()",
+    "rich.color.Color.parse": "result.name",
+    "bs4.dammit.UnicodeDammit": "result.unicode_markup",
+    "jinja2.Template": "result.render(name='Ada')",
+}
+
+
+def wrapper(name, values, expected=None):
+    module = name.rpartition(".")[0]
+    if name == "rich.color.Color.parse":
+        module = "rich.color"
+    parameters, arguments, inputs = [], [], {}
+    for index, value in enumerate(values):
+        key = f"arg{index}"
+        structured = isinstance(value, (dict, list))
+        inputs[key] = json.dumps(value) if structured else value
+        parameters.append(f"{key}: {type(inputs[key]).__name__}")
+        arguments.append(f"json.loads({key})" if structured else key)
+    sample = ", ".join(f"{k}={v!r}" for k, v in inputs.items())
+    header = "import json\n" if "json.loads" in ", ".join(arguments) else ""
+    if expected is not None:
+        header += f'import hug\n\n@hug.example({sample}).named("Audit").returns({expected!r})\n'
+    return f"""{header}def probe({", ".join(parameters)}) -> str:
+    import {module}
+    result = {name}({", ".join(arguments)})
+    return str({PROJECTIONS.get(name, "result")}).rstrip()
+"""
+
+
+def terminal(directory, values, expected):
+    import pexpect
+    import pyte
+
+    screen = pyte.Screen(140, 30)
+    stream = pyte.Stream(screen)
+    with pexpect.spawn(
+        str(HUG),
+        ["tui", "file.py:probe"],
+        cwd=directory,
+        env=dict(environment(), TERM="xterm-256color"),
+        dimensions=(30, 140),
+        encoding="utf-8",
+        timeout=10,
+    ) as child:
+        try:
+            child.expect_exact("q Quit")
+            stream.feed(child.before + child.after)
+            child.send(
+                "\t" + "".join("\r" + arg + "\r" for arg in cli_args(values)) + "\r"
+            )
+            child.expect_exact("Completed")
+            stream.feed(child.before + child.after)
+            child.send("q")
+            child.expect(pexpect.EOF)
+            return any(line.strip() == expected for line in screen.display)
+        except (pexpect.TIMEOUT, pexpect.EOF):
+            return False
+
+
+def interfaces(directory, name, values, expected):
+    Path(directory, "file.py").write_text(wrapper(name, values))
+    output, cli_error = command(directory, "run", "file.py:probe", *cli_args(values))
+    results = {"cli": output == expected, "tui": terminal(directory, values, expected)}
+    adapters = ["python", "http", "native", "browser", "mcp"]
+    source = wrapper(name, values, expected)
+    Path(directory, "file.py").write_text(source)
+    case = {"example": "Audit", "adapters": adapters}
+    Path(directory, "file.probe.hug.json").write_text(
+        json.dumps({"version": 1, "cases": [case]})
+    )
+    stdout, error = command(directory, "test", "file.py:probe", "--interfaces")
+    for adapter in adapters:
+        match = re.search(
+            rf"^case 1 {adapter}: (PASS|FAIL)", stdout or "", re.MULTILINE
+        )
+        results[adapter] = match[1] == "PASS" if match else None
+    return results, error or cli_error
+
+
+def generated(directory, name):
+    """Check for a parseable function, never run unreviewed generated code."""
+    text, error = command(directory, "adapt", name)
+    if error:
+        return False, error
+    sources = [p.read_text() for p in Path(directory).glob("*.py")]
+    for source in sources + [text]:
+        try:
+            tree = ast.parse(source)
+        except SyntaxError:
+            continue
+        if any(isinstance(node, ast.FunctionDef) for node in tree.body):
+            return True, None
+    return False, "No top-level function in stdout or generated Python files."
+
+
+def direct(directory, name, values, expected):
+    args = cli_args(values)
+    _, untrusted_error = command(directory, "run", name, *args)
+    text, error = command(directory, "run", name, "--trust-library", "--json", *args)
+    try:
+        reply = json.loads(text) if text else {}
+    except json.JSONDecodeError:
+        reply = {}
+    valid = (
+        isinstance(reply, dict)
+        and "result" in reply
+        and isinstance(reply.get("display"), str)
+        and type(reply.get("truncated")) is bool
+    )
+    if not valid and not error:
+        error = "Expected result, display and truncation flag."
+    result = reply["result"] if valid else None
+    return {
+        "untrusted_success": untrusted_error is None,
+        "trust_denial": "--trust-library" in (untrusted_error or ""),
+        "untrusted_error": untrusted_error,
+        "cli": valid,
+        "output": result,
+        "display": reply["display"] if valid else None,
+        "truncated": reply["truncated"] if valid else None,
+        "error": error,
+        "result_match": str(result).rstrip() == expected if valid else None,
+    }
+
+
+def probe(case):
+    package, name, values, expected, direct_only = case
+    with tempfile.TemporaryDirectory() as directory:
+        row = dict(package=package, target=name, **static(directory, name))
+        _, row["mcp_preview_error"] = command(directory, "mcp", name, "--preview")
+        row["mcp_preview"] = not row["mcp_preview_error"]
+        row.update(direct(directory, name, values, expected))
+        row["generated"], row["generation_error"] = generated(directory, name)
+    if not direct_only:
+        with tempfile.TemporaryDirectory() as directory:
+            row["wrapper"], row["wrapper_error"] = interfaces(
+                directory, name, values, expected
+            )
+    return row
+
+
+def summarize(rows):
+    keys = (
+        "inspect",
+        "library",
+        "inspect_types",
+        "typed_input",
+        "library_form",
+        "untrusted_success",
+        "trust_denial",
+        "form",
+        "enabled",
+        "cli",
+        "result_match",
+        "mcp_preview",
+        "generated",
+    )
+    counts = {k: sum(row[k] is True for row in rows) for k in keys}
+    counts["signature"] = sum(bool(row["signatures"]) for row in rows)
+    counts["discovery"] = sum(row["library"] or row["inspect"] for row in rows)
+    if "wrapper" in rows[0]:
+        counts["wrapper"] = {
+            key: sum(row["wrapper"][key] is True for row in rows)
+            for key in rows[0]["wrapper"]
+        }
+    return counts
+
+
+def main():
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("output", type=Path)
+    parser.add_argument("--jobs", type=int, default=3)
+    parser.add_argument(
+        "--direct-only", action="store_true", help="Skip the slower wrapper suite"
+    )
+    options = parser.parse_args()
+    manifest = targets()
+    expected = json.loads((ROOT / "expected.json").read_text())
+    cases = [
+        (package, name, args, expected[name], options.direct_only)
+        for package, group in manifest.items()
+        for name, args in group.items()
+    ]
+    versions = {d.name: d.version for d in metadata.distributions()}
+    with ThreadPoolExecutor(options.jobs) as pool:
+        rows = list(pool.map(probe, cases))
+    report = {
+        "manifest_sha256": DIGEST,
+        "python": platform.python_version(),
+        "cli_sha256": hashlib.sha256(HUG.read_bytes()).hexdigest(),
+        "packages": versions,
+        "untested_direct": ["tui", "native", "browser", "http", "mcp_call"],
+        "hug_records": {
+            pkg: hashlib.sha256(
+                metadata.distribution(pkg).read_text("RECORD").encode()
+            ).hexdigest()
+            for pkg in ("hug", "hug-flutter")
+            if pkg in versions
+        },
+        "counts": summarize(rows),
+        "rows": rows,
+    }
+    options.output.write_text(
+        json.dumps(report, indent=2, ensure_ascii=False, sort_keys=True) + "\n"
+    )
+    print(json.dumps(report["counts"]))
+
+
+if __name__ == "__main__":
+    main()

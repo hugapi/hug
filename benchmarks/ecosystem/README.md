@@ -1,0 +1,108 @@
+# Installed package audit
+
+The [manifest](targets.json) froze 54 public calls from 20 distributions
+before the resolver changes. Commit `68c99ad3` includes the original inputs.
+Each array lists positional arguments. A nested array is one collection.
+Run only with trusted wheels and dependencies. This benchmark imports real
+packages and invokes their code with the current user's permissions.
+
+## Repeat on Linux
+
+Use one clean environment per build. Set `CORE` and `FLUTTER` to absolute
+paths to the local wheels. Run from the project root with uv and the
+system libraries needed by headless Chromium. No display is required.
+
+```sh
+suite=benchmarks/ecosystem
+trial=$(mktemp -d)
+uv venv --python 3.12 "$trial/env"
+python="$trial/env/bin/python"
+uv pip install --python "$python" "$CORE" "$FLUTTER" -r "$suite/requirements.txt"
+"$python" -I -m playwright install chromium
+"$python" -IB -m unittest discover -s tests -p test_ecosystem_audit.py
+"$python" -IB "$suite/audit.py" "$trial/matrix.json"
+```
+
+For quick feedback add `--direct-only` to skip the wrapper suite. Set
+`--jobs 1` on a memory-constrained machine. The default is three concurrent
+targets. CLI subprocesses run in new temporary directories. The output
+records the selected Python and distribution versions, executable hash,
+Hug installation records, manifest digest, aggregate counts and one row
+per frozen call. Keep the full reports for both builds. Compare package
+versions, target names and inputs before interpreting a difference.
+A completed audit can contain failed calls. Inspect the rows for errors
+and unexpected success without trust.
+
+## What each probe establishes
+
+- `library` requires a matching entry in `hug library TARGET --only --json`.
+  `inspect` checks `hug inspect TARGET --json`. Discovery is their union.
+  `inspect_types` also counts matching stub-only evidence from
+  `hug inspect TARGET --types --json`. Signatures combine all three.
+  `typed_input` looks for at least one parameter annotation other than
+  `?` or bare `Any` in those signatures. It may be an optional parameter
+  or a type alias. It does not establish correct conversion.
+- `library_form` counts catalog entries with controls for every required
+  field and no requirement for a custom interface. `form` requires a
+  signature and a parameter list from plain inspect with controls for
+  required inputs. `enabled` further requires no blocking reason. Neither
+  projection establishes that submission works.
+- The first `hug run TARGET ...` records unexpected success without trust.
+  `trust_denial` means a rejection mentioned `--trust-library`. Other
+  failures such as missing targets are recorded separately. A second
+  invocation adds `--trust-library --json`. Strings are literal and other
+  inputs use JSON. `cli` requires exit zero and a result with display text
+  and a boolean truncation flag. Inspect the output for conversion errors.
+  `result_match` compares the string form of the returned value, ignoring
+  trailing whitespace, with the [reviewed expectations](expected.json).
+  A different representation can be legitimate. For example, an image
+  and a summary of its pixel values are different results.
+- `generated` checks whether `hug adapt TARGET` emits Python containing a
+  top-level function in the temporary directory or on stdout. The audit
+  never runs generated code. `mcp_preview` checks selection only. Direct
+  HTTP, MCP calls, terminal, native and browser submissions are untested.
+- The comparison uses [reviewed Python wrappers](audit.py) with one
+  argument per original input. Wrappers decode JSON collections and
+  project outputs to stable text. Examples include materialized iterators,
+  an image's mode, size and first pixel, and a rendered Jinja template.
+  CLI and curses run the plain function. The terminal probe types into a
+  pseudo-terminal, waits for completion and checks the displayed result.
+  For the other checks the same function gets a named public example.
+  `hug test file.py:probe --interfaces` exercises Python, the HTTP binder,
+  the native Flutter session without a window, offline Chromium with
+  intercepted requests, and MCP over SDK stdio. This does not test a live
+  HTTP listener, Flutter web or native desktop rendering. Null means no
+  result was observed, including when a fixture was rejected before use.
+
+## Coverage
+
+IDNA exercises annotated re-exports and bytes. Toolz supplies untyped
+functions and variadic inputs. PyYAML, pandas and python-dateutil have
+separately installed stub packages, including overloads for YAML output.
+NumPy and msgpack exercise compiled operations. Pillow creates a tiny
+in-memory image. Pandas, TOML and YAML cover structured data. More
+Itertools covers lazy results. Babel uses explicit locales. Date and
+time parsing uses fixed dates. The remaining cases include constructors,
+a class method, unit conversion inputs, markup, URLs and version parsing.
+No suggested distribution was substituted.
+
+## Baseline on CPython 3.12.16
+
+The [compressed JSON matrix](baseline.json.gz) records the previous Linux
+core wheel from `42ee34ba` (SHA-256
+`0a16f362e0dc462b53cbd6623ef73d3713ca2881554d2123598e79e21b8da65b`)
+with the companion Flutter wheel (SHA-256
+`4590138cfeafbc5b2feb00a2f4311ea90b1ff163737e2c7cb843e3d1b13c8435`).
+Read it with `gzip -dc benchmarks/ecosystem/baseline.json.gz`.
+
+Of 54 targets, the focused library lookup found 24. Static signatures
+were available for 26 across all probes, including stub-only information.
+25 had some annotated input and 11 had a library projection with all
+required controls. Plain inspect, direct CLI invocation, MCP preview
+and wrapper generation all scored zero. The previous CLI failed local
+lookup, so these failures provide no evidence of a trust check.
+
+All 54 plain wrappers passed CLI and terminal submission. Python, HTTP,
+native, browser and MCP passed 52 each. For `rich.markup.escape` and
+`pydantic.HttpUrl`, public example validation rejected the fixture before
+running those five adapters. The original inputs remain in the denominator.
