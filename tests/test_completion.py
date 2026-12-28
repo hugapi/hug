@@ -85,6 +85,10 @@ class LaunchCompletion(unittest.TestCase):
             "MODULE --project --root DIRECTORY", self.cli("library", "--help").stdout
         )
 
+    def test_example_editor_completion(self):
+        self.assertEqual(self.complete("example", "quote", "--"), ["--tui"])
+        self.assertEqual(self.complete("example", "quote", "--tui", "--"), [])
+
     def test_fixture_review_completion(self):
         args = ("test", "desk.py:review", "--interfaces")
         self.assertEqual(

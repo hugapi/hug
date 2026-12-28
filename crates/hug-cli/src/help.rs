@@ -12,8 +12,9 @@ Inspect the complete bundle before sharing. No application code runs.",
 For standalone archives, review --inspect before adding --accept-wheels with --to.
 Print a source bundle or unpack it in a new directory without launching it.
 Review the complete source and dependencies before running the launcher.",
-        "example" => "Usage: hug example TARGET
-Enter public JSON scalar inputs and an expected return value.
+        "example" => "Usage: hug example TARGET [--tui]
+Use --tui for keyboard editing, or enter public examples at the text prompts.
+Review scalar examples or named interface cases with structured results.
 Optionally run trusted code. Review and approve the companion edit before saving.",
         "mcp" => "Usage: hug mcp TARGET [--tool NAME] [--preview]
 Use hug mcp MODULE.FUNCTION --preview to review a library tool, then add --expose-library

@@ -1,6 +1,6 @@
 # Explore compatibility offline
 
-Use [the package audit](../benchmarks/ecosystem/README.md) to capture
+Use the package audit in `benchmarks/ecosystem/README.md` to capture
 measurements separately. The report reads saved JSON with the Python
 standard library. It never imports Hug, opens a server or runs targets.
 
