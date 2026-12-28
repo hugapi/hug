@@ -8074,5 +8074,200 @@
     "tests": [],
     "gap": "The paired browser rehearsal is a separate driver. Verify the generated source, conflict recovery, structured expectation and independent run on the same candidate before accepting this journey.",
     "state": "Implemented but unverified"
+  },
+  {
+    "id": "304-retained-controls",
+    "hope": "304",
+    "section": "Describe once, bind at the boundary",
+    "area": "Callables",
+    "category": "normative",
+    "description": "Use the same inherited alias controls for an installed form and a retained receiver. Preserve literal text and omitted defaults while rejecting malformed list input.",
+    "source": [
+      "python/hug/_object_description.py",
+      "python/hug/_installed.py",
+      "python/hug/_explorer.py",
+      "python/hug/_explorer_call.py",
+      "python/hug/_objects.py"
+    ],
+    "suite": "installed",
+    "tests": [
+      "tests/test_callable_shapes.py::CallableShapes.test_inherited_alias_preserves_text_and_validates_json"
+    ],
+    "gap": "Synthetic installed package. No renderer involved."
+  },
+  {
+    "id": "328-retained-stub",
+    "hope": "328",
+    "section": "Explain every suggested control",
+    "area": "Callables",
+    "category": "normative",
+    "description": "Use compatible stub hints with live method defaults, retain source controls on conflicts and invalidate the grant when the stub changes.",
+    "source": [
+      "python/hug/_object_description.py",
+      "python/hug/_installed.py",
+      "python/hug/_explorer.py",
+      "python/hug/_explorer_call.py",
+      "python/hug/_objects.py",
+      "python/hug/_stubs.py"
+    ],
+    "suite": "installed",
+    "tests": [
+      "tests/test_callable_shapes.py::CallableShapes.test_matching_stub_supplies_hints_only_and_changes_require_review",
+      "tests/test_callable_shapes.py::CallableShapes.test_conflicting_or_unrelated_declarations_keep_source_controls"
+    ],
+    "gap": "Synthetic inherited and borrowed methods."
+  },
+  {
+    "id": "336-review-pages",
+    "hope": "336",
+    "section": "Trust and packaging",
+    "area": "Terminal",
+    "category": "normative",
+    "description": "Require a fresh decision after navigation, resizing or changing scope. Reject unintended pointer submission and retain the normal full-size confirmation.",
+    "source": [
+      "python/hug/tui.py"
+    ],
+    "suite": "installed",
+    "tests": [
+      "tests/test_terminal_review.py::SmallReview.test_navigation_does_not_carry_or_accept_consent",
+      "tests/test_terminal_review.py::SmallReview.test_resize_restarts_review_clears_answer_and_keeps_once",
+      "tests/test_terminal_review.py::SmallReview.test_scope_changes_and_pointer_events_never_submit",
+      "tests/test_terminal_review.py::SmallReview.test_full_size_keeps_checkbox_and_unrelated_dialog_still_refuses"
+    ],
+    "gap": "Simulated curses window and events."
+  },
+  {
+    "id": "336-review-wrap",
+    "hope": "336",
+    "section": "Interaction contract",
+    "area": "Terminal",
+    "category": "normative",
+    "description": "Keep wide and combining text within the review width, preserve spaces and show escape and newline characters visibly.",
+    "source": [
+      "python/hug/tui.py"
+    ],
+    "suite": "installed",
+    "tests": [
+      "tests/test_terminal_review.py::SmallReview.test_wrap_preserves_wide_text_spaces_and_visible_control_escapes"
+    ],
+    "gap": "Cell-width fixture only."
+  },
+  {
+    "id": "interactive-python-objects-short-consent",
+    "hope": "interactive-python-objects",
+    "section": "Review and display",
+    "area": "Terminal",
+    "category": "draft",
+    "description": "Require full review for a one-time operation on a short terminal. Show argument labels without tokens and require a new decision before resetting stale state.",
+    "source": [
+      "python/hug/tui.py",
+      "python/hug/_tui_objects.py"
+    ],
+    "suite": "installed",
+    "tests": [
+      "tests/test_terminal_review.py::SmallReview.test_one_time_only_call_requires_full_review_and_no_tokens",
+      "tests/test_terminal_review.py::SmallReview.test_reset_after_stale_review_needs_a_new_decision"
+    ],
+    "gap": "Simulated 38 by 12 window and workspace."
+  },
+  {
+    "id": "time-in-applications-offsets",
+    "hope": "time-in-applications",
+    "section": "Keep four decisions separate",
+    "area": "Presentation",
+    "category": "draft",
+    "description": "Preserve both offsets of a repeated wall-clock hour in private previews and nested rows. Explain when a local time needs a date for its offset.",
+    "source": [
+      "python/hug/_presentation_objects.py",
+      "python/hug/_local_result.py",
+      "python/hug/_explorer_call.py"
+    ],
+    "suite": "installed",
+    "tests": [
+      "tests/test_preview_labels.py::PreviewLabels.test_zoned_calendar_preserves_both_sides_of_a_clock_change"
+    ],
+    "gap": "Requires New York time zone data. No scheduling, persistence or local time input resolution."
+  },
+  {
+    "id": "interactive-python-objects-calendar-hooks",
+    "hope": "interactive-python-objects",
+    "section": "Review and display",
+    "area": "Projection",
+    "category": "draft",
+    "description": "Do not call formatting, property or offset hooks on unknown calendar subclasses or time zones during direct or nested preview.",
+    "source": [
+      "python/hug/_presentation_objects.py"
+    ],
+    "suite": "installed",
+    "tests": [
+      "tests/test_preview_labels.py::PreviewLabels.test_calendar_never_probes_subclasses_or_unknown_zones"
+    ],
+    "gap": ""
+  },
+  {
+    "id": "standalone-application-distribution-import-review",
+    "hope": "standalone-application-distribution",
+    "section": "Distribution contract",
+    "area": "Packaging",
+    "category": "draft",
+    "description": "Warn about missing direct import roots with source locations without loading the app, packages or site hooks. Keep failed probes advisory and redact their output.",
+    "source": [
+      "python/hug/_portable.py"
+    ],
+    "suite": "installed",
+    "tests": [
+      "tests/test_portable_build.py::Portable.test_review_direct_imports_without_loading_app_or_packages",
+      "tests/test_portable_build.py::Portable.test_failed_import_probe_is_advisory_and_redacted"
+    ],
+    "gap": "Linux x86-64 fixture with simulated installation. Dynamic, guarded and deferred imports remain outside the check."
+  },
+  {
+    "id": "311-table-traversal",
+    "hope": "311",
+    "section": "A field stays together",
+    "area": "Presentation",
+    "category": "normative",
+    "description": "Keep a wide table header, item selection and method search reachable by keyboard without tabbing through every selectable cell.",
+    "source": [
+      "flutter/lib/object_workspace.dart"
+    ],
+    "suite": "flutter",
+    "tests": [
+      "flutter/test/object_workspace_test.dart::a wide page keeps headers and methods keyboard accessible"
+    ],
+    "gap": "Flutter widget only."
+  },
+  {
+    "id": "328-frame-shape",
+    "hope": "328",
+    "section": "One reviewed call at a time",
+    "area": "Authoring",
+    "category": "normative",
+    "description": "Offer explicit table conversions for a pandas DataFrame factory returning Self. Request records only after selecting the conversion and previewing.",
+    "source": [
+      "flutter/lib/adaptation.dart"
+    ],
+    "suite": "flutter",
+    "tests": [
+      "flutter/test/adaptation_test.dart::DataFrame factories returning Self offer explicit table shapes"
+    ],
+    "gap": "Widget with simulated bridge. The three negative titles interpolate multiple variables and need separate execution."
+  },
+  {
+    "id": "327-structured-handoff",
+    "hope": "327",
+    "section": "Author and review in hug studio",
+    "area": "Studio",
+    "category": "normative",
+    "description": "Preserve a structured expectation through Core review and reopen, refusing a stale save after an adjacent stub edit.",
+    "source": [
+      "designer/compat/653a1b15-structured.patch",
+      "designer/compat/test_structured.py",
+      "python/hug/_example_flutter.py"
+    ],
+    "suite": "review",
+    "tests": [],
+    "gap": "The paired compatibility test is outside the installed selector roots. Check Studio guidance on both hosts separately from Core plan and save behavior.",
+    "state": "Implemented but unverified"
   }
 ]
