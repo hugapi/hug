@@ -24,8 +24,26 @@ earlier wheel. Check its revision before following this guide.
    **Browser**. Read the effect warning and confirm. **Stop app** cannot
    roll back actions. After closing studio the application still runs with
    `hug ui file.py:double` or `hug web file.py:double`
-   using your file and function name. The transition CLI requires these
-   explicit flags for Flutter app launches.
+   using your file and function name.
+
+## Find out where a style comes from
+
+Select a layer and open **Style sources** in each preview. The top line
+for a property gives its current value. The next lines identify the
+winning rule and the value you would get after resetting that rule.
+Choose **Show all 3 text size sources** when there are three matches.
+The count follows the layers that apply to this preview. If two
+containers on the path share a name, look for their layer IDs beside
+the name to tell them apart.
+
+For example, a project can set text size to 110%, a module to 115% on
+narrow screens and a page to 120% on narrow screens. The phone shows
+120%, inherits 115% and lists 110% when expanded. The wide preview
+shows just 110%. If the module changes to 125%, the page keeps 120%
+until you reset its narrow text size. Reset only that property in
+**Page styles** to keep the other page choices intact.
+
+## Try an ordinary Python function
 
 For `def greeting(name): return f"Hello {name}!"`, explicitly choose
 `hug design file.py:greeting`. Studio describes the provisional text

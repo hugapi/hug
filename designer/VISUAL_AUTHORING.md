@@ -296,6 +296,12 @@ before saving.
   27 px increase between equal headings from Compact to inherited.
   This fixes an earlier preview that treated Default as Comfortable.
   The inspector also names explicit site overrides above page settings.
+- [x] Explain every matching declaration for a property in a preview,
+  including third and earlier matches with identical values. Check
+  winners after successive resets against the app resolver.
+- [x] Check package and module style history in a project with duplicate
+  function names. Distinguish two identically named containers with the
+  same spacing on both installed editor hosts.
 - [ ] Trace each inherited value from project through package, module,
   page, nested placement and target. Check ties, authored precedence,
   parent edits and individual resets. Verify intentional differences in
@@ -2142,3 +2148,62 @@ public origin. The installed Chromium exercises now include both cases.
 
 These checks use disposable folders. The desktop beta and laptop kit
 retain their prior builds.
+
+### Follow a style through matching declarations
+
+In development build dc, open **Style sources** on either preview.
+[Expand the property history](flutter/README.md#find-out-where-a-style-comes-from)
+to see the earlier settings that would take effect after successive
+resets. The list includes matching declarations only. Equal values at
+different levels still count. The same function orders matching rules
+for the editor and application.
+
+* Studio 7b0fc432 (wheel prefix 4d5960e3) passed 437 widget and 14
+  installed host checks. The app renderer added 0bf83a19 to the da
+  source with the ToolBrowser braces fix. Its wheel prefix is 5890a372.
+  All 198 app tests and both analyzers passed. The editor host installation
+  kept the da launch renderer. The separate app-only installation used
+  the new renderer, both with the numeric-focus core.
+* The protected Chromium comparison failed on the previous editor
+  because the third declaration was inaccessible. In dc, both installed
+  editors showed 120% on the page, 115% from the module and 110% from
+  the project on narrow screens. Wide showed just 110%. Expanding the
+  chain required no project execution. The browser tracked zero extra
+  operations. Linux used AT-SPI under private KWin. Reproduce with
+  `rehearse_page_compare.py` and `rehearse_page_compare_native.py`.
+* `rehearse_style_inheritance.py` measured an adaptive heading in
+  both previews and three independent Chromium app launches. A 150%
+  parent and 125% phone override produced 54 and 45 px. Changing the
+  parent to 100% changed only the wide heading to 36 px. Resetting the
+  child, undoing, redoing and saving produced 36 px on both. The
+  sibling stayed at 36 px throughout. Python stayed byte-identical.
+* A widget test removes 12 declarations in order across project, package,
+  module, page and two same-named layers, checking each new winner against
+  the live resolver. This is synthetic coverage of the full hierarchy.
+  The installed trials exercised page and placement chains separately.
+
+No beta or installer changes.
+
+### Distinguish identical layer names and package scopes
+
+Independent review flagged a visible ambiguity in dc. In the installed
+Chromium editor, both the winning and inherited 21 px spacing appeared
+as `Shelf · shared`. Build dd (12d15c4b, studio wheel prefix 860c108b)
+adds the layer ID on a name collision. Both editor installations and
+the independent app installation used the 5890a372 renderer. Studio
+analysis, 438 Flutter tests and 14 installed web host checks passed.
+
+* Chromium and Linux AT-SPI reported `Shelf (layer inner)` separately
+  from `Shelf (layer outer)`. Expanding the trace revealed the project's
+  23 px spacing. Opening the trace did not import Python or change files.
+  Use `rehearse_style_inheritance.py` and `rehearse_decorative_native.py`.
+* `rehearse_hierarchy.py` compared the two widths after selecting a
+  specific quote function. Chromium showed project 105%, package 110%,
+  module 115% and narrow 120%. Neither pane included the sibling module's
+  190% choice. Both quote apps still launched independently after editing
+  and saving only the selected module's order.
+* The parent edit, individual reset, undo, redo and three app-only
+  measurements from dc passed again on dd. Neither test environment
+  replaced the active beta.
+* Both installed page comparisons also passed on dd, including the
+  protected browser draft and native keyboard selection and Run reviews.

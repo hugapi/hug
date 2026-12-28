@@ -31,6 +31,22 @@ blocks = [
 """
 
 
+REPEATED = b"""[appearance.project]
+version = 1
+rules = {shared = {spacing = 23}}
+
+[visual."activities.py"]
+version = 1
+blocks = [
+  {id="outer", kind="group", label="Shelf", style={shared={spacing=21}}, children=[
+    {id="inner", kind="group", label="Shelf", style={shared={spacing=21}}, children=[
+      {id="name", kind="heading", text="Labels"}
+    ]}
+  ]}
+]
+"""
+
+
 def exercise(ui, wait):
     def text():
         return " ".join(" ".join(n.get_name() or "" for n in ui.nodes()).split())
@@ -139,8 +155,38 @@ def desktop(launcher):
             assert child.wait(timeout=10) == 0
         assert set(root.iterdir()) == {source, layout}
         assert source.read_bytes() == data and layout.read_bytes() == LAYOUT
+        layout.write_bytes(REPEATED)
+        os.chdir(root)
+        with running(launcher, "hug", "design", ".") as child:
+            os.chdir(tmp)
+            ui = controls("com.example.hug_studio_flutter")
+            wait(lambda: ui.find("button", "Select Labels"), "Nested heading")
+            pid = next(ui.nodes()).get_process_id()
+            ui.tap("button", "Select Labels")
+            time.sleep(0.35)
+            ui.tap("button", "Preview 2 style sources")
+            show = "Show all 3 spacing sources"
+            wait(lambda: ui.find("button", show), "All sources for repeated labels")
+            ui.tap("button", show)
+
+            def names():
+                return " ".join(
+                    " ".join(n.get_name() or "" for n in ui.nodes()).split()
+                )
+
+            wait(lambda: "23 px from project · shared" in names(), "Project source")
+            assert "Shelf (layer inner) · shared" in names(), names()
+            assert "Inherits 21 px from Shelf (layer outer) · shared" in names(), (
+                names()
+            )
+            ui.tap("button", "Close")
+            time.sleep(0.8)
+            close_window(pid)
+            assert child.wait(timeout=10) == 0
+        assert set(root.iterdir()) == {source, layout}
+        assert source.read_bytes() == data and layout.read_bytes() == REPEATED
     print(
-        "Native decorative handles, shared outline sample, focused label and undo passed without imports or writes."
+        "Native repeated layer labels, decorative handles, shared outline sample, focused label and undo passed without imports or writes."
     )
 
 

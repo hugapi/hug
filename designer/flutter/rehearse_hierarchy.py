@@ -206,6 +206,59 @@ def application(page, root, module, expected):
     assert calls.read_text() == "quote\n"
 
 
+def inspect_sources(browser, launcher):
+    settings = b"""[appearance.project]
+version = 1
+rules = {shared = {scale = 105}}
+
+[appearance."parcels/"]
+version = 1
+rules = {shared = {scale = 110}}
+
+[appearance."parcels/priority.py"]
+version = 1
+rules = {shared = {scale = 115}, narrow = {scale = 120}}
+
+[appearance."parcels/local.py"]
+version = 1
+rules = {shared = {scale = 190}}
+"""
+    with tempfile.TemporaryDirectory() as directory:
+        root = Path(directory)
+        originals = fixture(root)
+        (root / SETTINGS).write_bytes(settings)
+        with visit(
+            browser, root, [launcher, "hug", "design", "--web", "--no-open", "."]
+        ) as page:
+            page.set_viewport_size({"width": 1560, "height": 1280})
+            select(page, PRIORITY)
+            for pane, count in [(1, 3), (2, 4)]:
+                click(page, f"Preview {pane} style sources")
+                click(page, f"Show all {count} text size sources")
+                expect(button(page, "Hide earlier text size sources")).to_be_enabled()
+                text = safe(page)
+                assert "105% from project · shared" in text, text
+                assert "110% from parcels/ · shared" in text, text
+                assert "190%" not in text and LOCAL not in text, text
+                if pane == 1:
+                    assert "Text size · 115%" in text and "120%" not in text, text
+                else:
+                    assert "Text size · 120%" in text, text
+                    assert "Inherits 115% from parcels/priority.py · shared" in text, (
+                        text
+                    )
+                click(page, "Close")
+            expect(button(page, "Review changes")).to_be_disabled()
+        unopened(root)
+        assert (root / SETTINGS).read_bytes() == settings
+        for file, data in originals.items():
+            assert (root / file).read_bytes() == data
+        print(
+            "Project, package, module and narrow rules traced without sibling settings.",
+            flush=True,
+        )
+
+
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("launcher", type=Path)
@@ -216,6 +269,7 @@ def main():
         original = fixture(root)
         browser = playwright.chromium.launch()
         try:
+            inspect_sources(browser, args.launcher.resolve())
             with visit(
                 browser,
                 root,
