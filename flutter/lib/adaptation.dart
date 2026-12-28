@@ -148,12 +148,12 @@ class _AdaptationState extends State<_Adaptation> {
       try {
         value = jsonDecode(text);
       } on FormatException {
-        throw _InvalidEntry(
-          name,
-          name == 'Example inputs'
-              ? 'Enter valid JSON with double quotes around input names and text.'
-              : 'Enter valid JSON. Use double quotes around text.',
-        );
+        throw _InvalidEntry(name, switch (name) {
+          'Example inputs' =>
+            'Enter valid JSON with double quotes around input names and text.',
+          'Expected result' => 'Enter valid JSON or select Expect plain text to keep what you typed.',
+          _ => 'Enter valid JSON. Use double quotes around text.',
+        });
       }
       if (name == 'Example inputs') {
         if (value is! Map || value.values.any((v) => v is Map || v is List)) {
@@ -329,7 +329,10 @@ class _AdaptationState extends State<_Adaptation> {
         if (visible &&
             editable &&
             ['number', 'integer', 'text', 'boolean'].contains(field['control']))
-          _entry('Default for $name', hint: 'Optional JSON value'),
+          Padding(
+            padding: const EdgeInsets.only(top: 10, bottom: 12),
+            child: _entry('Default for $name', hint: 'Optional JSON value'),
+          ),
       ],
     );
   }
@@ -463,6 +466,7 @@ class _AdaptationState extends State<_Adaptation> {
                           const Text(
                             'Leave defaults blank to keep the signature. Use JSON scalars such as 4, true or "blue". Defaults are public. Review the preview for inputs the generator cannot expose.',
                           ),
+                          const SizedBox(height: 12),
                           for (final field in fields) _parameter(field),
                         ],
                       ),
@@ -523,10 +527,12 @@ class _AdaptationState extends State<_Adaptation> {
                       initiallyExpanded: includeExample,
                       tilePadding: EdgeInsets.zero,
                       title: const Text('Add a public example'),
+                      childrenPadding: const EdgeInsets.only(bottom: 14),
                       children: [
                         const Text(
                           'Use generated parameter names and JSON values such as 4, true or "blue". Only hug test runs the assertion. Never include secrets.',
                         ),
+                        const SizedBox(height: 16),
                         _entry('Example inputs', hint: '{"x": 9}'),
                         CheckboxListTile(
                           contentPadding: EdgeInsets.zero,
@@ -544,6 +550,7 @@ class _AdaptationState extends State<_Adaptation> {
                                   }
                                 }),
                         ),
+                        const SizedBox(height: 10),
                         _entry(
                           'Expected result',
                           hint: plainText ? 'Text without JSON quotes' : '3.0',
