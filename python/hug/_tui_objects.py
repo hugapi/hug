@@ -1,7 +1,9 @@
 """A local terminal view over the shared child-owned object workspace."""
 
+import curses
 import json
 import os
+from concurrent.futures import ThreadPoolExecutor, wait
 from functools import partial
 
 
@@ -33,9 +35,53 @@ class Objects:
         self.refs = []
         self.suggestions = []
 
+    def discard(self):
+        self.objects = []
+        self.result = None
+        self.grants.clear()
+        self.prepare()
+
+    def interruptible(self, s, message):
+        # Only the UI thread may use curses. Keep fast operations flicker-free.
+        with ThreadPoolExecutor(max_workers=1) as pool:
+            task = pool.submit(self.workspace.request, message)
+            if wait([task], timeout=0.15).done:
+                return task.result()
+            window = s.window
+            window.timeout(100)
+            try:
+                while not task.done():
+                    window.erase()
+                    s.put(0, 0, "Running · Esc stops and discards all objects", 1)
+                    s.put(1, 0, "Previous effects cannot be undone.", 2)
+                    window.refresh()
+                    try:
+                        if window.get_wch() == "\x1b":
+                            self.workspace.request({"op": "stop"})
+                            self.discard()
+                            s.message = (
+                                "Stopped. Objects, approvals and history cleared."
+                            )
+                            return None
+                    except curses.error:
+                        continue
+                return task.result()
+            finally:
+                window.timeout(1000)
+                if not task.done():
+                    self.workspace.close()
+
     def request(self, s, op, **fields):
-        reply = self.workspace.request({"op": op, **fields})
+        message = {"op": op, **fields}
+        if op in {"call", "invoke", "take", "decode", "inspect"}:
+            reply = self.interruptible(s, message)
+            if reply is None:
+                return None
+        else:
+            reply = self.workspace.request(message)
         if not reply["ok"]:
+            if "objects and approvals expired" in reply["error"]:
+                self.discard()
             s.dialog("Workspace error", [reply["error"]], "Close", info=True)
             return None
         self.objects = reply["objects"]
@@ -88,6 +134,27 @@ class Objects:
                 self.refs.append(item)
             else:
                 self.request(s, "inspect", token=item["token"])
+
+    def convert(self, s, kind):
+        fields = {"token": self.result["token"], "approval": "once"}
+        if kind == "iterator":
+            text = s.ask("Items to consume · 1–50", "20", limit=2)
+            if text is None:
+                return
+            if not text.isdecimal() or not 1 <= int(text) <= 50:
+                s.message = "Choose 1–50 items."
+                return
+            if s.confirm(
+                f"Advance once by up to {text} items? Iteration can run Python and change state."
+            ):
+                self.request(s, "take", limit=int(text), **fields)
+        else:
+            options = ["utf-8", "ascii", "hex"]
+            index = s.choose("Convert retained bytes", options)
+            if index is not None and s.confirm(
+                f"Convert bytes to {options[index]} once?"
+            ):
+                self.request(s, "decode", encoding=options[index], **fields)
 
     def read_attribute(self, s):
         name = s.ask("Public attribute · may execute Python", limit=128)
@@ -242,6 +309,13 @@ class Objects:
                     action("[", "Previous rows", self.page, max(0, offset - 20))
                 if offset + 20 < preview.get("count", 0):
                     action("]", "Next rows", self.page, offset + 20)
+            if preview.get("kind") in {"iterator", "bytes"}:
+                action(
+                    "c",
+                    "Take items" if preview["kind"] == "iterator" else "Convert bytes",
+                    self.convert,
+                    preview["kind"],
+                )
             if result["members"]:
                 action(
                     "m",
