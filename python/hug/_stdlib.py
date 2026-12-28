@@ -1,0 +1,328 @@
+"""Static, interpreter-local standard library catalog for the explorer."""
+
+import _imp
+import ast
+import sys
+import sysconfig
+from functools import lru_cache
+from importlib.machinery import EXTENSION_SUFFIXES
+from pathlib import Path
+
+from . import _stubs
+
+
+def _entry(name, kind, origin, reason=""):
+    return {
+        "name": name,
+        "kind": kind,
+        "origin": str(origin),
+        "available": not reason,
+        "reason": reason,
+    }
+
+
+def _children(directory):
+    """Read one package level without consulting import hooks or sys.path."""
+    for path in directory.iterdir():
+        if path.is_symlink():
+            continue
+        if path.is_dir():
+            init = path / "__init__.py"
+            if init.is_file() and not init.is_symlink():
+                yield path.name, "package", init
+        elif path.is_file():
+            if path.suffix == ".py" and path.stem != "__init__":
+                yield path.stem, "source", path
+            else:
+                for suffix in EXTENSION_SUFFIXES:
+                    if path.name.endswith(suffix):
+                        yield path.name.removesuffix(suffix), "extension", path
+                        break
+
+
+@lru_cache(maxsize=1)
+def _catalog():
+    names = sys.stdlib_module_names
+    modules = {
+        name: _entry(
+            name,
+            "unavailable",
+            "",
+            "No matching file or built-in on this interpreter and platform.",
+        )
+        for name in names
+    }
+    roots = [
+        sysconfig.get_path("stdlib"),
+        sysconfig.get_path("platstdlib"),
+        sysconfig.get_config_var("DESTSHARED"),
+    ]
+    if sys.platform == "win32":
+        roots.append(Path(sys.base_prefix) / "DLLs")
+    pending = [
+        (root, "")
+        for root in dict.fromkeys(Path(p) for p in roots if p)
+        if root.is_dir()
+    ]
+    while pending:
+        root, prefix = pending.pop()
+        try:
+            entries = list(_children(root))
+        except OSError as exc:
+            if prefix:
+                modules[prefix[:-1]]["diagnostic"] = str(exc)
+            continue
+        for leaf, kind, path in entries:
+            if not leaf.isidentifier() or (not prefix and leaf not in names):
+                continue
+            name = prefix + leaf
+            modules[name] = _entry(name, kind, path)
+            if kind == "package":
+                pending.append((path.parent, name + "."))
+    for name in modules:
+        if name in sys.builtin_module_names:
+            modules[name] = _entry(name, "builtin", "built-in")
+        elif _imp.is_frozen(name):
+            item = _entry(name, "frozen", "frozen")
+            if modules[name]["kind"] in {"package", "source"}:
+                item["file"] = modules[name]["origin"]
+            modules[name] = item
+    return modules
+
+
+def inventory() -> list[dict]:
+    """Include unavailable platform names. Availability means located, not loaded."""
+    modules = _catalog()
+    return [modules[name].copy() for name in sorted(modules)]
+
+
+def _text(node):
+    return ast.unparse(node) if node is not None else ""
+
+
+def _parameter(arg, kind, default=None):
+    return {
+        "name": arg.arg,
+        "annotation": _text(arg.annotation),
+        "kind": kind,
+        "required": default is None and not kind.startswith("VAR_"),
+        "default": _text(default),
+    }
+
+
+def _signature(fn, receiver, constructor):
+    args = fn.args
+    positional = args.posonlyargs + args.args
+    defaults = [None] * (len(positional) - len(args.defaults)) + args.defaults
+    params = [
+        _parameter(
+            arg,
+            "POSITIONAL_ONLY" if arg in args.posonlyargs else "POSITIONAL_OR_KEYWORD",
+            default,
+        )
+        for arg, default in zip(positional, defaults)
+    ]
+    if receiver and positional:
+        params.pop(0)
+    if args.vararg:
+        params.append(_parameter(args.vararg, "VAR_POSITIONAL"))
+    params.extend(
+        _parameter(arg, "KEYWORD_ONLY", default)
+        for arg, default in zip(args.kwonlyargs, args.kw_defaults)
+    )
+    if args.kwarg:
+        params.append(_parameter(args.kwarg, "VAR_KEYWORD"))
+    visible = ast.arguments(
+        posonlyargs=args.posonlyargs[receiver:],
+        args=args.args[receiver if not args.posonlyargs else 0 :],
+        defaults=[d for d in defaults[receiver:] if d is not None],
+        vararg=args.vararg,
+        kwonlyargs=args.kwonlyargs,
+        kw_defaults=args.kw_defaults,
+        kwarg=args.kwarg,
+    )
+    result = constructor or _text(fn.returns)
+    return {
+        "parameters": params,
+        "returns": result,
+        "signature": f"({_text(visible)})" + (f" -> {result}" if result else ""),
+    }
+
+
+def _decorated(node, name):
+    return any(_text(d).split(".")[-1] == name for d in node.decorator_list)
+
+
+def _exports(body):
+    """Only enforce a complete literal export list. Never evaluate expressions."""
+    names = None
+    for node in body:
+        if isinstance(node, (ast.Assign, ast.AugAssign, ast.AnnAssign)):
+            targets = node.targets if isinstance(node, ast.Assign) else [node.target]
+            if not any(isinstance(t, ast.Name) and t.id == "__all__" for t in targets):
+                continue
+            value = node.value
+            if not isinstance(value, (ast.Tuple, ast.List)) or not all(
+                isinstance(n, ast.Constant) and isinstance(n.value, str)
+                for n in value.elts
+            ):
+                return None
+            if not isinstance(node, ast.AugAssign):
+                names = set()
+            if names is not None:
+                names.update(n.value for n in value.elts)
+        elif (
+            isinstance(node, ast.Expr)
+            and isinstance(node.value, ast.Call)
+            and _text(node.value.func).startswith("__all__.")
+        ):
+            return None
+    return names
+
+
+def _symbol(name, kind, source, doc=""):
+    return {
+        "name": name,
+        "kind": kind,
+        "source": source,
+        "doc": doc,
+        "signature": "",
+        "parameters": [],
+        "overloads": [],
+        "returns": "",
+        "reason": "",
+        "value": "",
+    }
+
+
+def _call(symbol, functions, receiver):
+    constructor = symbol["name"] if symbol["kind"] == "class" else ""
+    variants = [_signature(fn, receiver, constructor) for fn in functions]
+    if not variants:
+        symbol["reason"] = "No explicit constructor signature. Use a Python wrapper."
+        return
+
+    # Prefer a general signature over a literal-specific overload. Keep
+    # declaration order for display and use the last fallback on ties.
+    def specificity(variant):
+        return sum(
+            p["annotation"] == "None" or "Literal[" in p["annotation"]
+            for p in variant["parameters"]
+        )
+
+    symbol.update(min(reversed(variants), key=specificity))
+    if len(variants) > 1:
+        symbol["overloads"] = [variant["signature"] for variant in variants]
+    if isinstance(functions[-1], ast.AsyncFunctionDef):
+        symbol["reason"] = "Requires asynchronous execution."
+
+
+def _declarations(body, source, prefix="", exports=None):
+    functions = {}
+    symbols = {}
+    for node in body:
+        if isinstance(node, (ast.FunctionDef, ast.AsyncFunctionDef, ast.ClassDef)):
+            name = node.name
+            if _decorated(node, "type_check_only"):
+                continue
+            if isinstance(node, ast.ClassDef):
+                if (
+                    prefix
+                    or name.startswith("_")
+                    or exports is not None
+                    and name not in exports
+                ):
+                    continue
+                cls = _symbol(name, "class", source, ast.get_docstring(node) or "")
+                symbols[name] = cls
+                members, methods = _declarations(node.body, source, name + ".")
+                _call(cls, methods.get("__init__") or methods.get("__new__", []), True)
+                symbols.update(members)
+            elif not any(
+                _text(d).endswith((".setter", ".deleter")) for d in node.decorator_list
+            ):
+                functions.setdefault(name, []).append(node)
+        elif isinstance(node, (ast.Assign, ast.AnnAssign)):
+            targets = node.targets if isinstance(node, ast.Assign) else [node.target]
+            for target in targets:
+                if not isinstance(target, ast.Name) or target.id.startswith("_"):
+                    continue
+                if exports is not None and target.id not in exports:
+                    continue
+                name = prefix + target.id
+                symbol = _symbol(name, "constant", source)
+                symbol["value"] = _text(node.value)[:512]
+                symbol["returns"] = _text(getattr(node, "annotation", None))
+                symbol["reason"] = "Declared value. Read only."
+                symbols[name] = symbol
+    for name, variants in functions.items():
+        if name.startswith("_") or exports is not None and name not in exports:
+            continue
+        fn = variants[-1]
+        kind = "function"
+        if prefix:
+            kind = next(
+                (
+                    d
+                    for d in ("classmethod", "staticmethod", "property")
+                    if _decorated(fn, d)
+                ),
+                "method",
+            )
+        symbol = _symbol(prefix + name, kind, source, ast.get_docstring(fn) or "")
+        _call(symbol, variants, kind in {"method", "classmethod", "property"})
+        if kind == "property":
+            symbol["reason"] = "Instance property. Read only."
+        symbols[prefix + name] = symbol
+    return symbols, functions
+
+
+def describe(module: str, *, use_stubs: bool = True) -> dict:
+    """Read only catalogued files and matching stubs. Do not resolve live objects."""
+    if module not in _catalog():
+        raise ValueError(f"Unknown standard library module: {module}")
+    item = dict(_catalog()[module], doc="", symbols=[], diagnostics=[])
+    if not item["available"]:
+        return item
+    path = item.get("file", item["origin"])
+    source = Path(path) if path.endswith(".py") else None
+    symbols = {}
+    exports = None
+    for is_stub in (False, True):
+        if is_stub and not use_stubs:
+            continue
+        try:
+            if is_stub:
+                stub = _stubs.find_stub(module, source)
+                if stub is None:
+                    continue
+                tree = _stubs.parse_stub(stub)
+                provenance = _stubs.provenance(stub)
+            elif source:
+                tree = ast.parse(source.read_bytes(), filename=str(source))
+                provenance = "source"
+            else:
+                continue
+            item["doc"] = item["doc"] or ast.get_docstring(tree) or ""
+            if exports is None:
+                exports = _exports(tree.body)
+            found, _ = _declarations(tree.body, provenance, exports=exports)
+            for name, symbol in found.items():
+                previous = symbols.get(name)
+                if previous:
+                    symbol["doc"] = previous["doc"] or symbol["doc"]
+                    symbol["value"] = previous["value"] or symbol["value"]
+                    if previous["signature"] and not symbol["signature"]:
+                        continue
+                symbols[name] = symbol
+        except (SyntaxError, ValueError, OSError, RecursionError) as exc:
+            item["diagnostics"].append(str(exc))
+    for name in exports or ():
+        if name not in symbols and name.isidentifier() and not name.startswith("_"):
+            symbol = _symbol(name, "unknown", "export")
+            symbol["reason"] = "Re-export or dynamic value without a local declaration."
+            symbols[name] = symbol
+    item["symbols"] = sorted(symbols.values(), key=lambda s: s["name"])
+    if not symbols:
+        item["reason"] = "No static public declarations found in source or stubs."
+    return item
