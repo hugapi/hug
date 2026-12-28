@@ -76,6 +76,48 @@ class StudioCompatibility(unittest.TestCase):
         self.assertFalse(Path("imported").exists())
         self.assertFalse(Path("called").exists())
 
+    def test_adjacent_form_previews_and_refuses_a_changed_contract(self):
+        source = Path("shop.py")
+        source.write_text(
+            'from pathlib import Path\nPath("imported").touch()\nimport hug\n'
+            "@hug.example(weight=10, international=False).returns(12.5)\n"
+            "def quote(weight, international=True):\n"
+            '    Path("called").touch()\n'
+            "    return weight * (4.50 if international else 1.25)\n"
+        )
+        stub = source.with_suffix(".pyi")
+        stub.write_text(
+            "from builtins import float as Mass\n"
+            "def quote(weight: Mass, international: bool | None = ...) -> Mass: ...\n"
+        )
+        target = "shop.py:quote"
+        core = self.tools["check"](target)
+        self.assertEqual(
+            [f["control"] for f in core["fields"]], ["number", "nullable_checkbox"]
+        )
+        self.assertEqual(len(core["examples"]["cases"]), 1)
+        with self.open_form(target) as (call, _, opened):
+            draft = {
+                "target": 0,
+                "revision": opened["revision"],
+                "overrides": {"button": "Quote"},
+            }
+            plan = call("review", **draft)
+            stub.write_text(stub.read_text().replace("float", "int"))
+            with self.assertRaises(self.tools["StudioError"]):
+                call(
+                    "examplepreview",
+                    target=0,
+                    revision=opened["revision"],
+                    id=opened["examples"][0]["id"],
+                )
+            with self.assertRaises(self.tools["StudioError"]):
+                call("save", digest=plan["digest"], **draft)
+        self.assertEqual(self.tools["check"](target)["fields"][0]["type"], "int")
+        self.assertFalse(source.with_suffix(".hug.toml").exists())
+        self.assertFalse(Path("imported").exists())
+        self.assertFalse(Path("called").exists())
+
     def test_shared_workshop_titles_and_examples(self):
         examples = CHECK.parents[2] / "examples"
         for folder, name, function, title in (

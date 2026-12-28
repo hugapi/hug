@@ -1,0 +1,61 @@
+--- a/designer/src/editor.rs
++++ b/designer/src/editor.rs
+@@ -1196,7 +1196,9 @@
+     // Keep that choice out of project discovery, examples and page planning.
+     fn selected_form(&self) -> Result<Symbol, String> {
+         let symbol = find(&self.source, &self.name)?;
+-        Ok(hug_source::selected_text(&symbol))
++        Ok(hug_source::selected_text(&hug_source::inspect_adjacent(
++            symbol,
++        )))
+     }
+
+     fn open(&self) -> Result<Value, String> {
+--- a/designer/src/editor/examples.rs
++++ b/designer/src/editor/examples.rs
+@@ -170,7 +170,7 @@
+     if snapshot.revision() != revision {
+         return Err(STALE.into());
+     }
+-    let symbol = find(&target.source, &target.name)?;
++    let symbol = hug_source::inspect_adjacent(find(&target.source, &target.name)?);
+     if form_boundary(&symbol, &snapshot)?.is_some() || !symbol.example_eligible {
+         return Err(CHANGED.into());
+     }
+@@ -328,7 +328,7 @@
+         if snapshot.revision() != revision {
+             return Err(STALE.into());
+         }
+-        let symbol = find(&t.source, &t.name)?;
++        let symbol = hug_source::inspect_adjacent(find(&t.source, &t.name)?);
+         let companion = snapshot.examples(&t.name);
+         let mut status = json!({});
+         observe(&mut status, &companion);
+--- a/designer/src/storage.rs
++++ b/designer/src/storage.rs
+@@ -83,6 +83,25 @@
+         if length != meta.len() {
+             return Err(CHANGED.into());
+         }
++        // A form's controls and example choices may depend on adjacent
++        // hints. Invalidate open drafts on addition, removal or replacement.
++        match platform::open(&dir, &source.with_extension("pyi")) {
++            Err(e) if e.kind() == io::ErrorKind::NotFound => hash.update([0]),
++            Err(_) => return Err(READ.into()),
++            Ok(file) => {
++                let meta = file.metadata().map_err(|_| READ)?;
++                if !meta.is_file() || meta.len() > 1 << 20 {
++                    return Err("Use a regular adjacent stub of at most 1 MiB.".into());
++                }
++                hash.update([1]);
++                hash.update(meta.len().to_le_bytes());
++                if io::copy(&mut file.take(meta.len() + 1), &mut hash).map_err(|_| READ)?
++                    != meta.len()
++                {
++                    return Err(CHANGED.into());
++                }
++            }
++        }
+         let mut readonly = false;
+         let settings = match platform::open(&dir, &source.with_extension("hug.toml")) {
+             Err(e) if e.kind() == io::ErrorKind::NotFound => None,

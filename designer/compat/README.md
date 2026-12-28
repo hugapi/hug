@@ -20,7 +20,7 @@ python3 -IB tools/build_flutter_wheel.py --out "$trial/renderer"
 ```
 
 The script reads committed files only. It stages the pinned editor with
-the legacy HTML and membership repair patches, plus Core's form checker.
+the legacy HTML, membership and adjacent type patches, plus Core's form checker.
 The two file checks catch older revisions. Only the installed tests
 establish behavior. Use new disposable environments, keeping the original
 pair available for rollback. Install both newly built wheels in each.
@@ -64,3 +64,11 @@ Studio session. The constructor and method arguments remain JSON text.
 Only the final explicit CLI run executes the reviewed method. These checks
 do not certify every layout from the pinned editor, including per-target
 flow and sibling order, or provide live object editing.
+
+The paired editor uses compatible adjacent hints for selected form controls
+and example previews. Editing or replacing the stub invalidates the open
+revision. The installed check compares a nullable checkbox with an explicit
+false example, refuses an old preview and save, then reopens the revised
+types without importing the module. This does not grant run eligibility.
+For stub-dependent assertions, review the plan with
+`hug test TARGET --interfaces --examples all --plan`.
