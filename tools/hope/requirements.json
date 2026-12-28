@@ -8606,5 +8606,22 @@
       "tests/test_inherited_inputs.py::InheritedInputs.test_skip_ambiguous_or_conflicting_evidence"
     ],
     "gap": "Only a direct local base is exercised. Multiple inheritance and external bases remain unverified."
+  },
+  {
+    "id": "336-resize-focus",
+    "hope": "336",
+    "section": "Interaction contract",
+    "area": "Terminal",
+    "category": "normative",
+    "description": "Preserve the selected action through reflow even with duplicate labels. Ignore Enter while the terminal is too small and keep editing distinct from submitting.",
+    "source": [
+      "python/hug/tui.py"
+    ],
+    "suite": "installed",
+    "tests": [
+      "tests/test_tui_resize_focus.py::ResizeFocusTests.test_widen_does_not_submit_instead_of_editing",
+      "tests/test_tui_resize_focus.py::ResizeFocusTests.test_shrink_and_recover_preserves_submit_without_blind_enter"
+    ],
+    "gap": "Mock curses window. Real terminal focus across these width changes remains unverified by this fixture."
   }
 ]
