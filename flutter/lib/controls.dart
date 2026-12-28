@@ -8,6 +8,7 @@ import 'package:material_ui/material_ui.dart';
 
 import 'appearance.dart' show HugAppearance, resolveAppearance;
 
+part 'image_proof.dart';
 part 'record_views.dart';
 part 'record_clock.dart';
 
@@ -210,6 +211,7 @@ class _HugFormState extends State<HugForm> {
   String? _error;
   String? _result;
   Map<String, dynamic>? _records;
+  List<_ProofImage> _images = const [];
   int? _pending;
   DialogRoute<bool>? _review;
   String? _reviewedForm;
@@ -390,6 +392,7 @@ class _HugFormState extends State<HugForm> {
 
   @override
   void dispose() {
+    _clearImages();
     _cancelReview();
     _idleResult?.dispose();
     _button.dispose();
@@ -565,9 +568,17 @@ class _HugFormState extends State<HugForm> {
     });
   }
 
+  void _clearImages() {
+    for (final item in _images) {
+      item.image.evict();
+    }
+    _images = const [];
+  }
+
   void _clearOutcome() {
     _error = _result = null;
     _records = null;
+    _clearImages();
   }
 
   // Invalidate approval immediately. If the owner disappears (for example,
@@ -724,6 +735,7 @@ class _HugFormState extends State<HugForm> {
       } else if (reply['result'] is String) {
         _result = reply['result'];
         _records = reply['records'];
+        _images = _proofImages(reply['images']);
         for (final name in widget.form['clear_on_success'] ?? const []) {
           final field = _fields.firstWhere((field) => field['name'] == name);
           _referenceLabels.remove(name);
@@ -1678,6 +1690,16 @@ class _HugFormState extends State<HugForm> {
     );
   }
 
+  Widget _resultText(TextStyle body, bool unwrapped) => unwrapped
+      ? SingleChildScrollView(
+          scrollDirection: Axis.horizontal,
+          child: SelectableText(
+            _result!,
+            style: body.copyWith(fontFamily: 'monospace'),
+          ),
+        )
+      : Text(_result!, style: body);
+
   Widget _outcome(BuildContext context) {
     final colors = Theme.of(context).colorScheme;
     final text = Theme.of(context).textTheme;
@@ -1704,7 +1726,9 @@ class _HugFormState extends State<HugForm> {
             if (failed)
               Text(_error!, style: TextStyle(color: colors.onErrorContainer))
             else ...[
-              if (label != null)
+              if (_images.isNotEmpty)
+                _ImageProof(_images)
+              else if (label != null)
                 Text(label, style: body.copyWith(fontWeight: FontWeight.w700)),
               if (hint != null) Text(hint, style: body),
               if (_records case final Map<String, dynamic> records) ...[
@@ -1716,16 +1740,18 @@ class _HugFormState extends State<HugForm> {
                   presentation: widget.form['presentation'],
                   searchTitle: widget.form['title'],
                 ),
-              ] else if (unwrapped)
-                SingleChildScrollView(
-                  scrollDirection: Axis.horizontal,
-                  child: SelectableText(
-                    _result!,
-                    style: body.copyWith(fontFamily: 'monospace'),
+              ] else if (_images.isNotEmpty)
+                Material(
+                  type: MaterialType.transparency,
+                  child: ExpansionTile(
+                    tilePadding: EdgeInsets.zero,
+                    title: Text(label ?? 'Text result', style: body),
+                    expandedAlignment: AlignmentDirectional.centerStart,
+                    children: [_resultText(body, unwrapped)],
                   ),
                 )
               else
-                Text(_result!, style: body),
+                _resultText(body, unwrapped),
             ],
           ],
         ),

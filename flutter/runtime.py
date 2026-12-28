@@ -18,6 +18,7 @@ from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
 from typing import get_origin
 
+import hug
 from hug import _adaptive, _native, _pages, _worker
 from hug._projection import ProjectionError
 from hug._registry import bindings
@@ -112,7 +113,8 @@ class _TableNode(dict):
 class Session:
     """Only selected placements are addressable. Python callables stay in the worker."""
 
-    def __init__(self, *, images=None, shared=False):
+    def __init__(self, *, images=None, shared=False, preview_images=False):
+        self.preview_images = preview_images
         self.images = images
         self.shared = shared
         self.channels = {}
@@ -619,7 +621,21 @@ class Session:
                 inputs[field] = value
             else:
                 raise ValueError
-        reply = prepared.submit(inputs)
+        # Only a local Flutter application can attach pictures to a successful
+        # result. Keep the terminal, public projections and shared sessions plain.
+        images = []
+        if (
+            self.preview_images
+            and not self.shared
+            and self.protected is None
+            and key not in self.record_columns
+        ):
+            from hug._image_proof import capture_images
+
+            with capture_images() as images:
+                reply = prepared.submit(inputs)
+        else:
+            reply = prepared.submit(inputs)
         if reply["status"] == "invalid":
             return {
                 "errors": reply.get("errors", {}),
@@ -641,11 +657,12 @@ class Session:
                 },
             }
         return {
+            **({"images": images} if images else {}),
             "result": "Saved."
             if value is None
             else value
             if isinstance(value, str)
-            else json.dumps(value, ensure_ascii=False, indent=2)
+            else json.dumps(value, ensure_ascii=False, indent=2),
         }
 
 
@@ -1966,7 +1983,9 @@ def prepare(session, module, path, names, aw, text_review, presentation=None):
 
         site = vars(module).get("__hug_site__")
         navigation = Navigation(
-            lambda images=session.images: Session(images=images),
+            lambda images=session.images: Session(
+                images=images, preview_images=session.preview_images
+            ),
             entries,
             site,
             aw,
@@ -2850,7 +2869,9 @@ def main(*, terminal=None):
                         f"Could not import {path.name}{line}. {advice}"
                     ) from None
                 stack.enter_context(_worker.resources(_worker.registered(module), aw))
-                session = Session()
+                session = Session(
+                    preview_images=terminal is None and hasattr(hug, "preview_image")
+                )
                 try:
                     prepare(session, module, path, names, aw, text_review, presentation)
                 except (NameError, TypeError, ValueError) as exc:

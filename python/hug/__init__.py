@@ -25,6 +25,7 @@ from ._components import (
 )
 from ._errors import Busy, InputError
 from ._examples import example
+from ._image_proof import preview_image
 from ._invariants import (
     Duration,
     Length,
@@ -69,6 +70,7 @@ __all__ = [
     "not_before",
     "page",
     "post",
+    "preview_image",
     "pwa",
     "refresh",
     "require",

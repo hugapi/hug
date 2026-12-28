@@ -1,0 +1,78 @@
+import 'package:flutter_test/flutter_test.dart';
+import 'package:hug_flutter/controls.dart';
+import 'package:material_ui/material_ui.dart';
+
+const dot =
+    'iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAIAAACQd1PeAAAADElEQVR4nGNQcGgAAAFkAOHHE8n2AAAAAElFTkSuQmCC';
+
+Widget app(List<String> thumbnails, List<String> calls) => MaterialApp(
+  home: Scaffold(
+    body: SingleChildScrollView(
+      child: HugForm(
+        form: const {
+          'id': 'proof',
+          'title': 'Compare',
+          'result_label': 'Proof and Python',
+          'wrap_result': false,
+          'fields': [
+            {'name': 'crop', 'label': 'Crop', 'kind': 'str'},
+          ],
+        },
+        submit: (values) async {
+          calls.add(values['crop']);
+          return {
+            'result': 'print(image.size)',
+            'images': [
+              for (final (index, png) in thumbnails.indexed)
+                {'label': 'Version $index', 'text': '1 × 1 · RGB', 'png': png},
+            ],
+          };
+        },
+      ),
+    ),
+  ),
+);
+
+void main() {
+  final compare = find.widgetWithText(FilledButton, 'Compare');
+  testWidgets('Reflow keeps both images and text without another call', (
+    t,
+  ) async {
+    t.view.devicePixelRatio = 1;
+    t.view.physicalSize = const Size(850, 950);
+    addTearDown(t.view.reset);
+    final calls = <String>[];
+    await t.pumpWidget(app([dot, dot, dot], calls));
+    expect(find.byType(Image), findsNothing);
+    await t.tap(compare);
+    await t.pumpAndSettle();
+    final images = find.byType(Image);
+    expect(images, findsNWidgets(2));
+    expect(t.widget<Image>(images.first).semanticLabel, 'Version 0');
+    expect(t.widget<Image>(images.last).semanticLabel, 'Version 1');
+    expect(t.getTopLeft(images.first).dy, t.getTopLeft(images.last).dy);
+    t.view.physicalSize = const Size(350, 1050);
+    await t.pumpAndSettle();
+    expect(
+      t.getTopLeft(images.last).dy,
+      greaterThan(t.getBottomLeft(images.first).dy),
+    );
+    await t.tap(find.text('Proof and Python'));
+    await t.pumpAndSettle();
+    expect(find.text('print(image.size)'), findsOneWidget);
+    await t.enterText(find.byType(TextField), 'change');
+    await t.pumpAndSettle();
+    expect(images, findsNothing);
+    expect(calls, ['']);
+  });
+
+  testWidgets('Malformed and oversized previews leave selectable text', (
+    t,
+  ) async {
+    await t.pumpWidget(app(['!', 'a' * 1398108], []));
+    await t.tap(compare);
+    await t.pumpAndSettle();
+    expect(find.byType(Image), findsNothing);
+    expect(find.text('print(image.size)'), findsOneWidget);
+  });
+}
