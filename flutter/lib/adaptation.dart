@@ -15,6 +15,11 @@ class _Adaptation extends StatefulWidget {
   State<_Adaptation> createState() => _AdaptationState();
 }
 
+class _InvalidEntry implements Exception {
+  const _InvalidEntry(this.label, this.message);
+  final String label, message;
+}
+
 class _AdaptationState extends State<_Adaptation> {
   static const choices = {
     '': 'Generated default',
@@ -33,6 +38,9 @@ class _AdaptationState extends State<_Adaptation> {
   };
   final inputs = <String>{}, omitted = <String>{};
   final values = <String, String>{};
+  final focus = <String, FocusNode>{};
+  _InvalidEntry? invalid;
+  bool plainText = false;
   String conversion = '';
   bool requiredOnly = false, busy = false;
   ExplorerData? preview, receipt;
@@ -48,6 +56,9 @@ class _AdaptationState extends State<_Adaptation> {
 
   @override
   void dispose() {
+    for (final node in focus.values) {
+      node.dispose();
+    }
     scroll.dispose();
     super.dispose();
   }
@@ -92,7 +103,7 @@ class _AdaptationState extends State<_Adaptation> {
   void _remember() {
     final previous = Map.of(values);
     final json = Set.of(inputs), hidden = Set.of(omitted);
-    final result = conversion, required = requiredOnly;
+    final result = conversion, required = requiredOnly, text = plainText;
     undo = () {
       setState(() {
         values
@@ -106,6 +117,8 @@ class _AdaptationState extends State<_Adaptation> {
           ..addAll(hidden);
         conversion = result;
         requiredOnly = required;
+        plainText = text;
+        invalid = null;
         error = null;
         revision++;
         undo = null;
@@ -121,24 +134,43 @@ class _AdaptationState extends State<_Adaptation> {
     // Check syntax locally, but send the original digits to Python. Browser
     // numbers cannot represent every signed 64-bit example or default.
     String jsonText(String name) {
-      final text = values[name]!;
-      try {
-        jsonDecode(text);
-        return text;
-      } on FormatException {
-        throw FormatException(
-          'Enter valid JSON for $name. Use double quotes around text.',
+      final text = values[name] ?? '';
+      if (name == 'Expected result' && plainText) return jsonEncode(text);
+      if (text.isEmpty) {
+        throw _InvalidEntry(
+          name,
+          name == 'Example inputs'
+              ? 'Enter a JSON object. Use {} for no inputs.'
+              : 'Enter an expected result or clear the example inputs.',
         );
       }
+      final Object? value;
+      try {
+        value = jsonDecode(text);
+      } on FormatException {
+        throw _InvalidEntry(
+          name,
+          name == 'Example inputs'
+              ? 'Enter valid JSON with double quotes around input names and text.'
+              : 'Enter valid JSON. Use double quotes around text.',
+        );
+      }
+      if (name == 'Example inputs') {
+        if (value is! Map || value.values.any((v) => v is Map || v is List)) {
+          throw _InvalidEntry(
+            name,
+            'Enter a JSON object with a scalar value for each input.',
+          );
+        }
+      } else if (value is Map || value is List) {
+        throw _InvalidEntry(
+          name,
+          'Enter one value, such as 4, true or "blue".',
+        );
+      }
+      return text;
     }
 
-    if (includeExample &&
-        ((values['Example inputs'] ?? '').isEmpty ||
-            (values['Expected result'] ?? '').isEmpty)) {
-      throw const FormatException(
-        'Enter both example inputs and an expected result.',
-      );
-    }
     return {
       'action': 'adapt',
       'module': widget.module,
@@ -172,6 +204,7 @@ class _AdaptationState extends State<_Adaptation> {
     if (busy) return;
     setState(() {
       busy = true;
+      invalid = null;
       // A failed recheck must not leave a previous copy looking current.
       if (reopen) preview = null;
       error = null;
@@ -185,6 +218,22 @@ class _AdaptationState extends State<_Adaptation> {
             ? {'action': 'save_adapt', 'review': preview!['review']}
             : _review(),
       );
+    } on _InvalidEntry catch (e) {
+      setState(() {
+        busy = false;
+        invalid = e;
+        // Rebuild the collapsed section from the current draft before focusing.
+        revision++;
+      });
+      WidgetsBinding.instance.addPostFrameCallback((_) {
+        if (!mounted || invalid != e) return;
+        final node = focus[e.label]!;
+        node.requestFocus();
+        if (node.context case final target?) {
+          Scrollable.ensureVisible(target, alignment: .35);
+        }
+      });
+      return;
     } on FormatException catch (e) {
       response = {'error': e.message};
     }
@@ -230,8 +279,21 @@ class _AdaptationState extends State<_Adaptation> {
         initialValue: values[label] ?? initial,
         enabled: !busy,
         autocorrect: false,
-        decoration: InputDecoration(labelText: label, hintText: hint),
-        onChanged: (text) => values[label] = text,
+        focusNode: focus.putIfAbsent(label, FocusNode.new),
+        minLines: 1,
+        maxLines: label == 'Expected result' || label == 'Example inputs'
+            ? 5
+            : 1,
+        decoration: InputDecoration(
+          labelText: label,
+          hintText: hint,
+          errorText: invalid?.label == label ? invalid?.message : null,
+          errorMaxLines: 5,
+        ),
+        onChanged: (text) {
+          values[label] = text;
+          if (invalid?.label == label) setState(() => invalid = null);
+        },
       );
 
   Widget _parameter(ExplorerData field) {
@@ -463,10 +525,29 @@ class _AdaptationState extends State<_Adaptation> {
                       title: const Text('Add a public example'),
                       children: [
                         const Text(
-                          'Use generated parameter names and JSON scalars. Only hug test runs the assertion. Never include secrets.',
+                          'Use generated parameter names and JSON values such as 4, true or "blue". Only hug test runs the assertion. Never include secrets.',
                         ),
                         _entry('Example inputs', hint: '{"x": 9}'),
-                        _entry('Expected result', hint: '3.0'),
+                        CheckboxListTile(
+                          contentPadding: EdgeInsets.zero,
+                          title: const Text('Expect plain text'),
+                          subtitle: const Text(
+                            'Keep spaces and line breaks exactly as typed.',
+                          ),
+                          value: plainText,
+                          onChanged: busy
+                              ? null
+                              : (value) => setState(() {
+                                  plainText = value!;
+                                  if (invalid?.label == 'Expected result') {
+                                    invalid = null;
+                                  }
+                                }),
+                        ),
+                        _entry(
+                          'Expected result',
+                          hint: plainText ? 'Text without JSON quotes' : '3.0',
+                        ),
                       ],
                     ),
                     FilledButton(

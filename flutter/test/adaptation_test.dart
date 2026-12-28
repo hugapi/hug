@@ -218,4 +218,74 @@ void main() {
     expect(find.text('Copy Python'), findsOneWidget);
     expect(find.text('Edit choices'), findsOneWidget);
   });
+  testWidgets('Reveal and focus hidden invalid entries before preview', (
+    tester,
+  ) async {
+    tester.view.physicalSize = const Size(320, 500);
+    tester.view.devicePixelRatio = 1;
+    addTearDown(tester.view.resetPhysicalSize);
+    addTearDown(tester.view.resetDevicePixelRatio);
+    final calls = await open(tester, 'math', 'float');
+    await tap(tester, 'Parameters and defaults');
+    await enter(tester, 'Default for x', 'oops');
+    await tap(tester, 'Parameters and defaults');
+    await tap(tester, 'Add a public example');
+    await enter(tester, 'Example inputs', '[]');
+    await tap(tester, 'Add a public example');
+    Future<void> rejected(String label) async {
+      await tap(tester, 'Preview Python');
+      final field = find.byWidgetPredicate(
+        (w) => w is TextField && w.decoration?.labelText == label,
+      );
+      expect(field.hitTestable(), findsOneWidget);
+      expect(tester.widget<TextField>(field).focusNode!.hasFocus, isTrue);
+      expect(tester.widget<TextField>(field).decoration!.errorText, isNotNull);
+      expect(calls, hasLength(2));
+    }
+
+    await rejected('Default for x');
+    await enter(tester, 'Default for x', '4');
+    await rejected('Example inputs');
+    await enter(tester, 'Example inputs', '{"x":9}');
+    await rejected('Expected result');
+    await enter(tester, 'Expected result', 'three');
+    await rejected('Expected result');
+    await enter(tester, 'Expected result', '3.0');
+    await tap(tester, 'Preview Python');
+    expect(calls.last['example']['expected_json'], '3.0');
+    expect(calls.last['defaults']['x']['json'], '4');
+  });
+
+  testWidgets('Plain text expectations are explicit and survive undo', (
+    tester,
+  ) async {
+    final calls = await open(tester, 'library', 'str');
+    await tap(tester, 'Add a public example');
+    await enter(tester, 'Example inputs', '{"x":9007199254740993}');
+    await tap(tester, 'Expect plain text');
+    await enter(tester, 'Expected result', '  "hi"\nfalse\\');
+    await tap(tester, 'Preview Python');
+    final first = calls.last;
+    expect(first['example'], {
+      'inputs_json': '{"x":9007199254740993}',
+      'expected_json': r'"  \"hi\"\nfalse\\"',
+    });
+    await tap(tester, 'Edit choices');
+    await tap(tester, 'Expect plain text');
+    await tap(tester, 'Undo edits');
+    await tap(tester, 'Preview Python');
+    expect(calls.last, first);
+    await tap(tester, 'Edit choices');
+    await enter(tester, 'Expected result', '');
+    await tap(tester, 'Preview Python');
+    expect(calls.last['example']['expected_json'], '""');
+    await tap(tester, 'Edit choices');
+    await enter(tester, 'Expected result', 'false');
+    await tap(tester, 'Preview Python');
+    expect(calls.last['example']['expected_json'], '"false"');
+    await tap(tester, 'Edit choices');
+    await tap(tester, 'Expect plain text');
+    await tap(tester, 'Preview Python');
+    expect(calls.last['example']['expected_json'], 'false');
+  });
 }
