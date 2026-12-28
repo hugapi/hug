@@ -102,7 +102,9 @@ class StorageInspector extends StatelessWidget {
 
 String storageEffect(String provider, Data op) =>
     switch ((provider, op['method'])) {
-      ('replica', 'add' || 'update') =>
+      ('linked_replica', 'snapshots' || 'get_many') =>
+        'Read the local copy, including provisional creations',
+      ('linked_replica' || 'replica', 'add' || 'update') =>
         'Queue locally · pending until acknowledged',
       ('replica', 'operations') => 'Read local drafts and receipts',
       ('replica', 'snapshots') => 'Read the confirmed local cache',
@@ -121,6 +123,7 @@ String _location(String provider) => switch (provider) {
   'sqlite' => 'Local SQLite',
   'sync_sqlite' => 'SQLite sync authority',
   'dynamodb' => 'AWS DynamoDB sync authority',
+  'linked_replica' => 'Linked SQLite replica',
   'replica' => 'Offline SQLite replica',
   _ => 'Storage unknown',
 };
@@ -128,6 +131,7 @@ String _location(String provider) => switch (provider) {
 String _scope(String provider) => switch (provider) {
   'sqlite' => 'Records persist in the running app’s database. This declaration alone does not synchronize devices.',
   'sync_sqlite' || 'dynamodb' => 'Shared records. Verify identity and household membership on the server. Deployment and connectivity are unknown.',
+  'linked_replica' => 'Local entries may be pending. Reconnection requires an explicit sync. Verify membership before sharing this group.',
   'replica' => 'A local outbox and confirmed cache for one household and user. Reconnecting alone does not send pending changes.',
   _ => 'Inspect the provider in Python.',
 };
@@ -159,6 +163,7 @@ class _SyncPreviewState extends State<_SyncPreview> {
                 'Confirmed',
                 'Conflict',
                 'Failed',
+                'Parent rejected',
               ])
                 ChoiceChip(
                   label: Text(state),
@@ -173,6 +178,7 @@ class _SyncPreviewState extends State<_SyncPreview> {
               'Pending' => 'Android · Saved locally at 09:05. No receipt yet. If a reply was lost, retry the same operation.\niPhone · Last confirmed version.',
               'Confirmed' => 'Android · Server acknowledged the change.\niPhone · Updated after pulling the shared record.',
               'Conflict' => 'Android · Correction based on an older revision. Review the latest record before making a new correction.\niPhone · Newer revision preserved.',
+              'Parent rejected' => 'Android · The new activity was rejected. Keep its event draft for review. Never relink it by title.\niPhone · No related event confirmed.',
               _ => 'Android · Change rejected. Check the entry before making a new submission.\niPhone · Last confirmed version.',
             }),
           ),

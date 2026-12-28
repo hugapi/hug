@@ -67,6 +67,8 @@ void main() {
       expect(find.textContaining('Newer revision preserved'), findsOneWidget);
       await tap('Failed');
       expect(find.textContaining('Change rejected'), findsOneWidget);
+      await tap('Parent rejected');
+      expect(find.textContaining('Never relink it by title'), findsOneWidget);
       await tap('Close');
       expect(choices, isEmpty);
       await tap('Data and sync');

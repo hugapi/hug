@@ -318,10 +318,20 @@ fn include_site(
     files.insert(name.to_owned(), source.to_owned());
     // Scope these facts to this module. A matching function name in a
     // sibling file does not establish an association with a placement.
-    attach_modeling(result, path, source);
+    if let Ok(Some(replica)) = hug_source::modeling::replica_from_workspace(path, source, &files) {
+        result["modeling"] = json!(replica.modeling);
+        result["modeling"]["module"] = json!(replica.module);
+        result["storage"] = json!(replica.collections);
+    } else {
+        attach_modeling(result, path, source);
+    }
     if let Ok(collections) = hug_source::storage::describe(source) {
         if !collections.is_empty() {
-            result["storage"] = json!(collections);
+            if let Some(existing) = result["storage"].as_array_mut() {
+                existing.extend(collections.iter().map(|c| json!(c)));
+            } else {
+                result["storage"] = json!(collections);
+            }
         }
     }
     if let Ok(prefixes) = hug_author::asset_prefixes(&files, name) {

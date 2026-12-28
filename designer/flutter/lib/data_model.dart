@@ -8,10 +8,12 @@ class DataModel extends StatelessWidget {
     super.key,
     required this.records,
     this.groups = const [],
+    this.module,
     this.onLabel,
     required this.collections,
   });
   final List<Data> records, collections, groups;
+  final String? module;
   final void Function(String, String, String)? onLabel;
   @override
   Widget build(BuildContext context) => TextButton.icon(
@@ -19,14 +21,21 @@ class DataModel extends StatelessWidget {
     label: const Text('Data model'),
     onPressed: () => showDialog<void>(
       context: context,
-      builder: (_) => _Records(records, collections, groups, onLabel),
+      builder: (_) => _Records(records, collections, groups, onLabel, module),
     ),
   );
 }
 
 class _Records extends StatefulWidget {
-  const _Records(this.records, this.collections, this.groups, this.onLabel);
+  const _Records(
+    this.records,
+    this.collections,
+    this.groups,
+    this.onLabel,
+    this.module,
+  );
   final List<Data> records, collections, groups;
+  final String? module;
   final void Function(String, String, String)? onLabel;
   @override
   State<_Records> createState() => _RecordsState();
@@ -188,7 +197,7 @@ class _RecordsState extends State<_Records> {
               liveRegion: true,
               child: Text('Record · $selected', style: text.titleLarge),
             ),
-            Text('Python line ${record["line"]}'),
+            Text('${widget.module ?? "Python"} · line ${record["line"]}'),
             for (final group in widget.groups)
               if ((group['models'] as List).contains(selected)) ...[
                 Text("Sync model · ${(group['models'] as List).join(' · ')}"),
@@ -204,6 +213,8 @@ class _RecordsState extends State<_Records> {
             for (final c in locations) ...[
               Text(switch (c['provider']) {
                 'sqlite' => 'SQLite · generated row ID and revision',
+                'linked_replica' =>
+                  'Linked offline copy · includes pending creations',
                 'replica' => 'Offline replica · pending operations are separate from confirmed data',
                 _ => 'Shared collection · verify the provider in Data and sync',
               }),
