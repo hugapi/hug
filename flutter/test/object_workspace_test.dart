@@ -21,6 +21,32 @@ void main() {
     }
     Data? result;
     switch (command['op']) {
+      case 'function_options':
+        return {
+          'ok': true,
+          'objects': objects,
+          'options': <String, dynamic>{
+            'results': ['picture'],
+            'revision': 'story',
+            'projections': ['raw', 'image'],
+            'inputs': [
+              {
+                'id': '1',
+                'label': 'picture · argument 1',
+                'type': 'str',
+                'default': 'RGB',
+              },
+            ],
+          },
+        };
+      case 'function_preview':
+        return {
+          'ok': true,
+          'source': 'def make_picture(mode): ...',
+          'digest': 'seen',
+        };
+      case 'save_function':
+        return {'ok': true, 'saved': command['filename']};
       case 'describe':
         final name = command['name'];
         return {
@@ -341,6 +367,44 @@ void main() {
     ]);
     expect(requests.last['revision'], 'r1');
   });
+
+  for (final width in [375.0, 1024.0]) {
+    testWidgets('Edit and save a reviewed function at $width', (tester) async {
+      tester.view.physicalSize = Size(width, 800);
+      tester.view.devicePixelRatio = 1;
+      addTearDown(tester.view.resetPhysicalSize);
+      addTearDown(tester.view.resetDevicePixelRatio);
+      await start(tester);
+      await tap(tester, 'Run once');
+      if (width < 760) {
+        await tester.tap(find.byTooltip('Save as function'));
+        await tester.pumpAndSettle();
+      } else {
+        await tap(tester, 'Save as function');
+      }
+      await tester.enterText(find.byType(TextField).last, 'mode');
+      await tap(tester, 'Preview function');
+      expect(requests.last['parameters'], {'1': 'mode'});
+      expect(find.text('def make_picture(mode): ...'), findsOneWidget);
+      await tap(tester, 'Edit');
+      await tap(tester, 'Preview function');
+      await tester.enterText(find.byType(TextField).last, 'picture.py');
+      await tap(tester, 'Save function');
+      expect(requests.last, {
+        'op': 'save_function',
+        'digest': 'seen',
+        'revision': 'story',
+        'parameters': {'1': 'mode'},
+        'filename': 'picture.py',
+        'name': 'my_workflow',
+        'result': 'picture',
+        'projection': 'raw',
+      });
+      expect(find.text('Saved picture.py'), findsOneWidget);
+      await tap(tester, 'Done');
+      expect(requests.where((r) => r['op'] == 'call'), hasLength(1));
+    });
+  }
 
   testWidgets('save uses only reviewed digest and chosen filename', (
     tester,

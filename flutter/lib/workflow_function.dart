@@ -1,0 +1,227 @@
+part of 'explorer.dart';
+
+class _WorkflowFunction extends StatefulWidget {
+  const _WorkflowFunction({required this.options, required this.request});
+  final ExplorerData options;
+  final Future<ExplorerData> Function(ExplorerData) request;
+
+  @override
+  State<_WorkflowFunction> createState() => _WorkflowFunctionState();
+}
+
+class _WorkflowFunctionState extends State<_WorkflowFunction> {
+  static const formats = {
+    'raw': 'Original Python value',
+    'text': 'Text',
+    'image': 'Image mode, size and first pixel',
+    'records': 'Rows as records',
+    'columns': 'Columns as lists',
+    'array': 'Array as a list',
+    'items': 'First 100 items',
+    'field': 'Public field',
+  };
+  final parameters = <String, String>{};
+  String name = 'my_workflow';
+  String filename = 'app.py';
+  String field = '';
+  late String result = widget.options['results'].last;
+  String format = 'raw';
+  bool busy = false;
+  String? error;
+  ExplorerData? preview;
+  String? saved;
+
+  Future<void> submit() async {
+    setState(() {
+      busy = true;
+      error = null;
+    });
+    final reply = await widget.request({
+      'action': 'workspace',
+      'request': {
+        'op': preview == null ? 'function_preview' : 'save_function',
+        'revision': widget.options['revision'],
+        'name': name,
+        'result': result,
+        'projection': format,
+        'parameters': parameters,
+        if (format == 'field') 'field': field,
+        if (preview != null) ...{
+          'filename': filename,
+          'digest': preview!['digest'],
+        },
+      },
+    });
+    if (!mounted) return;
+    setState(() {
+      busy = false;
+      if (reply['ok'] != true) {
+        error = reply['error'] ?? 'Check the outcome before trying again.';
+      } else if (reply['saved'] case String file) {
+        saved = file;
+      } else {
+        preview = reply;
+      }
+    });
+  }
+
+  Widget input(
+    String label,
+    String initial,
+    ValueChanged<String> changed, {
+    String? hint,
+    String? id,
+  }) => TextFormField(
+    key: ValueKey(id ?? label),
+    initialValue: initial,
+    enabled: !busy,
+    onChanged: (value) => changed(value.trim()),
+    decoration: InputDecoration(
+      labelText: label,
+      helperText: hint,
+      helperMaxLines: 3,
+    ),
+  );
+
+  Widget choices(
+    String label,
+    String current,
+    List values,
+    ValueChanged<String> changed,
+  ) => DropdownButtonFormField<String>(
+    initialValue: current,
+    isExpanded: true,
+    decoration: InputDecoration(labelText: label),
+    items: [
+      for (final value in values)
+        DropdownMenuItem<String>(
+          value: value,
+          child: Text(
+            label == 'Return format' ? formats[value] ?? value : value,
+          ),
+        ),
+    ],
+    onChanged: busy
+        ? null
+        : (value) {
+            if (value != null) setState(() => changed(value));
+          },
+  );
+
+  @override
+  Widget build(BuildContext context) {
+    final inputs = widget.options['inputs'] as List;
+    return AlertDialog(
+      scrollable: true,
+      title: Text(
+        saved != null
+            ? 'Saved $saved'
+            : preview == null
+            ? 'Save as function'
+            : 'Review function',
+      ),
+      content: SizedBox(
+        width: 520,
+        child: Column(
+          crossAxisAlignment: CrossAxisAlignment.stretch,
+          spacing: 14,
+          children: [
+            if (saved != null) ...[
+              const Text(
+                'Created in the launch folder. Review the file before running it. Each call repeats the steps.',
+              ),
+              SelectableText(
+                'hug inspect $saved:$name --types\nhug ui $saved:$name\nhug design $saved:$name',
+              ),
+            ] else if (preview != null) ...[
+              const Text(
+                'Check defaults and return format. Calling the function repeats every step and may change files or other data.',
+              ),
+              input(
+                'Python filename',
+                filename,
+                (v) => filename = v,
+                hint: 'Create a new .py file in the launch folder.',
+              ),
+              SelectableText(preview!['source']),
+            ] else ...[
+              const Text(
+                'Keep all steps in order. Nothing runs while you edit or save.',
+              ),
+              input('Function name', name, (v) => name = v),
+              choices(
+                'Return result',
+                result,
+                widget.options['results'],
+                (v) => result = v,
+              ),
+              choices(
+                'Return format',
+                format,
+                widget.options['projections'],
+                (v) => format = v,
+              ),
+              if (format == 'field')
+                input(
+                  'Public field',
+                  field,
+                  (v) => field = v,
+                  hint: 'Reading this field can run Python code.',
+                ),
+              if (inputs.isNotEmpty) ...[
+                Text('Inputs', style: Theme.of(context).textTheme.titleMedium),
+                const Text(
+                  'Name a value to make it an input with the recorded default. Leave it blank to keep it fixed. Up to 32 inputs from the first 100 short values.',
+                ),
+                for (final item in inputs)
+                  input(
+                    item['label'],
+                    parameters[item['id']] ?? '',
+                    (v) {
+                      if (v.isEmpty) {
+                        parameters.remove(item['id']);
+                      } else {
+                        parameters[item['id']] = v;
+                      }
+                    },
+                    id: item['id'],
+                    hint: "${item['type']} · ${item['default']}",
+                  ),
+              ],
+            ],
+            if (busy) const LinearProgressIndicator(),
+          ],
+        ),
+      ),
+      actions: [
+        if (error != null)
+          Semantics(
+            liveRegion: true,
+            child: Text(
+              error!,
+              style: TextStyle(color: Theme.of(context).colorScheme.error),
+            ),
+          ),
+        TextButton(
+          onPressed: busy ? null : () => Navigator.pop(context),
+          child: Text(saved != null ? 'Done' : 'Cancel'),
+        ),
+        if (saved == null && preview != null)
+          TextButton(
+            onPressed: busy
+                ? null
+                : () => setState(() {
+                    preview = null;
+                    error = null;
+                  }),
+            child: const Text('Edit'),
+          ),
+        if (saved == null)
+          FilledButton(
+            onPressed: busy ? null : submit,
+            child: Text(preview == null ? 'Preview function' : 'Save function'),
+          ),
+      ],
+    );
+  }
+}

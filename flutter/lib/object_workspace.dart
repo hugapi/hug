@@ -435,6 +435,14 @@ class _WorkspaceState extends State<_ObjectWorkspace>
       }
       return;
     }
+    if (reply['options'] case ExplorerData options) {
+      await showDialog<void>(
+        context: context,
+        builder: (_) =>
+            _WorkflowFunction(options: options, request: widget.request),
+      );
+      return;
+    }
     if (reply['history'] case List steps) {
       await showDialog<void>(
         context: context,
@@ -1663,6 +1671,21 @@ class _WorkspaceState extends State<_ObjectWorkspace>
             icon: const Icon(
               Icons.code,
               semanticLabel: kIsWeb ? null : 'Export Python',
+            ),
+          ),
+        if (MediaQuery.sizeOf(context).width > 760)
+          TextButton.icon(
+            onPressed: busy ? null : () => _send({'op': 'function_options'}),
+            icon: const Icon(Icons.functions),
+            label: const Text('Save as function'),
+          )
+        else
+          IconButton(
+            tooltip: 'Save as function',
+            onPressed: busy ? null : () => _send({'op': 'function_options'}),
+            icon: const Icon(
+              Icons.functions,
+              semanticLabel: kIsWeb ? null : 'Save as function',
             ),
           ),
         PopupMenuButton<String>(

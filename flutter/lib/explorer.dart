@@ -8,6 +8,7 @@ import 'package:material_ui/material_ui.dart';
 part 'explorer_result.dart';
 part 'explorer_rows.dart';
 part 'object_workspace.dart';
+part 'workflow_function.dart';
 part 'adaptation.dart';
 part 'catalog_picker.dart';
 part 'launcher.dart';
