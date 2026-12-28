@@ -1,0 +1,9 @@
+{
+  "version": 1,
+  "cases": [
+    {
+      "example": "SecondSheet",
+      "adapters": ["python", "cli", "tui", "flutter", "flutter_web", "http", "mcp"]
+    }
+  ]
+}

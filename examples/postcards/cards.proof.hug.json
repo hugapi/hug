@@ -1,0 +1,18 @@
+{
+  "version": 1,
+  "cases": [
+    {
+      "name": "PrimaryStrip",
+      "inputs": {"colors": ["red", "lime", "blue"]},
+      "expect": {
+        "size": [3, 1],
+        "swatches": [
+          {"color": "blue", "level": 29},
+          {"color": "lime", "level": 150},
+          {"color": "red", "level": 76}
+        ]
+      },
+      "adapters": ["python", "cli", "tui", "flutter", "flutter_web", "http", "mcp"]
+    }
+  ]
+}
