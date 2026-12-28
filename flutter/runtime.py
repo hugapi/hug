@@ -1868,6 +1868,24 @@ def _style(root, appearance, page=None):
     if layers:
         root["appearance"] = layers
 
+    # Authored keys are page-local. Never match positions, suffixes of
+    # grouped keys or an adaptive module's generated form IDs.
+    if page and (placements := appearance.get("placements", {}).get(page)):
+        controls = {}
+        pending = [root]
+        while pending:
+            node = pending.pop()
+            if node.get("kind") in ("form", "table"):
+                key = node["id"]
+                if key in placements:
+                    if key in controls:
+                        raise Unsupported("Give styled controls distinct page keys.")
+                    controls[key] = node
+            else:
+                pending.extend(node.get("children", ()))
+        for key, node in controls.items():
+            node["style"] = placements[key]["rules"]
+
 
 def _page_argument(presentation, route, raw, focus):
     parameter, _, number = raw.partition("=")
