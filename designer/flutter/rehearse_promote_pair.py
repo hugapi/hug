@@ -167,7 +167,7 @@ def desktop(launcher):
             unchanged(root)
             tap("Review Python")
             approve()
-            wait(lambda: ui.find("button", REOPEN), "Created home page")
+            wait(lambda: REOPEN in labels(), "Created home page")
             saved = candidate(root)
             tap("Undo")
             approve(saved)
@@ -178,7 +178,9 @@ def desktop(launcher):
             wait(lambda: ui.find("button", "Undo"), "Restored home page")
             unchanged(root, saved)
         with window() as (ui, labels):
-            wait(lambda: ui.find("button", REOPEN), "Reopened home page")
+            wait(lambda: REOPEN in labels(), "Reopened home page")
+            assert "Public columns · label" in labels()
+            assert "Refresh after store_form.success" in labels()
         unchanged(root, saved)
         with window(app=True) as (ui, labels):
             wait(lambda: "Label Hinge" in labels(), "Initial table")

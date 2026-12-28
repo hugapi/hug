@@ -67,6 +67,7 @@ pub(super) fn review_placements<'a>(
     files: &Workspace,
     pages: impl Iterator<Item = &'a Intent>,
     review: &mut Vec<String>,
+    promoted: bool,
 ) -> Result<(), String> {
     let mut modules = BTreeMap::new();
     for (path, source) in files {
@@ -114,12 +115,18 @@ pub(super) fn review_placements<'a>(
                     refresh_every,
                     ..
                 } => {
-                    let Some(fields) = symbol.output_fields.as_ref().filter(|_| {
-                        symbol
-                            .return_type
-                            .as_deref()
-                            .is_some_and(|t| t.starts_with("list[") || t.starts_with("hug.Page["))
-                    }) else {
+                    // Only promotion checks the exact saved visual projection.
+                    // It can include output-only fields such as an automatic timestamp.
+                    let declared = if promoted {
+                        symbol.display_rows().map(|rows| &rows.columns)
+                    } else {
+                        symbol.output_fields.as_ref().filter(|_| {
+                            symbol.return_type.as_deref().is_some_and(|t| {
+                                t.starts_with("list[") || t.starts_with("hug.Page[")
+                            })
+                        })
+                    };
+                    let Some(fields) = declared else {
                         return Err(
                             "Choose a table reader with declared public record columns.".into()
                         );
@@ -169,8 +176,13 @@ pub(super) fn plan(
         }
     }
     let mut proposal = hug_author::set_site(&files, path, Some(site))?;
-    review_placements(inputs, std::iter::once(intent).chain(siblings), &mut review)
-        .map_err(|e| vec![e])?;
+    review_placements(
+        inputs,
+        std::iter::once(intent).chain(siblings),
+        &mut review,
+        false,
+    )
+    .map_err(|e| vec![e])?;
     review.push("All listed pages and navigation links will be public. No sign-in is required on any route.".into());
     review.append(&mut proposal.review);
     proposal.review = review;

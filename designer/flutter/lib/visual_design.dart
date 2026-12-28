@@ -1167,10 +1167,37 @@ class VisualDesign {
   bool get placedReader =>
       blocks.any((b) => b['kind'] == 'tool' && results[b['target']] != null);
 
-  Data _pageTable(String key, String name) {
+  // Saving the automatic order is a layout edit. It must never grant
+  // permission to create a page or include any other discovered functions.
+  bool get canPinPair {
+    if (placedForms && placedReader ||
+        members.length != 2 ||
+        scope.contains('/'))
+      return false;
+    final pair = complete;
+    if (pair
+            .where((b) => b['kind'] == 'tool' && results[b['target']] != null)
+            .length !=
+        1)
+      return false;
+    try {
+      _pageNodes(pair);
+      return VisualGroups(pair).check() == null;
+    } on FormatException {
+      return false;
+    }
+  }
+
+  void pinPair() {
+    if (!canPinPair) return;
+    final pair = fresh();
+    edit(() => design['blocks'] = pair);
+  }
+
+  Data _pageTable(String key, String name, List<Data> placements) {
     final shape = results[key];
     final linked = (shape['after'] as List? ?? const []).cast<String>();
-    final toolsPlaced = blocks.where((b) => b['kind'] == 'tool');
+    final toolsPlaced = placements.where((b) => b['kind'] == 'tool');
     final columns = (shape['columns'] as List? ?? const []).cast<String>();
     if (toolsPlaced.length != 2 ||
         linked.length != 1 ||
@@ -1205,8 +1232,15 @@ class VisualDesign {
         'Save a complete root module with a placed form first.',
       );
     }
+    return _pageNodes(blocks);
+  }
+
+  Data _pageNodes(List<Data> placements) {
     final nodes = <Data>[];
-    for (final block in blocks) {
+    final connected = placements.any(
+      (b) => b['kind'] == 'tool' && results[b['target']] != null,
+    );
+    for (final block in placements) {
       if (block['kind'] != 'tool') {
         nodes.add(_literalSection(block));
         continue;
@@ -1220,19 +1254,18 @@ class VisualDesign {
           resultSources.containsKey(key) ||
           design['results']?[key] != null ||
           (design['forms']?[key] != null &&
-              (!placedReader ||
-                  design['forms'][key]['confirmation'] != null)) ||
+              (!connected || design['forms'][key]['confirmation'] != null)) ||
           block.keys.any((k) => !const {'kind', 'id', 'target'}.contains(k))) {
         throw const FormatException(
           'Copy only visible placements. Reset extra settings or keep this layout in the module. The new page cannot carry over confirmation, prefill or result styling.',
         );
       }
       if (results[key] != null) {
-        nodes.add(_pageTable(key, name));
+        nodes.add(_pageTable(key, name, placements));
         continue;
       }
       final tool = tools[key];
-      if (placedReader &&
+      if (connected &&
           (tool['fields'] as List).any(
             (f) =>
                 f['reference'] == true ||

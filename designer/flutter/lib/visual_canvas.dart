@@ -451,8 +451,14 @@ class _CanvasState extends State<_Canvas> {
             );
           }
           if (node['kind'] == 'table') {
-            final declared = _strings(matching.single['table_columns']);
-            if (_strings(node['columns']).any((c) => !declared.contains(c))) {
+            // The canvas includes generated public fields that a general
+            // function listing cannot safely offer as output columns.
+            final declared = _strings(
+              scope?['visual']?['results']?['${model.scope}:$name']?['columns'],
+            );
+            final columns = _strings(node['columns']);
+            if (declared.length != columns.length ||
+                columns.indexed.any((e) => declared[e.$1] != e.$2)) {
               throw const FormatException(
                 'Reopen the module and check each public table column.',
               );
@@ -1295,16 +1301,26 @@ class _CanvasState extends State<_Canvas> {
                   onPressed: detachSketch,
                   child: const Text('Back to sketch'),
                 ),
-              if (!blank &&
+              if (!blank && !creating && unfinished == null && model.canPinPair)
+                OutlinedButton.icon(
+                  onPressed: () => setState(model.pinPair),
+                  icon: const Icon(Icons.push_pin_outlined),
+                  label: const Text('Pin form and table'),
+                )
+              else if (!blank &&
                   !creating &&
                   model.placedForms &&
                   !model.scope.contains('/') &&
                   unfinished == null)
                 OutlinedButton.icon(
-                  onPressed: () => createPage(forms: true),
+                  onPressed: model.dirty && model.placedReader
+                      ? () => review()
+                      : () => createPage(forms: true),
                   icon: const Icon(Icons.post_add),
                   label: Text(
-                    model.placedReader
+                    model.placedReader && model.dirty
+                        ? 'Review layout before copying'
+                        : model.placedReader
                         ? 'Copy form and table to page'
                         : 'Copy forms to page',
                   ),

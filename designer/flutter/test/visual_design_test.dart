@@ -50,6 +50,30 @@ Data visualSource() => {
 
 void main() {
   test(
+    'Pin only the visible pair without changing order or creating a page',
+    () {
+      final source = visualSource();
+      source['results'][result]['after'] = [create];
+      final model = VisualDesign(source);
+      expect(model.canPinPair, isFalse);
+      model.exclude(exportKey);
+      expect(model.canPinPair, isTrue);
+      final before = jsonEncode(model.preview);
+      model.pinPair();
+      expect(model.canPinPair, isFalse);
+      expect(model.formPage, throwsFormatException);
+      expect(jsonEncode(model.preview), before);
+      model.step(redo: false);
+      expect(model.blocks, isEmpty);
+      model.step(redo: true);
+      model.saved = jsonEncode(model.draft);
+      final children = model.formPage()['children'] as List;
+      expect(children.map((c) => c['kind']), ['form', 'table']);
+      expect(jsonEncode(children), isNot(contains(exportKey)));
+    },
+  );
+
+  test(
     'Copy one explicit reader with its original success edge and public fields',
     () {
       final source = visualSource();

@@ -180,7 +180,7 @@ impl Promotion {
         if writer.is_none() || writer != reader {
             return Err(PLAIN.into());
         }
-        connected::review_placements(inputs, std::iter::once(intent), review)?;
+        connected::review_placements(inputs, std::iter::once(intent), review, true)?;
         tx.verify_current()
     }
 }
@@ -256,6 +256,21 @@ focus_on_success = "title"
              "columns":["title","count"],"page_size":20,"refresh_on":"save_form"}
           ]}}});
         (folder, project, request)
+    }
+
+    #[test]
+    fn generated_fields_are_public_output_only_and_private_fields_stay_out() {
+        let source=SOURCE.replace("import dataclass","import dataclass, field\nfrom datetime import datetime").replace("    count: int","    count: int\n    recorded: datetime = field(default_factory=datetime.now, init=False)\n    _secret: str = field(default='never echo', init=False)");
+        let (_folder, project, mut request) = fixture(&source, LAYOUT);
+        request["mode"] = json!("review");
+        request["intent"]["root"]["children"][2]["columns"] = json!(["title", "count", "recorded"]);
+        let review = api(&project, request.clone()).unwrap();
+        assert!(review["review"]
+            .to_string()
+            .contains("Anyone can see title, count, recorded"));
+        assert!(!review.to_string().contains("never echo"));
+        request["intent"]["root"]["children"][2]["columns"] = json!(["title", "count", "_secret"]);
+        assert!(api(&project, request).is_err());
     }
 
     #[test]
