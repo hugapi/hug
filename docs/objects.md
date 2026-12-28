@@ -31,7 +31,8 @@ permissions as its parent. Use fictional inputs and trusted packages.
 
 ## Follow one image
 
-1. Enter `RGB` for mode, `[640, 480]` for size and `blue` for color.
+1. Enter `RGB` for mode and `[640, 480]` for size. Expand **More options**
+   and enter `blue` for color. Leave out the quotes around text.
    Choose **Open inputs in Objects**. Check the selected module and inputs.
 2. Choose **Review and run**, then **Run once**. Check the blue preview,
    its dimensions and its mode. The result has a name in the session.
@@ -42,11 +43,14 @@ permissions as its parent. Use fictional inputs and trusted packages.
    and run once. Check the new grayscale image. To pass a retained image
    into another call, use the layers button beside an input. A type hint
    helps narrow the choices. The library can still reject the value.
-5. Choose **Export Python**. Read the calls, choose **Save Python** and
-   save as `thumbnail.py` in the launch folder. Choose a new name if that
-   file already exists. Reopen the file in an editor. Change the resize
-   dimensions and add a print of the final image's size, then run
-   `python -I thumbnail.py`. A plain assignment produces no console output.
+5. Choose **Export Python** and read the calls. Enter `thumbnail.py` in
+   **Python filename** before choosing **Save Python**. The file goes in
+   the launch folder. Choose a new name if the file already exists.
+6. Open the file in an editor. With the automatic result names, add
+   `print(result_1.size, result_2.size, result_3.mode)` at the end. Run
+   `python -I thumbnail.py`. Expect `(640, 480) (160, 120) L`.
+   Change the resize input to `[80, 120]` and run it again. The first
+   image stays the same size and the second now measures 80 × 120.
 
 To see a data workflow, install pandas in the same environment. Start
 `hug ui pandas.DataFrame` with `[{"units":2},{"units":3}]` as data.

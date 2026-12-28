@@ -31,8 +31,9 @@ Python or run `hug library statistics`.
 
 ## Keep the result
 
-With Pillow installed, try `hug ui PIL.Image.new`. Enter `RGB`,
-`[640, 480]` and `blue`, then choose **Open inputs in Objects**.
+With Pillow installed, try `hug ui PIL.Image.new`. Enter `RGB` for mode
+and `[640, 480]` for size. Expand **More options**, enter `blue` for color,
+then choose **Open inputs in Objects**.
 Review the call, keep the image and resize a copy. Select either result
 to continue. **Export Python** gives you the calls in a file you can edit.
 
