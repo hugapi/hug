@@ -436,6 +436,8 @@ class VisualDesign {
       'form': {
         ...tool,
         'id': key,
+        if (draft['organization']['groups'][key] case final String group)
+          'group': group,
         'description': tool['description'] ?? '',
         'fields': [
           for (final f in (tool['fields'] as List).cast<Data>())

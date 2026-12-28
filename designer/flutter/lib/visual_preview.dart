@@ -9,6 +9,7 @@ import 'package:material_ui/material_ui.dart';
 import 'appearance.dart';
 import 'controls.dart';
 import 'projection.dart';
+import 'tool_browser.dart' show HugToolChooser;
 import 'visual_sources.dart';
 import 'visual_palette.dart' show visualContainers, visualItems;
 import 'visual_block.dart';
@@ -709,6 +710,31 @@ String visualLayerName(Data b, {bool preview = false}) {
 /// The host supplies visible placements in reading order. Keep the editor's
 /// selection (including a field within a tool) visible on both devices.
 class _Screen extends StatelessWidget {
+  // Match the runtime's one destination per top-level container. Search
+  // public descriptions and labels, never example inputs or actual values.
+  Data _destination(Data block, List<Data> tools) {
+    final first = tools.first;
+    final grouped = block['label'] != null || tools.length > 1;
+    return {
+      'id': (first['target'] as String? ?? first['id'] as String)
+          .split(':')
+          .last,
+      'title': block['label'] ?? tools.map(_label).join(' / '),
+      'group': first['form']?['group'],
+      'description': grouped
+          ? [
+              for (final t in tools) ...[
+                (t['target'] as String?)?.split(':').last,
+                _label(t),
+                t['form']?['description'],
+              ],
+            ].whereType<String>().join(' ')
+          : first['form']?['description'],
+      'fields': first['form']?['fields'],
+      'columns': first['result']?['columns'],
+    };
+  }
+
   _Screen(
     this.canvas,
     this.scene,
@@ -780,23 +806,14 @@ class _Screen extends StatelessWidget {
                 SizedBox(
                   width: wide ? 280 : null,
                   height: wide ? null : box.maxHeight * .36,
-                  child: ListView(
-                    primary: false,
-                    children: [
+                  child: HugToolChooser(
+                    tools: [
                       for (final i in destinations)
-                        ListTile(
-                          title: Text(
-                            blocks[i]['label'] ??
-                                tools[i].map(_label).join(' / '),
-                          ),
-                          subtitle: Text(tools[i].first['target']),
-                          selected: i == destinations[page],
-                          selectedTileColor: Theme.of(context)
-                              .colorScheme
-                              .secondaryContainer,
-                          onTap: () => canvas.onSelect(blocks[i]['id']),
-                        ),
+                        _destination(blocks[i], tools[i]),
                     ],
+                    selected: page,
+                    onSelect: (i) =>
+                        canvas.onSelect(blocks[destinations[i]]['id']),
                   ),
                 ),
                 Expanded(child: _page(start, end, 640)),

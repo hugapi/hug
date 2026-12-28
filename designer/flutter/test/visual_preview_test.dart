@@ -496,6 +496,33 @@ void main() {
     expect(host.moves, isEmpty);
   });
 
+  testWidgets(
+    'Each sidebar searches locally and selects the same layer without editing',
+    (t) async {
+      final host = _Host()..layout = 'sidebar';
+      host.blocks.last['form']['group'] = 'Archive';
+      await host.show(t);
+      final boxes = find.byWidgetPredicate(
+        (w) => w is TextField && w.decoration?.labelText == 'Search tools',
+      );
+      expect(boxes, findsNWidgets(2));
+      await t.enterText(boxes.first, 'Archive');
+      await t.pumpAndSettle();
+      expect(find.text('create'), findsOneWidget);
+      expect(find.text('Archive / activities'), findsNWidgets(2));
+      expect(host.selected, isNull);
+      await t.tap(find.text('Recent activities').first);
+      await t.pumpAndSettle();
+      expect(host.selected, 'reader');
+      expect(find.byType(HugRecords), findsNWidgets(2));
+      await t.enterText(boxes.last, 'Actual author');
+      await t.pumpAndSettle();
+      expect(find.text('No matching tools'), findsOneWidget);
+      expect(host.selected, 'reader');
+      expect(host.moves, isEmpty);
+    },
+  );
+
   testWidgets('A sidebar keeps introductory text with its tool in both panes', (
     t,
   ) async {
