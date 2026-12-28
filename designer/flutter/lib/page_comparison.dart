@@ -41,7 +41,7 @@ class _ComparePage extends StatelessWidget {
       '_path': path,
       if (_placementKey(doc, (node: node, path: path)) case final key?)
         'style': doc['placement_styles'][key],
-      if (kind == 'table' && !(here && edit.kind == 'set_table_options'))
+      if (kind == 'table' && !(here && edit.kind == 'reset_result'))
         if (_placementKey(doc, (node: node, path: path), result: true)
             case final key?)
           'presentation': doc['placement_results'][key],
@@ -101,16 +101,27 @@ class _ComparePage extends StatelessWidget {
     String? selected;
     Data? controlLayer() {
       String? key = doc['inspecting_key'];
+      String? table;
       if (selected != null) {
         final position = selected!.split('/').first;
         final layer = _layers(doc['page']['root'])
             .where((item) => _address(item.path) == position)
             .firstOrNull;
         key = layer == null ? null : _placementKey(doc, layer);
+        if (layer != null) table = _placementKey(doc, layer, result: true);
       }
       final scope = _items(doc['appearance']).lastOrNull?['scope'];
-      if (key == null || scope == null) return null;
-      return {'scope': '$scope/$key', 'rules': doc['placement_styles'][key]};
+      if (scope == null || (key == null && table == null)) return null;
+      final owner = '$scope/${key ?? table}';
+      return {
+        'scope': owner,
+        'rules': doc['placement_styles']?[key] ?? <String, dynamic>{},
+        if (table != null)
+          'result': {
+            'presentation': doc['placement_results'][table],
+            'page_scope': owner,
+          },
+      };
     }
 
     final route = MaterialPageRoute<String>(

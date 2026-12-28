@@ -456,10 +456,13 @@ class _Canvas extends StatelessWidget {
       if (kind == 'table' &&
           columns.isNotEmpty &&
           columns.toSet().length == columns.length) {
+        final mapped = _placementKey(doc, layer, result: true) != null;
         action('set_table_options', 'Table settings');
+        if (mapped) action('reset_result', 'Reset table view');
         if (_PageFilters.read(doc, layer) != null)
           action('set_table_filters', 'Filters');
         if (canWire &&
+            !mapped &&
             (node['row_edit'] != null ||
                 (columns.length >= 3 &&
                     _RowCorrection(root, node).forms.isNotEmpty))) {

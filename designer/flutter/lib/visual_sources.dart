@@ -112,7 +112,10 @@ const resultNames = {
 Map<String, SourceTrace> resultSources(Data result, Set<String> axes) {
   final rules = resultRules(result['presentation'] as Data? ?? const {});
   return traceSources([
-    {'scope': result['view_source'] ?? 'This result', 'rules': rules},
+    {
+      'scope': result['page_scope'] ?? result['view_source'] ?? 'This result',
+      'rules': rules,
+    },
   ], axes);
 }
 

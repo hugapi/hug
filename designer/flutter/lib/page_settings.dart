@@ -32,6 +32,14 @@ Iterable<Widget> _sectionMedia(Data doc, Data root) sync* {
 
 extension _Settings on _EditorState {
   List<Widget> settings() {
+    if (d.kind == 'reset_result') {
+      return [
+        const Text(
+          'Restore the default Flutter table at every width. This removes only this table’s field mapping and view choices. The public columns, original module, appearance and refresh connections stay unchanged.',
+        ),
+        _ComparePage(d.doc!, draft: d),
+      ];
+    }
     if (d.kind == 'page_style') {
       return d.styles.controls(
         d.doc!,

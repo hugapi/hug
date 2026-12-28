@@ -534,6 +534,7 @@ class _PagesState extends State<_Pages> {
                       icon: const Icon(Icons.difference_outlined),
                       label: Text(switch (edit.kind) {
                         'page_style' => 'Review styles',
+                        'reset_result' => 'Review reset',
                         'website' => 'Review CSS',
                         _ => 'Review Python',
                       }),

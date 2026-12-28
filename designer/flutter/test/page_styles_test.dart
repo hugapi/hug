@@ -1,3 +1,4 @@
+import 'package:hug_studio_flutter/controls.dart' show HugRecords;
 import 'package:flutter_test/flutter_test.dart';
 import 'package:hug_studio_flutter/pages.dart';
 import 'package:hug_studio_flutter/projection.dart';
@@ -129,6 +130,64 @@ Future<void> approve(WidgetTester t) async {
 }
 
 void main() {
+  testWidgets(
+    'Reset only the matched table view and keep size changes available',
+    (t) async {
+      final host = _Host()
+        ..extra = {
+          'actor': null,
+          'readonly': null,
+          'placement_results': {
+            'recent': {
+              'narrow': {'kind': 'cards'},
+              'wide': {'kind': 'table'},
+            },
+          },
+          'page': {
+            'name': 'home',
+            'route': '/',
+            'root': {
+              'kind': 'column',
+              'children': [
+                {
+                  'kind': 'table',
+                  'target': 'recent',
+                  'fields': ['title', 'author'],
+                  'properties': <String, dynamic>{},
+                },
+              ],
+            },
+          },
+        };
+      await host.open(t);
+      await click(t, 'Table settings');
+      expect(
+        find.textContaining('This view uses title, author'),
+        findsOneWidget,
+      );
+      await click(t, 'Compare page sizes');
+      expect(find.byType(HugRecords), findsNWidgets(2));
+      await tap(t, find.byTooltip('Close page preview'));
+      await click(t, 'Cancel');
+      await click(t, 'Reset table view');
+      await click(t, 'Compare page sizes');
+      expect(find.byType(HugRecords), findsNothing);
+      await tap(t, find.byTooltip('Close page preview'));
+      await click(t, 'Review reset');
+      expect(host.calls.last, {
+        'op': 'page_style',
+        'target': 3,
+        'revision': 'source',
+        'layout_revision': 'styles0',
+        'placement': 'recent',
+        'reset_result': true,
+        'rules': {},
+      });
+      expect(host.writes, 0);
+      await approve(t);
+      expect(host.writes, 1);
+    },
+  );
   for (final kind in ['form', 'table']) {
     testWidgets(
       'Style only the explicit $kind key, skipping the nested namespace',

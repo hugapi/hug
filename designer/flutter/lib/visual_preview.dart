@@ -365,7 +365,9 @@ class _Pane extends StatelessWidget {
     }
     final values = traceSources(layers, options.axes);
     final field = canvas.selected?.split('/').elementAtOrNull(1);
-    final result = field == null ? chain?.last.node['result'] as Data? : null;
+    final result = field == null
+        ? (canvas.pageControl?['result'] ?? chain?.last.node['result']) as Data?
+        : null;
     final mapping = result == null ? null : resultSources(result, options.axes);
     final placement = chain == null
         ? <String, SourceTrace>{}
@@ -468,6 +470,8 @@ class _Pane extends StatelessWidget {
                   'Result mapping',
                   style: Theme.of(context).textTheme.titleSmall,
                 ),
+                if (result['page_scope'] case final String owner)
+                  Text('Independent table view · $owner'),
                 if (result['view_source'] case final String source)
                   Text('Uses the view from $source. Rows stay separate.'),
                 const Text(

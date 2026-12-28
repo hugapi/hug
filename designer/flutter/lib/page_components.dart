@@ -282,6 +282,7 @@ class _Draft {
     'set_form_success' => 'After form success',
     'set_success_destination' => 'Success destination',
     'set_table_options' => 'Table settings',
+    'reset_result' => 'Reset table view',
     'set_table_filters' => 'Table filters',
     'set_row_edit' => 'Row editing',
     'connect' =>
@@ -419,6 +420,19 @@ class _Draft {
       return {'op': 'create', ..._creation()};
     }
     final base = {'target': target, 'revision': doc!['revision']};
+    if (kind == 'reset_result') {
+      final key = _placementKey(doc!, layer!, result: true);
+      if (key == null)
+        throw const FormatException('Reopen this table to check its view.');
+      return {
+        'op': 'page_style',
+        ...base,
+        'layout_revision': doc!['layout_revision'],
+        'placement': key,
+        'reset_result': true,
+        'rules': <String, dynamic>{},
+      };
+    }
     if (kind == 'page_style') {
       return {
         'op': 'page_style',
@@ -926,7 +940,12 @@ class _EditorState extends State<_Editor> {
             hint: 'Separate public column names with commas. Verify their visibility in the reader.',
           ),
       ],
-      if (t.columns.isNotEmpty)
+      if (d.kind == 'set_table_options' &&
+          _placementKey(d.doc!, d.layer!, result: true) != null)
+        Text(
+          'This view uses ${t.columns.join(", ")} in that order. Choose Reset table view before reordering columns or adding row editing.',
+        )
+      else if (t.columns.isNotEmpty)
         ..._reorder(
           t.columns,
           (from, to) =>
