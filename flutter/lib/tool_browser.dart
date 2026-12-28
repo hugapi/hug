@@ -1,4 +1,7 @@
+import 'package:flutter/foundation.dart' show setEquals;
 import 'package:material_ui/material_ui.dart';
+
+import 'appearance.dart';
 
 typedef Tool = Map<String, dynamic>;
 
@@ -104,7 +107,17 @@ class HugToolChooser extends StatefulWidget {
 
 class _ChooserState extends State<HugToolChooser> {
   String query = '';
-  late List<String> index = _index();
+  Set<String> axes = const {};
+  late List<String> index;
+
+  @override
+  void didChangeDependencies() {
+    super.didChangeDependencies();
+    final next = HugAppearance.targets(context);
+    if (setEquals(next, axes)) return;
+    axes = next;
+    index = _index();
+  }
 
   @override
   void didUpdateWidget(HugToolChooser oldWidget) {
@@ -112,22 +125,55 @@ class _ChooserState extends State<HugToolChooser> {
     if (!identical(widget.tools, oldWidget.tools)) index = _index();
   }
 
-  // A composed destination wraps each approved tool in a control node.
-  // Index their captions too, without walking values, defaults or rows.
+  // A wrapper copies the first control's base labels. Descend to the
+  // actual placements so target overrides replace those labels.
   Iterable<String> _captions(Tool node) sync* {
-    final group = node['group'];
+    final children = node['children'];
+    if (children is List) {
+      for (final child in children.whereType<Tool>()) {
+        yield* _captions(child);
+      }
+      return;
+    }
+    final control = node['control'] as Tool? ?? node;
+    final group = control['group'];
     if (group is String) yield group;
-    for (final field in node['fields'] ?? const []) {
-      final label = field['label'];
-      if (label is String) yield label;
+    for (final field in control['fields'] ?? const []) {
+      final rules = node['inputs']?[field['name']];
+      final label = rules == null
+          ? null
+          : resolveAppearance([
+              {'rules': rules},
+            ], axes)['label'];
+      final caption = label ?? field['label'];
+      if (caption is String) yield caption;
     }
-    for (final column in node['columns'] ?? const []) {
-      if (column is String) yield column;
+    final columns = control['columns'];
+    if (columns is! List) return;
+    final view = control['presentation'] as Tool?;
+    if (view == null) {
+      yield* columns.whereType<String>();
+      return;
     }
-    final control = node['control'];
-    if (control is Tool) yield* _captions(control);
-    for (final child in node['children'] ?? const []) {
-      if (child is Tool) yield* _captions(child);
+    final props = resolveAppearance([
+      {
+        'rules': {
+          for (final key in ['shared', 'narrow', 'wide'])
+            if (view[key] != null) key: view[key],
+          ...?view['targets'] as Tool?,
+        },
+      },
+    ], axes);
+    final names = control['field_names'] as List? ?? columns;
+    final visible = switch (props['kind']) {
+      'chart' => [props['title'], props['metric']],
+      'summary' => [props['metric']],
+      _ => props['fields'] as List? ?? names,
+    };
+    for (final name in visible) {
+      final i = names.indexOf(name);
+      if (i >= 0 && i < columns.length && columns[i] is String)
+        yield columns[i];
     }
   }
 

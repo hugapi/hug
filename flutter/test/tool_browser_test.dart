@@ -103,6 +103,78 @@ void main() {
       );
     }
   });
+  testWidgets(
+    'A resize reindexes resolved captions without activating destinations',
+    (t) async {
+      t.view.devicePixelRatio = 1;
+      addTearDown(t.view.resetDevicePixelRatio);
+      addTearDown(t.view.resetPhysicalSize);
+      await t.pumpWidget(
+        MaterialApp(
+          home: Scaffold(
+            body: HugToolChooser(
+              selected: 0,
+              onSelect: (_) => fail('unexpected launch'),
+              tools: [
+                {
+                  'id': 'stock',
+                  'title': 'Shelf',
+                  'fields': [
+                    {'label': 'Material'},
+                  ],
+                  'children': [
+                    {
+                      'kind': 'tool',
+                      'control': {
+                        'fields': [
+                          {'name': 'item', 'label': 'Material'},
+                        ],
+                      },
+                      'inputs': {
+                        'item': {
+                          'narrow': {'label': 'Stock code'},
+                        },
+                      },
+                    },
+                    {
+                      'kind': 'tool',
+                      'control': {
+                        'columns': ['Author', 'Recorded At'],
+                        'field_names': ['author', 'recorded_at'],
+                        'presentation': {
+                          'shared': {
+                            'fields': ['author'],
+                          },
+                          'narrow': {
+                            'fields': ['recorded_at'],
+                          },
+                        },
+                      },
+                    },
+                  ],
+                },
+              ],
+            ),
+          ),
+        ),
+      );
+      for (final q in ['Material', 'Stock code', 'Recorded At', 'Author']) {
+        await t.enterText(find.byType(TextField), q);
+        for (final width in [900.0, 390.0, 900.0]) {
+          t.view.physicalSize = Size(width, 740);
+          await t.pumpAndSettle();
+          final shown =
+              (width < 600) == ['Stock code', 'Recorded At'].contains(q);
+          expect(
+            find.text('Shelf'),
+            shown ? findsOneWidget : findsNothing,
+            reason: '$q at $width',
+          );
+          expect(find.text(q), findsOneWidget);
+        }
+      }
+    },
+  );
   testWidgets('filters lazily, retains drafts and selection through reflow', (
     tester,
   ) async {
