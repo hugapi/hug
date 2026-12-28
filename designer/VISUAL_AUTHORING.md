@@ -436,7 +436,7 @@ before saving.
   credentials and refusal of unresolved or unsaved contexts.
 - [x] Coordinate one private update and verify rollback, QuickPython and
   pinned sessions with core for build o. Core also verified the private Linux laptop kit, build ab, and retained build o as the previous slot.
-- [ ] Verify exact focus for the children of shared display and table sections,
+- [x] Verify exact focus for the children of shared display and table sections,
   including recovery after their structure changes. Repeat approved nested
   project picker activation on both hosts with unrelated import sentinels.
 - [ ] Review the complete milestone independently. No public release or external trial.
@@ -2859,3 +2859,29 @@ The editor still lists hidden modules. Direct launch remains independent.
   and application of search limits after exclusions. Visual selection
   only covers an inventoried scope. Deferred browsing retains its
   independent read-only tree until a scope is loaded.
+
+### Selecting inside a saved section (dz)
+
+Linux wheel 2e2c0958, SHA256
+`5f84a128cbe683541e835c766ace99d70fcacb401c3327680519ad9cc96998e8`,
+core 672703d9 and renderer 3818b195. 300 studio Rust tests, Clippy,
+464 Flutter tests, analysis and 14 installed host tests passed. The
+managed picker trial on private KWin now found Search whole project by
+name. It passed cancellation, approval, exact imports and undo again.
+
+The comparison and Run menu follow the exact saved use into a display
+group, keyed table or form section. Editing still goes through the
+existing call or definition. Numeric routes keep their narrower set.
+A mismatched control, key or provider cannot authorize a new target.
+
+- Chromium `flutter/rehearse_shared_child.py STUDIO` selected the second
+  Loan desk heading at 0.2.0. Changing the helper before approval stopped
+  launch without import. Reopening the nested version selected 0.2.0.0.
+  The separate Gallery desk heading and shelf table received focus at
+  0.1.0 and 0.1.1. All seven guarded form cases passed again via
+  `flutter/rehearse_section_focus.py`.
+- `flutter/rehearse_shared_child_native.py STUDIO --chromium EXECUTABLE`
+  verified the two headings and table from native studio into each of
+  Linux and Chromium. One read for each table page, none on display
+  pages and no write. Browser studio to desktop for these new children
+  remains part of the broader pairing gate.
