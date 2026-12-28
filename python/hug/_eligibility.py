@@ -1,0 +1,367 @@
+"""Reviewed operations for the local stdlib explorer's data-only worker.
+
+Exact paths only. Adding a module, a stub, an overload or a class member
+does not grant execution. Each member entry reviews construction of its
+receiver as well as that operation. A constructor path by itself grants
+no members. Keep this file import-free for the isolated -I -S worker.
+
+This decision assumes a trusted standard library, checked origins, a fresh
+resource-limited process and arguments built solely from JSON and scalar
+controls. It grants no access to project code, server or agent interfaces.
+"""
+
+# Include transformations of in-memory values, not file-like arguments,
+# callbacks, dynamic lookups or operations on the surrounding environment.
+# Even numeric and text libraries may grow unrelated public exports.
+_EXPORTS = {
+    "argparse": "Namespace",
+    "array": "array",
+    "ast": "literal_eval",
+    "asyncio": "iscoroutine iscoroutinefunction",
+    "base64": (
+        "a85decode a85encode b16decode b16encode b32decode b32encode "
+        "b32hexdecode b32hexencode b64decode b64encode b85decode b85encode "
+        "decodebytes encodebytes standard_b64decode standard_b64encode "
+        "urlsafe_b64decode urlsafe_b64encode"
+    ),
+    "binascii": (
+        "a2b_base64 a2b_hex a2b_qp a2b_uu b2a_base64 b2a_hex b2a_qp b2a_uu "
+        "crc32 crc_hqx hexlify unhexlify"
+    ),
+    "bisect": "bisect bisect_left bisect_right insort insort_left insort_right",
+    "builtins": (
+        "abs all any ascii bin bool bytearray bytes chr complex dict divmod "
+        "enumerate float format frozenset hex int iter len list max min oct ord "
+        "pow range repr reversed round set slice sorted str sum tuple zip"
+    ),
+    "bz2": "compress decompress",
+    "calendar": (
+        "isleap leapdays weekday monthrange monthcalendar month calendar "
+        "firstweekday timegm weekheader"
+    ),
+    "cmath": (
+        "acos acosh asin asinh atan atanh cos cosh exp isclose isfinite isinf "
+        "isnan log log10 phase polar rect sin sinh sqrt tan tanh"
+    ),
+    "codecs": "encode decode",
+    "collections": "Counter deque OrderedDict ChainMap UserDict UserList UserString",
+    "colorsys": "hls_to_rgb hsv_to_rgb rgb_to_hls rgb_to_hsv rgb_to_yiq yiq_to_rgb",
+    "copy": "copy deepcopy",
+    "csv": "reader list_dialects",
+    "curses.ascii": (
+        "alt ascii ctrl isalnum isalpha isascii isblank iscntrl isctrl isdigit "
+        "isgraph islower ismeta isprint ispunct isspace isupper isxdigit unctrl"
+    ),
+    "dataclasses": "is_dataclass",
+    "datetime": "date datetime time timedelta",
+    "decimal": "Decimal Context",
+    "difflib": "get_close_matches ndiff unified_diff context_diff restore",
+    "doctest": "script_from_examples",
+    "email": "message_from_bytes message_from_string",
+    "email.base64mime": "body_encode decode header_encode header_length",
+    "email.charset": "Charset",
+    "email.header": "Header decode_header",
+    "email.headerregistry": "Address Group",
+    "email.quoprimime": (
+        "body_encode body_length decode header_decode header_encode "
+        "header_length quote unquote"
+    ),
+    "email.utils": (
+        "collapse_rfc2231_value decode_params decode_rfc2231 encode_rfc2231 "
+        "formataddr formatdate getaddresses mktime_tz parseaddr parsedate "
+        "parsedate_to_datetime parsedate_tz unquote"
+    ),
+    "encodings": "normalize_encoding",
+    "encodings.base64_codec": "base64_decode base64_encode",
+    "encodings.hex_codec": "hex_decode hex_encode",
+    "encodings.idna": "ToASCII ToUnicode nameprep",
+    "encodings.punycode": "punycode_decode punycode_encode",
+    "encodings.quopri_codec": "quopri_decode quopri_encode",
+    "encodings.utf_8": "decode",
+    "encodings.utf_8_sig": "decode",
+    "encodings.utf_16_be": "decode",
+    "encodings.utf_16_le": "decode",
+    "encodings.utf_32_be": "decode",
+    "encodings.utf_32_le": "decode",
+    "fnmatch": "filter fnmatch fnmatchcase translate",
+    "fractions": "Fraction",
+    "genericpath": "commonprefix",
+    "getopt": "getopt",
+    "glob": "escape",
+    "heapq": "merge nlargest nsmallest heapify heappop heappush heappushpop heapreplace",
+    "hmac": "compare_digest",
+    "html": "escape unescape",
+    "imaplib": "Int2AP ParseFlags",
+    "importlib.util": "resolve_name",
+    "inspect": "cleandoc indentsize isclass isfunction ismethod ismodule isawaitable",
+    "ipaddress": (
+        "ip_address ip_network ip_interface IPv4Address IPv6Address IPv4Network "
+        "IPv6Network IPv4Interface IPv6Interface v4_int_to_packed v6_int_to_packed"
+    ),
+    "itertools": (
+        "accumulate batched chain combinations combinations_with_replacement "
+        "compress count cycle islice pairwise permutations product repeat zip_longest"
+    ),
+    "json": "loads dumps",
+    "keyword": "iskeyword issoftkeyword",
+    "locale": "normalize",
+    "logging": "getLevelName",
+    "lzma": "compress decompress is_check_supported",
+    "math": (
+        "acos acosh asin asinh atan atan2 atanh cbrt ceil comb copysign cos cosh "
+        "degrees dist erf erfc exp exp2 expm1 fabs factorial floor fmod frexp "
+        "fsum gamma gcd hypot isclose isfinite isinf isnan isqrt lcm ldexp "
+        "lgamma log log10 log1p log2 modf nextafter perm pow prod radians "
+        "remainder sin sinh sqrt sumprod tan tanh trunc ulp"
+    ),
+    "nturl2path": "pathname2url url2pathname",
+    "operator": (
+        "abs add and_ concat contains countOf delitem eq floordiv ge getitem gt "
+        "iadd iand iconcat ifloordiv ilshift imod imul index indexOf inv invert "
+        "ior ipow irshift is_ is_not isub itruediv ixor le length_hint lshift "
+        "lt mod mul ne neg not_ or_ pos pow rshift setitem sub truediv truth xor"
+    ),
+    "os": "fsencode fsdecode fspath",
+    "pathlib": "PurePath PurePosixPath PureWindowsPath",
+    "pprint": "pformat isreadable isrecursive saferepr",
+    "quopri": "decodestring encodestring",
+    "re": "escape findall finditer fullmatch match search split sub subn",
+    "reprlib": "repr",
+    "shlex": "join quote split",
+    "smtplib": "quoteaddr quotedata",
+    "socket": "inet_aton inet_ntoa inet_ntop inet_pton htonl htons ntohl ntohs",
+    "ssl": "cert_time_to_seconds DER_cert_to_PEM_cert PEM_cert_to_DER_cert",
+    "stat": (
+        "filemode S_IMODE S_IFMT S_ISDIR S_ISCHR S_ISBLK S_ISREG S_ISFIFO "
+        "S_ISLNK S_ISSOCK S_ISDOOR S_ISPORT S_ISWHT"
+    ),
+    "statistics": (
+        "NormalDist correlation covariance fmean geometric_mean harmonic_mean "
+        "linear_regression mean median median_grouped median_high median_low mode "
+        "multimode pstdev pvariance quantiles stdev variance"
+    ),
+    "string": "capwords Template",
+    "stringprep": (
+        "in_table_a1 in_table_b1 in_table_c11 in_table_c11_c12 in_table_c12 "
+        "in_table_c21 in_table_c21_c22 in_table_c22 in_table_c3 in_table_c4 "
+        "in_table_c5 in_table_c6 in_table_c7 in_table_c8 in_table_c9 "
+        "in_table_d1 in_table_d2 map_table_b2 map_table_b3"
+    ),
+    "struct": "calcsize pack unpack iter_unpack",
+    "sys": "getdefaultencoding",
+    "textwrap": "TextWrapper dedent fill indent shorten wrap",
+    "time": "asctime ctime gmtime localtime strftime strptime",
+    "token": "ISTERMINAL ISNONTERMINAL ISEOF",
+    "tokenize": "untokenize",
+    "tomllib": "loads",
+    "types": "SimpleNamespace",
+    "typing": "get_args get_origin is_typeddict",
+    "unicodedata": (
+        "bidirectional category combining decimal decomposition digit east_asian_width "
+        "is_normalized lookup mirrored name normalize numeric"
+    ),
+    "unittest.util": (
+        "safe_repr sorted_list_difference three_way_cmp unorderable_list_difference"
+    ),
+    "urllib.parse": (
+        "quote quote_plus quote_from_bytes unquote unquote_plus unquote_to_bytes "
+        "urlencode urlparse urlsplit urljoin parse_qs parse_qsl urldefrag "
+        "urlunsplit urlunparse unwrap"
+    ),
+    "urllib.request": "unwrap",
+    "uuid": "UUID",
+    "wsgiref.util": "guess_scheme request_uri application_uri is_hop_by_hop",
+    "xml.etree.ElementTree": "QName",
+    "xml.sax.saxutils": "escape unescape quoteattr",
+    "xmlrpc.client": "escape",
+    "zlib": "crc32 adler32 compress decompress",
+}
+
+# Lexical operations only. Even abspath, relpath and expanduser consult
+# ambient state. Path, globbing, stat calls and symlink resolution stay out.
+_PATHS = (
+    "basename commonprefix dirname isabs join normcase normpath split splitdrive "
+    "splitext splitroot"
+)
+_EXPORTS["posixpath"] = _EXPORTS["ntpath"] = _PATHS
+
+_TEXT = (
+    "capitalize center count endswith expandtabs find index isalnum isalpha "
+    "isascii isdigit islower isspace istitle isupper join ljust lower lstrip "
+    "partition removeprefix removesuffix replace rfind rindex rjust rpartition "
+    "rsplit rstrip split splitlines startswith strip swapcase title upper zfill"
+)
+_SET = "copy difference intersection isdisjoint issubset issuperset symmetric_difference union"
+_DECIMAL = (
+    "canonical compare compare_signal compare_total compare_total_mag copy_abs "
+    "copy_negate copy_sign exp fma is_canonical is_finite is_infinite is_nan "
+    "is_normal is_qnan is_signed is_snan is_subnormal is_zero ln log10 logb "
+    "logical_and logical_invert logical_or logical_xor max max_mag min min_mag "
+    "next_minus next_plus next_toward normalize number_class quantize radix "
+    "remainder_near rotate same_quantum scaleb shift sqrt to_eng_string "
+    "to_integral to_integral_exact to_integral_value"
+)
+_PURE_PATH = (
+    "as_posix as_uri is_absolute is_relative_to is_reserved joinpath match "
+    "relative_to with_name with_segments with_stem with_suffix "
+    "parts name stem suffix parent"
+)
+_MEMBERS = {
+    ("argparse", "ArgumentParser"): "format_usage format_help",
+    ("array", "array"): "count index pop tobytes tolist tounicode",
+    ("builtins", "bytearray"): _TEXT + " copy decode fromhex hex",
+    ("builtins", "bytes"): _TEXT + " decode fromhex hex",
+    ("builtins", "complex"): "conjugate",
+    ("builtins", "dict"): "copy fromkeys get items keys pop values",
+    ("builtins", "float"): "as_integer_ratio conjugate fromhex hex is_integer",
+    ("builtins", "frozenset"): _SET,
+    (
+        "builtins",
+        "int",
+    ): "as_integer_ratio bit_count bit_length conjugate from_bytes is_integer to_bytes",
+    ("builtins", "list"): "copy count index pop",
+    ("builtins", "range"): "count index",
+    ("builtins", "set"): _SET,
+    ("builtins", "str"): _TEXT
+    + " casefold encode isdecimal isidentifier isnumeric isprintable translate",
+    ("builtins", "tuple"): "count index",
+    ("calendar", "Calendar"): (
+        "getfirstweekday iterweekdays itermonthdates itermonthdays itermonthdays2 "
+        "itermonthdays3 itermonthdays4 monthdatescalendar monthdays2calendar "
+        "monthdayscalendar yeardatescalendar yeardays2calendar yeardayscalendar"
+    ),
+    (
+        "calendar",
+        "TextCalendar",
+    ): "formatday formatweek formatweekday formatweekheader formatmonthname formatmonth formatyear",
+    (
+        "calendar",
+        "HTMLCalendar",
+    ): "formatday formatweek formatweekday formatweekheader formatmonthname formatmonth formatyear",
+    ("collections", "Counter"): "copy elements most_common subtract total update",
+    (
+        "collections",
+        "OrderedDict",
+    ): "clear copy fromkeys items keys move_to_end pop popitem setdefault values",
+    (
+        "collections",
+        "deque",
+    ): "append appendleft copy count extend extendleft index insert pop popleft remove rotate",
+    ("collections", "UserString"): _TEXT
+    + " casefold encode isdecimal isidentifier isnumeric isprintable translate",
+    ("collections", "UserList"): "copy count index pop",
+    ("collections", "UserDict"): "copy fromkeys",
+    ("collections", "ChainMap"): "copy get",
+    (
+        "configparser",
+        "RawConfigParser",
+    ): "sections has_section has_option defaults optionxform",
+    ("csv", "Sniffer"): "has_header",
+    ("datetime", "date"): (
+        "ctime fromisocalendar fromisoformat fromordinal fromtimestamp isocalendar "
+        "isoformat isoweekday replace strftime timetuple today toordinal weekday"
+    ),
+    ("datetime", "datetime"): (
+        "astimezone ctime date dst fromisocalendar fromisoformat fromordinal "
+        "fromtimestamp isocalendar isoformat isoweekday now replace strftime "
+        "strptime time timestamp timetuple timetz today toordinal tzname "
+        "utcfromtimestamp utcnow utcoffset utctimetuple weekday"
+    ),
+    (
+        "datetime",
+        "time",
+    ): "dst fromisoformat isoformat replace strftime tzname utcoffset",
+    ("datetime", "timedelta"): "total_seconds",
+    ("decimal", "Decimal"): _DECIMAL
+    + " adjusted as_integer_ratio as_tuple conjugate from_float",
+    ("decimal", "Context"): _DECIMAL
+    + (
+        " Etiny Etop abs add copy copy_decimal create_decimal create_decimal_from_float "
+        "divide divide_int divmod minus multiply plus power remainder subtract to_sci_string"
+    ),
+    (
+        "difflib",
+        "SequenceMatcher",
+    ): "find_longest_match get_matching_blocks get_opcodes get_grouped_opcodes ratio quick_ratio real_quick_ratio",
+    ("difflib", "Differ"): "compare",
+    ("doctest", "DocTestParser"): "parse get_examples",
+    ("email.charset", "Charset"): "get_output_charset header_encode body_encode",
+    ("email.header", "Header"): "encode",
+    (
+        "email.message",
+        "Message",
+    ): "get_content_type get_content_maintype get_content_subtype is_multipart",
+    ("email.parser", "Parser"): "parsestr",
+    ("email.policy", "EmailPolicy"): "header_source_parse header_max_count",
+    ("encodings.ascii", "Codec"): "encode decode",
+    ("encodings.latin_1", "Codec"): "encode decode",
+    ("encodings.rot_13", "Codec"): "encode decode",
+    (
+        "fractions",
+        "Fraction",
+    ): "as_integer_ratio conjugate from_float is_integer limit_denominator",
+    ("gettext", "NullTranslations"): "gettext ngettext pgettext npgettext",
+    ("graphlib", "TopologicalSorter"): "static_order",
+    ("html.parser", "HTMLParser"): "get_starttag_text",
+    ("http.cookies", "BaseCookie"): "output value_decode value_encode",
+    ("http.cookies", "SimpleCookie"): "value_decode value_encode",
+    ("io", "BytesIO"): "getvalue read readline readlines tell",
+    ("io", "StringIO"): "getvalue read readline readlines tell",
+    ("ipaddress", "IPv4Network"): "hosts subnets supernet",
+    ("ipaddress", "IPv6Network"): "hosts subnets supernet",
+    ("itertools", "chain"): "from_iterable",
+    ("json.decoder", "JSONDecoder"): "decode raw_decode",
+    ("json.encoder", "JSONEncoder"): "encode iterencode",
+    ("mailbox", "MaildirMessage"): "get_flags get_info get_subdir",
+    ("pathlib", "PurePath"): _PURE_PATH,
+    ("pathlib", "PurePosixPath"): _PURE_PATH,
+    ("pathlib", "PureWindowsPath"): _PURE_PATH,
+    ("pprint", "PrettyPrinter"): "pformat isreadable isrecursive",
+    ("queue", "Queue"): "empty full qsize",
+    ("random", "Random"): (
+        "betavariate binomialvariate choice choices expovariate gammavariate gauss "
+        "lognormvariate normalvariate paretovariate randbytes randint randrange "
+        "sample triangular uniform vonmisesvariate weibullvariate"
+    ),
+    ("reprlib", "Repr"): "repr",
+    ("sched", "scheduler"): "empty",
+    (
+        "statistics",
+        "NormalDist",
+    ): "cdf from_samples inv_cdf pdf quantiles samples zscore",
+    ("string", "Formatter"): "parse",
+    ("string", "Template"): "get_identifiers is_valid safe_substitute substitute",
+    ("struct", "Struct"): "pack unpack iter_unpack",
+    ("tarfile", "TarInfo"): "isreg isfile isdir issym islnk ischr isblk isfifo isdev",
+    ("textwrap", "TextWrapper"): "fill wrap",
+    ("threading", "Event"): "is_set",
+    (
+        "urllib.robotparser",
+        "RobotFileParser",
+    ): "can_fetch crawl_delay request_rate site_maps",
+    ("wsgiref.headers", "Headers"): "get get_all items keys values",
+    (
+        "xml.dom.minidom",
+        "Element",
+    ): "getAttribute getAttributeNS hasAttribute hasAttributeNS hasAttributes",
+    ("xml.etree.ElementTree", "Element"): "get items keys",
+    ("xml.sax.xmlreader", "InputSource"): "getSystemId getPublicId getEncoding",
+}
+
+_REVIEWED = {
+    (module, name) for module, names in _EXPORTS.items() for name in names.split()
+}
+_REVIEWED.update(
+    (module, f"{owner}.{name}")
+    for (module, owner), names in _MEMBERS.items()
+    for name in names.split()
+)
+
+
+def permitted(module, name):
+    """Only a reviewed module and exact public operation can be selected."""
+    return (
+        isinstance(module, str)
+        and isinstance(name, str)
+        and (module, name) in _REVIEWED
+    )
