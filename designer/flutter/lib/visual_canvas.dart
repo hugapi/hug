@@ -384,8 +384,12 @@ class _CanvasState extends State<_Canvas> {
     });
   }
 
-  Future<void> createPage({String? group}) => guard(() async {
-    final root = model.pageSketch(group: group);
+  Future<void> createPage({
+    String? group,
+    bool forms = false,
+  }) => guard(() async {
+    final root = forms ? model.formPage() : model.pageSketch(group: group);
+    final fromModule = group != null || forms;
     if (group != null && model.dirty) {
       throw const FormatException(
         'Review and save this layout before copying a group.',
@@ -393,15 +397,15 @@ class _CanvasState extends State<_Canvas> {
     }
     final project = await widget.request({'op': 'rescan'});
     if (project['can_create'] != true ||
-        (group == null && (project['targets'] as List).isNotEmpty) ||
+        (!fromModule && (project['targets'] as List).isNotEmpty) ||
         (project['recovery'] as List? ?? []).isNotEmpty) {
       throw FormatException(
-        group == null
+        !fromModule
             ? 'The blank project changed. Check the folder before creating a page.'
             : 'Open the project folder and resolve interrupted saves before creating a page.',
       );
     }
-    if (group != null) {
+    if (fromModule) {
       final current = project['adaptive'] as Data?;
       final scope = current?['visual']?['scope'] == model.scope
           ? current
@@ -417,11 +421,40 @@ class _CanvasState extends State<_Canvas> {
           'The source or layout changed. Reopen it before copying.',
         );
       }
+      final names = <String>[];
+      if (forms) {
+        final targets = _items(project['targets']);
+        for (final node in _items(root['children'])) {
+          if (node['kind'] != 'form') continue;
+          final name = node['target']['name'] as String;
+          final matching = targets.where(
+            (t) => _key(t) == '${model.scope}:$name' && t['removed'] != true,
+          );
+          if (matching.length != 1 ||
+              _strings(matching.single['surfaces']).isNotEmpty ||
+              matching.single['standalone_only'] == true ||
+              matching.single['has_private_input'] == true ||
+              targets.any(
+                (t) =>
+                    _file(t) == model.scope &&
+                    _strings(t['surfaces']).isNotEmpty,
+              )) {
+            throw const FormatException(
+              'Choose public functions without registrations or private inputs.',
+            );
+          }
+          names.add(name);
+        }
+      }
       if (!mounted ||
           !await _confirm(
             context,
-            title: 'Copy group to a new Python page?',
-            message: 'Copy the text and nesting into an independent page. The original layout stays in place. The new page has its own route, access rules and styles. Later changes will not sync.',
+            title: forms
+                ? 'Create public forms in a new page?'
+                : 'Copy group to a new Python page?',
+            message: forms
+                ? 'Anyone who reaches the page can invoke ${names.join(', ')} from ${model.scope}. Check each action and its effects. Copy explicit content and forms only. Automatic siblings and module styles stay in the original layout.'
+                : 'Copy the text and nesting into an independent page. The original layout stays in place. The new page has its own route, access rules and styles. Later changes will not sync.',
             accept: 'Set up page',
           ))
         return;
@@ -1118,6 +1151,16 @@ class _CanvasState extends State<_Canvas> {
                 TextButton(
                   onPressed: detachSketch,
                   child: const Text('Back to sketch'),
+                ),
+              if (!blank &&
+                  !creating &&
+                  model.placedForms &&
+                  !model.scope.contains('/') &&
+                  unfinished == null)
+                OutlinedButton.icon(
+                  onPressed: () => createPage(forms: true),
+                  icon: const Icon(Icons.post_add),
+                  label: const Text('Copy forms to page'),
                 ),
               if (blank && batch != null)
                 TextButton(

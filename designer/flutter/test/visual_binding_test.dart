@@ -271,6 +271,38 @@ void main() {
     }
   });
 
+  test(
+    'Only saved explicit public forms transfer, with no automatic siblings',
+    () {
+      final blank = sketch();
+      blank.sketchForm(signature, after: 'heading_1');
+      final bound = bindSketch(blank, typed(), exportKey);
+      expect(bound.formPage, throwsFormatException);
+      bound.saved = jsonEncode(bound.draft);
+      final root = bound.formPage();
+      expect(root['children'], [
+        {'kind': 'heading', 'text': 'Repair night', 'level': 1},
+        {
+          'kind': 'form',
+          'target': {'path': file, 'name': 'export_activity'},
+          'binding': 'export_activity_form',
+          'clear_on_success': [],
+          'focus_on_success': null,
+          'button': null,
+        },
+      ]);
+      bound.blocks.last['variants'] = {
+        'narrow': {'visible': false},
+      };
+      bound.saved = jsonEncode(bound.draft);
+      expect(bound.formPage, throwsFormatException);
+      bound.blocks.last.remove('variants');
+      bound.draft['organization']['hidden'] = [exportKey];
+      bound.saved = jsonEncode(bound.draft);
+      expect(bound.formPage, throwsFormatException);
+    },
+  );
+
   test('Bind the form inserted from the blank canvas without storing the signature', () {
     final blank = sketch();
     final id = blank.sketchForm(signature, after: 'heading_1');

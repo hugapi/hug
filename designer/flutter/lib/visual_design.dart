@@ -920,6 +920,53 @@ class VisualDesign {
         : changes.toString();
   }
 
+  /// Copy only explicitly placed controls. Automatic siblings may appear in
+  /// the module at any time and must never become endpoints by accident.
+  bool get placedForms => blocks.any(
+    (b) => b['kind'] == 'tool' && shown(b) && results[b['target']] == null,
+  );
+
+  Data formPage() {
+    if (dirty ||
+        scope.contains('/') ||
+        source['blank'] == true ||
+        source['unfinished'] != null ||
+        !placedForms) {
+      throw const FormatException(
+        'Save a complete root module with a placed form first.',
+      );
+    }
+    final nodes = <Data>[];
+    for (final block in blocks) {
+      if (block['kind'] != 'tool') {
+        nodes.add(_literalSection(block));
+        continue;
+      }
+      final key = block['target'];
+      final name = tools[key]?['name'];
+      if (!shown(block) ||
+          name is! String ||
+          key != '$scope:$name' ||
+          results[key] != null ||
+          usesPrefill(key) ||
+          design['forms']?[key] != null ||
+          block.keys.any((k) => !const {'kind', 'id', 'target'}.contains(k))) {
+        throw const FormatException(
+          'Copy plain, visible forms only. Keep readers, connections, overrides and excluded placements in the module.',
+        );
+      }
+      nodes.add({
+        'kind': 'form',
+        'target': {'path': scope, 'name': name},
+        'binding': '${name}_form',
+        'button': null,
+        'clear_on_success': <String>[],
+        'focus_on_success': null,
+      });
+    }
+    return {'kind': 'column', 'children': nodes};
+  }
+
   /// Lower only the literal subset supported by the ordinary page planner.
   /// The canvas stays intact until the author approves the generated Python.
   Data pageSketch({String? group}) {
