@@ -1,9 +1,10 @@
 """Installed explorer checks, including the isolated invocation worker."""
 
+import subprocess
 import unittest
 from unittest.mock import patch
 
-from hug._explorer import Explorer
+from hug._explorer import Explorer, explorer_target
 from hug._explorer_call import _present
 
 
@@ -90,3 +91,13 @@ class ExplorerTests(unittest.TestCase):
         response = _present({"a" * 300: 1, "a" * 301: 2})
         self.assertTrue(response["truncated"])
         self.assertEqual(list(response["result"].values()), [1])
+
+    def test_slow_local_index_does_not_fall_back_to_stdlib(self):
+        with (
+            patch(
+                "hug._explorer.subprocess.run",
+                side_effect=subprocess.TimeoutExpired("hug", 15),
+            ),
+            self.assertRaisesRegex(ValueError, "timed out"),
+        ):
+            explorer_target(["calendar"])

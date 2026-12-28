@@ -163,3 +163,22 @@ class SaveExample(unittest.TestCase):
                 self.assertEqual(path.read_text(), "CANARY")
                 if path == self.source:
                     self.assertFalse(self.path.exists())
+
+    def test_stubbed_run_cannot_report_a_false_adapter_pass(self):
+        self.source.with_suffix(".pyi").write_text(
+            "def quote(weight: int, *, rush: bool = ...) -> float: ...\n"
+        )
+        report = self.author(DRAFT + "RUN" + SAVE, 2)
+        self.assertIn("stub", report)
+        self.assertNotIn("PASS", report)
+        self.assertFalse((self.root / "imported").exists())
+        self.assertFalse(self.path.exists())
+        self.author(DRAFT + SAVE)
+        self.assertTrue(self.path.exists())
+
+    @unittest.skipUnless(os.name == "posix", "POSIX modes")
+    def test_keep_companion_permissions(self):
+        self.path.write_text('{"version":1,"cases":[]}')
+        self.path.chmod(0o640)
+        self.author(DRAFT + SAVE)
+        self.assertEqual(self.path.stat().st_mode & 0o777, 0o640)

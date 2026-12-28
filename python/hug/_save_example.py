@@ -124,16 +124,28 @@ def _author(target):
         raise Refused("Choose a public function in a local Python file.")
     companion = source.with_suffix(f".{name}.examples.json")
 
+    from ._fixtures import _adjacent_stub
+
     def snapshot():
         if source.parent.resolve() != source.parent.absolute():
             raise Refused("Project directory changed. Start again.")
-        return _read(source, 1 << 20), _read(companion, 65536)
+        try:
+            stub = _adjacent_stub(source)
+        except ValueError as exc:
+            raise Refused(str(exc)) from None
+        return _read(source, 1 << 20), _read(companion, 65536), stub
 
     def check():
-        if snapshot() != (code, old):
-            raise Refused("Source or examples changed. Review again before saving.")
+        if snapshot() != (code, old, stub):
+            raise Refused(
+                "Source, stub or examples changed. Review again before saving."
+            )
 
-    code, old = snapshot()
+    code, old, stub = snapshot()
+    if stub is not None:
+        print(
+            "Adjacent stub found. Enter values for the inline signature. Skip RUN and use --interfaces to check adapter contracts."
+        )
     if code is None:
         raise Refused("Source disappeared. Start again.")
     with tempfile.TemporaryDirectory() as directory:
@@ -168,6 +180,10 @@ def _author(target):
         )
         if choice == "RUN":
             check()
+            if stub is not None:
+                raise Refused(
+                    "Direct Python replay cannot verify the stub. Skip RUN and use hug test TARGET --interfaces."
+                )
             result = _cli(
                 root, "test", local, "--example", label, "--json", "--show-result"
             )
@@ -197,12 +213,13 @@ def _author(target):
         raise EOFError
     with tempfile.TemporaryDirectory(dir=source.parent) as directory:
         temp = Path(directory) / companion.name
-        temp.touch(mode=0o600)
+        temp.touch(mode=0o666)
         temp.write_bytes(proposed)
         check()
         if old is None:
             os.link(temp, companion)
         else:
+            temp.chmod(stat.S_IMODE(companion.stat().st_mode) & 0o777)
             temp.replace(companion)
     print("Saved", ascii(label), "in", ascii(str(companion)))
     print("Replay trusted code with hug test TARGET --example", label)

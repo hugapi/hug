@@ -224,8 +224,9 @@ class Library:
             s.shortcut("Esc", "Back", partial(self.back, s), "b")
         if not self.symbol:
             s.shortcut("/", "Filter", partial(self.search, s), "f")
-        elif not self.symbol["reason"]:
-            s.shortcut("r", "Run", partial(self.run, s))
+        else:
+            if not self.symbol["reason"]:
+                s.shortcut("r", "Run", partial(self.run, s))
             if self.symbol.get("variants"):
                 s.shortcut("o", "Overloads", partial(self.variant, s))
         if self.module:

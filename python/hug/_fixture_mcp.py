@@ -31,12 +31,14 @@ async def _call(root, name, inputs, log):
         return await client.call_tool(name, inputs)
 
 
-def run(source, name, case):
+def run(source, name, case, stub):
     with (
         tempfile.TemporaryDirectory(prefix="hug fixture ") as root,
         open(os.devnull, "w") as log,
     ):
         Path(root, "case.py").write_bytes(source)
+        if stub is not None:
+            Path(root, "case.pyi").write_bytes(stub)
         try:
             reply = asyncio.run(_call(root, name, case["mcp"], log))
         except TimeoutError:

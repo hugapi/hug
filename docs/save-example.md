@@ -41,6 +41,9 @@ with named scalar inputs and a clear static signature. It rejects sensitive
 fields, duplicate cases and invalid companions. The source limit is 1 MiB
 and the version 1 companion limit is 64 KiB. For existing files, the edit
 shows only the inserted bytes and their zero-based offset. Earlier cases
-keep their exact bytes. Hug checks both files again before running and
-saving. Restart if either changes. Avoid simultaneous writers during the
+keep their exact bytes. Hug rechecks the script, companion and adjacent stub before running
+and saving. For an inline signature with an adjacent stub, skip **RUN**.
+Direct Python assertions cannot verify adapter checks added by that stub.
+Save the case, then use `hug test TARGET --interfaces` with a fixture
+referencing its name. Authoring from stub-only input types is unsupported. Restart if either changes. Avoid simultaneous writers during the
 final replacement. Use [fixtures](fixtures.md) for explicit adapter checks.

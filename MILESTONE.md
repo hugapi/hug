@@ -96,3 +96,16 @@ and terminal 3f176a0 are clean, with 336 on the latter.
 - Separately pinned Studio passed the installed Flutter host suite and
   source-preserving shipping check. No parity claim for other editors.
   Final tasks are a matched rebuild, second review, rollback and handoff.
+
+## Review corrections · 09:41 UTC
+
+Independent re-review of a8e3c11f confirmed the initial fixes and found
+two ways tests could disagree after copying files. 7d232fc3 preserves
+saved public assertions in source bundles. The installed 818f5929 trial
+transferred both named shipping cases and replayed eight adapter checks
+in another environment. Disposable suites now freeze adjacent stub bytes,
+bind them to the plan revision and include them in CLI, HTTP and MCP
+checks. Direct Python assertions still use Python semantics. Interactive
+authoring refuses an observed run when it cannot check a stub contract.
+Keep companion permissions, allow leaving a browse-only overload via the
+keyboard and diagnose index timeouts. Repeat the clean build and suites.

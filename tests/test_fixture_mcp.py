@@ -162,3 +162,30 @@ async def quote(weight: float | None = 10):
         )
         self.assertIn("MCP tool returned an error", self.invoke(status=1).stderr)
         self.assertEqual(self.events.read_text().count("call"), 1)
+
+    def test_stub_bytes_are_reviewed(self):
+        selection = self.review()
+        self.source.with_suffix(".pyi").write_text(
+            "def quote(weight: float, international: bool = ...) -> float: ...\n"
+        )
+        self.assertIn("changed", self.invoke(*selection, status=2).stderr)
+        self.assertFalse(self.events.exists())
+
+    @unittest.skipUnless(SDK, "requires hug[mcp]")
+    def test_disposable_adapters_keep_the_adjacent_contract(self):
+        self.source.write_text("""import hug
+@hug.example(weight=2).named("Domestic").returns(4)
+def quote(weight: int):
+    return weight * 2
+""")
+        self.configure(
+            {"example": "Domestic", "adapters": ["python", "cli", "http", "mcp"]}
+        )
+        stub = self.source.with_suffix(".pyi")
+        stub.write_text("def quote(weight: int) -> float: ...\n")
+        failed = self.invoke(status=1)
+        self.assertIn("case 1 python: PASS", failed.stdout)
+        for key in ("cli", "http", "mcp"):
+            self.assertIn(f"case 1 {key}: FAIL", failed.stderr)
+        stub.write_text("def quote(weight: int) -> int: ...\n")
+        self.assertEqual(self.invoke().stdout.count(": PASS"), 4)

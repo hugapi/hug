@@ -184,6 +184,9 @@ class FixturePlan(unittest.TestCase):
         settings = b'[quote]\ntitle="Reviewed"\n'
         (self.root / "file.hug.toml").write_bytes(settings)
         original = self.source.read_bytes()
+        stub = self.source.with_suffix(".pyi")
+        declaration = b"def quote(weight: float) -> float: ...\n"
+        stub.write_bytes(declaration)
         opened = []
         real_open = Path.open
 
@@ -205,7 +208,9 @@ class FixturePlan(unittest.TestCase):
             ):
                 opened.clear()
                 self.assertEqual(operation(self.source, "quote", HUG), 0)
-                self.assertCountEqual(opened, [self.source, self.fixture, companion])
+                self.assertCountEqual(
+                    opened, [self.source, self.fixture, companion, stub]
+                )
                 snapshot.assert_called_once_with(self.source)
                 if operation is _fixture_plan.plan:
                     ready.assert_not_called()
@@ -215,6 +220,7 @@ class FixturePlan(unittest.TestCase):
                     for call in check.call_args_list:
                         self.assertEqual(call.args[1], original)
                         self.assertEqual(call.args[-1], settings)
+                        self.assertEqual(call.kwargs["stub"], declaration)
 
     def test_missing_or_conflicting_options_never_start_a_fixture(self):
         self.invoke(status=2)

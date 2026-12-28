@@ -404,11 +404,20 @@ def _environment(root):
 
 
 def _process(
-    cmd, adapter, source=None, payload="", presentation=None, *, companion=None
+    cmd,
+    adapter,
+    source=None,
+    payload="",
+    presentation=None,
+    *,
+    companion=None,
+    stub=None,
 ):
     with tempfile.TemporaryDirectory(prefix="hug fixture ") as root:
         if source is not None:
             Path(root, "case.py").write_bytes(source)
+        if stub is not None:
+            Path(root, "case.pyi").write_bytes(stub)
         if companion is not None:
             filename, contents = companion
             Path(root, filename).write_bytes(contents)
@@ -470,11 +479,11 @@ class AdapterFailure(Exception):
     """A fixed, value-free reason safe to include in the suite report."""
 
 
-def _check(cli, source, name, adapter, case, presentation):
+def _check(cli, source, name, adapter, case, presentation, *, stub):
     if adapter == "mcp":
         from ._fixture_mcp import run
 
-        return run(source, name, case)
+        return run(source, name, case, stub)
     target = f"case.py:{name}"
     payload = ""
     if adapter == "cli":
@@ -484,7 +493,7 @@ def _check(cli, source, name, adapter, case, presentation):
     else:
         cmd = [sys.executable, "-I", "-B", "-m", "hug._fixtures", adapter, name]
         payload = json.dumps(case)
-    proc = _process(cmd, adapter, source, payload, presentation)
+    proc = _process(cmd, adapter, source, payload, presentation, stub=stub)
     if adapter == "test":
         if proc.returncode == 2 and "no runnable examples" in proc.stderr:
             return None
@@ -508,6 +517,29 @@ def _revision(*parts):
     return digest.hexdigest()
 
 
+def _adjacent_stub(path):
+    """Freeze the contract before staging a script under a different name."""
+    from ._stubs import find_stub
+
+    path = path.absolute()
+    selected = find_stub(path.stem, path)
+    if selected is None:
+        return None
+    if (
+        selected != path.with_suffix(".pyi")
+        or selected.is_symlink()
+        or not selected.is_file()
+    ):
+        raise ValueError(
+            "Use a regular adjacent .pyi without external stub overrides for disposable checks."
+        )
+    with selected.open("rb") as stream:
+        data = stream.read((1 << 20) + 1)
+    if len(data) > 1 << 20:
+        raise ValueError("Keep the adjacent stub within 1 MiB.")
+    return data
+
+
 def prepared(path, name, cli):
     """Validate and identify the same snapshots the adapters will receive."""
     sidecar = path.with_suffix(f".{name}.hug.json")
@@ -516,6 +548,7 @@ def prepared(path, name, cli):
     raw = sidecar.read_bytes()
     fixture = _read(raw)
     source = path.read_bytes()
+    stub = _adjacent_stub(path)
     page = fixture["version"] == 2
     if page:
         named, companion = set(), None
@@ -543,15 +576,18 @@ def prepared(path, name, cli):
         raw,
         companion,
         presentation,
+        stub,
     )
-    return fixture, source, named, selected, presentation, revision
+    return fixture, source, named, selected, presentation, stub, revision
 
 
 def run(path: Path, name: str, cli: Path) -> int:
     """Validate every case before importing even the first disposable copy."""
     sidecar = path.with_suffix(f".{name}.hug.json")
     try:
-        fixture, source, named, selected, presentation, _ = prepared(path, name, cli)
+        fixture, source, named, selected, presentation, stub, _ = prepared(
+            path, name, cli
+        )
     except FileNotFoundError:
         print(
             f"Missing {sidecar.name}. Declare disposable test cases before using --interfaces.",
@@ -611,7 +647,7 @@ def run(path: Path, name: str, cli: Path) -> int:
     for label, adapter, case in checks:
         failure = "FAIL"
         try:
-            result = _check(cli, source, name, adapter, case, presentation)
+            result = _check(cli, source, name, adapter, case, presentation, stub=stub)
         except AdapterFailure as error:
             failure = f"FAIL ({error})"
             result = False

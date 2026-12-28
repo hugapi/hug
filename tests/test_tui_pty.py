@@ -209,6 +209,17 @@ class Terminal(unittest.TestCase):
             self.expect("Filter  [f]  math")
             self.send("\x1b")
 
+    def test_overload_shortcut_stays_available_on_a_read_only_variant(self):
+        with self.launch("itertools.accumulate"):
+            self.expect("Signature 1 of 2")
+            self.send("o\t\r")
+            self.expect("Browse only")
+            self.send("o")
+            self.expect("Change signature")
+            self.send("\r")
+            self.expect("Signature 1 of 2")
+            self.send("q")
+
     def test_select_and_run_overload(self):
         with self.launch("itertools.repeat") as (process, slave):
             self.expect("Signature 1 of 2")

@@ -25,14 +25,19 @@ def explorer_target(args):
     if "." not in target:
         # A successful local selection has priority over e.g. a module named
         # time. This asks the source reader only, never the runtime loader.
-        result = subprocess.run(
-            [Path(sys.executable).with_name("hug"), "inspect", target, "--json"],
-            stdin=subprocess.DEVNULL,
-            stdout=subprocess.DEVNULL,
-            stderr=subprocess.PIPE,
-            timeout=15,
-            check=False,
-        )
+        try:
+            result = subprocess.run(
+                [Path(sys.executable).with_name("hug"), "inspect", target, "--json"],
+                stdin=subprocess.DEVNULL,
+                stdout=subprocess.DEVNULL,
+                stderr=subprocess.PIPE,
+                timeout=15,
+                check=False,
+            )
+        except subprocess.TimeoutExpired:
+            raise ValueError(
+                "Local function lookup timed out. Choose FILE.py:FUNCTION or browse stdlib."
+            ) from None
         if not result.returncode:
             return None
         if not result.stderr.startswith(b"hug: No matching function "):

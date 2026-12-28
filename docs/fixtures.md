@@ -39,10 +39,16 @@ hug test quote_shipping --interfaces --case 2 --adapter http --review REVISION -
 The receipt reports the case, adapter and whether it passed. A failed
 check exits 1. No other cases, doctests or documentation checks run.
 An undeclared adapter or stale review exits 2 before importing the app.
-Hug compares the function, path, source and fixture bytes, plus example
-and display files used by the plan. It runs the check from those same
+Hug compares the function, path, source, adjacent stub and fixture bytes,
+plus example and display files used by the plan. It runs the check from those same
 in-memory copies. The revision does not cover installed dependencies,
 the selected interpreter or external services. Review those separately.
+
+Hug copies a regular adjacent `.pyi` file up to 1 MiB into each temporary
+directory. External stub overrides are unsupported for these disposable
+checks. Use a clean environment with the intended stub beside the script.
+The Python adapter calls the function directly, so Python may accept a
+result that the CLI, HTTP or MCP adapter rejects during return validation.
 
 ## Write a fixture
 
