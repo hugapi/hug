@@ -4899,7 +4899,7 @@
     "section": "Record data dependencies",
     "area": "Composition",
     "category": "draft",
-    "description": "Save the reviewed function with chosen parameters and result projection. Require current history and matching content, and never wrap a stopped write.",
+    "description": "Identify each argument’s operation and save only the current reviewed function and result projection. Refuse stopped writes and dynamic attribute selection.",
     "source": [
       "python/hug/_objects.py",
       "python/hug/_workspace.py",
@@ -4910,7 +4910,8 @@
       "tests/test_workflow_function.py::FunctionExport.test_save_and_replay",
       "tests/test_workflow_function.py::FunctionExport.test_review_and_staleness",
       "tests/test_workflow_function.py::FunctionExport.test_stopped_call_never_wrapped",
-      "tests/test_workflow_function.py::FunctionExport.test_date_projection"
+      "tests/test_workflow_function.py::FunctionExport.test_date_projection",
+      "tests/test_workflow_function.py::FunctionExport.test_attribute_selection_is_not_a_public_parameter"
     ],
     "gap": ""
   },
@@ -5526,7 +5527,8 @@
       "tests/test_adjacent_consistency.py::AdjacentConsistency.test_nullable_examples_keep_null_zero_false_and_defaults_distinct",
       "tests/test_fixture_sessions.py::SessionFixtures.test_raw_form_null_is_rejected_before_import",
       "tests/test_fixture_sessions.py::SessionFixtures.test_named_null_and_omission_use_distinct_session_values",
-      "tests/test_fixture_examples.py::DirectExamples.test_nonnullable_null_stops_even_a_valid_first_case"
+      "tests/test_fixture_examples.py::DirectExamples.test_nonnullable_null_stops_even_a_valid_first_case",
+      "tests/test_example_fixtures.py::ExampleFixtures.test_required_null_round_trip_and_typed_form_values"
     ],
     "gap": "Requires the terminal, Flutter and MCP adapters."
   },
@@ -5536,14 +5538,15 @@
     "section": "What the visitor sees",
     "area": "Browser",
     "category": "normative",
-    "description": "Select and clear explicit null in named browser examples without confusing the default or a supplied value.",
+    "description": "Select and clear explicit null in named browser examples. If the live null control disappears, fail before submitting the displayed default.",
     "source": [
       "python/hug/_browser_fixture.py",
       "python/hug/_fixtures.py"
     ],
     "suite": "browser",
     "tests": [
-      "browser_tests/test_fixtures.py::BrowserFixtures.test_named_nullable_examples_select_and_clear_null"
+      "browser_tests/test_fixtures.py::BrowserFixtures.test_named_nullable_examples_select_and_clear_null",
+      "browser_tests/test_fixtures.py::BrowserFixtures.test_missing_live_null_control_never_submits_the_displayed_default"
     ],
     "gap": "Requires Chromium and Playwright."
   },
