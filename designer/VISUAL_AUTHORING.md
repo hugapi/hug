@@ -264,6 +264,14 @@ before saving.
   both hosts with target-specific spacing, label and visibility changes,
   no invented IDs or lookups, destructive warnings and a schema change.
 
+- [x] Use **Filters** beside **Table settings** on a saved page. Select
+  and reorder the reader's keyword-only choices for one placement and
+  compare two previews. In Chromium, build 58fad687 verified save,
+  exact undo and redo, reopen and canceling reset with no project import.
+  Two keyed tables each read once on open. Apply on the right read only
+  that table once with both choices. See `rehearse_page_filters.py`.
+  Native transport transactions passed separately from GUI testing.
+
 ### Studio first and round trips
 
 - [x] Start empty, create a typed record and stub, review, jump to a
@@ -1306,6 +1314,48 @@ Cancel clears the ID. Reopen to choose another value.
   A follow-up removed unusable form focus controls for this case.
   Guarded and multi-parameter templates remain unsupported.
 * bu passed 244 Rust, 360 widget and 13 host checks.
+
+### Unique text and local journals
+
+Start in **Blank canvas → Add collection**. Choose **Keep records in
+SQLite**. Enable **Unique field 1** on a text field. Select **Ignore case
+for field 1** if Reading and reading should conflict. With two unique
+fields each rule applies separately. Keep the choice off to allow repeats.
+Open the canvas and review the Python before saving. Clearing SQLite or
+changing the type requires explicitly removing the rule.
+
+Open **Data model → Preview uniqueness** to compare fictional names and
+households. Check the declaration line and alias. The simulation has no
+access to stored values or credentials. A local collection reserves its
+own keys. Synchronized keys belong to one collection within one household.
+Pending creations can still fail when synchronized. Reconcile a lost reply
+by retrying the same outbox. After a rejected duplicate, review the draft
+and create a fresh operation. Confirm the new ID before linking dependents.
+
+Adding a declaration to existing Python does not apply a migration.
+[SQLite migration guidance](https://github.com/hugapi/hug/blob/6b80b5e1/docs/unique.md)
+covers a separate trusted scan, handling duplicates with the previous
+schema, review of affected rows, backup and explicit application.
+Studio does not run those operations. Changes to an existing key's case
+mode and synchronized schema migrations are unsupported.
+
+* Development pair d72872f3 (wheel 5b63c64f), core 6b80b5e1
+  (68a87c6d) and renderer 9643b3fb (d7db95e8) ran on Linux x86-64.
+  Both installed hosts exercised the folded alias declaration in a
+  disposable copy of `examples/unique_journal/file.py`. Both independent
+  apps retained the conflicting spelling for correction. The Linux trial
+  verified IDs, spelling and revision in a fresh process. Chromium observed
+  one refresh per success and none after rejection. Chromium also created,
+  canceled review, saved, reopened and ran two SQLite sketches, covering
+  both comparison modes. See `rehearse_unique.py` and
+  `rehearse_unique_native.py` in the Flutter directory.
+
+* The link follow-up 605b030e checks module shadowing, extra scripts,
+  notebooks and unverified storage paths at each transaction boundary.
+  The installed Linux and Chromium trials also followed **Inspect activity
+  impact** from Event to the parent record and its detected operations,
+  without displaying stored titles. The Linux monitor reported zero
+  database opens in studio. Existing synchronized references stay read-only.
 
 ### Data model and relationships
 
