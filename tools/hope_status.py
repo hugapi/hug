@@ -679,8 +679,18 @@ def evaluate(row, proposal, args, inputs, *, execute):
         )
     if args.proposals:
         file = args.proposals / proposal["path"]
-        if not file.is_file() or digest(file.read_bytes()) != proposal["sha256"]:
-            return STALE, receipt, "Review changed or missing proposal before repinning"
+        if not file.is_file():
+            return (
+                STALE,
+                receipt,
+                f"Missing proposal {proposal['path']}. Check against {proposal['revision']}",
+            )
+        if digest(file.read_bytes()) != proposal["sha256"]:
+            return (
+                STALE,
+                receipt,
+                f"Changed proposal {proposal['path']}. Review before repinning",
+            )
     if row["suite"] == "review" and receipt is not None:
         return CONFLICT, receipt, "A review-only mapping cannot claim a test outcome"
     if (
@@ -1139,7 +1149,18 @@ def main():
         args.evidence = ROOT / "target/hope/receipts"
     inventory = read(DATA / "inventory.json")
     mappings = read(DATA / "requirements.json")
-    if args.requirement and set(args.requirement) - {r["id"] for r in mappings}:
+    previous = (
+        {r["id"]: r for r in read(args.baseline)["requirements"]}
+        if args.baseline
+        else {}
+    )
+    # A report can inspect a retired mapping. Only current mappings can run.
+    known_ids = {r["id"] for r in mappings}
+    known_proposals = set(inventory)
+    if not args.verify and not args.manual_template:
+        known_ids.update(previous)
+        known_proposals.update(r["hope"] for r in previous.values())
+    if args.requirement and set(args.requirement) - known_ids:
         p.error("Unknown requirement")
     if args.manual_template:
         row = next(
@@ -1186,13 +1207,8 @@ def main():
             )
         )
         return 0
-    if args.hope and set(args.hope) - inventory.keys():
+    if args.hope and set(args.hope) - known_proposals:
         p.error("Unknown proposal")
-    previous = (
-        {r["id"]: r for r in read(args.baseline)["requirements"]}
-        if args.baseline
-        else {}
-    )
     decisions = (
         read(DATA / "decisions.json") if (DATA / "decisions.json").exists() else {}
     )

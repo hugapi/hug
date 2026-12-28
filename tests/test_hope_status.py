@@ -124,9 +124,18 @@ class Evidence(unittest.TestCase):
         self.proposal["sha256"] = "a" * 64
         self.save()
         self.assertEqual(self.state(), "Stale evidence")
-        self.assertEqual(
-            self.state("--verify", "--proposals", ".", code=1), "Stale evidence"
-        )
+        args = "--verify", "--proposals", "."
+        missing = self.check(*args, code=1)["requirements"][0]
+        self.assertEqual(missing["state"], "Stale evidence")
+        self.assertIn("Missing proposal", missing["reason"])
+        self.assertIn(self.proposal["path"], missing["reason"])
+        proposal = self.root / self.proposal["path"]
+        proposal.parent.mkdir(parents=True)
+        proposal.write_text("Revised draft")
+        edited = self.check(*args, code=1)["requirements"][0]
+        self.assertEqual(edited["state"], "Stale evidence")
+        self.assertIn("Changed proposal", edited["reason"])
+        self.assertEqual(edited["receipt"], missing["receipt"])
         self.row.update(suite="flutter", tests=["flutter/test/fixture.dart::double"])
         self.save()
         file = self.root / "flutter/test/fixture.dart"
@@ -208,6 +217,13 @@ class Evidence(unittest.TestCase):
         self.assertEqual(
             self.check("--baseline", "before.json", code=1)["removed"], ["328-double"]
         )
+        (self.data / "inventory.json").write_text("{}")
+        args = "--baseline", "before.json", "--regressions"
+        for option, value in (("--requirement", "328-double"), ("--hope", "328")):
+            with self.subTest(option=option):
+                result = self.check(*args, option, value, code=1)
+                self.assertEqual(result["removed"], ["328-double"])
+                self.assertFalse(result["requirements"])
 
     def test_exact_wheel_compares_installed_code_and_launcher(self):
         import hashlib

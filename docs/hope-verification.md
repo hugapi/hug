@@ -9,12 +9,18 @@ check is missing. An unmapped section has no implied coverage.
 python tools/hope_status.py
 python tools/hope_status.py --hope 328 --unverified
 python tools/hope_status.py --json > before.json
+python tools/hope_status.py --changed --baseline before.json
+python tools/hope_status.py --baseline before.json --html
+```
+
+Run tests only in a trusted checkout. Choose a command after preparing
+its environment. The last example spans several suites.
+
+```sh
+python -I -m unittest discover -s tests -p 'test_hope*.py'
 python tools/hope_status.py --verify --suite checkout
 python tools/hope_status.py --verify --suite rust
 python tools/hope_status.py --verify --hope 317
-python tools/hope_status.py --changed --baseline before.json
-python tools/hope_status.py --baseline before.json --html
-python -I -m unittest discover -s tests -p 'test_hope*.py'
 ```
 
 Open `target/hope/index.html`. Keep a full JSON report outside the receipts
@@ -39,9 +45,13 @@ option to include several values. Different options must all match the
 same row. Verification rejects a list of requirement IDs that has no match
 in the selected proposals and suites. A successful `--changed` run can still
 select zero checks when the inputs match the baseline. Test code runs with
-your normal permissions. Checkout checks use the standard library. Rust needs
-Cargo with cached locked dependencies. Use a fresh environment with this
-revision's installed wheel and CLI for installed tests. Browser checks also
+your normal permissions. Use a clean environment with Git and Pillow for the
+checkout suite. Without Pillow the blank-frame check skips and verification
+exits 1. The unittest discovery command also picks up installed Hug tests.
+These skip without Hug and can fail against an unrelated installation.
+
+Rust needs Cargo with cached locked dependencies. Use a fresh environment
+with this revision's installed wheel and CLI for installed tests. Browser checks also
 need Playwright and Chromium. Flutter widget checks need the Flutter SDK and
 prepared dependencies in flutter/. Widget tests, programmatic adapters,
 pseudo-terminals and live browser checks answer different questions.
@@ -54,17 +64,19 @@ A report is not a release gate.
 
 ## Maintain the record
 
-1. Review the canonical record and HOPE 0. Regenerate the inventory to a
-   temporary file and inspect the diff before replacing the reviewed copy.
-   The first revision supplies numbered decisions. Later revisions add drafts.
-   The terminal revision directly descends from 5604e05. The independent
-   execution draft lives on a separate line of development.
-   `python tools/hope_index.py ../HOPE 0e62d12 3b10d5d > proposed.json`
+1. Review the canonical record, HOPE 0 and the submission rules in HOPE 1.
+   Regenerate the inventory from committed files and inspect the diff before
+   replacing `tools/hope/inventory.json`. The first revision supplies numbered
+   decisions and drafts. Later revisions add drafts from other branches.
+   To reproduce the current pins, run
+   `python tools/hope_index.py ../HOPE 0e62d12 3b10d5d > proposed.json`.
+   A checkout of the default branch alone may lack these decisions.
 2. Add a stable ID in `tools/hope/requirements.json`.
    Use the proposal key and exact section heading, a narrow observable promise,
    category, area, relevant source files, suite, specific test IDs and remaining
    limitations. Keep the ID through revisions. Split independent promises.
-   For a gap, supply an empty tests list and an explicit nonverified state.
+   For a gap, use `"suite": "review"`, an empty tests list and an explicit
+   state such as `"Missing implementation"`.
 3. Read each assertion. Review whether it would fail if the promise broke.
    List every required test and share a test across rows only where it checks
    each promise. Python uses file::Class.test_method, Rust uses a top-level
@@ -73,12 +85,109 @@ A report is not a release gate.
    title, for example `Show $kind result`, and list each expanded name as
    a separate test on the same requirement. Offline checks find the title
    and literal values. Only actual matching test events establish a pass.
-4. Compare a proposed checkout with `--proposals PATH --hope 328`. Repinning a
-   proposal, changing a mapping or changing a listed file invalidates the old
+4. Compare a proposed checkout with `--proposals PATH --hope 328`. Changing
+   proposal bytes, a mapping or a listed file invalidates the old
    evidence. Reverify, inspect failures and compare the new full report with
    the saved baseline. An unchanged unrelated file preserves earlier receipts.
    Update dependency lists as code moves. The tool cannot infer unlisted
    transitive dependencies or prove that a test assertion is relevant.
+
+### Add a working draft
+
+Use disposable sibling Hug and HOPE checkouts for this example. Start
+HOPE at `0e62d12` and follow the header table in
+`all/HOPE-9999--Executable-HOPE-Verification.md`.
+Create `all/HOPE-9999--Reading-Labels.md` with number `9999`, title
+`Reading Labels`, status `Draft`, type `Standards Track` and a
+`## Normalize a label` heading. Specify that outer spaces are trimmed and
+interior spaces preserved. Keep unnumbered drafts out of HOPE 0.
+Commit the draft locally. From Hug, save a full baseline and regenerate
+with the new primary commit **in place of** the old one.
+
+```sh
+python tools/hope_status.py --json > before.json
+python tools/hope_index.py ../HOPE HEAD 3b10d5d > proposed.json
+diff -u tools/hope/inventory.json proposed.json
+```
+
+Expect the primary revision to change across many entries. Check the paths,
+headings and hashes before copying `proposed.json` over
+`tools/hope/inventory.json`. If the draft changes later, replace its pin
+again. Supplying both versions as separate sources can produce a
+competing versions error.
+
+Use the generated key `reading-labels` for `--hope` and the mapping.
+Search the dashboard for `9999` to see all drafts. In Hug, add
+`def normalize(label): return label.strip()` to `tools/reading_label.py`.
+Create `tests/test_reading_label.py` with this test. The checkout runner
+uses isolated Python, so load the reviewed source by path.
+
+```python
+import runpy
+import unittest
+from pathlib import Path
+
+
+class ReadingLabel(unittest.TestCase):
+    def test_spaces(self):
+        source = Path(__file__).resolve().parents[1] / "tools/reading_label.py"
+        normalize = runpy.run_path(str(source))["normalize"]
+        self.assertEqual(normalize("  north  gate "), "north  gate")
+```
+
+Append this object to the `tools/hope/requirements.json` array.
+
+```json
+{
+  "id": "label-whitespace",
+  "hope": "reading-labels",
+  "section": "Normalize a label",
+  "area": "Labels",
+  "category": "normative",
+  "description": "Trim outer spaces and preserve interior spaces.",
+  "source": ["tools/reading_label.py"],
+  "suite": "checkout",
+  "tests": ["tests/test_reading_label.py::ReadingLabel.test_spaces"],
+  "gap": "Empty labels remain undecided."
+}
+```
+
+With those files in place, expect one new check. Verify it and save a new
+full report before editing the draft. Keep the first receipt separately
+because verification replaces it.
+
+```sh
+python tools/hope_status.py --changed --baseline before.json
+python tools/hope_status.py --hope reading-labels --proposals ../HOPE --verify
+python tools/hope_status.py --json > passed.json
+cp target/hope/receipts/label-whitespace.json first-pass.json
+```
+
+Change “outer spaces” to “outer whitespace” in the draft and run
+`python tools/hope_status.py --hope reading-labels --proposals ../HOPE --baseline passed.json`.
+The old pass becomes stale and the comparison exits 1. Without
+`--proposals`, the checker sees only the pinned inventory. Review the new
+promise, commit and repin it, then update the mapping and assertions under
+the same ID. Try a leading tab in the test with `strip(" ")` in the
+implementation. Run both commands below to see the failure. Restore
+`strip()` and repeat them. A new pass clears the regression while the
+input change stays visible.
+
+```sh
+python tools/hope_status.py --verify --changed --baseline passed.json
+python tools/hope_status.py --regressions --baseline passed.json
+```
+
+For a full `--proposals` comparison the independent execution draft also
+needs to be present. Assemble both pins in a temporary directory. Substitute
+your reviewed primary commit for `0e62d12` after repinning.
+
+```sh
+corpus=$(mktemp -d)
+git -C ../HOPE archive 0e62d12 all drafts | tar -x -C "$corpus"
+git -C ../HOPE archive 3b10d5d all/HOPE-9999--Independent-Execution-and-Interaction.md | tar -x -C "$corpus"
+python tools/hope_status.py --proposals "$corpus" --changed
+```
 
 ## Qualify a manual observation
 
@@ -164,7 +273,9 @@ and reports `verified_by_suite`, including manual passes separately. The
 current `inputs` identify scope even before a first run. A changed promise
 therefore appears in baseline comparisons without needing a receipt.
 A removed requirement appears as a baseline regression, even after deletion
-of its mapping. Review retirements before adopting a new full baseline.
+of its mapping. Use `--baseline before.json --regressions --requirement ID`
+to inspect a retired ID. Verification requires a current mapping.
+Review retirements before adopting a new full baseline.
 
 ### Inspect a report offline
 
