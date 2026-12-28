@@ -810,6 +810,12 @@ fn analyze(
         }
     };
     let body = &module.syntax().body;
+    // Only explicit saved example checks read adjacent evidence. Keep source
+    // positions and all unrelated diagnostics tied to the original syntax.
+    let enriched = companions
+        .then(|| super::adjacent::example_body(path, body))
+        .flatten();
+    let example_body = enriched.as_deref().unwrap_or(body);
     let script = super::script::read(text, module.tokens());
     if let Err(issue) = &script {
         checks.report(
@@ -929,7 +935,7 @@ fn analyze(
             if check_examples {
                 let import = super::surfaces::hug_import(body, &mut bindings, false)
                     .map(|i| body[i].start());
-                for stmt in body {
+                for stmt in example_body {
                     let Stmt::FunctionDef(function) = stmt else {
                         continue;
                     };
@@ -1023,7 +1029,9 @@ fn analyze(
     if let (true, Ok(metadata)) = (companions, script) {
         // Syntax, export, script and duplicate declaration failures already
         // have source diagnostics. Never guess a target in an ambiguous file.
-        if let Ok(targets) = super::select_body(path, text, body, metadata, false, |_| true, None) {
+        if let Ok(targets) =
+            super::select_body(path, text, example_body, metadata, false, |_| true, None)
+        {
             for target in targets {
                 if let Some(function) = checks.functions.get(target.name.as_str()) {
                     checks.companion(&target, function.name.range());

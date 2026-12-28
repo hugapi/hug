@@ -1104,7 +1104,7 @@ fn dispatch() -> Result<u8, String> {
     // before resolving live stubs. Controls and examples still use the
     // enriched symbol, as they do for ordinary inspection.
     let form_selection = form_drafts.then(|| source::selected_text(&s));
-    let s = if action == "inspect" {
+    let s = if matches!(action.as_str(), "inspect" | "docs") {
         source::inspect_adjacent(s)
     } else {
         s
@@ -1270,11 +1270,17 @@ fn dispatch() -> Result<u8, String> {
             .is_some_and(|arg| arg == "--help" || arg == "-h")
         && args.len() == 1
     {
-        print_examples(&s, false)?;
+        print_examples(&source::inspect_adjacent(s.clone()), false)?;
         io::stdout().flush().map_err(|e| e.to_string())?;
     }
     if ui {
-        form_examples(&mut cmd, &s)?;
+        // Preserve the source-only worker review. Only the optional drafts
+        // may use the additional type evidence for a named form.
+        if named {
+            form_examples(&mut cmd, &source::inspect_adjacent(s.clone()))?;
+        } else {
+            form_examples(&mut cmd, &s)?;
+        }
         if !text.is_empty() {
             let fields: Vec<_> = s.fields.iter().map(|field| &field.name).collect();
             cmd.env(

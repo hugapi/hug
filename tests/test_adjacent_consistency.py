@@ -30,9 +30,9 @@ class AdjacentConsistency(unittest.TestCase):
         self.source.write_text(QUOTE)
         self.stub.write_text(STUB)
 
-    def command(self, *args, status=0):
+    def command(self, *args, status=0, machine=True):
         result = subprocess.run(
-            [HUG, *args, "--json"],
+            [HUG, *args, *(["--json"] if machine else [])],
             cwd=self.root,
             check=False,
             env=dict(os.environ, HUG_PYTHON=sys.executable, HUG_STUB_PATH=""),
@@ -41,7 +41,7 @@ class AdjacentConsistency(unittest.TestCase):
             timeout=90,
         )
         self.assertEqual(result.returncode, status, result)
-        return json.loads(result.stdout)
+        return json.loads(result.stdout) if machine else result.stdout
 
     def inspect(self):
         static = self.command("inspect", "file.py:quote", "--examples")
@@ -70,6 +70,34 @@ class AdjacentConsistency(unittest.TestCase):
             [f["control"] for f in form["fields"]], ["number", None, "checkbox"]
         )
         self.assertFalse((self.root / "imported").exists())
+
+    def test_saved_checks_and_guidance_share_the_inspected_contract(self):
+        self.source.write_text(
+            QUOTE + "\ndef cost(weight, label): return weight * 1.25\n"
+        )
+        self.stub.write_text(STUB + "\ndef cost(weight: float, label: str): ...\n")
+        case = {
+            "id": "light",
+            "name": "Light",
+            "inputs": {"weight": 10, "label": "postcard"},
+            "expectation": {"kind": "returns", "value": 12.5},
+        }
+        (self.root / "file.cost.examples.json").write_text(
+            json.dumps({"version": 1, "cases": [case]})
+        )
+        self.command("check", "file.py", "--examples", "--strict")
+        guide = self.command("inspect", "cost", "--examples", machine=False)
+        self.assertIn("hug test cost --interfaces --examples all --plan", guide)
+        self.assertNotIn("hug test cost --example ", guide)
+        self.assertIn("Light", self.command("docs", "cost", machine=False))
+        self.assertFalse((self.root / "imported").exists())
+        self.assertIn("Light", self.command("run", "cost", "--help", machine=False))
+        self.stub.write_text(
+            STUB.replace("float", "str") + "\ndef cost(weight: float, other: str): ..."
+        )
+        issues = self.command("check", "file.py", "--examples", status=1)
+        self.assertIn("HUG-EXAMPLE-001", str(issues))
+        self.assertIn("HUG-EXAMPLE-003", str(issues))
 
     def test_valid_invalid_and_restored(self):
         static, review = self.inspect()

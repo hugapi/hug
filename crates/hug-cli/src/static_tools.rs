@@ -251,6 +251,22 @@ pub(super) fn examples(symbol: &Symbol, target: &str) -> Result<(), String> {
             println!("  Choose an unregistered public function with nonsensitive scalar inputs.");
         }
     }
+    // Direct replay validates the Python declaration alone. Offer the
+    // import-free interface plan for assertions that depend on a stub.
+    let adjacent = symbol
+        .fields
+        .iter()
+        .any(|f| f.type_source == Some("adjacent"));
+    if adjacent
+        && catalog.issues.is_empty()
+        && catalog
+            .cases
+            .iter()
+            .any(|case| matches!(case.example.expectation, ExampleExpectation::Returns(_)))
+    {
+        let target = command_word(target).unwrap_or_else(|| "TARGET".into());
+        println!("  Review return assertions with the adjacent stub: hug test {target} --interfaces --examples all --plan");
+    }
     // A companion id can match another label. Never suggest an ambiguous command.
     let mut selectors = std::collections::HashMap::new();
     for case in &catalog.cases {
@@ -287,7 +303,7 @@ pub(super) fn examples(symbol: &Symbol, target: &str) -> Result<(), String> {
             }
             ExampleExpectation::Raises(name) => println!("    Expected exception {name}"),
         }
-        if !catalog.issues.is_empty() {
+        if adjacent || !catalog.issues.is_empty() {
             continue;
         }
         let mut keys = [e.name.as_ref(), Some(&case.id)];
