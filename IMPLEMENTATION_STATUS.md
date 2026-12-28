@@ -1,5 +1,12 @@
 # Implementation status
 
+**27 December 2026 · [Unique text](docs/unique.md).**
+Development wheel 68a87c6d passed 152 installed Python tests including
+12 focused uniqueness cases with network isolation. SQLite and Moto
+DynamoDB were exercised. Chromium retained a duplicate draft and refreshed
+only on accepted writes. The Rust source suite passed 357 tests. This
+does not establish hosted AWS or device behavior. The owner kit is unchanged.
+
 **27 December 2026 · [HOPE 335 linked journal](docs/linked-journal.md).**
 The isolated installed core passed 124 Python checks across storage, references
 and synchronization, including 20 linked cases split between SQLite and Moto.

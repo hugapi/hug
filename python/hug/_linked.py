@@ -3,7 +3,7 @@
 import json
 from secrets import randbelow
 
-from . import store
+from . import _unique, store
 from ._invariants import evaluate
 from ._signatures import _hide_default
 
@@ -114,6 +114,15 @@ class Model:
                 and (previous is None or previous["values"][field] != key)
             ):
                 raise store.Conflict("That record is unavailable.")
+        _unique.check(
+            c,
+            values,
+            (
+                other["values"]
+                for other in rows
+                if other["table"] == c._name and other["id"] != row["id"]
+            ),
+        )
         for group in self.keys.get(c._name, ()):
             if any(values[k] is None for k in group):
                 continue

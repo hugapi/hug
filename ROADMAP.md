@@ -2,17 +2,21 @@
 
 ## Priority · data modeling, portable persistence and synchronization
 
-[HOPE 335](https://github.com/hugapi/HOPE/blob/cb1bb7da45ac4bb47caaef08a96db986839d9d29/all/HOPE-335--First-Class-Data-Modeling-and-Relationships.md)
+[HOPE 335](https://github.com/hugapi/HOPE/blob/5604e05c2b6c2daac9c13272efc9348bb518d591/all/HOPE-335--First-Class-Data-Modeling-and-Relationships.md)
 is foundational alongside HOPE 334. Use the [linked journal](docs/linked-journal.md)
 to check stable identity, scoped reads and atomic relationship checks on
 both providers. Next verify migration with outstanding drafts and explicit
 recovery for failed dependencies before extending key strategies.
 
-[HOPE 334](https://github.com/hugapi/HOPE/blob/cb1bb7da45ac4bb47caaef08a96db986839d9d29/all/HOPE-334--Portable-Persistence-and-Synchronization.md)
+[HOPE 334](https://github.com/hugapi/HOPE/blob/5604e05c2b6c2daac9c13272efc9348bb518d591/all/HOPE-334--Portable-Persistence-and-Synchronization.md)
 is foundational. Start with the [joint acceptance checklist](docs/portable-persistence.md#joint-acceptance-checklist).
 Keep a local journal useful independently. Verify the bounded authority
 on SQLite and emulated DynamoDB, then both studio hosts, recovery and
 real authenticated transport before any personal-data or phone rollout.
+
+[Unique text](docs/unique.md) now has a shared commit-time contract and
+a bounded experiment. Prioritize reviewed recovery for rejected dependencies
+and migration with outstanding operations before a synchronized rollout.
 
 ## Existing delivery checkpoints
 

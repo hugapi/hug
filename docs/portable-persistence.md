@@ -1,6 +1,6 @@
 # Portable persistence and synchronization
 
-[HOPE 334](https://github.com/hugapi/HOPE/blob/cb1bb7da45ac4bb47caaef08a96db986839d9d29/all/HOPE-334--Portable-Persistence-and-Synchronization.md)
+[HOPE 334](https://github.com/hugapi/HOPE/blob/5604e05c2b6c2daac9c13272efc9348bb518d591/all/HOPE-334--Portable-Persistence-and-Synchronization.md)
 defines the shared studio and framework contract. This experiment is for
 fictional data only. It has no production identity or mobile deployment.
 
@@ -132,6 +132,9 @@ and one refresh. These editor checks did not exchange records with AWS.
   Reopen the synchronized SQLite replica independently on Linux and Chromium.
 - [ ] Offer explicit dependent draft repair and repeat with authenticated
   clients, including revocation while disconnected.
+- [x] Exercise [Unique](unique.md) in exact and folded modes. Check the
+  direct SQLite race and migration recheck, contention on both authorities,
+  independent households, rejected parent and child, replay and draft retention.
 - [ ] Prove migration, backup, cutover and recovery with pending work.
 - [ ] Separately authorize and verify hosted AWS, Cognito login, HTTPS,
   restricted invocation, limits and costs. No live provisioning in this trial.

@@ -10,6 +10,7 @@ from typing import Annotated, TypeVar, get_args, get_origin
 
 from ._errors import InputError
 from ._signatures import _hide_default, shape
+from ._unique import Unique
 
 
 @dataclass(frozen=True, slots=True, kw_only=True, eq=False)
@@ -43,6 +44,11 @@ class Duration:
 
 def bounds(base, metadata, name):
     """Return a compiled scalar rule plus the immutable plan's wire description."""
+    unique = [hint for hint in metadata if isinstance(hint, Unique)]
+    if unique:
+        if base is not str or len(unique) != 1:
+            raise ValueError(f"{name}: declare Unique once on text")
+        metadata = [hint for hint in metadata if not isinstance(hint, Unique)]
     if any(isinstance(hint, Duration) for hint in metadata):
         if base is not int or len(metadata) != 1:
             raise ValueError(f"{name}: use Annotated[int, hug.Duration('minutes')]")

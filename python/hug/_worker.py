@@ -30,6 +30,7 @@ from ._references import InputFields, Reference
 from ._registry import prepare_site
 from ._signatures import _hide_default, _sensitive, shape
 from ._signatures import signature as resolved_signature
+from ._unique import Duplicate
 
 try:
     from . import _native
@@ -1265,6 +1266,8 @@ def _adapter(
             args, named = arguments(kwargs)
             try:
                 value = await function(*args, **named)
+            except Duplicate as error:
+                raise error.correction(records) from None
             except Busy as error:
                 refuse(error)
             public = project(value)
@@ -1275,6 +1278,8 @@ def _adapter(
             args, named = arguments(kwargs)
             try:
                 value = await_result(function(*args, **named))
+            except Duplicate as error:
+                raise error.correction(records) from None
             except ValueError as error:
                 if local_form:
                     _report_store_issue(error)

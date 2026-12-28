@@ -26,6 +26,7 @@ from typing import (
 )
 from weakref import finalize
 
+from . import _unique
 from ._components import Page
 from ._enums import Choices
 from ._errors import InputError
@@ -276,12 +277,16 @@ def _stored_type(hint):
             nullable = True
         else:
             break
+    unique = [item for item in metadata if isinstance(item, _unique.Unique)]
+    if unique and (hint is not str or len(unique) != 1):
+        raise TypeError("Use one hug.Unique() on a stored str or nullable str.")
+    metadata = [m for m in metadata if not isinstance(m, _unique.Unique)]
     refs = [item for item in metadata if isinstance(item, Reference)]
     if refs and (hint is not int or len(metadata) != 1):
         raise TypeError("Use one Reference on a stored int or nullable int.")
     rule = result_bounds(Annotated[hint, *metadata]) if metadata else None
     unit = next((item.unit for item in metadata if isinstance(item, Duration)), None)
-    return hint, nullable, refs[0] if refs else None, rule, unit
+    return hint, nullable, refs[0] if refs else None, rule, unit, unique
 
 
 class _RecordShape(Generic[_T]):
@@ -300,6 +305,7 @@ class _RecordShape(Generic[_T]):
         _plain_fields(record, (f.name for f in fields(record)))
         hints = get_type_hints(record, include_extras=True)
         self._references = {}
+        self._unique = {}
         self._bounds = {}
         self._enums = {}
         self._literals = {}
@@ -307,7 +313,11 @@ class _RecordShape(Generic[_T]):
         self._optional = set()
         schema = self._definition = {}
         for f in fields(record):
-            kind, nullable, reference, rule, unit = _stored_type(hints[f.name])
+            kind, nullable, reference, rule, unit, unique = _stored_type(hints[f.name])
+            if unique:
+                if parents:
+                    raise TypeError("Declare Unique on the collection record.")
+                self._unique[f.name] = unique[0]
             choices = None
             if nullable:
                 self._optional.add(f.name)
@@ -360,6 +370,8 @@ class _RecordShape(Generic[_T]):
                 )
             self._fields[f.name] = kind
             schema[f.name] = description + ("?" if nullable else "")
+            if unique:
+                schema[f.name] = {"type": schema[f.name], "unique": unique[0].schema()}
             if choices is not None:
                 schema[f.name] = {"type": schema[f.name], "choices": choices}
             if reference is not None:
@@ -582,7 +594,15 @@ class _Collection(_RecordShape[_T]):
             self._check_payload,
         )
 
-    def _check_payload(self, db, payload, previous=None):
+    def _check_payload(self, db, payload, previous=None, identifier=None):
+        if db is not None and self._unique:
+            rows = db.execute(
+                "SELECT payload FROM hug_records WHERE collection=? AND id IS NOT ?",
+                (self._name, identifier),
+            )
+            _unique.check(
+                self, json.loads(payload), (json.loads(row[0]) for row in rows)
+            )
         if self._requirements or self._references or self._bounds or self._embedded:
             # Check exactly what will be stored, after stale/replay checks.
             self._check_write(db, self._values(payload, json.loads), previous)
@@ -652,7 +672,11 @@ class _Collection(_RecordShape[_T]):
         except (KeyError, ValueError, TypeError, RecursionError):
             raise ValueError(_INCOMPLETE) from None
 
-    def _migration(self, db, link):
+    def _migration(self, db, link, unique):
+        if unique is not None and (
+            type(unique) is not str or unique not in self._unique or link is not None
+        ):
+            raise ValueError("Choose one declared Unique field without other changes.")
         if link is not None and (type(link) is not str or link not in self._references):
             raise ValueError("Choose a declared Reference field to link.")
         if db is None or not self._database._initialized(db):
@@ -669,7 +693,23 @@ class _Collection(_RecordShape[_T]):
         except (ValueError, TypeError, RecursionError):
             raise ValueError(_INCOMPLETE) from None
         after = json.loads(self._schema)
-        if link is not None:
+        if unique is not None:
+            if before != {**after, unique: after[unique]["type"]}:
+                raise ValueError("Add uniqueness to one existing text field at a time.")
+            seen = set()
+            decode = json.JSONDecoder(object_pairs_hook=_unique_fields).decode
+            for (payload,) in db.execute(
+                "SELECT payload FROM hug_records WHERE collection=?", (self._name,)
+            ):
+                value = self._values(payload, decode)[unique]
+                if value is not None:
+                    key = self._unique[unique].key(value)
+                    if key in seen:
+                        raise ValueError(
+                            f"{unique}: resolve duplicate values before adding uniqueness."
+                        )
+                    seen.add(key)
+        elif link is not None:
             # Never implicitly change nullability, retarget an existing link,
             # or combine an access change with an unrelated schema change.
             existing = before.get(link)
@@ -699,6 +739,10 @@ class _Collection(_RecordShape[_T]):
         for f in fields(self._record):
             if f.name in before:
                 continue
+            if f.name in self._unique:
+                raise ValueError(
+                    "Add the field first, then plan uniqueness separately."
+                )
             value = f.default
             if value is MISSING:
                 if (
@@ -724,14 +768,17 @@ class _Collection(_RecordShape[_T]):
         changed = tuple(key for key in self._fields if before.get(key) != after[key])
         return Migration(changed, count), additions
 
-    def plan_migration(self, *, link: str | None = None) -> Migration:
+    def plan_migration(
+        self, *, link: str | None = None, unique: str | None = None
+    ) -> Migration:
         """Check the declared change without writing or running record rules.
 
+        For unique="field", scan existing values for duplicates.
         For link="field", check existing IDs and declared owners against
         the current database. The migration repeats this check under lock.
         """
         with self._database._transaction() as db:
-            plan, _ = self._migration(db, link)
+            plan, _ = self._migration(db, link, unique)
             if link is not None and plan.fields:
                 decode = json.JSONDecoder(object_pairs_hook=_unique_fields).decode
                 for (payload,) in db.execute(
@@ -749,9 +796,11 @@ class _Collection(_RecordShape[_T]):
         backup: str | Path | None = None,
         check_requirements: bool = False,
         link: str | None = None,
+        unique: str | None = None,
     ) -> Migration:
         """Backfill nullable or constant fields and allow extra choices in one transaction.
 
+        Use unique="field" to add one unique text key after reviewing duplicates.
         Use link="field" on its own to turn a stored integer into a declared
         Reference or add its archive flag while all linked targets are active.
         Keep the same integer values, nullability and revisions.
@@ -762,7 +811,7 @@ class _Collection(_RecordShape[_T]):
         """
         _outside_batch()
         with self._database._transaction(write=True) as db:
-            plan, additions = self._migration(db, link)
+            plan, additions = self._migration(db, link, unique)
             if not plan.fields:
                 return plan
             if plan.records and self._has_rules and check_requirements is not True:
@@ -796,7 +845,7 @@ class _Collection(_RecordShape[_T]):
                     previous = {k: v for k, v in data.items() if k not in plan.fields}
                     self._check_write(db, data, previous)
                     checked += 1
-                    if link is not None:
+                    if link is not None or unique is not None:
                         continue
                     encoded = json.dumps(
                         {key: self._wire(key, value) for key, value in data.items()},
@@ -878,7 +927,7 @@ class _Collection(_RecordShape[_T]):
             for key, value in changes.items():
                 object.__setattr__(proposed, key, value)
             encoded = self._encode(proposed)
-            self._check_payload(db, encoded, original)
+            self._check_payload(db, encoded, original, identifier)
             if self._embedded:
                 # The check and result see an independent copy, never the
                 # caller's mutable inputs. Do not call a record's __eq__.

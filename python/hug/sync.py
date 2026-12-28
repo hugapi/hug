@@ -9,7 +9,8 @@ from dataclasses import dataclass
 from datetime import UTC, datetime
 from uuid import uuid4
 
-from . import _linked, store
+from . import _linked, _unique, store
+from ._errors import InputError
 
 _LIMIT = 256 * 1024
 
@@ -166,6 +167,13 @@ def _check_scope(request, name, household, subject, codec):
         raise ValueError("Review the collection version and schema before syncing.")
 
 
+def _rejection(error):
+    result = {"state": "failed"}
+    if type(error) is _unique.Duplicate:
+        result["duplicate"] = error.field
+    return result
+
+
 class Authority:
     """One bounded document per household and collection. No implicit membership."""
 
@@ -239,6 +247,8 @@ class Authority:
             if isinstance(self._codec, _linked.Model):
                 try:
                     result = self._codec.apply(rows, op, _now())
+                except InputError as error:
+                    result = _rejection(error)
                 except (ValueError, TypeError, store.Conflict):
                     result = {"state": "failed"}
                 result["token"] = op["token"]
@@ -268,8 +278,18 @@ class Authority:
                 raise ValueError("Unknown operation.")
             try:
                 _validate(self._codec, values)
-            except (TypeError, ValueError):
-                result = {"token": op["token"], "state": "failed"}
+                _unique.check(
+                    self._codec,
+                    values,
+                    (other["values"] for other in rows if other["id"] != identifier),
+                )
+            except (TypeError, ValueError) as error:
+                result = (
+                    _rejection(error)
+                    if isinstance(error, InputError)
+                    else {"state": "failed"}
+                )
+                result["token"] = op["token"]
                 data["receipts"][key] = {"operation": op, "result": result}
                 return True, result
             row = {
@@ -422,6 +442,18 @@ class Replica:
                 raise ValueError(
                     "Unexpected acknowledgement. Keep the pending operation."
                 )
+            if "duplicate" in result:
+                codec = self._codec
+                if isinstance(codec, _linked.Model):
+                    codec = codec.tables[item["operation"]["table"]]
+                field = result["duplicate"]
+                if (
+                    result["state"] != "failed"
+                    or type(field) is not str
+                    or field not in codec._unique
+                ):
+                    raise ValueError("Invalid duplicate field.")
+                item["duplicate"] = field
             item["state"] = result["state"]
             self._save(version, data)
             version += 1
@@ -459,6 +491,11 @@ class Replica:
                         "The authority changed history. Review recovery before syncing."
                     )
             _validate(self._codec, row["values"])
+            _unique.check(
+                self._codec,
+                row["values"],
+                (other["values"] for other in rows if other["id"] != row["id"]),
+            )
         for item in data["operations"].values():
             if item["state"] == "confirmed" and (
                 item["id"] > len(rows)
@@ -504,7 +541,7 @@ class _LinkedReplica(Replica):
                 continue
             try:
                 self._codec.apply(rows, op, None)
-            except store.Conflict:
+            except (store.Conflict, InputError):
                 # The rejected parent is retained in operations, never relink it.
                 continue
         return rows
