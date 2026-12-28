@@ -390,6 +390,7 @@ def _render(
     json_inputs=(),
     required_only=False,
     tips=None,
+    function_name=None,
 ):
     if not (
         result
@@ -403,7 +404,9 @@ def _render(
 
         proposed = defaults(module, form)
         if proposed:
-            source = _render(module, form, tips=tips, **proposed)
+            source = _render(
+                module, form, tips=tips, function_name=function_name, **proposed
+            )
             note = "Proposed type conversion. Review before use or choose --result raw to keep the original value."
             if tips is not None:
                 tips.append(note)
@@ -516,7 +519,10 @@ def _render(
     asynchronous = (
         form.get("async", False) or "Requires asynchronous execution" in form["reason"]
     )
-    definition = ("async " if asynchronous else "") + f"def {name}"
+    wrapper = _identifier(function_name or name)
+    if wrapper.startswith("_"):
+        raise ValueError("Choose a public function name.")
+    definition = ("async " if asynchronous else "") + f"def {wrapper}"
     parameters = ", ".join(params)
     if len(parameters) > 60:
         parameters = "\n    " + ",\n    ".join(params) + ",\n"
