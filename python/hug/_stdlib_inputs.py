@@ -102,6 +102,49 @@ def _when(text):
     return None if text == "null" else datetime.fromisoformat(text)
 
 
+def _address(text):
+    from ipaddress import ip_address
+
+    if type(text) is not str or len(text) > 64 or "%" in text:
+        raise ValueError("enter one IPv4 or IPv6 address without a scope ID")
+    return ip_address(text)
+
+
+def _networks(items):
+    from ipaddress import ip_network
+
+    if type(items) is not list or not 1 <= len(items) <= 256:
+        raise ValueError('enter 1–256 addresses or networks, e.g. ["192.0.2.0/24"]')
+    networks = []
+    for index, item in enumerate(items):
+        try:
+            if type(item) is not str or len(item) > 64 or "%" in item:
+                raise ValueError
+            network = ip_network(item)
+        except ValueError:
+            raise ValueError(
+                f"item {index + 1} needs an address or aligned CIDR network"
+            ) from None
+        if networks and networks[0].version != network.version:
+            raise ValueError("use either IPv4 or IPv6 throughout the list")
+        networks.append(network)
+    return networks
+
+
+def _namespace(text):
+    import uuid
+
+    namespaces = {
+        "DNS": uuid.NAMESPACE_DNS,
+        "URL": uuid.NAMESPACE_URL,
+        "OID": uuid.NAMESPACE_OID,
+        "X500": uuid.NAMESPACE_X500,
+    }
+    if text not in namespaces:
+        raise ValueError("choose a UUID namespace")
+    return namespaces[text]
+
+
 def _normal(data):
     from statistics import NormalDist
     from sys import float_info
@@ -184,6 +227,9 @@ _fields("datetime", "datetime.combine", "date", _date)
 _fields("datetime", "datetime.combine", "time", _time)
 _fields("datetime", "timezone", "offset", _offset)
 _fields("datetime", "timezone.dst timezone.tzname timezone.utcoffset", "dt", _when)
+_fields("ipaddress", "summarize_address_range", "first last", _address)
+_fields("ipaddress", "collapse_addresses", "addresses", _networks)
+_fields("uuid", "uuid3 uuid5", "namespace", _namespace)
 _fields("statistics", "NormalDist.overlap", "other", _normal)
 
 
@@ -203,10 +249,16 @@ def adapt_field(module, operation, field):
     ):
         # Typecode selects either a number or a Unicode character.
         return dict(field, control="auto")
+    if module == "email._encoded_words" and field["name"] in {"bstring", "encoded"}:
+        return dict(field, control="utf8")
     rule = _rule(module, operation, field["name"])
+    if rule is _namespace:
+        return dict(field, control="choice", choices=["DNS", "URL", "OID", "X500"])
     if rule is None:
         return field
-    return dict(field, control="json" if rule in (_context, _normal) else "text")
+    return dict(
+        field, control="json" if rule in (_context, _normal, _networks) else "text"
+    )
 
 
 def convert_input(module, operation, key, value):

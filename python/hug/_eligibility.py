@@ -52,7 +52,7 @@ _EXPORTS = {
     ),
     "bz2": "compress decompress",
     "calendar": (
-        "isleap leapdays weekday monthrange monthcalendar month calendar "
+        "Calendar HTMLCalendar TextCalendar isleap leapdays weekday monthrange monthcalendar month calendar "
         "firstweekday timegm weekheader"
     ),
     "cgi": "parse_header",
@@ -64,7 +64,10 @@ _EXPORTS = {
     "collections": "Counter deque OrderedDict ChainMap UserDict UserList UserString",
     "colorsys": "hls_to_rgb hsv_to_rgb rgb_to_hls rgb_to_hsv rgb_to_yiq yiq_to_rgb",
     "copy": "copy deepcopy",
-    "csv": "DictReader reader list_dialects",
+    # Parse path spellings only. No lookup, loading or filesystem access.
+    "ctypes.macholib.dylib": "dylib_info",
+    "ctypes.macholib.framework": "framework_info",
+    "csv": "Sniffer DictReader reader list_dialects",
     "curses.ascii": (
         "alt ascii ctrl isalnum isalpha isascii isblank iscntrl isctrl isdigit "
         "isgraph islower ismeta isprint ispunct isspace isupper isxdigit unctrl"
@@ -72,8 +75,14 @@ _EXPORTS = {
     "dataclasses": "is_dataclass",
     "datetime": "date datetime time timedelta timezone",
     "decimal": "Decimal Context",
-    "difflib": "IS_CHARACTER_JUNK IS_LINE_JUNK get_close_matches ndiff unified_diff context_diff restore",
+    "difflib": "Differ HtmlDiff SequenceMatcher IS_CHARACTER_JUNK IS_LINE_JUNK get_close_matches ndiff unified_diff context_diff restore",
+    "dis": "pretty_flags",
     "doctest": "script_from_examples",
+    # Fixed RFC 2047 transforms, never the charset-selecting decoder.
+    "email._encoded_words": "decode_q encode_b encode_q len_b len_q",
+    "email._parseaddr": "quote",
+    "email.message": "Message",
+    "email.parser": "Parser",
     "email": "message_from_bytes message_from_string",
     "email.base64mime": "body_encode decode header_encode header_length",
     "email.charset": "Charset",
@@ -101,6 +110,8 @@ _EXPORTS = {
     "encodings.utf_7": "decode",
     "encodings.utf_8": "decode",
     "encodings.utf_8_sig": "encode decode",
+    "encodings.utf_16": "IncrementalEncoder",
+    "encodings.utf_32": "IncrementalEncoder",
     "encodings.utf_16_be": "decode",
     "encodings.utf_16_le": "decode",
     "encodings.utf_32_be": "decode",
@@ -110,6 +121,7 @@ _EXPORTS = {
     "fnmatch": "filter fnmatch fnmatchcase translate",
     "fractions": "Fraction",
     "genericpath": "commonprefix",
+    "graphlib": "TopologicalSorter",
     "getopt": "getopt",
     "glob": "escape",
     "heapq": "merge nlargest nsmallest heappop heappushpop heapreplace",
@@ -117,9 +129,11 @@ _EXPORTS = {
     "html": "escape unescape",
     "imaplib": "Int2AP ParseFlags",
     "importlib.util": "resolve_name",
+    "importlib.metadata._itertools": "always_iterable unique_everseen",
     "inspect": "cleandoc getblock indentsize isclass isfunction ismethod ismodule isawaitable",
+    "io": "BytesIO StringIO",
     "ipaddress": (
-        "ip_address ip_network ip_interface IPv4Address IPv6Address IPv4Network "
+        "collapse_addresses summarize_address_range ip_address ip_network ip_interface IPv4Address IPv6Address IPv4Network "
         "IPv6Network IPv4Interface IPv6Interface v4_int_to_packed v6_int_to_packed"
     ),
     "itertools": (
@@ -127,7 +141,8 @@ _EXPORTS = {
         "compress count cycle groupby islice pairwise permutations product repeat tee zip_longest"
     ),
     "json": "loads dumps",
-    "json.encoder": "encode_basestring encode_basestring_ascii",
+    "json.decoder": "JSONDecoder",
+    "json.encoder": "JSONEncoder encode_basestring encode_basestring_ascii",
     "keyword": "iskeyword issoftkeyword",
     "locale": "normalize",
     "logging": "getLevelName",
@@ -150,10 +165,10 @@ _EXPORTS = {
     "pathlib": "PurePath PurePosixPath PureWindowsPath",
     "platform": "system_alias",
     "plistlib": "dumps",
-    "pprint": "pformat isreadable isrecursive saferepr",
+    "pprint": "PrettyPrinter pformat isreadable isrecursive saferepr",
     "quopri": "decodestring encodestring",
-    "re": "escape findall finditer fullmatch match search split sub subn",
-    "reprlib": "repr",
+    "re": "compile escape findall finditer fullmatch match search split sub subn",
+    "reprlib": "Repr repr",
     "shlex": "join quote split",
     "smtplib": "quoteaddr quotedata",
     "socket": "CMSG_LEN CMSG_SPACE inet_aton inet_ntoa inet_ntop inet_pton htonl htons ntohl ntohs",
@@ -168,14 +183,14 @@ _EXPORTS = {
         "linear_regression mean median median_grouped median_high median_low mode "
         "multimode pstdev pvariance quantiles stdev variance"
     ),
-    "string": "capwords Template",
+    "string": "Formatter capwords Template",
     "stringprep": (
         "in_table_a1 in_table_b1 in_table_c11 in_table_c11_c12 in_table_c12 "
         "in_table_c21 in_table_c21_c22 in_table_c22 in_table_c3 in_table_c4 "
         "in_table_c5 in_table_c6 in_table_c7 in_table_c8 in_table_c9 "
         "in_table_d1 in_table_d2 map_table_b2 map_table_b3"
     ),
-    "struct": "calcsize pack unpack unpack_from iter_unpack",
+    "struct": "Struct calcsize pack unpack unpack_from iter_unpack",
     "sys": "getdefaultencoding",
     "textwrap": "TextWrapper dedent fill indent shorten wrap",
     "time": "gmtime",
@@ -202,10 +217,10 @@ _EXPORTS = {
         "urlencode urlparse urlsplit urljoin parse_qs parse_qsl urldefrag "
         "urlunsplit urlunparse unwrap"
     ),
-    "uuid": "UUID",
+    "uuid": "UUID uuid3 uuid5",
     "wsgiref.util": "guess_scheme request_uri application_uri is_hop_by_hop shift_path_info",
     "xml.etree.ElementPath": "xpath_tokenizer",
-    "xml.etree.ElementTree": "QName",
+    "xml.etree.ElementTree": "Element QName",
     "xml.parsers.expat": "ErrorString",
     "xml.sax.saxutils": "escape unescape quoteattr",
     "xmlrpc.client": "escape",
@@ -337,6 +352,8 @@ _MEMBERS = {
     ("email.policy", "EmailPolicy"): "header_source_parse header_max_count",
     # Stateless codecs only, with fixed conversions. Stream readers,
     # registry lookups and codecs that always raise stay out.
+    ("encodings.utf_16", "IncrementalEncoder"): "encode",
+    ("encodings.utf_32", "IncrementalEncoder"): "encode",
     ("encodings.ascii", "Codec"): "encode decode",
     ("encodings.base64_codec", "Codec"): "encode decode",
     ("encodings.charmap", "Codec"): "encode decode",
