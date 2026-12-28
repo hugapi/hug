@@ -37,6 +37,16 @@ class ObjectWrapperTests(unittest.TestCase):
         self.assertNotIn("Traceback", process.stderr)
         return process.stdout.strip()
 
+    def test_variadic_help_separates_positional_values_from_json(self):
+        help_text = self.command("run", "pathlib.PurePath", "--help")
+        self.assertIn(
+            "separate arguments or --args followed by a JSON array", help_text
+        )
+        self.assertEqual(
+            self.command("run", "pathlib.PurePath", "one", "two"),
+            self.command("run", "pathlib.PurePath", "--args", '["one","two"]'),
+        )
+
     def test_fresh_mutation_wrapper_keeps_return_and_changed_collection(self):
         for name, args, expected in (
             ("builtins.list.sort", {"new_iterable": "[2,1]"}, [1, 2]),
@@ -187,6 +197,10 @@ class Widget:
             return source, runpy.run_path(str(path))["pick"]
 
         with patch.object(_installed, "_roots", return_value=(self.root,)):
+            with self.assertRaisesRegex(
+                ValueError, "hug adapt widgets.Widget --field value --preview"
+            ):
+                _adapt._select("widgets.Widget.value", construct=True)
             source, read = preview("--field", "value")
             text_source, convert = preview("--result", "text")
         self.assertIn("descriptor", source)

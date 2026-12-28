@@ -62,6 +62,27 @@ def _select(target, *, construct=False):
         if form["name"] == explorer.symbol:
             if form["kind"] in {"method", "property"}:
                 if form["reason"]:
+                    if form["kind"] == "property" and explorer.external:
+                        owner, _, field = target.rpartition(".")
+                        constructor = next(
+                            (
+                                item
+                                for item in data["symbols"]
+                                if item["name"] == owner.rsplit(".", 1)[-1]
+                            ),
+                            None,
+                        )
+                        if (
+                            constructor
+                            and not constructor["reason"]
+                            and not constructor.get("requires_own_interface")
+                            and not _hidden(field)
+                            and not _hide_default(field)
+                        ):
+                            raise ValueError(
+                                f"{form['reason']} Reading a property can run code. "
+                                f"Review with hug adapt {owner} --field {field} --preview."
+                            )
                     raise ValueError(form["reason"])
                 if not construct:
                     raise ValueError("Review construction with --construct --preview.")

@@ -187,6 +187,11 @@ def main(action, target, *words):
                     "·",
                     "required" if field["required"] else "optional",
                 )
+                if field["kind"] == "VAR_POSITIONAL":
+                    print(
+                        f"    Supply separate arguments or --{name.replace('_', '-')} "
+                        "followed by a JSON array."
+                    )
                 for detail in type_details(field):
                     print("    " + detail)
             for detail in type_details(form.get("return_type", {})):
