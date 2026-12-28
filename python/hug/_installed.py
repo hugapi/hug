@@ -96,23 +96,30 @@ def resolve(target):
     if not entries:
         raise ValueError(f"Unknown installed module: {target}")
     module = entries[-1]["name"]
-    # A package may define a function named like a child file (pendulum.date).
-    # A longer target still explicitly addresses a member of that child.
-    if module == target and len(entries) > 1 and entries[-2]["kind"] == "package":
+    member = target[len(module) + 1 :]
+    if len(entries) > 1 and entries[-2]["kind"] == "package":
         parent, _, name = module.rpartition(".")
-        if any(
-            s["name"] == name
-            and s["kind"] in ("function", "class")
-            and (
-                "defined_in" not in s
-                or s.get("conditional_origins")
-                or s.get("original") == name
-                and s["defined_in"] != module
-            )
-            for s in describe(parent)["symbols"]
-        ):
-            return parent, name
-    return module, target[len(module) + 1 :]
+        # Prefer a real child declaration. A package may also export a
+        # class under its submodule's name (pkg.reader.reader -> pkg.reader).
+        if member:
+            if "." in member:
+                return module, member
+            child = {s["name"] for s in describe(module)["symbols"]}
+            if member in child or name + "." + member not in child:
+                return module, member
+        public = name + "." + member if member else name
+        for symbol in describe(parent)["symbols"]:
+            if symbol["name"] != public:
+                continue
+            if not member and symbol["kind"] in ("function", "class"):
+                return parent, public
+            if (
+                member
+                and symbol.get("defined_in") == module
+                and symbol.get("original") == public
+            ):
+                return parent, public
+    return module, member
 
 
 def _entries(module):

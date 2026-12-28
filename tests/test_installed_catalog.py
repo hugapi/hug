@@ -273,3 +273,28 @@ class Child(Base): pass
         self.assertEqual(forms["escape"]["signature"], "(text)")
         for name in ("hidden", "required", "gap", "Base", "Child"):
             self.assertTrue(forms[name]["requires_own_interface"])
+
+    def test_reexported_class_sharing_child_name(self):
+        self.write("catalogsample/__init__.py", "from .reader import reader")
+        self.write(
+            "catalogsample/reader.py",
+            """
+class reader:
+    def parse(self, text): return text
+    def other(self): pass
+def other(): pass
+raise AssertionError
+""",
+        )
+        self.assertEqual(
+            _installed.resolve("catalogsample.reader"), ("catalogsample", "reader")
+        )
+        self.assertEqual(
+            _installed.resolve("catalogsample.reader.parse"),
+            ("catalogsample", "reader.parse"),
+        )
+        self.assertEqual(
+            _installed.resolve("catalogsample.reader.other"),
+            ("catalogsample.reader", "other"),
+        )
+        self.assertNotIn("catalogsample", sys.modules)
