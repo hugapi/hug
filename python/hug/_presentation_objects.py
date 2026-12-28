@@ -11,7 +11,7 @@ import io
 import pathlib
 import sys
 import types
-from collections import Counter
+from collections import Counter, OrderedDict, deque
 from itertools import islice
 
 from ._explorer_call import _declared, _stored, _visible_field
@@ -85,10 +85,41 @@ def _numpy_scalar(cls):
     )
 
 
+def _image_type(cls):
+    return cls is _loaded("PIL.Image", "Image") or any(
+        cls is _loaded(f"PIL.{name}ImagePlugin", f"{name}ImageFile")
+        for name in ("Png", "Jpeg", "Gif", "Bmp", "WebP", "Tiff")
+    )
+
+
+def _timestamp(value):
+    # Never ask an arbitrary tzinfo implementation for its offset.
+    zone = value.tzinfo
+    if (
+        zone is None
+        or type(zone) is dt.timezone
+        or type(zone) is _loaded("zoneinfo", "ZoneInfo")
+    ):
+        return value.isoformat()
+    return f"{value.year:04}-{value.month:02}-{value.day:02} · custom time zone"
+
+
 def _cell(value):
     cls = type(value)
     if cls is str:
         return _clip(value)
+    if cls is _loaded("pandas", "Timestamp"):
+        return _timestamp(value)
+    if cls is _loaded("pandas", "Timedelta") or cls is _loaded("uuid", "UUID"):
+        return str(value)
+    if (
+        cls is _loaded("fractions", "Fraction")
+        and type(value.numerator) is int
+        and type(value.denominator) is int
+    ):
+        return _cell(value.numerator) + "/" + _cell(value.denominator)
+    if value is not None and value is _loaded("pandas", "NaT"):
+        return "NaT"
     if cls is decimal.Decimal:
         return _clip(str(value))
     if cls is int and value.bit_length() > 1024:
@@ -116,8 +147,8 @@ def _hidden(key):
 def _tree(value, depth, budget, *, start=0, limit=20):
     budget[0] -= 1
     cls = type(value)
-    mapping = cls is dict or cls is Counter
-    if not mapping and not any(cls is t for t in (list, tuple, set, frozenset)):
+    mapping = cls is dict or cls is Counter or cls is OrderedDict
+    if not mapping and not any(cls is t for t in (list, tuple, set, frozenset, deque)):
         return _cell(value)
     if depth == 0 or budget[0] <= 0:
         return f"‹{type_name(value)} · {len(value)}›"
@@ -240,7 +271,17 @@ def _preview(value, start, limit):
             "offset": start,
             "rows": [[_clip(p)] for p in value.parts[start:end]],
         }
-    if cls is _loaded("PIL.Image", "Image"):
+    if cls is _loaded("uuid", "UUID"):
+        return {"kind": "text", "text": _cell(value)}
+    if cls is _loaded("fractions", "Fraction"):
+        return {"kind": "number", "text": _cell(value)}
+    if (
+        cls is _loaded("pandas", "Timestamp")
+        or cls is _loaded("pandas", "Timedelta")
+        or (value is not None and value is _loaded("pandas", "NaT"))
+    ):
+        return {"kind": "temporal", "text": _cell(value)}
+    if _image_type(cls):
         return _image(value)
     if _pint_type(cls, "Unit"):
         return {"kind": "unit", "text": _clip(str(value))}
@@ -270,8 +311,17 @@ def _preview(value, start, limit):
             elif type(child) is _loaded("bs4.element", "NavigableString"):
                 rows.append(["Text", str.__getitem__(child, slice(0, 160))])
         return _table(["Node", "Content"], rows, len(children), start)
-    if cls is _loaded("pandas", "Series"):
+    if cls is _loaded("pandas", "DatetimeIndex"):
         if _hidden(value.name):
+            return {"kind": "opaque", "text": "Index · private field hidden"}
+        return _table(
+            ["Position", _cell(value.name) if value.name is not None else "Time"],
+            [[str(i), _cell(v)] for i, v in enumerate(value[start:end], start)],
+            len(value),
+            start,
+        )
+    if cls is _loaded("pandas", "Series"):
+        if _hidden(value.name) or any(_hidden(name) for name in value.index.names):
             return {"kind": "opaque", "text": "Series · private column hidden"}
         page = value.iloc[start:end]
         return _table(
@@ -284,14 +334,58 @@ def _preview(value, start, limit):
         fields = [
             (i, _cell(c)) for i, c in enumerate(value.columns[:24]) if not _hidden(c)
         ]
-        rows = [
-            [_cell(c) for c in row]
-            for row in value.iloc[start:end, [i for i, _ in fields]].itertuples(
-                index=False, name=None
-            )
-        ]
-        return _table([c for _, c in fields], rows, len(value), start)
+        index = value.index
+        implicit = (
+            type(index) is _loaded("pandas", "RangeIndex")
+            and index.start == 0
+            and index.step == 1
+            and index.name is None
+        )
+        multi = type(index) is _loaded("pandas", "MultiIndex")
+        names = list(islice(index.names, 8)) if multi else [index.name]
+        levels = (
+            []
+            if implicit
+            else [
+                (
+                    i,
+                    _cell(name)
+                    if name is not None
+                    else "Index"
+                    if not multi
+                    else f"Level {i + 1}",
+                )
+                for i, name in enumerate(names)
+                if not _hidden(name)
+            ]
+        )
+        rows = []
+        page = value.iloc[start:end, [i for i, _ in fields]]
+        for position, row in enumerate(page.itertuples(index=False, name=None)):
+            prefix = []
+            if levels:
+                key = index[start + position]
+                labels = key if multi else (key,)
+                prefix = [
+                    "…" if _hidden(labels[i]) else _cell(labels[i]) for i, _ in levels
+                ]
+            rows.append(prefix + [_cell(c) for c in row])
+        return _table([c for _, c in levels + fields], rows, len(value), start)
     if cls is _loaded("numpy", "ndarray"):
+        if value.ndim == 2 and value.shape[1]:
+            width = min(value.shape[1], 24)
+            return {
+                "kind": "array",
+                "text": f"Shape {value.shape} · {value.dtype.kind}"
+                + (" · first 24 columns" if value.shape[1] > width else ""),
+                "columns": ["Row", *[str(i) for i in range(width)]],
+                "count": value.shape[0],
+                "offset": start,
+                "rows": [
+                    [str(i), *(_cell(c) for c in row)]
+                    for i, row in enumerate(value[start:end, :width].tolist(), start)
+                ],
+            }
         return {
             "kind": "array",
             "text": f"Shape {value.shape} · {value.dtype.kind}",
@@ -327,7 +421,10 @@ def _preview(value, start, limit):
     fields = _fields(value)
     if type(fields) is dict:
         value = fields
-    if any(type(value) is t for t in (list, dict, tuple, set, frozenset, Counter)):
+    if any(
+        type(value) is t
+        for t in (list, dict, tuple, set, frozenset, Counter, deque, OrderedDict)
+    ):
         tree = _tree(value, 4, [120], start=start, limit=limit)
         return {
             "kind": "tree",
