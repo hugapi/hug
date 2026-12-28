@@ -339,7 +339,12 @@ class Explorer:
                     or f"No static declaration for {target}. Browse {module} or write an explicit wrapper."
                 )
             data = {**data, "symbols": symbols}
+        children = []
+        if not self.symbol and self.external:
+            children = [name for name in self.modules if name.startswith(module + ".")]
         return {
+            "version": 2,
+            "children": children,
             "target": target,
             "module": module,
             "external": self.external,

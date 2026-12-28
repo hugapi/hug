@@ -177,7 +177,12 @@ for directory in Path(sys.executable).parents[:2]:
     if (directory / "pyvenv.cfg").is_file():
         sys.prefix = sys.exec_prefix = str(directory)
         break
-sys.path.extend(site.getsitepackages([sys.prefix]))
+packages = site.getsitepackages([sys.prefix])
+if not any((Path(root) / "hug" / "__init__.py").is_file() for root in packages):
+    print(f"hug: Hug is missing from {sys.executable}. Install Hug alongside the library "
+          "or set HUG_PYTHON to an interpreter with both installed.", file=sys.stderr)
+    sys.exit(2)
+sys.path.extend(packages)
 runpy.run_module(sys.argv.pop(1), run_name="__main__", alter_sys=True)
 "#,
         module,

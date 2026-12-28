@@ -17,6 +17,22 @@ def describe(target):
     return explorer, dict(form, **data)
 
 
+def _installed(query, words):
+    from ._distributions import discover
+
+    distributions = discover(query)
+    if words == ("--json",):
+        print(json.dumps({"version": 2, "distributions": distributions}))
+        return
+    if not distributions:
+        print(
+            "No matching distributions. Check HUG_PYTHON or try hug library --installed."
+        )
+    for item in distributions:
+        commands = ", ".join("hug library " + root for root in item["roots"])
+        print(item["name"], "·", commands or "No visible public import root.")
+
+
 def _catalog(target, words, only):
     from .library import forms
 
@@ -24,7 +40,7 @@ def _catalog(target, words, only):
         data = forms(target)
     except ValueError as error:
         raise ValueError(
-            f"{error}\nCheck the selected interpreter or choose --root DIRECTORY. See hug library --help."
+            f"{error}\nTry hug library --installed or choose --root DIRECTORY. See hug library --help."
         ) from error
     if only and data.get("module", target) == target:
         raise ValueError(
@@ -40,6 +56,8 @@ def _catalog(target, words, only):
             print(entry["name"], entry["reason"])
         return
     print(data["module"], "·", data["origin"])
+    for child in data["children"]:
+        print("  hug library", child)
     for item in data["symbols"]:
         print(
             item["name"] + item["signature"],
@@ -130,6 +148,8 @@ def _inputs(fields, words):
 
 
 def main(action, target, *words):
+    if action == "installed":
+        return _installed(target, words)
     if action in ("forms", "only"):
         return _catalog(target, words, action == "only")
     explorer, form = describe(target)

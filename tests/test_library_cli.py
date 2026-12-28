@@ -2,6 +2,7 @@
 
 import json
 import os
+import shutil
 import subprocess
 import sys
 import tempfile
@@ -69,6 +70,75 @@ class LibraryCommand(unittest.TestCase):
         )
         self.assertEqual(result.returncode, status, result)
         return result.stderr if status else result.stdout
+
+    def test_distribution_to_public_child_is_inert(self):
+        info = self.site / "example_tools-1.dist-info"
+        info.mkdir()
+        self.addCleanup(shutil.rmtree, info)
+        (info / "METADATA").write_text("Name: Example-Tools\n")
+        (info / "RECORD").write_text(
+            'samplekit/__init__.py,,\n"samplekit/parts.py",,\n'
+            "../outside.py,,\n_private.py,,\nmissing.py,,\n"
+        )
+        listing = json.loads(self.cli("library", "--installed", "--json"))
+        self.assertEqual(listing["version"], 2)
+        self.assertIn(
+            {"name": "Example-Tools", "roots": ["samplekit"]},
+            listing["distributions"],
+        )
+        (info / "RECORD").unlink()
+        (info / "top_level.txt").write_text("samplekit\n_private\n../escape\n")
+        for query in ("example_tools", "SAMPLEKIT"):
+            self.assertIn(
+                "Example-Tools · hug library samplekit",
+                self.cli("library", "--installed", query),
+            )
+        self.assertIn("hug library samplekit.parts", self.cli("library", "samplekit"))
+        package = json.loads(self.cli("library", "samplekit", "--json"))
+        self.assertEqual(package["version"], 2)
+        self.assertEqual(package["children"], ["samplekit.parts"])
+        child = json.loads(self.cli("library", package["children"][0], "--json"))
+        self.assertIn("scale", {symbol["name"] for symbol in child["symbols"]})
+        self.assertEqual(child["children"], [])
+        for flag in ("--trust-library", "--source-only", "--search", "--inspect"):
+            self.cli("library", "--installed", flag, status=2)
+        (self.cwd / "samplekit.py").touch()
+        self.assertNotIn("hug library samplekit", self.cli("library", "--installed"))
+        self.assertFalse((self.cwd / "imported").exists())
+        self.assertFalse((self.cwd / "site-ran").exists())
+
+    def test_children_stop_at_one_public_level(self):
+        tools = self.site / "samplekit/tools"
+        tools.mkdir()
+        self.addCleanup(shutil.rmtree, tools)
+        (tools / "__init__.py").write_text("raise AssertionError")
+        (tools / "nested.py").write_text("raise AssertionError")
+        (tools / "_private.py").write_text("raise AssertionError")
+        (tools / "linked.py").symlink_to(tools / "nested.py")
+        parent = json.loads(self.cli("library", "samplekit", "--json"))
+        self.assertEqual(parent["children"], ["samplekit.parts", "samplekit.tools"])
+        child = json.loads(self.cli("library", "samplekit.tools", "--json"))
+        self.assertEqual(child["children"], ["samplekit.tools.nested"])
+        self.assertFalse((self.cwd / "imported").exists())
+
+    def test_plain_virtual_environment_explains_missing_hug(self):
+        prefix = self.cwd / "plain"
+        venv.EnvBuilder(with_pip=False, symlinks=True).create(prefix)
+        env = dict(os.environ, VIRTUAL_ENV=str(prefix))
+        env.pop("HUG_PYTHON", None)
+        for name in ("--installed", "samplekit"):
+            result = subprocess.run(
+                [HUG, "library", name],
+                check=False,
+                cwd=self.cwd,
+                env=env,
+                capture_output=True,
+                text=True,
+                timeout=15,
+            )
+            self.assertEqual(result.returncode, 2)
+            self.assertIn("HUG_PYTHON", result.stderr)
+            self.assertNotIn("Traceback", result.stderr)
 
     def test_constructor_defaults_leave_room_for_method_operands(self):
         for target, inputs, expected in (

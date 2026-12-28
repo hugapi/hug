@@ -430,6 +430,23 @@ pub fn run(mut args: impl Iterator<Item = String>) -> Result<u8, String> {
     if target == "--builtins" {
         return builtins::run(args);
     }
+    if target == "--installed" {
+        let mut query = None;
+        let mut json = false;
+        for arg in args {
+            match arg.as_str() {
+                "--json" if !json => json = true,
+                value if query.is_none() && !value.starts_with('-') => query = Some(arg),
+                _ => return Err("Use hug library --installed [QUERY] [--json].".into()),
+            }
+        }
+        let mut command = super::catalog(&interpreter()?, "hug._library_cli");
+        command.args(["installed", query.as_deref().unwrap_or_default()]);
+        if json {
+            command.arg("--json");
+        }
+        return super::launch(command, std::iter::empty());
+    }
     let query = if target == "--search" {
         Some(args.next().ok_or(usage)?)
     } else {

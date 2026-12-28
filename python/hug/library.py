@@ -53,7 +53,11 @@ def forms(target: str) -> dict[str, Any]:
         )
     explorer = Explorer(target)
     if target == "stdlib":
-        return {"target": target, "modules": list(explorer.modules.values())}
+        return {
+            "version": 2,
+            "target": target,
+            "modules": list(explorer.modules.values()),
+        }
     return explorer.catalog()
 
 
