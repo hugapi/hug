@@ -41,6 +41,7 @@ def sandbox(launcher, projects, *, scenario="interrupt", chromium=None):
         "connections": "rehearse_connections_native.py",
         "linked": "rehearse_linked_native.py",
         "replica": "rehearse_replica_native.py",
+        "unique": "rehearse_unique_native.py",
         "multi": "rehearse_multi_native.py",
         "move": "rehearse_move_native.py",
         "measure": "rehearse_measure_native.py",
@@ -82,6 +83,7 @@ def sandbox(launcher, projects, *, scenario="interrupt", chromium=None):
         "projection",
         "linked",
         "replica",
+        "unique",
         "multi",
         "move",
         "measure",
@@ -111,6 +113,7 @@ def sandbox(launcher, projects, *, scenario="interrupt", chromium=None):
         "caption",
         "linked",
         "replica",
+        "unique",
         "multi",
         "move",
     }:
