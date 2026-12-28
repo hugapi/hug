@@ -368,6 +368,11 @@ class _Pane extends StatelessWidget {
         if (trace == null) continue;
         final item = trace.current;
         final fallback = trace.inherited;
+        final count = trace.declarations.length;
+        final name = token.value.toLowerCase();
+        String describe(Declaration value) =>
+            '${sourceValue(token.key, value.value)} from ${value.owner} · ${value.rule}';
+        var expanded = false;
         final small = Theme.of(context).textTheme.bodySmall;
         yield Column(
           crossAxisAlignment: CrossAxisAlignment.start,
@@ -377,9 +382,31 @@ class _Pane extends StatelessWidget {
             Text(
               fallback == null
                   ? 'Inherits automatic'
-                  : 'Inherits ${sourceValue(token.key, fallback.value)} from ${fallback.owner} · ${fallback.rule}',
+                  : 'Inherits ${describe(fallback)}',
               style: small,
             ),
+            if (count > 2)
+              StatefulBuilder(
+                builder: (context, redraw) => Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    TextButton.icon(
+                      onPressed: () => redraw(() => expanded = !expanded),
+                      icon: Icon(
+                        expanded ? Icons.expand_less : Icons.expand_more,
+                      ),
+                      label: Text(
+                        expanded
+                            ? 'Hide earlier $name sources'
+                            : 'Show all $count $name sources',
+                      ),
+                    ),
+                    if (expanded)
+                      for (final earlier in trace.declarations.skip(2))
+                        Text(describe(earlier), style: small),
+                  ],
+                ),
+              ),
           ],
         );
       }

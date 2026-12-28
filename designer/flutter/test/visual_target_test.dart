@@ -95,6 +95,66 @@ Future<void> menu(WidgetTester t, int pane, String label, String value) async {
 
 void main() {
   testWidgets(
+    'Style history follows the active preview and leaves the draft alone',
+    (t) async {
+      final host = Host();
+      host.blocks.single['style']['shared'] = <String, int>{'spacing': 21};
+      await host.mount(t);
+      expect(spacing(t, 0), 21);
+      await t.tap(find.byTooltip('Preview 1 style sources'));
+      await t.pumpAndSettle();
+      expect(
+        find.text('Inherits 18 px from library.py · web+linux'),
+        findsOneWidget,
+      );
+      final earlier = find.text('9 px from project · shared');
+      expect(earlier, findsNothing);
+      final reveal = find.text('Show all 3 spacing sources');
+      await t.ensureVisible(reveal);
+      await t.tap(reveal);
+      await t.pumpAndSettle();
+      expect(earlier, findsOneWidget);
+      expect(find.textContaining('native+windows'), findsNothing);
+      expect(find.textContaining('Private data'), findsNothing);
+      await t.tap(find.text('Hide earlier spacing sources'));
+      await t.pumpAndSettle();
+      expect(earlier, findsNothing);
+      await t.tap(find.text('Close'));
+      await t.pumpAndSettle();
+      expect(host.changes, isEmpty);
+    },
+  );
+
+  test('Equal values from different scopes remain distinct through reset', () {
+    final layers = <Data>[
+      for (final scope in [
+        'project',
+        'books',
+        'books/lib.py',
+        'books/lib.py:home',
+        'Shelf',
+        'Shelf',
+      ])
+        {
+          'scope': scope,
+          'rules': <String, dynamic>{
+            'shared': <String, dynamic>{'scale': 110},
+            'wide': <String, dynamic>{'scale': 130},
+            'native+narrow': <String, dynamic>{'scale': 125},
+          },
+        },
+    ];
+    final axes = {'native', 'narrow'};
+    final steps = traceSources(layers, axes)['scale']!.declarations;
+    expect(steps.length, 12);
+    for (final step in steps) {
+      expect(resolveAppearance(layers, axes)['scale'], step.value);
+      (layers[step.index]['rules'] as Data).remove(step.rule);
+    }
+    expect(resolveAppearance(layers, axes), isEmpty);
+  });
+
+  testWidgets(
     'Style sources reveal the next width without editing either pane',
     (t) async {
       final host = Host();

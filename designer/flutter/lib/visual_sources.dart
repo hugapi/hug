@@ -1,4 +1,4 @@
-import 'appearance.dart' show resolveAppearance;
+import 'appearance.dart' show matchingAppearanceRules;
 import 'controls.dart' show hugSiteSpacing;
 import 'projection.dart';
 
@@ -30,37 +30,34 @@ String axisSummary(Object value) {
 }
 
 typedef Declaration = ({int index, String owner, String rule, Object value});
-typedef SourceTrace = ({Declaration current, Declaration? inherited});
 
-/// Reset one winning declaration per property, then let the renderer pick
-/// the next match. Scopes can have identical human-readable labels.
+class SourceTrace {
+  SourceTrace(List<Declaration> matching)
+    : declarations = List.unmodifiable(matching.reversed);
+
+  // Winning declaration first. Equal values at different scopes still matter
+  // when one is removed or its parent is edited.
+  final List<Declaration> declarations;
+  Declaration get current => declarations.first;
+  Declaration? get inherited => declarations.elementAtOrNull(1);
+}
+
 Map<String, SourceTrace> traceSources(List<Data> layers, Set<String> axes) {
-  Map<String, Declaration> resolve(Map<String, Declaration> skip) =>
-      resolveAppearance([
-        for (final (index, layer) in layers.indexed)
-          {
-            'rules': {
-              for (final rule in (layer['rules'] as Data).entries)
-                rule.key: <String, dynamic>{
-                  for (final token in (rule.value as Data).entries)
-                    if (skip[token.key]?.index != index ||
-                        skip[token.key]?.rule != rule.key)
-                      token.key: (
-                        index: index,
-                        owner: layer['scope'] as String,
-                        rule: rule.key,
-                        value: token.value as Object,
-                      ),
-                },
-            },
-          },
-      ], axes).cast<String, Declaration>();
-  final winners = resolve({});
-  final inherited = resolve(winners);
-  return {
-    for (final e in winners.entries)
-      e.key: (current: e.value, inherited: inherited[e.key]),
-  };
+  final history = <String, List<Declaration>>{};
+  for (final (index, layer) in layers.indexed) {
+    final rules = layer['rules'] as Data;
+    for (final rule in matchingAppearanceRules(rules.keys, axes)) {
+      for (final token in (rules[rule] as Data).entries) {
+        (history[token.key] ??= []).add((
+          index: index,
+          owner: layer['scope'] as String,
+          rule: rule,
+          value: token.value as Object,
+        ));
+      }
+    }
+  }
+  return history.map((key, items) => MapEntry(key, SourceTrace(items)));
 }
 
 const styleNames = {
