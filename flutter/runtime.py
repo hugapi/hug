@@ -661,6 +661,9 @@ class Session:
                     ],
                 },
             }
+        # Presentation only. The function still returns its full text or data.
+        if records and "caption" in records:
+            value = records.pop("caption")
         return {
             **({"images": images} if images else {}),
             **({"records": records} if records else {}),

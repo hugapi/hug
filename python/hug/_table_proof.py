@@ -19,14 +19,15 @@ def capture_table():
         records.update(batch)
 
 
-def preview_table(rows: list[dict]) -> bool:
-    """Show public rows beside a local Flutter or terminal form result.
+def preview_table(rows: list[dict], *, caption: str | None = None) -> None:
+    """Experimental display of public rows on a local Flutter or terminal form.
 
     Pass 1–100 plain dictionaries with the same 1–16 public keys in order.
     Project only values intended for the caller. Cells can contain printable
     text (up to 256 characters), numbers, booleans or None. The whole preview
-    may contain up to 8192 characters. Return False for unsupported tables,
-    a second table or other hosts, so the caller can provide a text version.
+    may contain up to 8192 characters. A caption of up to 2048 characters
+    replaces the displayed result text when the table is shown. Always
+    return the same useful result. Unsupported previews are ignored.
     """
     records = _current.get()
     if (
@@ -35,7 +36,13 @@ def preview_table(rows: list[dict]) -> bool:
         or type(rows) is not list
         or not 1 <= len(rows) <= 100
     ):
-        return False
+        return
+    if caption is not None and (
+        type(caption) is not str
+        or not 1 <= len(caption) <= 2048
+        or not all(line.isprintable() for line in caption.split("\n"))
+    ):
+        return
     from ._presentation_objects import _hidden
 
     columns = []
@@ -43,7 +50,7 @@ def preview_table(rows: list[dict]) -> bool:
     remaining = 8192
     for row in rows:
         if type(row) is not dict or not 1 <= len(row) <= 16:
-            return False
+            return
         if any(
             type(key) is not str
             or not 1 <= len(key) <= 64
@@ -53,31 +60,32 @@ def preview_table(rows: list[dict]) -> bool:
             or _hidden(key)
             for key in row
         ):
-            return False
+            return
         if not columns:
             columns = list(row)
             remaining -= sum(map(len, columns))
         elif list(row) != columns:
-            return False
+            return
         line = []
         for value in row.values():
             if type(value) is str:
                 if len(value) > 256 or not value.isprintable():
-                    return False
+                    return
             elif type(value) is int:
                 if value.bit_length() > 512:
-                    return False
+                    return
             elif (
                 value is not None
                 and type(value) is not bool
                 and type(value) is not float
             ):
-                return False
+                return
             text = "" if value is None else str(value)
             remaining -= len(text)
             if remaining < 0:
-                return False
+                return
             line.append(text)
         cells.append(line)
     records.update(columns=columns, rows=cells)
-    return True
+    if caption is not None:
+        records["caption"] = caption

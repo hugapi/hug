@@ -12,13 +12,13 @@ from hug._table_proof import capture_table
 class TableProof(unittest.TestCase):
     def test_snapshot_keeps_public_order_and_one_submission(self):
         row = {"item": "Cup", "units": 2, "available": True, "discount": None}
-        self.assertFalse(hug.preview_table([row]))
+        hug.preview_table([row])
         with capture_table() as records:
-            self.assertTrue(hug.preview_table([row]))
+            hug.preview_table([row])
             row["units"] = 0
-            self.assertFalse(hug.preview_table([row]))
+            hug.preview_table([row])
             with capture_table() as nested:
-                self.assertTrue(hug.preview_table([row]))
+                hug.preview_table([row])
         self.assertEqual(records["columns"], list(row))
         self.assertEqual(records["rows"], [["Cup", "2", "True", ""]])
         self.assertEqual(nested["rows"][0][1], "0")
@@ -52,7 +52,13 @@ class TableProof(unittest.TestCase):
             [{"item": 1}, {"password": "private"}],
         ):
             with capture_table() as records:
-                self.assertFalse(hug.preview_table(rows))
+                hug.preview_table(rows)
+            self.assertEqual(records, {})
+
+    def test_refuse_bad_caption(self):
+        for caption in ("x" * 2049, "unsafe\033", "\ud800", object()):
+            with capture_table() as records:
+                hug.preview_table([{"a": 1}], caption=caption)
             self.assertEqual(records, {})
 
     def test_only_local_success_can_attach_records(self):
@@ -61,7 +67,7 @@ class TableProof(unittest.TestCase):
             value = "Total"
 
             def submit(self, inputs):
-                self.captured = hug.preview_table([{"item": "Cup"}])
+                hug.preview_table([{"item": "Cup"}], caption="Summary")
                 return {"status": self.status, "value": self.value}
 
         prepared = Prepared()
@@ -69,20 +75,17 @@ class TableProof(unittest.TestCase):
         for session in (Session(), Session(preview_tables=True, shared=True)):
             session.forms["sales"] = (prepared, {}, ())
             self.assertEqual(session.respond(request), {"result": "Total"})
-            self.assertFalse(prepared.captured)
         session = Session(preview_tables=True)
         session.forms["sales"] = (prepared, {}, ())
         session.protected = object()
         self.assertEqual(session._dispatch(request), {"result": "Total"})
-        self.assertFalse(prepared.captured)
         session.protected = None
         for prepared.status in ("invalid", "denied", "failed"):
             self.assertNotIn("records", session.respond(request))
         prepared.status = "ok"
         reply = session.respond(request)
-        self.assertEqual(reply["result"], "Total")
+        self.assertEqual(reply["result"], "Summary")
         self.assertEqual(reply["records"], {"columns": ["item"], "rows": [["Cup"]]})
         session.record_columns["sales"] = (["public"], set())
         prepared.value = [{"public": "Mug"}]
         self.assertEqual(session.respond(request)["records"]["rows"], [["Mug"]])
-        self.assertFalse(prepared.captured)

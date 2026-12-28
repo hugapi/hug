@@ -1,0 +1,23 @@
+{
+  "version": 1,
+  "cases": [
+    {
+      "name": "DiscountedMugs",
+      "inputs": {
+        "lines": ["Cedar,Mug,11,14", "Linden,Bowl,6,23", "Linden,Mug,8,12"],
+        "item": "mug",
+        "adjustment": -2,
+        "reverse": true,
+        "columns": "Revenue"
+      },
+      "expect": {
+        "rows": [
+          {"studio": "Linden", "item": "Mug", "sales": 80},
+          {"studio": "Cedar", "item": "Mug", "sales": 132}
+        ],
+        "summary": {"units": 19, "sales": 212}
+      },
+      "adapters": ["python", "cli", "tui", "flutter", "flutter_web", "http", "mcp"]
+    }
+  ]
+}

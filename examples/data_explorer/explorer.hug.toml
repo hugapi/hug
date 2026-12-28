@@ -22,3 +22,29 @@ hint = "Try -2 for a discount. Set 0 to restore original prices."
 
 [report.fields.export]
 label = "Save selection.csv beside the app"
+
+[open_csv]
+title = "Explore a sales CSV"
+button = "Build report"
+result_label = "Selected sales and Python"
+
+[open_csv.fields.data]
+label = "Sales CSV"
+
+[open_csv.fields.item]
+label = "Item contains"
+
+[open_csv.fields.minimum]
+label = "Minimum units sold"
+
+[open_csv.fields.order]
+label = "Sort by"
+
+[open_csv.fields.reverse]
+label = "Reverse order"
+
+[open_csv.fields.adjustment]
+label = "Change per unit ($)"
+
+[open_csv.fields.export]
+label = "Save selection.csv beside the app"
