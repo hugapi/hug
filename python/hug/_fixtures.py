@@ -132,11 +132,11 @@ def _examples(cli, path, source, name, stub, *, suite=False):
         extra = ("case" + suffix, contents)
     companion_bytes = extra[1] if extra is not None else None
     if suite:
-        from ._example_suite import EMPTY, reviewed_source
+        from ._example_suite import EMPTY, check_source
 
-        source = reviewed_source(source, name, stub)
         # Even an empty companion asks the catalog to enforce eligibility.
         extra = extra or ("case" + suffix, EMPTY)
+    invalid = "Use valid public examples on an unregistered function. Check hug inspect TARGET --json --examples."
     try:
         result = _process(
             [cli, "inspect", f"case.py:{name}", "--json", "--examples"],
@@ -149,16 +149,18 @@ def _examples(cli, path, source, name, stub, *, suite=False):
             raise ValueError
         description = _json(result.stdout)
         examples = description["examples"]
-        if (
+        fields = description["fields"]
+        issues = (
             examples["version"] != 1
             or examples.get("issues")
             or description.get("authored_surfaces")
-        ):
-            raise ValueError
+        )
     except (OSError, ValueError, KeyError, TypeError, subprocess.TimeoutExpired):
-        raise ValueError(
-            "Use valid public examples on an unregistered function. Check hug inspect TARGET --json --examples."
-        ) from None
+        raise ValueError(invalid) from None
+    if suite:
+        check_source(source, name, stub, fields)
+    if issues:
+        raise ValueError(invalid)
     return description, companion_bytes
 
 

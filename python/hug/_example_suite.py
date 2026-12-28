@@ -18,7 +18,7 @@ def adapter_choices(choices):
     )
 
 
-def reviewed_source(source, name, stub):
+def check_source(source, name, stub, fields):
     """Check suite restrictions without rewriting the source or its line numbers."""
     try:
         tree = ast.parse(source)
@@ -35,7 +35,7 @@ def reviewed_source(source, name, stub):
                     "Choose a standalone function outside provider bindings."
                 )
     if stub is None:
-        return source
+        return
     try:
         (fn,) = _stubs.overloads(tree, name)
         declarations = ast.parse(stub)
@@ -48,26 +48,14 @@ def reviewed_source(source, name, stub):
             raise ValueError
         if fn.args.vararg or fn.args.kwarg:
             raise ValueError
-        aliases = _stubs.aliases(declarations)
-        for arg, (*_, annotation) in zip(
-            [*fn.args.posonlyargs, *fn.args.args, *fn.args.kwonlyargs], hints
-        ):
-            if arg.annotation is not None or annotation is None:
-                continue
-            if ast.unparse(annotation) not in (
-                "str",
-                "float",
-                "int",
-                "bool",
-                "list[str]",
-            ) or any(
-                isinstance(node, ast.Name) and node.id in aliases
-                for node in ast.walk(annotation)
-            ):
+        # A control inferred from a default is insufficient. Require the
+        # inspection of these exact bytes to have applied each missing hint.
+        applied = {
+            field["name"] for field in fields if field.get("type_source") == "adjacent"
+        }
+        for (key, _, _, inline), (*_, annotation) in zip(params, hints):
+            if inline is None and annotation is not None and key not in applied:
                 raise ValueError
-        # The inspection child receives these exact bytes and case.pyi.
-        # Its normal analysis owns controls, eligibility and example validation.
-        return source
     except (SyntaxError, ValueError, TypeError, RecursionError):
         raise ValueError(
             "Use one matching adjacent stub with simple input types."

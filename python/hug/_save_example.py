@@ -286,13 +286,12 @@ def _steps(target, ui):
         script = root / source.name
         local = f"{source.name}:{name}"
         staged = root / companion.name
-        projected = _example_suite.reviewed_source(code, name, stub)
-        script.write_bytes(projected)
+        script.write_bytes(code)
         if stub is not None:
             script.with_suffix(".pyi").write_bytes(stub)
         report = _validate(root, local, staged, _EMPTY if catalog is None else catalog)
-        script.write_bytes(code)
-        if _inspect(root, local)["fields"] != selected["fields"] or report["warnings"]:
+        _example_suite.check_source(code, name, stub, report["fields"])
+        if report["fields"] != selected["fields"] or report["warnings"]:
             raise Refused("Choose a standalone function with a clear static signature.")
         if any(
             f["binding"] not in ("positional_or_keyword", "keyword_only")

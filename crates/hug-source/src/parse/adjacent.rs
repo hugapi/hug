@@ -1,6 +1,6 @@
 //! Opt-in local inspection. Never use a stub to select a handler for execution.
 use super::{bindings::Names, literal, parse_source, select_body, source, Symbol};
-use ruff_python_ast::{Expr, Stmt, StmtFunctionDef};
+use ruff_python_ast::{Expr, Operator, Stmt, StmtFunctionDef};
 use std::{collections::BTreeMap, io::Read, path::Path};
 
 const LIMIT: u64 = 1 << 20;
@@ -37,12 +37,12 @@ fn declarations(path: &Path) -> Option<super::ModModule> {
 /// commit a function's annotations only if the entire declaration matches.
 pub(super) fn example_body(path: &Path, body: &[Stmt]) -> Option<Vec<Stmt>> {
     let declarations = declarations(path)?;
-    let names = Names::collect(&declarations.body);
+    let types = StubTypes::collect(&declarations.body);
     let hints: BTreeMap<_, _> = declarations
         .body
         .iter()
         .filter_map(|stmt| match stmt {
-            Stmt::FunctionDef(f) if names.unique(&f.name) => Some((f.name.as_str(), f)),
+            Stmt::FunctionDef(f) if types.names.unique(&f.name) => Some((f.name.as_str(), f)),
             _ => None,
         })
         .collect();
@@ -55,7 +55,7 @@ pub(super) fn example_body(path: &Path, body: &[Stmt]) -> Option<Vec<Stmt>> {
         }
         if let Some(hint) = hints.get(f.name.as_str()) {
             let mut candidate = f.clone();
-            if fill(&mut candidate, hint, &names).is_some() {
+            if fill(&mut candidate, hint, &types).is_some() {
                 *f = candidate;
             }
         }
@@ -66,8 +66,8 @@ pub(super) fn example_body(path: &Path, body: &[Stmt]) -> Option<Vec<Stmt>> {
 fn inspect(original: &Symbol) -> Option<Symbol> {
     let path = &original.path;
     let declarations = declarations(path)?;
-    let names = Names::collect(&declarations.body);
-    if !names.unique(&original.name) {
+    let types = StubTypes::collect(&declarations.body);
+    if !types.names.unique(&original.name) {
         return None;
     }
     let hint = declarations.body.iter().find_map(|stmt| match stmt {
@@ -81,7 +81,7 @@ fn inspect(original: &Symbol) -> Option<Symbol> {
         Stmt::FunctionDef(f) if f.name.as_str() == original.name => Some(f),
         _ => None,
     })?;
-    fill(function, hint, &names)?;
+    fill(function, hint, &types)?;
     let mut result = select_body(
         path,
         &text,
@@ -104,27 +104,87 @@ fn inspect(original: &Symbol) -> Option<Symbol> {
     Some(result)
 }
 
-fn simple(annotation: &Expr, names: &Names<'_>) -> Option<&'static str> {
-    match annotation {
-        Expr::Name(n) if names.unbound(&n.id) => match n.id.as_str() {
-            "int" => Some("int"),
-            "float" => Some("float"),
-            "str" => Some("str"),
-            "bool" => Some("bool"),
-            _ => None,
-        },
-        Expr::Subscript(s)
-            if matches!(&*s.value, Expr::Name(n) if n.id == "list")
-                && names.unbound("list")
-                && simple(&s.slice, names) == Some("str") =>
-        {
-            Some("list[str]")
+/// Resolve only explicit, unique imports in the stub's own namespace.
+/// Never consult the application module or import a dependency for an alias.
+struct StubTypes<'a> {
+    names: Names<'a>,
+    imports: BTreeMap<&'a str, &'a str>,
+}
+
+impl<'a> StubTypes<'a> {
+    fn collect(body: &'a [Stmt]) -> Self {
+        let names = Names::collect(body);
+        let mut imports = BTreeMap::new();
+        for stmt in body {
+            let Stmt::ImportFrom(i) = stmt else { continue };
+            if i.level != 0 || names.dynamic {
+                continue;
+            }
+            for alias in &i.names {
+                let target = alias.name.as_str();
+                let local = alias.asname.as_ref().unwrap_or(&alias.name).as_str();
+                if names.unique(local)
+                    && (local == target || names.unbound(target))
+                    && matches!(
+                        (i.module.as_ref().map(|m| m.as_str()), target),
+                        (Some("builtins"), "float" | "str" | "int" | "bool" | "list")
+                            | (Some("typing" | "typing_extensions"), "Optional")
+                    )
+                {
+                    imports.insert(local, target);
+                }
+            }
         }
-        _ => None,
+        Self { names, imports }
+    }
+
+    fn normalize_name(&self, expr: &mut Expr) -> Option<()> {
+        let Expr::Name(name) = expr else { return None };
+        if let Some(&target) = self.imports.get(name.id.as_str()) {
+            name.id = target.into();
+        } else if !self.names.unbound(&name.id) {
+            return None;
+        }
+        Some(())
+    }
+
+    fn scalar(&self, expr: &mut Expr) -> Option<()> {
+        self.normalize_name(expr)?;
+        matches!(expr, Expr::Name(n) if matches!(n.id.as_str(), "int" | "float" | "str" | "bool"))
+            .then_some(())
+    }
+
+    fn annotation(&self, expr: &Expr) -> Option<Box<Expr>> {
+        let mut expr = Box::new(expr.clone());
+        match &mut *expr {
+            Expr::BinOp(pair) if pair.op == Operator::BitOr => {
+                match (&mut *pair.left, &mut *pair.right) {
+                    (inner, Expr::NoneLiteral(_)) | (Expr::NoneLiteral(_), inner) => {
+                        self.scalar(inner)?
+                    }
+                    _ => return None,
+                }
+            }
+            Expr::Subscript(sub) => {
+                self.normalize_name(&mut sub.value)?;
+                self.scalar(&mut sub.slice)?;
+                match (&*sub.value, &*sub.slice) {
+                    (Expr::Name(n), Expr::Name(s)) if n.id == "list" && s.id == "str" => (),
+                    (Expr::Name(n), _) if n.id == "Optional" => (),
+                    _ => return None,
+                }
+            }
+            other => self.scalar(other)?,
+        }
+        Some(expr)
     }
 }
 
-fn fill(function: &mut StmtFunctionDef, hint: &StmtFunctionDef, names: &Names<'_>) -> Option<()> {
+fn fill(
+    function: &mut StmtFunctionDef,
+    hint: &StmtFunctionDef,
+    types: &StubTypes<'_>,
+) -> Option<()> {
     let args = &mut function.parameters;
     let hints = &hint.parameters;
     if !hint.decorator_list.is_empty()
@@ -154,28 +214,24 @@ fn fill(function: &mut StmtFunctionDef, hint: &StmtFunctionDef, names: &Names<'_
             if arg.parameter.annotation.is_some() || stub.parameter.annotation.is_none() {
                 continue;
             }
-            let kind = simple(stub.parameter.annotation()?, names)?;
+            let annotation = types.annotation(stub.parameter.annotation()?)?;
             if let Some(default) = arg.default() {
-                let actual = literal(default)?;
-                if actual != kind && !(actual == "int" && kind == "float") {
-                    return None;
+                let nullable = super::nullable_member(&annotation);
+                let kind = super::annotation(nullable.unwrap_or(&annotation))?;
+                if !(nullable.is_some() && matches!(default, Expr::NoneLiteral(_))) {
+                    let actual = literal(default)?;
+                    if actual != kind && !(actual == "int" && kind == "float") {
+                        return None;
+                    }
                 }
             }
-            arg.parameter
-                .annotation
-                .clone_from(&stub.parameter.annotation);
+            arg.parameter.annotation = Some(annotation);
             changed = true;
         }
     }
-    if function.returns.is_none()
-        && hint
-            .returns
-            .as_deref()
-            .and_then(|ty| simple(ty, names))
-            .is_some()
-    {
-        function.returns.clone_from(&hint.returns);
-        changed = true;
+    if function.returns.is_none() {
+        function.returns = hint.returns.as_deref().and_then(|ty| types.annotation(ty));
+        changed |= function.returns.is_some();
     }
     changed.then_some(())
 }

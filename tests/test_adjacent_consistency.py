@@ -22,6 +22,18 @@ def quote(weight, international=False):
 STUB = "def quote(weight: float, international: bool = ...) -> float: ..."
 
 
+ALIASED = (
+    "from builtins import float as Mass\n"
+    "from typing import Optional as Maybe\n"
+    + STUB.replace("float", "Mass").replace("bool", "Maybe[bool]")
+)
+DOMESTIC = (
+    QUOTE.replace("True", "False")
+    .replace("45.0", "12.5")
+    .replace("=False):", "=True):")
+)
+
+
 class AdjacentConsistency(unittest.TestCase):
     def setUp(self):
         self.root = Path(self.enterContext(tempfile.TemporaryDirectory()))
@@ -53,6 +65,61 @@ class AdjacentConsistency(unittest.TestCase):
         )
         self.assertFalse((self.root / "imported").exists())
         return static, review
+
+    def test_aliases_preserve_explicit_false_and_the_python_default(self):
+        self.source.write_text(DOMESTIC)
+        self.stub.write_text(ALIASED)
+        static, review = self.inspect()
+        self.assertEqual(review["diagnostics"], [])
+        self.assertEqual(review["fields"][0]["stub_type"], "Mass")
+        self.assertEqual(static["return_type"], "float")
+        weight, flag = static["fields"]
+        self.assertEqual(weight["type"], "float")
+        self.assertEqual(flag["control"], "nullable_checkbox")
+        self.assertEqual(flag["default"], "True")
+        self.assertEqual(flag["type_source"], "adjacent")
+        form = self.command("inspect", "quote", "--form-examples")
+        self.assertEqual(form["fields"], static["fields"])
+        self.assertIs(form["form_examples"][0]["inputs"]["international"], False)
+        self.command("check", "file.py", "--examples", "--strict")
+        self.assertFalse((self.root / "imported").exists())
+        run = ("run", "quote", "10")
+        self.assertEqual(self.command(*run, machine=False).strip(), "45.0")
+        self.assertEqual(
+            self.command(*run, "--no-international", machine=False).strip(), "12.5"
+        )
+
+    def test_default_inference_cannot_stand_in_for_unapplied_hints(self):
+        self.source.write_text(
+            QUOTE.replace("weight, international", "weight=1, international")
+        )
+        defaulted = STUB.replace("weight: float", "weight: float = ...")
+        for declaration in (
+            defaulted.replace("bool", "int | None"),
+            "from other import float\n" + defaulted,
+            defaulted + " (",
+        ):
+            with self.subTest(declaration=declaration):
+                self.stub.write_text(declaration)
+                self.command(
+                    "test",
+                    "quote",
+                    "--interfaces",
+                    "--examples",
+                    "python",
+                    "--plan",
+                    status=2,
+                )
+                self.assertFalse((self.root / "imported").exists())
+
+    @unittest.skipUnless(ALL, "requires Flutter, terminal and MCP adapters")
+    def test_seven_adapters_bind_false_over_nullable_true_default(self):
+        self.source.write_text(DOMESTIC)
+        self.stub.write_text(ALIASED)
+        args = ("test", "quote", "--interfaces", "--examples", "all")
+        self.assertFalse(self.command(*args, "--plan")["executed"])
+        self.assertFalse((self.root / "imported").exists())
+        self.assertEqual(self.command(*args)["counts"], {"passed": 7})
 
     def test_named_form_reviews_raw_names_and_keeps_typed_controls(self):
         self.source.write_text(

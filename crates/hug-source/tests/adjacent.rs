@@ -38,11 +38,57 @@ fn ambiguous_shadowed_or_incompatible_hints_cannot_validate_an_example() {
         format!("async {STUB}"),
         format!("{STUB}\n{STUB}"),
         format!("float = str\n{STUB}"),
+        format!(
+            "from .builtins import float as Mass\n{}",
+            STUB.replace("float", "Mass")
+        ),
+        format!(
+            "from foreign import float as Mass\n{}",
+            STUB.replace("float", "Mass")
+        ),
+        format!(
+            "from builtins import float as Mass\nMass = str\n{}",
+            STUB.replace("float", "Mass")
+        ),
+        format!(
+            "from builtins import float as Mass\nfloat = str\n{}",
+            STUB.replace("float", "Mass")
+        ),
+        STUB.replace("bool", "int | None"),
+        STUB.replace("bool", "bool | str"),
         format!("@wrap\n{STUB}"),
     ] {
         fs::write(path.join("file.pyi"), &stub).unwrap();
         let item = inspect_adjacent(resolve(path, "file.py:quote").unwrap());
         assert!(item.fields[0].control.is_none(), "{stub}");
         assert!(item.examples.is_empty());
+    }
+}
+
+#[test]
+fn imported_aliases_and_nullable_flags_preserve_source_defaults() {
+    let root = tempfile::tempdir().unwrap();
+    let path = root.path();
+    let inspect = || inspect_adjacent(resolve(path, "file.py:quote").unwrap());
+    for (declaration, default) in [
+        ("Maybe[Flag]", "False"),
+        ("None | Flag", "None"),
+        ("Flag | None", "True"),
+    ] {
+        fs::write(
+            path.join("file.py"),
+            SOURCE.replace("=False", &format!("={default}")),
+        )
+        .unwrap();
+        fs::write(path.join("file.pyi"), format!(
+            "from builtins import float as Mass, bool as Flag\nfrom typing import Optional as Maybe\n{}",
+            STUB.replace("float", "Mass").replace("bool", declaration)
+        )).unwrap();
+        let item = inspect();
+        assert_eq!(item.fields[0].control, Some("number"));
+        assert_eq!(item.fields[1].control, Some("nullable_checkbox"));
+        assert_eq!(item.fields[1].default.as_deref(), Some(default));
+        assert_eq!(item.return_type.as_deref(), Some("float"));
+        assert!(item.warnings.is_empty(), "{:?}", item.warnings);
     }
 }
