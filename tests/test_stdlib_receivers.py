@@ -1,5 +1,6 @@
 """Data-bearing receivers in the isolated standard library explorer."""
 
+import sys
 import unittest
 
 from hug import _eligibility
@@ -45,8 +46,10 @@ class ReceiverTests(unittest.TestCase):
                 (
                     "reprlib",
                     "Repr.repr_list",
-                    {"new.maxlist": "1", "x": "[1,2]", "level": "2"},
-                    "[1, ...]",
+                    {"x": "[1,2]", "level": "2"}
+                    if sys.version_info < (3, 12)
+                    else {"new.maxlist": "1", "x": "[1,2]", "level": "2"},
+                    "[1, 2]" if sys.version_info < (3, 12) else "[1, ...]",
                 ),
                 (
                     "string",

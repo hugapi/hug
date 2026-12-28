@@ -162,7 +162,14 @@ class DataFunctions(unittest.TestCase):
             )
         if self.app.modules.get("zipfile._path.glob", {}).get("available"):
             self.select("zipfile._path.glob")
-            self.check("translate", r"[^/]*\.txt[/]?", pattern="*.txt")
+            if sys.version_info < (3, 13):
+                self.check("translate", r"[^/]*\.txt[/]?", pattern="*.txt")
+            else:
+                # The replacement method has no execution approval.
+                self.assertFalse(permitted(self.module, "Translator.translate"))
+                self.assertIn(
+                    "error", self.run_form("Translator.translate", pattern="*.txt")
+                )
 
     def test_protocol_constants(self):
         self.select("ssl")

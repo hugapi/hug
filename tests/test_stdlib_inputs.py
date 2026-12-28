@@ -1,7 +1,7 @@
 """Reviewed input formats are independent of annotations and call eligibility."""
 
 import unittest
-from datetime import timedelta, timezone
+from datetime import time, timedelta, timezone
 from decimal import Decimal
 from fractions import Fraction
 
@@ -43,6 +43,17 @@ class StandardInputs(unittest.TestCase):
         )
         self.assertTrue(convert_input("decimal", "Context.is_nan", "x", "NaN").is_nan())
 
+    def test_end_of_day_follows_interpreter_iso_time(self):
+        try:
+            expected = time.fromisoformat("24:00")
+        except ValueError:
+            with self.assertRaises(ValueError):
+                convert_input("datetime", "datetime.combine", "time", "24:00")
+        else:
+            self.assertEqual(
+                convert_input("datetime", "datetime.combine", "time", "24:00"), expected
+            )
+
     def test_bad_data(self):
         for module, operation, key, values in (
             (
@@ -61,7 +72,7 @@ class StandardInputs(unittest.TestCase):
             ("fractions", "Fraction", "numerator", ["1/0", "1e9999999", "NaN"]),
             ("fractions", "Fraction.from_decimal", "dec", ["1e-9999999", "Infinity"]),
             ("datetime", "datetime.combine", "date", ["2023-02-29", "today"]),
-            ("datetime", "datetime.combine", "time", ["24:00", "now()"]),
+            ("datetime", "datetime.combine", "time", ["24:01", "now()"]),
             (
                 "datetime",
                 "timezone",
