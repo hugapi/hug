@@ -9,7 +9,10 @@ use hug_source::adaptive::appearance;
 use serde::Deserialize;
 use serde_json::{json, Value};
 use sha2::{Digest, Sha256};
-use std::sync::Arc;
+use std::{
+    collections::{BTreeMap, BTreeSet},
+    sync::Arc,
+};
 
 #[derive(Deserialize, PartialEq)]
 #[serde(deny_unknown_fields)]
@@ -17,6 +20,7 @@ pub struct Edit {
     target: usize,
     revision: String,
     layout_revision: String,
+    placement: Option<String>,
     rules: appearance::Rules,
     digest: Option<String>,
     #[serde(default)]
@@ -53,6 +57,79 @@ pub(super) fn stamp(bytes: Option<&[u8]>) -> String {
         None => "absent".into(),
         Some(data) => format!("{:x}", Sha256::digest(data)),
     }
+}
+
+// Resolve only the direct public page. An explicit container key starts
+// another namespace. Unkeyed controls still claim their function names and
+// can collide with explicit keys even though we do not offer to style them.
+fn placement_keys(doc: &Value) -> BTreeSet<&str> {
+    let mut keys = BTreeSet::new();
+    if !doc["readonly"].is_null()
+        || doc.get("actor").is_some()
+        || doc["shared"] == true
+        || doc.get("page_parameter").is_some()
+        || !doc["page"]["route"]
+            .as_str()
+            .is_some_and(hug_source::literal_route)
+    {
+        return keys;
+    }
+    let mut claimed = BTreeSet::new();
+    let mut handlers = BTreeMap::new();
+    let mut nodes = vec![&doc["page"]["root"]];
+    while let Some(node) = nodes.pop() {
+        let key = node["properties"]["key"]["value"].as_str();
+        if let Some(id) = key {
+            if !hug_source::valid_component_key(id) || !claimed.insert(id) {
+                return BTreeSet::new();
+            }
+        }
+        match node["kind"].as_str() {
+            Some("row" | "column") => {
+                if key.is_none() {
+                    nodes.extend(node["children"].as_array().into_iter().flatten());
+                }
+            }
+            Some("form" | "table") => {
+                let Some(name) = node["target"].as_str() else {
+                    return BTreeSet::new();
+                };
+                if handlers
+                    .insert(name, key.is_some())
+                    .is_some_and(|explicit| !explicit || key.is_none())
+                {
+                    return BTreeSet::new();
+                }
+                if let Some(id) = key {
+                    keys.insert(id);
+                } else if !claimed.insert(name) {
+                    return BTreeSet::new();
+                }
+            }
+            Some("heading" | "text" | "link" | "image") => (),
+            _ => return BTreeSet::new(),
+        }
+    }
+    keys
+}
+
+pub(super) fn placement_styles(
+    doc: &Value,
+    text: &str,
+    file: &str,
+    page: &str,
+) -> Result<BTreeMap<String, appearance::Rules>, String> {
+    let mut saved = appearance::placements(text, file, page)?;
+    Ok(placement_keys(doc)
+        .into_iter()
+        .map(|key| {
+            let rules = saved
+                .remove(key)
+                .map(|layer| layer.rules)
+                .unwrap_or_default();
+            (key.to_owned(), rules)
+        })
+        .collect())
 }
 
 // For a replacement the planner edits one inline TOML value. Show the
@@ -106,8 +183,17 @@ impl History {
 
     fn preview(&mut self) -> Result<Value, String> {
         let token = nonce()?;
+        let note = if self
+            .scope
+            .split_once(':')
+            .is_some_and(|(_, suffix)| suffix.contains('/'))
+        {
+            "Only this component’s Flutter appearance changes in hug.layout.toml. The style follows the key, even if a function name later supplies the same implicit key. Python, access and website CSS stay unchanged."
+        } else {
+            "Only this page’s Flutter appearance changes in hug.layout.toml. Existing site settings can override page styles. Python, access and website CSS stay unchanged."
+        };
         let result = json!({"digest":token,"diff":style_diff(&self.tx)?,
-        "review":[self.scope,"Only this page’s Flutter appearance changes in hug.layout.toml. Existing site settings can override page styles. Python, access and website CSS stay unchanged."]});
+        "review":[self.scope,note]});
         self.reviewed = Some(token);
         Ok(result)
     }
@@ -170,7 +256,18 @@ impl Project {
             return Err(STALE.into());
         }
         let text = std::str::from_utf8(before.as_deref().unwrap_or_default()).map_err(|_| STALE)?;
-        let scope = format!("{file}:{}", target.name);
+        let mut scope = format!("{file}:{}", target.name);
+        if let Some(key) = &edit.placement {
+            if !placement_keys(&doc).contains(key.as_str()) {
+                return Err(
+                    "Select a direct form or table with a unique explicit key on a public page."
+                        .into(),
+                );
+            }
+            super::find(&target.source, &target.name)?;
+            scope.push('/');
+            scope.push_str(key);
+        }
         let candidate = appearance::plan(text, &scope, &edit.rules)?;
         // Even a zero-context line diff would echo the last unrelated line
         // when the append also supplies its missing newline.
@@ -351,5 +448,136 @@ mod tests {
             receipt = call(&project, approve(&project, undo)).unwrap();
             assert_eq!(fs::read_to_string(&layout).unwrap(), expected);
         }
+    }
+
+    const KEYED: &str = r#"import hug
+from pathlib import Path
+Path(__file__).with_suffix('.imported').touch()
+def save(note: str): raise AssertionError
+def recent(): raise AssertionError
+@hug.page('/')
+def home():
+    entry = hug.form(save, key='editor')
+    return hug.column(hug.row(entry), hug.table(recent, columns=['note'], key='history'))
+"#;
+
+    #[test]
+    fn placement_review_rechecks_identity_and_reverses_one_inline_value() {
+        let d = tempfile::tempdir().unwrap();
+        let root = d.path().canonicalize().unwrap();
+        let file = root.join("board.py");
+        let layout = root.join("hug.layout.toml");
+        fs::write(&file, KEYED).unwrap();
+        let original = format!("{BASE}[appearance.\"board.py:home/editor\"]\r\nversion=1\r\nrules={{wide={{scale=120}}}} # private\r\n[appearance.\"board.py:home/obsolete\"]\r\nversion=1\r\nrules={{shared={{scale=145}}}}\r\n[appearance.\"board.py:other/history\"]\r\nversion=1\r\nrules={{wide={{scale=105}}}}\r\n");
+        fs::write(&layout, &original).unwrap();
+        let open = || Project::one(&file, "home").unwrap();
+        let project = open();
+        let doc = project.open_target(0).unwrap();
+        assert_eq!(
+            doc["placement_styles"],
+            json!({"editor":{"wide":{"scale":120}},"history":{}}),
+            "{doc}"
+        );
+        let mut command = edit(&project);
+        command["placement"] = json!("editor");
+        let review = call(&project, command.clone()).unwrap();
+        assert_eq!(review["review"][0], "board.py:home/editor");
+        assert!(!review.to_string().contains("private"));
+        assert_eq!(fs::read_to_string(&layout).unwrap(), original);
+        let mut switched = approve(&project, command.clone());
+        switched["placement"] = json!("history");
+        assert!(call(&project, switched).is_err());
+        let pending = approve(&project, command.clone());
+        fs::write(&file, KEYED.replace("'editor'", "'changed'")).unwrap();
+        assert!(call(&project, pending).is_err());
+        fs::write(&file, KEYED).unwrap();
+        let pending = approve(&project, command.clone());
+        fs::write(&layout, format!("{original}# changed")).unwrap();
+        assert!(call(&project, pending).is_err());
+        assert!(call(&project, command.clone()).is_err());
+        fs::write(&layout, &original).unwrap();
+        let receipt = call(&project, approve(&project, command)).unwrap();
+        let applied = open().open_target(0).unwrap();
+        assert_eq!(
+            applied["placement_styles"],
+            json!({"editor":{"narrow":{"scale":125}},"history":{}})
+        );
+        assert_eq!(applied["appearance"], doc["appearance"]);
+        assert!(fs::read_to_string(&layout)
+            .unwrap()
+            .contains(" # private\r\n"));
+        let undo = json!({"op":"page_style_undo","target":0,"reverse":receipt["reverse"]});
+        call(&project, approve(&project, undo)).unwrap();
+        assert_eq!(fs::read_to_string(&layout).unwrap(), original);
+        let mut table = edit(&project);
+        table["placement"] = json!("history");
+        call(&project, approve(&project, table)).unwrap();
+        assert_eq!(
+            open().open_target(0).unwrap()["placement_styles"]["history"],
+            json!({"narrow":{"scale":125}})
+        );
+        let mut reset = edit(&project);
+        reset["placement"] = json!("history");
+        reset["rules"] = json!({});
+        call(&project, approve(&project, reset)).unwrap();
+        assert_eq!(
+            open().open_target(0).unwrap()["placement_styles"],
+            doc["placement_styles"]
+        );
+        assert_eq!(fs::read_to_string(&file).unwrap(), KEYED);
+        assert!(!file.with_extension("imported").exists());
+    }
+
+    #[test]
+    fn deny_implicit_ambiguous_scoped_dynamic_shared_and_guarded_keys() {
+        let d = tempfile::tempdir().unwrap();
+        let file = d.path().canonicalize().unwrap().join("board.py");
+        let helper = "def helper(): return hug.column(hug.heading('Help'), hug.text('Note'))\n@hug.page('/')";
+        let guarded = "def identify(request) -> str: raise PermissionError\n@hug.page('/', provide={'_actor':identify})\ndef home(*, _actor):";
+        for (source, key) in [
+            (KEYED.replace(", key='editor'", ""), "save"),
+            (KEYED.replace("'history'", "'editor'"), "editor"),
+            (
+                KEYED
+                    .replace("key='editor'", "key='recent'")
+                    .replace(", key='history'", ""),
+                "recent",
+            ),
+            (
+                KEYED.replace("hug.row(entry)", "hug.row(entry, key='group')"),
+                "editor",
+            ),
+            (
+                KEYED.replace("hug.row(entry)", "hug.row(entry, key='group')"),
+                "group",
+            ),
+            (KEYED.replace("'editor'", "key_name"), "editor"),
+            (
+                KEYED.replace("hug.row(entry)", "hug.row(entry, other())"),
+                "editor",
+            ),
+            (
+                KEYED
+                    .replace("@hug.page('/')", helper)
+                    .replace("hug.row(entry)", "hug.row(entry, helper())"),
+                "editor",
+            ),
+            (
+                KEYED.replace("@hug.page('/')\ndef home():", guarded),
+                "editor",
+            ),
+            (KEYED.to_owned(), "editor/other"),
+        ] {
+            fs::write(&file, &source).unwrap();
+            let project = Project::one(&file, "home").unwrap();
+            let doc = project.open_target(0).unwrap();
+            assert!(doc["placement_styles"].get(key).is_none(), "{source} {doc}");
+            let mut command = edit(&project);
+            command["layout_revision"] = json!("absent");
+            command["placement"] = json!(key);
+            assert!(call(&project, command).is_err(), "{source}");
+        }
+        assert!(!file.with_extension("imported").exists());
+        assert!(!d.path().join("hug.layout.toml").exists());
     }
 }

@@ -734,6 +734,9 @@ impl Project {
                     .as_str()
                     .is_some_and(|kind| kind != "opaque")
                 {
+                    let placements =
+                        super::page_styles::placement_styles(&document, text, &file, &target.name)?;
+                    document["placement_styles"] = json!(placements);
                     document["layout_revision"] =
                         json!(super::page_styles::stamp(bytes.as_deref()));
                 }
