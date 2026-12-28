@@ -126,3 +126,22 @@ def scale(value: int) -> int:
             )
             self.assertIn("error", response)
             self.assertNotIn("tilefixture", sys.modules)
+
+    def test_optional_gap_before_varargs_requires_an_explicit_choice(self):
+        self.init.write_text("")
+        self.plain.write_text("""
+def scale(value: int, transform=None, *args, factor: int, **kwargs) -> int:
+    assert transform is None and not args and not kwargs
+    return value * factor
+""")
+        module, form = _adapt._select("tilefixture.plain.scale")
+        with self.assertRaisesRegex(ValueError, "--required-only --preview"):
+            _adapt._render(module, form)
+        source = _adapt._render(module, form, required_only=True)
+        self.assertNotIn("tilefixture", sys.modules)
+        wrapper = self.package.parent / "scale.py"
+        wrapper.write_text(source)
+        scale = runpy.run_path(str(wrapper))["scale"]
+        self.assertEqual(scale(6, factor=7), 42)
+        with self.assertRaises(TypeError):
+            scale(6, 2, factor=7)

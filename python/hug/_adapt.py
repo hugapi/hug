@@ -347,7 +347,11 @@ def _arguments(module, form, notes, helpers, json_inputs, tips, *, prefix=""):
             kind, value = _input(dict(field, name=name), control, default, notes, tips)
         if mode == "VAR_POSITIONAL":
             if omitted_positional:
-                raise ValueError("Write an explicit wrapper for variadic defaults.")
+                raise ValueError(
+                    f"Extra positional arguments would fill an omitted input before *{key}. "
+                    "Review --required-only --preview to skip optional inputs, "
+                    "or write an explicit wrapper."
+                )
             value = "*" + value
             default = "[]"
         if optional and default is None:
