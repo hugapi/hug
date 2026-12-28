@@ -14,10 +14,26 @@ controls. It grants no access to project code, server or agent interfaces.
 # callbacks, dynamic lookups or operations on the surrounding environment.
 # Even numeric and text libraries may grow unrelated public exports.
 _EXPORTS = {
+    # Fixed codecs only. No registry selection, lookup or handler registration.
+    "_codecs": (
+        "ascii_decode ascii_encode escape_decode escape_encode latin_1_decode "
+        "latin_1_encode raw_unicode_escape_decode raw_unicode_escape_encode "
+        "unicode_escape_decode unicode_escape_encode utf_7_decode utf_7_encode "
+        "utf_8_decode utf_8_encode utf_16_decode utf_16_encode utf_16_ex_decode "
+        "utf_16_be_decode utf_16_be_encode utf_16_le_decode utf_16_le_encode "
+        "utf_32_decode utf_32_encode utf_32_ex_decode utf_32_be_decode "
+        "utf_32_be_encode utf_32_le_decode utf_32_le_encode"
+    ),
     "argparse": "Namespace",
     "array": "array",
     "ast": "literal_eval",
     "asyncio": "iscoroutine iscoroutinefunction",
+    # Finite PCM fragments. Leave resampling and stateful ADPCM out.
+    "audioop": (
+        "add alaw2lin avg avgpp bias byteswap cross findfactor findfit findmax "
+        "getsample lin2alaw lin2lin lin2ulaw max maxpp minmax mul reverse rms "
+        "tomono tostereo ulaw2lin"
+    ),
     "base64": (
         "a85decode a85encode b16decode b16encode b32decode b32encode "
         "b32hexdecode b32hexencode b64decode b64encode b85decode b85encode "
@@ -39,6 +55,7 @@ _EXPORTS = {
         "isleap leapdays weekday monthrange monthcalendar month calendar "
         "firstweekday timegm weekheader"
     ),
+    "cgi": "parse_header",
     "cmath": (
         "acos acosh asin asinh atan atanh cos cosh exp isclose isfinite isinf "
         "isnan log log10 phase polar rect sin sinh sqrt tan tanh"
@@ -76,7 +93,10 @@ _EXPORTS = {
     "encodings.bz2_codec": "bz2_encode",
     "encodings.hex_codec": "hex_decode hex_encode",
     "encodings.idna": "ToASCII ToUnicode nameprep",
-    "encodings.punycode": "punycode_decode punycode_encode segregate insertion_unsort generate_integers",
+    "encodings.punycode": (
+        "punycode_decode punycode_encode segregate insertion_unsort generate_integers "
+        "selective_len selective_find generate_generalized_integer adapt"
+    ),
     "encodings.quopri_codec": "quopri_decode quopri_encode",
     "encodings.utf_7": "decode",
     "encodings.utf_8": "decode",
@@ -97,7 +117,7 @@ _EXPORTS = {
     "html": "escape unescape",
     "imaplib": "Int2AP ParseFlags",
     "importlib.util": "resolve_name",
-    "inspect": "cleandoc indentsize isclass isfunction ismethod ismodule isawaitable",
+    "inspect": "cleandoc getblock indentsize isclass isfunction ismethod ismodule isawaitable",
     "ipaddress": (
         "ip_address ip_network ip_interface IPv4Address IPv6Address IPv4Network "
         "IPv6Network IPv4Interface IPv6Interface v4_int_to_packed v6_int_to_packed"
@@ -136,8 +156,9 @@ _EXPORTS = {
     "reprlib": "repr",
     "shlex": "join quote split",
     "smtplib": "quoteaddr quotedata",
-    "socket": "inet_aton inet_ntoa inet_ntop inet_pton htonl htons ntohl ntohs",
-    "ssl": "cert_time_to_seconds DER_cert_to_PEM_cert PEM_cert_to_DER_cert",
+    "socket": "CMSG_LEN CMSG_SPACE inet_aton inet_ntoa inet_ntop inet_pton htonl htons ntohl ntohs",
+    "sqlite3.dbapi2": "complete_statement",
+    "ssl": "get_protocol_name cert_time_to_seconds DER_cert_to_PEM_cert PEM_cert_to_DER_cert",
     "stat": (
         "filemode S_IMODE S_IFMT S_ISDIR S_ISCHR S_ISBLK S_ISREG S_ISFIFO "
         "S_ISLNK S_ISSOCK S_ISDOOR S_ISPORT S_ISWHT"
@@ -161,6 +182,12 @@ _EXPORTS = {
     "token": "ISTERMINAL ISNONTERMINAL ISEOF",
     "tokenize": "any group maybe untokenize",
     "tomllib": "loads",
+    # Lexical TOML fragments need just source and an offset, no parser
+    # state, file objects or callbacks.
+    "tomllib._parser": (
+        "is_unicode_scalar_value parse_basic_str_escape parse_hex_char parse_key "
+        "parse_key_part parse_literal_str parse_one_line_basic_str parse_multiline_str"
+    ),
     "types": "SimpleNamespace",
     "typing": "get_args get_origin is_typeddict",
     "unicodedata": (
@@ -179,8 +206,10 @@ _EXPORTS = {
     "wsgiref.util": "guess_scheme request_uri application_uri is_hop_by_hop shift_path_info",
     "xml.etree.ElementPath": "xpath_tokenizer",
     "xml.etree.ElementTree": "QName",
+    "xml.parsers.expat": "ErrorString",
     "xml.sax.saxutils": "escape unescape quoteattr",
     "xmlrpc.client": "escape",
+    "zipfile._path.glob": "translate",
     "zlib": "crc32 adler32 compress decompress",
 }
 
