@@ -102,6 +102,103 @@ class _RecordsState extends State<_Records> {
       setState(() => simulated = 'Simulated selection · example $result');
   }
 
+  Future<void> impact(Data f) {
+    final name = f['name'] as String, target = f['target'] as String;
+    final reference = f['relation'] == 'reference';
+    final endpoints = {selected, target};
+    final collections = widget.collections.where(
+      (c) => endpoints.contains(c['model']),
+    );
+    final keys = [
+      for (final group in widget.groups)
+        for (final key in (group['unique'] as List).cast<Data>())
+          if (key['model'] == selected &&
+              (key['fields'] as List).contains(name))
+            (key['fields'] as List).cast<String>(),
+    ];
+    final offline = collections.any((c) => c['provider'] == 'linked_replica');
+    final text = Theme.of(context).textTheme;
+    return showDialog<void>(
+      context: context,
+      builder: (context) => AlertDialog(
+        title: Text('$selected.$name → $target'),
+        scrollable: true,
+        content: SizedBox(
+          width: 490,
+          child: Column(
+            crossAxisAlignment: CrossAxisAlignment.start,
+            spacing: 10,
+            children: [
+              Text(
+                'What changes with this relationship?',
+                style: text.titleMedium,
+              ),
+              if (reference) ...[
+                Text(
+                  '$selected.$name holds an ID. Equal labels can identify different records.',
+                ),
+                if (f['label'] != null)
+                  Text(
+                    'After a rename, a fresh lookup uses the new $target.${f["label"]} for the same ID.',
+                  ),
+                if (f['archived'] != null)
+                  Text(
+                    'Archive flag · $target.${f["archived"]}. Check existing links separately before removing any target.',
+                  ),
+                if (keys.isEmpty)
+                  const Text(
+                    'No reverse uniqueness shown. Check whether several records can link to the same ID.',
+                  ),
+                for (final key in keys)
+                  Text(
+                    'Sync checks uniqueness of ${key.join(" + ")} for non-null values. Verify local writes separately.',
+                  ),
+              ] else
+                Text(
+                  '$selected contains ${f["relation"] == "many" ? "copies" : "a copy"} of $target. A later change to a separately stored $target does not update that saved copy.',
+                ),
+              if (offline && reference)
+                const Text(
+                  'Offline · pending records can depend on a pending parent. Resolve a rejected parent before retrying dependent changes. Never match a replacement by label.',
+                ),
+              const Divider(),
+              Text('Collection operations to check', style: text.titleMedium),
+              const Text(
+                'Only direct uses detected here are shown. Check callers, permissions and deletion rules in Python.',
+              ),
+              for (final endpoint in endpoints) ...[
+                Text(endpoint, style: text.labelLarge),
+                if (!collections.any(
+                  (c) =>
+                      c['model'] == endpoint &&
+                      (c['operations'] as List).isNotEmpty,
+                ))
+                  const Text('No direct use detected here.'),
+                for (final c in collections.where(
+                  (c) => c['model'] == endpoint,
+                ))
+                  for (final op in (c['operations'] as List).cast<Data>())
+                    Text(
+                      '${op["function"]} → .${op["method"]} · ${storageEffect(c["provider"], op)}',
+                    ),
+              ],
+              const Divider(),
+              const Text(
+                'Before changing the schema, review stored IDs, existing values and pending drafts. Plan any migration and rollback separately. No records inspected or changes applied.',
+              ),
+            ],
+          ),
+        ),
+        actions: [
+          TextButton(
+            onPressed: () => Navigator.pop(context),
+            child: const Text('Back to model'),
+          ),
+        ],
+      ),
+    );
+  }
+
   Widget field(Data f) {
     final name = f['name'], relation = f['relation'], target = f['target'];
     final links = widget.links
@@ -138,6 +235,12 @@ class _RecordsState extends State<_Records> {
               if (f['archived'] != null) 'archive flag ${f["archived"]}',
             ].join(' · '),
           ),
+          if (records.containsKey(target) && relation != null)
+            TextButton.icon(
+              icon: const Icon(Icons.account_tree_outlined),
+              onPressed: () => impact(f),
+              label: Text('Inspect $name impact'),
+            ),
           if (widget.onLink != null && links.isNotEmpty)
             _LinkOptions((record: selected, field: name), links, (choice) {
               if (!mounted ||

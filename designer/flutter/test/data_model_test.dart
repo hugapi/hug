@@ -61,6 +61,16 @@ void main() {
     await tap('Data model');
     expect(find.text('Zero or one target per record'), findsOneWidget);
     expect(find.text('Embedded value'), findsOneWidget);
+    await tap('Inspect activity impact');
+    expect(find.textContaining('Activity.title'), findsOneWidget);
+    expect(find.textContaining('Activity.archived'), findsOneWidget);
+    expect(find.textContaining('No direct use detected'), findsNWidgets(2));
+    await tap('Back to model');
+    await tap('Inspect copy impact');
+    expect(find.textContaining('a copy of Activity'), findsOneWidget);
+    expect(find.textContaining('Renaming'), findsNothing);
+    await tap('Back to model');
+    expect(labels, isEmpty);
     await tap('Preview activity picker');
     expect(find.text('Sample title · example A'), findsOneWidget);
     await tap('Sample title · example B');

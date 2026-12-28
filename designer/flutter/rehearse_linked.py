@@ -51,6 +51,12 @@ runpy.run_path("rehearse.py")["exercise"](Path.cwd(),sync.sqlite("authority.db")
                 page.get_by_text("Linked offline copy", exact=False).first
             ).to_be_attached()
             assert "Blue glaze" not in page.locator("body").aria_snapshot()
+            click(page, "Inspect activity impact")
+            impact = page.locator("body").aria_snapshot()
+            assert "capture → .add" in impact
+            assert "pending parent" in impact
+            assert "Blue glaze" not in impact
+            click(page, "Back to model")
             click(page, "Close")
             click(page, "Data and sync")
             expect(
