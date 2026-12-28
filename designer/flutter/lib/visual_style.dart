@@ -2,6 +2,7 @@ import 'package:material_ui/material_ui.dart';
 
 import 'appearance.dart' show resolveAppearance, HugAppearance;
 import 'projection.dart';
+import 'reset_button.dart';
 import 'visual_sources.dart';
 import 'visual_rules.dart';
 import 'visual_palette.dart';
@@ -346,13 +347,9 @@ class _VisualStyleState extends State<VisualStyle> {
                 ),
               ),
             ),
-            IconButton(
+            resetButton(
               tooltip: 'Reset ${label.toLowerCase()}',
-              icon: Icon(
-                Icons.restart_alt,
-                size: 20,
-                semanticLabel: 'Reset ${label.toLowerCase()}',
-              ),
+              size: 20,
               onPressed: here ? () => change(key, null) : null,
             ),
           ],

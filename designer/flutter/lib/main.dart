@@ -8,6 +8,7 @@ import 'package:material_ui/material_ui.dart';
 import 'controls.dart';
 import 'new_function.dart';
 import 'projection.dart';
+import 'reset_button.dart';
 import 'pages.dart';
 import 'explorer.dart';
 import 'launch_actions.dart';
@@ -430,12 +431,12 @@ class _EditorState extends State<Editor> {
         labelText: label,
         suffixIcon: value == null
             ? null
-            : IconButton(
+            : resetButton(
                 tooltip: 'Reset $label',
                 onPressed: busy
                     ? null
                     : () => change(null, (d) => write(d, field, key, null)),
-                icon: const Icon(Icons.restart_alt, size: 20),
+                size: 20,
               ),
       ),
       onChanged: (text) => change(

@@ -1,6 +1,7 @@
 import 'package:material_ui/material_ui.dart';
 
 import 'projection.dart';
+import 'reset_button.dart';
 
 /// Edit the behavior of one existing form. Only its projected input names
 /// can become destinations. No project code, examples or defaults are read.
@@ -59,10 +60,10 @@ class _VisualSuccessState extends State<VisualSuccess> {
     widget.onChange(next);
   }
 
-  Widget reset(String key, String label) => IconButton(
+  Widget reset(String key, String label) => resetButton(
     onPressed: widget.options.containsKey(key) ? () => change(key, null) : null,
     tooltip: 'Reset $label',
-    icon: const Icon(Icons.restart_alt, size: 18),
+    size: 18,
     visualDensity: VisualDensity.compact,
   );
 

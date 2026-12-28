@@ -208,12 +208,11 @@ extension _PlacementTarget on _VisualStyleState {
                   Row(
                     children: [
                       Expanded(child: Text(prop.value)),
-                      IconButton(
+                      resetButton(
                         tooltip: size
                             ? 'Reset target $key'
                             : 'Reset target ${prop.value}',
                         onPressed: here ? () => patch(key, null) : null,
-                        icon: const Icon(Icons.restart_alt),
                       ),
                     ],
                   ),

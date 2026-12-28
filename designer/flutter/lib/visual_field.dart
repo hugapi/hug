@@ -3,6 +3,7 @@ import 'package:flutter/services.dart';
 import 'package:material_ui/material_ui.dart';
 
 import 'projection.dart';
+import 'reset_button.dart';
 import 'visual_design.dart';
 
 /// Only the selected input's presentation travels across a successful save.
@@ -257,9 +258,8 @@ class _VisualFieldEditorState extends State<VisualFieldEditor> {
       labelText: label,
       suffixIcon: !draft.values.containsKey(key)
           ? null
-          : IconButton(
+          : resetButton(
               tooltip: 'Reset $label',
-              icon: const Icon(Icons.restart_alt),
               onPressed: () => edit(key, null, reset: true),
             ),
     ),

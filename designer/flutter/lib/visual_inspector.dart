@@ -4,6 +4,7 @@ import 'package:material_ui/material_ui.dart';
 
 import 'appearance.dart' show resolveAppearance;
 import 'projection.dart';
+import 'reset_button.dart';
 import 'visual_palette.dart';
 import 'visual_success.dart';
 import 'visual_style.dart';
@@ -1008,9 +1009,9 @@ class _ResultState extends State<_Result> {
             ),
           ),
           if (local.containsKey(key) && resettable)
-            IconButton(
+            resetButton(
               tooltip: 'Reset $key',
-              icon: const Icon(Icons.restart_alt, size: 18),
+              size: 18,
               onPressed: () => change(key, null),
             ),
         ],

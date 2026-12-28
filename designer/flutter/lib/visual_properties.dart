@@ -2,6 +2,7 @@ import 'package:flutter/services.dart';
 import 'package:material_ui/material_ui.dart';
 
 import 'projection.dart';
+import 'reset_button.dart';
 import 'visual_palette.dart';
 import 'visual_preview.dart' show PreviewSizing;
 
@@ -411,10 +412,10 @@ class _NumberState extends State<_Number> {
             ),
           ),
         ),
-        IconButton(
+        resetButton(
           tooltip: 'Reset $name',
           visualDensity: VisualDensity.compact,
-          icon: const Icon(Icons.restart_alt, size: 18),
+          size: 18,
           onPressed: widget.reset ? () => widget.changed(null) : null,
         ),
       ],
