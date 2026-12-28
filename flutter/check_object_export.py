@@ -7,7 +7,7 @@ import tempfile
 from pathlib import Path
 
 from playwright.sync_api import expect, sync_playwright
-from test_browser import session, type_in
+from test_browser import frames, session, type_in
 
 
 def exercise(page, folder, python):
@@ -18,6 +18,14 @@ def exercise(page, folder, python):
 
     def field(label, value):
         type_in(page, re.compile(rf"^{label}\b"), value)
+
+    def method(name):
+        press(name)
+        # Wait for the fresh method form and its focus transition.
+        expect(
+            page.get_by_role("button", name="Review and run", exact=True)
+        ).to_be_enabled()
+        frames(page)
 
     def run(label):
         press("Review and run")
@@ -32,7 +40,7 @@ def exercise(page, folder, python):
     field("color", "blue")
     press("Open inputs in Objects")
     run("640 × 480 · RGB")
-    press("resize")
+    method("resize")
     field("size", "[160, 120]")
     run("160 × 120 · RGB")
     for name, size in (("result_1", "640 × 480"), ("result_2", "160 × 120")):
@@ -40,7 +48,7 @@ def exercise(page, folder, python):
         expect(
             page.get_by_role("img", name=f"{size} · RGB", exact=True)
         ).to_be_attached()
-    press("convert")
+    method("convert")
     field("mode", "L")
     run("160 × 120 · L")
     press("Export Python")
