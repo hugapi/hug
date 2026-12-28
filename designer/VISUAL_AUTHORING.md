@@ -179,7 +179,7 @@ snapshot. If that read fails, retry the read without submitting again.
 Disconnecting can restore an inferred relationship. Check the review
 before saving.
 
-## Acceptance checklist through build cs
+## Acceptance checklist through build cu
 
 ### Code first
 
@@ -771,7 +771,7 @@ python -IB flutter/rehearse_measure_native.py "$studio"
 
 The follow-up Layers widget test focuses a layer inside a card. Alt with
 Up or Down moves that same layer repeatedly, stopping at sibling boundaries.
-Installed host shortcut interception is still unverified.
+The Chromium check below covers repeated Alt+Up and Alt+Down on a linked group. Native keyboard shortcut interception still needs a separate check.
 
 ### Moving between containers
 
@@ -1628,6 +1628,30 @@ zero writes. Studio was absent from the standalone app environment.
 python -IB flutter/rehearse_sidebar.py "$studio" --app-launcher "$runtime"
 python -IB flutter/rehearse_sidebar_records.py "$studio" --app-launcher "$runtime"
 python -IB flutter/rehearse_sidebar_native.py "$studio"
+```
+
+### Zoom and keyboard selection
+
+Build cu (studio `2c95dc44`, wheel `90378695`, same app and core
+as cs) passed 421 widget tests, 14 installed web host checks, six page
+checks and two Run checks. Linux AT-SPI could not find **Expand Preview 1**
+before the fix. An intermediate version exposed the tooltip twice during
+scale changes in Chromium. The control now has one accessible name that
+changes as the author expands a pane, inspects actual size, fits the
+design to the pane and returns to comparison. A separate visual tooltip
+continues to describe the action.
+
+Four successive Chromium trials moved the star icon twice by keyboard,
+stopped at the group boundary, moved it back without losing focus and
+selected it at actual size. The same test selected the spacer in the
+second pane after restoring comparison. Linux verified the seven named
+decorative layers and zoom controls, renamed the icon, undid the change
+and exercised the outline sample. Neither editor imported the module.
+These are automated interaction checks, with no claim about speech output.
+
+```sh
+python -IB flutter/rehearse_previews.py "$studio"
+python -IB flutter/rehearse_decorative_native.py "$studio"
 ```
 
 ### Move working forms into linked pages

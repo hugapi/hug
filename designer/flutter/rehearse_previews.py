@@ -14,6 +14,7 @@ from playwright.sync_api import expect, sync_playwright
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 from rehearse import button, visit
 from rehearse_decorative_native import LAYOUT
+from rehearse_layer_move import focus
 from rehearse_visual import MODULE, fixture, safe
 
 STATES = {
@@ -147,6 +148,22 @@ def decorations(page):
         "Library",
     ):
         expect(button(page, "Select " + label)).to_have_count(2)
+    layer = button(page, "Star icon icon")
+    focus(page, layer)
+    for direction, first, clean in (
+        ("Up", False, False),
+        ("Up", True, False),
+        ("Up", True, False),
+        ("Down", False, False),
+        ("Down", False, True),
+    ):
+        page.keyboard.press("Alt+Arrow" + direction)
+        for name, disabled in (("Move up", first), ("Review changes", clean)):
+            if disabled:
+                expect(button(page, name)).to_be_disabled()
+            else:
+                expect(button(page, name)).to_be_enabled()
+        expect(layer).to_be_focused()
     zoom.click()
     star = button(page, "Select Star icon")
     expect(star).to_have_count(1)
@@ -202,9 +219,8 @@ def main():
             ) as page:
                 decorations(page)
             assert set(root.iterdir()) == {root / MODULE, layout}
-            assert (
-                root / MODULE
-            ).read_bytes() == original and layout.read_bytes() == LAYOUT
+            assert (root / MODULE).read_bytes() == original
+            assert layout.read_bytes() == LAYOUT
         finally:
             browser.close()
     print(
