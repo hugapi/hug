@@ -42,10 +42,13 @@ class _WorkspaceState extends State<_ObjectWorkspace>
   // Releasing a handle does not remove the name from Python history.
   final usedNames = <String>{};
   ExplorerData? result;
-  String? method, error;
+  String? error;
+  // Inspecting another result must never retarget a prepared method.
+  ({String method, String token, String label, String type, bool image})?
+  receiver;
+  String? get method => receiver?.method;
   ({String token, String label, String method})? completed;
-  bool get savingImage =>
-      method == 'save' && result?['preview']?['kind'] == 'image';
+  bool get savingImage => method == 'save' && receiver!.image;
 
   bool expanded = false;
   int generation = 0;
@@ -78,7 +81,7 @@ class _WorkspaceState extends State<_ObjectWorkspace>
         'module': name.substring(0, dot),
         'name': name.substring(dot + 1),
       } else ...{
-        'token': result!['token'],
+        'token': receiver!.token,
         'name': method,
       },
     }, initial: initial);
@@ -319,7 +322,15 @@ class _WorkspaceState extends State<_ObjectWorkspace>
     references.clear();
     namedObjects.clear();
     label.clear();
-    method = member ? name : null;
+    receiver = member
+        ? (
+            method: name,
+            token: result!['token'] as String,
+            label: result!['label'] as String,
+            type: result!['type'] as String,
+            image: result!['preview']?['kind'] == 'image',
+          )
+        : null;
     if (!member) target.text = name;
     args.text = member
         ? switch (name) {
@@ -332,12 +343,16 @@ class _WorkspaceState extends State<_ObjectWorkspace>
           }
         : examples[name] ?? '[]';
     kwargs.text =
-        member && name == 'replace' && result?['type'] == 'datetime.date'
+        member && name == 'replace' && receiver?.type == 'datetime.date'
         ? '{"year":2028}'
         : '{}';
   }
 
-  Future<void> _send(ExplorerData request, {bool initial = false}) async {
+  Future<void> _send(
+    ExplorerData request, {
+    bool initial = false,
+    bool fieldRead = false,
+  }) async {
     if (busy) return;
     if (request['op'] != 'list' && !initial) {
       FocusManager.instance.primaryFocus?.unfocus();
@@ -382,8 +397,8 @@ class _WorkspaceState extends State<_ObjectWorkspace>
             request['op'] == 'invoke' &&
                 reply['result']?['preview']?['kind'] == 'none'
             ? (
-                token: result!['token'] as String,
-                label: result!['label'] as String,
+                token: receiver!.token,
+                label: receiver!.label,
                 method: request['name'] as String,
               )
             : null;
@@ -395,12 +410,12 @@ class _WorkspaceState extends State<_ObjectWorkspace>
         if (!request.containsKey('offset')) {
           expanded = false;
           filter.clear();
-          if (request['op'] == 'call') {
+          if (request['op'] == 'call' && !fieldRead) {
             label.clear();
             if (request['approval'] == 'session') {
               description?['has_grant'] = true;
             }
-          } else {
+          } else if (!fieldRead && request['op'] != 'inspect') {
             _draft('');
           }
         }
@@ -688,7 +703,7 @@ class _WorkspaceState extends State<_ObjectWorkspace>
       );
       return;
     }
-    final action = method == null ? name : "${result!['label']}.$method";
+    final action = method == null ? name : "${receiver!.label}.$method";
     final onceOnly = description?['requires_once'] != false;
     final approval = granted
         ? 'previous'
@@ -707,7 +722,7 @@ class _WorkspaceState extends State<_ObjectWorkspace>
                   if (description?['origin'] case String origin
                       when origin.isNotEmpty)
                     _readable('Origin · $origin'),
-                  if (method != null) Text("Receiver · ${result!['type']}"),
+                  if (method != null) Text("Receiver · ${receiver!.type}"),
                   _readable(
                     'Arguments · $literalArgs\nKeywords · $literalKeywords',
                   ),
@@ -765,7 +780,7 @@ class _WorkspaceState extends State<_ObjectWorkspace>
         'name': name.substring(dot + 1),
       } else ...{
         'op': 'invoke',
-        'token': result!['token'],
+        'token': receiver!.token,
         'name': method,
       },
       'revision':
@@ -898,7 +913,7 @@ class _WorkspaceState extends State<_ObjectWorkspace>
         name,
       ],
       'kwargs': <String, dynamic>{},
-    });
+    }, fieldRead: true);
   }
 
   Future<void> _forget(bool all) async {
@@ -1040,7 +1055,7 @@ class _WorkspaceState extends State<_ObjectWorkspace>
           children: [
             Expanded(
               child: Text(
-                "${result!['label']}.$method",
+                "${receiver!.label}.$method",
                 style: Theme.of(context).textTheme.titleLarge,
               ),
             ),
@@ -1195,7 +1210,7 @@ class _WorkspaceState extends State<_ObjectWorkspace>
           TextButton(
             onPressed: () => _send({
               'op': 'suggestions',
-              'token': result!['token'],
+              'token': receiver!.token,
               'name': method,
             }),
             child: const Text('Find matching objects'),
@@ -1210,6 +1225,10 @@ class _WorkspaceState extends State<_ObjectWorkspace>
             suffixIcon: _nameSuggestion,
           ),
         ),
+        if (receiver case final bound? when bound.token != result?['token'])
+          Text(
+            "Viewing ${result!['label']}. This call still uses ${bound.label}.${bound.method}.",
+          ),
         FilledButton.icon(
           onPressed: busy ? null : _run,
           icon: const Icon(Icons.play_arrow),

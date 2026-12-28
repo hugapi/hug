@@ -121,6 +121,14 @@ void main() {
                 'text': 'Image ${objects.length}',
               },
         };
+      case 'inspect':
+        result = {
+          ...objects.singleWhere((obj) => obj['token'] == command['token']),
+          'members': ['crop', 'save'],
+          'preview':
+              preview ??
+              <String, dynamic>{'kind': 'image', 'text': 'Inspected'},
+        };
       case 'reset':
         objects.clear();
       case 'release':
@@ -353,6 +361,51 @@ void main() {
       expect(requests.last['args'], [
         {r'$ref': 'opaque0'},
       ]);
+    },
+  );
+
+  testWidgets(
+    'reading a field and inspecting objects keep the method draft bound',
+    (tester) async {
+      await start(tester);
+      await tap(tester, 'Run once');
+      await tap(tester, 'crop');
+      await tester.enterText(find.byType(TextField).first, '[0,1,20,30]');
+      await tester.enterText(find.byType(TextField).at(1), 'detail');
+      await tester.tap(find.byTooltip('Read a field'));
+      await tester.pumpAndSettle();
+      await tap(tester, 'size');
+      await tap(tester, 'Read once');
+      expect(requests.last['name'], 'getattr');
+      expect(find.text('Image 2'), findsOneWidget);
+      expect(find.text('image0.crop'), findsOneWidget);
+      expect(
+        find.text('Viewing image1. This call still uses image0.crop.'),
+        findsOneWidget,
+      );
+      expect(find.text('detail'), findsOneWidget);
+      await tap(tester, 'Find matching objects');
+      expect(requests.last['token'], 'opaque0');
+      await tap(tester, 'Close');
+      await tap(tester, 'image0');
+      await tap(tester, 'image1');
+      expect(requests.last['op'], 'inspect');
+      await tap(tester, 'Review and run');
+      expect(find.text('Run image0.crop?'), findsOneWidget);
+      expect(requests.where((r) => r['op'] == 'invoke'), isEmpty);
+      await tap(tester, 'Run once');
+      expect(requests.last, {
+        'op': 'invoke',
+        'name': 'crop',
+        'token': 'opaque0',
+        'revision': 'r1',
+        'args': [
+          [0, 1, 20, 30],
+        ],
+        'kwargs': {},
+        'label': 'detail',
+        'approval': 'once',
+      });
     },
   );
 
