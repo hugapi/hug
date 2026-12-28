@@ -100,6 +100,18 @@ class EligibilityTests(unittest.TestCase):
                 self.assertFalse(_eligibility.permitted(module, name))
         self.assertTrue(_eligibility.permitted("decimal", "Decimal.canonical"))
 
+    def test_methods_need_a_usable_receiver(self):
+        for member in (
+            "list.pop",
+            "bytes.hex",
+            "bytearray.find",
+            "set.intersection",
+            "frozenset.copy",
+        ):
+            self.assertFalse(_eligibility.permitted("builtins", member))
+        self.assertFalse(_eligibility.permitted("collections", "deque.popleft"))
+        self.assertTrue(_eligibility.permitted("builtins", "bytes.fromhex"))
+
     def test_data_transforms_do_not_grant_adjacent_effects(self):
         for module, symbol in (
             ("configparser", "ConfigParser.read"),
