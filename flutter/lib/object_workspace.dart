@@ -1328,6 +1328,12 @@ class _WorkspaceState extends State<_ObjectWorkspace>
                   style: theme.textTheme.titleMedium,
                 ),
               ),
+              if (completed == null)
+                _iconAction(
+                  label: 'View preview data',
+                  icon: Icons.data_object,
+                  onPressed: () => _previewData(item['preview']),
+                ),
               IconButton(
                 tooltip: 'Read a field',
                 icon: const Icon(
@@ -1614,6 +1620,78 @@ class _WorkspaceState extends State<_ObjectWorkspace>
         },
       });
     }
+  }
+
+  Future<void> _previewData(ExplorerData preview) async {
+    // Deliberately project the visible page only. A session reply can also
+    // contain opaque references, original column names and encoded images.
+    final text = const JsonEncoder.withIndent('  ').convert({
+      for (final key in [
+        'kind',
+        'text',
+        'columns',
+        'rows',
+        'offset',
+        'count',
+        'limited',
+        'tree',
+      ])
+        if (preview.containsKey(key)) key: preview[key],
+    });
+    await showDialog<void>(
+      context: context,
+      builder: (context) => AlertDialog(
+        title: const Text('Preview data'),
+        scrollable: true,
+        content: SizedBox(
+          width: 520,
+          child: Column(
+            crossAxisAlignment: CrossAxisAlignment.start,
+            spacing: 12,
+            children: [
+              const Text(
+                'Only the current preview is included. Values may be shortened or formatted as text. Check for private data before copying.',
+              ),
+              _readable(
+                text,
+                style: const TextStyle(fontFamily: 'monospace', height: 1.4),
+              ),
+            ],
+          ),
+        ),
+        actions: [
+          TextButton(
+            onPressed: () => Navigator.pop(context),
+            child: const Text('Close'),
+          ),
+          FilledButton.icon(
+            icon: const Icon(Icons.copy),
+            label: const Text('Copy preview'),
+            onPressed: () async {
+              try {
+                await Clipboard.setData(ClipboardData(text: text));
+              } catch (_) {
+                if (context.mounted) {
+                  ScaffoldMessenger.of(context).showSnackBar(
+                    const SnackBar(
+                      content: Text(
+                        'Clipboard unavailable. Select the preview to copy it manually.',
+                      ),
+                    ),
+                  );
+                }
+                return;
+              }
+              if (!context.mounted) return;
+              Navigator.pop(context);
+              ScaffoldMessenger.of(
+                context,
+              ).showSnackBar(const SnackBar(content: Text('Preview copied.')));
+            },
+          ),
+        ],
+      ),
+    );
   }
 
   Widget _preview(ExplorerData preview) => Column(

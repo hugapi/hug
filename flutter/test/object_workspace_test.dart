@@ -1,3 +1,5 @@
+import 'dart:convert';
+
 import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:hug_flutter/application.dart';
@@ -587,6 +589,56 @@ void main() {
         'kwargs': {},
         'revision': 'r1',
         'approval': 'once',
+      });
+    },
+  );
+
+  testWidgets(
+    'Copy preview excludes unselected columns and does not run Python',
+    (tester) async {
+      String? copied;
+      final messenger = tester.binding.defaultBinaryMessenger;
+      messenger.setMockMethodCallHandler(SystemChannels.platform, (call) async {
+        if (call.method == 'Clipboard.setData') copied = call.arguments['text'];
+        return null;
+      });
+      addTearDown(
+        () => messenger.setMockMethodCallHandler(SystemChannels.platform, null),
+      );
+      await start(tester);
+      preview = {
+        'kind': 'table',
+        'text': 'One visible column',
+        'columns': ['City'],
+        'rows': [
+          ['Portland'],
+        ],
+        'all_columns': ['City', 'Unselected'],
+        'offset': 20,
+        'count': 21,
+      };
+      await tap(tester, 'Run once');
+      final count = requests.length;
+      Future<void> open() async {
+        await tester.tap(find.byTooltip('View preview data'));
+        await tester.pumpAndSettle();
+      }
+
+      await open();
+      await tap(tester, 'Close');
+      expect(copied, isNull);
+      await open();
+      await tap(tester, 'Copy preview');
+      expect(requests, hasLength(count));
+      expect(jsonDecode(copied!), {
+        'kind': 'table',
+        'text': 'One visible column',
+        'columns': ['City'],
+        'rows': [
+          ['Portland'],
+        ],
+        'offset': 20,
+        'count': 21,
       });
     },
   );

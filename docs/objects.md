@@ -56,6 +56,16 @@ the data used in subsequent calls. Table search and ordering consider
 up to 1,000 rows of displayed cells. Wide columns and long cells can be
 clipped. Previewing a generator leaves it untouched until you take items.
 
+## Inspect the visible data
+
+Use **View preview data** (the braces icon beside the result type) to
+review the displayed values as JSON. **Copy preview** copies that snapshot
+without running Python again. A table includes just the selected columns
+and the current page of formatted cells. The offset starts at zero.
+The snapshot can contain private values. Check it before sharing.
+It omits session tokens and encoded images. Use **Export Python** to
+reproduce the underlying data with the original Python types.
+
 ## Turn several calls into a function
 
 In the graphical workspace, pause after resizing the image. Choose
