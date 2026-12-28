@@ -44,6 +44,7 @@ def sandbox(launcher, projects, *, scenario="interrupt", chromium=None):
         "unique": "rehearse_unique_native.py",
         "multi": "rehearse_multi_native.py",
         "membership": "rehearse_membership_native.py",
+        "module_choices": "rehearse_module_choices_native.py",
         "detach": "rehearse_detach_native.py",
         "multi_bind": "rehearse_multi_bind_native.py",
         "promote_pair": "rehearse_promote_pair.py",
@@ -111,6 +112,7 @@ def sandbox(launcher, projects, *, scenario="interrupt", chromium=None):
         "unique",
         "multi",
         "membership",
+        "module_choices",
         "detach",
         "multi_bind",
         "promote_pair",
@@ -182,7 +184,13 @@ def sandbox(launcher, projects, *, scenario="interrupt", chromium=None):
             path = launcher.with_name(name)
             assert path.exists() and not path.is_symlink()
             mounts.extend(["--ro-bind", path, path])
-    if scenario in {"adaptive_run", "cross_run", "section_focus", "numeric_focus"}:
+    if scenario in {
+        "adaptive_run",
+        "cross_run",
+        "section_focus",
+        "numeric_focus",
+        "module_choices",
+    }:
         mounts.extend(
             [
                 "--ro-bind",
