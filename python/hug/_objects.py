@@ -1,6 +1,7 @@
 """Live objects for a trusted, local Python worker. Never a public dispatcher."""
 
 import importlib
+import json
 import keyword
 import math
 import os
@@ -24,6 +25,7 @@ class Ref:
 def _public(name):
     return (
         type(name) is str
+        and len(name) <= 256
         and name.isascii()
         and name.isidentifier()
         and not keyword.iskeyword(name)
@@ -39,13 +41,16 @@ def _methods(value):
         for name, member in type.__dict__["__dict__"].__get__(base).items():
             if not _public(name):
                 continue
-            if type(member) in (
-                types.FunctionType,
-                types.MethodDescriptorType,
-                types.ClassMethodDescriptorType,
-                types.BuiltinFunctionType,
-                staticmethod,
-                classmethod,
+            if any(
+                type(member) is kind
+                for kind in (
+                    types.FunctionType,
+                    types.MethodDescriptorType,
+                    types.ClassMethodDescriptorType,
+                    types.BuiltinFunctionType,
+                    staticmethod,
+                    classmethod,
+                )
             ):
                 methods[name] = member
             else:
@@ -107,6 +112,7 @@ class ObjectSession:
         self._imports = {}
         self._lines = []
         self._names = set()
+        self._source_size = 0
         self._uncertain = False
 
     @contextmanager
@@ -159,6 +165,7 @@ class ObjectSession:
             self._imports.clear()
             self._lines.clear()
             self._names.clear()
+            self._source_size = 0
             self._uncertain = False
 
     def source(self):
@@ -168,7 +175,17 @@ class ObjectSession:
                     "A failed operation may have changed live objects. Reset before exporting."
                 )
             imports = [f"import {module}" for module in self._imports]
-            return "\n".join(imports + [""] + self._lines) + "\n"
+            if not self._lines:
+                return ""
+            return "\n".join(
+                [
+                    "# Review inputs and effects before running. Calls may change external state.",
+                    *imports,
+                    "",
+                    *self._lines,
+                    "",
+                ]
+            )
 
     def _argument(self, item, depth=0):
         if depth > 32:
@@ -201,7 +218,11 @@ class ObjectSession:
         raise TypeError("Pass finite Python literals or a Ref to a session result.")
 
     def call(self, module, name, args, kwargs, *, approval=None, label=None):
-        if type(module) is not str or not all(map(_public, module.split("."))):
+        if (
+            type(module) is not str
+            or len(module) > 512
+            or not all(map(_public, module.split(".")))
+        ):
             raise ValueError("Select a public module.")
         return self._run(None, module, name, args, kwargs, approval, label)
 
@@ -225,97 +246,44 @@ class ObjectSession:
                     "Use a list of arguments and public, non-sensitive keywords."
                 )
             key = (token, module, name)
-            if approval not in ("once", "session") and not (
+            if not (type(approval) is str and approval in ("once", "session")) and not (
                 approval is None and key in self._grants
             ):
                 raise PermissionError("Approve this callable once or for this session.")
             if module and module.split(".")[0] in self._names:
                 raise ValueError("Module conflicts with an earlier result label.")
+            roots = {m.split(".")[0] for m in [*self._imports, module or ""]}
             if label is None:
                 label = f"result_{len(self._lines) + 1}"
-                while label in self._names or label in self._imports or label == module:
+                while label in self._names or label in roots:
                     label += "_"
-            if (
-                not _public(label)
-                or label in self._names
-                or any(label == m.split(".")[0] for m in [*self._imports, module or ""])
-            ):
+            if not _public(label) or label in self._names or label in roots:
                 raise ValueError(
                     "Choose a unique public Python identifier as the result label."
                 )
+            if module == "builtins" and name in (
+                "getattr",
+                "hasattr",
+                "setattr",
+                "delattr",
+            ):
+                if len(args) < 2 or not _public(args[1]):
+                    raise ValueError("Choose a public, non-sensitive attribute.")
+                if approval != "once":
+                    raise PermissionError(
+                        "Approve attribute access once per evaluation."
+                    )
             positional = [self._argument(arg) for arg in args]
             named = {k: self._argument(v) for k, v in kwargs.items()}
             fields = [expr for _, expr in positional]
             fields.extend(f"{k}={expr}" for k, (_, expr) in named.items())
-            if module:
-                if (
-                    approval is None
-                    and sys.modules.get(module) is not self._grants[key].owner
-                ):
-                    del self._grants[key]
-                    raise PermissionError("Module changed. Review and approve again.")
-                try:
-                    receiver = importlib.import_module(module)
-                except ModuleNotFoundError:
-                    raise ValueError(
-                        f"Cannot import {module}. Check the package and its dependencies."
-                    ) from None
-                prefix = module
-                revision = vars(receiver).get(name)
-                origin = receiver
-            else:
-                receiver, prefix = self._binding(token)
-                revision = _methods(receiver).get(name)
-                if revision is None:
-                    raise ValueError("Select a listed public method.")
-                origin = sys.modules.get(type(receiver).__module__)
-            if approval is None and revision is not self._grants[key].declaration:
-                del self._grants[key]
-                raise PermissionError("Callable changed. Review and approve again.")
-            try:
-                target = getattr(receiver, name)
-            except AttributeError:
-                raise ValueError(
-                    f"Cannot find {prefix}.{name}. Check the selected name."
-                ) from None
-            if not callable(target):
-                raise TypeError("Select a callable function, class or method.")
-            implementation = target
-            if type(target) is types.MethodType:
-                implementation = target.__func__
-            elif type(target) is type:
-                implementation = target.__init__
-            elif (
-                token
-                and type(target) is types.BuiltinFunctionType
-                and target.__self__ is receiver
-            ):
-                implementation = revision
-            code = (
-                implementation.__code__
-                if type(implementation) is types.FunctionType
-                else None
-            )
-            if code is not None:
-                offset = int(type(target) is types.MethodType or type(target) is type)
-                if any(
-                    _sensitive(arg)
-                    for arg in code.co_varnames[
-                        offset : min(code.co_argcount, offset + len(args))
-                    ]
-                ):
-                    raise ValueError(
-                        "Sensitive inputs cannot be recorded in exported Python."
-                    )
-            if approval != "once":
-                if revision is None:
-                    raise PermissionError("Dynamic callables need one-time approval.")
-                grant = _Grant(
-                    receiver, revision, implementation, code, _origin(origin)
-                )
-                if approval is None and not self._grants[key].matches(grant):
-                    del self._grants[key]
-                    raise PermissionError("Callable changed. Review and approve again.")
+            prefix = module or self._binding(token)[1]
+            line = f"{label} = {prefix}.{name}({', '.join(fields)})"
+            # Budget for the encoded reply, including non-ASCII escapes.
+            size = len(json.dumps(line)) + len(module or "") + 10
+            if self._source_size + size > 2 * 1024**2:
+                raise ValueError("Session source is too large. Export and reset first.")
+            target, grant = self._resolve(key, approval, len(args))
             try:
                 result = target(
                     *(value for value, _ in positional),
@@ -336,8 +304,81 @@ class ObjectSession:
                 self._grants[key] = grant
             if module:
                 self._imports[module] = None
-            self._lines.append(f"{label} = {prefix}.{name}({', '.join(fields)})")
+            self._lines.append(line)
+            self._source_size += size
             self._names.add(label)
             handle = secrets.token_urlsafe(24)
             self._values[handle] = (result, label)
             return handle
+
+    def _resolve(self, key, approval, arity):
+        token, module, name = key
+        if module:
+            if (
+                approval is None
+                and sys.modules.get(module) is not self._grants[key].owner
+            ):
+                del self._grants[key]
+                raise PermissionError("Module changed. Review and approve again.")
+            try:
+                receiver = importlib.import_module(module)
+            except ModuleNotFoundError:
+                raise ModuleNotFoundError(
+                    f"Cannot import {module}. Check the package and its dependencies."
+                ) from None
+            prefix = module
+            revision = vars(receiver).get(name)
+            origin = receiver
+        else:
+            receiver, prefix = self._binding(token)
+            revision = _methods(receiver).get(name)
+            if revision is None:
+                raise ValueError("Select a listed public method.")
+            origin = sys.modules.get(type(receiver).__module__)
+        if approval is None and revision is not self._grants[key].declaration:
+            del self._grants[key]
+            raise PermissionError("Callable changed. Review and approve again.")
+        try:
+            target = getattr(receiver, name)
+        except AttributeError:
+            raise ValueError(
+                f"Cannot find {prefix}.{name}. Check the selected name."
+            ) from None
+        if not callable(target):
+            raise TypeError("Select a callable function, class or method.")
+        implementation = target
+        if type(target) is types.MethodType:
+            implementation = target.__func__
+        elif type(target) is type:
+            implementation = target.__init__
+        elif (
+            token
+            and type(target) is types.BuiltinFunctionType
+            and target.__self__ is receiver
+        ):
+            implementation = revision
+        code = (
+            implementation.__code__
+            if type(implementation) is types.FunctionType
+            else None
+        )
+        if code is not None:
+            offset = int(type(target) is types.MethodType or type(target) is type)
+            if any(
+                _sensitive(arg)
+                for arg in code.co_varnames[
+                    offset : min(code.co_argcount, offset + arity)
+                ]
+            ):
+                raise ValueError(
+                    "Sensitive inputs cannot be recorded in exported Python."
+                )
+        grant = None
+        if approval != "once":
+            if revision is None:
+                raise PermissionError("Dynamic callables need one-time approval.")
+            grant = _Grant(receiver, revision, implementation, code, _origin(origin))
+            if approval is None and not self._grants[key].matches(grant):
+                del self._grants[key]
+                raise PermissionError("Callable changed. Review and approve again.")
+        return target, grant

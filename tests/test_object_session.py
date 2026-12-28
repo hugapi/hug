@@ -1,9 +1,11 @@
 import subprocess
 import sys
+import tempfile
 import threading
 import unittest
 from concurrent.futures import ThreadPoolExecutor
 from importlib.util import find_spec
+from pathlib import Path
 from unittest.mock import patch
 
 from hug._objects import ObjectSession, Ref
@@ -195,7 +197,7 @@ class ObjectTests(unittest.TestCase):
             s.call("math", "sqrt", [4], {})
 
     def test_denials_before_execution(self):
-        with self.assertRaisesRegex(ValueError, "dependencies"):
+        with self.assertRaisesRegex(ModuleNotFoundError, "dependencies"):
             self.call("missing_hug_object_dependency", "create")
         with self.assertRaises(ValueError):
             self.call("builtins", "dict", user={"password": "hidden"})
@@ -242,6 +244,57 @@ class ObjectTests(unittest.TestCase):
             finally:
                 event.set()
             self.assertTrue(self.session.value(pending.result()))
+
+    def test_changed_origin_loses_approval(self):
+        s = self.session
+        with tempfile.TemporaryDirectory() as temp:
+            origin = Path(temp, "sample.py")
+            origin.write_text("# original")
+            with patch.object(sys.modules[__name__], "__file__", str(origin)):
+                s.call(__name__, "Probe", [], {}, approval="session")
+                origin.write_text("# new revision")
+                with self.assertRaises(PermissionError):
+                    s.call(__name__, "Probe", [], {})
+
+    def test_edit_source_and_quote_literals(self):
+        s = self.session
+        quoted = "x')\nraise AssertionError()\n#"
+        s.call(
+            "builtins",
+            "dict",
+            [],
+            {"note": quoted, "items": (b"x",)},
+            approval="once",
+            label="row",
+        )
+        self.replay(f"assert row == {{'note': {quoted!r}, 'items': (b'x',)}}")
+        edited = s.source().replace("b'x'", "b'y'")
+        subprocess.run(
+            [sys.executable, "-I", "-c", edited + "assert row['items'] == (b'y',)"],
+            check=True,
+            timeout=30,
+        )
+        with self.assertRaises(ValueError):
+            s.call("builtins", "list", [], {}, approval="once", label="row")
+        with self.assertRaises(ValueError):
+            s.call("builtins", "list", [], {}, approval="once", label="builtins")
+
+    def test_source_budget_checked_before_mutation(self):
+        t = self.call("builtins", "list")
+        with self.assertRaisesRegex(ValueError, "too large"):
+            self.invoke(t, "append", "😀" * 200000)
+        self.assertEqual(self.session.value(t), [])
+        self.replay("assert result_1 == []")
+
+    def test_attribute_access_requires_specific_public_selection(self):
+        probe = self.call(__name__, "Probe")
+        with self.assertRaises(ValueError):
+            self.call("builtins", "getattr", Ref(probe), "_private")
+        with self.assertRaises(PermissionError):
+            self.session.call(
+                "builtins", "getattr", [Ref(probe), "computed"], {}, approval="session"
+            )
+        self.assertEqual(self.session.value(probe).count, 0)
 
 
 def login(password):
