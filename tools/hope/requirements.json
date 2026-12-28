@@ -5828,6 +5828,27 @@
     "state": "Manual verification required"
   },
   {
+    "id": "300-shipping-form",
+    "hope": "300",
+    "section": "The first five minutes",
+    "area": "Applications",
+    "category": "example",
+    "description": "Submit 10 by keyboard, then correct a missing weight with International checked and recover from 12.5 to 45 at 320 and 960 pixels.",
+    "source": [
+      "examples/shipping/file.py",
+      "crates/hug-cli/src/main.rs",
+      "crates/hug-render/src/lib.rs",
+      "crates/hug-render/src/form.css",
+      "python/hug/_worker.py",
+      "tests/test_runtime.py"
+    ],
+    "suite": "browser",
+    "tests": [
+      "browser_tests/test_shipping.py::ShippingBrowserTests.test_keyboard_submission_and_recovery"
+    ],
+    "gap": "Semantic HTML only. The independent first-run observation and native experience remain open."
+  },
+  {
     "id": "315-startup",
     "hope": "315",
     "section": "First scorecard",
@@ -6200,12 +6221,17 @@
     "category": "example",
     "description": "Run an unannotated greeting and preserve 007 literally.",
     "source": [
-      "python/hug/_adaptive.py"
+      "crates/hug-cli/src/main.rs",
+      "crates/hug-render/src/lib.rs",
+      "python/hug/_worker.py",
+      "browser_tests/test_shipping.py",
+      "tests/test_runtime.py"
     ],
-    "suite": "manual",
-    "tests": [],
-    "gap": "Enter 007 in an ordinary local form without registration and check Hello 007.",
-    "state": "Manual verification required"
+    "suite": "browser",
+    "tests": [
+      "browser_tests/test_hope_greeting.py::Greeting.test_unannotated_name_preserves_literal_text"
+    ],
+    "gap": "Semantic HTML by function name. Check omission separately from explicit empty text in 307-posted-text. Flutter requires its own interaction."
   },
   {
     "id": "332-business",
@@ -6290,6 +6316,24 @@
     "renders": [
       "terminal"
     ]
+  },
+  {
+    "id": "336-activity",
+    "hope": "336",
+    "section": "Acceptance through Household Clock",
+    "area": "Terminal",
+    "category": "normative",
+    "description": "Open Household Clock by directory and by file in a pseudo-terminal. Create an activity and find it again after switching pages.",
+    "source": [
+      "examples/household_clock/app.py",
+      "python/hug/tui.py",
+      "flutter/runtime.py"
+    ],
+    "suite": "installed",
+    "tests": [
+      "tests/test_tui_pty.py::Terminal.test_project_navigation_and_write"
+    ],
+    "gap": "One keyboard workflow. Complete the remaining Household Clock checklist separately."
   },
   {
     "id": "shared-private-applications-membership",
