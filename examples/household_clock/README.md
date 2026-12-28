@@ -101,3 +101,24 @@ data migration is provided. Keep backups with SQLite sidecars. A change
 from Python 3.12 to 3.14 changed the Unicode version for unique names in
 testing. The store refused that database. Retain the original runtime and
 review migration on a separate copy before switching.
+
+### Rehearse delivery
+
+From the checkout on Fedora x86-64 with Bubblewrap, tmux and the private
+desktop tools used by Flutter's native smoke test, run the following with
+system Python and an installed sender. Use a short private temporary path
+for the display and terminal sockets.
+
+```sh
+/usr/bin/python3 -IBu tools/check_portable_clock.py \
+  "$SENDER/bin/hug" "$RUNTIME" "$CORE" "$FLUTTER"
+```
+
+The check builds a fresh folder and reports its regular file bytes before
+use. It opens `launch tui` in an offline namespace, logs 120 ml, moves the
+folder and opens `launch ui`. The desktop must reject −10, save 150 ml as
+Checked and find it in the filtered Timeline. After a second move, both
+clients must reopen the correction. Times include process startup through
+the first visible heading. The test uses paths with spaces and separate
+private displays. It shares the host kernel, libraries, locale, fonts,
+time zone, shell and dirname. It does not qualify another distribution.
