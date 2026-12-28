@@ -236,6 +236,8 @@ before saving.
 - [x] Compose a page link and mounted PNG with decorative and descriptive
   alternatives. Check the optional saved-image preview, stale refusal
   and the independent app. See the platform limits below.
+- [x] Extract a mounted image and local page link into a shared section.
+  Run independent Flutter apps and a semantic website.
 - [ ] Verify labels, help, icons, buttons, dividers, images, links and
   spacers inside reusable groups, including zoom, focus and accessible names.
 - [x] Exercise tables, cards, timeline, calendar, chart, summary, local
@@ -2065,3 +2067,40 @@ Chromium created the mapping, reviewed and canceled, saved, verified
 a single explicit append and disconnected. Reproduce with
 `rehearse_select_native.py` and `rehearse_prefill.py` respectively.
 These builds did not change the beta or the laptop installer.
+
+### Shared workshop map in cz and da
+
+Follow [Reuse a map and a page link](docs/sections.md#reuse-a-map-and-a-page-link).
+Use the installed studio launcher and its sibling app-only launcher in
+a disposable test environment. Run from the designer directory.
+
+```sh
+python -IB flutter/rehearse_media_section_native.py "$STUDIO"
+python -IB flutter/rehearse_media_section.py "$STUDIO" --app-launcher "$APP"
+```
+
+Studio 33fcf335 used the new static and planner checks in 9d96fa4a
+and 7b89c443. The editor showed the destination, label, mounted path
+and alternative text even when inserting just a helper call. Static
+facts alone cannot establish that a file exists or a user has access.
+The development build passed 357 source, 256 authoring, 289 studio Rust
+and 427 studio Flutter tests. Both paired installations passed 14 web
+host checks.
+
+On Linux under private KWin, a watched PNG stayed unopened through
+extraction, two preview sizes, byte-exact CRLF undo and redo. The import
+sentinel stayed absent. After studio closed, the independently installed
+app loaded the map and opened Tools. The first renderer exposed an
+unnamed Back button to AT-SPI. With 028776f8 the test found Back by
+name and returned to the map. The da renderer used c739b813 plus the
+ToolBrowser files from e13df6eb and this Back fix. All 197 app tests
+passed. After the braces-only change in 0ef4d0c6, analysis and the five
+ToolBrowser tests passed separately.
+
+In Chromium the same section was inserted twice, followed back from
+the destination to placement 0.2, detached at that placement, undone
+and reopened. Studio ran without an asset directory or project import.
+After creating the PNG, the Flutter app showed two images and restored
+both after Back. The semantic HTML site exposed two images with alt
+text and two links. Enter on the second link opened Tools. Tests use
+fictional files and do not change the beta or installer.
