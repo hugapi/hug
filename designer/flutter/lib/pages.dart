@@ -325,8 +325,11 @@ class _PagesState extends State<_Pages> {
     setState(() {
       problem = notice = null;
       draft = _Draft(
-        action,
+        action == 'placement_style' ? 'page_style' : action,
         catalog,
+        placement: action == 'placement_style'
+            ? _placementKey(opened!, layer)
+            : null,
         doc: opened,
         layer: layer,
         gap: gap,

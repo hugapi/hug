@@ -103,6 +103,7 @@ class _Draft {
     this.catalog, {
     this.doc,
     this.layer,
+    String? placement,
     this.sketchRoot,
     this.promotion,
     int? gap,
@@ -171,7 +172,8 @@ class _Draft {
     if (kind == 'connect') {
       events = _TableEvents(node, sourceForm);
     }
-    if (kind == 'page_style') styles = _PageStyles.from(doc!)!;
+    if (kind == 'page_style')
+      styles = _PageStyles.from(doc!, placement: placement)!;
     if (kind == 'website') text = doc!['website']?['css'] ?? '';
     if (kind == 'site') {
       final site = doc!['site'];
@@ -422,6 +424,7 @@ class _Draft {
         'op': 'page_style',
         ...base,
         'layout_revision': doc!['layout_revision'],
+        if (styles.placement != null) 'placement': styles.placement,
         'rules': styles.rules,
       };
     }

@@ -1,14 +1,31 @@
 part of 'pages.dart';
 
+// A group key creates a namespace. Its children cannot use a bare key
+// belonging to a different control on the page.
+String? _placementKey(Data doc, _Layer layer) {
+  if (!const {'form', 'table'}.contains(layer.node['kind'])) return null;
+  final key = _property(layer.node, 'key');
+  if (key == null || doc['placement_styles']?[key] is! Data) return null;
+  Data node = doc['page']['root'];
+  for (final index in layer.path) {
+    if (!_group(node) || _property(node, 'key') != null) return null;
+    final children = _items(node['children']);
+    if (index < 0 || index >= children.length) return null;
+    node = children[index];
+  }
+  return _property(node, 'key') == key ? key : null;
+}
+
 /// Keep inherited values out of the write. Only the last, page-specific
 /// layer is mutable. A missing page layer must never expose the module instead.
 class _PageStyles {
-  _PageStyles(this.scope, this.ancestors, this.rules);
+  _PageStyles(this.scope, this.ancestors, this.rules, [this.placement]);
+  final String? placement;
   final String scope;
   final List<Data> ancestors;
   Data rules;
 
-  static _PageStyles? from(Data doc) {
+  static _PageStyles? from(Data doc, {String? placement}) {
     final revision = doc['layout_revision'];
     if (revision is! String ||
         revision.isEmpty ||
@@ -27,6 +44,16 @@ class _PageStyles {
         own['scope'] != '$module:$name' ||
         own['rules'] is! Data)
       return null;
+    if (placement != null) {
+      final rules = doc['placement_styles']?[placement];
+      if (rules is! Data) return null;
+      return _PageStyles(
+        '${own['scope']}/$placement',
+        layers,
+        rules,
+        placement,
+      );
+    }
     return _PageStyles(
       own['scope'],
       layers.sublist(0, layers.length - 1),
@@ -38,7 +65,11 @@ class _PageStyles {
     Text(
       'Style $scope in hug.layout.toml. Other pages and the HTML website keep their settings.',
     ),
-    if (doc['site'] != null)
+    if (placement != null)
+      Text(
+        'Follows the key $placement when the control moves. Reusing this key also reuses its style.',
+      ),
+    if (placement == null && doc['site'] != null)
       const Text(
         'Appearance and navigation controls hug.site for this module. Removing a page override keeps those site settings.',
       ),
@@ -47,21 +78,29 @@ class _PageStyles {
       children: [
         _ComparePage({
           ...doc,
-          'appearance': [
-            ...ancestors,
-            <String, dynamic>{'scope': scope, 'rules': rules},
-          ],
+          if (placement != null)
+            'placement_styles': <String, dynamic>{
+              ...doc['placement_styles'] as Data,
+              placement!: rules,
+            }
+          else
+            'appearance': [
+              ...ancestors,
+              <String, dynamic>{'scope': scope, 'rules': rules},
+            ],
         }),
         TextButton.icon(
           onPressed: rules.isEmpty ? null : () => change({}),
           icon: const Icon(Icons.restart_alt),
-          label: const Text('Reset page styles'),
+          label: Text(
+            placement == null ? 'Reset page styles' : 'Reset control styles',
+          ),
         ),
       ],
     ),
     VisualStyle(
       initiallyExpanded: true,
-      site: doc['site'],
+      site: placement == null ? doc['site'] : null,
       scope: scope,
       rules: rules,
       ancestors: ancestors,

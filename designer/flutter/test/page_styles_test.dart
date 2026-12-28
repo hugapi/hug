@@ -129,6 +129,74 @@ Future<void> approve(WidgetTester t) async {
 }
 
 void main() {
+  for (final kind in ['form', 'table']) {
+    testWidgets(
+      'Style only the explicit $kind key, skipping the nested namespace',
+      (t) async {
+        final node = <String, dynamic>{
+          'kind': kind,
+          'target': 'save',
+          'fields': <String>[],
+          'properties': {
+            'key': {'value': 'entry'},
+          },
+        };
+        final host = _Host()
+          ..rules = {
+            'shared': {'scale': 125},
+          }
+          ..extra = {
+            'actor': null,
+            'readonly': null,
+            'placement_styles': {'entry': <String, dynamic>{}},
+            'page': {
+              'name': 'home',
+              'route': '/',
+              'root': {
+                'kind': 'column',
+                'children': [
+                  node,
+                  {
+                    'kind': 'row',
+                    'properties': {
+                      'key': {'value': 'group'},
+                    },
+                    'children': [node],
+                  },
+                ],
+              },
+            },
+          };
+        await host.open(t);
+        await click(t, 'Style $kind · entry');
+        expect(
+          find.text('Inherits 125% from desk/app.py:home · Shared'),
+          findsOneWidget,
+        );
+        await tap(t, find.byKey(const ValueKey('style:scale')));
+        await tap(t, find.text('150%').last);
+        await click(t, 'Compare page sizes');
+        await tap(t, find.byTooltip('Close page preview'));
+        await click(t, 'Review styles');
+        expect(host.calls.last, {
+          'op': 'page_style',
+          'target': 3,
+          'layout_revision': 'styles0',
+          'revision': 'source',
+          'placement': 'entry',
+          'rules': {
+            'shared': {'scale': 150},
+          },
+        });
+        await click(t, 'Back');
+        await click(t, 'Reset control styles');
+        await click(t, 'Review styles');
+        expect(host.calls.last['rules'], isEmpty);
+        expect(host.writes, 0);
+      },
+    );
+  }
+
   testWidgets(
     'Page inspector identifies site precedence without copying site values into page settings',
     (t) async {

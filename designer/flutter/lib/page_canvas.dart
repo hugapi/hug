@@ -379,6 +379,10 @@ class _Canvas extends StatelessWidget {
     void action(String op, String label) => actions.add(
       TextButton(onPressed: () => edit!(op, layer), child: Text(label)),
     );
+    if (editable && _PageStyles.from(doc) != null) {
+      final key = _placementKey(doc, layer);
+      if (key != null) action('placement_style', 'Style $kind · $key');
+    }
     final sectionName = _property(node, 'section');
     final section = sectionName == null
         ? null

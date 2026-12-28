@@ -39,6 +39,8 @@ class _ComparePage extends StatelessWidget {
     return {
       ...node,
       '_path': path,
+      if (_placementKey(doc, (node: node, path: path)) case final key?)
+        'style': doc['placement_styles'][key],
       if (kind == 'heading')
         'level': here && edit.kind == 'level'
             ? (edit.resetDisplay ? 1 : edit.level)
