@@ -1026,7 +1026,9 @@ class Application:
         if self.access:
             self.drafts.clear()
             self.results.clear()
-            self.labels.clear()
+        # A retained ID is stable, but another page may have renamed it.
+        # Show the ID until the user explicitly looks up a fresh label.
+        self.labels.clear()
         self.nav = data.get("navigation", {})
         self.project = data.get("project")
         self.nodes = list(flatten(data["root"])) if "root" in data else []
@@ -1075,6 +1077,7 @@ class Application:
 
     def key(self, screen, key):
         if key == curses.KEY_F5:
+            self.labels.clear()
             for node in self.nodes:
                 if node["kind"] == "table":
                     self.read(node)
@@ -1159,7 +1162,7 @@ class Application:
                 return
             if i < len(items):
                 values[name] = items[i]["id"]
-                self.labels[key, name] = labels[i]
+                self.labels[key, name] = (values[name], labels[i])
                 return
             args["page"] = result["next"]
 
@@ -1373,8 +1376,9 @@ class Application:
                     if name in values:
                         s.button("Reset " + f["label"], change, name, values.pop, name)
                     continue
-            if f.get("reference") and name in values:
-                value = self.labels.get((key, name), value)
+            if f.get("reference") and name in values and value is not None:
+                cached = self.labels.get((key, name))
+                value = cached[1] if cached and cached[0] == value else f"#{value}"
             if f["kind"] == "file" and isinstance(value, dict):
                 value = f"Selected {len(base64.b64decode(value['base64']))} bytes"
             if name in values and value is None:
