@@ -52,7 +52,19 @@ class _LibraryExplorerState extends State<LibraryExplorer> {
   };
   ExplorerData? module, symbol, output;
   bool busy = false;
+  bool runnableOnly = false;
   String? error;
+  ({String source, String text})? kept;
+
+  // Editable examples use the same static descriptions as manual selection.
+  static const examples = [
+    ('math', 'sqrt', {'x': '144'}),
+    ('datetime', 'date', {'year': '2024', 'month': '2', 'day': '29'}),
+    ('collections', 'Counter', {'iterable': 'aba'}),
+    ('pathlib', 'PurePath', {'args': '["reports", "trial.csv"]'}),
+  ];
+
+  bool _runnable(ExplorerData item) => (item['reason'] ?? '') == '';
 
   @override
   void initState() {
@@ -107,11 +119,16 @@ class _LibraryExplorerState extends State<LibraryExplorer> {
     }
   }
 
-  Future<void> _describe(String name, {String initial = ''}) async {
+  Future<void> _describe(
+    String name, {
+    String initial = '',
+    Map<String, String> draft = const {},
+  }) async {
     if (busy) return;
     setState(() {
       _clear();
       symbols.clear();
+      runnableOnly = false;
       module = null;
       busy = true;
     });
@@ -132,6 +149,9 @@ class _LibraryExplorerState extends State<LibraryExplorer> {
         final match = _symbols.where((s) => s['name'] == initial).firstOrNull;
         if (match != null) {
           _select(match);
+          for (final entry in draft.entries) {
+            arguments[entry.key]?.text = entry.value;
+          }
         } else {
           error = 'No public symbol named $initial in $name.';
         }
@@ -151,6 +171,7 @@ class _LibraryExplorerState extends State<LibraryExplorer> {
       if (inputs.isNotEmpty) _focus(inputs.values.first);
       return;
     }
+    ScaffoldMessenger.of(context).hideCurrentSnackBar();
     // A method constructs a fresh instance. Carry forward only its visible
     // constructor arguments from the same class, never a previous result.
     final constructor = <String, String>{};
@@ -172,7 +193,7 @@ class _LibraryExplorerState extends State<LibraryExplorer> {
     _clear();
     symbol = entry;
     if (detail.hasClients) detail.jumpTo(0);
-    if ((entry['reason'] ?? '') != '') return;
+    if (!_runnable(entry)) return;
     for (final p in _parameters) {
       final node = FocusNode();
       node.addListener(() {
@@ -203,6 +224,8 @@ class _LibraryExplorerState extends State<LibraryExplorer> {
               child: _readable(
                 [
                   'This imports and calls installed Python code with your account’s access to files and the network. Continue only if you trust the package.',
+                  if (symbol!['defined_in'] case final String defining)
+                    'Defined in  ·  $defining',
                   if (origin is String && origin.isNotEmpty)
                     'Origin  ·  $origin',
                 ].join('\n\n'),
@@ -225,9 +248,10 @@ class _LibraryExplorerState extends State<LibraryExplorer> {
   }
 
   Future<void> _run() async {
-    if (busy || symbol == null || (symbol!['reason'] ?? '') != '') return;
+    if (busy || symbol == null || !_runnable(symbol!)) return;
 
     if (external && (!await _confirmImport() || !mounted)) return;
+    ScaffoldMessenger.of(context).hideCurrentSnackBar();
     // Release Chromium's editor before making the field read-only. On
     // failure, restore it after the editable semantics node is mounted.
     if (kIsWeb) FocusScope.of(context).unfocus();
@@ -252,7 +276,19 @@ class _LibraryExplorerState extends State<LibraryExplorer> {
       busy = false;
       output = reply;
       if ((reply['error'] ?? '') != '') {
-        if (lastInput != null) _focus(lastInput!);
+        // Conversion errors identify the parameter. Domain errors may not.
+        final message = reply['error'] as String;
+        final field = inputs.keys
+            .where(
+              (key) =>
+                  message.startsWith('ValueError: $key ') ||
+                  message.startsWith(
+                    'ValueError: Fill the earlier positional inputs before $key.',
+                  ),
+            )
+            .firstOrNull;
+        final node = inputs[field] ?? lastInput;
+        if (node != null) _focus(node);
       } else {
         final target = (module!['name'] as String, symbol!['name'] as String);
         runs.remove(target);
@@ -307,10 +343,35 @@ class _LibraryExplorerState extends State<LibraryExplorer> {
     );
   }
 
+  void _search() {
+    if (busy) return;
+    final controller = module == null ? modules : symbols;
+    controller.selection = TextSelection(
+      baseOffset: 0,
+      extentOffset: controller.text.length,
+    );
+    (module == null ? moduleSearch : symbolSearch).requestFocus();
+  }
+
+  // AT-SPI needs a label on the icon. Chromium already uses the tooltip
+  // as the accessible name and would announce both.
+  Widget _iconAction({
+    required String label,
+    required IconData icon,
+    required VoidCallback? onPressed,
+  }) => IconButton(
+    tooltip: label,
+    icon: Icon(icon, semanticLabel: kIsWeb ? null : label),
+    onPressed: onPressed,
+  );
+
   Widget _browser(ThemeData theme) {
     final back = symbol != null || module != null || package.isNotEmpty;
     return CallbackShortcuts(
       bindings: {
+        if (symbol == null || MediaQuery.sizeOf(context).width >= 700)
+          const SingleActivator(LogicalKeyboardKey.keyF, control: true):
+              _search,
         if (back) const SingleActivator(LogicalKeyboardKey.escape): _back,
       },
       child: Column(
@@ -322,10 +383,10 @@ class _LibraryExplorerState extends State<LibraryExplorer> {
               child: Row(
                 children: [
                   if (back)
-                    IconButton(
+                    _iconAction(
                       onPressed: busy ? null : _back,
-                      tooltip: 'Back',
-                      icon: const Icon(Icons.arrow_back),
+                      label: 'Back',
+                      icon: Icons.arrow_back,
                     )
                   else
                     Icon(
@@ -340,6 +401,12 @@ class _LibraryExplorerState extends State<LibraryExplorer> {
                       child: Text(title, style: theme.textTheme.titleLarge),
                     ),
                   ),
+                  if (kept != null)
+                    _iconAction(
+                      label: 'Forget result from ${kept!.source}',
+                      onPressed: () => setState(() => kept = null),
+                      icon: Icons.bookmark_remove_outlined,
+                    ),
                   if (runs.isNotEmpty &&
                       module == null &&
                       MediaQuery.sizeOf(context).width < 700)
@@ -418,6 +485,7 @@ class _LibraryExplorerState extends State<LibraryExplorer> {
     final prefix = package.isEmpty ? '' : '$package.';
     final items = (library ? catalog : _symbols).where((entry) {
       final name = entry['name'] as String;
+      if (!library && runnableOnly && !_runnable(entry)) return false;
       if (library && kind != null && entry['kind'] != kind) return false;
       if (query.isNotEmpty) return name.toLowerCase().contains(query);
       if (!library || kind != null) return true;
@@ -486,10 +554,13 @@ class _LibraryExplorerState extends State<LibraryExplorer> {
               prefixIcon: const Icon(Icons.search),
               suffixIcon: controller.text.isEmpty
                   ? null
-                  : IconButton(
-                      tooltip: 'Clear search',
-                      icon: const Icon(Icons.close),
-                      onPressed: () => setState(controller.clear),
+                  : _iconAction(
+                      label: 'Clear search',
+                      icon: Icons.close,
+                      onPressed: () {
+                        setState(controller.clear);
+                        (library ? moduleSearch : symbolSearch).requestFocus();
+                      },
                     ),
             ),
             onChanged: (_) => setState(() {}),
@@ -504,6 +575,16 @@ class _LibraryExplorerState extends State<LibraryExplorer> {
             },
           ),
         ),
+        if (library && module == null && MediaQuery.sizeOf(context).width < 700)
+          _starters(),
+        if (!library)
+          CheckboxListTile(
+            dense: true,
+            controlAffinity: ListTileControlAffinity.leading,
+            value: runnableOnly,
+            title: const Text('Runnable only'),
+            onChanged: (value) => setState(() => runnableOnly = value!),
+          ),
         if (!library && MediaQuery.sizeOf(context).width < 700)
           TextButton.icon(
             icon: const Icon(Icons.info_outline),
@@ -568,7 +649,13 @@ class _LibraryExplorerState extends State<LibraryExplorer> {
               ? const Center(child: Text('No matches'))
               : ListView.builder(
                   primary: false,
-                  key: ValueKey((library, query, package, module?['name'])),
+                  key: ValueKey((
+                    library,
+                    query,
+                    package,
+                    module?['name'],
+                    !library && runnableOnly,
+                  )),
                   itemCount: items.length,
                   itemBuilder: (context, i) {
                     final item = items[i];
@@ -583,14 +670,14 @@ class _LibraryExplorerState extends State<LibraryExplorer> {
                       subtitle: Text(
                         unavailable
                             ? 'Unavailable'
-                            : !library && (item['reason'] ?? '') != ''
+                            : !library && !_runnable(item)
                             ? "${item['kind']} · read only"
                             : item['kind'] ?? '',
                       ),
                       trailing: library && packages.contains(name)
-                          ? IconButton(
-                              tooltip: 'Browse $name submodules',
-                              icon: const Icon(Icons.folder_open),
+                          ? _iconAction(
+                              label: 'Browse $name submodules',
+                              icon: Icons.folder_open,
                               onPressed: busy
                                   ? null
                                   : () => setState(() {
@@ -645,7 +732,32 @@ class _LibraryExplorerState extends State<LibraryExplorer> {
   }
 
   void _edited() {
+    ScaffoldMessenger.of(context).hideCurrentSnackBar();
     if (output != null) setState(() => output = null);
+  }
+
+  // Check syntax on demand without changing the string sent to Python.
+  void _checkJson(TextEditingController field, ExplorerData parameter) {
+    String message;
+    try {
+      final value = jsonDecode(field.text);
+      message = switch (parameter['kind']) {
+        'VAR_POSITIONAL' when value is! List =>
+          'Use a JSON array, such as ["one", "two"].',
+        'VAR_KEYWORD' when value is! Map =>
+          'Use a JSON object, such as {"count": 2}.',
+        _ => 'Valid JSON syntax. Python checks the argument when you run.',
+      };
+    } on FormatException catch (error) {
+      message =
+          'Check JSON at character ${(error.offset ?? 0) + 1}. Use double quotes for strings and keys.';
+    }
+    ScaffoldMessenger.of(context)
+      ..hideCurrentSnackBar()
+      ..showSnackBar(
+        SnackBar(content: Text("${parameter['name']} · $message")),
+      );
+    _focus(inputs[parameter['name']]!);
   }
 
   Widget _field(ExplorerData p) {
@@ -658,9 +770,9 @@ class _LibraryExplorerState extends State<LibraryExplorer> {
       'boolean' => 'True or false',
       'choice' => 'Choose one',
       'json' => switch (p['kind']) {
-        'VAR_POSITIONAL' => 'JSON array of arguments',
-        'VAR_KEYWORD' => 'JSON object of keyword arguments',
-        _ => 'JSON',
+        'VAR_POSITIONAL' => 'JSON array of arguments, e.g. ["one", "two"]',
+        'VAR_KEYWORD' => 'JSON object of keyword arguments, e.g. {"count": 2}',
+        _ => 'JSON, e.g. [1, 2] or {"key": "value"}',
       },
       'auto' => 'JSON or plain text',
       'utf8' => 'Text encoded as UTF-8 bytes',
@@ -679,6 +791,26 @@ class _LibraryExplorerState extends State<LibraryExplorer> {
     final decoration = InputDecoration(
       labelText: name,
       helperText: hint,
+      prefixIcon: kept == null || control == 'choice' || control == 'boolean'
+          ? null
+          : _iconAction(
+              label: 'Replace $name with text from ${kept!.source}',
+              icon: Icons.input,
+              onPressed: busy
+                  ? null
+                  : () {
+                      field.text = kept!.text;
+                      _edited();
+                      _focus(inputs[name]!);
+                    },
+            ),
+      suffixIcon: control != 'json'
+          ? null
+          : _iconAction(
+              label: 'Check JSON for $name',
+              icon: Icons.data_object,
+              onPressed: busy ? null : () => _checkJson(field, p),
+            ),
       helperMaxLines: 4,
     );
     if (control == 'boolean' || control == 'choice') {
@@ -746,10 +878,29 @@ class _LibraryExplorerState extends State<LibraryExplorer> {
       false,
     );
     final result = reply['result'];
-    if (result is! List && result is! Map) return display;
+
     return Column(
       crossAxisAlignment: CrossAxisAlignment.stretch,
-      children: [_inspect('Inspect result', result), display],
+      children: [
+        if (result is List || result is Map) _inspect('Inspect result', result),
+        display,
+        if (reply['truncated'] != true && text.isNotEmpty)
+          Align(
+            alignment: Alignment.centerLeft,
+            child: TextButton.icon(
+              icon: const Icon(Icons.bookmark_add_outlined),
+              label: Text(
+                kept == null ? 'Keep result text' : 'Replace kept text',
+              ),
+              onPressed: () => setState(() {
+                kept = (
+                  source: "${module!['name']}.${symbol!['name']}",
+                  text: text,
+                );
+              }),
+            ),
+          ),
+      ],
     );
   }
 
@@ -801,6 +952,148 @@ class _LibraryExplorerState extends State<LibraryExplorer> {
     );
   }
 
+  Widget _starters() {
+    if (external) return const SizedBox.shrink();
+    final available = catalog
+        .where((m) => m['available'] != false)
+        .map((m) => m['name'])
+        .toSet();
+    final starters = examples.where((item) => available.contains(item.$1));
+    if (starters.isEmpty) return const SizedBox.shrink();
+    if (MediaQuery.sizeOf(context).width < 700) {
+      return PopupMenuButton<(String, String, Map<String, String>)>(
+        enabled: !busy,
+        tooltip: 'Open an editable example',
+        onSelected: (item) =>
+            _describe(item.$1, initial: item.$2, draft: item.$3),
+        itemBuilder: (_) => [
+          for (final item in starters)
+            PopupMenuItem(
+              value: item,
+              child: Text('Try ${item.$1}.${item.$2}'),
+            ),
+        ],
+        child: const Padding(
+          padding: EdgeInsets.all(12),
+          child: Row(
+            mainAxisAlignment: MainAxisAlignment.center,
+            children: [Text('Try an example'), Icon(Icons.arrow_drop_down)],
+          ),
+        ),
+      );
+    }
+    return Padding(
+      padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 8),
+      child: Wrap(
+        spacing: 8,
+        runSpacing: 6,
+        children: [
+          for (final (name, member, draft) in starters)
+            OutlinedButton.icon(
+              icon: const Icon(Icons.edit_outlined, size: 16),
+              label: Text('Try $name.$member'),
+              onPressed: busy
+                  ? null
+                  : () => _describe(name, initial: member, draft: draft),
+            ),
+        ],
+      ),
+    );
+  }
+
+  Widget _related(ExplorerData current) {
+    final owner = (current['name'] as String).split('.').first;
+    final related = _symbols
+        .where(
+          (item) =>
+              item['name'] != current['name'] &&
+              _runnable(item) &&
+              (item['name'] == owner && item['kind'] == 'class' ||
+                  (item['name'] as String).startsWith('$owner.') &&
+                      const {'method', 'property'}.contains(item['kind'])),
+        )
+        .toList();
+    if (related.isEmpty) return const SizedBox.shrink();
+    return Align(
+      alignment: Alignment.centerLeft,
+      child: PopupMenuButton<ExplorerData>(
+        enabled: !busy,
+        tooltip: 'Choose a constructor, method or property',
+        onSelected: (item) => setState(() => _select(item)),
+        itemBuilder: (_) => [
+          for (final item in related)
+            PopupMenuItem(
+              value: item,
+              child: Text("${item['name']} · ${item['kind']}"),
+            ),
+        ],
+        child: Padding(
+          padding: const EdgeInsets.symmetric(vertical: 12),
+          child: Row(
+            mainAxisSize: MainAxisSize.min,
+            children: [
+              Flexible(
+                child: Text(
+                  'Explore $owner (${related.length})',
+                  style: Theme.of(context).textTheme.titleSmall,
+                ),
+              ),
+              const Icon(Icons.arrow_drop_down),
+            ],
+          ),
+        ),
+      ),
+    );
+  }
+
+  String _declaration(ExplorerData current) {
+    final lines = <String>[current['signature']];
+    if (current['defined_in'] case final String defining) {
+      lines.add('Defined in  ·  $defining');
+    }
+    void evidence(String label, ExplorerData data) {
+      if (data['resolved'] case final String resolved) {
+        lines.add('$label resolves to $resolved');
+      }
+      for (final alias in data['aliases'] ?? const []) {
+        lines.add("$label alias  ·  ${alias['name']} (${alias['source']})");
+      }
+      for (final entry in (data['structures'] as Map? ?? {}).entries) {
+        final structure = entry.value;
+        final details = [
+          for (final field in (structure['fields'] as Map? ?? {}).entries)
+            "${field.key}: ${field.value}",
+          ...?structure['members'] as List?,
+        ];
+        lines.add("$label  ·  ${entry.key} (${structure['kind']})");
+        if (details.isNotEmpty) lines.add(details.join(', '));
+      }
+    }
+
+    for (final field in _parameters) {
+      evidence(field['name'], field);
+    }
+    if (current['return_type'] case final ExplorerData result) {
+      evidence('Return', result);
+    }
+    return lines.join('\n');
+  }
+
+  bool _canPreview(ExplorerData current) {
+    final target = "${module!['name']}.${current['name']}";
+    final signature = current['signature'] as String? ?? '';
+    return const {
+          'function',
+          'class',
+          'classmethod',
+          'staticmethod',
+        }.contains(current['kind']) &&
+        current['requires_own_interface'] != true &&
+        signature.isNotEmpty &&
+        (_parameters.isNotEmpty || signature.startsWith('()')) &&
+        RegExp(r'^[a-zA-Z]\w*(\.[a-zA-Z]\w*)+$').hasMatch(target);
+  }
+
   Widget _content() {
     final theme = Theme.of(context);
     final type = theme.textTheme;
@@ -828,6 +1121,11 @@ class _LibraryExplorerState extends State<LibraryExplorer> {
                     'Choose a module to read its documentation and inspect its functions, classes and constants.',
                     style: type.titleMedium,
                   ),
+                  const SizedBox(height: 12),
+                  const Text(
+                    'Enter opens the first match. Ctrl+F focuses search.',
+                  ),
+                  _starters(),
                   const SizedBox(height: 24),
                   Text(
                     '${catalog.length} modules and packages',
@@ -929,6 +1227,12 @@ class _LibraryExplorerState extends State<LibraryExplorer> {
                         if (symbol != null) current['kind'],
                         if (symbol == null) info?['kind'],
                         current['source'],
+                        if (symbol != null)
+                          reason.isNotEmpty
+                              ? 'Read only'
+                              : external
+                              ? 'Confirmation required'
+                              : 'Runnable',
                       ]
                       .whereType<String>()
                       .where((s) => s.isNotEmpty)
@@ -943,6 +1247,13 @@ class _LibraryExplorerState extends State<LibraryExplorer> {
                   headingLevel: 2,
                   style: type.headlineSmall,
                 ),
+                if (symbol != null &&
+                    const {
+                      'class',
+                      'method',
+                      'property',
+                    }.contains(current['kind']))
+                  _related(current),
                 if (output != null) ...[
                   const SizedBox(height: 12),
                   _result(output!),
@@ -957,7 +1268,7 @@ class _LibraryExplorerState extends State<LibraryExplorer> {
                     key: ValueKey(('signature', name, current['name'])),
                     tilePadding: EdgeInsets.zero,
                     title: const Text('Python signature'),
-                    children: [_readable(current['signature'])],
+                    children: [_readable(_declaration(current))],
                   ),
                 ],
                 if (alternatives.length > 1)
@@ -1022,6 +1333,17 @@ class _LibraryExplorerState extends State<LibraryExplorer> {
                 if (reason.isNotEmpty) ...[
                   const SizedBox(height: 16),
                   _notice(reason, false),
+                  if (_canPreview(current))
+                    _readable(
+                      "Preview a Python wrapper in an empty directory. Review the code and its effects before running it.\n\nhug adapt $name.${current['name']} --preview",
+                    )
+                  else if (current['kind'] != 'constant' && variants.isEmpty)
+                    const Padding(
+                      padding: EdgeInsets.only(top: 12),
+                      child: Text(
+                        'For custom inputs or effects, write a Python wrapper that accepts simple values. Review what it calls before running it.',
+                      ),
+                    ),
                 ] else if (symbol != null) ...[
                   for (final parameter in fields)
                     if (!extra.contains(parameter)) ...[
@@ -1032,6 +1354,9 @@ class _LibraryExplorerState extends State<LibraryExplorer> {
                     ExpansionTile(
                       key: ValueKey(('options', name, current['name'])),
                       tilePadding: EdgeInsets.zero,
+                      initiallyExpanded: extra.any(
+                        (field) => arguments[field['name']]!.text.isNotEmpty,
+                      ),
                       title: Text('More options (${extra.length})'),
                       children: [
                         for (final parameter in extra) ...[

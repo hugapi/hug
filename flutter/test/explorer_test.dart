@@ -25,6 +25,7 @@ void main() {
     WidgetTester tester, {
     bool direct = false,
     bool external = false,
+    bool starters = false,
   }) async {
     calls = [];
     pending = null;
@@ -40,6 +41,7 @@ void main() {
                   'module': direct ? 'pkg.math' : '',
                   'symbol': direct ? 'sqrt' : '',
                   'modules': [
+                    if (starters) {'name': 'math', 'kind': 'extension'},
                     {'name': 'pkg', 'kind': 'package'},
                     {
                       'name': 'pkg.math',
@@ -76,15 +78,36 @@ void main() {
                 'control': 'utf8',
               };
               return {
-                'name': 'pkg.math',
+                'name': message['module'],
                 'symbols': [
                   {
                     'name': 'sqrt',
                     'kind': 'function',
-                    'signature': '(x: float)',
+                    'signature': '(x: Scalar)',
+                    'defined_in': 'pkg.core',
+                    'return_type': {
+                      'structures': {
+                        'pkg.Answer': {
+                          'kind': 'TypedDict',
+                          'fields': {'total': 'float'},
+                        },
+                        'pkg.Unit': {
+                          'kind': 'Enum',
+                          'members': ['FIRST', 'SECOND'],
+                        },
+                      },
+                    },
                     'source': 'typeshed',
                     'parameters': [
-                      {'name': 'x', 'required': true, 'control': 'number'},
+                      {
+                        'name': 'x',
+                        'required': true,
+                        'control': 'number',
+                        'resolved': 'float',
+                        'aliases': [
+                          {'name': 'pkg.Scalar', 'source': 'stub'},
+                        ],
+                      },
                       {
                         'name': 'verbose',
                         'required': false,
@@ -152,6 +175,24 @@ void main() {
                     'kind': 'constant',
                     'value': '999',
                     'reason': 'Read only',
+                  },
+                  {
+                    'name': 'combine',
+                    'kind': 'function',
+                    'parameters': [
+                      {
+                        'name': 'args',
+                        'control': 'json',
+                        'kind': 'VAR_POSITIONAL',
+                      },
+                      {'name': 'count', 'control': 'integer', 'required': true},
+                    ],
+                  },
+                  {
+                    'name': 'browse',
+                    'kind': 'function',
+                    'signature': '() -> None',
+                    'reason': 'Not reviewed',
                   },
                   {
                     'name': 'style',
@@ -384,6 +425,7 @@ void main() {
     expect(find.text('Run pkg.math.sqrt?'), findsOneWidget);
     expect(find.textContaining('account’s access to files'), findsOneWidget);
     expect(find.textContaining('sample.so'), findsWidgets);
+    expect(find.textContaining('Defined in  ·  pkg.core'), findsOneWidget);
     expect(calls.length, 2);
     await tester.tap(find.text('Cancel'));
     await tester.pumpAndSettle();
@@ -456,6 +498,179 @@ void main() {
       expect(calls.length, 4);
       expect(find.text('144'), findsNothing);
       expect(focused(tester, 'x'), isTrue);
+    },
+  );
+
+  testWidgets('examples open editable drafts on wide and narrow screens', (
+    tester,
+  ) async {
+    await open(tester, starters: true);
+    await tester.tap(find.text('Try math.sqrt'));
+    await tester.pumpAndSettle();
+    expect(find.text('144'), findsOneWidget);
+    expect(focused(tester, 'x'), isTrue);
+    await tester.enterText(find.byType(TextField).last, '81');
+    await tester.tap(find.text('Modules'));
+    tester.view.physicalSize = const Size(360, 600);
+    tester.view.devicePixelRatio = 1;
+    addTearDown(tester.view.reset);
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('Try an example'));
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('Try math.sqrt'));
+    await tester.pumpAndSettle();
+    expect(find.text('144'), findsOneWidget);
+    expect(calls.map((call) => call['action']), [
+      'open',
+      'describe',
+      'describe',
+    ]);
+  });
+
+  testWidgets(
+    'runnable filter and keyboard search leave the active draft intact',
+    (tester) async {
+      await open(tester, direct: true);
+      await tester.enterText(find.byType(TextField).last, '81');
+      await tester.tap(find.text('Runnable only'));
+      await tester.pumpAndSettle();
+      expect(find.text('unsupported'), findsNothing);
+      await tester.sendKeyDownEvent(LogicalKeyboardKey.controlLeft);
+      await tester.sendKeyEvent(LogicalKeyboardKey.keyF);
+      await tester.sendKeyUpEvent(LogicalKeyboardKey.controlLeft);
+      await tester.pumpAndSettle();
+      expect(focused(tester, 'Search symbols'), isTrue);
+      await tester.enterText(find.byType(TextField).first, 'unsupported');
+      await tester.pumpAndSettle();
+      expect(find.text('No matches'), findsOneWidget);
+      await tester.tap(find.text('Runnable only'));
+      await tester.pumpAndSettle();
+      expect(find.text('unsupported'), findsNWidgets(2));
+      expect(find.text('81'), findsOneWidget);
+      expect(calls.length, 2);
+    },
+  );
+
+  testWidgets('navigate from class to members without losing narrow drafts', (
+    tester,
+  ) async {
+    tester.view.physicalSize = const Size(360, 600);
+    tester.view.devicePixelRatio = 1;
+    addTearDown(tester.view.reset);
+    await open(tester, direct: true);
+    await tester.tap(find.byTooltip('Back'));
+    await tester.pumpAndSettle();
+    await tester.enterText(find.byType(TextField), 'Date');
+    await tester.testTextInput.receiveAction(TextInputAction.done);
+    await tester.pumpAndSettle();
+    await tester.enterText(find.byType(TextField), '2024');
+    for (final item in [
+      'Date.isoformat · method',
+      'Date.month · property',
+      'Date · class',
+    ]) {
+      await tester.tap(find.text('Explore Date (2)'));
+      await tester.pumpAndSettle();
+      await tester.tap(find.text(item));
+      await tester.pumpAndSettle();
+      expect(find.text('2024'), findsOneWidget);
+      expect(
+        focused(tester, item.endsWith('class') ? 'year' : 'new.year'),
+        isTrue,
+      );
+    }
+    expect(calls.length, 2);
+  });
+
+  testWidgets(
+    'JSON feedback is local and Python errors focus the named field',
+    (tester) async {
+      await open(tester, direct: true);
+      await tester.enterText(find.byType(TextField).first, 'combine');
+      await tester.testTextInput.receiveAction(TextInputAction.done);
+      await tester.pumpAndSettle();
+      final args = find.byType(TextField).at(1);
+      for (final (input, hint) in [
+        ('[', 'Check JSON at character 2'),
+        ('{}', 'Use a JSON array'),
+        ('[9007199254740993]', 'Valid JSON syntax'),
+      ]) {
+        await tester.enterText(args, input);
+        await tester.tap(find.byTooltip('Check JSON for args'));
+        await tester.pumpAndSettle();
+        expect(find.textContaining(hint), findsOneWidget);
+        expect(focused(tester, 'args'), isTrue);
+        expect(calls.length, 2);
+      }
+      pending = Completer<Data>();
+      await runShortcut(tester);
+      pending!.complete({'error': 'ValueError: count is required.'});
+      await tester.pumpAndSettle();
+      expect(calls.last['values'], {'count': '', 'args': '[9007199254740993]'});
+      expect(focused(tester, 'count'), isTrue);
+      expect(find.text('[9007199254740993]'), findsOneWidget);
+    },
+  );
+  testWidgets(
+    'declaration shows type evidence and eligible wrapper hints stay inert',
+    (tester) async {
+      await open(tester, direct: true);
+      await tester.tap(find.text('Python signature'));
+      await tester.pumpAndSettle();
+      for (final line in [
+        '(x: Scalar)',
+        'x resolves to float',
+        'pkg.Scalar (stub)',
+        'pkg.Answer (TypedDict)',
+        'total: float',
+        'FIRST, SECOND',
+      ]) {
+        expect(find.textContaining(line), findsOneWidget);
+      }
+      await tester.enterText(find.byType(TextField).first, 'browse');
+      await tester.testTextInput.receiveAction(TextInputAction.done);
+      await tester.pumpAndSettle();
+      expect(
+        find.textContaining('hug adapt pkg.math.browse --preview'),
+        findsOneWidget,
+      );
+      expect(find.text('Run'), findsNothing);
+      expect(calls.length, 2);
+    },
+  );
+
+  testWidgets(
+    'keep the exact display, fill a different form, then forget without replay',
+    (tester) async {
+      await open(tester, direct: true);
+      await tester.enterText(find.byType(TextField).last, '144');
+      pending = Completer<Data>();
+      await runShortcut(tester);
+      pending!.complete({
+        'display': '[9007199254740993]',
+        'result': [9007199254740992],
+      });
+      await tester.pumpAndSettle();
+      await tester.ensureVisible(find.text('Keep result text'));
+      await tester.tap(find.text('Keep result text'));
+      await tester.pumpAndSettle();
+      await tester.enterText(find.byType(TextField).first, 'combine');
+      await tester.testTextInput.receiveAction(TextInputAction.done);
+      await tester.pumpAndSettle();
+      await tester.tap(
+        find.byTooltip('Replace args with text from pkg.math.sqrt'),
+      );
+      await tester.pumpAndSettle();
+      expect(find.text('[9007199254740993]'), findsOneWidget);
+      expect(focused(tester, 'args'), isTrue);
+      await tester.tap(find.byTooltip('Forget result from pkg.math.sqrt'));
+      await tester.pumpAndSettle();
+      expect(
+        find.byTooltip('Replace args with text from pkg.math.sqrt'),
+        findsNothing,
+      );
+      expect(find.text('[9007199254740993]'), findsOneWidget);
+      expect(calls.length, 3);
     },
   );
 }

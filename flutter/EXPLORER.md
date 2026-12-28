@@ -10,11 +10,20 @@ hug ui calendar
 hug web math.sqrt
 ```
 
-Search for `math`, press Enter, then search for `sqrt`. Enter `144` in
-`x` and choose **Run** to see `12.0`. Try `-1`, check the error and
+Choose **Try math.sqrt** to open a form with `144` already entered.
+On a narrow screen open **Try an example** first. Edit the number or
+choose **Run** to see `12.0`. Opening an example only reads the declaration
+and fills the form. **Modules** clears the draft and returns to the list.
+
+To find the same call by keyboard, search for `math`, press Enter, then
+search for `sqrt` and press Enter again. Enter `144` in
+`x` and press Ctrl+Enter. Try `-1`, check the error and
 correct the same field. Enter in a search box opens the first match.
-Tab moves through the controls. Back or Escape moves up a level and
-**Modules** returns to the main list.
+Tab moves through the controls. Ctrl+F selects the current search text
+when the search box is visible. **Runnable only** filters the module's
+symbols to those with an enabled form. It resets on module change.
+A runnable form still needs compatible inputs and may fail at runtime.
+Back or Escape moves up a level.
 
 The left column lists top-level modules first. Folder buttons open
 submodules. A search includes nested names. On wider screens, the opening
@@ -29,18 +38,32 @@ step at a time. **About** opens module documentation there.
 
 Inspect a symbol's signature, declaration source, documentation and module
 origin. Some compiled functions have a stub signature and no documentation.
+Expand **Python signature** to read the declaration. When available, the
+explorer also shows the defining module, resolved types, alias sources,
+structure fields and enum members. These details describe Python types.
+They do not convert JSON into class instances.
+
 Alternative signatures describe overloads. The form uses the selected
 declaration. A read-only entry explains why it cannot run. Availability in
 the catalog does not guarantee the module will load on this machine.
+For some read-only declarations, copy the suggested `hug adapt` command
+to [preview a wrapper](../docs/adapt.md) in an empty directory. Preview
+may identify further changes needed before you can use that function.
 
 Try `statistics.mean` with `[10,20,30]`, `textwrap.fill` with text and a
 width, or `json.loads` with `{"items":[1,2]}`. Leave an optional field
 blank to use its Python default. Use **More options** for longer forms.
 For `pathlib.PurePath`, enter a JSON array such as `["one","two"]` for
-the positional arguments.
+the positional arguments. The braces button checks JSON syntax locally
+and checks the outer array or object for variadic inputs. It leaves the
+original text untouched. Python checks argument compatibility during Run.
+If Python names a field in a conversion error, edit that field and retry.
 
 Select `datetime.date`, enter the year, month and day and choose **Run**.
-Select `date.isoformat` in the same module. Review the visible `new.`
+Open **Explore date** and choose `date.isoformat`. This menu lists
+runnable methods and properties, with a way back to the constructor.
+For another example, open **Try collections.Counter**, run it and choose
+`Counter.most_common` from **Explore Counter**. Review the visible `new.`
 fields copied from the constructor. Run creates a fresh instance for the
 method. You can also switch from a constructor to a property such as
 `PurePath.suffix` and back. Check the visible constructor values each
@@ -48,7 +71,27 @@ time. No object is held across calls. A truncated result is labeled.
 **Inspect result** expands lists and mappings by index or key. The full
 display supplied by Python remains below it, including large integers.
 
-When opening an installed library, check its origin. **Run** and
+### Reuse displayed text
+
+After running `PurePath.suffix` on the path in the starter example, choose
+**Keep result text** to keep `.csv` in memory in this window. Open
+**Modules**, then **Try collections.Counter**. The arrow at the start
+of the `iterable` field replaces its text with the kept value. Review the
+edit before choosing **Run**. This works with text-entry fields and
+complete, nonempty displays. Check the target format, especially when
+Python displays a value differently from JSON.
+
+Keep one result at a time. The bookmark removal button in the title bar
+forgets the kept text. Closing the window also clears it. Neither action
+undoes edits to a form. The explorer never copies a result to the system
+clipboard automatically.
+
+### Installed code
+
+The Linux window title is **Python libraries · Hug** for both catalogs.
+Check the heading to distinguish installed libraries from the standard
+library. When opening an installed library, check its origin and the
+defining module shown for re-exported symbols. **Run** and
 Ctrl+Enter ask before each import and call. **Cancel** keeps your edits.
 **Import and run** authorizes that call with your account’s access to
 files and the network. Only confirm for code you trust.
@@ -66,22 +109,28 @@ server with Ctrl+C.
 Build both clients following [BUILD.md](BUILD.md). Use the project's
 private Wayland prerequisites plus Spectacle for native captures, and
 a Playwright environment with Chromium for browser captures. Use new
-output directories. Neither command needs the beta launcher.
+output directories. These checks run independently of the beta launcher.
 
 ```sh
 /usr/bin/python3 -IB flutter/check_explorer.py trial/bin/hug target/native-explorer
 python -IB flutter/check_explorer_web.py trial/bin/hug target/web-explorer
+/usr/bin/python3 -IB flutter/check_explorer_onboarding.py trial/bin/hug --native
+python -IB flutter/check_explorer_onboarding.py trial/bin/hug
 trial/bin/python -IB flutter/test_explorer_session.py
 (cd flutter && flutter analyze --no-pub && flutter test --no-pub)
 ```
 
-Both drivers use [fixed reviewed examples](explorer_cases.py). They
+The native and web coverage drivers use
+[fixed reviewed examples](explorer_cases.py). They
 check the displayed value after each explicit submission and return to
 the module list. The extra method call uses an already counted module.
 The desktop driver starts a private D-Bus session and KWin virtual
 Wayland output, enters text and taps buttons through AT-SPI and captures
 the compositor output. The Chromium driver checks request order, a
 missing-session denial, narrow reflow and the browser accessibility tree.
+The onboarding check also opens editable examples at two widths, checks
+JSON locally, follows a property and verifies that transferring its
+displayed value into another form sends no execution request.
 These checks do not measure spoken output, physical input devices,
 other operating systems or comprehensive callable coverage.
 
