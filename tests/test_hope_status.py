@@ -166,7 +166,7 @@ class Evidence(unittest.TestCase):
             revision="d" * 40,
             observed="2026-12-28T14:20:00+00:00",
             platform="test",
-            artifact={"build": "fixture"},
+            artifact={"build": "e" * 64},
         )
         record.write_text(json.dumps(template))
         self.assertEqual(self.state(code=1), "Contradictory evidence")
@@ -284,3 +284,115 @@ class Evidence(unittest.TestCase):
         self.assertNotEqual(result.returncode, 0)
         self.assertIn("double.py differs from", result.stderr)
         self.assertEqual(self.state(), "Stale evidence")
+
+    def test_unevaluated_mapping_and_partial_coverage_are_visible(self):
+        report = self.check()
+        (self.root / "before").write_text(json.dumps(report))
+        self.row["description"] = "Change scope before first run"
+        self.save()
+        changed = self.check("--changed", "--baseline", "before")
+        self.assertEqual(changed["requirements"][0]["change"], "Inputs changed")
+        verified = self.check("--verify", "--html")
+        coverage = verified["coverage"]["328"]
+        self.assertEqual(coverage["mapping"], "Partial")
+        self.assertTrue(coverage["unmapped_sections"])
+        self.assertEqual(coverage["verified_by_suite"], {"checkout": 1})
+        self.assertIn(
+            "Partial mapping", (self.root / "target/hope/index.html").read_text()
+        )
+
+    def test_invalid_receipt_cannot_hide_report_or_imply_pass(self):
+        original = self.check("--verify")["requirements"][0]["receipt"]
+        file = self.root / "target/hope/receipts/328-double.json"
+        for bad in [
+            "{",
+            "null",
+            json.dumps(original | {"results": None}),
+            json.dumps(original | {"manual": {}}),
+            json.dumps(original | {"revision": "1" * 41}),
+            json.dumps(
+                original
+                | {"results": [original["results"][0] | {"output_sha256": "present"}]}
+            ),
+        ]:
+            with self.subTest(receipt=bad):
+                file.write_text(bad)
+                self.assertEqual(self.state("--html", code=1), "Contradictory evidence")
+        self.assertEqual(self.state("--verify", "--changed"), "Verified")
+
+    def test_render_receipt_is_not_a_manual_verdict(self):
+        import hashlib
+
+        self.row.update(
+            suite="manual",
+            tests=[],
+            renders=["native", "web"],
+            state="Manual verification required",
+        )
+        self.save()
+        template = self.check("--manual-template", "328-double")
+        folder = self.root / "target/hope/receipts"
+        folder.mkdir(parents=True)
+        record = folder / "328-double.json"
+        wheel = self.root / "fixture.whl"
+        wheel.write_bytes(b"build")
+        template.update(
+            revision="d" * 40,
+            observed="2026-12-28T14:20:00+00:00",
+            platform="test",
+            artifact={
+                "wheel_sha256": hashlib.sha256(b"build").hexdigest(),
+                "renderer_sha256": hashlib.sha256(b"renderer").hexdigest(),
+            },
+        )
+        info = template["manual"]
+        for name, item in {"session": info, **info["renders"]}.items():
+            asset = folder / name
+            asset.write_bytes(name.encode())
+            item.update(
+                file=name,
+                sha256=hashlib.sha256(asset.read_bytes()).hexdigest(),
+                steps="Double two",
+                actual="4",
+            )
+            if name != "session":
+                item["state"] = "Verified"
+        record.write_text(json.dumps(template))
+        self.assertEqual(self.state("--verify"), "Manual verification required")
+        template["state"] = "Verified"
+        record.write_text(json.dumps(template))
+        self.assertEqual(self.state(code=1), "Contradictory evidence")
+        info["observer"] = "Fixture"
+        record.write_text(json.dumps(template))
+        report = self.check("--wheel", wheel, "--suite", "manual", "--html")
+        self.assertEqual(report["verified_by_suite"], {"manual": 1})
+        self.assertIn(
+            "Manual judgment by Fixture",
+            (self.root / "target/hope/index.html").read_text(),
+        )
+        renderer = self.root / "renderer.whl"
+        renderer.write_bytes(b"renderer")
+        self.assertEqual(self.state("--renderer-wheel", renderer), "Verified")
+        renderer.write_bytes(b"other")
+        self.assertEqual(self.state("--renderer-wheel", renderer), "Stale evidence")
+        wheel.write_bytes(b"other")
+        self.assertEqual(self.state("--wheel", wheel), "Stale evidence")
+        web = folder / "web"
+        web.write_bytes(b"edited")
+        self.assertEqual(self.state(), "Stale evidence")
+        web.unlink()
+        web.symlink_to("native")
+        self.assertEqual(self.state(), "Missing evidence")
+        for render in [
+            {"native": info["renders"]["native"]},
+            {"native": info["renders"]["native"], "web": info["renders"]["native"]},
+            info["renders"] | {"web": info["renders"]["web"] | {"state": "Failed"}},
+            info["renders"] | {"web": info["renders"]["web"] | {"file": "../web"}},
+        ]:
+            record.write_text(
+                json.dumps(template | {"manual": info | {"renders": render}})
+            )
+            self.assertEqual(self.state(code=1), "Contradictory evidence")
+        template["artifact"] = {"build": "trust me"}
+        record.write_text(json.dumps(template))
+        self.assertEqual(self.state(code=1), "Contradictory evidence")

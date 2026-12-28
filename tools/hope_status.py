@@ -25,6 +25,8 @@ PASS = "Verified"
 BAD = {"Failed", "Missing test", "Contradictory evidence", "Invalid reference"}
 UNAVAILABLE = "Environment unavailable"
 STALE = "Stale evidence"
+CONFLICT = "Contradictory evidence"
+MANUAL = "Manual verification required"
 
 
 def read(path):
@@ -41,7 +43,12 @@ def digest(data):
 
 def local(name):
     path = ROOT / name
-    if not path.resolve().is_relative_to(ROOT) or not path.is_file():
+    if (
+        Path(name).is_absolute()
+        or ".." in Path(name).parts
+        or not path.resolve().is_relative_to(ROOT)
+        or not path.is_file()
+    ):
         raise ValueError(f"Invalid file {name}")
     return path
 
@@ -132,7 +139,12 @@ def installed(row, wheel):
         ):
             files[str(f)] = digest(path.read_bytes())
     for name in row["source"]:
-        if name.startswith("python/hug/") and files.get(name[7:]) != digest(
+        packaged = (
+            "hug/_app_session.py"
+            if name == "flutter/runtime.py"
+            else name.removeprefix("python/")
+        )
+        if packaged.startswith("hug/") and files.get(packaged) != digest(
             local(name).read_bytes()
         ):
             raise OSError(f"Installed source differs from {name}")
@@ -190,6 +202,12 @@ def run_test(suite, test):
             Path(sys.executable).with_name("hug.exe" if os.name == "nt" else "hug")
         ),
     )
+    if suite in ("installed", "browser"):
+        # Some test helpers locate Hug via PATH even when HUG_BIN is set.
+        # Bind them to the same CLI whose bytes we compared with the wheel.
+        env["PATH"] = os.pathsep.join(
+            [str(Path(sys.executable).parent), *os.get_exec_path()]
+        )
     if suite == "rust":
         command = [
             "cargo",
@@ -361,37 +379,91 @@ def verify(row, inputs, wheel, source_commit):
     }
 
 
+def sha256(value):
+    return isinstance(value, str) and bool(re.fullmatch(r"[a-f0-9]{64}", value))
+
+
+def nonempty(record, *keys):
+    return isinstance(record, dict) and all(
+        isinstance(record.get(k), str) and record[k].strip() for k in keys
+    )
+
+
 def valid_metadata(receipt):
     try:
         stamp = datetime.fromisoformat(receipt["observed"])
         return (
             stamp.tzinfo is not None
-            and re.fullmatch(r"[0-9a-f]{40,64}", receipt["revision"])
+            and re.fullmatch(r"(?:[0-9a-f]{40}|[0-9a-f]{64})", receipt["revision"])
             and receipt["platform"].strip()
         )
     except (KeyError, TypeError, AttributeError, ValueError):
         return False
 
 
-def manual_state(receipt, directory):
-    # A human observation needs a retained local artifact alongside the record.
-    info = receipt.get("manual", {})
-    if not (
-        receipt.get("state") in (PASS, "Failed", "Skipped")
-        and all(
-            isinstance(info.get(k), str) and info[k].strip()
-            for k in ("observer", "steps", "actual", "file", "sha256")
-        )
-        and Path(info["file"]).name == info["file"]
-        and receipt.get("artifact")
+def manual_state(row, receipt, args):
+    # Validate the retained evidence, never infer a verdict from an asset.
+    info = receipt.get("manual")
+    artifacts = receipt.get("artifact")
+    state = receipt.get("state")
+    if (
+        state not in (PASS, "Failed", "Skipped", MANUAL)
+        or not isinstance(artifacts, dict)
+        or not artifacts
+        or not all(k.strip() and sha256(v) for k, v in artifacts.items())
+        or "results" in receipt
+        or not nonempty(info, "steps", "actual")
+        or (state != MANUAL and not nonempty(info, "observer"))
     ):
-        return "Contradictory evidence", receipt, "Incomplete manual record"
-    file = directory / info["file"]
-    if file.is_symlink() or not file.is_file():
-        return "Missing evidence", receipt, "Missing manual attachment"
-    if digest(file.read_bytes()) != info["sha256"]:
-        return STALE, receipt, "Manual attachment changed"
-    return receipt["state"], receipt, "Manual observation"
+        return CONFLICT, receipt, "Incomplete manual record or artifact hashes"
+    if args.wheel and artifacts.get("wheel_sha256") != digest(args.wheel.read_bytes()):
+        return STALE, receipt, "Observation needs the selected core wheel"
+    renders = info.get("renders", {})
+    hosts = row.get("renders", [])
+    if {"native", "web"}.intersection(hosts):
+        if not {"wheel_sha256", "renderer_sha256"} <= artifacts.keys():
+            return CONFLICT, receipt, "Identify both the core and renderer wheels"
+        if args.renderer_wheel and artifacts["renderer_sha256"] != digest(
+            args.renderer_wheel.read_bytes()
+        ):
+            return STALE, receipt, "Observation needs the selected renderer wheel"
+    if not isinstance(renders, dict) or set(renders) != set(hosts):
+        return CONFLICT, receipt, "Expected rendered hosts: " + ", ".join(hosts)
+    attachments = [("Observation", info)]
+    for host, render in renders.items():
+        if not nonempty(render, "actual", "steps") or render.get("state") not in (
+            PASS,
+            "Failed",
+            "Skipped",
+        ):
+            return CONFLICT, receipt, f"Incomplete {host} interaction"
+        attachments.append((host, render))
+    if renders and state != MANUAL and state != outcome(renders.values()):
+        return CONFLICT, receipt, "Rendered host outcomes disagree with verdict"
+    seen = set()
+    for label, attachment in attachments:
+        if (
+            not nonempty(attachment, "file")
+            or Path(attachment["file"]).name != attachment["file"]
+            or not sha256(attachment.get("sha256"))
+            or attachment["sha256"] in seen
+        ):
+            return CONFLICT, receipt, f"{label} needs a distinct local attachment"
+        seen.add(attachment["sha256"])
+        file = args.evidence / attachment["file"]
+        if file.is_symlink() or not file.is_file() or not file.stat().st_size:
+            return "Missing evidence", receipt, f"Missing {label} attachment"
+        if digest(file.read_bytes()) != attachment["sha256"]:
+            return STALE, receipt, f"{label} attachment changed"
+    if state == MANUAL:
+        if renders and outcome(renders.values()) != PASS:
+            return (
+                outcome(renders.values()),
+                receipt,
+                "Nonpassing render without a manual verdict",
+            )
+        return MANUAL, receipt, "Attachments checked. Awaiting an observer's verdict."
+    return state, receipt, "Manual judgment by " + info["observer"]
 
 
 def same_inputs(before, after):
@@ -399,42 +471,93 @@ def same_inputs(before, after):
     return before | {"revision": after.get("revision")} == after
 
 
-def changed_inputs(before, receipt):
+def changed_inputs(before, receipt, inputs):
+    if before.get("inputs") and (
+        not inputs or not same_inputs(before["inputs"], inputs)
+    ):
+        return True
     prior = before.get("receipt")
     return bool(
         prior
         and receipt
         and (
-            not same_inputs(prior["inputs"], receipt["inputs"])
+            not same_inputs(prior.get("inputs", {}), receipt.get("inputs", {}))
             or prior.get("artifact") != receipt.get("artifact")
+            or prior.get("manual") != receipt.get("manual")
         )
     )
 
 
-def evaluate(row, proposal, args, *, execute):
+def valid_results(row, receipt):
+    results = receipt.get("results")
+    return (
+        isinstance(results, list)
+        and len(results) == len(row["tests"])
+        and "manual" not in receipt
+        and all(
+            isinstance(r, dict)
+            and r.get("test") == test
+            and isinstance(r.get("reason", ""), str)
+            and r.get("state")
+            in (PASS, "Failed", "Missing test", "Skipped", UNAVAILABLE)
+            and (
+                r["state"] != PASS
+                or (
+                    type(r.get("exit")) is int
+                    and r["exit"] == 0
+                    and sha256(r.get("output_sha256"))
+                )
+            )
+            for r, test in zip(results, row["tests"])
+        )
+        and outcome(results) == receipt.get("state")
+    )
+
+
+def evaluate(row, proposal, args, inputs, *, execute):
     path = args.evidence / (row["id"] + ".json")
-    receipt = read(path) if path.exists() else None
+    receipt = None
+    if path.exists():
+        try:
+            receipt = read(path)
+            if not isinstance(receipt, dict) or not isinstance(
+                receipt.get("inputs"), dict
+            ):
+                raise TypeError("Missing receipt inputs")
+        except (ValueError, TypeError) as exc:
+            if not (execute and row["tests"]):
+                return CONFLICT, None, f"Invalid receipt {path.name}: {exc}"
+            receipt = None
     if row["section"] not in proposal["sections"]:
         return "Invalid reference", receipt, "Unknown proposal section"
     try:
         references(row)
     except (ValueError, SyntaxError) as exc:
         return "Missing test", receipt, str(exc)
-    try:
-        inputs = fingerprint(row, proposal)
-    except ValueError as exc:
-        return "Invalid reference", receipt, str(exc)
+    if not inputs:
+        return (
+            "Invalid reference",
+            receipt,
+            "Check implementation paths: " + ", ".join(row["source"]),
+        )
     if args.proposals:
         file = args.proposals / proposal["path"]
         if not file.is_file() or digest(file.read_bytes()) != proposal["sha256"]:
             return STALE, receipt, "Review changed or missing proposal before repinning"
+    if row["suite"] == "review" and receipt is not None:
+        return CONFLICT, receipt, "A review-only mapping cannot claim a test outcome"
     if not row["tests"] and (row["suite"] != "manual" or receipt is None):
         return row["state"], None, ""
     if execute and row["tests"]:
         previous = receipt
         receipt = verify(row, inputs, args.wheel, args.source_commit)
         if receipt["state"] != PASS and previous:
-            if previous.get("state") == PASS and valid_metadata(previous):
+            if (
+                previous.get("state") == PASS
+                and valid_metadata(previous)
+                and "artifact" in previous
+                and valid_results(row, previous)
+            ):
                 receipt["last_pass"] = {
                     k: previous[k]
                     for k in ("revision", "observed", "artifact", "inputs")
@@ -459,11 +582,17 @@ def evaluate(row, proposal, args, *, execute):
             "Missing observation time, platform or revision",
         )
     if row["suite"] == "manual":
-        return manual_state(receipt, args.evidence)
+        return manual_state(row, receipt, args)
     if (
         row["suite"] in ("installed", "browser")
         and receipt.get("state") == PASS
-        and not receipt.get("artifact", {}).get("installed_sha256")
+        and (
+            not isinstance(receipt.get("artifact"), dict)
+            or not all(
+                sha256(receipt["artifact"].get(k))
+                for k in ("installed_sha256", "cli_sha256")
+            )
+        )
     ):
         return "Contradictory evidence", receipt, "Missing installed artifact identity"
     if (
@@ -473,16 +602,9 @@ def evaluate(row, proposal, args, *, execute):
         and receipt["artifact"].get("wheel_sha256") != digest(args.wheel.read_bytes())
     ):
         return STALE, receipt, "Verify this exact wheel before qualifying the candidate"
+    if not valid_results(row, receipt):
+        return CONFLICT, receipt, "Inconsistent test outcomes"
     results = receipt["results"]
-    if (
-        [r["test"] for r in results] != row["tests"]
-        or outcome(results) != receipt["state"]
-        or any(
-            r["state"] == PASS and (r.get("exit") != 0 or not r.get("output_sha256"))
-            for r in results
-        )
-    ):
-        return "Contradictory evidence", receipt, "Inconsistent test outcomes"
     reasons = sorted({r["reason"] for r in results if r.get("reason")})
     return receipt["state"], receipt, " · ".join(reasons)
 
@@ -498,18 +620,22 @@ def dashboard(report):
         receipt = row["receipt"] or {}
         evidence = (
             " · ".join(
-                escape(receipt.get(k, "")) for k in ("observed", "revision", "platform")
+                escape(str(receipt.get(k, "")))
+                for k in ("observed", "revision", "platform")
             )
             if receipt
             else "No receipt"
         )
-        if receipt.get("working_tree_changes"):
+        if (
+            isinstance(receipt.get("working_tree_changes"), list)
+            and receipt["working_tree_changes"]
+        ):
             evidence += "<br>Local changes · " + escape(
-                ", ".join(receipt["working_tree_changes"])
+                ", ".join(map(str, receipt["working_tree_changes"]))
             )
         if receipt.get("artifact"):
             evidence += "<br>" + escape(encode(receipt["artifact"]))
-        if receipt.get("last_pass"):
+        if nonempty(receipt.get("last_pass"), "observed", "revision"):
             last = receipt["last_pass"]
             evidence += (
                 "<br>Previous pass · "
@@ -544,7 +670,8 @@ def dashboard(report):
         title = escape(proposal["title"])
         label = f"HOPE {key}" if key.isdigit() else "Draft · 9999"
         sections.append(f"""<section><header><h2>{label} · {title}</h2>
-{escape(proposal["type"])} · {escape(proposal["status"])} · {coverage["mapped"]} mapped · {sum(r["state"] == PASS for r in rows)} verified in selection
+{escape(proposal["type"])} · {escape(proposal["status"])} · {coverage["mapping"]} mapping · {coverage["mapped"]} mapped · {len(coverage["unmapped_sections"])} headings without mappings
+<br>{sum(v for k, v in coverage["verified_by_suite"].items() if k != "manual")} automated passes · {coverage["verified_by_suite"].get("manual", 0)} manual passes in selection
 <details><summary>Proposal source and sections without mappings</summary>
 <code>{escape(proposal["path"])} @ {escape(proposal["revision"])}</code>
 <ul>{"".join("<li>" + escape(s) + "</li>" for s in coverage["unmapped_sections"])}</ul></details>{note}</header>
@@ -628,7 +755,12 @@ def main():
         type=Path,
         help="Require this exact installed Hug wheel for installed and browser checks",
     )
-    p.add_argument("--suite", choices=SUITES, action="append")
+    p.add_argument(
+        "--renderer-wheel",
+        type=Path,
+        help="Compare desktop and browser observations with this renderer wheel",
+    )
+    p.add_argument("--suite", choices=(*SUITES, "manual", "review"), action="append")
     p.add_argument(
         "--verify",
         action="store_true",
@@ -691,9 +823,23 @@ def main():
                     "revision": "",
                     "observed": "",
                     "platform": "",
-                    "artifact": {},
+                    "artifact": (
+                        {"wheel_sha256": "", "renderer_sha256": ""}
+                        if {"native", "web"}.intersection(row.get("renders", []))
+                        else {"wheel_sha256": ""}
+                    ),
                     "manual": {
                         "observer": "",
+                        "renders": {
+                            host: {
+                                "steps": "",
+                                "actual": "",
+                                "state": "",
+                                "file": "",
+                                "sha256": "",
+                            }
+                            for host in row.get("renders", [])
+                        },
                         "steps": "",
                         "actual": "",
                         "file": "",
@@ -724,6 +870,24 @@ def main():
             key in seen
             or not re.fullmatch(r"[a-z0-9-]+", key)
             or row["hope"] not in inventory
+            or (
+                not row["tests"]
+                and (
+                    row["suite"] not in ("manual", "review")
+                    or (row["suite"] == "manual") != (row["state"] == MANUAL)
+                    or (row["suite"] == "manual" and not row["source"])
+                )
+            )
+            or (
+                "renders" in row
+                and (
+                    row["suite"] != "manual"
+                    or not isinstance(row["renders"], list)
+                    or not row["renders"]
+                    or len(set(row["renders"])) != len(row["renders"])
+                    or set(row["renders"]) - {"native", "web", "terminal"}
+                )
+            )
             or (
                 row["tests"]
                 and (
@@ -760,14 +924,30 @@ def main():
         proposal = inventory[row["hope"]]
         before = previous.get(key, {})
         old = before.get("state")
+        try:
+            inputs = fingerprint(row, proposal)
+        except ValueError:
+            inputs = None
         if args.changed:
-            prior_state, prior_receipt, _ = evaluate(row, proposal, args, execute=False)
-            if prior_state not in {STALE, "Missing test", "Invalid reference"} and (
+            prior_state, prior_receipt, _ = evaluate(
+                row, proposal, args, inputs, execute=False
+            )
+            if prior_state not in {
+                STALE,
+                "Missing test",
+                "Invalid reference",
+                CONFLICT,
+            } and (
                 not args.baseline
-                or (prior_state == old and not changed_inputs(before, prior_receipt))
+                or (
+                    prior_state == old
+                    and not changed_inputs(before, prior_receipt, inputs)
+                )
             ):
                 continue
-        state, receipt, reason = evaluate(row, proposal, args, execute=args.verify)
+        state, receipt, reason = evaluate(
+            row, proposal, args, inputs, execute=args.verify
+        )
         if not args.baseline:
             change = ""
         elif not old:
@@ -776,7 +956,7 @@ def main():
             change = "Regression"
         elif old != state:
             change = f"Was {old}"
-        elif changed_inputs(before, receipt):
+        elif changed_inputs(before, receipt, inputs):
             change = "Inputs changed"
         else:
             change = "Unchanged"
@@ -791,7 +971,13 @@ def main():
             continue
         rows.append(
             row
-            | {"state": state, "receipt": receipt, "reason": reason, "change": change}
+            | {
+                "inputs": inputs,
+                "state": state,
+                "receipt": receipt,
+                "reason": reason,
+                "change": change,
+            }
         )
     removed = sorted(
         key
@@ -810,6 +996,10 @@ def main():
             "mapped": len(selected),
             "automated": sum(bool(r["tests"]) for r in selected),
             "selection": dict(Counter(r["state"] for r in displayed)),
+            "mapping": "Partial" if selected else "Unmapped",
+            "verified_by_suite": dict(
+                Counter(r["suite"] for r in displayed if r["state"] == PASS)
+            ),
             "unmapped_sections": [s for s in proposal["sections"] if s not in sections],
         }
     report = {
@@ -830,6 +1020,9 @@ def main():
         "requirements": rows,
         "unmapped": sorted(inventory.keys() - {row["hope"] for row in mappings}),
         "summary": dict(Counter(r["state"] for r in rows)),
+        "verified_by_suite": dict(
+            Counter(r["suite"] for r in rows if r["state"] == PASS)
+        ),
         "environments": {
             "checkout": "Python 3.11+ and a trusted Git checkout",
             "installed": "Matching installed Hug wheel with its CLI beside the interpreter. See selected test and receipt for optional dependencies.",
@@ -858,6 +1051,10 @@ def main():
         if removed:
             print("Removed since baseline", ", ".join(removed))
         print(report["summary"])
+        print("Verified by suite", report["verified_by_suite"])
+        print(
+            "All mapped proposals have partial coverage. Use --html for unmapped headings."
+        )
     return int(bool(removed) or failed)
 
 

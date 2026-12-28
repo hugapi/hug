@@ -69,18 +69,54 @@ A report is not a release gate.
 
 ## Qualify a manual observation
 
-Choose a row marked for manual verification. Print its current inputs with
-`python tools/hope_status.py --manual-template 330-native > observation.json`.
-Use a separate evidence folder per candidate. Perform the named interaction,
-then enter the full implementation revision, ISO timestamp including timezone,
-platform and exact artifact identities in the template. Fill out observer,
-steps and actual result. Put a sanitized local transcript, recording or
-screenshot beside the record. Enter its basename and SHA-256. Use a state of
-`Verified`, `Failed` or `Skipped`. Retain the completed record as
-`330-native.json` in the evidence directory. A verified observation applies
-only to its recorded scope. Treat receipts as trusted review artifacts.
-The runner checks completeness and attachment consistency. It cannot
-authenticate the observer or judge what a screenshot proves.
+Use a separate evidence directory per candidate. For a rendered interaction,
+start with a template from the exact source under test. Keep the draft file
+outside the receipts directory until it is complete.
+
+```sh
+python tools/hope_status.py --suite manual
+python tools/hope_status.py --manual-template 330-native > observation.json
+sha256sum "$WHEEL" "$RENDERER" session.log native.png web.png
+```
+
+Record the full implementation revision, ISO timestamp with timezone and
+platform. The artifact object maps identifiers to lowercase SHA-256 digests.
+Graphical observations require both `wheel_sha256` and `renderer_sha256`.
+For a source-only review replace the default key with a specific identifier
+such as `source_archive_sha256`. Do not attach unrelated wheel identities.
+
+1. Describe the scope and steps in `manual.steps`, then the actual result in
+   `manual.actual`. Fill `file` and `sha256` for a retained, sanitized session
+   transcript or other evidence. Use a basename beside the receipt.
+2. For each requested host in `manual.renders`, supply the interaction,
+   actual result, state and a distinct attachment. Record `Verified`,
+   `Failed` or `Skipped` for that host. A widget test or adapter response
+   cannot stand in for a desktop or web session. Retain terminal input
+   and output for a keyboard journey.
+3. Keep the overall state `Manual verification required` when collecting
+   external results without a reviewer. The tool checks attachment bytes
+   and identifies nonpassing runs. It cannot judge a screenshot, verify
+   authorship or establish which build made a capture.
+4. A reviewer who examined the evidence can add `manual.observer` and set
+   the overall state. A pass requires every named host to pass. A failure
+   takes precedence over a skip. Keep a prior observation for comparison.
+
+Copy the evidence and completed record into the candidate directory, then
+compare the artifact identities in a non-executing report.
+
+```sh
+mkdir -p "$DIR"
+cp session.log native.png web.png "$DIR/"
+cp observation.json "$DIR/330-native.json"
+python tools/hope_status.py --evidence "$DIR" --requirement 330-native \
+  --wheel "$WHEEL" --renderer-wheel "$RENDERER" --json
+```
+
+The renderer option compares the declared digest on graphical observations.
+It does not install, launch or qualify Flutter. The core wheel option also
+checks installed and browser receipts. Use separate runs for source reviews
+that have no wheel. Old manual records without hashes or required host
+captures need a new observation.
 
 ## Read the inventory
 
@@ -88,14 +124,22 @@ The [decision notes](hope-reconciliation.md) explain why several draft
 topics use existing decisions. The dashboard shows the selected checks and
 each proposal's remaining unmapped sections. Section titles are reading
 prompts. They can contain examples, rationale and multiple obligations.
-An inventory entry with a single mapping is still partial coverage.
+Every mapped proposal remains partial, including a proposal whose mapped
+tests all pass. JSON `coverage` separates all mappings from selected states
+and reports `verified_by_suite`, including manual passes separately. The
+current `inputs` identify scope even before a first run. A changed promise
+therefore appears in baseline comparisons without needing a receipt.
 A removed requirement appears as a baseline regression, even after deletion
 of its mapping. Review retirements before adopting a new full baseline.
 
 ## Check a candidate
 
 Use the candidate environment's interpreter and a separate receipts directory.
-Narrow the first run with `--requirement 304-quote`. Omit the selector for
+Installed and browser checks put the selected interpreter directory first
+on the child PATH so helpers resolve the CLI that was checked. For tests
+depending on the shared Flutter bridge, the installed core copy is
+`hug/_app_session.py`. Check the separate renderer package in its build
+workflow. Narrow the first run with `--requirement 304-quote`. Omit the selector for
 the complete pass. Supply the same wheel when reading back a qualified run.
 The wheel check compares package code, extension and CLI bytes against the
 installation and records the wheel SHA-256. A different installed dependency
