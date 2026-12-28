@@ -1,0 +1,118 @@
+"""HOPE 320. Check real public applications with a disposable installed pair."""
+
+import importlib.util
+import json
+import os
+import runpy
+import shutil
+import subprocess
+import sys
+import tempfile
+import unittest
+from pathlib import Path
+
+from test_fixture_sessions import ALL
+
+ROOT = Path(__file__).resolve().parents[1]
+drill = runpy.run_path(str(ROOT / "benchmarks/ecosystem/postcards.py"))
+SHOP = drill["SHOP"]
+check = drill["check"]
+FULL = ALL and all(importlib.util.find_spec(name) for name in ("idna", "PIL"))
+
+
+class Postcards(unittest.TestCase):
+    def setUp(self):
+        self.folder = Path(self.enterContext(tempfile.TemporaryDirectory()))
+
+    def test_reject_invalid_strip_before_import(self):
+        script = self.folder / "cards.py"
+        marker = self.folder / "imported"
+        script.write_text(
+            f"from pathlib import Path\nPath({str(marker)!r}).touch()\n"
+            + (SHOP / script.name).read_text(encoding="utf-8"),
+            encoding="utf-8",
+        )
+        fixture = self.folder / "cards.proof.hug.json"
+        shutil.copyfile(SHOP / fixture.name, fixture)
+        target = "cards.py:proof"
+        self.assertTrue(
+            drill["planned"](check(self.folder, target, "--plan"), "example")
+        )
+        self.assertFalse(marker.exists())
+        data = json.loads(fixture.read_text())
+        for colors in ([], ["red", 1], {"first": "red"}):
+            with self.subTest(colors=colors):
+                data["cases"][0]["inputs"]["colors"] = colors
+                fixture.write_text(json.dumps(data))
+                for options in (["--plan"], []):
+                    result = check(self.folder, target, *options)
+                    self.assertEqual(result["code"], 2)
+                    if options and not result["report"]:
+                        self.assertIn("Cannot plan this fixture", result["diagnostic"])
+                    else:
+                        self.assertEqual(result["report"]["status"], "not_executed")
+                        self.assertEqual(result["report"]["checks"], [])
+                    self.assertFalse(marker.exists())
+
+    @unittest.skipUnless(FULL, "requires curses, Flutter, MCP, idna and Pillow")
+    def test_detect_and_restore(self):
+        for target in drill["EDITS"]:
+            with self.subTest(target=target):
+                results = drill["exercise"](target)
+                self.assertTrue(drill["verified"](target, results), results)
+                broken = results["broken"]["report"]["checks"]
+                mcp = next(row for row in broken if row["adapter"] == "mcp")
+                mcp["reason"] = "check MCP tool selection, startup and schema"
+                self.assertFalse(drill["verified"](target, results))
+
+    @unittest.skipUnless(
+        ALL and importlib.util.find_spec("idna"), "requires app, MCP and idna"
+    )
+    def test_generated_applications(self):
+        for operation, options, inputs, expected in (
+            (
+                "idna.encode",
+                ["--required-only", "--bytes", "ascii"],
+                {"s": "bücher.example"},
+                "xn--bcher-kva.example",
+            ),
+            (
+                "datetime.date.isoformat",
+                ["--construct"],
+                {"new_year": 2028, "new_month": 2, "new_day": 29},
+                "2028-02-29",
+            ),
+            ("statistics.mean", ["--json-input", "data"], {"data": "[2, 4, 9]"}, 5),
+        ):
+            with self.subTest(operation=operation):
+                name = operation.split(".")[-1]
+                script = self.folder / f"{name}.py"
+                subprocess.run(
+                    [
+                        drill["HUG"],
+                        "adapt",
+                        operation,
+                        *options,
+                        "--output",
+                        script.name,
+                    ],
+                    cwd=self.folder,
+                    check=True,
+                    capture_output=True,
+                    timeout=30,
+                    env=dict(os.environ, HUG_PYTHON=sys.executable, HUG_STUB_PATH=""),
+                )
+                case = {
+                    "name": "Converted",
+                    "inputs": inputs,
+                    "expect": expected,
+                    "adapters": list(drill["EVIDENCE"]),
+                }
+                script.with_suffix(f".{name}.hug.json").write_text(
+                    json.dumps({"version": 1, "cases": [case]})
+                )
+                target = f"{script.name}:{name}"
+                plan = check(self.folder, target, "--plan")
+                self.assertTrue(drill["planned"](plan, "example"), plan)
+                run = check(self.folder, target)
+                self.assertTrue(drill["matches"](run, plan["report"]["revision"]), run)

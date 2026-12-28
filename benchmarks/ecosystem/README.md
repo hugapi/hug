@@ -235,6 +235,29 @@ The last example constructs and transforms the image inside ordinary Python.
 Only JSON data crosses the adapter boundary. The terminal and Flutter checks
 here use sessions. Browser evidence is the Flutter web loopback.
 
+For the [postcard shop](../../examples/postcards/README.md), install
+Hug with its app and MCP extras, Pillow and idna. Run the following from
+the repository root with a new report directory.
+
+```sh
+"$python" -IB benchmarks/ecosystem/postcards.py "$trial/postcards"
+"$python" -IB -m unittest discover -s tests -p test_postcards.py
+```
+
+The first command writes five independent JSON reports, leaving the
+original audit and seven-adapter measurements alone. Each records the
+selected plan, baseline, changed implementation, restoration and a separate
+`--examples all` plan and execution. Check `verified` and the exit status.
+A changed implementation must fail all seven checks, including an MCP
+result mismatch. A transport failure with a diagnostic fails the drill.
+The four scalar applications also pass all seven public-example checks.
+The structured proof has no scalar assertions, so its separate example
+selection must stop with exit 2 and no checks. The fixture itself must pass.
+
+The installed tests repeat the drill, reject malformed lists before import
+and run fresh `hug adapt` output for IDNA, a date instance method and a
+JSON-to-sequence conversion. These HOPE 320 checks do not render clients.
+
 ## Terminal rendering
 
 Run `"$python" -IB benchmarks/ecosystem/terminal_objects.py` for a real PTY
