@@ -517,6 +517,11 @@ def main():
     parser = argparse.ArgumentParser(prog="hug adapt", allow_abbrev=False)
     parser.add_argument("target", metavar="MODULE.FUNCTION")
     parser.add_argument("--preview", action="store_true")
+    parser.add_argument(
+        "--guide",
+        action="store_true",
+        help="review input and result conversions interactively",
+    )
     parser.add_argument("--output", type=Path, metavar="PATH")
     parser.add_argument(
         "--required-only",
@@ -558,17 +563,6 @@ def main():
             form = {**form, **variants[args.overload - 1]}
             if form["reason"]:
                 raise ValueError(form["reason"])
-        tips = []
-        source = _render(
-            module,
-            form,
-            byte_format=args.bytes,
-            result=args.result,
-            field=args.field,
-            json_inputs=args.json_input,
-            required_only=args.required_only,
-            tips=tips,
-        )
         path = args.output or Path(args.target.replace(".", "_") + ".py")
         if path.suffix != ".py" or path.stem == module.split(".")[0]:
             raise ValueError("Choose a new .py file that does not shadow the library.")
@@ -576,6 +570,38 @@ def main():
         if (path.parent / f"{root}.py").exists() or (path.parent / root).is_dir():
             raise ValueError(
                 f"Local {root} shadows the library in the output directory."
+            )
+        tips = []
+        if args.guide:
+            from ._adapt_guide import review
+
+            if (
+                args.preview
+                or args.required_only
+                or args.json_input
+                or any(
+                    value is not None for value in (args.result, args.field, args.bytes)
+                )
+            ):
+                raise ValueError(
+                    "Use --guide on its own to choose conversions and review the source."
+                )
+            args.output = path
+            source = review(
+                args, form, lambda **options: _render(module, form, **options)
+            )
+            if source is None:
+                return
+        else:
+            source = _render(
+                module,
+                form,
+                byte_format=args.bytes,
+                result=args.result,
+                field=args.field,
+                json_inputs=args.json_input,
+                required_only=args.required_only,
+                tips=tips,
             )
         if args.preview:
             sys.stdout.write(source)
