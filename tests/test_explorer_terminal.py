@@ -176,3 +176,58 @@ class TerminalExplorer(unittest.TestCase):
         view.run(screen)
         self.assertTrue(view.reply["truncated"])
         self.assertIsNone(view.last)
+
+    def test_method_back_restores_constructor_draft_without_calling(self):
+        view = Library(Explorer("datetime.date"))
+        s = Mock()
+        values = {"year": "2024", "month": "2", "day": "29"}
+        view.values = values.copy()
+        s.choose.side_effect = lambda _, items: items.index("date.isoformat")
+        with patch.object(view.explorer, "request") as request:
+            view.methods(s)
+            view.values["new.year"] = "2028"
+            view.back(s)
+            self.assertEqual(view.title, "datetime.date")
+            self.assertEqual(view.values, values)
+            self.assertEqual(view.reply, {})
+            self.assertTrue(view.focus)
+            view.back(s)
+            self.assertEqual(view.title, "datetime")
+            self.assertFalse(view.values)
+            request.assert_not_called()
+
+    def test_error_offers_input_repair_and_forget_removes_the_visible_result(self):
+        view = Library(Explorer("math.sqrt"))
+        s = Mock(rows=[])
+        view.values = {"x": "-1"}
+        view.run(s)
+        with patch.object(view.explorer, "request") as request:
+            view.render(s)
+            commands = {c.args[0]: c.args[2] for c in s.shortcut.call_args_list}
+            commands["e"]()
+            self.assertTrue(view.focus)
+            self.assertEqual(view.values, {"x": "-1"})
+            self.assertIn("error", view.reply)
+            request.assert_not_called()
+        view.set_value(view.symbol["parameters"][0], "144")
+        view.run(s)
+        self.assertEqual(view.reply["result"], 12)
+        view.forget(s)
+        self.assertIsNone(view.last)
+        self.assertEqual(view.reply, {})
+        self.assertEqual(view.values, {"x": "144"})
+
+    def test_cancel_starter_review_returns_without_a_create_prompt(self):
+        view = Library(Explorer())
+        s = Mock()
+        s.dialog.return_value = None
+        with patch("hug._launcher.Launcher.respond") as respond:
+            respond.return_value = {"file": "demo.py", "create": "pass", "review": "r"}
+            view.projects(s, True)
+            s.confirm.assert_not_called()
+            respond.assert_called_once_with({"action": "launcher"})
+            s.dialog.return_value = True
+            s.confirm.return_value = False
+            view.projects(s, True)
+            s.confirm.assert_called_once()
+            self.assertEqual(respond.call_count, 2)

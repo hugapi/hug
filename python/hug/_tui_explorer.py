@@ -40,7 +40,8 @@ class Library:
         self.history = []
         self.recent = []
         self.last = None
-        self.module = self.symbol = None
+        self.module = None
+        self.open_symbol(None)
         self.query = self.notice = ""
         self.focus = True
         if name := inventory["module"]:
@@ -75,8 +76,9 @@ class Library:
                 )
                 self.symbols = {item["name"]: item for item in data["symbols"]}
 
-    def open_symbol(self, item):
+    def open_symbol(self, item, *, constructor=None):
         self.symbol = item
+        self.constructor = constructor
         self.values = {}
         self.reply = {}
 
@@ -100,6 +102,13 @@ class Library:
             )
 
     def back(self, s):
+        s.message = ""
+        if self.constructor:
+            item, values = self.constructor
+            self.open_symbol(item)
+            self.values = values
+            self.focus = True
+            return
         if not self.module:
             return
         if self.history:
@@ -115,7 +124,7 @@ class Library:
                 self.module = None
                 self.notice = self.query = ""
             self.focus = True
-        self.symbol = None
+        self.open_symbol(None)
 
     def reopen(self, s):
         index = s.choose(
@@ -126,7 +135,7 @@ class Library:
         module, name = self.recent[index]
         self.history.clear()
         self.query = ""
-        self.symbol = None
+        self.open_symbol(None)
         self.describe(module)
         if name in self.symbols:
             self.open_symbol(self.symbols[name])
@@ -135,6 +144,9 @@ class Library:
         self.focus = True
 
     def forget(self, s):
+        if self.last and self.reply is self.last[1]:
+            self.reply = {}
+            self.focus = True
         self.last = None
         s.message = "Result forgotten. Existing inputs are unchanged."
 
@@ -227,7 +239,7 @@ class Library:
             return
         item = choices[index]
         drafts = {"new." + name: value for name, value in self.values.items()}
-        self.open_symbol(item)
+        self.open_symbol(item, constructor=(self.symbol, self.values))
         self.values = {
             p["name"]: drafts[p["name"]]
             for p in item["parameters"]
@@ -291,7 +303,10 @@ class Library:
         )
         if index is None or index == item["variant"]:
             return
-        self.open_symbol({**item, **item["variants"][index], "variant": index})
+        self.open_symbol(
+            {**item, **item["variants"][index], "variant": index},
+            constructor=self.constructor,
+        )
         self.focus = True
 
     def approval_key(self):
@@ -387,7 +402,10 @@ class Library:
             )
             return
         filename = info["file"]
-        s.dialog(f"Review {filename}", info["create"].splitlines(), "Close", info=True)
+        if not s.dialog(
+            f"Review {filename}", info["create"].splitlines(), "Continue", info=True
+        ):
+            return
         if s.confirm(f"Create {filename} in this directory without running it?"):
             reply = launcher.respond(
                 {"action": "create_project", "review": info["review"]}
@@ -410,7 +428,11 @@ class Library:
             self.objects.workspace.close()
             self.objects = None
 
+    def return_to_inputs(self):
+        self.focus = True
+
     def run(self, s):
+        s.message = ""
         if self.external and self.approval_key() not in self.approvals:
             choice = s.confirm_library(
                 f"Run {self.title}? Imports and calls Python with your account's access. "
@@ -501,6 +523,9 @@ class Library:
                     s.top = max(0, s.index - 3)
                     self.show_result = False
                 if error := self.reply.get("error"):
+                    if item["parameters"]:
+                        s.shortcut("e", "Edit inputs", self.return_to_inputs)
+                        s.button("[e] Back to inputs", self.return_to_inputs)
                     s.paragraph("Error · " + error)
                 else:
                     s.line(
@@ -511,8 +536,11 @@ class Library:
                     if hint := self.reply.get("guidance"):
                         s.paragraph(hint)
         if item["kind"] == "class" and not item["reason"]:
-            s.button("Choose a method using these inputs  [m]", self.methods, s)
-        s.button("Back to " + self.module["name"], self.back, s)
+            s.button("[m] Choose a method using these inputs", self.methods, s)
+        parent = self.module["name"]
+        if self.constructor:
+            parent += "." + self.constructor[0]["name"]
+        s.button("Back to " + parent, self.back, s)
         s.heading("Declaration")
         s.paragraph(item["name"] + item["signature"])
         if not item.get("variants"):
