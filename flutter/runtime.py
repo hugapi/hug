@@ -930,7 +930,9 @@ def select(target, *, reviewed=None):
             field["file"]["max_bytes"],
             field["file"].get("accept") or "",
         )
-    elif reviewed is None and not selected_text:
+    elif reviewed is None:
+        # The CLI emits drafts only for eligible controls. A bare name in
+        # the binding review may already have a typed adjacent declaration.
         selected = set(names)
         presentation["examples"] = {
             item["name"]: item["form_examples"]

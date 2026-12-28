@@ -1219,6 +1219,26 @@ def home():
         )
         self.assertEqual(reply, {"result": "12.5"})
 
+    def test_named_stub_form_loads_only_typed_example_inputs(self):
+        self.source.write_text(
+            "from pathlib import Path\n"
+            'def cost(weight):\n    Path("calls").touch()\n    return weight * 1.25\n'
+        )
+        self.source.with_suffix(".pyi").write_text(
+            "def cost(weight: float) -> float: ...\n"
+        )
+        (self.root / "file.cost.examples.json").write_text(
+            '{"version":1,"cases":[{"id":"small","name":"Sample",'
+            '"inputs":{"weight":2.25},"expectation":{"kind":"returns","value":913572}}]}'
+        )
+        self.start("cost")
+        form = self.send(OPEN)["root"]
+        self.assertEqual(
+            form["examples"], [{"name": "Sample", "inputs": {"weight": "2.25"}}]
+        )
+        self.assertNotIn("913572", json.dumps(form))
+        self.assertFalse(self.calls.exists())
+
     def test_named_greeting_preserves_raw_text_and_missing_is_distinct(self):
         from hug import _worker
 
