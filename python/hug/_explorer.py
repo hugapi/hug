@@ -302,7 +302,8 @@ def _form(module, symbol, symbols, *, external=False):
 class Explorer:
     """One catalog per launch. Only the currently displayed module can run."""
 
-    def __init__(self, target="stdlib"):
+    def __init__(self, target="stdlib", *, local_results=False):
+        self.local_results = local_results
         self.module = self.symbol = ""
         self.current = None
         self.external = (
@@ -466,6 +467,7 @@ class Explorer:
             form,
             values,
             data["revision"] if self.external else None,
+            local_results=self.local_results,
         )
 
         if self.external and reply.get("truncated"):
@@ -482,7 +484,7 @@ class Explorer:
         return reply
 
 
-def _run(module, origin, form, values, revision=None):
+def _run(module, origin, form, values, revision=None, *, local_results=False):
     # Only an explicitly trusted installed selection needs site packages.
     # A process boundary allows us to stop a stalled call without replay.
     call = {key: form[key] for key in ("name", "kind", "parameters")}
@@ -491,6 +493,8 @@ def _run(module, origin, form, values, revision=None):
         command.extend(["-S", str(Path(__file__).with_name("_explorer_call.py"))])
     else:
         command.extend(["-m", "hug._installed_call"])
+        if local_results:
+            command.append("--local-results")
         call["revision"] = revision
     payload = json.dumps([module, origin, call, values]).encode()
     try:

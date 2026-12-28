@@ -6,6 +6,7 @@ attribute traversal or iterator consumption. Optional adapters use loaded types.
 
 import base64
 import datetime as dt
+import decimal
 import io
 import pathlib
 import sys
@@ -13,7 +14,8 @@ import types
 from collections import Counter
 from itertools import islice
 
-from ._signatures import _sensitive
+from ._explorer_call import _declared, _stored, _visible_field
+from ._explorer_call import _hidden as _private
 
 
 def type_name(value):
@@ -33,6 +35,23 @@ def _loaded(module, name):
     return vars(obj).get(name) if type(obj) is types.ModuleType else None
 
 
+def _pint_type(cls, name):
+    # A registry creates its own Quantity and Unit classes. Require the
+    # registry's actual declaration, never an arbitrary user subclass.
+    base = _loaded("pint.registry", name)
+    if cls is base:
+        return True
+    if base is None or type(cls) is not type(base):
+        return False
+    namespace = type.__dict__["__dict__"].__get__(cls)
+    registry = namespace.get("_REGISTRY")
+    return (
+        type(registry) is _loaded("pint.registry", "UnitRegistry")
+        and vars(registry).get(name) is cls
+        and any(c is base for c in type.__dict__["__mro__"].__get__(cls))
+    )
+
+
 def _clip(text, size=160):
     return text[:size] + ("…" if len(text) > size else "")
 
@@ -41,6 +60,8 @@ def _cell(value):
     cls = type(value)
     if cls is str:
         return _clip(value)
+    if cls is decimal.Decimal:
+        return _clip(str(value))
     if cls is int and value.bit_length() > 1024:
         return f"{value.bit_length()}-bit integer"
     if value is None or any(
@@ -58,9 +79,7 @@ def _cell(value):
 
 
 def _hidden(key):
-    return type(key) is str and (
-        key.startswith("_") or len(key) > 256 or _sensitive(key)
-    )
+    return type(key) is str and (key.startswith("_") or len(key) > 256 or _private(key))
 
 
 def _tree(value, depth, budget):
@@ -126,23 +145,20 @@ def _image(value):
 
 def _fields(value):
     cls = type(value)
-    if (
-        type(cls) is type
-        and "__dataclass_fields__" in vars(cls)
-        or (
-            (model := _loaded("pydantic.main", "BaseModel")) is not None
-            and any(c is model for c in type.__dict__["__mro__"].__get__(cls))
-        )
-    ):
-        # Never consult a user-defined __dict__ descriptor.
-        for base in type.__dict__["__mro__"].__get__(cls):
-            namespace = type.__dict__["__dict__"].__get__(base)
-            if "__dict__" in namespace:
-                d = namespace["__dict__"]
-                if type(d) is types.GetSetDescriptorType and d.__name__ == "__dict__":
-                    return d.__get__(value)
-                break
-    return None
+    metadata = _declared(cls, "__dataclass_fields__")
+    if metadata is None:
+        metadata = _declared(cls, "__pydantic_fields__")
+    if type(metadata) is not dict:
+        return None
+    fields = {}
+    for key, field in islice(metadata.items(), 50):
+        if type(key) is not str or _hidden(key) or not _visible_field(field):
+            continue
+        try:
+            fields[key] = _stored(value, key)
+        except (AttributeError, TypeError):
+            continue
+    return fields
 
 
 def present(value, *, offset=0, limit=20):
@@ -162,7 +178,7 @@ def _preview(value, start, limit):
         return {"kind": "bytes", "text": f"{len(value)} bytes · {_cell(value)}"}
     if cls is bool:
         return {"kind": "boolean", "text": _cell(value)}
-    if any(cls is t for t in (float, int, complex)):
+    if any(cls is t for t in (float, int, complex, decimal.Decimal)):
         return {"kind": "number", "text": _cell(value)}
     if any(cls is t for t in (dt.date, dt.datetime, dt.time, dt.timedelta)):
         return {"kind": "temporal", "text": _cell(value)}
@@ -183,7 +199,9 @@ def _preview(value, start, limit):
         }
     if cls is _loaded("PIL.Image", "Image"):
         return _image(value)
-    if cls is _loaded("pint", "Quantity"):
+    if _pint_type(cls, "Unit"):
+        return {"kind": "unit", "text": _clip(str(value))}
+    if _pint_type(cls, "Quantity"):
         return {
             "kind": "quantity",
             "text": f"{_cell(value.magnitude)} {_clip(str(value.units))}",

@@ -1436,7 +1436,7 @@ def main():
             from ._tui_explorer import Library
 
             try:
-                library = Library(Explorer(target))
+                library = Library(Explorer(target, local_results=True))
             except ValueError as exc:
                 parser.error(clean(exc))
             try:

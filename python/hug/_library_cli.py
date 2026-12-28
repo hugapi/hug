@@ -282,6 +282,7 @@ def main(action, target, *words):
     }
     if "variant" in options:
         message["variant"] = options["variant"]
+    explorer.local_results = True
     reply = explorer.request(message)
     if "error" in reply:
         raise ValueError(reply["error"])

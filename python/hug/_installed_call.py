@@ -230,7 +230,13 @@ def main():
             _, hard = resource.getrlimit(key)
             resource.setrlimit(key, (limit if hard == -1 else min(limit, hard), hard))
     try:
-        response = _present(_invoke(*json.load(sys.stdin)))
+        value = _invoke(*json.load(sys.stdin))
+        if sys.argv[1:] == ["--local-results"]:
+            from ._local_result import local_result
+
+            response = local_result(value)
+        else:
+            response = _present(value)
         encoded = json.dumps(response, allow_nan=False)
     except _ReviewError as exc:
         encoded = json.dumps({"error": str(exc)})

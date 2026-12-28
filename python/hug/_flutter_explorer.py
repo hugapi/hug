@@ -67,11 +67,10 @@ def launch(web: bool, target: str, args: list[str]) -> int:
         )
         return 2
     from hug._explorer import Explorer
-
     from hug._workspace import Workspace
 
     try:
-        explorer = Explorer(target)
+        explorer = Explorer(target, local_results=True)
         workspace = Workspace()
         try:
             session = _Session(explorer, workspace=workspace)
