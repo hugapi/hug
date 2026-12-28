@@ -48,6 +48,11 @@ void main() {
     await t.pumpAndSettle();
     final images = find.byType(Image);
     expect(images, findsNWidgets(2));
+    final disclosure = find.bySemanticsLabel('Proof and Python');
+    expect(
+      t.getSemantics(disclosure),
+      isSemantics(isButton: true, hasTapAction: true),
+    );
     expect(t.widget<Image>(images.first).semanticLabel, 'Version 0');
     expect(t.widget<Image>(images.last).semanticLabel, 'Version 1');
     expect(t.getTopLeft(images.first).dy, t.getTopLeft(images.last).dy);

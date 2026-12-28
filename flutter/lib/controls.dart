@@ -212,6 +212,7 @@ class _HugFormState extends State<HugForm> {
   String? _result;
   Map<String, dynamic>? _records;
   List<_ProofImage> _images = const [];
+  bool _showText = false;
   int? _pending;
   DialogRoute<bool>? _review;
   String? _reviewedForm;
@@ -573,6 +574,7 @@ class _HugFormState extends State<HugForm> {
       item.image.evict();
     }
     _images = const [];
+    _showText = false;
   }
 
   void _clearOutcome() {
@@ -1740,18 +1742,21 @@ class _HugFormState extends State<HugForm> {
                   presentation: widget.form['presentation'],
                   searchTitle: widget.form['title'],
                 ),
-              ] else if (_images.isNotEmpty)
-                Material(
-                  type: MaterialType.transparency,
-                  child: ExpansionTile(
-                    tilePadding: EdgeInsets.zero,
-                    title: Text(label ?? 'Text result', style: body),
-                    expandedAlignment: AlignmentDirectional.centerStart,
-                    children: [_resultText(body, unwrapped)],
+              ] else ...[
+                if (_images.isNotEmpty)
+                  Semantics(
+                    container: true,
+                    expanded: _showText,
+                    child: TextButton.icon(
+                      icon: Icon(
+                        _showText ? Icons.expand_less : Icons.expand_more,
+                      ),
+                      label: Text(label ?? 'Text result', style: body),
+                      onPressed: () => setState(() => _showText = !_showText),
+                    ),
                   ),
-                )
-              else
-                _resultText(body, unwrapped),
+                if (_images.isEmpty || _showText) _resultText(body, unwrapped),
+              ],
             ],
           ],
         ),
