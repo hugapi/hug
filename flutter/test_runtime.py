@@ -1,5 +1,6 @@
 """Run with the selected beta interpreter via python -IB flutter/test_runtime.py."""
 
+import io
 import json
 import os
 import runpy
@@ -7,6 +8,7 @@ import shutil
 import subprocess
 import sys
 import tempfile
+import threading
 import time
 import unittest
 from contextlib import chdir
@@ -90,6 +92,35 @@ QUOTE = {
     "id": "quote",
     "values": {"weight": "10", "international": True},
 }
+
+
+class ExplorerPipe(unittest.TestCase):
+    def test_stop_interrupts_the_pending_call_and_preserves_reply_order(self):
+        pipe = runpy.run_path(str(RUNTIME))["_explorer_pipe"]
+        running = threading.Event()
+        stopped = threading.Event()
+
+        class Client:
+            stdin = io.BytesIO()
+            stdout = io.BytesIO(
+                b'hug:1 {"action":"workspace","request":{"op":"call"}}\n'
+                b'hug:1 {"action":"workspace","request":{"op":"stop"}}\n'
+            )
+
+            def respond(self, message):
+                if message["request"]["op"] == "stop":
+                    started = running.wait(2)
+                    stopped.set()
+                    return {"stopped": started}
+                running.set()
+                return {"interrupted": stopped.wait(2)}
+
+        client = Client()
+        self.assertTrue(pipe(client, client, 65536))
+        self.assertEqual(
+            list(map(json.loads, client.stdin.getvalue().splitlines())),
+            [{"interrupted": True}, {"stopped": True}],
+        )
 
 
 class InstalledBridge(unittest.TestCase):

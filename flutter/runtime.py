@@ -2093,6 +2093,48 @@ def _client_environment():
     return env
 
 
+def _explorer_pipe(session, child, limit):
+    """Let Stop bypass a pending workspace call while keeping replies in order."""
+    from concurrent.futures import ThreadPoolExecutor
+
+    def send(reply):
+        child.stdin.write(json.dumps(reply).encode() + b"\n")
+        child.stdin.flush()
+
+    def respond(message):
+        send(session.respond(message))
+
+    connected = False
+    pending = None
+    stop = {"action": "workspace", "request": {"op": "stop"}}
+    with ThreadPoolExecutor(max_workers=1) as worker:
+        try:
+            while line := child.stdout.readline(limit + 1):
+                if len(line) > limit:
+                    raise Unsupported("Request too large.")
+                if not line.startswith(b"hug:1 "):
+                    continue
+                connected = True
+                message = json.loads(line[6:], object_pairs_hook=_unique)
+                if message == stop:
+                    reply = session.respond(stop)
+                    if pending:
+                        pending.result()
+                        pending = None
+                    send(reply)
+                else:
+                    if pending:
+                        pending.result()
+                    pending = worker.submit(respond, message)
+        except BrokenPipeError:
+            with suppress(BrokenPipeError):
+                child.stdin.close()
+        finally:
+            if pending and not pending.done():
+                session.respond(stop)
+    return connected
+
+
 def desktop(session):
     environment = _client_environment()
     if getattr(session, "stdlib_explorer", False) is True:
@@ -2126,7 +2168,10 @@ def desktop(session):
                 session.reply_pipe = poll()
                 session.reply_pipe.register(child.stdin, 0)
             limit = getattr(session, "request_limit", LIMIT)
-            while line := child.stdout.readline(limit + 1):
+            explorer = getattr(session, "stdlib_explorer", False) is True
+            if explorer:
+                connected = _explorer_pipe(session, child, limit)
+            while not explorer and (line := child.stdout.readline(limit + 1)):
                 if len(line) > limit:
                     raise Unsupported("Request too large.")
                 if line.startswith(b"hug:1 "):

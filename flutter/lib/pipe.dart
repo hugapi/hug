@@ -9,9 +9,17 @@ final _lines = StreamIterator(
 Future<void> _tail = Future.value();
 
 Future<Map<String, dynamic>> request(Map<String, dynamic> message) {
-  final reply = _tail.then((_) async {
+  // Stop must reach Python while the previous workspace call is waiting.
+  // Replies still arrive in request order, with only one stdin reader.
+  Future<void> write() async {
     stdout.writeln('hug:1 ${jsonEncode(message)}');
     await stdout.flush();
+  }
+
+  final stop =
+      message['action'] == 'workspace' && message['request']?['op'] == 'stop';
+  final sent = stop ? write() : _tail.then((_) => write());
+  final reply = Future.wait([sent, _tail]).then((_) async {
     if (!await _lines.moveNext()) throw StateError('Runtime closed');
     return jsonDecode(_lines.current) as Map<String, dynamic>;
   });
