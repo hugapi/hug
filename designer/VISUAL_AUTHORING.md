@@ -351,8 +351,12 @@ before saving.
   assistive technology order consistent and retaining live state. See du below.
 - [x] Place a second view of a snapshot in a different container with
   independent presentation and the same authorized read.
-- [ ] Promote a composed writer and reader together, preserving supported
+- [x] Promote a composed writer and reader together, preserving supported
   connections and overrides. Explain any unrepresentable choices before save.
+- [ ] Extend project and package picker membership with reviewed exclusions,
+  curated selections and restoration. Keep direct function selection and
+  authority separate. Check aliases, duplicate module names, new modules
+  and an excluded writer's effect on automatic reads.
 - [ ] Trace each inherited value from project through package, module,
   page, nested placement and target. Check ties, authored precedence,
   parent edits and individual resets. Verify intentional differences in
@@ -432,6 +436,9 @@ before saving.
   credentials and refusal of unresolved or unsaved contexts.
 - [x] Coordinate one private update and verify rollback, QuickPython and
   pinned sessions with core for build o. Core also verified the private Linux laptop kit, build ab, and retained build o as the previous slot.
+- [ ] Verify exact focus for the children of shared display and table sections,
+  including recovery after their structure changes. Repeat approved nested
+  project picker activation on both hosts with unrelated import sentinels.
 - [ ] Review the complete milestone independently. No public release or external trial.
 
 ## Interaction decisions
@@ -2773,3 +2780,55 @@ supply a second cursor or submit actions. No change to installed beta.
   passed. The shared suite passed 366 source and 221 Flutter tests,
   including hidden-tab updates, failed paging, sign-out and access loss.
   Those lifecycle cases used widgets, not live accounts.
+
+### Installed recovery and project selection (dw)
+
+Studio b9f26cb2 (wheel ed1e4276), core c4be7fd4 and renderer 87676e46
+used two isolated installations. Neither replaced an owner package.
+
+- `flutter/rehearse_refresh_native.py STUDIO` on Linux installed a
+  reviewed refresh connection and undid and redid it with the original CRLF
+  bytes. The standalone app committed Latch, then its automatic read
+  failed. Private exception text stayed hidden. A retry read once and kept
+  the new draft. The trace was import → read → write Latch → read → read.
+- `flutter/rehearse_project_browser.py STUDIO` used Chromium studio and
+  the browser app. Each of the 6- and 263-file projects tested the root,
+  package and nested package scopes. Cancellation left the files alone.
+  Approval imported only the two package initializers and selected rates
+  module, once each. The two forms followed project order and package
+  layout. No submit or handler call occurred.
+- `flutter/rehearse_promote_pair.py STUDIO` with and without `--native`
+  opened the same scalar form and list reader. Both editors completed
+  review, cancellation, second review, save, undo, redo and fresh reopen
+  without importing the project. The browser compared the saved page
+  byte for byte to the reviewed additions. Independent apps both logged
+  import → read → write → read, replacing Hinge with Bolt. Python and
+  layout inputs stayed unchanged. Generated timestamp fields needed the
+  separate projection fix below.
+
+### From automatic placement to a separate Python page (dx)
+
+Isolated Linux release wheel 11f6ef60
+(`2613c205713e88e76538dad5e246f08b67b9f1c007dd3cf0eaf55552722dd43a`)
+with core 3e58f4eb (wheel c4be7fd4) and renderer e97031a2 (87676e46),
+protocol 28. Studio analysis, 462 widgets, 296 Rust checks, Clippy and
+14 installed host tests passed. The beta and laptop installer stayed pinned.
+
+- Run `python -IB flutter/rehearse_promote_pair.py STUDIO` with and without
+  `--native`. Chromium and Linux both reviewed the pair, saved, undid,
+  redid, reopened and launched independently. Stale refusal has Rust coverage.
+- `flutter/rehearse_promote_record.py STUDIO` passed in Chromium. This
+  separate page-copy exercise starts with an explicit refresh declaration.
+  The plain automatic activities exercise still needs no Python edits.
+  Exclude export, add a heading, pin the form and table, review the layout
+  and save. Copy the pair, check the functions and public columns, review
+  Python and approve. The new app.py matched the review. Running it separately
+  displayed Glazing by Ari and its timestamp after one write and one refresh.
+  The general function listing omitted the generated timestamp. Copy now
+  checks columns against the saved visual projection, including a regression
+  rejecting a private field.
+- This path covers one explicit unfiltered root pair with literal headings
+  and text. A passive reader, nested tools, result styling, filters and
+  prefill remain unsupported for copying. Keep the original interface when
+  that translation would lose meaning. The inheritance and page style
+  rehearsals also passed on this build.

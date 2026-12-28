@@ -77,6 +77,36 @@ cards, list or grid on all source targets. Readers with a shared
 presentation link or prefill cannot supply a second view. Remove the
 second view before changing to an incompatible presentation.
 
+## Copy a connected form and table into a public page
+
+The inferred app already works on its own. Use this step when you want
+a separate Python page with a route. Start with a single root module,
+a writer and one unfiltered list reader connected by an explicit
+`hug.refresh`. A passive preview of a Python list does not grant
+permission to call its reader.
+
+1. Open the folder in studio. Leave just the form and table visible.
+   If their positions are automatic, choose **Pin form and table**.
+   This records their current positions without adding a route. Review
+   and save the layout. New eligible tools can still appear automatically.
+2. Choose **Copy form and table to page**. Check which function anyone
+   can submit, which reader runs on opening and after success, and the
+   exact columns it exposes. Choose **Set up page** to continue.
+3. Check the new file name, route, inputs, public results and refresh
+   connection under **Review Python**. Cancel or approve the exact diff.
+   Reopen the page to inspect the generated controls. Use **Undo** to
+   remove the file or **Redo** to recreate it after review.
+4. Close studio. Run `hug ui app.py` or `hug web app.py` if you kept
+   that filename. The new page imports the existing functions. Editing
+   either layout later does not update the other one.
+
+The new page preserves a saved button caption, clear and focus settings,
+literal headings and paragraphs, and the success connection. It uses a
+20-row table and default field presentation. Keep the original layout
+for filtered or paged readers, custom result views, confirmation, prefill,
+private providers, or nested tool placements. Review access in Python
+before making the new route available to anyone.
+
 ## Follow the layout through a package
 
 Imagine two files named `delivery/north/tools.py` and
