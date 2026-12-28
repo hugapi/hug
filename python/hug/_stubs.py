@@ -71,7 +71,9 @@ def _stdlib(source):
     ) or source.parent == Path(sys.base_prefix) / "DLLs"
 
 
-def find_stub(module: str, source: Path | None = None) -> Path | None:
+def find_stub(
+    module: str, source: Path | None = None, *, search_roots=()
+) -> Path | None:
     """Resolve a dotted name in this interpreter, optionally pinned to a source."""
     parts = module.split(".")
     if not all(part.isidentifier() for part in parts):
@@ -86,7 +88,11 @@ def find_stub(module: str, source: Path | None = None) -> Path | None:
         if source is None:
             return None
 
-    roots = [Path(p) for p in sys.path if isinstance(p, str)]
+    roots = list(
+        dict.fromkeys(
+            [*search_roots, *(Path(p) for p in sys.path if isinstance(p, str))]
+        )
+    )
     if source is not None:
         # CPython extension suffixes may have multiple dots.
         adjacent = (
@@ -201,6 +207,15 @@ class _Filter(ast.NodeTransformer):
     def __init__(self, checking):
         self.checking = checking
         self.names = {}
+        self.type_only = []
+        self.in_class = False
+
+    def visit(self, node):
+        if isinstance(
+            node, (ast.Module, ast.ClassDef, ast.If, ast.Import, ast.ImportFrom)
+        ):
+            return super().visit(node)
+        return node
 
     def visit_Import(self, node):
         for alias in node.names:
@@ -218,33 +233,46 @@ class _Filter(ast.NodeTransformer):
 
     def visit_ClassDef(self, node):
         outer = self.names
+        in_class, self.in_class = self.in_class, True
         self.names = outer.copy()
         self.generic_visit(node)
         self.names = outer
+        self.in_class = in_class
         return node
 
     def visit_If(self, node):
         try:
-            branch = (
-                node.body
-                if _condition(node.test, self.names, self.checking)
-                else node.orelse
-            )
+            active = _condition(node.test, self.names, self.checking)
+            branch = node.body if active else node.orelse
+            if not self.checking and not self.in_class:
+                try:
+                    typed = _condition(node.test, self.names, True)
+                except (LookupError, ValueError, TypeError, OverflowError):
+                    typed = active
+                if bool(typed) != bool(active):
+                    other = _Filter(True)
+                    other.names = self.names.copy()
+                    self.type_only.extend(
+                        other.visit(
+                            ast.Module(
+                                body=node.body if typed else node.orelse,
+                                type_ignores=[],
+                            )
+                        ).body
+                    )
         except (LookupError, ValueError, TypeError, OverflowError):
             return node
         # Let NodeTransformer splice nested elif and conditional declarations.
         node.body, node.orelse = branch, []
         return self.generic_visit(node).body
 
-    def visit_FunctionDef(self, node):
-        return node
-
-    visit_AsyncFunctionDef = visit_FunctionDef
-
 
 def active_source(tree):
     """Select runtime definitions, including the else branch of TYPE_CHECKING."""
-    return _Filter(False).visit(tree)
+    runtime = _Filter(False)
+    runtime.visit(tree)
+    tree.type_only = runtime.type_only
+    return tree
 
 
 def parse_stub(path: Path) -> ast.Module:

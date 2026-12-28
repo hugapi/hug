@@ -9,7 +9,7 @@ from importlib.machinery import EXTENSION_SUFFIXES
 from importlib.util import resolve_name
 from pathlib import Path
 
-from . import _stubs
+from . import _stubs, _type_evidence
 
 
 def _entry(name, kind, origin, reason=""):
@@ -391,6 +391,7 @@ def _describe(module, use_stubs, follow):
     symbols = {}
     exports = None
     links = {}
+    scopes = {}
     for is_stub in (False, True):
         if is_stub and not use_stubs:
             continue
@@ -419,8 +420,13 @@ def _describe(module, use_stubs, follow):
                 exports = _exports(tree.body)
             if follow:
                 _imports(tree, item, exports, is_stub, links)
+            scopes[module, provenance] = _type_evidence.Scope(
+                tree, module, item["kind"] == "package", provenance
+            )
             _merge(item, symbols, tree, provenance, exports)
         except (SyntaxError, ValueError, OSError, RecursionError) as exc:
             item["diagnostics"].append(str(exc))
     _reexports(links, exports, symbols, item, use_stubs)
-    return _finish(item, symbols, exports)
+    _finish(item, symbols, exports)
+    _type_evidence.enrich(item, scopes)
+    return item

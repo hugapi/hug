@@ -8,7 +8,7 @@ from importlib.machinery import EXTENSION_SUFFIXES
 from importlib.util import resolve_name
 from pathlib import Path
 
-from . import _stdlib, _stubs
+from . import _stdlib, _stubs, _type_evidence
 from ._signatures import _hide_default, _sensitive
 
 
@@ -140,7 +140,23 @@ def describe(module, *, use_stubs=True):
         if parent["kind"] == "package":
             _record(revision, Path(parent["origin"]))
     item.update(root=str(root), diagnostics=[])
-    _read(item, use_stubs, revision, (), set())
+    scopes = {}
+    _read(item, use_stubs, revision, (), set(), scopes)
+    loaded = {}
+
+    def load(target):
+        if target in loaded:
+            return loaded[target]
+        if len(loaded) >= 32 or target.split(".")[0] in sys.stdlib_module_names:
+            return None
+        loaded[target] = None
+        try:
+            loaded[target] = _type_scope(target, use_stubs, revision)
+        except (SyntaxError, ValueError, OSError, RecursionError) as exc:
+            item["diagnostics"].append(f"{target}: cannot read type evidence ({exc}).")
+        return loaded[target]
+
+    _type_evidence.enrich(item, scopes, load)
     item["revision"] = revision.hexdigest()
     return item
 
@@ -158,7 +174,42 @@ def _record(revision, path):
         return data
 
 
-def _read(item, use_stubs, revision, parents, visited):
+def _linked_stub(file, parts):
+    # A search root may be reached through the interpreter's lib64 symlink.
+    levels = len(parts) - int(file.name != "__init__.pyi")
+    return file.is_symlink() or any(p.is_symlink() for p in file.parents[:levels])
+
+
+def _type_scope(module, use_stubs, revision):
+    """Read a type dependency without admitting it as an executable module."""
+    parts = module.split(".")
+    if len(parts) > 32 or not all(part.isidentifier() for part in parts):
+        return None
+    chain = list(_walk(parts))
+    source = None
+    if chain and chain[-1]["name"] == module and chain[-1]["kind"] != "namespace":
+        source = Path(chain[-1]["origin"])
+    if use_stubs and (file := _stubs.find_stub(module, source, search_roots=_roots())):
+        if _linked_stub(file, parts):
+            raise ValueError("Linked type dependency.")
+        _record(revision, file)
+        return _type_evidence.Scope(
+            _stubs.parse_stub(file),
+            module,
+            file.name == "__init__.pyi",
+            _stubs.provenance(file),
+        )
+    if source and source.suffix == ".py":
+        tree = _stubs.active_source(
+            ast.parse(_record(revision, source), filename=str(source))
+        )
+        return _type_evidence.Scope(
+            tree, module, source.name == "__init__.py", "source"
+        )
+    return None
+
+
+def _read(item, use_stubs, revision, parents, visited, scopes):
     module = item["name"]
     path = Path(item["origin"])
     item.update(doc="", symbols=[], exports=None)
@@ -174,14 +225,14 @@ def _read(item, use_stubs, revision, parents, visited):
             if stub:
                 if not use_stubs:
                     continue
-                file = _stubs.find_stub(module, path)
+                file = _stubs.find_stub(module, path, search_roots=_roots())
                 if file is None and item["kind"] == "extension":
                     file = path.parent / module.split(".")[-1] / "__init__.pyi"
                     if not file.is_file():
                         continue
                 if file is None:
                     continue
-                if file.is_symlink() or file.parent.is_symlink():
+                if _linked_stub(file, module.split(".")):
                     raise ValueError("Linked stub file or directory.")
                 _record(revision, file)
                 tree = _stubs.parse_stub(file)
@@ -196,6 +247,9 @@ def _read(item, use_stubs, revision, parents, visited):
             item["doc"] = item["doc"] or ast.get_docstring(tree) or ""
             if exports is None:
                 exports = _stdlib._exports(tree.body)
+            scopes[module, provenance] = _type_evidence.Scope(
+                tree, module, item["kind"] == "package", provenance
+            )
             _protect(tree, blocked)
             _stdlib._merge(item, symbols, tree, provenance, exports)
             if len(parents) < 2:
@@ -221,7 +275,7 @@ def _read(item, use_stubs, revision, parents, visited):
                     module,
                 ):
                     _record(revision, Path(parent["origin"]))
-            _read(origin, use_stubs, revision, (*parents, module), visited)
+            _read(origin, use_stubs, revision, (*parents, module), visited, scopes)
             for member in origin["symbols"]:
                 base, dot, tail = member["name"].partition(".")
                 for public in aliases.get(base, [base] if "*" in aliases else []):
