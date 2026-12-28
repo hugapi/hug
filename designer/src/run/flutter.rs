@@ -50,6 +50,64 @@ impl Page {
         Ok(())
     }
 
+    // Older protocol-compatible builds accept both flags without proving the
+    // focused numeric placement. Require the CLI's import-free source facts.
+    pub(super) fn verify_numeric(
+        &self,
+        hug: &Path,
+        name: &str,
+        route: &str,
+        context: &super::native::PageContext,
+    ) -> Result<(), String> {
+        let (Some(id), Some(focus)) = (&context.numeric, &context.focus) else {
+            return Ok(());
+        };
+        const CHECK: &str = "Cannot verify this location. Refresh the page and check that hug and hug studio both support focus on numeric pages.";
+        let mut cmd = super::child_command(hug, &self.root, false)?;
+        cmd.args([
+            "library",
+            &self.module.module,
+            "--root",
+            ".",
+            "--project",
+            "--json",
+        ]);
+        let (status, bytes) = super::receipt::collect(cmd, super::START_LIMIT, CHECK, CHECK)?;
+        if status != 0 {
+            return Err(CHECK.into());
+        }
+        let response: serde_json::Value = serde_json::from_slice(&bytes).map_err(|_| CHECK)?;
+        if !self.supports_numeric(&response, name, route, &id.parameter, focus) {
+            return Err(CHECK.into());
+        }
+        Ok(())
+    }
+
+    fn supports_numeric(
+        &self,
+        info: &serde_json::Value,
+        name: &str,
+        route: &str,
+        parameter: &str,
+        focus: &super::focus::Placement,
+    ) -> bool {
+        if info["module"] != self.module.module
+            || info["module_review"] != self.module.revision
+            || info["module_capability"] != "page"
+        {
+            return false;
+        }
+        let Some(pages) = info["numeric_pages"].as_array() else {
+            return false;
+        };
+        let mut matches = pages.iter().filter(|page| page["route"] == route);
+        matches.next().is_some_and(|page| {
+            page["parameter"] == parameter
+                && page["name"] == name
+                && focus.matches_numeric(&page["focus"])
+        }) && matches.next().is_none()
+    }
+
     pub(super) fn append(
         &self,
         cmd: &mut Command,
@@ -62,12 +120,12 @@ impl Page {
         if sign_in {
             cmd.arg("--sign-in");
         }
-        if let Some(node) = focus {
-            node.append(cmd);
-        }
         if let Some(id) = numeric {
             cmd.arg("--page-param")
                 .arg(format!("{}={}", id.parameter, id.value));
+        }
+        if let Some(node) = focus {
+            node.append(cmd);
         }
         cmd.arg(&self.file);
     }
@@ -268,4 +326,32 @@ mod tests {
             assert!(command(&mut cmd, false, file, None).is_err());
         }
     }
+}
+
+#[test]
+fn numeric_focus_needs_matching_cli_evidence() {
+    use serde_json::json;
+    let dir = tempfile::tempdir().unwrap();
+    let root = dir.path().canonicalize().unwrap();
+    let file = root.join("app.py");
+    std::fs::write(&file,"import hug\n@hug.page('/books/{book_id}')\ndef book(book_id: int): return hug.heading('Book')\n").unwrap();
+    let page = Page::review(&root, &file).unwrap();
+    let form = json!({"kind":"form","target":"annotate","properties":{"key":{"value":"review"}},"fields":["note"],"preview_inputs":[{"name":"note","control":"text"}]});
+    let doc = json!({"page_parameter":"book_id","numeric_focus":["0.1"],"page":{"root":{"kind":"column","children":[{},form]}}});
+    let target = super::focus::placement(&doc, "0.1/field/note").unwrap();
+    let route = "/books/{book_id}";
+    let supports =
+        |info: &serde_json::Value| page.supports_numeric(info, "book", route, "book_id", &target);
+    let mut info = json!({"module":"app","module_capability":"page","module_review":page.module.revision,"numeric_pages":[{"route":route,"name":"book","parameter":"book_id"}]});
+    assert!(!supports(&info));
+    info["numeric_pages"][0]["focus"] =
+        json!({"kind":"column","children":[null,{"kind":"form","key":"review","fields":["note"]}]});
+    assert!(supports(&info));
+    for key in ["kind", "fields", "key"] {
+        let mut bad = info.clone();
+        bad["numeric_pages"][0]["focus"]["children"][1][key] = serde_json::Value::Null;
+        assert!(!supports(&bad));
+    }
+    info["module_review"] = json!("stale");
+    assert!(!supports(&info));
 }

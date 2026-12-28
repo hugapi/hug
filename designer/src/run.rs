@@ -4,7 +4,7 @@ mod adaptive;
 mod browser;
 mod eligibility;
 mod focus;
-pub(crate) use focus::Focus;
+pub(crate) use focus::{numeric_focus, Focus};
 mod examples;
 mod flutter;
 mod inspection;
@@ -365,6 +365,14 @@ impl Running {
             if &current != context {
                 return Err(STALE.into());
             }
+            if let Some(page) = &review.flutter_page {
+                page.verify_numeric(
+                    hug,
+                    &review.name,
+                    review.route.as_deref().ok_or(STALE)?,
+                    context,
+                )?;
+            }
         }
         if review.check_siblings {
             let bytes = snapshot.source_bytes()?;
@@ -678,9 +686,7 @@ impl Runner {
         let surface = surface.unwrap_or(self.default_surface);
         let native = surface == Surface::Native;
         let flutter = matches!(surface, Surface::FlutterNative | Surface::FlutterWeb);
-        if (focus_node.is_some() || page_param.is_some()) && (!flutter || !page)
-            || (focus_node.is_some() && page_param.is_some())
-        {
+        if (focus_node.is_some() || page_param.is_some()) && (!flutter || !page) {
             return Err(STALE.into());
         }
         if flutter && (!flutter::valid_file(file) || (!page && !surfaces.is_empty())) {
@@ -776,6 +782,9 @@ impl Runner {
             }
             if context.revision != revision {
                 return Err(STALE.into());
+            }
+            if let Some(page) = &flutter_page {
+                page.verify_numeric(&self.hug, name, route.as_deref().ok_or(STALE)?, &context)?;
             }
             Some(context)
         } else {
@@ -1027,7 +1036,110 @@ def book(book_id: int):
     }
 
     #[test]
-    fn numeric_review_requires_an_unambiguous_unguarded_page_and_no_focus() {
+    fn numeric_focus_binds_the_exact_value_and_visible_component_together() {
+        let dir = tempfile::tempdir().unwrap();
+        let root = dir.path().canonicalize().unwrap();
+        let file = root.join("app.py");
+        let app = r#"import hug
+raise AssertionError("no imports")
+def annotate(note: str) -> str: return note
+@hug.page('/books/{book_id}')
+def book(book_id: int):
+    return hug.column(hug.heading('Reading notes'), hug.form(annotate, key='review'), hug.text(str(book_id)), hug.text('Static'))
+"#;
+        std::fs::write(&file, app).unwrap();
+        let snapshot = Snapshot::read(&file).unwrap();
+        let page = flutter::Page::review(&root, &file).unwrap();
+        let doc = pages::describe(&file, "book", &snapshot).unwrap().unwrap();
+        assert_eq!(doc["numeric_focus"], json!(["0.0", "0.1", "0.3"]));
+        let context = |address, value| {
+            native::page_context(&file, "book", TEMPLATE, &snapshot, Some(address), value)
+        };
+        for (address, node, args) in [
+            ("0.0", "0.0", vec![]),
+            ("0.1", "0.1", vec![]),
+            ("0.1/action", "0.1", vec!["--focus-action"]),
+            ("0.1/result", "0.1", vec!["--focus-result"]),
+            ("0.1/field/note", "0.1", vec!["--focus-field", "note"]),
+            ("0.3", "0.3", vec![]),
+        ] {
+            let ctx = context(address, Some("7")).unwrap();
+            assert_ne!(context(address, Some("8")).unwrap(), ctx);
+            assert!(context(address, None).is_err());
+            assert!(context(address, Some("07")).is_err());
+            let mut cmd = Command::new("hug");
+            page.append(
+                &mut cmd,
+                TEMPLATE,
+                false,
+                ctx.focus.as_ref(),
+                ctx.numeric.as_ref(),
+            );
+            assert!(cmd.get_args().skip(2).eq([
+                "--page",
+                TEMPLATE,
+                "--page-param",
+                "book_id=7",
+                "--focus-node",
+                node
+            ]
+            .into_iter()
+            .chain(args)
+            .chain(["app.py"])));
+        }
+        for address in [
+            "0",
+            "0.2",
+            "0.2/action",
+            "0.1/field/book_id",
+            "0.1/field/_actor",
+            "0.0/action",
+            "0.01",
+            "0.1.0",
+            "0.4",
+        ] {
+            assert!(context(address, Some("7")).is_err(), "{address}");
+        }
+        let mut prior = doc.clone();
+        prior.as_object_mut().unwrap().remove("numeric_focus");
+        assert!(focus::placement(&prior, "0.1/field/note").is_err());
+        let mut r = pending().review.unwrap();
+        r.route = Some(TEMPLATE.into());
+        r.focus_node = Some("0.1/field/note".into());
+        r.page_context = Some(context("0.1/field/note", Some("7")).unwrap());
+        let data = r.approval_details();
+        assert_eq!(data["route"], "/books/7");
+        assert_eq!(data["focus_node"], "0.1/field/note");
+        assert_eq!(data["page_context"]["focus"]["key"], "review");
+        assert_eq!(data["page_context"]["focus"]["field"], "note");
+        assert!(r.describe().get("page_param").is_none());
+        assert_eq!(r.describe()["route"], TEMPLATE);
+        for denied in [
+            app.replace(", key='review'", ""),
+            app.replace("note: str", "note: str, *, _actor: str"),
+            app.replace("note: str", "note: Unknown"),
+            app.replace(
+                "def annotate(note: str) -> str: return note",
+                "from other import annotate",
+            ),
+        ] {
+            std::fs::write(&file, denied).unwrap();
+            assert!(context("0.1", Some("7")).is_err());
+            assert!(page.verify().is_err());
+            assert!(native::page_context(
+                &file,
+                "book",
+                TEMPLATE,
+                &Snapshot::read(&file).unwrap(),
+                Some("0.1"),
+                Some("7")
+            )
+            .is_err());
+        }
+    }
+
+    #[test]
+    fn numeric_review_requires_an_unambiguous_unguarded_page_and_verified_focus() {
         let dir = tempfile::tempdir().unwrap();
         let file = dir.path().canonicalize().unwrap().join("app.py");
         let review = |source: &str, route: &str, focus: Option<&str>, value: Option<&str>| {
@@ -1054,7 +1166,8 @@ def book(book_id: int):
         ] {
             assert!(review(BOOK, TEMPLATE, None, value).is_err());
         }
-        assert!(review(BOOK, TEMPLATE, Some("0.0"), Some("7")).is_err());
+        assert!(review(BOOK, TEMPLATE, Some("0.0"), Some("7")).is_ok());
+        assert!(review(BOOK, TEMPLATE, Some("0.1"), Some("7")).is_err());
         let literal = BOOK.replace(TEMPLATE, "/books").replace("book_id: int", "");
         assert!(review(&literal, "/books", None, Some("7")).is_err());
         for invalid in [

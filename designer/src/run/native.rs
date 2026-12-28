@@ -59,7 +59,7 @@ pub(super) fn page_context(
     // Reject conflicting registrations across the template, even when the
     // particular ID requested would not itself hit the conflicting route.
     let numeric = match (opened["page_parameter"].as_str(), value) {
-        (Some(parameter), Some(value)) if !guarded && address.is_none() => {
+        (Some(parameter), Some(value)) if !guarded => {
             let route = hug_source::numeric_page_path(path, parameter, value)?;
             if !super::safe_route(&route)
                 || claims.iter().any(|other| {

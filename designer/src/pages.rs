@@ -199,7 +199,8 @@ pub fn describe(path: &Path, name: &str, snapshot: &Snapshot) -> Result<Option<V
         .as_deref()
         .is_some_and(|path| !hug_source::literal_route(path))
     {
-        if let Some(numeric) = hug_source::numeric_pages_from_text(path, text)?
+        let module = local_name(path)?;
+        if let Some(numeric) = hug_source::numeric_pages_from_text(module, text)?
             .into_iter()
             .find(|p| {
                 !inputs.ambiguous
@@ -210,6 +211,12 @@ pub fn describe(path: &Path, name: &str, snapshot: &Snapshot) -> Result<Option<V
         {
             let mut doc = document(path, &inputs.revision, &numeric.layout,
                 Some(format!("Read-only template. Choose Run app and enter a public {} for this launch. Computed content stays in Python.",numeric.parameter)));
+            doc["numeric_focus"] = json!(crate::run::numeric_focus(
+                module,
+                text,
+                &numeric.layout.root,
+                &doc["page"]["root"]
+            ));
             doc["page_parameter"] = json!(numeric.parameter);
             return Ok(Some(doc));
         }

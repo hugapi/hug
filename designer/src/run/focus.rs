@@ -135,6 +135,27 @@ impl Placement {
         self.kind != "form" || self.section.as_ref().is_none_or(|s| sections.contains(s))
     }
 
+    pub(super) fn matches_numeric(&self, root: &Value) -> bool {
+        let Ok(indices) = page_indices(&self.address) else {
+            return false;
+        };
+        let mut node = root;
+        for index in indices {
+            let Some(child) = node["children"].get(index) else {
+                return false;
+            };
+            node = child;
+        }
+        node["kind"] == self.kind
+            && self.key.as_deref() == node["key"].as_str()
+            && match &self.part {
+                Some(Part::Field(name)) => node["fields"]
+                    .as_array()
+                    .is_some_and(|items| items.iter().any(|item| item == name)),
+                _ => true,
+            }
+    }
+
     pub(super) fn append(&self, cmd: &mut Command) {
         cmd.args(["--focus-node", &self.address]);
         match &self.part {
@@ -219,6 +240,61 @@ fn form_part(node: &Value, suffix: Option<&str>) -> Result<Option<Part>, String>
     }
 }
 
+// Numeric pages can mix statically known components with expressions that
+// depend on the chosen ID. Only project fixed leaves at their exact addresses.
+pub(crate) fn numeric_focus(
+    module: &std::path::Path,
+    source: &str,
+    root: &hug_source::LayoutNode,
+    model: &Value,
+) -> Vec<String> {
+    let mut addresses = Vec::new();
+    let mut pending = vec![(root, model, "0".to_owned())];
+    let writers: std::collections::BTreeSet<_> =
+        hug_source::adaptive::module_from_text(module, source)
+            .map(|(symbols, _)| {
+                symbols
+                    .into_iter()
+                    .filter(|s| {
+                        s.public
+                            && s.authored_surfaces.is_empty()
+                            && !s.has_private_input
+                            && s.placeholder_line.is_none()
+                    })
+                    .map(|s| s.name)
+                    .collect()
+            })
+            .unwrap_or_default();
+    while let Some((node, data, address)) = pending.pop() {
+        match node.kind.as_str() {
+            "heading" | "text" if node.properties.contains_key("text") => addresses.push(address),
+            "form"
+                if node
+                    .form_source()
+                    .is_some_and(|file| std::path::Path::new(file) == module)
+                    && node
+                        .target
+                        .as_ref()
+                        .is_some_and(|target| writers.contains(target))
+                    && node
+                        .properties
+                        .get("key")
+                        .is_some_and(|p| hug_source::valid_component_key(&p.value))
+                    && form_part(data, None).is_ok() =>
+            {
+                addresses.push(address)
+            }
+            "row" | "column" => {
+                for (i, child) in node.children.iter().enumerate().rev() {
+                    pending.push((child, &data["children"][i], format!("{address}.{i}")));
+                }
+            }
+            _ => (),
+        }
+    }
+    addresses
+}
+
 // A shared writer lives under its helper's column at runtime. Keep that
 // expanded address out of the editable tree, which represents the call.
 fn shared_form<'a>(
@@ -276,6 +352,15 @@ pub(super) fn placement(doc: &Value, location: &str) -> Result<Placement, String
     let (address, suffix) = location
         .split_once('/')
         .map_or((location, None), |(a, s)| (a, Some(s)));
+    if doc.get("page_parameter").is_some()
+        && !doc["numeric_focus"]
+            .as_array()
+            .is_some_and(|allowed| allowed.iter().any(|item| item == address))
+    {
+        return Err(
+            "Choose literal text, a heading or a keyed local form on this saved page.".into(),
+        );
+    }
     let indices = page_indices(address)?;
     let mut node = root;
     let mut helper = None;
