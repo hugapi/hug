@@ -1164,6 +1164,37 @@ class VisualDesign {
     (b) => b['kind'] == 'tool' && shown(b) && results[b['target']] == null,
   );
 
+  bool get placedReader =>
+      blocks.any((b) => b['kind'] == 'tool' && results[b['target']] != null);
+
+  Data _pageTable(String key, String name) {
+    final shape = results[key];
+    final linked = (shape['after'] as List? ?? const []).cast<String>();
+    final toolsPlaced = blocks.where((b) => b['kind'] == 'tool');
+    final columns = (shape['columns'] as List? ?? const []).cast<String>();
+    if (toolsPlaced.length != 2 ||
+        linked.length != 1 ||
+        !toolsPlaced.any(
+          (b) => b['target'] == linked.single && results[linked.single] == null,
+        ) ||
+        shape['page_size'] != null ||
+        (shape['filters'] as List? ?? []).isNotEmpty ||
+        (tools[key]['fields'] as List).isNotEmpty ||
+        columns.isEmpty) {
+      throw const FormatException(
+        'Place one form and its unfiltered list reader. Connect them with Refresh connections and save first. A public page calls the reader on opening.',
+      );
+    }
+    return {
+      'kind': 'table',
+      'target': {'path': scope, 'name': name},
+      'columns': columns,
+      'page_size': 20,
+      'refresh_every': null,
+      'refresh_on': '${tools[linked.single]['name']}_form',
+    };
+  }
+
   Data formPage() {
     if (dirty ||
         scope.contains('/') ||
@@ -1185,15 +1216,34 @@ class VisualDesign {
       if (!shown(block) ||
           name is! String ||
           key != '$scope:$name' ||
-          results[key] != null ||
           usesPrefill(key) ||
-          design['forms']?[key] != null ||
+          resultSources.containsKey(key) ||
+          design['results']?[key] != null ||
+          (design['forms']?[key] != null &&
+              (!placedReader ||
+                  design['forms'][key]['confirmation'] != null)) ||
           block.keys.any((k) => !const {'kind', 'id', 'target'}.contains(k))) {
         throw const FormatException(
-          'Copy plain, visible forms only. Keep readers, connections, overrides and excluded placements in the module.',
+          'Copy only visible placements. Reset extra settings or keep this layout in the module. The new page cannot carry over confirmation, prefill or result styling.',
         );
       }
+      if (results[key] != null) {
+        nodes.add(_pageTable(key, name));
+        continue;
+      }
       final tool = tools[key];
+      if (placedReader &&
+          (tool['fields'] as List).any(
+            (f) =>
+                f['reference'] == true ||
+                (f['name'] as String).split('.').length > 2 ||
+                f['control'] == 'repeatable_record',
+          )) {
+        throw const FormatException(
+          'Choose scalar inputs or one level of record fields without reference pickers.',
+        );
+      }
+      final options = design['forms']?[key];
       final caption = tool['button_saved'] == true ? tool['button'] : null;
       if (tool['button_saved'] == true &&
           (caption is! String || caption.trim().isEmpty)) {
@@ -1206,8 +1256,8 @@ class VisualDesign {
         'target': {'path': scope, 'name': name},
         'binding': '${name}_form',
         'button': caption,
-        'clear_on_success': <String>[],
-        'focus_on_success': null,
+        'clear_on_success': options?['clear_on_success'] ?? <String>[],
+        'focus_on_success': options?['focus_on_success'],
       });
     }
     return {'kind': 'column', 'children': nodes};

@@ -392,6 +392,11 @@ class _CanvasState extends State<_Canvas> {
   }) => guard(() async {
     final root = forms ? model.formPage() : model.pageSketch(group: group);
     final fromModule = group != null || forms;
+    final table = forms
+        ? _items(root['children'])
+              .where((n) => n['kind'] == 'table')
+              .firstOrNull
+        : null;
     if (group != null && model.dirty) {
       throw const FormatException(
         'Review and save this layout before copying a group.',
@@ -427,7 +432,7 @@ class _CanvasState extends State<_Canvas> {
       if (forms) {
         final targets = _items(project['targets']);
         for (final node in _items(root['children'])) {
-          if (node['kind'] != 'form') continue;
+          if (node['kind'] != 'form' && node['kind'] != 'table') continue;
           final name = node['target']['name'] as String;
           final matching = targets.where(
             (t) => _key(t) == '${model.scope}:$name' && t['removed'] != true,
@@ -445,16 +450,29 @@ class _CanvasState extends State<_Canvas> {
               'Choose public functions without registrations or private inputs.',
             );
           }
-          names.add(name);
+          if (node['kind'] == 'table') {
+            final declared = _strings(matching.single['table_columns']);
+            if (_strings(node['columns']).any((c) => !declared.contains(c))) {
+              throw const FormatException(
+                'Reopen the module and check each public table column.',
+              );
+            }
+          } else {
+            names.add(name);
+          }
         }
       }
       if (!mounted ||
           !await _confirm(
             context,
-            title: forms
+            title: table != null
+                ? 'Create a public form and table?'
+                : forms
                 ? 'Create public forms in a new page?'
                 : 'Copy group to a new Python page?',
-            message: forms
+            message: table != null
+                ? 'Anyone who reaches this page can submit ${names.single}. Opening the page automatically calls ${table["target"]["name"]} from ${model.scope} and shows ${_strings(table["columns"]).join(", ")}. The table reads again after a successful submission. Check access and effects before saving. The page keeps the button caption and success settings, with default field styling and 20 rows per page.'
+                : forms
                 ? 'Anyone who reaches the page can invoke ${names.join(', ')} from ${model.scope}. Check each action and its effects. Only placed forms, saved button captions and explicit content copy over. The new page uses default field order, labels, help, text rows, titles and result formatting. Automatic siblings and module styles stay in the original layout.'
                 : 'Copy the text and nesting into an independent page. The original layout stays in place. The new page has its own route, access rules and styles. Later changes will not sync.',
             accept: 'Set up page',
@@ -467,6 +485,9 @@ class _CanvasState extends State<_Canvas> {
       widget.request,
       project,
       sketchRoot: root,
+      promotion: table == null
+          ? null
+          : {'scope': model.scope, 'revision': model.source['revision']},
     );
     if (mounted && wrote == true) Navigator.of(context).pop();
   });
@@ -1282,7 +1303,11 @@ class _CanvasState extends State<_Canvas> {
                 OutlinedButton.icon(
                   onPressed: () => createPage(forms: true),
                   icon: const Icon(Icons.post_add),
-                  label: const Text('Copy forms to page'),
+                  label: Text(
+                    model.placedReader
+                        ? 'Copy form and table to page'
+                        : 'Copy forms to page',
+                  ),
                 ),
               if (blank && batch != null)
                 TextButton(

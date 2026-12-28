@@ -136,7 +136,7 @@ impl Promotion {
                         || symbol
                             .fields
                             .iter()
-                            .any(|f| f.name.contains('.') || f.reference)
+                            .any(|f| f.reference || !f.item_fields.is_empty())
                     {
                         return Err(PLAIN.into());
                     }

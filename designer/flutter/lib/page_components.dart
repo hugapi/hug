@@ -104,6 +104,7 @@ class _Draft {
     this.doc,
     this.layer,
     this.sketchRoot,
+    this.promotion,
     int? gap,
     String? sourceForm,
     Data? function,
@@ -190,7 +191,7 @@ class _Draft {
   final String kind;
   final Data catalog;
   final Data? doc;
-  final Data? sketchRoot;
+  final Data? sketchRoot, promotion;
   late final links = _NavigationSketch(ordinary: sketchRoot == null);
   final _Layer? layer;
   bool changed = false;
@@ -404,6 +405,7 @@ class _Draft {
         'root': links.first(layout),
       },
       if (actor != null) 'actor': _source(actor!),
+      if (promotion != null) 'promotion': promotion,
       ...links.changes(this, layout),
     };
   }
@@ -632,7 +634,9 @@ class _EditorState extends State<_Editor> {
         ),
       if (d.sketchRoot case final root?) ...[
         _banner(
-          d.sketchHasControls
+          d.promotion != null
+              ? 'Anyone who reaches this page can submit the form. The table reads on opening and after each successful submission. Review its public columns and the effects of both functions.'
+              : d.sketchHasControls
               ? 'Anyone who reaches the page can submit its forms and see their results. Check writes and public data.'
               : d.actor == null
               ? 'Anyone who reaches this route can read this content.'

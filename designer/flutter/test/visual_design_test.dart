@@ -50,6 +50,57 @@ Data visualSource() => {
 
 void main() {
   test(
+    'Copy one explicit reader with its original success edge and public fields',
+    () {
+      final source = visualSource();
+      source['results'][result]['after'] = [create];
+      source['design']['blocks'] = [
+        {'kind': 'heading', 'id': 'title', 'text': 'Work log'},
+        {'kind': 'tool', 'id': 'history', 'target': result},
+        {'kind': 'tool', 'id': 'entry', 'target': create},
+      ];
+      source['design']['forms'] = {
+        create: {
+          'clear_on_success': ['title'],
+          'focus_on_success': 'title',
+        },
+      };
+      final model = VisualDesign(source);
+      expect(model.placedReader, isTrue);
+      final nodes = model.formPage()['children'] as List;
+      expect(nodes, hasLength(3));
+      expect(nodes[1], {
+        'kind': 'table',
+        'target': {'path': file, 'name': 'activities'},
+        'columns': ['title', 'author', 'timestamp'],
+        'refresh_on': nodes.last['binding'],
+        'page_size': 20,
+        'refresh_every': null,
+      });
+      expect(nodes.last['clear_on_success'], ['title']);
+      expect(nodes.last['focus_on_success'], 'title');
+      expect(jsonEncode(nodes), isNot(contains('export_activity')));
+      for (final mutation in <void Function(Data)>[
+        (s) => s['results'][result].remove('after'),
+        (s) => s['results'][result]['after'] = [create, exportKey],
+        (s) => s['results'][result]['page_size'] = 25,
+        (s) => s['results'][result]['filters'] = [
+          {'name': 'station'},
+        ],
+        (s) => s['design']['results'][result] = {
+          'shared': {'kind': 'summary'},
+        },
+        (s) => s['design']['forms'][create]['confirmation'] = 'Write?',
+        (s) => s['organization']['hidden'] = [result],
+        (s) => s['design']['blocks'].last['label'] = 'Special',
+      ]) {
+        final copy = jsonDecode(jsonEncode(source)) as Data;
+        mutation(copy);
+        expect(VisualDesign(copy).formPage, throwsFormatException);
+      }
+    },
+  );
+  test(
     'A second view never owns the reader, its settings or synthetic samples',
     () {
       final source = visualSource()..['snapshots'] = true;

@@ -46,6 +46,7 @@ def sandbox(launcher, projects, *, scenario="interrupt", chromium=None):
         "membership": "rehearse_membership_native.py",
         "detach": "rehearse_detach_native.py",
         "multi_bind": "rehearse_multi_bind_native.py",
+        "promote_pair": "rehearse_promote_pair.py",
         "move": "rehearse_move_native.py",
         "measure": "rehearse_measure_native.py",
         "search": "rehearse_search_native.py",
@@ -112,6 +113,7 @@ def sandbox(launcher, projects, *, scenario="interrupt", chromium=None):
         "membership",
         "detach",
         "multi_bind",
+        "promote_pair",
         "move",
         "measure",
         "storage",
@@ -173,6 +175,7 @@ def sandbox(launcher, projects, *, scenario="interrupt", chromium=None):
         "membership",
         "detach",
         "multi_bind",
+        "promote_pair",
         "move",
     }:
         for name in ("app-only", "app-only-env"):

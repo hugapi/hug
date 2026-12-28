@@ -63,6 +63,8 @@ class _NavigationSketch {
   }
 
   String? limit(_Draft draft) {
+    if (draft.promotion != null)
+      return 'Keep the copied form and its table on one page. Add navigation after saving.';
     if (draft.actor != null || draft.kind != 'create')
       return 'Use a new public page without an access provider.';
     if (draft.writer != null &&

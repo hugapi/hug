@@ -43,10 +43,12 @@ Future<bool?> editPages(
   int? target,
   ValueChanged<int>? onSelected,
   Data? sketchRoot,
+  Data? promotion,
 }) => Navigator.of(context).push<bool>(
   MaterialPageRoute(
     fullscreenDialog: true,
-    builder: (_) => _Pages(request, project, target, onSelected, sketchRoot),
+    builder: (_) =>
+        _Pages(request, project, target, onSelected, sketchRoot, promotion),
   ),
 );
 
@@ -77,11 +79,12 @@ class _Pages extends StatefulWidget {
     this.target,
     this.onSelected,
     this.sketchRoot,
+    this.promotion,
   );
   final Request request;
   final Data project;
   final int? target;
-  final Data? sketchRoot;
+  final Data? sketchRoot, promotion;
   final ValueChanged<int>? onSelected;
 
   @override
@@ -180,7 +183,12 @@ class _PagesState extends State<_Pages> {
         connections = _PageConnections(doc);
         opened = doc;
       } else if (creating && canCreate) {
-        draft = _Draft('create', catalog, sketchRoot: pendingSketch);
+        draft = _Draft(
+          'create',
+          catalog,
+          sketchRoot: pendingSketch,
+          promotion: pendingSketch == null ? null : widget.promotion,
+        );
       }
     } catch (e) {
       problem = _message(e);
