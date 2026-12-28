@@ -1288,12 +1288,57 @@ used core `f6d75162` with Flutter renderer `1e44d042` (`531388bf`).
   redo and independent use. Chromium also refused stale history, verified
   one write and refresh, and repeated workshop target and page style checks.
 
+### Public parameter review
+
+bu (4294fe64, wheel 23ff4b38, core 61dd429b and renderer 9643b3fb)
+tested a single public final integer segment in both editors. Choose **Run
+app**, enter a disposable ID, then review the template, argument and exact
+bound route. This value can appear in a local process listing. Never enter
+sensitive values. The editor does not save the ID in the app or history.
+Cancel clears the ID. Reopen to choose another value.
+
+* Both installed editors declined malformed numbers and opened the
+  independent Chromium app with one call receiving integer 7. Linux
+  desktop approval was canceled before trust. Core independently checked
+  live Linux and Chromium rendering at 0 and 7.
+* Chromium refused changed source on approval. The idle preview did not
+  import the project or call the computed child. Whole-template Run only.
+  A follow-up removed unusable form focus controls for this case.
+  Guarded and multi-parameter templates remain unsupported.
+* bu passed 244 Rust, 360 widget and 13 host checks.
+
 ### Data model and relationships
 
-Coordinate HOPE 335 alongside HOPE 334. Keep schema review separate from
-approval to migrate any rows. A label is never an identity.
+[HOPE 335](https://github.com/hugapi/HOPE/blob/cb1bb7da45ac4bb47caaef08a96db986839d9d29/all/HOPE-335--First-Class-Data-Modeling-and-Relationships.md)
+starts with public Python dataclasses. Open **Data model** on the inferred
+canvas or a supported authored page. Choose Event, preview the activity
+picker, then follow the arrow to its target. Examples A and B deliberately
+share a label. Neither can be submitted as a real ID.
 
-- [ ] Inspect dataclasses, embedded values and typed references without
+* bv (b235a5d8) verified the identical-label choice in both installed
+  hosts. A Linux file watch with a positive control detected no SQLite
+  open. Both editors also opened unchanged disposable copies of the shared
+  linked journal with core b6f62e0d. The app stayed unimported.
+* bw (27797881, wheel 002a645e) added review of a new public non-null
+  text label from a saved root module canvas. The dialog lists verified
+  local uses and requires disclosure review. It changes a single literal
+  in Python. It never opens the database or migrates records. Unverified
+  local alias uses are refused. Check external consumers separately.
+* Both installed editors saved and reversed this change. Chromium
+  also canceled, redid the edit, then refused undo after an external
+  change. The app-only process saw identical nicknames and saved one
+  event against the second ID. The preexisting refresh edit, retry,
+  undo and redo trial also passed. A later text fix separates the
+  review paragraphs. bw passed 248 Rust, 362 widget and 13 host checks.
+* On local SQLite, both independent apps reopened the fixture after
+  retrying a lost reply and resolving a stale correction. They showed
+  the renamed activity and the other member's activity. A new local
+  event stayed pending through restart. Chromium observed one submit
+  and one read. Linux checked the operation token, event and reference
+  IDs, revisions and unchanged authority bytes. No cloud or phone trial
+  is implied by these checks.
+
+- [x] Inspect dataclasses, embedded values and typed references without
   importing code. Follow a link and distinguish identical synthetic labels
   in each installed editor.
 - [ ] Review changes to cardinality, labels, constraints and archive or

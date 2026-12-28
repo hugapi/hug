@@ -447,7 +447,7 @@ Future<bool> _confirmLabel(
   return _confirm(
     context,
     title: 'Review picker label',
-    message: review.join('\\n\\n'),
+    message: review.join('\n\n'),
     diff: diff,
     consent: 'I reviewed who may see the new label',
     accept: switch (direction) {
