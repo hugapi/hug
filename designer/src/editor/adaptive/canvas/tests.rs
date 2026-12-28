@@ -1005,6 +1005,10 @@ def choose(draft: Draft) -> int:
 "#
     .replace('\n', "\r\n");
     fs::write(&path, &source).unwrap();
+    let layout = root.join("hug.layout.toml");
+    fs::write(&layout, "").unwrap();
+    assert!(canvas(&open(&root, true)).get("reference_links").is_none());
+    fs::remove_file(layout).unwrap();
     let project = open(&root, true);
     let view = canvas(&project);
     assert_eq!(view["reference_links"][0]["alias"], "ActivityID", "{view}");

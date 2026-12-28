@@ -196,6 +196,7 @@ pub(super) fn describe(
     {
         if snapshot.companion_bytes().is_none()
             && text.is_empty()
+            && transaction::read_layout(root)?.is_none()
             && transaction::Transaction::isolated(root, file)
         {
             let links = crate::model_edit::link::choices(Path::new(file), source);

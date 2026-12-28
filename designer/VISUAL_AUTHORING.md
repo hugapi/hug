@@ -1338,6 +1338,28 @@ share a label. Neither can be submitted as a real ID.
   IDs, revisions and unchanged authority bytes. No cloud or phone trial
   is implied by these checks.
 
+* bx (4f699c41) followed an explicit sibling model import in the linked
+  journal. Both installed editors showed the two links and local replica
+  operations without exposing the stored titles. The Linux file monitor
+  recorded no database opens by studio. Run `rehearse_linked.py` and
+  `rehearse_replica_native.py` from the Flutter rehearsal directory.
+* by (f947a634, wheel 907e9b56) used the same isolated b6f62e0d core
+  and 9643b3fb renderer as bx. In Data model choose Draft and drag
+  Link activity onto Activity · title, or activate Link activity and
+  choose the target. Review the lookup, validation, archival rule and
+  affected inputs. Save and Undo each require approval. The change replaces
+  only the integer annotation with the earlier ActivityID alias.
+  This intentionally requires an isolated module without presentation
+  sidecars and an unstored input with verifiable uses. Check external
+  consumers yourself. Existing stored relationships remain read-only.
+* Both installed hosts restored the exact comment and CRLF bytes without
+  creating a database. Chromium also canceled, dragged, redid the change
+  and selected the second of two identically labeled records in the
+  independent app, which returned integer 2. See `rehearse_input_link.py`
+  and `rehearse_input_link_native.py`. The build passed 366 widget and
+  13 host tests. The 252 Rust tests include stale file-set refusal and
+  a follow-up check that even an empty layout suppresses the link offer.
+
 - [x] Inspect dataclasses, embedded values and typed references without
   importing code. Follow a link and distinguish identical synthetic labels
   in each installed editor.
