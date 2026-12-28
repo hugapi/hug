@@ -366,7 +366,11 @@ class Library:
             return
         self.load_catalog(explorer, inventory)
         s.index = s.top = 0
-        s.message = "Catalog opened. Retained objects stay in this session."
+        s.message = (
+            "[w] Objects · reuse live results"
+            if self.objects and self.objects.objects
+            else "Catalog opened."
+        )
 
     def projects(self, s, create):
         from ._launcher import Launcher
@@ -479,9 +483,8 @@ class Library:
                 s.paragraph("Run imports this module and calls Python locally.")
             s.button("Run " + self.title + "  [r]", self.run, s)
             if item["kind"] in {"function", "class"}:
-                s.shortcut("w", "Objects", partial(self.open_objects, s))
                 s.button(
-                    "Objects · keep results, use methods and export Python  [w]",
+                    "[w] Objects · reuse results, call methods and save Python",
                     self.open_objects,
                     s,
                 )
@@ -563,6 +566,8 @@ class Library:
         else:
             if not self.symbol["reason"]:
                 s.shortcut("r", "Run", partial(self.run, s))
+                if self.symbol["kind"] in {"function", "class"}:
+                    s.shortcut("w", "Objects", partial(self.open_objects, s))
             if self.symbol.get("variants"):
                 s.shortcut("o", "Overloads", partial(self.variant, s))
         s.shortcut("F5", "Libraries", partial(self.launcher, s))

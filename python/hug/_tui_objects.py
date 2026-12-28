@@ -3,8 +3,8 @@
 import curses
 import json
 import os
+import textwrap
 from concurrent.futures import ThreadPoolExecutor, wait
-from functools import partial
 
 
 class Objects:
@@ -48,7 +48,10 @@ class Objects:
                 )
         nested = Screen(screen.window)
         nested.back = True
+        if self.objects:
+            nested.message = "Esc keeps objects · u Save function"
         nested.loop(self)
+        screen.message = "F5 new call · w reuses live objects" if self.objects else ""
 
     def prepare(self, method=None):
         self.description = {} if method else self.base
@@ -150,6 +153,8 @@ class Objects:
         ):
             return
         self.args, self.kwargs, self.refs = [], {}, []
+        if bind:
+            s.message = f"{name} ← {value['$ref']} · [r] Run"
         if value or p["required"]:
             self.draft[name] = value
         else:
@@ -252,6 +257,7 @@ class Objects:
             if "offset" not in fields:
                 self.table = {}
                 self.prepare()
+                s.message = "Esc keeps objects · u Save function"
             s.top = s.index = 0
         return reply
 
@@ -339,6 +345,7 @@ class Objects:
                     s.message = "Use Bind to choose a parameter for this object."
                     return
                 self.refs.append(item)
+                s.message = f"Argument {len(self.args) + len(self.refs)} ← {item['label']} · [r] Run"
             else:
                 self.request(s, "inspect", token=item["token"])
 
@@ -406,6 +413,7 @@ class Objects:
         )
         if reply:
             self.suggestions = reply["suggestions"]
+            s.message = f"{self.result['label']}.{self.method} · [r] Run"
 
     def history(self, s):
         if reply := self.request(s, "history"):
@@ -545,6 +553,9 @@ class Objects:
             "items": "First 100 items",
             "records": "Rows as records",
             "columns": "Columns as lists",
+            "hex": "Bytes as hexadecimal",
+            "utf-8": "Decode bytes as UTF-8",
+            "ascii": "Decode bytes as ASCII",
         }
         formats = options["projections"]
         index = s.choose("Return format", [titles.get(key, key) for key in formats])
@@ -612,9 +623,25 @@ class Objects:
                 return
 
     def render(self, s):
+        def shortcut(key, label, callback, *args):
+            def activate():
+                s.message = ""
+                callback(s, *args)
+
+            s.shortcut(key, label, activate)
+            return activate
+
         def action(key, text, callback, *args):
-            s.shortcut(key, text.split(" · ")[0], partial(callback, s, *args))
-            s.button(f"[{key}] {text}", callback, s, *args)
+            activate = shortcut(key, text.split(" · ")[0], callback, *args)
+            s.button(f"[{key}] {text}", activate)
+
+        # The footer stays visible even when a long result fills the viewport.
+        if self.objects and self.parameters():
+            bind = shortcut("b", "Bind", self.field, True)
+        run = shortcut("r", "Run", self.run)
+        function = shortcut("u", "Save", self.function)
+        if self.objects:
+            append = shortcut("v", "Append", self.pick, True)
 
         if self.result:
             result = self.result
@@ -671,7 +698,7 @@ class Objects:
             )
         )
         if doc := self.description.get("doc"):
-            s.paragraph(" ".join(doc.split())[:180])
+            s.paragraph(textwrap.shorten(doc, width=180, placeholder="…"))
         if self.description.get("requires_once"):
             s.line("One-time approval required · review effects before running")
         elif self.description.get("replay") == "unknown":
@@ -688,7 +715,7 @@ class Objects:
                 self.field,
             )
             if self.objects:
-                action("b", "Bind an object to a parameter", self.field, True)
+                s.button("[b] Bind an object to a parameter", bind)
         if self.objects:
             s.line(
                 'Nested JSON reference · {"$ref": "' + self.objects[0]["label"] + '"}'
@@ -700,12 +727,8 @@ class Objects:
             "args",
         )
         if self.objects:
-            action(
-                "v",
-                "Append object" + "".join(" · " + item["label"] for item in self.refs),
-                self.pick,
-                True,
-            )
+            labels = "".join(" · " + item["label"] for item in self.refs)
+            s.button("[v] Append object" + labels, append)
             if self.refs:
                 s.button("Remove last appended object", self.refs.pop)
         action(
@@ -722,11 +745,11 @@ class Objects:
         )
         if key in self.grants:
             s.line("Approved for this session · [t] Revoke")
-        action("r", "Run " + target, self.run)
+        s.button("[r] Run " + target, run)
         action("h", "Operation history", self.history)
         action("p", "Review Python", self.source)
         action("e", "Export Python", self.source, True)
-        action("u", "Save as function", self.function)
+        s.button("[u] Save as function", function)
         if self.result:
             action("d", "Release " + self.result["label"], self.clear, "release")
         action("t", "Revoke approvals", self.clear, "revoke")
