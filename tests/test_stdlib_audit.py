@@ -29,6 +29,9 @@ class AuditTests(unittest.TestCase):
         self.assertEqual(report["inventory"]["available_listed"], 3)
         self.assertFalse(report["inventory"]["missing_from_explorer"])
         counts = report["totals"]["with_stubs"]
+        baseline = report["totals"]["source_only"]
+        self.assertGreater(baseline["forms"], 0)
+        self.assertGreater(counts["enabled_forms"], baseline["enabled_forms"])
         self.assertGreater(counts["stub_typed"], 0)
         self.assertGreater(counts["forms"], counts["enabled_forms"])
         self.assertGreater(counts["enabled_forms"], 0)

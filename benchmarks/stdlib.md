@@ -12,7 +12,7 @@ python -I -m unittest discover -s tests -p 'test_stdlib*.py'
 
 The default command requests the module list and each available description
 from the local explorer. It never requests a run. Use `--static-only` to omit
-the explorer checks. Only `--exercise` requests execution. It uses 11 fixed
+the explorer checks. Only `--exercise` requests execution. It uses 12 fixed
 data-only examples covering arithmetic, dates, text, JSON, counting,
 path manipulation and combinations. A missing inventory entry, unclassified
 unavailable module, failed description request, unexpected exception or
@@ -50,32 +50,36 @@ annotation, including Any. The synthetic class result is excluded. A complex
 type here means any annotated spelling outside a short scalar list recorded
 in the JSON.
 
-`forms` counts signatures with control descriptions for every field, including
+`forms` counts signatures retaining all required inputs with controls for
+every displayed field. Optional Python objects can use defaults. This includes
 zero-input operations and read-only previews. `enabled_forms` additionally
 requires that the explorer allows a run. Neither count verifies rendering,
-conversion or runtime behavior. Only the examples verify calls.
+conversion or runtime behavior. Only the examples verify calls. The
+source-only comparison uses the same form builder with stubs disabled.
 
 ## Installed-wheel observation
 
-With integration revision `8f258325` on CPython 3.12.16, Linux x86-64, the
+With integration revision `55016331` and the updated audit on CPython 3.12.16, Linux x86-64, the
 explorer listed all 301 top-level names. Across 664 entries, 653 were located,
 11 were classified unavailable and 55 located modules had no static public
-symbols. No description request failed. All 11 reviewed calls passed.
+symbols. No description request failed. All 12 reviewed calls passed.
 
 | Measurement | Source only | With bundled stubs |
 | --- | ---: | ---: |
 | Candidate paths found out of 12,020 | 7,984 | 10,857 |
 | Callable paths including re-exports | 11,405 | 16,722 |
 | Resolved signatures | 10,421 | 15,314 |
-| Signatures with annotations | 175 | 12,707 |
-| Signatures with stub annotations | 0 | 12,625 |
+| Signatures with annotations | 175 | 12,700 |
+| Signatures with stub annotations | 0 | 12,618 |
+| Control descriptions | 10,421 | 14,869 |
+| Enabled forms | 238 | 489 |
 
 | Module kind | Callable paths | Signatures | Typed | Enabled forms |
 | --- | ---: | ---: | ---: | ---: |
 | Source | 12,297 | 11,252 | 8,966 | 316 |
 | Package | 1,806 | 1,690 | 1,512 | 46 |
-| Built-in | 981 | 867 | 864 | 20 |
-| Extension | 992 | 914 | 883 | 107 |
+| Built-in | 981 | 867 | 858 | 20 |
+| Extension | 992 | 914 | 882 | 107 |
 | Frozen | 646 | 591 | 482 | 0 |
 
 The JSON also breaks out constructors, method kinds, constants, overloads,

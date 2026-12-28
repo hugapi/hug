@@ -89,6 +89,9 @@ run `hug web --html calculate_shipping`. For an inert sample use
 - **Extensions** add capabilities like [portable persistence](docs/portable-persistence.md)
   and [synchronization](docs/linked-journal.md) when you need them.
 
+Follow [one signature change](docs/signature-evolution.md) from a greeting
+to a choice of styles across interfaces.
+
 Run `hug review` to see static evidence before changing your project. Use
 `hug build calculate_shipping` and `hug install calculate_shipping.hug --inspect`
 to [share a readable bundle](docs/application-sharing.md). It includes the

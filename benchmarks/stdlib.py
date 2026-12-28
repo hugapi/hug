@@ -89,6 +89,25 @@ def measure(symbols, expected, forms, enabled):
     return counts, sorted(missing)
 
 
+def _controls(forms, declarations):
+    """Count only descriptions retaining every required input."""
+    complete = set()
+    enabled = set()
+    for form in forms:
+        name = form["name"]
+        fields = form["parameters"]
+        required = {
+            p["name"] for p in declarations[name]["parameters"] if p["required"]
+        }
+        if required <= {p["name"] for p in fields} and all(
+            p.get("control") for p in fields
+        ):
+            complete.add(name)
+            if not form["reason"]:
+                enabled.add(name)
+    return complete, enabled
+
+
 def audit(explorer):
     inventory = _stdlib.inventory()
     names = {row["name"] for row in inventory}
@@ -113,26 +132,25 @@ def audit(explorer):
             detail["unresolved_exports"] = [
                 s["name"] for s in after["symbols"] if s["kind"] == "unknown"
             ]
-            forms = set()
-            enabled = set()
-            if explorer and row["available"]:
-                page = explorer.request({"action": "describe", "module": module})
-                if page.get("error"):
-                    errors.append({"name": module, "error": page["error"]})
-                else:
-                    enabled = {s["name"] for s in page["symbols"] if not s["reason"]}
-                    forms = {
-                        s["name"]
-                        for s in page["symbols"]
-                        if all(p.get("control") for p in s["parameters"])
-                    }
             for label, view in (("source_only", before), ("with_stubs", after)):
-                counts, missing = measure(
-                    view["symbols"],
-                    expected,
-                    forms if label == "with_stubs" else set(),
-                    enabled,
-                )
+                forms, enabled = set(), set()
+                if explorer and row["available"]:
+                    declarations = {s["name"]: s for s in view["symbols"]}
+                    if label == "source_only":
+                        from hug._explorer import _form
+
+                        previews = [
+                            _form(module, s, declarations) for s in view["symbols"]
+                        ]
+                    else:
+                        page = explorer.request(
+                            {"action": "describe", "module": module}
+                        )
+                        if page.get("error"):
+                            errors.append({"name": module, "error": page["error"]})
+                        previews = page.get("symbols", [])
+                    forms, enabled = _controls(previews, declarations)
+                counts, missing = measure(view["symbols"], expected, forms, enabled)
                 detail[label] = counts
                 if label == "with_stubs":
                     detail["missing_candidates"] = missing
@@ -168,7 +186,7 @@ def audit(explorer):
             "signatures": "Discovered functions, classes and methods. Class signature requires an explicit constructor.",
             "typed": "Resolved signatures with at least one parameter or return annotation, including Any. Class result excluded.",
             "complex": "Annotated spellings outside str, int, float, bytes, bool and None. No alias expansion.",
-            "forms": "With stubs only. Explorer supplied controls for all parameters. enabled_forms also requires no read-only reason. Includes zero-input actions. No rendering or runtime guarantee.",
+            "forms": "Suggested signatures retaining all required inputs with controls for every displayed field. Source-only uses the same form builder. Optional object parameters can use defaults. enabled_forms also requires no read-only reason. Includes zero-input actions. No rendering or runtime guarantee.",
             "availability": "Located built-in, frozen module or file. Does not assert importability. Excludes arbitrary sys.path entries, zip archives, linked files and dynamic submodules.",
         },
         "forms_measured": explorer is not None,
@@ -196,6 +214,7 @@ def exercise(explorer):
         ),
         ("collections", "Counter", {"iterable": '["a","b","a"]'}, {"a": 2, "b": 1}),
         ("pathlib", "PurePath", {"args": '["a","b"]'}, str(Path("a", "b"))),
+        ("pathlib", "PurePath.parts", {"new.args": '["a","b"]'}, ["a", "b"]),
         ("pathlib", "PurePath.as_posix", {"new.args": '["a","b"]'}, "a/b"),
         (
             "itertools",

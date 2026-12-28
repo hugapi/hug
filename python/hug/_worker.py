@@ -151,7 +151,9 @@ def selected_signature(function, path, name, review):
     signature = resolved_signature(function)
     return signature.replace(
         parameters=[
-            p.replace(annotation=str) if p.name in bare and p.annotation is p.empty else p
+            p.replace(annotation=str)
+            if p.name in bare and p.annotation is p.empty
+            else p
             for p in signature.parameters.values()
         ]
     )
