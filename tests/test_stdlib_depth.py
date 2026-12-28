@@ -429,7 +429,7 @@ class Ambiguous(External, _Base[int]): ...
             ("pop", {"key": "a"}, 1, {"b": 2}),
             ("popitem", {}, ["a", 1], {"b": 2}),
             ("setdefault", {"key": "c", "default": "3"}, 3, {"a": 1, "b": 2, "c": 3}),
-            ("update", {"kwargs": '{"b":3}'}, None, {"a": 1, "b": 3}),
+            ("update", {"m": '[["b",3]]'}, None, {"a": 1, "b": 3}),
         ):
             reply = self.invoke("collections", f"UserDict.{method}", **source, **values)
             self.assertEqual(
@@ -441,7 +441,7 @@ class Ambiguous(External, _Base[int]): ...
         reply = self.invoke(
             "collections",
             "ChainMap.update",
-            **{"new.maps": '[{"a":1},{"a":0,"b":2}]', "kwargs": '{"b":3,"c":4}'},
+            **{"new.maps": '[{"a":1},{"a":0,"b":2}]', "m": '[["b",3],["c",4]]'},
         )
         self.assertEqual(
             reply["result"],
@@ -451,6 +451,16 @@ class Ambiguous(External, _Base[int]): ...
         for name in ("ChainMap.update", "UserDict.update"):
             self.assertEqual(forms[name]["method_owner"], "MutableMapping")
             self.assertEqual(forms[name]["declaration_module"], "typing")
+            self.assertIn("Iterable[tuple[", forms[name]["signature"])
+            self.assertTrue(
+                any(
+                    v["signature"].startswith("(**kwargs")
+                    for v in forms[name]["variants"]
+                )
+            )
+            field = next(p for p in forms[name]["parameters"] if p["name"] == "m")
+            self.assertEqual(field["control"], "json")
+            self.assertTrue(field["required"])
         self.assertNotIn("method_owner", forms["ChainMap.pop"])
         self.assertFalse(permitted("collections", "UserDict.clear"))
 

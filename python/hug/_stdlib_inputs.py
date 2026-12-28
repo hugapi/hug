@@ -429,6 +429,12 @@ def adapt_field(module, operation, field):
     ):
         # Typecode selects either a number or a Unicode character.
         return dict(field, control="auto")
+    if (
+        module == "collections"
+        and operation in {"UserDict.update", "ChainMap.update"}
+        and field["name"] == "m"
+    ):
+        return dict(field, control="json")
     if module == "bisect" and operation in {"insort_left", "insort_right"}:
         if field["name"] == "key":
             return dict(field, control="choice", choices=list(_UNARY))

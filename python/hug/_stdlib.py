@@ -684,6 +684,16 @@ def _collection_methods(module, tree, symbols):
         for name, member in members.items():
             if module == "collections" and cls.name in {"UserDict", "ChainMap"}:
                 member["method_owner"] = base
+                # A kwargs-only update loses its entire payload when a
+                # wrapper omits **kwargs. Start with explicit key-value pairs.
+                if name.endswith(".update"):
+                    for index, variant in enumerate(member.get("variants", ())):
+                        params = variant["parameters"]
+                        if len(params) == 1 and params[0]["annotation"].startswith(
+                            "Iterable[tuple["
+                        ):
+                            member.update(variant, variant=index)
+                            break
             symbols.setdefault(name, dict(member, declaration_module="typing"))
 
 
@@ -778,6 +788,10 @@ _INPUT_HELP = {
     "collections": {
         "Counter.fromkeys": "Counter does not implement fromkeys. To count occurrences, pass the items to collections.Counter. For a shared default, use dict.fromkeys.",
         "ChainMap.clear": "To see the remaining mappings without the first one, select ChainMap.parents.",
+        **{
+            name: 'For the pair overload, enter m as a JSON array such as [["tea", 3], ["coffee", 5]].'
+            for name in ("UserDict.update", "ChainMap.update")
+        },
     },
     "urllib.parse": {
         owner
