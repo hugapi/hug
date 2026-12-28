@@ -482,6 +482,9 @@ async fn submit(
             )
         }
         Some(Ok(args)) => match invoke(&site, args, actor, "POST", upload).await {
+            Ok(crate::Outcome::IncompleteLibraryResult) => {
+                return Err(StatusCode::INTERNAL_SERVER_ERROR)
+            }
             Ok(crate::Outcome::Busy) => {
                 codes.insert(String::new(), "busy");
                 (
@@ -832,6 +835,10 @@ async fn json_response(
         Ok(args) => {
             let result =
                 match invoke(&site, args, auth, method, None).await {
+                    Ok(crate::Outcome::IncompleteLibraryResult) => return Ok((
+                        StatusCode::INTERNAL_SERVER_ERROR,
+                        axum::Json(crate::incomplete_library_result()),
+                    ).into_response()),
                     Ok(crate::Outcome::Busy) => return Ok((
                         StatusCode::SERVICE_UNAVAILABLE,
                         axum::Json(serde_json::json!({"code":"busy", "error":crate::BUSY_MESSAGE})),

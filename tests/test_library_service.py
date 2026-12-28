@@ -82,6 +82,71 @@ class LibraryService(unittest.TestCase):
             self.assertEqual(inputs["required"], ["data"])
             self.assertFalse(inputs["additionalProperties"])
 
+    def assert_incomplete(self, detail):
+        self.assertEqual(set(detail), {"code", "executed", "retryable", "error"})
+        self.assertEqual(detail["code"], "incomplete_library_result")
+        self.assertIs(detail["executed"], True)
+        self.assertIs(detail["retryable"], False)
+        for phrase in ("already ran", "Do not retry", "wrapper"):
+            self.assertIn(phrase, detail["error"])
+        self.assertNotIn("private", detail["error"])
+
+    def test_incomplete_result_is_distinct_from_an_application_exception(self):
+        for command in ("serve", "mcp"):
+            preview = self.cli(command, "itertools.repeat", "--preview", status=0)
+            self.assertIn("after the call has run", preview)
+            self.assertIn("Do not retry", preview)
+            self.assertIn("wrapper", preview)
+        with server(
+            self.root,
+            "itertools.repeat",
+            api=True,
+            api_options=["--expose-library", "--overload", "2"],
+        ) as host:
+            code, body = api_request(host, "/repeat", '{"object":"private","times":51}')
+            self.assertEqual(code, 500)
+            self.assert_incomplete(json.loads(body))
+        (self.root / "file.py").write_text(
+            'def fail(): raise ValueError("incomplete_library_result private")\n'
+        )
+        with server(self.root, "file.py:fail", api=True) as host:
+            self.assertEqual(api_request(host, "/fail", "{}"), (500, b""))
+
+    @unittest.skipUnless(importlib.util.find_spec("attrs"), "needs attrs")
+    @unittest.skipUnless(importlib.util.find_spec("mcp"), "needs hug[mcp]")
+    def test_opaque_validator_has_the_same_error_over_http_and_mcp(self):
+        from mcp import ClientSession, StdioServerParameters
+        from mcp.client.stdio import stdio_client
+
+        target = "attrs.validators.ge"
+        flags = ["--expose-library", "--trust-library"]
+        with server(self.root, target, api=True, api_options=flags) as host:
+            code, body = api_request(host, "/ge", '{"val":3}')
+            self.assertEqual(code, 500)
+            detail = json.loads(body)
+            self.assert_incomplete(detail)
+            self.assertNotIn("NumberValidator", detail["error"])
+
+        async def exercise():
+            params = StdioServerParameters(
+                command=str(HUG),
+                args=["mcp", target, *flags],
+                cwd=self.root,
+                env={"HUG_PYTHON": sys.executable},
+            )
+            async with (
+                asyncio.timeout(20),
+                stdio_client(params) as streams,
+                ClientSession(*streams) as client,
+            ):
+                await client.initialize()
+                reply = await client.call_tool("ge", {"val": 3})
+                self.assertTrue(reply.isError)
+                self.assertEqual(reply.structuredContent, detail)
+                self.assertEqual(reply.content[0].text, detail["error"])
+
+        asyncio.run(exercise())
+
     def test_ordinary_text_stays_text(self):
         (self.root / "file.py").write_text("def echo(data: str): return data\n")
         with server(self.root, "file.py:echo", api=True) as host:

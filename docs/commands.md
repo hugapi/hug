@@ -37,6 +37,7 @@ Launch `hug mcp statistics.mean --expose-library` for one `mean` tool with
 a `data` field containing a JSON array. An installed package needs a separate
 trust decision, for example `hug mcp idna.encode --expose-library --trust-library`.
 This authorizes repeated calls by that client. Inspect the import origin first.
+See [incomplete library results](#incomplete-library-results) before enabling retries.
 
 Use the same overload number in preview and in the client configuration.
 For example, `hug mcp itertools.repeat --overload 2 --preview` shows the
@@ -633,6 +634,24 @@ The function name supplies the path, with underscores replaced by hyphens.
 To include one reviewed public request in that schema, use
 `hug serve TARGET --example NAME_OR_ID`. See
 [sharing a request example](fixtures.md#share-one-request-in-openapi).
+
+### Incomplete library results
+
+A direct library call can finish before Hug discovers that the return value
+is opaque or exceeds its display limits. For example, `PIL.Image.new`
+returns an image object. Preview warns about this possibility without
+calling the function.
+
+HTTP returns 500 with a JSON body. MCP sets `isError` to true and returns
+the same object in `structuredContent`, with the message also in text.
+Look for `code` equal to `incomplete_library_result`, `executed: true`
+and `retryable: false`. The `error` message contains no partial result
+or exception details. **Do not retry.** Check for effects from the call.
+
+For future requests, expose a reviewed Python wrapper that returns only the
+public values you need. For example, return the image dimensions with
+`return {"width": image.width, "height": image.height}`. Review the inputs
+and permissions before exposing the wrapper.
 
 ## hug dev
 

@@ -14,6 +14,11 @@ use serde_json::Value;
 
 pyo3::create_exception!(_native, PlanError, PyValueError);
 pyo3::create_exception!(_native, _BusyRefusal, pyo3::exceptions::PyException);
+pyo3::create_exception!(
+    _native,
+    _IncompleteLibraryResult,
+    pyo3::exceptions::PyException
+);
 const BUSY_MESSAGE: &str = "The application is busy. Wait a moment, then submit again.";
 
 #[pyfunction]
@@ -139,7 +144,18 @@ struct App {
     form_identity: Option<Py<PyAny>>,
 }
 
+// Fixed public data only. Never forward a partial value or exception text.
+fn incomplete_library_result() -> Value {
+    serde_json::json!({
+        "code": "incomplete_library_result",
+        "executed": true,
+        "retryable": false,
+        "error": "The library call already ran, but the result is opaque or too large to return in full. Do not retry. Check any effects. Use a reviewed Python wrapper that returns only selected public values."
+    })
+}
+
 enum Outcome {
+    IncompleteLibraryResult,
     Busy,
     Success(Value),
     Rejected(FieldError),
@@ -183,6 +199,11 @@ impl App {
             Ok(result) => projected(&result).map(Outcome::Success),
             Err(error) if error.is_instance_of::<_BusyRefusal>(py) && !web::cancelled() => {
                 Ok(Outcome::Busy)
+            }
+            Err(error)
+                if error.is_instance_of::<_IncompleteLibraryResult>(py) && !web::cancelled() =>
+            {
+                Ok(Outcome::IncompleteLibraryResult)
             }
             Err(error) => match self.rejection(py, &error) {
                 Some(field) => Ok(Outcome::Rejected(field)),
@@ -562,6 +583,9 @@ fn invoke_json(py: Python<'_>, handler: Handler, body: String) -> PyResult<Strin
         Err(errors) => json!({"status":"invalid","errors":errors}),
         Ok(values) => match app.call(py, values, None)? {
             Outcome::Success(value) => json!({"status":"ok","value":value}),
+            Outcome::IncompleteLibraryResult => {
+                json!({"status":"incomplete","detail":incomplete_library_result()})
+            }
             Outcome::Busy => json!({"status":"busy"}),
             Outcome::Rejected(error) => json!({"status":"correction","errors":[error]}),
         },
@@ -739,6 +763,9 @@ fn execute(
             match app.plan.command(&args) {
                 Ok(inputs) => {
                     let value = match app.call(py, inputs, None)? {
+                        Outcome::IncompleteLibraryResult => {
+                            return Err(_IncompleteLibraryResult::new_err(()))
+                        }
                         Outcome::Busy => {
                             eprintln!("{BUSY_MESSAGE}");
                             return Ok(75);
@@ -816,6 +843,10 @@ fn _native(module: &Bound<'_, PyModule>) -> PyResult<()> {
     module.add("PROTOCOL", "28")?;
     module.add("MAX_ITEMS", hug_core::MAX_ITEMS)?;
     module.add("MAX_ROWS", hug_core::MAX_ROWS)?;
+    module.add(
+        "_IncompleteLibraryResult",
+        module.py().get_type::<_IncompleteLibraryResult>(),
+    )?;
     module.add("_BusyRefusal", module.py().get_type::<_BusyRefusal>())?;
     module.add_function(wrap_pyfunction!(prepare_site, module)?)?;
     module.add_function(wrap_pyfunction!(profiler, module)?)?;

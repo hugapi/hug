@@ -127,6 +127,13 @@ def _invoke(types, plan, arguments):
                 structuredContent=data,
                 content=[types.TextContent(type="text", text=json.dumps(data))],
             )
+        if reply["status"] == "incomplete":
+            detail = reply["detail"]
+            return types.CallToolResult(
+                isError=True,
+                structuredContent=detail,
+                content=[types.TextContent(type="text", text=detail["error"])],
+            )
         if reply["status"] == "busy":
             return error("The tool is busy and declined this call.")
         return error(

@@ -171,9 +171,7 @@ def select(target, *, trusted, overload=None):
                 "The library call failed. Check inputs and review the selected origin."
             )
         if reply["truncated"]:
-            raise ValueError(
-                "Result is incomplete or too large. Reduce the input or return selected values in a wrapper."
-            )
+            raise _native._IncompleteLibraryResult
         return reply["result"]
 
     call.__name__ = explorer.symbol.rsplit(".", 1)[-1]
@@ -184,6 +182,11 @@ def select(target, *, trusted, overload=None):
         call.__doc__ += (
             " Returns return_value and the updated receiver. Changes are not saved."
         )
+    call.__doc__ += (
+        " An opaque or oversized result can fail after the call has run."
+        " Do not retry an incomplete result. Use a reviewed Python wrapper"
+        " that returns only selected public values."
+    )
     return call, signature, form
 
 

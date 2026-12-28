@@ -633,6 +633,9 @@ impl Request {
                                 record("form_failed");
                                 data.errors.insert(String::new(),"No result was available. Check the outcome before submitting again.".into());
                             }
+                            Ok(crate::Outcome::IncompleteLibraryResult) => {
+                                return application_failure(StatusCode::INTERNAL_SERVER_ERROR)
+                            }
                             Ok(crate::Outcome::Busy) => {
                                 record("form_busy");
                                 status = StatusCode::SERVICE_UNAVAILABLE;

@@ -232,7 +232,7 @@ impl PreparedForm {
                 Ok(Outcome::Rejected(issue)) => return invalid(py, [issue]),
                 Ok(Outcome::Busy) => "busy",
                 Err(e) if e.is_instance_of::<PyPermissionError>(py) => "denied",
-                Err(_) => "failed",
+                Ok(Outcome::IncompleteLibraryResult) | Err(_) => "failed",
             }
         };
         response.set_item("status", status)?;
