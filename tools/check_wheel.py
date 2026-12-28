@@ -305,6 +305,8 @@ def sdist_sources(checkout: Path) -> set[Path]:
             "pyproject.toml",
             "setup.py",
             "flutter/runtime.py",
+            "flutter/web/install/icon-192.png",
+            "flutter/web/install/icon-512.png",
             "setup.cfg",
             "crates/**/*",
             "python/hug/**/*.py",
