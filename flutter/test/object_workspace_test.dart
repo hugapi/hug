@@ -60,7 +60,7 @@ void main() {
           return {'ok': false, 'error': 'Approval required'};
         }
         final image = <String, dynamic>{
-          'label': 'image${objects.length}',
+          'label': command['label'] ?? 'image${objects.length}',
           'type': preview?['kind'] == 'table'
               ? 'pandas.DataFrame'
               : 'PIL.Image.Image',
@@ -69,7 +69,17 @@ void main() {
         objects.add(image);
         result = {
           ...image,
-          'members': ['resize', 'save', 'paste', 'crop'],
+          'members': preview?['kind'] == 'table'
+              ? [
+                  'copy',
+                  'replace',
+                  'update',
+                  'describe',
+                  'groupby',
+                  'head',
+                  'sort_values',
+                ]
+              : ['resize', 'save', 'paste', 'crop'],
           'preview':
               preview ??
               <String, dynamic>{
@@ -133,6 +143,41 @@ void main() {
     await tap(tester, 'Try PIL.Image.new');
     await tap(tester, 'Review and run');
   }
+
+  testWidgets('name and field suggestions only prepare an editable draft', (
+    tester,
+  ) async {
+    await start(tester);
+    await tap(tester, 'Cancel');
+    await tap(tester, 'Use image');
+    expect(requests.last['op'], 'describe');
+    await tap(tester, 'Review and run');
+    await tap(tester, 'Run once');
+    expect(requests.last['label'], 'image');
+    expect(find.text('Use image_2'), findsOneWidget);
+    final count = requests.length;
+    await tester.tap(find.byTooltip('Read a field'));
+    await tester.pumpAndSettle();
+    await tap(tester, 'size');
+    expect(
+      tester.widget<TextField>(find.byType(TextField).last).controller!.text,
+      'size',
+    );
+    await tap(tester, 'Cancel');
+    expect(requests.length, count);
+    await tester.tap(find.byTooltip('Read a field'));
+    await tester.pumpAndSettle();
+    expect(
+      tester.widget<TextField>(find.byType(TextField).last).controller!.text,
+      isEmpty,
+    );
+    await tap(tester, 'width');
+    await tester.enterText(find.byType(TextField).last, 'height');
+    expect(requests.length, count);
+    await tap(tester, 'Read once');
+    expect(requests.last['args'].last, 'height');
+    expect(requests.last['approval'], 'once');
+  });
 
   testWidgets(
     'history, keyword suggestions and attribute approval are deliberate',
@@ -368,6 +413,16 @@ void main() {
         ],
       };
       await tap(tester, 'Run once');
+      expect(
+        tester
+            .widgetList<OutlinedButton>(find.byType(OutlinedButton))
+            .map((button) => button.child)
+            .whereType<Text>()
+            .map((text) => text.data)
+            .where((name) => name != 'Select item')
+            .take(4),
+        ['head', 'describe', 'sort_values', 'groupby'],
+      );
       await tap(tester, 'Select item');
       expect(requests.last, {
         'op': 'describe',

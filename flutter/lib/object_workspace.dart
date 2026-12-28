@@ -33,10 +33,13 @@ class _WorkspaceState extends State<_ObjectWorkspace>
   final args = TextEditingController();
   final kwargs = TextEditingController();
   final label = TextEditingController();
+  final attribute = TextEditingController();
   final filter = TextEditingController();
   final references = <ExplorerData>[];
   final namedObjects = <String, ExplorerData>{};
   List<ExplorerData> objects = [];
+  // Releasing a handle does not remove the name from Python history.
+  final usedNames = <String>{};
   ExplorerData? result;
   String? method, error;
   ({String token, String label, String method})? completed;
@@ -300,7 +303,7 @@ class _WorkspaceState extends State<_ObjectWorkspace>
   @override
   void dispose() {
     _disposeFields();
-    for (final field in [target, args, kwargs, label, filter]) {
+    for (final field in [target, args, kwargs, label, attribute, filter]) {
       field.dispose();
     }
     super.dispose();
@@ -357,6 +360,8 @@ class _WorkspaceState extends State<_ObjectWorkspace>
         return;
       }
       objects = (reply['objects'] as List).cast<ExplorerData>();
+      if (request['op'] == 'reset') usedNames.clear();
+      usedNames.addAll(objects.map((obj) => obj['label'] as String));
       if (reply['description'] case ExplorerData info) {
         description = info;
         final index = initial ? widget.initialVariant : null;
@@ -715,7 +720,31 @@ class _WorkspaceState extends State<_ObjectWorkspace>
   }
 
   Future<void> _attribute(ExplorerData item) async {
-    String field = '';
+    // Suggestions are local strings, never the result of probing a property.
+    final fields = switch (item['type']) {
+      'PIL.Image.Image' ||
+      'PIL.PngImagePlugin.PngImageFile' ||
+      'PIL.JpegImagePlugin.JpegImageFile' => [
+        'size',
+        'mode',
+        'width',
+        'height',
+      ],
+      'pandas.DataFrame' => ['columns', 'dtypes', 'shape', 'index'],
+      'pandas.Series' => ['name', 'dtype', 'shape', 'index'],
+      'numpy.ndarray' => ['shape', 'dtype', 'ndim', 'size'],
+      'datetime.date' || 'datetime.datetime' => ['year', 'month', 'day'],
+      'pathlib.PurePosixPath' || 'pathlib.PureWindowsPath' => [
+        'name',
+        'suffix',
+        'stem',
+        'parts',
+        'parent',
+      ],
+      'pint.registry.Quantity' => ['magnitude', 'units'],
+      _ => const <String>[],
+    };
+    attribute.clear();
     final name = await showDialog<String>(
       context: context,
       builder: (context) => AlertDialog(
@@ -729,12 +758,23 @@ class _WorkspaceState extends State<_ObjectWorkspace>
             const Text(
               'Python getattr can run a property and other code with your account’s access. Only approve a trusted public field.',
             ),
+            if (fields.isNotEmpty)
+              Wrap(
+                spacing: 8,
+                children: [
+                  for (final field in fields)
+                    ActionChip(
+                      label: Text(field),
+                      onPressed: () => attribute.text = field,
+                    ),
+                ],
+              ),
             TextField(
               autofocus: true,
-              onChanged: (text) => field = text.trim(),
+              controller: attribute,
               decoration: const InputDecoration(
                 labelText: 'Public field',
-                hintText: 'suffix',
+                hintText: 'Enter a name',
               ),
             ),
           ],
@@ -745,7 +785,7 @@ class _WorkspaceState extends State<_ObjectWorkspace>
             child: const Text('Cancel'),
           ),
           FilledButton(
-            onPressed: () => Navigator.pop(context, field),
+            onPressed: () => Navigator.pop(context, attribute.text.trim()),
             child: const Text('Read once'),
           ),
         ],
@@ -799,6 +839,40 @@ class _WorkspaceState extends State<_ObjectWorkspace>
         all ? {'op': 'reset'} : {'op': 'release', 'token': result!['token']},
       );
     }
+  }
+
+  Widget? get _nameSuggestion {
+    final base = switch (method ?? target.text.trim()) {
+      'PIL.Image.new' || 'PIL.Image.open' => 'image',
+      'datetime.date' => 'date',
+      'collections.Counter' => 'counts',
+      'pathlib.PurePath' => 'path',
+      'pandas.DataFrame' || 'pandas.read_csv' => 'table',
+      'numpy.array' => 'array',
+      'pint.Quantity' => 'quantity',
+      'resize' => 'resized',
+      'crop' => 'cropped',
+      'rotate' => 'rotated',
+      'sort_values' => 'sorted_rows',
+      'describe' => 'summary',
+      'groupby' => 'groups',
+      'sum' => 'total',
+      _ => null,
+    };
+    if (base == null) return null;
+    var name = base;
+    for (var i = 2; usedNames.contains(name); i++) {
+      name = '${base}_$i';
+    }
+    return ValueListenableBuilder(
+      valueListenable: label,
+      builder: (context, value, _) => value.text.isEmpty
+          ? TextButton(
+              onPressed: busy ? null : () => label.text = name,
+              child: Text('Use $name'),
+            )
+          : const SizedBox.shrink(),
+    );
   }
 
   Widget _form() => Column(
@@ -1036,8 +1110,12 @@ class _WorkspaceState extends State<_ObjectWorkspace>
           ),
         TextField(
           controller: label,
-          decoration: const InputDecoration(
+          decoration: InputDecoration(
             labelText: 'Result name (optional)',
+            helperText: 'Leave blank for an automatic name.',
+            helperMaxLines: 2,
+            floatingLabelBehavior: FloatingLabelBehavior.always,
+            suffixIcon: _nameSuggestion,
           ),
         ),
         FilledButton.icon(
@@ -1072,9 +1150,19 @@ class _WorkspaceState extends State<_ObjectWorkspace>
       'sum',
       'to',
     ];
-    final preferred = common.where(members.contains);
+    final priority = switch (result?['type']) {
+      'pandas.DataFrame' => const [
+        'head',
+        'describe',
+        'sort_values',
+        'groupby',
+      ],
+      'pandas.Series' => const ['head', 'describe', 'sum', 'sort_values'],
+      _ => const <String>[],
+    };
+    final preferred = {...priority, ...common}.where(members.contains).toSet();
     final matches = filter.text.isEmpty
-        ? [...preferred, ...members.where((m) => !common.contains(m))]
+        ? [...preferred, ...members.where((m) => !preferred.contains(m))]
         : members
               .where((s) => s.toLowerCase().contains(filter.text.toLowerCase()))
               .toList();
@@ -1589,10 +1677,12 @@ class _WorkspaceState extends State<_ObjectWorkspace>
                     children: [
                       SizedBox(
                         width: box.maxWidth.clamp(760, 1100) * .43,
-                        child: pane(_form()),
+                        child: FocusTraversalGroup(child: pane(_form())),
                       ),
                       const VerticalDivider(width: 1),
-                      Expanded(child: pane(_objects())),
+                      Expanded(
+                        child: FocusTraversalGroup(child: pane(_objects())),
+                      ),
                     ],
                   );
                 },
