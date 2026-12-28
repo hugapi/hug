@@ -296,3 +296,32 @@ class TerminalWorkspace(unittest.TestCase):
             self.view.open(self.s, "sample", self.view.symbol)
             screen.assert_not_called()
         self.s.dialog.assert_called_once()
+
+    def test_typed_dict_literal_checked_but_binding_is_a_child_reference(self):
+        self.view.description = {
+            "revision": "reviewed",
+            "parameters": [
+                {
+                    "name": "stock",
+                    "kind": "POSITIONAL_OR_KEYWORD",
+                    "required": True,
+                    "control": "json",
+                    "typed_dict": {"quantity": {"type": "int", "required": True}},
+                }
+            ],
+        }
+        self.view.draft = {"stock": "{}"}
+        self.view.run(self.s)
+        self.assertIn("Missing required key quantity", self.s.message)
+        self.s.confirm_library.assert_not_called()
+        self.s.choose.side_effect = [0, 0, None]
+        self.view.field(self.s, True)
+        self.view.field(self.s)
+        self.assertIn("stock ← selected", str(self.s.choose.call_args))
+        self.assertNotIn("$ref", str(self.s.choose.call_args))
+        self.assertEqual(self.view.inputs(), ([{"$ref": "opaque"}], {}))
+        self.assertIn("typed_dict", self.view.parameters()[0])
+        self.view.draft = {"stock": '{"quantity":"three"}'}
+        self.view.run(self.s)
+        self.assertIn("Expected int", self.s.message)
+        self.worker.request.assert_not_called()

@@ -138,6 +138,12 @@ class Objects:
         if index is not None and index != self.description.get("variant"):
             self.select_signature(index)
 
+    def field_value(self, name):
+        value = self.draft[name]
+        if type(value) is dict:
+            return f"{name} ← {value['$ref']}"
+        return f"{name}={value}"
+
     def field(self, s, bind=False):
         from ._tui_explorer import field_hint
 
@@ -145,13 +151,14 @@ class Objects:
         index = s.choose(
             "Use a retained value" if bind else "Edit a parameter",
             [
-                f"{p['name']} · {field_hint(p)} · "
+                (self.field_value(p["name"]) if p["name"] in self.draft else p["name"])
+                + f" · {field_hint(p)}"
                 + (
-                    str(self.draft[p["name"]])
+                    ""
                     if p["name"] in self.draft
-                    else "required"
+                    else " · required"
                     if p["required"]
-                    else "default " + (p["default"] or "optional")
+                    else " · default " + (p["default"] or "optional")
                 )
                 for p in params
             ],
@@ -212,7 +219,14 @@ class Objects:
             # Reuse one-shot argument ordering. Never instantiate an input
             # object in this process. References are resolved in the child.
             fields = [
-                dict(p, control="text")
+                # A bound value is already an object. Apply no literal
+                # conversion (including TypedDict JSON parsing) to its label.
+                {
+                    "name": p["name"],
+                    "kind": p["kind"],
+                    "required": p["required"],
+                    "control": "text",
+                }
                 if type(self.draft.get(p["name"])) is dict
                 else p
                 for p in self.parameters()
@@ -768,7 +782,7 @@ class Objects:
         if self.description.get("variants"):
             action("o", "Choose signature", self.change_signature)
         if self.parameters():
-            summary = ", ".join(f"{k}={v}" for k, v in self.draft.items())
+            summary = ", ".join(self.field_value(k) for k in self.draft)
             action(
                 "f",
                 "Edit parameters" + (" · " + summary if summary else ""),
