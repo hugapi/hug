@@ -1,0 +1,14 @@
+[compare]
+title = "Image workshop"
+button = "Compare versions"
+result_label = "Landscape proof and Python"
+wrap_result = false
+
+[compare.fields.width]
+label = "Output width in pixels"
+
+[compare.fields.mode]
+hint = "RGB keeps color, L uses grays, 1 uses black and white."
+
+[compare.fields.export]
+label = "Save landscape.png beside the app"

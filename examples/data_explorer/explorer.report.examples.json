@@ -1,0 +1,27 @@
+{
+  "version": 1,
+  "cases": [
+    {
+      "id": "Market",
+      "name": "Market",
+      "inputs": {
+        "minimum": 6,
+        "columns": "Revenue"
+      },
+      "expectation": {
+        "kind": "input"
+      }
+    },
+    {
+      "id": "Negative",
+      "name": "Negative",
+      "inputs": {
+        "minimum": -1
+      },
+      "expectation": {
+        "kind": "raises",
+        "value": "InputError"
+      }
+    }
+  ]
+}

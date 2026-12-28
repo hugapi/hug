@@ -294,6 +294,7 @@ def timeline(
     *,
     period: Literal["Day", "Week", "Month"] = "Day",
     window: Literal["Current", "Previous"] = "Current",
+    notes: Literal["All", "With note", "No note"] = "All",
 ):
     """Completed entries by local finish time. Keep each original unit separate."""
     today = date.today()
@@ -314,6 +315,8 @@ def timeline(
     for item in _all(events):
         e = item.record
         if e.state != "Done":
+            continue
+        if notes != "All" and bool(e.note.strip()) != (notes == "With note"):
             continue
         when = e.finished.astimezone()
         if not start <= when.date() <= today:
@@ -394,7 +397,7 @@ def history():
         hug.table(
             timeline,
             columns=["time", "activity", "logs", "amount", "unit"],
-            filters=["period", "window"],
+            filters=["period", "window", "notes"],
         ),
     )
 

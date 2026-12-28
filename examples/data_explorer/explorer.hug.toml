@@ -1,0 +1,11 @@
+[report]
+title = "Ceramics market"
+button = "Build report"
+result_label = "Selected sales and Python"
+wrap_result = false
+
+[report.fields.minimum]
+label = "Minimum units sold"
+
+[report.fields.export]
+label = "Save selection.csv beside the app"

@@ -1,0 +1,28 @@
+{
+  "version": 1,
+  "cases": [
+    {
+      "id": "Banner",
+      "name": "Banner",
+      "inputs": {
+        "width": 128,
+        "frame": "Banner",
+        "mode": "RGB"
+      },
+      "expectation": {
+        "kind": "input"
+      }
+    },
+    {
+      "id": "Negative",
+      "name": "Negative",
+      "inputs": {
+        "width": -1
+      },
+      "expectation": {
+        "kind": "raises",
+        "value": "InputError"
+      }
+    }
+  ]
+}
