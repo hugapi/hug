@@ -21,6 +21,7 @@ part 'page_canvas.dart';
 part 'page_comparison.dart';
 part 'page_components.dart';
 part 'page_connections.dart';
+part 'page_copy.dart';
 part 'page_events.dart';
 part 'page_filters.dart';
 part 'page_form_focus.dart';

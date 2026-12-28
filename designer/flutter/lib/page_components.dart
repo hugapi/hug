@@ -120,6 +120,9 @@ class _Draft {
       position = gap ?? _items(node['children']).length;
       if (function != null) select(function['role'], function['target']);
     }
+    if (kind == 'duplicate_here') {
+      move = (parent: path.sublist(0, path.length - 1), index: path.last + 1);
+    }
     if (kind == 'route') route = doc!['page']['route'] ?? '';
     if (kind == 'text') text = _property(node, kind) ?? '';
     if (kind == 'button') text = _property(node, kind) ?? _defaultCaption(node);
@@ -267,6 +270,8 @@ class _Draft {
           ? 'Connect a form'
           : 'Edit table events',
     'move_component' => 'Move component',
+    'duplicate_here' => 'Duplicate component',
+    'copy_component' => 'Copy component',
     'remove_component' => 'Remove component',
     'site' => 'Appearance and navigation',
     'website' => 'Website CSS',
@@ -425,10 +430,12 @@ class _Draft {
         if (repeat && (component == 'form' || component == 'table'))
           'repeat': true,
       },
-      'move_component' =>
+      'move_component' || 'copy_component' || 'duplicate_here' =>
         move == null
-            ? throw const FormatException(
-                'Choose where to move this component.',
+            ? throw FormatException(
+                kind == 'move_component'
+                    ? 'Choose where to move this component.'
+                    : 'Choose where to copy this component.',
               )
             : {'path': path, 'parent': move!.parent, 'index': move!.index},
       'remove_component' => {'path': path},
@@ -481,7 +488,10 @@ class _Draft {
     return {
       'op': 'manage',
       ...base,
-      'operation': {'kind': kind, ...values},
+      'operation': {
+        'kind': kind == 'duplicate_here' ? 'copy_component' : kind,
+        ...values,
+      },
     };
   }
 }

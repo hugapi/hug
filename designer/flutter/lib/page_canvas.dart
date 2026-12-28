@@ -446,6 +446,7 @@ class _Canvas extends StatelessWidget {
       }
       if (layer.path.isNotEmpty) {
         action('move_component', 'Move');
+        actions.addAll(_copies(layer));
         action('remove_component', 'Remove');
       }
     }

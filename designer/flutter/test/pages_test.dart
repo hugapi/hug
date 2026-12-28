@@ -495,6 +495,7 @@ void main() {
           },
         };
       });
+      expect(find.bySemanticsLabel('Copy to… · 0.1'), findsOneWidget);
       await _click(t, title);
       final back = 'Show $kind from home · 0.1';
       await _click(t, back);
@@ -1057,6 +1058,171 @@ void main() {
     },
   );
 
+  Data copyPage({
+    bool guarded = false,
+    String event = 'send.success',
+    Data extra = const {},
+    String? notice,
+    bool opaque = false,
+  }) {
+    const same = {
+      'kind': 'text',
+      'properties': {
+        'text': {'value': 'Note'},
+      },
+    };
+    return {
+      ..._doc,
+      if (guarded) 'actor': {'name': 'identify', 'path': 'auth.py', 'line': 2},
+      'page': {
+        'name': 'home',
+        'route': '/',
+        'root': {
+          'kind': 'column',
+          'children': [
+            {
+              'kind': 'row',
+              'children': [
+                {
+                  'kind': 'form',
+                  'target': 'create_post',
+                  'binding': 'send',
+                  'fields': ['text'],
+                },
+                {
+                  'kind': 'table',
+                  'target': 'recent_posts',
+                  'fields': ['text'],
+                  'properties': {
+                    'refresh_on': {'value': event},
+                    'refresh_every': {'value': '30'},
+                    if (notice != null) 'notify_peers': {'value': notice},
+                  },
+                  ...extra,
+                },
+              ],
+            },
+            {
+              'kind': 'column',
+              'children': [same, same],
+            },
+            if (opaque) {'kind': 'opaque'},
+          ],
+        },
+      },
+    };
+  }
+
+  testWidgets(
+    'Keyboard duplicates a guarded group with an internal link, reviews, then undoes',
+    (t) async {
+      final calls = <Data>[];
+      await _open(t, (data) async {
+        calls.add(data);
+        if (data['op'] == 'actors') return _project;
+        if (data['op'] == 'open') return copyPage(guarded: true);
+        if (data['mode'] == 'save') return {'target': 4, 'reverse': 'inverse'};
+        return _review;
+      });
+      expect(find.bySemanticsLabel('Duplicate here · 0.0.1'), findsNothing);
+      final action = find.bySemanticsLabel('Duplicate here · 0.0');
+      await t.ensureVisible(action);
+      Focus.of(
+        t.element(
+          find.byWidgetPredicate(
+            (w) => w is Text && w.semanticsLabel == 'Duplicate here · 0.0',
+          ),
+        ),
+      ).requestFocus();
+      await t.pumpAndSettle();
+      await t.sendKeyEvent(LogicalKeyboardKey.enter);
+      await t.pumpAndSettle();
+      expect(find.text('Duplicate component'), findsOneWidget);
+      expect(find.textContaining('same identity provider'), findsOneWidget);
+      expect(find.textContaining('adds a read'), findsOneWidget);
+      expect(find.textContaining('polls every 30 seconds'), findsOneWidget);
+      expect(
+        find.textContaining('refresh after the copied send'),
+        findsOneWidget,
+      );
+      expect(calls.map((c) => c['op']), ['actors', 'open']);
+      await _click(t, 'Review Python');
+      const copy = {
+        'kind': 'copy_component',
+        'path': [0],
+        'parent': [],
+        'index': 1,
+      };
+      expect(calls.last['operation'], copy);
+      await _save(t);
+      final saved = calls.firstWhere((c) => c['mode'] == 'save');
+      expect(saved['operation'], copy);
+      expect(saved['acknowledged'], true);
+      await _click(t, 'Undo');
+      expect(calls.last, {'op': 'reverse', 'token': 'inverse'});
+    },
+  );
+
+  testWidgets(
+    'Copy to offers adjacent gaps and unique names for equal siblings',
+    (t) async {
+      await t.binding.setSurfaceSize(const Size(380, 740));
+      addTearDown(() => t.binding.setSurfaceSize(null));
+      final calls = <Data>[];
+      await _open(t, (data) async {
+        calls.add(data);
+        if (data['op'] == 'actors') return _project;
+        if (data['op'] == 'open') return copyPage();
+        return _review;
+      });
+      await _tap(t, find.bySemanticsLabel('Copy to… · 0.0'));
+      await _click(t, 'Review Python');
+      expect(find.text('Choose where to copy this component.'), findsOneWidget);
+      expect(calls, hasLength(2));
+      await _click(t, 'Copy to');
+      expect(find.text('column 0 · Before row').last, findsOneWidget);
+      expect(find.text('column 0 · Before column').last, findsOneWidget);
+      expect(find.text('row 0.0 · At end'), findsNothing);
+      await _tap(t, find.text('column 0.1 · Before text · Note · 0.1.1').last);
+      await _click(t, 'Review Python');
+      expect(calls.last['operation'], {
+        'kind': 'copy_component',
+        'path': [0],
+        'parent': [1],
+        'index': 1,
+      });
+      await _click(t, 'Back');
+      expect(find.text('Copy component'), findsOneWidget);
+      expect(calls, hasLength(3));
+    },
+  );
+
+  testWidgets('No copy of unresolved, compound, peer or opaque event groups', (
+    t,
+  ) async {
+    for (final page in [
+      copyPage(event: 'external.success'),
+      copyPage(event: 'send.success, other.success'),
+      copyPage(notice: 'Audience'),
+      copyPage(
+        extra: {
+          'row_edit': {
+            'form': 'send',
+            'identity': 'id',
+            'revision': 'rev',
+            'fields': {'text': 'text'},
+          },
+        },
+      ),
+      copyPage(opaque: true),
+    ]) {
+      await t.pumpWidget(const SizedBox.shrink());
+      await _open(t, (data) async => data['op'] == 'actors' ? _project : page);
+      expect(find.bySemanticsLabel('Copy to… · 0.0'), findsNothing);
+      expect(find.bySemanticsLabel('Duplicate here · 0.0'), findsNothing);
+      expect(find.bySemanticsLabel('Duplicate here · 0.0.1'), findsNothing);
+    }
+  });
   const station = {
     'name': 'station',
     'choices': ['All', 'Bench', 'Lathe'],
@@ -1658,6 +1824,8 @@ void main() {
     await _click(t, 'Review Python');
     await _save(t);
     expect(saved, '/thanks');
+    // The catalog available to this editor omitted the destination.
+    expect(find.bySemanticsLabel('Duplicate here · 0.0'), findsNothing);
     expect(find.text('On success · Open /thanks in Flutter'), findsOneWidget);
     expect(find.text('Clear · text'), findsOneWidget);
     await _click(t, 'After success');

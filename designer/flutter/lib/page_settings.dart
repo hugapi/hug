@@ -65,6 +65,7 @@ extension _Settings on _EditorState {
         'set_row_edit' => rowSettings(),
         'connect' => tableEvents(),
         'move_component' => destinations(),
+        'copy_component' || 'duplicate_here' => copySettings(),
         'remove_component' => [
           const Text(
             'Remove this placement and its contents from the page. Check callers and connections in the review.',
@@ -168,7 +169,7 @@ extension _Settings on _EditorState {
     ];
   }
 
-  List<Widget> destinations() {
+  List<Widget> destinations({bool copy = false}) {
     final choices = <_Place, String>{};
     for (final l in _layers(d.doc!['page']['root'])) {
       if (!_group(l.node)) continue;
@@ -176,13 +177,22 @@ extension _Settings on _EditorState {
       final source = _address(d.path);
       if (location == source || location.startsWith('$source.')) continue;
       final children = _items(l.node['children']);
+      if (children.isEmpty) continue;
+      final descriptions = children.map(_describe).toList();
+      final counts = <String, int>{};
+      for (final name in descriptions) {
+        counts[name] = (counts[name] ?? 0) + 1;
+      }
       for (int i = 0; i <= children.length; i++) {
-        if (location == _address(d.path.sublist(0, d.path.length - 1)) &&
+        if (!copy &&
+            location == _address(d.path.sublist(0, d.path.length - 1)) &&
             (i == d.path.last || i == d.path.last + 1))
           continue;
         final label = i == children.length
             ? 'At end'
-            : 'Before ${_describe(children[i])}';
+            : counts[descriptions[i]]! > 1
+            ? 'Before ${descriptions[i]} · $location.$i'
+            : 'Before ${descriptions[i]}';
         final dest = (parent: l.path, index: i);
         choices[dest] = '${l.node['kind']} $location · $label';
       }
@@ -200,7 +210,12 @@ extension _Settings on _EditorState {
         )
         .firstOrNull;
     return [
-      _pick('Move to', selected, choices, (v) => update(() => d.move = v)),
+      _pick(
+        copy ? 'Copy to' : 'Move to',
+        selected,
+        choices,
+        (v) => update(() => d.move = v),
+      ),
     ];
   }
 
