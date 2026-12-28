@@ -8,6 +8,7 @@ import typing
 from enum import EnumType
 from functools import partial, reduce
 from pathlib import Path
+from types import MethodDescriptorType, ModuleType
 
 if sys.version_info >= (3, 14):
     from annotationlib import Format
@@ -250,11 +251,67 @@ def _matches(node, sig, bound, constructor):
     return expressions
 
 
+def _constructor_name(cls, tree):
+    """Walk only plain, same-module bases confirmed by both Python and the stub."""
+    from . import _stubs
+
+    name = cls.__qualname__
+    while True:
+        for method in ("__init__", "__new__"):
+            candidate = f"{name}.{method}"
+            if _stubs.overloads(tree, candidate):
+                return candidate
+        if (
+            type(cls) is not type
+            or len(cls.__bases__) != 1
+            or "__init__" in vars(cls)
+            or "__new__" in vars(cls)
+        ):
+            break
+        base = cls.__bases__[0]
+        if type(base) is not type or base.__module__ != cls.__module__:
+            break
+        owners = [
+            node
+            for node in tree.body
+            if isinstance(node, ast.ClassDef) and node.name == name
+        ]
+        if (
+            len(owners) != 1
+            or owners[0].keywords
+            or owners[0].decorator_list
+            or len(owners[0].bases) != 1
+            or not isinstance(owners[0].bases[0], ast.Name)
+            or owners[0].bases[0].id != base.__qualname__
+        ):
+            break
+        cls, name = base, base.__qualname__
+    return name + ".__init__"
+
+
+def _compiled_owner(fn):
+    """Recover the declaring type for C methods with no __module__."""
+    if type(fn) is MethodDescriptorType:
+        return fn.__objclass__, False
+    if inspect.isbuiltin(fn) and not isinstance(fn.__self__, ModuleType):
+        receiver = fn.__self__
+        cls = receiver if inspect.isclass(receiver) else type(receiver)
+        descriptor = inspect.getattr_static(cls, fn.__name__, None)
+        if type(descriptor) is MethodDescriptorType:
+            return descriptor.__objclass__, True
+    return None, False
+
+
 def _merge(fn, sig, info):
     from . import _stubs
 
     module = getattr(fn, "__module__", None)
     name = getattr(fn, "__qualname__", None)
+    bound_method = False
+    if not module and name:
+        owner, bound_method = _compiled_owner(fn)
+        if owner is not None and name == f"{owner.__qualname__}.{fn.__name__}":
+            module = owner.__module__
     if (
         not module
         or not name
@@ -280,14 +337,14 @@ def _merge(fn, sig, info):
     tree = _stubs.parse_stub(path)
     constructor = inspect.isclass(fn)
     if constructor:
-        name += ".__init__"
+        name = _constructor_name(fn, tree)
     declarations = _stubs.overloads(tree, name)
     diagnostics = info["diagnostics"]
     if not declarations:
         diagnostics.append(f"No declaration for {name} in the selected stub.")
         return sig
     info["overloads"] = _stubs.alternatives(tree, name)
-    bound = constructor or inspect.ismethod(fn)
+    bound = constructor or bound_method or inspect.ismethod(fn)
     matches = [_matches(node, sig, bound, constructor) for node in declarations]
     if None in matches:
         diagnostics.append(
