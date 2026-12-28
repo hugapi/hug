@@ -776,6 +776,28 @@ def _merge(item, symbols, tree, provenance, exports):
 
 
 _INPUT_HELP = {
+    "datetime": {
+        "date.today": "For a fixed day, use date.fromisoformat with date_string set to 2024-02-29.",
+        **{
+            name: "For a fixed instant, use datetime.fromisoformat with date_string set to 2024-02-29T12:30+05:30."
+            for name in ("datetime.now", "datetime.today", "datetime.utcnow")
+        },
+        **{
+            name: "For UTC calendar fields, use time.gmtime with seconds set to 0. This does not convert to local time."
+            for name in ("date.fromtimestamp", "datetime.fromtimestamp")
+        },
+        "datetime.timestamp": "For UTC fields only, use calendar.timegm with tuple set to [1970,1,1,0,0,0]. Convert to UTC first.",
+        "datetime.strptime": "For ISO text, use datetime.fromisoformat with date_string set to 2024-02-29T12:30+05:30.",
+        **{
+            f"{owner}.strftime": f"For ISO text, use {owner}.isoformat with new.year, new.month and new.day. It takes no format string."
+            for owner in ("date", "datetime")
+        },
+        "time.strftime": "For ISO text, use time.isoformat with new.hour set to 12. It takes no format string.",
+    },
+    "time": {
+        "localtime": "For UTC instead of local time, use time.gmtime with an explicit seconds value such as 0.",
+        "mktime": "For UTC instead of local time, use calendar.timegm with tuple set to [1970,1,1,0,0,0].",
+    },
     "operator": {
         "itemgetter": "This builds a callable. To read one key or index, use operator.getitem with a JSON object or array.",
         "attrgetter": "Attribute lookup can run Python code. For a JSON field, use operator.getitem with its key.",
@@ -914,7 +936,14 @@ def _describe(module, use_stubs, follow):
     _reexports(links, exports, symbols, item, use_stubs)
     for name, hint in _INPUT_HELP.get(item["name"], {}).items():
         if symbols.get(name, {}).get("signature"):
-            symbols[name]["doc"] = (hint + "\n\n" + symbols[name]["doc"]).strip()
+            symbol = symbols[name]
+            # A hint would otherwise suppress the explorer's offline reference.
+            if not symbol["doc"]:
+                from ._stdlib_docs import DOCS
+
+                if doc := DOCS.get((module, name)):
+                    symbol.update(doc=doc, doc_source="CPython 3.12")
+            symbol["doc"] = (hint + "\n\n" + symbol["doc"]).strip()
     _finish(item, symbols, exports)
     _type_evidence.enrich(item, scopes)
     return item
