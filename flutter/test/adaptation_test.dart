@@ -26,6 +26,8 @@ void main() {
     String module,
     String hint, {
     bool save = false,
+    String symbol = 'create',
+    String kind = 'function',
   }) async {
     var reopens = 0;
     final calls = <Data>[];
@@ -38,7 +40,7 @@ void main() {
               return {
                 'explorer': <String, dynamic>{
                   'module': module,
-                  'symbol': 'create',
+                  'symbol': symbol,
                   'workspace': true,
                   'external': true,
                   'modules': [
@@ -51,8 +53,8 @@ void main() {
                 'name': module,
                 'symbols': [
                   {
-                    'name': 'create',
-                    'kind': 'function',
+                    'name': symbol,
+                    'kind': kind,
                     'signature': '(x: float, flag: bool = False) -> $hint',
                     'returns': hint,
                     'parameters': [
@@ -111,6 +113,41 @@ void main() {
         findsNothing,
       );
       expect(calls.map((c) => c['action']), ['open', 'describe']);
+    });
+  }
+
+  testWidgets(
+    'DataFrame factories returning Self offer explicit table shapes',
+    (tester) async {
+      final calls = await open(
+        tester,
+        'pandas',
+        'Self',
+        symbol: 'DataFrame.from_records',
+        kind: 'classmethod',
+      );
+      await tap(tester, 'Generated default');
+      expect(find.text('Table columns · to_dict'), findsWidgets);
+      await tap(tester, 'Table rows · records');
+      expect(find.textContaining('all rows as dictionaries'), findsOneWidget);
+      expect(calls.map((c) => c['action']), ['open', 'describe']);
+      await tap(tester, 'Preview Python');
+      expect(calls.last['conversion'], 'records');
+      expect(calls.last['json_inputs'], isEmpty);
+    },
+  );
+
+  for (final (module, symbol, kind) in [
+    ('pandas', 'Series.create', 'classmethod'),
+    ('other', 'DataFrame.create', 'classmethod'),
+    ('pandas', 'DataFrame.create', 'staticmethod'),
+  ]) {
+    testWidgets('No table inference for $module.$symbol $kind returning Self', (
+      tester,
+    ) async {
+      await open(tester, module, 'Self', symbol: symbol, kind: kind);
+      await tap(tester, 'Generated default');
+      expect(find.text('Table rows · records'), findsNothing);
     });
   }
 

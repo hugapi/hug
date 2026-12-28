@@ -66,20 +66,27 @@ class _AdaptationState extends State<_Adaptation> {
   Iterable<String> get conversions sync* {
     yield '';
     yield 'raw';
-    final hint = (widget.form['returns'] ?? '')
-        .toString()
-        .replaceAll(RegExp('["\']'), '')
-        .split('[')
-        .first
-        .split('.')
-        .last;
+    final annotation = (widget.form['returns'] ?? '').toString().replaceAll(
+      RegExp('["\']'),
+      '',
+    );
+    final hint = annotation.split('[').first.split('.').last;
+    // Self on a class factory refers to its owner. Offer choices only.
+    final frameFactory =
+        widget.form['kind'] == 'classmethod' &&
+        RegExp(r'^DataFrame\.\w+$').hasMatch(widget.form['name']) &&
+        const {
+          'Self',
+          'typing.Self',
+          'typing_extensions.Self',
+        }.contains(annotation);
     if (hint == 'Image' && widget.module.startsWith('PIL.')) {
       yield 'image';
       yield 'size';
       yield 'mode';
     } else if (hint == 'bytes' || hint == 'bytearray') {
       yield* ['hex', 'utf-8', 'ascii'];
-    } else if (hint == 'DataFrame' &&
+    } else if ((hint == 'DataFrame' || frameFactory) &&
         widget.module.split('.').first == 'pandas') {
       yield 'columns';
       yield 'records';
@@ -518,6 +525,12 @@ class _AdaptationState extends State<_Adaptation> {
                             ? null
                             : (value) => setState(() => conversion = value!),
                       ),
+                      if (conversion == 'columns' || conversion == 'records')
+                        Text(
+                          conversion == 'columns'
+                              ? 'Return all rows as lists keyed by column name. Omit the index.'
+                              : 'Return all rows as dictionaries keyed by column name. Omit the index.',
+                        ),
                       const Text(
                         'Check that the result supports the conversion. Accessing attributes and converting values can run code or reveal data.',
                       ),
