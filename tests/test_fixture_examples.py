@@ -59,6 +59,32 @@ record("import")
         self.assertEqual(proc.stderr, "")
         return json.loads(proc.stdout)
 
+    def test_cli_plans_without_import_then_executes_selected_examples(self):
+        def invoke(*args):
+            result = subprocess.run(
+                [
+                    HUG,
+                    "test",
+                    "file.py:quote",
+                    "--interfaces",
+                    "--examples",
+                    "cli,http",
+                    *args,
+                ],
+                cwd=self.root,
+                env=dict(os.environ, HUG_PYTHON=sys.executable),
+                capture_output=True,
+                text=True,
+                timeout=45,
+            )
+            self.assertEqual(result.returncode, 0, result)
+            return json.loads(result.stdout)
+
+        self.assertFalse(invoke("--plan")["executed"])
+        self.assertFalse(self.events.exists())
+        self.assertTrue(invoke("--json"))
+        self.assertTrue(self.events.exists())
+
     def test_only_return_assertions_and_selected_adapters(self):
         self.source.write_text(
             self.prefix

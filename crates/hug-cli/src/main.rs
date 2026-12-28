@@ -1351,12 +1351,21 @@ fn runtime_check(file: &Path, strict: bool, json: bool) -> Result<u8, String> {
 
 fn fixture_review(target: &str, options: Vec<String>) -> Result<u8, String> {
     let words: Vec<_> = options.iter().map(String::as_str).collect();
+    let examples = match words.as_slice() {
+        ["--examples", adapters] => Some((*adapters, "text")),
+        ["--examples", adapters, "--json"] => Some((*adapters, "json")),
+        ["--examples", adapters, "--plan"] | ["--examples", adapters, "--plan", "--json"] => {
+            Some((*adapters, "plan"))
+        }
+        _ => None,
+    };
     let selection = match words.as_slice() {
+        _ if examples.is_some() => None,
         ["--json"] | ["--plan"] | ["--plan", "--json"] => None,
         ["--case", index, "--adapter", adapter, "--review", revision, "--json"] => {
             Some([*index, *adapter, *revision])
         }
-        _ => return Err("Use --interfaces --json, --interfaces --plan or --interfaces --case N --adapter NAME --review REVISION --json.".into()),
+        _ => return Err("Use --interfaces --examples all, --interfaces --json, --interfaces --plan or --interfaces --case N --adapter NAME --review REVISION --json.".into()),
     };
     let root = env::current_dir()
         .and_then(|p| p.canonicalize())
@@ -1366,7 +1375,9 @@ fn fixture_review(target: &str, options: Vec<String>) -> Result<u8, String> {
     // Dedicated modules fail before importing the target on those builds.
     let mut cmd = Command::new(interpreter()?);
     cmd.args(["-I", "-B", "-m"])
-        .arg(if words == ["--json"] {
+        .arg(if examples.is_some() {
+            "hug._fixture_examples"
+        } else if words == ["--json"] {
             "hug._fixture_report"
         } else if selection.is_some() {
             "hug._fixture_case"
@@ -1380,8 +1391,11 @@ fn fixture_review(target: &str, options: Vec<String>) -> Result<u8, String> {
     if let Some(args) = selection {
         cmd.args(args);
     }
-    if selection.is_some() || words == ["--json"] {
+    if examples.is_some() || selection.is_some() || words == ["--json"] {
         cmd.arg(serde_json::to_string(&s.script).map_err(|e| e.to_string())?);
+    }
+    if let Some((adapters, mode)) = examples {
+        cmd.args([adapters, mode]);
     }
     launch(cmd, std::iter::empty())
 }

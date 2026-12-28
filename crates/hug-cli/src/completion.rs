@@ -331,7 +331,11 @@ fn suggestions(root: &Path, context: &[String], prefix: &str) -> BTreeSet<String
         }
         ("test", Some(_)) if context.get(2).is_some_and(|arg| arg == "--interfaces") => {
             match &context[3..] {
-                [] => add("--case --plan --json"),
+                [] => add("--case --examples --plan --json"),
+                [flag] if flag == "--examples" => {
+                    add("all python cli tui flutter flutter_web http mcp browser native")
+                }
+                [flag, _] if flag == "--examples" => add("--plan --json"),
                 [flag, _, adapter] if flag == "--case" && adapter == "--adapter" => {
                     add("python cli tui flutter flutter_web http mcp browser native")
                 }

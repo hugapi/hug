@@ -144,6 +144,7 @@ No reload. Stop with Ctrl+C for remaining samples."
         }
         "test" => {
             "Usage: hug test TARGET [--interfaces [--json | --plan [--json]] | --example NAME_OR_ID [--json [--show-result]]]
+Use --interfaces --examples all (or cli,http) [--plan | --json] to replay public return assertions without a fixture file.
 Use --interfaces --json for a redacted report across declared adapters.
 Adapters include python, cli, tui, flutter, flutter_web, http, mcp, browser and native.
 Use --interfaces --plan to review checks and reset behavior as JSON without importing the app.

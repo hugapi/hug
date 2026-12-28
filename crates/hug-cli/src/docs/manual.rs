@@ -42,6 +42,7 @@ const GUIDES: &[(&str, &str)] = sources![
     "docs/explore-python.md",
     "docs/extract-section.md",
     "docs/file-input.md",
+    "docs/first-minutes.md",
     "docs/fixtures.md",
     "docs/form-sections.md",
     "docs/form-success.md",
