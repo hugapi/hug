@@ -847,19 +847,21 @@ class Library:
             if name
             else []
         )
+
+        def rank(module, item):
+            key = item["name"].casefold()
+            # Inside PIL, "Image" should select PIL.Image before PIL.AvifImagePlugin.
+            if module and name and "." not in query:
+                key = key.rpartition(".")[2]
+            return key != query, not key.startswith(query), item["name"].startswith("_")
+
         for group, items, module in (
             ("Modules", modules, True),
             ("Declarations", symbols, False),
         ):
             if not items:
                 continue
-            items.sort(
-                key=lambda i: (
-                    i["name"].casefold() != query,
-                    not i["name"].casefold().startswith(query),
-                    i["name"].startswith("_"),
-                )
-            )
+            items.sort(key=partial(rank, module))
             s.heading(f"{group} · {len(items)}")
             self.first(s)
             for item in items:
