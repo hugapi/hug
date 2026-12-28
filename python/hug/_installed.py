@@ -157,7 +157,7 @@ def describe(module, *, use_stubs=True, _revision=None):
             _record(revision, Path(parent["origin"]))
     item.update(root=str(root), diagnostics=[])
     scopes = {}
-    _read(item, use_stubs, revision, (), set(), scopes)
+    _read(item, use_stubs, revision, (), set(), scopes, {})
     loaded = {}
 
     def load(target):
@@ -466,7 +466,7 @@ def _typed_constructors(classes, symbols):
                 break
 
 
-def _read(item, use_stubs, revision, parents, visited, scopes):
+def _read(item, use_stubs, revision, parents, visited, scopes, leaves):
     module = item["name"]
     path = Path(item["origin"])
     item.update(doc="", symbols=[], exports=None)
@@ -571,9 +571,25 @@ def _read(item, use_stubs, revision, parents, visited, scopes):
                     module,
                 ):
                     _record(revision, Path(parent["origin"]))
-            origins[target] = _read(
-                origin, use_stubs, revision, (*parents, module), visited, scopes
-            )
+            # Different package branches can re-export the same leaf.
+            # At the depth limit there are no parent-dependent re-exports.
+            # Reuse those declarations only within this one review.
+            leaf = len(parents) == 1
+            key = (target, origin["origin"])
+            if leaf and key in leaves:
+                origin["symbols"], origins[target] = leaves[key]
+            else:
+                origins[target] = _read(
+                    origin,
+                    use_stubs,
+                    revision,
+                    (*parents, module),
+                    visited,
+                    scopes,
+                    leaves,
+                )
+                if leaf:
+                    leaves[key] = origin["symbols"], origins[target]
             for member in origin["symbols"]:
                 base, dot, tail = member["name"].partition(".")
                 for public in reexports.get(base, [base] if "*" in reexports else []):

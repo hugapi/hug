@@ -99,6 +99,9 @@ def inventory() -> list[dict]:
 
 
 def _text(node):
+    # Most parameter annotations and decorators are single names.
+    if isinstance(node, ast.Name):
+        return node.id
     return ast.unparse(node) if node is not None else ""
 
 
@@ -375,8 +378,16 @@ def _constructors(item, tree, found, provenance):
         cls = constructors.get(name)
         if cls is None:
             cls = constructors[name] = _symbol(name, "class", provenance)
-            _, methods = _declarations(node.body, provenance, name + ".")
-            _call(cls, methods.get("__init__") or methods.get("__new__", []), True)
+            # Only the constructor can be inherited from a hidden class.
+            # Avoid materializing its entire method catalog.
+            methods = [
+                n
+                for n in node.body
+                if isinstance(n, (ast.FunctionDef, ast.AsyncFunctionDef))
+                and n.name in {"__init__", "__new__"}
+                and not _decorated(n, "type_check_only")
+            ]
+            _call(cls, [n for n in methods if n.name == "__init__"] or methods, True)
         if cls["kind"] != "class" or cls["signature"]:
             continue
         if node.decorator_list or node.keywords or len(node.bases) > 1:
