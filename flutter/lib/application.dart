@@ -5,6 +5,7 @@ import 'package:material_ui/material_ui.dart';
 
 import 'appearance.dart';
 import 'controls.dart';
+import 'explorer.dart';
 import 'file_native.dart' if (dart.library.js_interop) 'file_web.dart';
 import 'project_picker.dart';
 import 'sign_in.dart';
@@ -450,6 +451,9 @@ class _PageState extends State<ApplicationPage> {
       }
       if (snapshot.data?['sign_in'] case final String route) {
         return SignIn(route: route, authenticate: _authenticate);
+      }
+      if (snapshot.data?['explorer'] case final Data inventory) {
+        return LibraryExplorer(inventory: inventory, request: widget.request);
       }
       if (snapshot.data?['project'] case final Data project) {
         return ProjectPicker(
