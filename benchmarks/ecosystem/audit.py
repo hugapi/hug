@@ -71,6 +71,41 @@ def command(directory, *args):
     return result.stdout.removesuffix("\n"), None
 
 
+def navigation(directory, rows):
+    """Require a visible path from distribution metadata to each declaration."""
+    listing, error = command(directory, "library", "--installed", "--json")
+    distributions = json.loads(listing)["distributions"] if listing else []
+    roots = {d["name"].casefold(): d["roots"] for d in distributions}
+    cache = {}
+    for row in rows:
+        name = row["target"]
+        package = row["package"]
+        module = name.partition(".")[0]
+        path = []
+        row.update(navigation=path, reachable=False)
+        if module not in roots.get(package.casefold(), ()):
+            row["navigation_error"] = error or "Missing public import root."
+            continue
+        while True:
+            path.append(module)
+            if module not in cache:
+                result, problem = command(directory, "library", module, "--json")
+                cache[module] = (json.loads(result) if result else {}, problem)
+            data, problem = cache[module]
+            if problem or data.get("module") != module:
+                row["navigation_error"] = problem or "Different module selected."
+                break
+            member = name[len(module) + 1 :]
+            if any(s["name"] == member for s in data["symbols"]):
+                row["reachable"] = True
+                break
+            child, dot, _ = member.partition(".")
+            module += "." + child
+            if not dot or module not in data.get("children", ()):
+                row["navigation_error"] = "Missing child module or declaration."
+                break
+
+
 def static(directory, name):
     catalog, browse_error = command(directory, "library", name, "--only", "--json")
     types, types_error = command(directory, "inspect", name, "--types", "--json")
@@ -473,6 +508,8 @@ def summarize(rows):
     counts = {k: sum(row[k] is True for row in rows) for k in keys}
     counts["signature"] = sum(bool(row["signatures"]) for row in rows)
     counts["discovery"] = sum(row["library"] or row["inspect"] for row in rows)
+    if "reachable" in rows[0]:
+        counts["reachable"] = sum(row["reachable"] for row in rows)
     if "shared_catalog_match" in rows[0]:
         counts["shared_catalog_match"] = sum(
             row["shared_catalog_match"] is True for row in rows
@@ -516,6 +553,8 @@ def main():
     versions = {d.name: d.version for d in metadata.distributions()}
     with ThreadPoolExecutor(options.jobs) as pool:
         rows = list(pool.map(probe, cases))
+    with tempfile.TemporaryDirectory() as directory:
+        navigation(directory, rows)
     report = {
         "manifest_sha256": DIGEST,
         "python": platform.python_version(),

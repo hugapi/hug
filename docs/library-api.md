@@ -29,6 +29,17 @@ confers no trust or exposure grant. The catalog includes local paths,
 so review it before sharing. To handle a project file use the file
 catalog below. A shadowing local module blocks the interpreter form.
 
+## Choose the catalog version
+
+Check `version` before reading JSON. The default command now returns
+version 2 for interpreter forms and version 1 for project source.
+Scripts expecting the original file catalog can specify `--source-only`
+or call `browse`. Use `--forms` or call `forms` to require version 2.
+A version 2 package listing includes `children`, the visible immediate
+submodule names. For a distribution lookup, `hug library --installed
+Pillow --json` returns a version 2 `distributions` list with a name
+and import roots for each match. Check the origin again on selection.
+
 ## Browse source without launching a target
 
 Use `browse` to build a function picker without loading the selected package.

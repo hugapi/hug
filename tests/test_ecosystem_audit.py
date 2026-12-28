@@ -44,6 +44,28 @@ class EcosystemAudit(unittest.TestCase):
                 self.assertEqual(ast.unparse(call.func), name)
                 self.assertEqual(len(call.args), len(args))
 
+    def test_navigation_requires_visible_child_and_distribution(self):
+        rows = [
+            {"package": package, "target": name}
+            for package, name in [
+                ("Pillow", "PIL.Image.new"),
+                ("Pillow", "PIL.Image.other"),
+                ("Pillow", "PIL.private.new"),
+                ("Other", "PIL.Image.new"),
+            ]
+        ]
+        replies = [
+            {"distributions": [{"name": "pillow", "roots": ["PIL"]}]},
+            {"module": "PIL", "children": ["PIL.Image"], "symbols": []},
+            {"module": "PIL.Image", "symbols": [{"name": "new"}]},
+        ]
+        with patch.object(
+            audit, "command", side_effect=[(json.dumps(r), None) for r in replies]
+        ):
+            audit.navigation(".", rows)
+        self.assertEqual([r["reachable"] for r in rows], [True, False, False, False])
+        self.assertEqual(rows[0]["navigation"], ["PIL", "PIL.Image"])
+
     def test_checked_in_baseline_covers_every_target_and_recounts(self):
         with gzip.open(ROOT / "baseline.json.gz", "rt") as stream:
             report = json.load(stream)

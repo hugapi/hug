@@ -30,6 +30,31 @@ depends on the interpreter and its declarations. Opening a match reads
 the selected module without importing it or executing the operation.
 Browse a particular module to see its other declarations.
 
+## Find a package when you know its distribution name
+
+In the Python environment that contains your libraries, start outside
+the package source tree. For example, if Pillow is installed, run
+
+```sh
+hug library --installed Pillow
+hug library PIL
+hug library PIL.ImageColor
+hug inspect PIL.ImageColor.getrgb
+```
+
+The first command reads installation metadata. The distribution is
+Pillow and its public import root is PIL. Without a query, the command
+lists installed distributions with their visible roots. Missing metadata,
+editable installs or local names that shadow a library can leave a root
+unlisted. Use `hug library --search TEXT` for local projects.
+
+Open `hug ui PIL` or `hug web PIL` and choose **Submodules of PIL**.
+In `hug tui PIL`, look under **Modules**. Choose **PIL.ImageColor**,
+then **getrgb**. Enter `#804020` in **color**. Review the package path
+and only confirm the import if you trust the installed code. The result
+is the three channel values 128, 64 and 32. Each package visit lists
+one more level without importing its children.
+
 ## Try another module
 
 | Selection | Values to enter | Expected result |

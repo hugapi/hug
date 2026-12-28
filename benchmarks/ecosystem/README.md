@@ -8,6 +8,13 @@ packages and invokes their code with the current user's permissions.
 It also grants local HTTP and MCP access for one named target at a time.
 Use an isolated host where other local processes are trusted.
 
+The `reachable` measurement starts from `hug library --installed --json`
+and checks each visible import root and child entry before opening it.
+The frozen target tells the probe which visible link to follow. A listed
+symbol counts even if read-only. This measures navigation separately from
+direct qualified lookup, search relevance and execution. Earlier reports
+without the measurement remain comparable on the other columns.
+
 ## Repeat on Linux
 
 Use one clean environment per build. Set `CORE` and `FLUTTER` to absolute
