@@ -66,15 +66,21 @@ impl Promotion {
         inputs: &Workspace,
         intent: &Intent,
         tx: &Transaction,
+        removing: bool,
         review: &mut Vec<String>,
-    ) -> Result<(), String> {
+    ) -> Result<Option<Vec<u8>>, String> {
         let scope = &self.scope;
         // Resolve the scope through the server's selected, sibling-only workspace.
         let source = inputs
             .get(scope)
             .filter(|_| inputs.len() == 1)
             .ok_or(PLAIN)?;
-        canvas::verify(root, scope, &self.revision)?;
+        // Undo reconstructs the original bytes from the appended section
+        // below. The history path checks the complete inverse digest before
+        // exposing a diff, including source, companion, page and both layouts.
+        if !removing {
+            canvas::verify(root, scope, &self.revision)?;
+        }
         let layout = std::str::from_utf8(tx.reviewed_layout()?.ok_or(STALE)?).map_err(|_| STALE)?;
         let (symbols, page) = adaptive::module_from_text(Path::new(scope), source)?;
         if page {
@@ -90,6 +96,8 @@ impl Promotion {
         );
         let design = &description.design;
         let Intent::CreatePage {
+            path,
+            name,
             root: Component::Column { children },
             ..
         } = intent
@@ -101,6 +109,7 @@ impl Promotion {
         let shown = |name: &String| visible.iter().any(|s| s.names.contains(name));
         let mut writer = None;
         let mut reader = None;
+        let mut mapping = None;
         for node in tools {
             let target = match node {
                 Component::Form { target, .. } | Component::Table { target, .. } => target,
@@ -109,7 +118,6 @@ impl Promotion {
             let id = format!("{scope}:{}", target.name);
             if target.path != *scope
                 || !shown(&target.name)
-                || design.results.contains_key(&id)
                 || design.result_sources.contains_key(&id)
                 || design.prefills.contains_key(&id)
                 || design.prefills.values().any(|p| p.target == id)
@@ -181,6 +189,31 @@ impl Promotion {
                         }
                         _ => return Err(PLAIN.into()),
                     };
+                    if let Some(result) = design.results.get(&id) {
+                        let dest = format!("{path}:{name}/{}", target.name);
+                        let base = if removing {
+                            let (before, _) = layout.rsplit_once("[appearance.").ok_or(STALE)?;
+                            before
+                        } else {
+                            layout
+                        };
+                        if !base.ends_with('\n') {
+                            return Err(
+                                "End hug.layout.toml with a newline before adding a page view."
+                                    .into(),
+                            );
+                        }
+                        let next = adaptive::appearance::plan_result(base, &dest, columns, result)?;
+                        if removing && next != layout {
+                            return Err(STALE.into());
+                        }
+                        mapping = Some(if removing {
+                            base.as_bytes().to_vec()
+                        } else {
+                            next.into_bytes()
+                        });
+                        review.push(format!("The new Flutter table uses an independent copy of the result views at {dest}. Every listed column remains public at every width. Website HTML keeps its table."));
+                    }
                     reader = Some((linked, binding));
                 }
                 _ => return Err(PLAIN.into()),
@@ -190,7 +223,11 @@ impl Promotion {
             return Err(PLAIN.into());
         }
         connected::review_placements(inputs, std::iter::once(intent), review, true)?;
-        tx.verify_current()
+        if removing && mapping.is_none() {
+            canvas::verify(root, scope, &self.revision)?;
+        }
+        tx.verify_current()?;
+        Ok(mapping)
     }
 }
 
@@ -301,6 +338,47 @@ blocks = [
     }
 
     #[test]
+    fn page_results_preserve_reviewed_columns_history_and_unrelated_bytes() {
+        let layout=format!("{NESTED}[visual.'parts.py'.results.'parts.py:recent'.narrow]\nkind='cards'\ntitle='title'\n# private unrelated comment\n").replace('\n',"\r\n");
+        let (_folder, project, mut request) = nested(&passive(), &layout);
+        let settings = project.root.join("hug.layout.toml");
+        let page = project.root.join("app.py");
+        request["mode"] = json!("review");
+        let review = api(&project, request.clone()).unwrap();
+        assert!(review["diff"]
+            .as_str()
+            .unwrap()
+            .contains("app.py:home/recent"));
+        assert!(!review["diff"]
+            .as_str()
+            .unwrap()
+            .contains("private unrelated"));
+        request["mode"] = json!("save");
+        request["digest"] = review["digest"].clone();
+        request["acknowledged"] = json!(true);
+        let response = api(&project, request).unwrap();
+        let saved = fs::read_to_string(&settings).unwrap();
+        assert!(saved.starts_with(&layout));
+        let target = response["target"].as_u64().unwrap() as usize;
+        for expected in [&layout, &saved] {
+            let review = project.history(target, None).unwrap();
+            assert!(!review["diff"]
+                .as_str()
+                .unwrap()
+                .contains("private unrelated"));
+            project
+                .history(target, Some(review["digest"].as_str().unwrap().into()))
+                .unwrap();
+            assert_eq!(&fs::read_to_string(&settings).unwrap(), expected);
+            assert_eq!(page.exists(), expected == &saved);
+        }
+        fs::write(&settings, format!("{saved}# new\n")).unwrap();
+        assert!(project.history(target, None).is_err());
+        assert!(page.exists());
+        assert!(!project.root.join("parts.imported").exists());
+    }
+
+    #[test]
     fn nested_pair_opens_only_after_review_and_discloses_the_change_to_a_call() {
         for (source, snapshot) in [(passive(), true), (SOURCE.into(), false)] {
             let (_folder, project, mut request) = nested(&source, NESTED);
@@ -377,7 +455,9 @@ blocks = [
         for bad in [
             curated.replace("parts.py:save','", "parts.py:other','"),
             curated.replace("id=\"pair\"", "id=\"pair\", padding=5"),
-            format!("{curated}[visual.'parts.py'.results.'parts.py:recent'.wide]\nkind='cards'\n"),
+            format!(
+                "{curated}[visual.'parts.py'.results.'parts.py:recent'.wide]\nkind='summary'\n"
+            ),
         ] {
             let (_folder, project, request) = nested(&source, &bad);
             assert!(api(&project, request).is_err(), "{bad}");
@@ -482,7 +562,9 @@ blocks = [
             LAYOUT.replace("blocks =", "members=['parts.py:save']\nblocks ="),
             LAYOUT.replace("id=\"entry\"", "id=\"entry\", padding=9"),
             format!("{LAYOUT}confirmation='Continue?'\n"),
-            format!("{LAYOUT}[visual.'parts.py'.results.'parts.py:recent'.shared]\nkind='cards'\n"),
+            format!(
+                "{LAYOUT}[visual.'parts.py'.results.'parts.py:recent'.shared]\nkind='summary'\n"
+            ),
         ] {
             let (_folder, project, request) = fixture(SOURCE, &layout);
             assert!(api(&project, request).is_err(), "{layout}");

@@ -206,7 +206,11 @@ pub(super) fn diff_with_context(tx: &Transaction, lines: usize) -> Result<String
         result.push_str(
             &TextDiff::from_lines(before, after)
                 .unified_diff()
-                .context_radius(lines)
+                .context_radius(if path == crate::transaction::LAYOUT {
+                    0
+                } else {
+                    lines
+                })
                 .header(
                     if change.before.is_some() {
                         path
@@ -444,7 +448,19 @@ impl Project {
         )?;
         if let Draft::Promoted { intent, promotion } = intent {
             let tx = tx.bind_layout()?;
-            promotion.check(&self.root, &inputs, intent, &tx, &mut proposal.review)?;
+            let mapping = promotion.check(
+                &self.root,
+                &inputs,
+                intent,
+                &tx,
+                removing,
+                &mut proposal.review,
+            )?;
+            let tx = if let Some(bytes) = mapping {
+                tx.with_promotion_layout(bytes)?
+            } else {
+                tx
+            };
             return Ok((proposal, tx));
         }
         Ok((proposal, tx))
