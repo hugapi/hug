@@ -9,6 +9,20 @@ from pathlib import Path
 from unittest.mock import patch
 
 from hug._objects import ObjectSession, OneTimeRequired, SensitiveInput, StaleSource
+from object_catalog import fixtures
+
+
+def setUpModule():
+    fixtures(
+        __name__,
+        "collect",
+        "login",
+        "Account",
+        "callback",
+        "Callback",
+        "Child",
+        "Items",
+    )
 
 
 def collect(*passwords):

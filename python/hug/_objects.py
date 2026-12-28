@@ -106,7 +106,32 @@ _EFFECTS = frozenset(
 def _consequential(module, name, receiver):
     if name in _EFFECTS or name.startswith(("write_", "save_", "send_", "delete_")):
         return True
-    if module in ("subprocess", "shutil", "requests", "urllib.request", "webbrowser"):
+    if module == "builtins" and name in ("getattr", "hasattr"):
+        return True
+    network = (
+        "socket",
+        "_socket",
+        "http.client",
+        "ssl",
+        "requests",
+        "urllib.request",
+        "urllib3",
+        "httpx",
+        "ftplib",
+        "smtplib",
+    )
+    if receiver is not None:
+        for base in type.__dict__["__mro__"].__get__(type(receiver)):
+            owner = type.__dict__["__module__"].__get__(base)
+            if type(owner) is str and any(
+                owner == root or owner.startswith(root + ".") for root in network
+            ):
+                return True
+    if module and any(
+        module == root or module.startswith(root + ".") for root in network
+    ):
+        return True
+    if module in ("subprocess", "shutil", "webbrowser"):
         return True
     if module == "os" and name in ("replace", "kill", "chdir", "putenv"):
         return True
@@ -157,6 +182,14 @@ def _public(name):
         and not keyword.iskeyword(name)
         and not name.startswith("_")
         and not sensitive_name(name)
+    )
+
+
+def _public_module(module):
+    return (
+        type(module) is str
+        and len(module) <= 512
+        and all(map(_public, module.split(".")))
     )
 
 
@@ -213,6 +246,7 @@ class _Grant:
     implementation: object
     code: object
     origin: tuple | None
+    revision: str
 
     def matches(self, other):
         return (
@@ -392,21 +426,21 @@ class ObjectSession:
             return item, repr(item)
         raise TypeError("Pass finite Python literals or a Ref to a session result.")
 
-    def call(self, module, name, args, kwargs, *, approval=None, label=None):
-        if (
-            type(module) is not str
-            or len(module) > 512
-            or not all(map(_public, module.split(".")))
-        ):
+    def call(
+        self, module, name, args, kwargs, *, approval=None, label=None, revision=None
+    ):
+        if not _public_module(module):
             raise ValueError("Select a public module.")
-        return self._run(None, module, name, args, kwargs, approval, label)
+        return self._run(None, module, name, args, kwargs, approval, label, revision)
 
-    def invoke(self, token, name, args, kwargs, *, approval=None, label=None):
+    def invoke(
+        self, token, name, args, kwargs, *, approval=None, label=None, revision=None
+    ):
         if type(token) is not str:
             raise ValueError("Select a live result.")
-        return self._run(token, None, name, args, kwargs, approval, label)
+        return self._run(token, None, name, args, kwargs, approval, label, revision)
 
-    def _run(self, token, module, name, args, kwargs, approval, label):
+    def _run(self, token, module, name, args, kwargs, approval, label, revision):
         with self._operation():
             if len(self._steps) >= self._limit:
                 raise RuntimeError("Operation limit reached. Export source and reset.")
@@ -425,15 +459,24 @@ class ObjectSession:
                     "Use a list of arguments and public, non-sensitive keywords."
                 )
             self._check_sources()
-            receiver = self._binding(token)[0] if token is not None else None
-            consequential = _consequential(module, name, receiver)
-            if consequential and approval != "once":
-                raise OneTimeRequired()
             key = (token, module, name)
             if not (type(approval) is str and approval in ("once", "session")) and not (
                 approval is None and key in self._grants
             ):
+                receiver = self._binding(token)[0] if token is not None else None
+                if _consequential(module, name, receiver):
+                    raise OneTimeRequired()
                 raise PermissionError("Approve this callable once or for this session.")
+            from ._object_description import selection
+
+            selected = selection(self, key, running=True)
+            if revision is not None and revision != selected["revision"]:
+                raise StaleSource()
+            if selected["requires_once"] and approval != "once":
+                raise OneTimeRequired()
+            if approval is None and not selected["has_grant"]:
+                raise PermissionError("Callable changed. Review and approve again.")
+            consequential = selected["requires_once"]
             if module and module.split(".")[0] in self._names:
                 raise ValueError("Module conflicts with an earlier result label.")
             roots = {m.split(".")[0] for m in [*self._imports, module or ""]}
@@ -445,18 +488,18 @@ class ObjectSession:
                 raise ValueError(
                     "Choose a unique public Python identifier as the result label."
                 )
-            if module == "builtins" and name in (
-                "getattr",
-                "hasattr",
-                "setattr",
-                "delattr",
+            if (
+                module == "builtins"
+                and name
+                in (
+                    "getattr",
+                    "hasattr",
+                    "setattr",
+                    "delattr",
+                )
+                and (len(args) < 2 or not _public(args[1]))
             ):
-                if len(args) < 2 or not _public(args[1]):
-                    raise ValueError("Choose a public, non-sensitive attribute.")
-                if approval != "once":
-                    raise PermissionError(
-                        "Approve attribute access once per evaluation."
-                    )
+                raise ValueError("Choose a public, non-sensitive attribute.")
             positional = [self._argument(arg) for arg in args]
             named = {k: self._argument(v) for k, v in kwargs.items()}
             fields = [expr for _, expr in positional]
@@ -467,7 +510,7 @@ class ObjectSession:
             size = len(json.dumps(line)) + len(module or "") + 10
             if self._source_size + size > 2 * 1024**2:
                 raise ValueError("Session source is too large. Export and reset first.")
-            target, grant = self._resolve(key, approval, len(args))
+            target, grant = self._resolve(key, approval, len(args), selected)
             operation = f"{prefix}.{name}"
             try:
                 result = target(
@@ -506,7 +549,7 @@ class ObjectSession:
             self._values[handle] = (result, label)
             return handle
 
-    def _resolve(self, key, approval, arity):
+    def _resolve(self, key, approval, arity, selected):
         token, module, name = key
         if module:
             if (
@@ -521,8 +564,16 @@ class ObjectSession:
                 raise ModuleNotFoundError(
                     f"Cannot import {module}. Check the package and its dependencies."
                 ) from None
+            if selected["origin"] not in ("built-in", "frozen"):
+                info = _origin(receiver)
+                if not info or os.path.realpath(info[0]) != os.path.realpath(
+                    selected["origin"]
+                ):
+                    raise StaleSource()
             prefix = module
-            revision = vars(receiver).get(name)
+            revision = types.ModuleType.__dict__["__dict__"].__get__(receiver).get(name)
+            if revision is None and approval != "once":
+                raise OneTimeRequired()
             origin = receiver
             self._remember(module)
         else:
@@ -564,9 +615,14 @@ class ObjectSession:
             self._remember(implementation.__module__)
         grant = None
         if approval != "once":
-            if revision is None:
-                raise PermissionError("Dynamic callables need one-time approval.")
-            grant = _Grant(receiver, revision, implementation, code, _origin(origin))
+            grant = _Grant(
+                receiver,
+                revision,
+                implementation,
+                code,
+                _origin(origin),
+                selected["revision"],
+            )
             if approval is None and not self._grants[key].matches(grant):
                 del self._grants[key]
                 raise PermissionError("Callable changed. Review and approve again.")

@@ -6,35 +6,40 @@ import stat
 import types
 
 
-def _annotations(code):
+def declaration(code):
     # Parse only regular, bounded .py files. inspect.getsource can call custom
     # loaders, and Python 3.14 may execute code on reading __annotations__.
     path = code.co_filename
     if not path.endswith(".py") or not os.path.isabs(path):
-        return {}
+        return None
     limit = 2 * 1024**2
     try:
         info = os.stat(path)
         if not stat.S_ISREG(info.st_mode) or info.st_size > limit:
-            return {}
+            return None
         with open(path, "rb") as source:
             data = source.read(limit + 1)
         if len(data) > limit:
-            return {}
-        tree = ast.parse(data)
+            return None
+        tree = ast.parse(data.decode("utf-8-sig"))
     except (OSError, SyntaxError, ValueError, RecursionError):
-        return {}
+        return None
     for node in ast.walk(tree):
         if not isinstance(node, (ast.FunctionDef, ast.AsyncFunctionDef)):
             continue
         first = node.decorator_list[0] if node.decorator_list else node
         if node.name == code.co_name and first.lineno == code.co_firstlineno:
-            args = node.args
-            return {
-                p.arg: p.annotation
-                for p in (*args.posonlyargs, *args.args, *args.kwonlyargs)
-            }
-    return {}
+            return node
+    return None
+
+
+def python_method(member):
+    bound = type(member) is not staticmethod
+    if type(member) is staticmethod or type(member) is classmethod:
+        member = member.__func__
+    if type(member) is not types.FunctionType:
+        return None, bound
+    return declaration(member.__code__), bound
 
 
 def _simple_types(node):
@@ -70,21 +75,19 @@ def _simple_types(node):
 
 
 def suggestions(member, values, public):
-    offset = int(type(member) is not staticmethod)
-    if type(member) in (staticmethod, classmethod):
-        member = member.__func__
-    if type(member) is not types.FunctionType:
+    node, bound = python_method(member)
+    if node is None:
         return []
-    code = member.__code__
-    annotations = _annotations(code)
-    parameters = code.co_varnames[offset : code.co_argcount + code.co_kwonlyargcount]
+    args = node.args
+    parameters = [*args.posonlyargs, *args.args, *args.kwonlyargs]
     result = []
-    for parameter in parameters[:32]:
+    for field in parameters[bound:][:32]:
+        parameter = field.arg
         if not public(parameter):
             continue
         names = {
             name
-            for name in _simple_types(annotations.get(parameter))
+            for name in _simple_types(field.annotation)
             if public(name) and name not in ("Any", "object")
         }
         if not names:

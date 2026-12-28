@@ -1,0 +1,214 @@
+"""Private workspace forms. A description never imports or binds its target."""
+
+import ast
+import hashlib
+import json
+import os
+import sys
+import types
+from importlib.machinery import BuiltinImporter, FrozenImporter, PathFinder
+
+from . import _explorer, _installed, _stdlib
+from ._object_suggestions import python_method
+from ._objects import (
+    StaleSource,
+    _consequential,
+    _methods,
+    _origin,
+    _public,
+    _public_module,
+)
+from ._signatures import _hide_default
+
+
+class SelectionError(ValueError):
+    def __init__(self):
+        super().__init__(
+            "Select a listed public callable or a method on a live object."
+        )
+
+
+def _catalog(module, name):
+    external = module.partition(".")[0] not in sys.stdlib_module_names
+    try:
+        data = (_installed if external else _stdlib).describe(module)
+    except ValueError as exc:
+        if str(exc).startswith("Unknown installed module:"):
+            raise ModuleNotFoundError(
+                "Module unavailable. Check the package and its dependencies."
+            ) from None
+        raise SelectionError() from None
+    for symbol in data["symbols"]:
+        if symbol["name"] == name and symbol["kind"] in (
+            "function",
+            "class",
+            "unknown",
+        ):
+            return data, symbol
+    raise SelectionError()
+
+
+def _check_import(module, origin):
+    """After approval, check the import route without loading parent packages."""
+    path = None
+    prefix = ""
+    for part in module.split("."):
+        prefix = f"{prefix}.{part}" if prefix else part
+        expected = origin
+        if prefix != module:
+            if module.partition(".")[0] in sys.stdlib_module_names:
+                expected = _stdlib._catalog()[prefix]["origin"]
+            else:
+                expected = _installed._entries(prefix)[-1]["origin"]
+        if expected in ("built-in", "frozen"):
+            finder = BuiltinImporter if expected == "built-in" else FrozenImporter
+            spec = finder.find_spec(prefix)
+            if spec is None:
+                raise StaleSource()
+            path = spec.submodule_search_locations
+        elif prefix in sys.modules:
+            loaded = sys.modules[prefix]
+            info = _origin(loaded)
+            if not info or os.path.realpath(info[0]) != os.path.realpath(expected):
+                raise StaleSource()
+            path = types.ModuleType.__dict__["__dict__"].__get__(loaded).get("__path__")
+        else:
+            spec = PathFinder.find_spec(prefix, path)
+            if (
+                spec is None
+                or not spec.origin
+                or os.path.realpath(spec.origin) != os.path.realpath(expected)
+            ):
+                raise StaleSource()
+            path = spec.submodule_search_locations
+
+
+def _method(value, name):
+    member = _methods(value).get(name)
+    if member is None:
+        raise SelectionError()
+    for base in type.__dict__["__mro__"].__get__(type(value)):
+        namespace = type.__dict__["__dict__"].__get__(base)
+        if name in namespace:
+            break
+    module = type.__dict__["__module__"].__get__(base)
+    if type(module) is not str:
+        module = ""
+    owner = type.__dict__["__name__"].__get__(base)
+    origin = _origin(sys.modules.get(module))
+    path = origin[0] if origin else module
+    symbol = _stdlib._symbol(name, "function", "method")
+    node, bound = python_method(member)
+    if node is not None:
+        # Never read live defaults, __annotations__, __signature__ or __wrapped__.
+        args = node.args
+        for fields, defaults in (
+            (args.posonlyargs + args.args, args.defaults),
+            (args.kwonlyargs, args.kw_defaults),
+        ):
+            for field, default in zip(reversed(fields), reversed(range(len(defaults)))):
+                if defaults[default] is not None and _hide_default(field.arg):
+                    defaults[default] = ast.Constant(...)
+        symbol.update(
+            _stdlib._signature(node, bound, ""), doc=ast.get_docstring(node) or ""
+        )
+    if module in sys.stdlib_module_names and type(owner) is str:
+        # Native descriptors need a stub. For Python declarations keep the
+        # runtime parameter names and kinds if the stub disagrees.
+        def shape(entry):
+            return [(p["name"], p["kind"]) for p in entry["parameters"]]
+
+        key = f"{owner}.{name}"
+        for item in _stdlib.describe(module)["symbols"]:
+            if item["name"] == key and item["kind"] == "method":
+                if node is None or shape(item) == shape(symbol):
+                    symbol = dict(item, name=name, kind="function")
+                break
+    if not symbol["doc"] and (
+        type(member) is types.MethodDescriptorType
+        or type(member) is types.ClassMethodDescriptorType
+    ):
+        symbol["doc"] = member.__doc__ or ""
+    symbol["doc"] = symbol["doc"][:4000]
+    return path, symbol, member
+
+
+def _revision(*items):
+    return hashlib.sha256(json.dumps(items, sort_keys=True).encode()).hexdigest()
+
+
+def _form(module, symbol):
+    # Object calls have their own explicit approval. Keep Explorer input controls
+    # but omit the one-shot constructor prefix when the receiver already exists.
+    form = _explorer._form(
+        module,
+        symbol,
+        {},
+        external=module.partition(".")[0] not in sys.stdlib_module_names,
+    )
+    result = {k: form[k] for k in ("signature", "doc", "parameters")}
+    if not form["signature"] or (not form["parameters"] and symbol["parameters"]):
+        result["reason"] = (
+            "No complete form. Review the callable and enter raw arguments."
+        )
+    if form.get("variants"):
+        result.update(variants=form["variants"], variant=form.get("variant", 0))
+    return result
+
+
+def _current(grant, revision, module, name):
+    if grant.revision != revision:
+        return False
+    if module:
+        namespace = types.ModuleType.__dict__["__dict__"].__get__(grant.owner)
+        if namespace.get(name) is not grant.declaration:
+            return False
+    return grant.code is None or grant.implementation.__code__ is grant.code
+
+
+def selection(session, key, *, running=False):
+    token, module, name = key
+    value = None
+    dynamic = False
+    if module is not None:
+        data, symbol = _catalog(module, name)
+        origin = data["origin"]
+        if running:
+            _check_import(module, origin)
+        dynamic = symbol["kind"] == "unknown"
+        path = data.get("file", origin)
+        stamp = None if path in ("built-in", "frozen") else os.stat(path).st_mtime_ns
+        revision = _revision(module, name, origin, stamp, data.get("revision"), symbol)
+    else:
+        value = session._binding(token)[0]
+        origin, symbol, member = _method(value, name)
+        function = (
+            member.__func__
+            if type(member) is classmethod or type(member) is staticmethod
+            else member
+        )
+        code = function.__code__ if type(function) is types.FunctionType else None
+        revision = _revision(token, name, origin, id(member), id(code), symbol)
+    once = dynamic or _consequential(module, name, value)
+    grant = session._grants.get(key)
+    if grant and not _current(grant, revision, module, name):
+        del session._grants[key]
+        grant = None
+    return dict(
+        **({} if running else _form(module or "", symbol)),
+        origin=origin,
+        revision=revision,
+        requires_once=once,
+        has_grant=grant is not None and not once,
+    )
+
+
+def describe(session, message):
+    module, token, name = (message.get(k) for k in ("module", "token", "name"))
+    if not _public(name) or (module is None) == (token is None):
+        raise SelectionError()
+    if module is not None and not _public_module(module):
+        raise SelectionError()
+    with session._operation():
+        session._check_sources()
+        return selection(session, (token, module, name))
