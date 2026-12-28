@@ -71,6 +71,20 @@ class PresentationTests(unittest.TestCase):
             with self.assertRaises(ValueError):
                 table_view(rows, bad)
 
+    def test_collection_pages_keep_indices_and_reserve_space_for_siblings(self):
+        values = list(range(55))
+        values[0] = [values] * 100
+        self.assertEqual(len(present(values)["rows"]), 20)
+        page = present(values, offset=40)
+        self.assertEqual((page["count"], page["offset"]), (55, 40))
+        self.assertEqual(page["rows"][0], ["40", "40"])
+        self.assertEqual(page["rows"][-1], ["54", "54"])
+        mapping = {f"item{i}": i for i in range(40)}
+        mapping["password"] = "hidden"
+        page = present(mapping, offset=20)
+        self.assertEqual(page["rows"][-1], ["item39", "39"])
+        self.assertNotIn("hidden", json.dumps(present(mapping, offset=40)))
+
     def test_records(self):
         @dataclass
         class Row:

@@ -35,7 +35,15 @@ def local_result(value):
             return _present(value.to_dict(orient="list"))
         return {"display": present(value)["text"], "result": None, "truncated": True}
     if cls is _loaded("pandas", "Series"):
+        if _hidden(value.name) or any(_hidden(key) for key in value.index[:51]):
+            return {
+                "display": "Series · private values hidden",
+                "result": None,
+                "truncated": True,
+            }
         reply = _present(value.iloc[:51].tolist())
+        if len(value) > 51:
+            reply["truncated"] = True
         return reply
     if cls is _loaded("rich.text", "Text"):
         return _present(value.plain)

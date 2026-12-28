@@ -113,7 +113,7 @@ def _hidden(key):
     return type(key) is str and (key.startswith("_") or len(key) > 256 or _private(key))
 
 
-def _tree(value, depth, budget):
+def _tree(value, depth, budget, *, start=0, limit=20):
     budget[0] -= 1
     cls = type(value)
     mapping = cls is dict or cls is Counter
@@ -123,11 +123,19 @@ def _tree(value, depth, budget):
         return f"‹{type_name(value)} · {len(value)}›"
     items = value.items() if mapping else enumerate(value)
     children = []
-    for key, child in islice(items, 20):
+    page = [
+        (key, item)
+        for key, item in islice(items, start, start + limit)
+        if not _hidden(key)
+    ]
+    for index, (key, child) in enumerate(page):
+        # Reserve space for each sibling even when the first child is cyclic.
         if budget[0] <= 0:
             break
-        if not _hidden(key):
-            children.append([_cell(key), _tree(child, depth - 1, budget)])
+        allowance = max(1, budget[0] // (len(page) - index))
+        remaining = [allowance]
+        children.append([_cell(key), _tree(child, depth - 1, remaining)])
+        budget[0] -= allowance - remaining[0]
     return {"type": type_name(value), "count": len(value), "items": children}
 
 
@@ -263,10 +271,12 @@ def _preview(value, start, limit):
                 rows.append(["Text", str.__getitem__(child, slice(0, 160))])
         return _table(["Node", "Content"], rows, len(children), start)
     if cls is _loaded("pandas", "Series"):
+        if _hidden(value.name):
+            return {"kind": "opaque", "text": "Series · private column hidden"}
         page = value.iloc[start:end]
         return _table(
             ["Index", _cell(value.name)],
-            [[_cell(i), _cell(v)] for i, v in page.items()],
+            [[_cell(i), _cell(v)] for i, v in page.items() if not _hidden(i)],
             len(value),
             start,
         )
@@ -318,11 +328,13 @@ def _preview(value, start, limit):
     if type(fields) is dict:
         value = fields
     if any(type(value) is t for t in (list, dict, tuple, set, frozenset, Counter)):
-        tree = _tree(value, 4, [120])
+        tree = _tree(value, 4, [120], start=start, limit=limit)
         return {
             "kind": "tree",
             "text": _clip(_summary(tree), 4096),
             "tree": tree,
+            "offset": start,
+            "count": len(value),
             "columns": ["Key", "Value"],
             "rows": [[k, _clip(_summary(v))] for k, v in tree["items"]],
         }

@@ -56,6 +56,10 @@ class ResultAdapters(unittest.TestCase):
         self.assertNotIn("hidden", json.dumps(present(value)))
         self.assertTrue(local_result(value)["truncated"])
         self.assertTrue(_present(value)["truncated"])
+        for series in (value["authorization"], value.iloc[0]):
+            self.assertNotIn("hidden", str(present(series).get("rows")))
+            self.assertTrue(local_result(series)["truncated"])
+            self.assertIsNone(local_result(series)["result"])
 
     @unittest.skipUnless(find_spec("PIL"), "requires Pillow")
     def test_reviewed_image_wrapper_preserves_omitted_fill(self):
