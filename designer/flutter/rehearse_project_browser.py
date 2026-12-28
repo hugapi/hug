@@ -1,7 +1,7 @@
 """Open the installed project and package browsers through hug studio.
 
 Pass a studio launcher accepting 'hug design ...' as in rehearse.py. Review
-a module inside the picker, then cancel. No fixture code should run.
+a module, cancel, then approve just that module without submitting a form.
 """
 
 import argparse
@@ -18,13 +18,19 @@ from rehearse import button, enter, visit
 from rehearse_visual import click, exchange
 
 MARK = """from pathlib import Path as _Path
-_Path(__file__).with_suffix('.imported').touch()
+with _Path(__file__).with_suffix('.imported').open('a') as _marker:
+    print(__name__, file=_marker)
 """
 SOURCE = '''
 def quote(weight: int) -> int:
     """Calculate postage for {area}."""
     _Path(__file__).with_suffix('.called').touch()
     return weight * 2
+
+
+def estimate(distance: int) -> int:
+    _Path(__file__).with_suffix('.called').touch()
+    return distance
 '''
 MODULE = "pkg.nested.rates"
 SIBLING = "pkg.nested_extra.rates"
@@ -42,6 +48,15 @@ def fixture(root, deferred):
         (folder / "__init__.py").write_text(MARK)
         if directory != "pkg":
             (folder / "rates.py").write_text(MARK + SOURCE.format(area=folder.name))
+    (root / "hug.layout.toml").write_text(
+        f"""[project]
+layout = "grid"
+order = ["{FILE}:estimate", "{FILE}:quote"]
+
+[packages.pkg]
+layout = "stack"
+"""
+    )
     if deferred:
         # Pass the full-discovery threshold without adding more search hits.
         (root / "archive").mkdir()
@@ -85,7 +100,7 @@ def reject_change(page, root):
     click(page, "Close")
 
 
-def inspect(app, package):
+def inspect(app, package, root, expected_files):
     # Name collisions and shared dotted prefixes must not expand the scope.
     search = f"Search package {package}" if package else "Search whole project"
     expect(button(app, "Up to parent")).to_have_count(0)
@@ -103,6 +118,9 @@ def inspect(app, package):
     with exchange(app, "action", "browse") as browse:
         match.click()
     assert browse.value.request.post_data_json["module"] == MODULE
+    selected = browse.value.json()["project"]
+    assert selected["module"] == MODULE and selected["file"] == FILE
+    assert selected["sections"][0]["names"] == ["estimate", "quote"]
     click(app, f"Review {FILE}")
     expect(button(app, "Trust and open")).to_be_enabled()
     dialog = app.get_by_role("alertdialog").aria_snapshot()
@@ -111,9 +129,41 @@ def inspect(app, package):
     assert "nested_extra" not in dialog
     click(app, "Cancel")
     expect(button(app, "Trust and open")).to_have_count(0)
+    assert snapshot(root) == expected_files
+
+    click(app, f"Review {FILE}")
+    with exchange(app, "action", "activate") as activation:
+        click(app, "Trust and open")
+    assert activation.value.request.post_data_json == {
+        "action": "activate",
+        "trusted": True,
+        "review": selected["review"],
+    }
+    view = activation.value.json()["root"]
+    # Project order overrides definition order. The parent package overrides grid.
+    assert view["kind"] == "column"
+    assert [form["id"] for form in view["children"]] == ["estimate", "quote"]
+    assert view["children"][1]["description"] == "Calculate postage for nested."
+    distance = app.get_by_role("textbox", name="Distance")
+    weight = app.get_by_role("textbox", name="Weight")
+    expect(distance).to_be_visible()
+    expect(weight).to_be_visible()
+    assert distance.bounding_box()["y"] < weight.bounding_box()["y"]
 
 
-def popup(page, running, package):
+def approved_files(original, launches):
+    expected = original.copy()
+    for path, name in (
+        ("pkg/__init__.py", "pkg"),
+        ("pkg/nested/__init__.py", "pkg.nested"),
+        (FILE, MODULE),
+    ):
+        marker = Path(path).with_suffix(".imported")
+        expected[marker] = (name + "\n").encode() * launches
+    return expected
+
+
+def popup(page, running, package, root, expected_files):
     origin = urlsplit(running["url"])
     assert origin.scheme == "http" and origin.hostname == "127.0.0.1"
     assert origin.port and origin.netloc != urlsplit(page.url).netloc
@@ -143,17 +193,17 @@ def popup(page, running, package):
         try:
             app.wait_for_load_state()
             assert urlsplit(app.url).netloc == origin.netloc
-            inspect(app, package)
+            inspect(app, package, root, expected_files)
         finally:
             app.close()
     finally:
         page.context.unroute("**/*", local)
     assert not blocked
     assert actions.count("search") == actions.count("browse") == 1
-    assert "activate" not in actions and "submit" not in actions
+    assert actions.count("activate") == 1 and "submit" not in actions
 
 
-def launch(page, package):
+def launch(page, package, root, expected_files):
     approved = review(page, package)
     with exchange(page, "op", "project_browser_start") as event:
         click(page, "Open picker")
@@ -168,7 +218,7 @@ def launch(page, package):
     assert running["package"] == package
     expect(button(page, "Stop app")).to_be_enabled()
     try:
-        popup(page, running, package)
+        popup(page, running, package, root, expected_files)
     finally:
         with exchange(page, "op", "stop") as stopped:
             click(page, "Stop app")
@@ -183,6 +233,7 @@ def trial(browser, launcher, deferred):
     with tempfile.TemporaryDirectory() as directory:
         root = Path(directory)
         original = fixture(root, deferred)
+        expected_files = original
         command = [launcher, "hug", "design", "--web", "--no-open", "."]
         with visit(browser, root, command) as page:
             page.set_viewport_size({"width": 1240, "height": 1160})
@@ -199,7 +250,7 @@ def trial(browser, launcher, deferred):
             )
             reject_change(page, root)
             assert operations.count("project_browser_start") == 1
-            for package in ("", "pkg", "pkg.nested"):
+            for launches, package in enumerate(("", "pkg", "pkg.nested"), start=1):
                 if package and deferred:
                     with exchange(page, "op", "project_tree") as event:
                         page.get_by_role(
@@ -224,8 +275,9 @@ def trial(browser, launcher, deferred):
                         else page.get_by_role("heading", name=leaf, exact=True)
                     )
                     expect(active).to_be_attached()
-                launch(page, package)
-                assert snapshot(root) == original
+                launch(page, package, root, expected_files)
+                expected_files = approved_files(original, launches)
+                assert snapshot(root) == expected_files
             assert operations.count("project_browser_start") == 4
             assert operations.count("stop") == 3
             assert not set(operations).intersection(
@@ -233,9 +285,9 @@ def trial(browser, launcher, deferred):
             )
             if deferred:
                 assert "open" not in operations
-        assert snapshot(root) == original
+        assert snapshot(root) == expected_files
         print(
-            f"{len(original)} files. Verified stale rejection, project, pkg and pkg.nested browser review, search, separate module cancellation and Stop. No imports or writes."
+            f"{len(original)} files. Verified stale rejection, project, pkg and pkg.nested browser review, search, cancellation, inherited layout, reviewed imports and Stop. No handler calls."
         )
 
 
