@@ -17,6 +17,7 @@ from rehearse_visual import (
     MODULE,
     READER,
     click,
+    compare,
     exchange,
     fixture,
     safe,
@@ -36,6 +37,7 @@ SHARED = {"shared": {"kind": "list", "title": "title", "fields": ["title"]}}
 
 
 def check_mapping(page, stale):
+    compare(page)
     page.set_viewport_size({"width": 1450, "height": 1220})
     expect(button(page, "Restore Export Activity")).to_be_attached()
     expect(button(page, "Select " + HEADING)).to_have_count(2)
@@ -121,6 +123,7 @@ def repair(browser, root, launcher):
             content.splitlines(keepends=True),
             fromfile=layout.name,
             tofile=layout.name,
+            n=0,
         )
     ), diff
     with visit(browser, root, command) as page:

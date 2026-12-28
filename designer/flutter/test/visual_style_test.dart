@@ -105,6 +105,7 @@ void main() {
       );
       await panel.tap(find.text('Target filters'));
       await panel.choose('Width', 'Narrow');
+      expect(find.textContaining('Override · Narrow'), findsOneWidget);
       for (final action in ['Cancel', 'Apply order']) {
         await panel.tap(find.text('Arrange items'));
         await panel.tap(find.byTooltip('Move Tools (second) earlier'));

@@ -68,7 +68,7 @@ def trial(browser, root, studio, app):
         expect(page.get_by_role("alertdialog")).to_have_count(0)
         heading = button(page, "Select Review").first
         heading.dispatch_event("click")
-        click(page, "Style fixed · Shared")
+        click(page, "Style fixed · All platforms")
         expect(button(page, "Reset emphasis")).to_be_disabled()
         baseline = snapshot(page, heading)
         pick(page, "Emphasis By role", "Emphasis Normal")
@@ -91,7 +91,7 @@ def trial(browser, root, studio, app):
     with visit(browser, root, editor) as page:
         canvas(page)
         button(page, "Select Review").first.dispatch_event("click")
-        click(page, "Style fixed · Shared")
+        click(page, "Style fixed · All platforms")
         expect(button(page, "Emphasis Normal")).to_be_attached()
         click(page, "Reset emphasis")
         del blocks[1]["children"][0]["style"]

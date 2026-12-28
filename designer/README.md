@@ -1,7 +1,9 @@
 # hug studio for hug 3
 
 Open a project with `hug design .` or `hug design --web .`. Select a form,
-field or result on the canvas and compare the same draft at two sizes.
+field or result on one canvas. Switch between **Desktop**, **Tablet** and
+**Phone**, or choose **Compare** to see the same draft at two sizes.
+Styles apply to all platforms unless you set an explicit override.
 [Try the activities walkthrough](VISUAL_AUTHORING.md) or
 [start with a blank folder](flutter/README.md). Preview is static.
 Run imports trusted Python and may have lasting effects.

@@ -20,13 +20,29 @@ A longer form or description may lead to a stack. A grid can also appear
 as a single column in a narrow window. Compare the proposed layout and
 its explanation with the saved choice in the overview before saving.
 
+## Preview a size without creating an override
+
+The canvas starts with one preview fitted to the available width.
+Choose **Phone** or **Tablet** to check a smaller screen, then **Desktop**
+to fit the canvas again. **Preview settings** lets you adjust the width
+and simulate a platform such as Linux. These choices stay in studio.
+
+Choose **Compare** for two synchronized views. In a narrow window,
+switch between them using the preview icons. Choose **Single canvas**
+to return to one view.
+
+**Style** starts on **All platforms**. A shared edit applies everywhere
+unless a more specific rule overrides that property. To make an exception,
+open **Target filters** and choose the target explicitly. **Style sources**
+shows which settings apply to the selected layer in each preview.
+
 ## Place tools side by side only on wide screens
 
 Use a development build with matching arrangement support in studio,
 hug and the Flutter app renderer. Older builds can reject this layout.
 
 1. Insert a **Column**. Put the form and result inside it with **Nest in
-   previous container**. Both previews start with the same reading order.
+   previous container**. Choose **Compare**. Both previews start with the same reading order.
 2. Select the column, open **Style** and expand **Target filters**.
    Choose **Width → Wide** and set **Arrangement → Row**. Check the wide
    and narrow previews side by side. **Style sources** in each preview

@@ -11,7 +11,7 @@ from playwright.sync_api import expect, sync_playwright
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 from rehearse import button, visit
 from rehearse_sidebar import search
-from rehearse_visual import MODULE, fixture
+from rehearse_visual import MODULE, compare, fixture
 
 
 def exercise(browser, root, editor, runtime):
@@ -51,6 +51,8 @@ title="title"
                 ),
             )
             page.set_viewport_size({"width": 1650, "height": 1390})
+            if verb == "design":
+                compare(page)
             expect(
                 page.get_by_role("textbox", name="Search tools", exact=True)
             ).to_have_count(panes)
@@ -130,6 +132,7 @@ def timing(browser, root, editor, runtime, *, declared):
         browser, root, [editor, "hug", "design", "--web", "--no-open", MODULE]
     ) as page:
         page.set_viewport_size({"width": 1650, "height": 1390})
+        compare(page)
         button(page, reader).first.click()
         panes = button(page, "Select Activities result")
         expect(panes).to_have_count(2)

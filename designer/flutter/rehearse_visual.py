@@ -77,7 +77,17 @@ def exchange(page, key, name):
     )
 
 
+def compare(page):
+    toggle = button(page, "Compare")
+    single = button(page, "Single canvas")
+    expect(toggle.or_(single)).to_have_count(1)
+    if toggle.count():
+        toggle.dispatch_event("click")
+    expect(single).to_be_attached()
+
+
 def panes(page):
+    compare(page)
     shown = button(page, "Select Activities result")
     expect(shown).to_have_count(2)
     expect(
@@ -101,6 +111,9 @@ def canvas(page):
     page.set_viewport_size({"width": 1450, "height": 1120})
     expect(button(page, "Close canvas")).to_be_attached()
     expect(button(page, "Review changes")).to_be_disabled()
+    if button(page, "Compare").count():
+        expect(button(page, "Select Activities result")).to_have_count(1)
+    compare(page)
     first = safe(page)
     assert "Simulated" in first and "Wide web" in first and "iPhone" in first
     assert all(label in first.lower() for label in ("title", "author", "timestamp"))

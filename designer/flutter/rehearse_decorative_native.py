@@ -67,12 +67,21 @@ def exercise(ui, wait):
     ):
         assert ui.find("button", "Select " + name), name
     assert ui.find("button", "Star icon") and "Before details spacer" in text()
+    assert not ui.find("button", "Preview 2 style sources")
+    assert "Styles apply to all platforms unless overridden." in text()
+    tap("Phone")
+    assert "390 × 844" in text()
+    tap("Desktop")
+    tap("Compare")
+    tap("Single canvas")
+    assert not ui.find("button", "Preview 2 style sources")
+    tap("Compare")
     tap("Expand Preview 1")
     tap("Preview 1 at actual size")
     tap("Select Star icon")
     assert "activities.py › Workshop › Star icon" in text()
     tap("Fit Preview 1 to width")
-    tap("Compare sizes")
+    tap("Compare")
     wait(lambda: ui.find("button", "Preview 2 style sources"), "Restored comparison")
     tap("Select Star icon")
     assert "activities.py › Workshop › Star icon" in text()
@@ -86,7 +95,7 @@ def exercise(ui, wait):
     tap("Undo")
     wait(lambda: ui.find("button", "Select Star icon"), "Original symbol")
     assert not ui.find("button", "Review changes").get_n_actions()
-    tap("symbol · Shared", "panel")
+    tap("symbol · All platforms", "panel")
 
     # Vertical actions name the direction in which the content moves.
     def reveal(role, name, anchor):
@@ -208,6 +217,8 @@ def desktop(launcher):
             ui = controls("com.example.hug_studio_flutter")
             wait(lambda: ui.find("button", "Select Labels"), "Nested heading")
             pid = next(ui.nodes()).get_process_id()
+            ui.tap("button", "Compare")
+            time.sleep(0.4)
             ui.tap("button", "Select Labels")
             time.sleep(0.35)
             ui.tap("button", "Preview 2 style sources")
@@ -238,6 +249,8 @@ def desktop(launcher):
         with running(launcher, "hug", "design", ".") as child:
             os.chdir(tmp)
             ui = controls("com.example.hug_studio_flutter")
+            ui.tap("button", "Compare")
+            time.sleep(0.4)
             ui.tap("button", "Select Annex")
             time.sleep(0.4)
             for index, scale, spacing, target in (
@@ -259,7 +272,7 @@ def desktop(launcher):
                     assert phrase in summary, (phrase, summary[-1100:])
                 ui.tap("button", "Close")
                 time.sleep(0.45)
-            ui.tap("panel", "annex · Shared")
+            ui.tap("panel", "annex · All platforms")
             time.sleep(0.4)
             ui.tap("button", "Reset accent")
             wait(

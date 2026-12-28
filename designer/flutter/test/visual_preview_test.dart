@@ -143,6 +143,12 @@ void main() {
       await t.tap(find.byTooltip('Preview settings'));
       await t.pumpAndSettle();
       await _menu(t, 'Preview 1 platform', 'Windows');
+      await t.tap(find.byType(Slider));
+      await t.pumpAndSettle();
+      expect(width(0), 1120);
+      await t.tap(find.text('Fit'));
+      await t.pumpAndSettle();
+      expect(width(0), 1064);
       await t.tap(_select(0, 'writer/activity.author'));
       await t.pumpAndSettle();
       await t.tap(find.text('Phone'));

@@ -16,7 +16,7 @@ from playwright.sync_api import expect, sync_playwright
 HERE = Path(__file__).resolve().parent
 sys.path.insert(0, str(HERE))
 from rehearse import button, enter, visit
-from rehearse_visual import click, exchange, pick, safe
+from rehearse_visual import click, compare, exchange, pick, safe
 
 MODULE = "file.py"
 WRITER = "file.py:record"
@@ -60,7 +60,7 @@ def form_settings(page):
 
 def style(page):
     click(page, "Application style")
-    click(page, "Style file.py · Shared")
+    click(page, "Style file.py · All platforms")
     click(page, "Target filters")
     pick(page, "Renderer Any", "Web")
     pick(page, "Width Any", "Wide")
@@ -72,6 +72,7 @@ def style(page):
 def design(page, root):
     page.set_viewport_size({"width": 1580, "height": 1720})
     expect(button(page, "Review changes")).to_be_disabled()
+    compare(page)
     expect(button(page, "Select Record")).to_have_count(2)
     for pane in button(page, "Select Record").all():
         expect(pane.get_by_role("textbox", name="Title (required)")).to_be_disabled()

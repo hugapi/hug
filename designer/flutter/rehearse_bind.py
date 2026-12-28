@@ -17,7 +17,7 @@ from playwright.sync_api import expect, sync_playwright
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 from rehearse import button, enter, visit
 from rehearse_blank import Collection, adapter
-from rehearse_visual import click, exchange, pick, safe
+from rehearse_visual import click, compare, exchange, pick, safe
 
 HEADING = "Print counter"
 DETAIL = "Use one estimate per print job."
@@ -65,6 +65,7 @@ def sketch(page, root):
 
 
 def original(page):
+    compare(page)
     expect(button(page, "Bind Python")).to_be_enabled()
     expect(button(page, "Select " + HEADING)).to_have_count(2)
     expect(button(page, "Select " + DETAIL)).to_have_count(2)
@@ -73,6 +74,7 @@ def original(page):
 
 
 def previews(page, multiple):
+    compare(page)
     expect(button(page, "Select " + HEADING)).to_have_count(2)
     expect(button(page, "Select " + DETAIL)).to_have_count(2)
     expect(button(page, "Select Price")).to_have_count(2)

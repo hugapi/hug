@@ -31,8 +31,20 @@ STATES = {
 }
 
 
+def press_center(page, target):
+    # Exercise the real pointer through Flutter's full-window semantics overlay.
+    bounds = target.bounding_box()
+    page.mouse.click(
+        bounds["x"] + bounds["width"] / 2, bounds["y"] + bounds["height"] / 2
+    )
+
+
 def choose(page, index, menu, option):
-    page.get_by_role("button", name=f"Preview {index} {menu}").click()
+    target = page.get_by_role("button", name=f"Preview {index} {menu}")
+    if menu == "platform":
+        press_center(page, target)
+    else:
+        target.click()
     page.get_by_role("menuitemcheckbox", name=option, exact=True).click()
     expect(page.get_by_role("menu")).to_have_count(0)
 
@@ -55,7 +67,28 @@ def sources(page, index, axes, dimensions):
 
 def trial(page):
     page.set_viewport_size({"width": 1690, "height": 1640})
+    results = button(page, "Select Activities result")
+    expect(results).to_have_count(1)
+    assert "Styles apply to all platforms unless overridden." in safe(page)
+    assert "Linux" not in safe(page)
+    button(page, "Phone").click()
+    size(page, 1, "iPhone", "390 × 844")
+    button(page, "Tablet").click()
+    size(page, 1, "Tablet", "820 × 1180")
+    button(page, "Desktop").click()
+    expect(
+        page.get_by_role("button", name="Preview 1 size Fit canvas")
+    ).to_be_attached()
+    press_center(page, button(page, "Preview settings"))
+    choose(page, 1, "platform", "Windows")
+    expect(button(page, "Review changes")).to_be_disabled()
+    choose(page, 1, "platform", "Linux")
+    press_center(page, button(page, "Preview settings"))
+    button(page, "Compare").click()
     size(page, 1, "Wide web", "840 × 810")
+    button(page, "Single canvas").click()
+    expect(results).to_have_count(1)
+    button(page, "Compare").click()
     size(page, 2, "iPhone", "390 × 844")
     assert "No application code runs." in safe(page)
     results = button(page, "Select Activities result")
@@ -114,7 +147,7 @@ def trial(page):
     expect(results).to_have_count(1)
     button(page, "Preview 1 at actual size").click()
     expect(page.get_by_role("button", name="Fit Preview 1 to width")).to_be_attached()
-    button(page, "Compare sizes").click()
+    button(page, "Compare").click()
     expect(results).to_have_count(2)
     size(page, 1, "Narrow web", "480 × 800")
     sources(page, 2, "Native · Android · Dark", "360 × 800 · Narrow · Many")
@@ -136,6 +169,7 @@ def trial(page):
 
 def decorations(page):
     page.set_viewport_size({"width": 1680, "height": 1500})
+    button(page, "Compare").click()
     zoom = button(page, "Expand Preview 1")
     expect(zoom).to_have_count(1)
     for label in (
@@ -149,7 +183,8 @@ def decorations(page):
     ):
         expect(button(page, "Select " + label)).to_have_count(2)
     layer = button(page, "Star icon")
-    focus(page, layer)
+    # The layer list precedes the focused Compare toggle in tab order.
+    focus(page, layer, reverse=True)
     for direction, first, clean in (
         ("Up", False, False),
         ("Up", True, False),
@@ -172,7 +207,7 @@ def decorations(page):
     star.click()
     expect(button(page, "Run from block symbol")).to_be_enabled()
     button(page, "Fit Preview 1 to width").click()
-    button(page, "Compare sizes").click()
+    button(page, "Compare").click()
     expect(star).to_have_count(2)
     button(page, "Select Before details").last.click()
     expect(button(page, "Run from block space")).to_be_enabled()

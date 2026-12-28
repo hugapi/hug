@@ -14,7 +14,7 @@ from playwright.sync_api import expect, sync_playwright
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 from rehearse import button, enter, visit
-from rehearse_visual import click, exchange, pick, safe
+from rehearse_visual import click, compare, exchange, pick, safe
 from rehearse_workshop import MODULE, READER, WRITER, fixture
 
 FILTER = "Station · Recent"
@@ -39,6 +39,7 @@ def workshop(root):
 
 
 def inert(page):
+    compare(page)
     expect(button(page, "Select Recent result")).to_have_count(2)
     for pane in button(page, "Select Recent result").all():
         expect(button(pane, FILTER + " All")).to_be_disabled()

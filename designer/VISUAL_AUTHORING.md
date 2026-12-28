@@ -15,7 +15,8 @@ beta installation untouched during these checks.
 
 1. Copy [activities.py](flutter/fixtures/activities.py) into an empty scratch
    folder. Run `hug design .` or `hug design --web .` there with a matched
-   development build.
+   development build. Choose **Compare** to check wide and narrow views
+   together, or stay on one canvas and switch between **Desktop** and **Phone**.
 2. Exclude **Export Activity**. Add a heading and use **Insert content**
    to add a paragraph. Insert a **Row**. Select **Create Activity Form**
    and choose **Nest in previous container**, then do the same for
@@ -3031,3 +3032,21 @@ at a time, closing the previous host first.
 
 For the optional copied public page, use `app.py` in the last two
 commands. Neither standalone command requires the editor package.
+
+### Single canvas and optional comparison
+
+Build 19efc320 starts inferred designs with one fitted preview. Preview
+width, renderer and platform are simulation controls. Shared styling stays
+in effect until the author explicitly chooses a target. Opening **Compare
+page sizes** for an authored page remains an explicit two-view request.
+
+The isolated Linux x86-64 build passed analysis, 469 Flutter widget tests
+and 14 installed web host checks. A focused rerun of 42 preview and style
+checks covered slider width, Fit and the target label. In Chromium,
+`rehearse_previews.py` switched sizes and platforms, toggled comparison,
+checked independent sample states and moved a layer by keyboard. The
+Linux AT-SPI rehearsal in `rehearse_decorative_native.py` switched to
+Phone and back, entered and left comparison, checked linked styles,
+reviewed a save and ran the app separately. The activities walkthrough
+verified one write and one refresh in Chromium. Phone and tablet sizes
+were simulated. The existing beta and installer remain separate.

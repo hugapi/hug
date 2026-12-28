@@ -17,7 +17,7 @@ from playwright.sync_api import expect, sync_playwright
 HERE = Path(__file__).resolve().parent
 sys.path.insert(0, str(HERE))
 from rehearse import button, enter, visit
-from rehearse_visual import click, exchange, safe
+from rehearse_visual import click, compare, exchange, safe
 from rehearse_workshop import MODULE, READER, WRITER
 
 CORE = HERE.parents[1] / "flutter"
@@ -27,6 +27,7 @@ VIEW = {READER: {"shared": {"kind": "table", "search": True}}}
 
 
 def inert(page):
+    compare(page)
     page.set_viewport_size({"width": 1580, "height": 1810})
     expect(button(page, "Review changes")).to_be_disabled()
     panes = button(page, "Select Recent result")

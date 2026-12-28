@@ -106,13 +106,14 @@ def web(launcher, root):
     from playwright.sync_api import expect, sync_playwright
     from rehearse import button, enter, visit
     from rehearse_share import open_editor
-    from rehearse_visual import click, exchange, safe
+    from rehearse_visual import click, compare, exchange, safe
 
     layout = root / "hug.layout.toml"
     before = layout.read_bytes()
     with sync_playwright() as pw:
         browser = pw.chromium.launch()
         with open_editor(root, browser, launcher) as page:
+            compare(page)
             page.set_viewport_size({"width": 1550, "height": 1300})
             expect(button(page, "Close canvas")).to_be_attached()
             click(page, "Insert content")
@@ -145,6 +146,7 @@ def web(launcher, root):
             assert saved.value.json()["result"]["saved"]
             check(root, moved=True)
         with open_editor(root, browser, launcher) as page:
+            compare(page)
             page.set_viewport_size({"width": 1550, "height": 1300})
             extra = button(page, "Select Snapshot · Stock")
             expect(extra).to_have_count(2)

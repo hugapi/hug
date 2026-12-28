@@ -96,7 +96,7 @@ def trial(browser, root, studio, app):
         )
         preview(page, 1, 1)
         button(page, "Select column").first.dispatch_event("click")
-        click(page, "Style edge · Shared")
+        click(page, "Style edge · All platforms")
         expect(button(page, "Reset text size")).to_be_disabled()
         pick(page, "Text size 100%", "Text size 150%")
         expect(button(page, "Reset text size")).to_be_enabled()
@@ -124,7 +124,7 @@ def trial(browser, root, studio, app):
             "Edit the parent while the child keeps its explicit phone size", flush=True
         )
         button(page, "Select column").first.dispatch_event("click")
-        click(page, "Style edge · Shared")
+        click(page, "Style edge · All platforms")
         pick(page, "Text size 150%", "Text size 100%")
         preview(page, 1, 1.25)
         blocks[1]["style"]["shared"]["scale"] = 100
@@ -157,7 +157,7 @@ def trial(browser, root, studio, app):
     with visit(browser, root, editor) as page:
         canvas(page)
         button(page, "Select Labels").first.dispatch_event("click")
-        expect(button(page, "Style name · Shared")).to_be_attached()
+        expect(button(page, "Style name · All platforms")).to_be_attached()
         click(page, "Preview 2 style sources")
         click(page, "Show all 3 spacing sources")
         expect(button(page, "Hide earlier spacing sources")).to_be_enabled()

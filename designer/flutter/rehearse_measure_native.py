@@ -45,6 +45,11 @@ blocks = [
             wait(lambda: ui.find("button", "Close canvas"), "Open canvas")
             pid = next(ui.nodes()).get_process_id()
             try:
+                ui.tap("button", "Compare")
+                wait(
+                    lambda: ui.find("button", "Preview 2 display options"),
+                    "Second preview",
+                )
                 ui.tap("button", "Preview 2 display options")
                 ui.tap("button", "Reading order & overflow")
                 wait(

@@ -52,11 +52,11 @@ def exercise(browser, root, backup, launcher, scope):
             expect(
                 other.get_by_text("Review interrupted saves", exact=True)
             ).to_have_count(0)
-        expect(button(editor, "Select " + HEADING)).to_have_count(2)
+        expect(button(editor, "Select " + HEADING)).to_have_count(1)
         with exchange(editor, "op", "adaptive_layout") as stale:
             click(editor, "Review changes")
         assert not stale.value.json().get("ok")
-        expect(button(editor, "Select " + HEADING)).to_have_count(2)
+        expect(button(editor, "Select " + HEADING)).to_have_count(1)
         click(editor, "Compare draft with disk")
         expect(button(editor, "Reload from disk")).to_be_enabled()
         screen = safe(editor)
@@ -64,7 +64,7 @@ def exercise(browser, root, backup, launcher, scope):
             assert "Resolved layout" in screen
         assert "stack" in screen and HEADING in screen and "Disk" in screen
         click(editor, "Cancel")
-        expect(button(editor, "Select " + HEADING)).to_have_count(2)
+        expect(button(editor, "Select " + HEADING)).to_have_count(1)
         assert path.read_bytes() == hand
         assert (backup / MARKER / "review.json").read_bytes() == PRIVATE
     assert (root / MODULE).read_bytes() == original

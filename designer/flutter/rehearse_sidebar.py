@@ -9,7 +9,7 @@ from playwright.sync_api import expect, sync_playwright
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 from rehearse import button, enter, visit
-from rehearse_visual import click, exchange
+from rehearse_visual import click, compare, exchange
 
 MODULE = "workshop.py"
 FILES = {
@@ -105,6 +105,7 @@ def studio(browser, root, launcher):
     with visit(
         browser, root, [launcher, "hug", "design", "--web", "--no-open", MODULE]
     ) as page:
+        compare(page)
         page.set_viewport_size({"width": 1680, "height": 1450})
         expect(
             page.get_by_role("textbox", name="Search tools", exact=True)
@@ -243,6 +244,8 @@ def nested(browser, root, editor, runtime):
     for start, args, panes in ((editor, ["design", "--web"], 2), (runtime, ["web"], 1)):
         with visit(browser, root, [start, "hug", *args, "--no-open", MODULE]) as page:
             page.set_viewport_size({"width": 1680, "height": 1450})
+            if start == editor:
+                compare(page)
             desk = button(page, "Visitor desk Front desk / log_visit")
             orders = button(page, "Inspect Order Other tools / inspect_order")
             expect(desk).to_have_count(panes)
@@ -306,6 +309,7 @@ def restore(browser, root, editor, runtime):
     for fresh in (True, False):
         with visit(browser, root, command) as page:
             page.set_viewport_size({"width": 1700, "height": 1600})
+            compare(page)
             if fresh:
                 expect(button(page, labels[1])).to_have_count(0)
                 click(page, "Restore Invoices")

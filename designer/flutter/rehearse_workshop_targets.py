@@ -17,7 +17,7 @@ from rehearse import button, enter, visit
 from rehearse_field_target import field
 from rehearse_reuse import choose
 from rehearse_visibility import narrow, visibility
-from rehearse_visual import click, exchange, pick, safe
+from rehearse_visual import click, compare, exchange, pick, safe
 from rehearse_workshop import MODULE, NOTE, TITLE, WRITER, fixture
 
 CAPTION = "Keep one entry per repair."
@@ -28,6 +28,7 @@ SPACING = {"narrow": {"spacing": 32}}
 
 
 def previews(page):
+    compare(page)
     page.set_viewport_size({"width": 1580, "height": 1720})
     panes = button(page, "Select Record")
     expect(panes).to_have_count(2)
@@ -40,6 +41,7 @@ def previews(page):
 
 
 def edit(page, root):
+    compare(page)
     page.set_viewport_size({"width": 1580, "height": 1720})
     expect(button(page, "Review changes")).to_be_disabled()
     click(page, "Add paragraph")
@@ -59,7 +61,7 @@ def edit(page, root):
     click(page, "Apply")
     previews(page)
     click(page, "Application style")
-    click(page, "Style file.py · Shared")
+    click(page, "Style file.py · All platforms")
     click(page, "Target filters")
     pick(page, "Width Any", "Narrow")
     pick(page, "Spacing", "Spacing 32 px")

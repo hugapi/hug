@@ -91,13 +91,16 @@ def trial(browser, root, studio, app):
                 "Original Main (layer main) · narrow",
             ],
         )
-        click(page, "Style annex · Shared")
-        assert "Inherits 125% from Original Main (layer main) · Shared" in safe(page)
+        click(page, "Style annex · All platforms")
+        expect(button(page, "Reset accent")).to_be_enabled()
+        assert "Inherits 125% from Original Main (layer main) · Shared" in safe(page), (
+            safe(page)[-1700:]
+        )
         click(page, "Reset accent")
         expect(button(page, "Reset accent")).to_be_disabled()
         click(page, "Undo")
         expect(button(page, "Review changes")).to_be_disabled()
-        click(page, "Style annex · Shared")
+        click(page, "Style annex · All platforms")
         pick(page, "Style target Shared", "Narrow")
         pick(page, "Text size 150%", "Text size 175%")
         sources(
@@ -112,7 +115,7 @@ def trial(browser, root, studio, app):
         click(page, "Reset text size")
         expect(button(page, "Review changes")).to_be_disabled()
         button(page, "Select Main").first.dispatch_event("click")
-        click(page, "Style main · Shared")
+        click(page, "Style main · All platforms")
         pick(page, "Text size 125%", "Text size 100%")
         main, copy = save(page, layout)
         assert main["style"]["shared"]["scale"] == 100
@@ -123,6 +126,7 @@ def trial(browser, root, studio, app):
         select(page)
         sources(page, 1, ["Text size · 100%", "Original Main (layer main) · shared"])
         click(page, "Detach copy")
+        expect(button(page, "Review changes")).to_be_enabled()
         main, detached = save(page, layout)
         assert detached["kind"] == "column" and detached["id"] != "annex"
         assert detached["style"] == {

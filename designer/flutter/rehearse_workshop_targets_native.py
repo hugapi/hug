@@ -63,6 +63,7 @@ def desktop(launcher):
         with running(launcher, "hug", "design", "file.py") as child:
             os.chdir(tmp)
             wait(lambda: ui.find("button", "Select Record"), "Workshop preview")
+            button("Compare")
             time.sleep(0.65)
             labels = all_labels()
             assert labels.count("Select Record") == 2
