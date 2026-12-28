@@ -447,6 +447,40 @@ class Objects:
             ):
                 self.request(s, "decode", encoding=options[index], **fields)
 
+    def select_item(self, s):
+        text = s.ask('Key or index · "city" or 0', limit=256)
+        if text is None:
+            return
+        try:
+            key = json.loads(text)
+            if type(key) not in (str, int):
+                raise ValueError
+        except ValueError:
+            s.message = 'Enter a quoted JSON key like "city" or an integer index.'
+            return
+        description = self.review(s, module="operator", name="getitem")
+        if description is None:
+            return
+        # A preview can be clipped, sorted or filtered. Never infer a Python
+        # key from a displayed row number or column heading.
+        selection = f"{self.result['label']}[{json.dumps(key)}]"
+        if s.confirm(
+            f"Run operator.getitem once for {selection}? Uses the original object, "
+            "ignoring preview filters and sorting. Lookup can run Python with your "
+            "account's access. The key may appear in Python export.",
+            review=(),
+        ):
+            self.request(
+                s,
+                "call",
+                module="operator",
+                name="getitem",
+                revision=description["revision"],
+                args=[{"$ref": self.result["token"]}, key],
+                kwargs={},
+                approval="once",
+            )
+
     def read_attribute(self, s):
         name = s.ask("Public attribute · may execute Python", limit=128)
         if not name:
@@ -793,6 +827,16 @@ class Objects:
                 s.line(line)
             if preview.get("kind") == "table" and preview.get("columns"):
                 action("l", "Search, sort or choose columns", self.table_options)
+            if not self.stale and result["type"] in {
+                "list",
+                "dict",
+                "tuple",
+                "collections.Counter",
+                "pandas.DataFrame",
+                "pandas.Series",
+                "numpy.ndarray",
+            }:
+                action("s", "Select item by key, column or index", self.select_item)
             if preview.get("columns"):
                 s.line(" │ ".join(preview["columns"]), color=2)
                 for row in preview["rows"]:
