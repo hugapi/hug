@@ -91,3 +91,26 @@ prompts. They can contain examples, rationale and multiple obligations.
 An inventory entry with a single mapping is still partial coverage.
 A removed requirement appears as a baseline regression, even after deletion
 of its mapping. Review retirements before adopting a new full baseline.
+
+## Check a candidate
+
+Use the candidate environment's interpreter and a separate receipts directory.
+Narrow the first run with `--requirement 304-quote`. Omit the selector for
+the complete pass. Supply the same wheel when reading back a qualified run.
+The wheel check compares package code, extension and CLI bytes against the
+installation and records the wheel SHA-256. A different installed dependency
+or native build can still change behavior. Record build provenance separately.
+
+```sh
+python tools/hope_status.py --verify --suite installed --wheel "$WHEEL" --evidence "$DIR"
+python tools/hope_status.py --verify --suite browser --wheel "$WHEEL" --evidence "$DIR"
+python tools/hope_status.py --wheel "$WHEEL" --evidence "$DIR" --html --json > candidate.json
+```
+
+For mappings under development, `--checkout PATH` reads source and tests from
+an explicit Hug checkout while retaining the verifier's local inventory and
+mappings. Trust both checkouts before executing. Record the verifier revision
+alongside the run. For final qualification run from the integrated checkout
+with its own mappings. A source mismatch is an unavailable environment and
+requires a matching installation. A changed test or implementation requires
+fresh evidence. A passing draft check still leaves the design in Draft.

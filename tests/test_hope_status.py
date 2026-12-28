@@ -186,3 +186,33 @@ class Evidence(unittest.TestCase):
         self.assertEqual(
             self.check("--baseline", "before.json", code=1)["removed"], ["328-double"]
         )
+
+    def test_exact_wheel_compares_installed_code_and_launcher(self):
+        import hashlib
+        import runpy
+        from zipfile import ZipFile
+
+        identify = runpy.run_path(str(SCRIPT))["wheel_identity"]
+        wheel = self.root / "candidate.whl"
+        cli = self.root / "hug"
+        cli.write_bytes(b"launcher")
+        files = {"hug/__init__.py": hashlib.sha256(b"code").hexdigest()}
+        with ZipFile(wheel, "w") as output:
+            output.writestr("hug/__init__.py", b"code")
+            output.writestr("hug-1.data/scripts/hug", b"launcher")
+        self.assertEqual(
+            identify(wheel, files, cli), hashlib.sha256(wheel.read_bytes()).hexdigest()
+        )
+        with self.assertRaises(OSError):
+            identify(wheel, {"hug/__init__.py": "different"}, cli)
+        cli.write_bytes(b"other")
+        with self.assertRaises(OSError):
+            identify(wheel, files, cli)
+
+    def test_changed_test_does_not_retain_its_receipt(self):
+        self.assertEqual(self.state("--verify"), "Verified")
+        self.test.write_text(SOURCE.replace("(2),4", "(2),5"))
+        self.assertEqual(self.state("--requirement", "328-double"), "Stale evidence")
+        (self.root / "unrelated.py").write_text("raise AssertionError")
+        self.test.write_text(SOURCE)
+        self.assertEqual(self.state(), "Verified")

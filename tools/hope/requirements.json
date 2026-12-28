@@ -1219,6 +1219,944 @@
     "gap": "POSIX only."
   },
   {
+    "id": "304-stub-binding",
+    "hope": "304",
+    "section": "Two ways in",
+    "area": "Callables",
+    "category": "normative",
+    "description": "Validate examples after adjacent binding without changing discovery.",
+    "source": [
+      "crates/hug-source/src/parse/adjacent.rs",
+      "crates/hug-source/src/parse.rs",
+      "crates/hug-source/src/lib.rs"
+    ],
+    "suite": "rust",
+    "tests": [
+      "crates/hug-source/tests/adjacent.rs::inspect_validates_examples_after_binding_and_leaves_discovery_alone"
+    ],
+    "gap": ""
+  },
+  {
+    "id": "304-stub-denial",
+    "hope": "304",
+    "section": "Two ways in",
+    "area": "Callables",
+    "category": "normative",
+    "description": "Reject ambiguous, shadowed or incompatible stub evidence.",
+    "source": [
+      "crates/hug-source/src/parse/adjacent.rs",
+      "crates/hug-source/src/parse.rs",
+      "crates/hug-source/src/lib.rs"
+    ],
+    "suite": "rust",
+    "tests": [
+      "crates/hug-source/tests/adjacent.rs::ambiguous_shadowed_or_incompatible_hints_cannot_validate_an_example"
+    ],
+    "gap": ""
+  },
+  {
+    "id": "304-quote",
+    "hope": "304",
+    "section": "One fixture for every adapter",
+    "area": "Callables",
+    "category": "normative",
+    "description": "Inspect and review agree on valid, invalid and restored stub-backed examples without importing.",
+    "source": [
+      "crates/hug-source/src/parse/adjacent.rs",
+      "python/hug/_type_evidence.py",
+      "python/hug/_example_suite.py"
+    ],
+    "suite": "installed",
+    "tests": [
+      "tests/test_adjacent_consistency.py::AdjacentConsistency.test_valid_invalid_and_restored"
+    ],
+    "gap": ""
+  },
+  {
+    "id": "305-ambiguous",
+    "hope": "305",
+    "section": "Where inference stops",
+    "area": "Callables",
+    "category": "normative",
+    "description": "Refuse stale parameter names or ambiguous overloads without guessing.",
+    "source": [
+      "crates/hug-source/src/parse/adjacent.rs",
+      "python/hug/_type_evidence.py"
+    ],
+    "suite": "installed",
+    "tests": [
+      "tests/test_adjacent_consistency.py::AdjacentConsistency.test_stale_or_ambiguous_stub_does_not_select_an_alternative"
+    ],
+    "gap": ""
+  },
+  {
+    "id": "305-inherited",
+    "hope": "305",
+    "section": "Where inference stops",
+    "area": "Callables",
+    "category": "normative",
+    "description": "Specialize each supported subclass independently.",
+    "source": [
+      "python/hug/_type_evidence.py",
+      "python/hug/_installed.py"
+    ],
+    "suite": "installed",
+    "tests": [
+      "tests/test_constructor_evidence.py::ConstructorEvidence.test_inherited_bindings_are_scoped_to_each_subclass"
+    ],
+    "gap": "Direct parameterized bases only."
+  },
+  {
+    "id": "305-shadow",
+    "hope": "305",
+    "section": "Where inference stops",
+    "area": "Callables",
+    "category": "normative",
+    "description": "Respect method shadowing and class type parameters in stubs.",
+    "source": [
+      "python/hug/_type_evidence.py",
+      "python/hug/_installed.py"
+    ],
+    "suite": "installed",
+    "tests": [
+      "tests/test_constructor_evidence.py::ConstructorEvidence.test_class_parameters_and_method_shadowing"
+    ],
+    "gap": ""
+  },
+  {
+    "id": "304-owner",
+    "hope": "304",
+    "section": "What the plan knows",
+    "area": "Callables",
+    "category": "normative",
+    "description": "Select the defining constructor in single inheritance.",
+    "source": [
+      "python/hug/_signatures.py"
+    ],
+    "suite": "installed",
+    "tests": [
+      "tests/test_callable_owners.py::CallableOwners.test_new_and_single_inheritance"
+    ],
+    "gap": ""
+  },
+  {
+    "id": "304-method",
+    "hope": "304",
+    "section": "What the plan knows",
+    "area": "Callables",
+    "category": "normative",
+    "description": "Distinguish compiled bound and unbound method signatures.",
+    "source": [
+      "python/hug/_signatures.py"
+    ],
+    "suite": "installed",
+    "tests": [
+      "tests/test_callable_owners.py::CallableOwners.test_compiled_bound_and_unbound_methods"
+    ],
+    "gap": ""
+  },
+  {
+    "id": "304-replaced",
+    "hope": "304",
+    "section": "What the plan knows",
+    "area": "Callables",
+    "category": "normative",
+    "description": "Do not borrow evidence from an ambiguous or replaced base.",
+    "source": [
+      "python/hug/_signatures.py"
+    ],
+    "suite": "installed",
+    "tests": [
+      "tests/test_callable_owners.py::CallableOwners.test_ambiguous_or_replaced_base_is_not_borrowed"
+    ],
+    "gap": ""
+  },
+  {
+    "id": "320-stub-regression",
+    "hope": "320",
+    "section": "Check one promise through selected adapters",
+    "area": "Adapters",
+    "category": "normative",
+    "description": "Detect a changed implementation across seven stub-backed adapters.",
+    "source": [
+      "python/hug/_example_suite.py",
+      "crates/hug-source/src/parse/adjacent.rs"
+    ],
+    "suite": "installed",
+    "tests": [
+      "tests/test_adjacent_consistency.py::AdjacentConsistency.test_seven_adapters_detect_changed_implementation"
+    ],
+    "gap": "Real rendering is a separate check."
+  },
+  {
+    "id": "interactive-python-objects-aliases",
+    "hope": "interactive-python-objects",
+    "section": "One execution owner",
+    "area": "Objects",
+    "category": "normative",
+    "description": "Preserve receiver aliasing and expire released or reset bindings.",
+    "source": [
+      "python/hug/_objects.py"
+    ],
+    "suite": "installed",
+    "tests": [
+      "tests/test_object_session.py::ObjectTests.test_alias_cycle_release_and_reset"
+    ],
+    "gap": ""
+  },
+  {
+    "id": "interactive-python-objects-revocation",
+    "hope": "interactive-python-objects",
+    "section": "Review and display",
+    "area": "Authority",
+    "category": "normative",
+    "description": "Deny unapproved calls and revoke remembered permission.",
+    "source": [
+      "python/hug/_objects.py"
+    ],
+    "suite": "installed",
+    "tests": [
+      "tests/test_object_session.py::ObjectTests.test_denial_and_lifetime"
+    ],
+    "gap": ""
+  },
+  {
+    "id": "interactive-python-objects-property",
+    "hope": "interactive-python-objects",
+    "section": "Review and display",
+    "area": "Authority",
+    "category": "normative",
+    "description": "Inspect without triggering properties and evaluate only after approval.",
+    "source": [
+      "python/hug/_objects.py"
+    ],
+    "suite": "installed",
+    "tests": [
+      "tests/test_object_session.py::ObjectTests.test_static_inspection_and_approved_property"
+    ],
+    "gap": ""
+  },
+  {
+    "id": "interactive-python-objects-attribute",
+    "hope": "interactive-python-objects",
+    "section": "Review and display",
+    "area": "Authority",
+    "category": "normative",
+    "description": "Require a specific public member selection for evaluation.",
+    "source": [
+      "python/hug/_objects.py"
+    ],
+    "suite": "installed",
+    "tests": [
+      "tests/test_object_session.py::ObjectTests.test_attribute_access_requires_specific_public_selection"
+    ],
+    "gap": ""
+  },
+  {
+    "id": "interactive-python-objects-scope",
+    "hope": "interactive-python-objects",
+    "section": "One execution owner",
+    "area": "Objects",
+    "category": "normative",
+    "description": "Keep grants and references within the owning worker.",
+    "source": [
+      "python/hug/_objects.py",
+      "python/hug/_workspace.py"
+    ],
+    "suite": "installed",
+    "tests": [
+      "tests/test_workspace.py::WorkspaceTests.test_scope_and_grants"
+    ],
+    "gap": ""
+  },
+  {
+    "id": "interactive-python-objects-interruption",
+    "hope": "interactive-python-objects",
+    "section": "One execution owner",
+    "area": "Objects",
+    "category": "normative",
+    "description": "Discard the active worker and stale references on cancellation.",
+    "source": [
+      "python/hug/_objects.py",
+      "python/hug/_workspace.py"
+    ],
+    "suite": "installed",
+    "tests": [
+      "tests/test_workspace.py::WorkspaceTests.test_cancel_discards_process"
+    ],
+    "gap": ""
+  },
+  {
+    "id": "interactive-python-objects-timeout",
+    "hope": "interactive-python-objects",
+    "section": "One execution owner",
+    "area": "Objects",
+    "category": "normative",
+    "description": "Handle timeout and malformed input without automatic retry.",
+    "source": [
+      "python/hug/_objects.py",
+      "python/hug/_workspace.py"
+    ],
+    "suite": "installed",
+    "tests": [
+      "tests/test_workspace.py::WorkspaceTests.test_timeout_and_invalid_input"
+    ],
+    "gap": ""
+  },
+  {
+    "id": "interactive-python-objects-capacity",
+    "hope": "interactive-python-objects",
+    "section": "One execution owner",
+    "area": "Objects",
+    "category": "normative",
+    "description": "Bound live bindings and reject a foreign process.",
+    "source": [
+      "python/hug/_objects.py"
+    ],
+    "suite": "installed",
+    "tests": [
+      "tests/test_object_session.py::ObjectTests.test_limit_and_process"
+    ],
+    "gap": ""
+  },
+  {
+    "id": "interactive-python-objects-busy",
+    "hope": "interactive-python-objects",
+    "section": "One execution owner",
+    "area": "Objects",
+    "category": "normative",
+    "description": "Reject concurrent mutation instead of silently queuing it.",
+    "source": [
+      "python/hug/_objects.py"
+    ],
+    "suite": "installed",
+    "tests": [
+      "tests/test_object_session.py::ObjectTests.test_busy_session_does_not_queue_mutation"
+    ],
+    "gap": ""
+  },
+  {
+    "id": "interactive-python-objects-origin",
+    "hope": "interactive-python-objects",
+    "section": "Review and display",
+    "area": "Authority",
+    "category": "normative",
+    "description": "Require fresh consent after origin changes.",
+    "source": [
+      "python/hug/_objects.py"
+    ],
+    "suite": "installed",
+    "tests": [
+      "tests/test_object_session.py::ObjectTests.test_changed_origin_loses_approval"
+    ],
+    "gap": ""
+  },
+  {
+    "id": "interactive-python-objects-inherited-drift",
+    "hope": "interactive-python-objects",
+    "section": "Review and display",
+    "area": "Authority",
+    "category": "normative",
+    "description": "Reject a changed inherited implementation before first invocation.",
+    "source": [
+      "python/hug/_objects.py"
+    ],
+    "suite": "installed",
+    "tests": [
+      "tests/test_object_review.py::InheritedSourceTests.test_changed_base_before_first_invocation"
+    ],
+    "gap": ""
+  },
+  {
+    "id": "interactive-python-objects-effects",
+    "hope": "interactive-python-objects",
+    "section": "Review and display",
+    "area": "Authority",
+    "category": "normative",
+    "description": "Require a new decision for repeated consequential operations.",
+    "source": [
+      "python/hug/_objects.py"
+    ],
+    "suite": "installed",
+    "tests": [
+      "tests/test_object_review.py::ReviewTests.test_review_effects_before_repeating"
+    ],
+    "gap": ""
+  },
+  {
+    "id": "interactive-python-objects-history",
+    "hope": "interactive-python-objects",
+    "section": "Review and display",
+    "area": "Authority",
+    "category": "normative",
+    "description": "Keep argument values out of failed-operation history.",
+    "source": [
+      "python/hug/_objects.py"
+    ],
+    "suite": "installed",
+    "tests": [
+      "tests/test_object_review.py::ReviewTests.test_failed_step_history_does_not_expose_values"
+    ],
+    "gap": ""
+  },
+  {
+    "id": "interactive-python-objects-suggestions",
+    "hope": "interactive-python-objects",
+    "section": "Review and display",
+    "area": "Callables",
+    "category": "normative",
+    "description": "Suggest method inputs without evaluating annotations or descriptors.",
+    "source": [
+      "python/hug/_object_suggestions.py"
+    ],
+    "suite": "installed",
+    "tests": [
+      "tests/test_object_review.py::SuggestionTests.test_static_suggestions"
+    ],
+    "gap": ""
+  },
+  {
+    "id": "interactive-python-objects-inert",
+    "hope": "interactive-python-objects",
+    "section": "Review and display",
+    "area": "Presentation",
+    "category": "normative",
+    "description": "Avoid unknown hooks, bound cyclic previews and leave iterators untouched.",
+    "source": [
+      "python/hug/_presentation_objects.py"
+    ],
+    "suite": "installed",
+    "tests": [
+      "tests/test_workspace.py::PresentationTests.test_inert_bounded_values"
+    ],
+    "gap": ""
+  },
+  {
+    "id": "interactive-python-objects-fields",
+    "hope": "interactive-python-objects",
+    "section": "Review and display",
+    "area": "Presentation",
+    "category": "normative",
+    "description": "Present named tuple and dataclass fields with bounded row sampling.",
+    "source": [
+      "python/hug/_presentation_objects.py"
+    ],
+    "suite": "installed",
+    "tests": [
+      "tests/test_workspace.py::PresentationTests.test_records"
+    ],
+    "gap": ""
+  },
+  {
+    "id": "interactive-python-objects-adapters",
+    "hope": "interactive-python-objects",
+    "section": "Review and display",
+    "area": "Presentation",
+    "category": "normative",
+    "description": "Exercise array, table, quantity, Rich, BeautifulSoup, template and Pydantic previews.",
+    "source": [
+      "python/hug/_presentation_objects.py"
+    ],
+    "suite": "installed",
+    "tests": [
+      "tests/test_workspace.py::PresentationTests.test_optional_adapters"
+    ],
+    "gap": ""
+  },
+  {
+    "id": "python-operation-export-pillow",
+    "hope": "python-operation-export",
+    "section": "Acceptance",
+    "area": "Composition",
+    "category": "normative",
+    "description": "Preserve Pillow identity, independent resize and mutation through pixel-equivalent replay.",
+    "source": [
+      "python/hug/_objects.py"
+    ],
+    "suite": "installed",
+    "tests": [
+      "tests/test_object_session.py::ObjectTests.test_pillow"
+    ],
+    "gap": ""
+  },
+  {
+    "id": "python-operation-export-preview",
+    "hope": "python-operation-export",
+    "section": "Acceptance",
+    "area": "Composition",
+    "category": "normative",
+    "description": "Reuse an image and independently replay the worker export.",
+    "source": [
+      "python/hug/_objects.py",
+      "python/hug/_workspace.py",
+      "python/hug/_presentation_objects.py"
+    ],
+    "suite": "installed",
+    "tests": [
+      "tests/test_workspace.py::WorkspaceTests.test_pillow_reuse_and_export"
+    ],
+    "gap": ""
+  },
+  {
+    "id": "python-operation-export-counter",
+    "hope": "python-operation-export",
+    "section": "Record data dependencies",
+    "area": "Composition",
+    "category": "normative",
+    "description": "Replay a Counter update that returns None and retains its receiver.",
+    "source": [
+      "python/hug/_objects.py"
+    ],
+    "suite": "installed",
+    "tests": [
+      "tests/test_object_session.py::ObjectTests.test_counter"
+    ],
+    "gap": ""
+  },
+  {
+    "id": "python-operation-export-date",
+    "hope": "python-operation-export",
+    "section": "Record data dependencies",
+    "area": "Composition",
+    "category": "normative",
+    "description": "Replay leap-day method results and an independent replacement.",
+    "source": [
+      "python/hug/_objects.py"
+    ],
+    "suite": "installed",
+    "tests": [
+      "tests/test_object_session.py::ObjectTests.test_leap_day"
+    ],
+    "gap": ""
+  },
+  {
+    "id": "python-operation-export-path",
+    "hope": "python-operation-export",
+    "section": "Record data dependencies",
+    "area": "Composition",
+    "category": "normative",
+    "description": "Preserve a path while creating and replaying a changed suffix.",
+    "source": [
+      "python/hug/_objects.py"
+    ],
+    "suite": "installed",
+    "tests": [
+      "tests/test_object_session.py::ObjectTests.test_path"
+    ],
+    "gap": ""
+  },
+  {
+    "id": "python-operation-export-table",
+    "hope": "python-operation-export",
+    "section": "Record data dependencies",
+    "area": "Composition",
+    "category": "normative",
+    "description": "Replay JSON to DataFrame sorting, column selection and summary.",
+    "source": [
+      "python/hug/_objects.py"
+    ],
+    "suite": "installed",
+    "tests": [
+      "tests/test_object_session.py::ObjectTests.test_data_frame"
+    ],
+    "gap": ""
+  },
+  {
+    "id": "python-operation-export-quantity",
+    "hope": "python-operation-export",
+    "section": "Record data dependencies",
+    "area": "Composition",
+    "category": "normative",
+    "description": "Convert units, reuse a quantity twice and replay the result.",
+    "source": [
+      "python/hug/_objects.py"
+    ],
+    "suite": "installed",
+    "tests": [
+      "tests/test_object_session.py::ObjectTests.test_quantity"
+    ],
+    "gap": ""
+  },
+  {
+    "id": "python-operation-export-failure",
+    "hope": "python-operation-export",
+    "section": "Record data dependencies",
+    "area": "Composition",
+    "category": "normative",
+    "description": "Block inaccurate replay after a failed mutation.",
+    "source": [
+      "python/hug/_objects.py"
+    ],
+    "suite": "installed",
+    "tests": [
+      "tests/test_object_session.py::ObjectTests.test_failed_mutation_blocks_inaccurate_export"
+    ],
+    "gap": ""
+  },
+  {
+    "id": "python-operation-export-literal",
+    "hope": "python-operation-export",
+    "section": "Record data dependencies",
+    "area": "Authoring",
+    "category": "normative",
+    "description": "Preserve quoted literals and allow editing emitted Python.",
+    "source": [
+      "python/hug/_objects.py"
+    ],
+    "suite": "installed",
+    "tests": [
+      "tests/test_object_session.py::ObjectTests.test_edit_source_and_quote_literals"
+    ],
+    "gap": ""
+  },
+  {
+    "id": "python-operation-export-budget",
+    "hope": "python-operation-export",
+    "section": "Record data dependencies",
+    "area": "Authoring",
+    "category": "normative",
+    "description": "Enforce export limits before performing a mutation.",
+    "source": [
+      "python/hug/_objects.py"
+    ],
+    "suite": "installed",
+    "tests": [
+      "tests/test_object_session.py::ObjectTests.test_source_budget_checked_before_mutation"
+    ],
+    "gap": ""
+  },
+  {
+    "id": "python-operation-export-credentials",
+    "hope": "python-operation-export",
+    "section": "Record data dependencies",
+    "area": "Authority",
+    "category": "normative",
+    "description": "Reject sensitive argument positions and recognizable embedded credentials.",
+    "source": [
+      "python/hug/_objects.py"
+    ],
+    "suite": "installed",
+    "tests": [
+      "tests/test_object_review.py::ReviewTests.test_sensitive_positions",
+      "tests/test_object_review.py::ReviewTests.test_embedded_credentials"
+    ],
+    "gap": ""
+  },
+  {
+    "id": "330-object-review",
+    "hope": "330",
+    "section": "Which side enforces a rule?",
+    "area": "Flutter",
+    "category": "normative",
+    "description": "Keep Flutter history, suggestions and attribute evaluation deliberate.",
+    "source": [
+      "flutter/lib/object_workspace.dart"
+    ],
+    "suite": "flutter",
+    "tests": [
+      "flutter/test/object_workspace_test.dart::history, keyword suggestions and attribute approval are deliberate"
+    ],
+    "gap": "Widget check only."
+  },
+  {
+    "id": "330-object-export",
+    "hope": "330",
+    "section": "Evidence",
+    "area": "Flutter",
+    "category": "normative",
+    "description": "Reuse the receiver and require explicit export and approval.",
+    "source": [
+      "flutter/lib/object_workspace.dart"
+    ],
+    "suite": "flutter",
+    "tests": [
+      "flutter/test/object_workspace_test.dart::no implicit approval, reuses the receiver, exports only on request"
+    ],
+    "gap": "Widget check only."
+  },
+  {
+    "id": "330-object-narrow",
+    "hope": "330",
+    "section": "One application across device sizes",
+    "area": "Flutter",
+    "category": "normative",
+    "description": "Keep input errors editable and live references usable in a narrow view.",
+    "source": [
+      "flutter/lib/object_workspace.dart"
+    ],
+    "suite": "flutter",
+    "tests": [
+      "flutter/test/object_workspace_test.dart::narrow layout, editable input errors and live reference arguments"
+    ],
+    "gap": "Widget check only."
+  },
+  {
+    "id": "336-workspace",
+    "hope": "336",
+    "section": "Interaction contract",
+    "area": "Terminal",
+    "category": "normative",
+    "description": "Separate browsing, workspace selection and one-shot execution.",
+    "source": [
+      "python/hug/_tui_explorer.py",
+      "python/hug/_tui_objects.py"
+    ],
+    "suite": "installed",
+    "tests": [
+      "tests/test_terminal_objects.py::TerminalObjects.test_browse_only_and_one_shot_are_separate"
+    ],
+    "gap": "Controller fixture only."
+  },
+  {
+    "id": "336-deny",
+    "hope": "336",
+    "section": "Trust and packaging",
+    "area": "Terminal",
+    "category": "normative",
+    "description": "Never submit invalid JSON or denied terminal requests.",
+    "source": [
+      "python/hug/_tui_objects.py"
+    ],
+    "suite": "installed",
+    "tests": [
+      "tests/test_terminal_objects.py::TerminalObjects.test_bad_json_and_denial_never_send"
+    ],
+    "gap": "Controller fixture only."
+  },
+  {
+    "id": "336-retry",
+    "hope": "336",
+    "section": "Interaction contract",
+    "area": "Terminal",
+    "category": "normative",
+    "description": "Retain date inputs after a failed method without retrying.",
+    "source": [
+      "python/hug/_tui_objects.py"
+    ],
+    "suite": "installed",
+    "tests": [
+      "tests/test_terminal_objects.py::TerminalObjects.test_date_method_failure_keeps_inputs_without_retry"
+    ],
+    "gap": "Controller fixture only."
+  },
+  {
+    "id": "336-export",
+    "hope": "336",
+    "section": "Interaction contract",
+    "area": "Terminal",
+    "category": "normative",
+    "description": "Export a date sequence and release the selection.",
+    "source": [
+      "python/hug/_tui_objects.py",
+      "python/hug/_workspace.py"
+    ],
+    "suite": "installed",
+    "tests": [
+      "tests/test_terminal_objects.py::TerminalObjects.test_date_export_and_release"
+    ],
+    "gap": "Controller fixture with a live worker."
+  },
+  {
+    "id": "336-attribute",
+    "hope": "336",
+    "section": "Trust and packaging",
+    "area": "Terminal",
+    "category": "normative",
+    "description": "Require separate one-time terminal approval for attribute evaluation.",
+    "source": [
+      "python/hug/_tui_objects.py"
+    ],
+    "suite": "installed",
+    "tests": [
+      "tests/test_terminal_objects.py::TerminalObjects.test_attribute_requires_separate_one_time_review"
+    ],
+    "gap": "Controller fixture only."
+  },
+  {
+    "id": "standalone-application-distribution-resources",
+    "hope": "standalone-application-distribution",
+    "section": "Distribution contract",
+    "area": "Packaging",
+    "category": "normative",
+    "description": "Keep explicit resources and refuse destination replacement.",
+    "source": [
+      "python/hug/_portable.py",
+      "python/hug/_bundle.py"
+    ],
+    "suite": "installed",
+    "tests": [
+      "tests/test_portable_build.py::Portable.test_clean_copy_and_explicit_resources"
+    ],
+    "gap": "Installer mocked. Verify a recipient independently."
+  },
+  {
+    "id": "standalone-application-distribution-boundaries",
+    "hope": "standalone-application-distribution",
+    "section": "Distribution contract",
+    "area": "Packaging",
+    "category": "normative",
+    "description": "Refuse linked content and unrelated installed packages.",
+    "source": [
+      "python/hug/_portable.py"
+    ],
+    "suite": "installed",
+    "tests": [
+      "tests/test_portable_build.py::Portable.test_reject_outside_link_and_unrelated_packages"
+    ],
+    "gap": ""
+  },
+  {
+    "id": "standalone-application-distribution-cleanup",
+    "hope": "standalone-application-distribution",
+    "section": "Distribution contract",
+    "area": "Packaging",
+    "category": "normative",
+    "description": "Clean only new output after installation failure.",
+    "source": [
+      "python/hug/_portable.py"
+    ],
+    "suite": "installed",
+    "tests": [
+      "tests/test_portable_build.py::Portable.test_install_failure_cleans_new_tree"
+    ],
+    "gap": ""
+  },
+  {
+    "id": "333-studio",
+    "hope": "333",
+    "section": "Prove both directions",
+    "area": "Studio",
+    "category": "guidance",
+    "description": "Compare Studio and Core without importing the selected project.",
+    "source": [
+      "designer/tools/check_form.py",
+      "python/hug/_type_evidence.py"
+    ],
+    "suite": "installed",
+    "tests": [
+      "tests/test_studio_compatibility.py::StudioCompatibility.test_inert_projection_and_disagreement"
+    ],
+    "gap": "Requires a compatible Studio wheel."
+  },
+  {
+    "id": "333-wrapper",
+    "hope": "333",
+    "section": "Prove both directions",
+    "area": "Studio",
+    "category": "guidance",
+    "description": "Reopen a reviewed library wrapper in Studio.",
+    "source": [
+      "designer/tools/check_form.py",
+      "python/hug/_adapt.py"
+    ],
+    "suite": "installed",
+    "tests": [
+      "tests/test_studio_compatibility.py::StudioCompatibility.test_installed_declaration_to_reviewed_wrapper"
+    ],
+    "gap": "Requires a compatible Studio wheel."
+  },
+  {
+    "id": "316-market",
+    "hope": "316",
+    "section": "A later edit with consequences",
+    "area": "Applications",
+    "category": "guidance",
+    "description": "Transfer a data explorer and independently check a reviewed export.",
+    "source": [
+      "examples/data_explorer/explorer.py",
+      "examples/data_explorer/sales.csv",
+      "python/hug/_bundle.py"
+    ],
+    "suite": "installed",
+    "tests": [
+      "tests/test_workshop_transfers.py::References.test_market"
+    ],
+    "gap": "Source bundle only."
+  },
+  {
+    "id": "316-landscape",
+    "hope": "316",
+    "section": "A later edit with consequences",
+    "area": "Applications",
+    "category": "guidance",
+    "description": "Transfer the image workshop and compare replayed pixels without overwriting prior output.",
+    "source": [
+      "examples/image_workshop/workshop.py",
+      "python/hug/_bundle.py"
+    ],
+    "suite": "installed",
+    "tests": [
+      "tests/test_workshop_transfers.py::References.test_landscape"
+    ],
+    "gap": "Source bundle only."
+  },
+  {
+    "id": "328-conditional",
+    "hope": "328",
+    "section": "Find the right code",
+    "area": "Discovery",
+    "category": "normative",
+    "description": "Only bind matching conditional re-exports with a confirmed live owner.",
+    "source": [
+      "python/hug/_installed.py",
+      "python/hug/_installed_call.py"
+    ],
+    "suite": "installed",
+    "tests": [
+      "tests/test_installed_aliases.py::InstalledAliases.test_conditional_reexport_requires_matching_declarations_and_live_owner"
+    ],
+    "gap": ""
+  },
+  {
+    "id": "328-cache",
+    "hope": "328",
+    "section": "Find the right code",
+    "area": "Discovery",
+    "category": "normative",
+    "description": "Refresh review when conditional alias evidence changes.",
+    "source": [
+      "python/hug/_installed.py",
+      "python/hug/_installed_call.py"
+    ],
+    "suite": "installed",
+    "tests": [
+      "tests/test_installed_aliases.py::InstalledAliases.test_conditional_cache_and_revision"
+    ],
+    "gap": ""
+  },
+  {
+    "id": "336-history",
+    "hope": "336",
+    "section": "Trust and packaging",
+    "area": "Terminal",
+    "category": "normative",
+    "description": "Hide argument values in history and expose only suggestion labels.",
+    "source": [
+      "python/hug/_tui_objects.py"
+    ],
+    "suite": "installed",
+    "tests": [
+      "tests/test_terminal_objects.py::TerminalObjects.test_history_excludes_inputs_and_suggestions_show_labels_only"
+    ],
+    "gap": "Controller fixture only."
+  },
+  {
+    "id": "336-reuse",
+    "hope": "336",
+    "section": "Interaction contract",
+    "area": "Terminal",
+    "category": "normative",
+    "description": "Reuse an earlier result and revoke terminal session approval.",
+    "source": [
+      "python/hug/_tui_objects.py"
+    ],
+    "suite": "installed",
+    "tests": [
+      "tests/test_terminal_objects.py::TerminalObjects.test_append_retained_value_and_revoke_session"
+    ],
+    "gap": "Controller fixture only."
+  },
+  {
     "id": "0-index",
     "hope": "0",
     "section": "Reading the record",

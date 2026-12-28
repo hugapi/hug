@@ -16,6 +16,7 @@ from collections import Counter
 from datetime import UTC, datetime
 from html import escape
 from pathlib import Path
+from zipfile import BadZipFile, ZipFile
 
 ROOT = Path(__file__).resolve().parents[1]
 DATA = ROOT / "tools/hope"
@@ -92,7 +93,30 @@ def fingerprint(row, proposal):
     }
 
 
-def installed(row):
+def wheel_identity(path, files, binary):
+    """Require exact package code, extension and launcher matches."""
+    with ZipFile(path) as wheel:
+        names = wheel.namelist()
+        packages = {
+            name: digest(wheel.read(name))
+            for name in names
+            if name.startswith("hug/")
+            and Path(name).suffix in (".py", ".so", ".pyd", ".pyi")
+        }
+        scripts = [
+            name for name in names if name.endswith(".data/scripts/" + binary.name)
+        ]
+        if (
+            not packages
+            or len(scripts) != 1
+            or digest(wheel.read(scripts[0])) != digest(binary.read_bytes())
+            or packages != {n: h for n, h in files.items() if n.startswith("hug/")}
+        ):
+            raise OSError("Installed Hug does not match the selected wheel")
+    return digest(path.read_bytes())
+
+
+def installed(row, wheel):
     dist = importlib.metadata.distribution("hug")
     files = {}
     for f in dist.files or []:
@@ -109,7 +133,9 @@ def installed(row):
             local(name).read_bytes()
         ):
             raise OSError(f"Installed source differs from {name}")
-    if not any("hug/_native." in f for f in files):
+    if not any(
+        f.startswith("hug/_native.") and f.endswith((".so", ".pyd")) for f in files
+    ):
         raise OSError("Missing Hug native extension")
     binary = Path(sys.executable).with_name("hug.exe" if os.name == "nt" else "hug")
     if not binary.is_file() or digest(binary.read_bytes()) not in files.values():
@@ -118,6 +144,7 @@ def installed(row):
         importlib.metadata.distribution("playwright")
     return {
         "hug": dist.version,
+        "wheel_sha256": wheel_identity(wheel, files, binary) if wheel else None,
         "installed_sha256": digest(encode(files).encode()),
         "cli_sha256": digest(binary.read_bytes()),
     }
@@ -245,16 +272,16 @@ def outcome(results):
     return PASS if states == {PASS} else "Contradictory evidence"
 
 
-def verify(row, inputs):
+def verify(row, inputs, wheel):
     revision = subprocess.check_output(
         ["git", "rev-parse", "HEAD"], cwd=ROOT, text=True
     ).strip()
     artifact = {}
     try:
         if row["suite"] in ("installed", "browser"):
-            artifact = installed(row)
+            artifact = installed(row, wheel)
         results = [run_test(row["suite"], test) for test in row["tests"]]
-    except (OSError, importlib.metadata.PackageNotFoundError) as exc:
+    except (OSError, BadZipFile, importlib.metadata.PackageNotFoundError) as exc:
         results = [
             {"test": test, "state": UNAVAILABLE, "reason": str(exc)}
             for test in row["tests"]
@@ -324,7 +351,7 @@ def evaluate(row, proposal, args):
     if not row["tests"] and (row["suite"] != "manual" or receipt is None):
         return row["state"], None, ""
     if args.verify and row["tests"]:
-        receipt = verify(row, inputs)
+        receipt = verify(row, inputs, args.wheel)
         path.parent.mkdir(parents=True, exist_ok=True)
         with tempfile.NamedTemporaryFile(
             "w", dir=path.parent, delete=False, encoding="utf8"
@@ -350,6 +377,13 @@ def evaluate(row, proposal, args):
         and not receipt.get("artifact", {}).get("installed_sha256")
     ):
         return "Contradictory evidence", receipt, "Missing installed artifact identity"
+    if (
+        args.wheel
+        and row["suite"] in ("installed", "browser")
+        and receipt.get("state") == PASS
+        and receipt["artifact"].get("wheel_sha256") != digest(args.wheel.read_bytes())
+    ):
+        return STALE, receipt, "Verify this exact wheel before qualifying the candidate"
     results = receipt["results"]
     if (
         [r["test"] for r in results] != row["tests"]
@@ -360,7 +394,8 @@ def evaluate(row, proposal, args):
         )
     ):
         return "Contradictory evidence", receipt, "Inconsistent test outcomes"
-    return receipt["state"], receipt, ""
+    reasons = sorted({r["reason"] for r in results if r.get("reason")})
+    return receipt["state"], receipt, " · ".join(reasons)
 
 
 def dashboard(report):
@@ -465,6 +500,7 @@ document.oninput=filter;filter();
 
 
 def main():
+    global ROOT
     p = argparse.ArgumentParser(description=__doc__)
     p.add_argument(
         "--manual-template",
@@ -472,6 +508,21 @@ def main():
         help="Print a blank observation record with current input hashes",
     )
     p.add_argument("--hope", action="append")
+    p.add_argument(
+        "--requirement",
+        action="append",
+        help="Select one or more stable requirement IDs",
+    )
+    p.add_argument(
+        "--checkout",
+        type=Path,
+        help="Read source and tests from another trusted Hug checkout",
+    )
+    p.add_argument(
+        "--wheel",
+        type=Path,
+        help="Require this exact installed Hug wheel for installed and browser checks",
+    )
     p.add_argument("--suite", choices=SUITES, action="append")
     p.add_argument(
         "--verify",
@@ -491,10 +542,16 @@ def main():
         help="Compare selected canonical files with a local HOPE checkout",
     )
     p.add_argument("--baseline", type=Path, help="Previous JSON report")
-    p.add_argument("--evidence", type=Path, default=ROOT / "target/hope/receipts")
+    p.add_argument("--evidence", type=Path)
     args = p.parse_args()
+    if args.checkout:
+        ROOT = args.checkout.resolve(strict=True)
+    if args.evidence is None:
+        args.evidence = ROOT / "target/hope/receipts"
     inventory = read(DATA / "inventory.json")
     mappings = read(DATA / "requirements.json")
+    if args.requirement and set(args.requirement) - {r["id"] for r in mappings}:
+        p.error("Unknown requirement")
     if args.manual_template:
         row = next(
             (
@@ -572,7 +629,9 @@ def main():
             p.error(f"Invalid mapping {key}")
         seen.add(key)
         if (
-            args.hope
+            args.requirement
+            and key not in args.requirement
+            or args.hope
             and row["hope"] not in args.hope
             or args.suite
             and row["suite"] not in args.suite
@@ -615,6 +674,7 @@ def main():
         key
         for key, r in previous.items()
         if key not in seen
+        and (not args.requirement or key in args.requirement)
         and (not args.hope or r["hope"] in args.hope)
         and (not args.suite or r["suite"] in args.suite)
     )
