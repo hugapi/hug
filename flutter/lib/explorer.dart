@@ -571,7 +571,7 @@ class _LibraryExplorerState extends State<LibraryExplorer>
     return Title(
       title: '$title · Hug',
       color: theme.colorScheme.primary,
-      child: _browser(theme),
+      child: LayoutBuilder(builder: (_, box) => _browser(theme, box)),
     );
   }
 
@@ -582,7 +582,9 @@ class _LibraryExplorerState extends State<LibraryExplorer>
       baseOffset: 0,
       extentOffset: controller.text.length,
     );
-    (module == null ? moduleSearch : symbolSearch).requestFocus();
+    final search = module == null ? moduleSearch : symbolSearch;
+    search.requestFocus();
+    if (search.context case final field?) Scrollable.ensureVisible(field);
   }
 
   void _workspace() {
@@ -693,11 +695,129 @@ class _LibraryExplorerState extends State<LibraryExplorer>
     }
   }
 
-  Widget _browser(ThemeData theme) {
+  Widget _browser(ThemeData theme, BoxConstraints box) {
+    final wide = box.maxWidth >= 1050;
+    final split = box.maxWidth >= 700;
+    final showModules = module == null || wide;
+    final showSymbols = module != null && (symbol == null || split);
+    final compact = box.maxWidth < 540;
     final back = symbol != null || module != null || package.isNotEmpty;
+    final header = Material(
+      color: theme.colorScheme.surface,
+      child: Padding(
+        padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 10),
+        child: Wrap(
+          alignment: WrapAlignment.spaceBetween,
+          crossAxisAlignment: WrapCrossAlignment.center,
+          children: [
+            Row(
+              mainAxisSize: MainAxisSize.min,
+              children: [
+                if (back)
+                  _iconAction(
+                    onPressed: busy ? null : _back,
+                    label: 'Back',
+                    icon: Icons.arrow_back,
+                  )
+                else
+                  Icon(
+                    Icons.local_library_outlined,
+                    color: theme.colorScheme.primary,
+                  ),
+                const SizedBox(width: 12),
+                Flexible(
+                  child: Semantics(
+                    container: true,
+                    headingLevel: 1,
+                    child: Text(
+                      title,
+                      style: compact
+                          ? theme.textTheme.titleMedium
+                          : theme.textTheme.titleLarge,
+                    ),
+                  ),
+                ),
+              ],
+            ),
+            Wrap(
+              crossAxisAlignment: WrapCrossAlignment.center,
+              children: [
+                // Keep each button's focus and accessibility identity when
+                // Back and Modules disappear together on catalog return.
+                if (inventory['workspace'] == true)
+                  if (!split)
+                    _iconAction(
+                      label: 'Launcher',
+                      icon: Icons.apps,
+                      onPressed: busy ? null : _launcher,
+                    )
+                  else
+                    TextButton.icon(
+                      key: const ValueKey('Launcher'),
+                      icon: const Icon(Icons.apps),
+                      label: const Text('Launcher'),
+                      onPressed: busy ? null : _launcher,
+                    ),
+                if (inventory['workspace'] == true && compact)
+                  _iconAction(
+                    label: 'Objects',
+                    icon: Icons.layers_outlined,
+                    onPressed: busy ? null : _workspace,
+                  )
+                else if (inventory['workspace'] == true)
+                  TextButton.icon(
+                    key: const ValueKey('Objects'),
+                    icon: const Icon(Icons.layers_outlined),
+                    label: const Text('Objects'),
+                    onPressed: busy ? null : _workspace,
+                  ),
+                if (kept != null)
+                  _iconAction(
+                    label: 'Forget result from ${kept!.source}',
+                    onPressed: () => setState(() => kept = null),
+                    icon: Icons.bookmark_remove_outlined,
+                  ),
+                if (runs.isNotEmpty && module == null && !split)
+                  PopupMenuButton<(String, String)>(
+                    tooltip: 'Recently run',
+                    icon: const Icon(Icons.history),
+                    enabled: !busy,
+                    onSelected: (target) =>
+                        _describe(target.$1, initial: target.$2),
+                    itemBuilder: (_) => [
+                      for (final target in runs)
+                        PopupMenuItem(
+                          value: target,
+                          child: Text('${target.$1}.${target.$2}'),
+                        ),
+                    ],
+                  ),
+                if (module != null &&
+                    (inventory['workspace'] != true || !compact))
+                  TextButton.icon(
+                    key: const ValueKey('Modules'),
+                    onPressed: busy
+                        ? null
+                        : () => setState(() {
+                            _clear();
+                            module = null;
+                            modules.clear();
+                            _focus(moduleSearch);
+                            package = '';
+                            kind = null;
+                          }),
+                    icon: const Icon(Icons.apps),
+                    label: const Text('Modules'),
+                  ),
+              ],
+            ),
+          ],
+        ),
+      ),
+    );
     return CallbackShortcuts(
       bindings: {
-        if (symbol == null || MediaQuery.sizeOf(context).width >= 700)
+        if (symbol == null || split)
           const SingleActivator(LogicalKeyboardKey.keyF, control: true):
               _search,
         if (output != null && (output!['error'] ?? '') == '')
@@ -708,103 +828,18 @@ class _LibraryExplorerState extends State<LibraryExplorer>
         if (back) const SingleActivator(LogicalKeyboardKey.escape): _back,
       },
       child: Column(
+        crossAxisAlignment: CrossAxisAlignment.stretch,
         children: [
-          Material(
-            color: theme.colorScheme.surface,
-            child: Padding(
-              padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 10),
-              child: Row(
+          // Leave a usable search pane when the keyboard shortens the view.
+          ConstrainedBox(
+            constraints: BoxConstraints(maxHeight: box.maxHeight / 2),
+            child: SingleChildScrollView(
+              primary: false,
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.stretch,
                 children: [
-                  if (back)
-                    _iconAction(
-                      onPressed: busy ? null : _back,
-                      label: 'Back',
-                      icon: Icons.arrow_back,
-                    )
-                  else
-                    Icon(
-                      Icons.local_library_outlined,
-                      color: theme.colorScheme.primary,
-                    ),
-                  const SizedBox(width: 12),
-                  Expanded(
-                    child: Semantics(
-                      container: true,
-                      headingLevel: 1,
-                      child: Text(title, style: theme.textTheme.titleLarge),
-                    ),
-                  ),
-                  // Keep each button's focus and accessibility identity when
-                  // Back and Modules disappear together on catalog return.
-                  if (inventory['workspace'] == true)
-                    if (MediaQuery.sizeOf(context).width < 700)
-                      _iconAction(
-                        label: 'Launcher',
-                        icon: Icons.apps,
-                        onPressed: busy ? null : _launcher,
-                      )
-                    else
-                      TextButton.icon(
-                        key: const ValueKey('Launcher'),
-                        icon: const Icon(Icons.apps),
-                        label: const Text('Launcher'),
-                        onPressed: busy ? null : _launcher,
-                      ),
-                  if (inventory['workspace'] == true &&
-                      MediaQuery.sizeOf(context).width < 540)
-                    _iconAction(
-                      label: 'Objects',
-                      icon: Icons.layers_outlined,
-                      onPressed: busy ? null : _workspace,
-                    )
-                  else if (inventory['workspace'] == true)
-                    TextButton.icon(
-                      key: const ValueKey('Objects'),
-                      icon: const Icon(Icons.layers_outlined),
-                      label: const Text('Objects'),
-                      onPressed: busy ? null : _workspace,
-                    ),
-                  if (kept != null)
-                    _iconAction(
-                      label: 'Forget result from ${kept!.source}',
-                      onPressed: () => setState(() => kept = null),
-                      icon: Icons.bookmark_remove_outlined,
-                    ),
-                  if (runs.isNotEmpty &&
-                      module == null &&
-                      MediaQuery.sizeOf(context).width < 700)
-                    PopupMenuButton<(String, String)>(
-                      tooltip: 'Recently run',
-                      icon: const Icon(Icons.history),
-                      enabled: !busy,
-                      onSelected: (target) =>
-                          _describe(target.$1, initial: target.$2),
-                      itemBuilder: (_) => [
-                        for (final target in runs)
-                          PopupMenuItem(
-                            value: target,
-                            child: Text('${target.$1}.${target.$2}'),
-                          ),
-                      ],
-                    ),
-                  if (module != null &&
-                      (inventory['workspace'] != true ||
-                          MediaQuery.sizeOf(context).width >= 540))
-                    TextButton.icon(
-                      key: const ValueKey('Modules'),
-                      onPressed: busy
-                          ? null
-                          : () => setState(() {
-                              _clear();
-                              module = null;
-                              modules.clear();
-                              _focus(moduleSearch);
-                              package = '';
-                              kind = null;
-                            }),
-                      icon: const Icon(Icons.apps),
-                      label: const Text('Modules'),
-                    ),
+                  header,
+                  if (error != null && error!.isNotEmpty) _notice(error!, true),
                 ],
               ),
             ),
@@ -813,36 +848,27 @@ class _LibraryExplorerState extends State<LibraryExplorer>
             const LinearProgressIndicator()
           else
             const Divider(height: 4),
-          if (error != null && error!.isNotEmpty) _notice(error!, true),
           Expanded(
-            child: LayoutBuilder(
-              builder: (context, box) {
-                final wide = box.maxWidth >= 1050;
-                final split = box.maxWidth >= 700;
-                final showModules = module == null || wide;
-                final showSymbols = module != null && (symbol == null || split);
-                // Traverse a whole pane before the next. The default reading
-                // order otherwise interleaves rows across all three columns.
-                return Row(
-                  crossAxisAlignment: CrossAxisAlignment.stretch,
-                  children: [
-                    if (showModules)
-                      SizedBox(
-                        width: split ? (wide ? 270 : 290) : box.maxWidth,
-                        child: FocusTraversalGroup(child: _index(true)),
-                      ),
-                    if (showModules && split) const VerticalDivider(width: 1),
-                    if (showSymbols)
-                      SizedBox(
-                        width: split ? 280 : box.maxWidth,
-                        child: FocusTraversalGroup(child: _index(false)),
-                      ),
-                    if (showSymbols && split) const VerticalDivider(width: 1),
-                    if (symbol != null || split)
-                      Expanded(child: FocusTraversalGroup(child: _detail())),
-                  ],
-                );
-              },
+            // Traverse a whole pane before the next. The default reading
+            // order otherwise interleaves rows across all three columns.
+            child: Row(
+              crossAxisAlignment: CrossAxisAlignment.stretch,
+              children: [
+                if (showModules)
+                  SizedBox(
+                    width: split ? (wide ? 270 : 290) : box.maxWidth,
+                    child: FocusTraversalGroup(child: _index(true, split)),
+                  ),
+                if (showModules && split) const VerticalDivider(width: 1),
+                if (showSymbols)
+                  SizedBox(
+                    width: split ? 280 : box.maxWidth,
+                    child: FocusTraversalGroup(child: _index(false, split)),
+                  ),
+                if (showSymbols && split) const VerticalDivider(width: 1),
+                if (symbol != null || split)
+                  Expanded(child: FocusTraversalGroup(child: _detail())),
+              ],
             ),
           ),
         ],
@@ -932,7 +958,9 @@ class _LibraryExplorerState extends State<LibraryExplorer>
     });
   }
 
-  Widget _index(bool library) {
+  Widget _index(bool library, bool split) {
+    final includeChildren =
+        !library && external && (module?['children'] as List? ?? []).isNotEmpty;
     final controller = library ? modules : symbols;
     final query = controller.text.trim().toLowerCase();
     final items = _matches(library, query);
@@ -957,47 +985,44 @@ class _LibraryExplorerState extends State<LibraryExplorer>
       }
     }
 
-    return Column(
+    final search = Padding(
+      padding: const EdgeInsets.fromLTRB(14, 16, 14, 8),
+      child: _catalogSearch(
+        context,
+        label: library
+            ? 'Search modules'
+            : includeChildren
+            ? 'Search symbols and modules'
+            : 'Search symbols',
+        focusNode: library ? moduleSearch : symbolSearch,
+        autofocus: library && module == null,
+        controller: controller,
+        suffixIcon: controller.text.isEmpty
+            ? null
+            : _iconAction(
+                label: 'Clear search',
+                icon: Icons.close,
+                onPressed: () {
+                  setState(controller.clear);
+                  (library ? moduleSearch : symbolSearch).requestFocus();
+                },
+              ),
+        onChanged: (_) => setState(() {}),
+        onSubmitted: (value) {
+          // A fast Enter can arrive before the next search frame.
+          final matches = _matches(library, value.trim().toLowerCase());
+          if (matches.isNotEmpty) {
+            choose(matches.first);
+          } else {
+            (library ? moduleSearch : symbolSearch).requestFocus();
+          }
+        },
+      ),
+    );
+    final controls = Column(
       crossAxisAlignment: CrossAxisAlignment.stretch,
       children: [
-        Padding(
-          padding: const EdgeInsets.fromLTRB(14, 16, 14, 8),
-          child: TextField(
-            focusNode: library ? moduleSearch : symbolSearch,
-            autofocus: library && module == null,
-            controller: controller,
-            decoration: InputDecoration(
-              labelText: library
-                  ? 'Search modules'
-                  : external && (module?['children'] as List? ?? []).isNotEmpty
-                  ? 'Search symbols and modules'
-                  : 'Search symbols',
-              prefixIcon: const Icon(Icons.search),
-              suffixIcon: controller.text.isEmpty
-                  ? null
-                  : _iconAction(
-                      label: 'Clear search',
-                      icon: Icons.close,
-                      onPressed: () {
-                        setState(controller.clear);
-                        (library ? moduleSearch : symbolSearch).requestFocus();
-                      },
-                    ),
-            ),
-            onChanged: (_) => setState(() {}),
-            onSubmitted: (value) {
-              // A fast Enter can arrive before the next search frame.
-              final matches = _matches(library, value.trim().toLowerCase());
-              if (matches.isNotEmpty) {
-                choose(matches.first);
-              } else {
-                (library ? moduleSearch : symbolSearch).requestFocus();
-              }
-            },
-          ),
-        ),
-        if (library && module == null && MediaQuery.sizeOf(context).width < 700)
-          _starters(),
+        if (library && module == null && !split) _starters(compact: true),
         if (!library)
           CheckboxListTile(
             dense: true,
@@ -1006,26 +1031,22 @@ class _LibraryExplorerState extends State<LibraryExplorer>
             title: const Text('Runnable only'),
             onChanged: (value) => setState(() => runnableOnly = value!),
           ),
-        if (!library && MediaQuery.sizeOf(context).width < 700)
+        if (!library && !split)
           TextButton.icon(
             icon: const Icon(Icons.info_outline),
             label: Text("About ${module!['name']}"),
             onPressed: () => showDialog<void>(
               context: context,
               builder: (context) => AlertDialog(
+                scrollable: true,
                 title: Text(module!['name']),
-                content: SingleChildScrollView(
-                  child: _readable(
-                    [
-                          module!['doc'],
-                          catalog
-                              .where((item) => item['name'] == module!['name'])
-                              .firstOrNull?['origin'],
-                        ]
-                        .whereType<String>()
-                        .where((s) => s.isNotEmpty)
-                        .join('\n\n'),
-                  ),
+                content: _readable(
+                  [
+                    module!['doc'],
+                    catalog
+                        .where((item) => item['name'] == module!['name'])
+                        .firstOrNull?['origin'],
+                  ].whereType<String>().where((s) => s.isNotEmpty).join('\n\n'),
                 ),
                 actions: [
                   TextButton(
@@ -1070,53 +1091,76 @@ class _LibraryExplorerState extends State<LibraryExplorer>
             ),
           ),
         ),
-        Expanded(
-          child: items.isEmpty
-              ? const Center(child: Text('No matches'))
-              : ListView.builder(
-                  primary: false,
-                  key: ValueKey((
-                    library,
-                    query,
-                    package,
-                    module?['name'],
-                    !library && runnableOnly,
-                  )),
-                  itemCount: items.length,
-                  itemBuilder: (context, i) {
-                    final item = items[i];
-                    final name = item['name'] as String;
-                    final unavailable = item['available'] == false;
-                    return ListTile(
-                      selected: (library ? module : symbol)?['name'] == name,
-                      selectedTileColor: Theme.of(context)
-                          .colorScheme
-                          .secondaryContainer,
-                      title: Text(name),
-                      subtitle: Text(
-                        unavailable
-                            ? 'Unavailable'
-                            : item['child'] == true
-                            ? 'Submodule'
-                            : !library && !_runnable(item)
-                            ? "${item['kind']} · read only"
-                            : item['kind'] ?? '',
-                      ),
-                      trailing: library && packages.contains(name)
-                          ? _iconAction(
-                              label: 'Browse $name submodules',
-                              icon: Icons.folder_open,
-                              onPressed: busy
-                                  ? null
-                                  : () => _browseChildren(name),
-                            )
-                          : null,
-                      onTap: busy ? null : () => choose(item),
-                    );
-                  },
-                ),
-        ),
       ],
+    );
+    // Keep search in place when there is room. On short screens the
+    // enlarged label and field can occupy the entire remaining pane.
+    return LayoutBuilder(
+      builder: (context, pane) {
+        final pin =
+            pane.maxHeight >= 15 * MediaQuery.textScalerOf(context).scale(16);
+        return Column(
+          children: [
+            if (pin) search,
+            Expanded(
+              child: CustomScrollView(
+                primary: false,
+                key: ValueKey((
+                  library,
+                  package,
+                  module?['name'],
+                  pin ? query : null,
+                )),
+                slivers: [
+                  if (!pin) SliverToBoxAdapter(child: search),
+                  SliverToBoxAdapter(child: controls),
+                  if (items.isEmpty)
+                    const SliverFillRemaining(
+                      hasScrollBody: false,
+                      child: Center(child: Text('No matches')),
+                    )
+                  else
+                    SliverList.builder(
+                      itemCount: items.length,
+                      itemBuilder: (context, i) {
+                        final item = items[i];
+                        final name = item['name'] as String;
+                        final unavailable = item['available'] == false;
+                        return ListTile(
+                          selected:
+                              (library ? module : symbol)?['name'] == name,
+                          selectedTileColor: Theme.of(context)
+                              .colorScheme
+                              .secondaryContainer,
+                          title: Text(name),
+                          subtitle: Text(
+                            unavailable
+                                ? 'Unavailable'
+                                : item['child'] == true
+                                ? 'Submodule'
+                                : !library && !_runnable(item)
+                                ? "${item['kind']} · read only"
+                                : item['kind'] ?? '',
+                          ),
+                          trailing: library && packages.contains(name)
+                              ? _iconAction(
+                                  label: 'Browse $name submodules',
+                                  icon: Icons.folder_open,
+                                  onPressed: busy
+                                      ? null
+                                      : () => _browseChildren(name),
+                                )
+                              : null,
+                          onTap: busy ? null : () => choose(item),
+                        );
+                      },
+                    ),
+                ],
+              ),
+            ),
+          ],
+        );
+      },
     );
   }
 
@@ -1181,7 +1225,7 @@ class _LibraryExplorerState extends State<LibraryExplorer>
     );
   }
 
-  Widget _starters() {
+  Widget _starters({bool compact = false}) {
     if (external) return const SizedBox.shrink();
     final available = catalog
         .where((m) => m['available'] != false)
@@ -1189,7 +1233,7 @@ class _LibraryExplorerState extends State<LibraryExplorer>
         .toSet();
     final starters = examples.where((item) => available.contains(item.$1));
     if (starters.isEmpty) return const SizedBox.shrink();
-    if (MediaQuery.sizeOf(context).width < 700) {
+    if (compact) {
       return PopupMenuButton<(String, String, Map<String, String>)>(
         enabled: !busy,
         tooltip: 'Open an editable example',
@@ -1206,7 +1250,10 @@ class _LibraryExplorerState extends State<LibraryExplorer>
           padding: EdgeInsets.all(12),
           child: Row(
             mainAxisAlignment: MainAxisAlignment.center,
-            children: [Text('Try an example'), Icon(Icons.arrow_drop_down)],
+            children: [
+              Flexible(child: Text('Try an example')),
+              Icon(Icons.arrow_drop_down),
+            ],
           ),
         ),
       );
