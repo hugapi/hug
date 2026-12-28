@@ -1,4 +1,4 @@
-"""Select, filter and explicitly replace a draft in the standalone Linux app.
+"""Trace a mapping in Linux studio and explicitly replace a standalone app draft.
 
 Requires the post-AP renderer with page-local selection across searches.
 """
@@ -120,9 +120,38 @@ def desktop(launcher):
             )
         )
         assert 'Path("submitted").touch()' in data
+        data = (
+            "from pathlib import Path as _Path\n"
+            'with _Path("imports").open("a") as _trace:\n    _trace.write("i")\n' + data
+        )
         source.write_text(data)
         layout = root / "hug.layout.toml"
         layout.write_text(DESIGN)
+        os.chdir(root)
+        with running(launcher, "hug", "design", "activities.py") as child:
+            os.chdir(tmp)
+            ui = controls("com.example.hug_studio_flutter")
+            ui.tap("button", "Select Create Activity")
+
+            def check_mapping():
+                names = [n.get_name() or "" for n in ui.nodes()]
+                assert any("title → activity.title" in name for name in names)
+                assert not any("Linden" in name or "Maple" in name for name in names)
+                assert set(root.iterdir()) == {source, layout}
+                assert source.read_text() == data and layout.read_text() == DESIGN
+
+            wait(lambda: ui.find("button", "Edit prefill from activities"), "Writer")
+            check_mapping()
+            ui.tap("button", "Edit prefill from activities")
+            wait(lambda: ui.find("button", "Prefill create_activity"), "Reader")
+            check_mapping()
+            ui.tap("button", "Prefill create_activity")
+            wait(lambda: ui.find("button", "Edit prefill from activities"), "Writer")
+            check_mapping()
+            pid = next(ui.nodes()).get_process_id()
+            time.sleep(0.85)
+            close_window(pid)
+            assert child.wait(timeout=10) == 0
         os.chdir(root)
         with running(
             launcher.with_name("app-only"), "hug", "ui", "activities.py"
@@ -145,7 +174,8 @@ def desktop(launcher):
             time.sleep(0.85)
             close_window(pid)
             assert child.wait(timeout=10) == 0
-        assert set(root.iterdir()) == {source, layout}
+        assert set(root.iterdir()) == {source, layout, root / "imports"}
+        assert (root / "imports").read_text() == "i"
         assert source.read_text() == data and layout.read_text() == DESIGN
     print(
         "Verified native selection, filtered page changes, cancellation and reviewed prefill without submission."

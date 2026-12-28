@@ -180,7 +180,7 @@ snapshot. If that read fails, retry the read without submitting again.
 Disconnecting can restore an inferred relationship. Check the review
 before saving.
 
-## Acceptance checklist through build cv
+## Acceptance checklist through build cy
 
 ### Code first
 
@@ -257,7 +257,7 @@ before saving.
   confirmation and preserves every unmapped input without submitting.
 - [x] Follow passive and declared refresh links from either end in the
   inferred module on Chromium and Linux desktop. Distinguish calls from
-  snapshots. Inspect a prefill mapping at both ends in Chromium.
+  snapshots. Inspect a prefill mapping at both ends in Chromium and Linux.
 - [x] Follow direct authored connections in both directions in Chromium.
   Include multiple writers, correction, invalidation and navigation across
   public pages. Verify link and success return focus in Linux studio.
@@ -1725,10 +1725,12 @@ and spacing sources in its two simulated panes without importing the app.
 In the private Linux Xwayland test, the standalone application switched
 between **Job** and **Task · Title** at 390, 1100, 599 and 600 px while
 retaining both drafts. Selecting Lathe and saving showed one matching
-row in the refreshed list. Direct Wayland remains unresolved. KWin reported
-a 390 px frame through AT-SPI while the accessibility tree still showed
-the wide label and paragraph. That experiment does not establish the
-painted width or distinguish an accessibility issue from a resize issue.
+row in the refreshed list. The follow-up in `e4e2ad05` checked each
+client width with XGetGeometry as well as AT-SPI. On direct Wayland,
+private KWin reported inactive compositing. A plain GTK3 window also
+acknowledged 390, 599 and 600 px configurations but never received the
+first frame callback and kept its initial 1280 × 720 allocation. That
+test cannot establish resize behavior on a composited Wayland desktop.
 
 The picker test used a separate fictional form. Both editors reviewed
 the change from an integer to an existing typed reference and restored
@@ -1991,3 +1993,63 @@ do
     python -IB "flutter/rehearse_${trial}.py" "$studio" || exit 1
 done
 ```
+
+### Keyboard search and draft table comparisons
+
+Development build cw pairs studio `1c88c2cf` (wheel `bf8999d8`) with
+numeric-focus core `bba07a58` and renderer `90513a6f` built from
+`c739b813` with the tool chooser through `e13df6eb`. The two analyzers,
+426 studio tests, 197 app tests and 14 installed web host checks passed.
+
+* In the installed Chromium editor, type a single matching caption and
+  press Enter. Both previews select that layer. Search remains local.
+  The independent app retained two unfinished forms across selections,
+  a width change, Enter with several matches, and Escape. No submissions.
+  The private Linux rehearsal also cleared each editor filter by its
+  accessible name and preserved independent app drafts.
+* In Table settings change Rows per page to 1 and choose Compare page
+  sizes. In Chromium two sizes showed one example each for the changed
+  placement and three each for its sibling. The test then changed filters,
+  saved, reversed and reapplied, reopened, and exercised the two readers
+  without studio. Widget checks cover the changed order, rejection above
+  100 rows and the exact placement sent for review. No polling, reader
+  execution or writes occur when comparing the draft.
+
+Build cx (studio `32fe310c`, wheel `0296d9f8`) fixed a filter loss
+when an editor shrinks to one pane. In Chromium, search for Warehouse on
+the left and Desk on the right. At 390 px, use **Show preview 1** and
+**Show preview 2**. Return to 1680 px. Both panes retained the matching
+destinations and independent text. On remount the Flutter web DOM input
+can be empty until focused. The test checks the filtered set before
+focus and the exact query after focus. This is temporary editor state,
+excluded from saved files.
+
+Build cy (studio `f34a3eb4`, wheel `b9f8a62b`) keeps the same development
+core and standalone renderer as cw. Native AT-SPI originally reported no
+name for the icon to go back from table settings. The Linux rehearsal now
+moves Station above Label, compares one row per pane, closes the preview,
+chooses Keep editing, verifies order and size, goes back again and discards.
+The original bytes are intact. The same rehearsal connects two writers,
+switches to marking stale and reopens without importing the app. The
+Chromium activities run took 6.64 seconds from canvas to save under
+automation. After closing studio, one write caused one refresh. A Python
+edit appeared in both reopened previews. This measures scripted operation,
+not a person's time to learn the editor.
+
+On cy, `rehearse_blank.py` also passed from an empty directory through
+a rejected stale review, an editor jump, a Python implementation change,
+a rejected submission and corrected save. The second blank exercise saved
+the activities layout with responsive results and excluded the added
+tool. `rehearse_reuse.py` verified linked groups, a narrow override and
+reset, detaching one placement and reopening the independent app.
+`rehearse_sidebar.py` and `rehearse_page_filters.py` passed again.
+
+Both installed editors followed the prefill from activities to
+create_activity and back. Linux inspected a saved mapping with an import
+sentinel and unseen sample values. Only the independent app imported it,
+once. The app filtered and cleared the selection, canceled a replacement
+and then copied the title, retaining the author without a submission.
+Chromium created the mapping, reviewed and canceled, saved, verified
+a single explicit append and disconnected. Reproduce with
+`rehearse_select_native.py` and `rehearse_prefill.py` respectively.
+These builds did not change the beta or the laptop installer.

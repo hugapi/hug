@@ -75,6 +75,11 @@ def desktop(launcher):
                     ui.tap("button", "Close page preview")
                     wait(lambda: ui.value("Rows per page") == "1", "Draft retained")
                     ui.tap("button", "Back to page")
+                    ui.tap("button", "Keep editing")
+                    wait(lambda: ui.value("Rows per page") == "1", "Keep draft")
+                    notice("1 · station")
+                    ui.tap("button", "Back to page")
+                    ui.tap("button", "Discard")
                     assert source.read_bytes() == before and set(root.iterdir()) == {
                         source
                     }
