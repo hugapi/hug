@@ -46,7 +46,7 @@ fn axes(target: &str) -> Result<[Option<&str>; 4], String> {
     let error = "Choose a renderer, width, appearance or platform in that order, separated by +.";
     for token in target.split('+') {
         let axis = match token {
-            "native" | "web" => 0,
+            "native" | "web" | "terminal" => 0,
             "narrow" | "wide" => 1,
             "light" | "dark" => 2,
             "linux" | "windows" | "macos" | "android" | "ios" => 3,
@@ -451,6 +451,17 @@ mod tests {
     fn rules(text: &str) -> Rules {
         serde_json::from_str(text).unwrap()
     }
+    #[test]
+    fn terminal_is_an_independent_renderer() {
+        let all = rules(r#"{"native":{"emphasis":"normal"},"web":{"emphasis":"normal"},"terminal":{"emphasis":"bold"},"terminal+narrow":{"spacing":4}}"#);
+        let saved = plan("# keep\n", "project", &all).unwrap();
+        assert_eq!(cascade(&saved, "file.py", None).unwrap()[0].rules, all);
+        for key in ["native+terminal", "terminal+web", "narrow+terminal"] {
+            assert!(validate(&rules(&format!(r#"{{"{key}":{{"spacing":4}}}}"#))).is_err());
+        }
+        assert!(validate(&rules(r#"{"terminal":{"spacing":8},"dark":{"spacing":4}}"#)).is_err());
+    }
+
     #[test]
     fn cascade_preserves_other_scopes_and_comments() {
         let shared = rules(r##"{"shared":{"accent":"#245c90"},"web+narrow":{"scale":115}}"##);
