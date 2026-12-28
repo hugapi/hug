@@ -541,9 +541,9 @@ def desktop(launcher):
                 close_window(next(ui.nodes()).get_process_id())
                 assert child.wait(timeout=10) == 0
 
-        guarded_link("guarded", GUARDED, "Review separate sign-in")
+        guarded_link("guarded", GUARDED, "Review protected link")
         guarded_link(
-            "shared_guarded", SHARED_GUARDED, "Review separate sign-in · /stock"
+            "shared_guarded", SHARED_GUARDED, "Review protected link · /stock"
         )
 
         # A separate project for import-free project and nested package Run.

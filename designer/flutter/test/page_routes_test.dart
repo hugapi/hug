@@ -106,10 +106,12 @@ Future<void> openPages(WidgetTester t, Data change, {bool back = false}) async {
 void main() {
   for (final shared in [false, true]) {
     final reviewLabel = shared
-        ? 'Review separate sign-in · /later'
-        : 'Review separate sign-in';
+        ? 'Review protected link · /later'
+        : 'Review protected link';
     for (final outcome in [
       'ready',
+      'same',
+      'changed on jump',
       'revision',
       'guard',
       'scope',
@@ -146,7 +148,12 @@ void main() {
               'settings': 'app.py',
               if (!destination || outcome != 'guard')
                 'actor': {
-                  'name': destination ? 'check' : 'first',
+                  'name':
+                      destination &&
+                          outcome != 'same' &&
+                          (outcome != 'changed on jump' || opened.length == 4)
+                      ? 'check'
+                      : 'first',
                   'path': 'policy.py',
                   'line': 8,
                 },
@@ -218,6 +225,25 @@ void main() {
                 ? [3, 3]
                 : [3, 3, 5],
           );
+          if (outcome == 'same' || outcome == 'changed on jump') {
+            expect(find.text('Provider first · policy.py'), findsOneWidget);
+            expect(find.text('Start at /'), findsOneWidget);
+            await tap(t, 'Start at /later');
+            expect(
+              find.textContaining('Run opens this saved page separately'),
+              findsOneWidget,
+            );
+            await tap(t, 'Start at /');
+            await tap(t, 'Design later · /later');
+            expect(opened, [3, 3, 5, 5]);
+            expect(
+              find.textContaining('connection changed on disk'),
+              outcome == 'same' ? findsNothing : findsOneWidget,
+            );
+            return;
+          }
+          expect(find.text('Design later · /later'), findsNothing);
+          expect(find.text('Start at /'), findsNothing);
           if (outcome == 'ready') {
             expect(find.text('Provider check · policy.py'), findsOneWidget);
             expect(

@@ -45,6 +45,7 @@ class _Visit {
     required this.address,
     required this.forward,
     this.section,
+    this.provider,
   });
   final _FixedPage from, to;
   final String file, revision, kind, address;
@@ -52,6 +53,7 @@ class _Visit {
   String get name => to.name;
   final bool forward;
   final String? section;
+  final ({String name, String path})? provider;
   String? get node => forward ? null : address;
 
   bool matches(Data doc, List<Data> pages) {
@@ -59,10 +61,16 @@ class _Visit {
         doc['revision'] != revision ||
         doc['name'] != to.name ||
         doc['page']['route'] != to.route ||
-        doc['actor'] != null ||
-        _fixedPage(doc, pages, file, from.route) != from ||
-        _fixedPage(doc, pages, file, to.route) != to)
+        (provider == null
+            ? doc['actor'] != null
+            : _provider(doc) != provider) ||
+        _fixedPage(doc, pages, file, from.route, guarded: provider != null) !=
+            from ||
+        _fixedPage(doc, pages, file, to.route, guarded: provider != null) != to)
       return false;
+    // Protected links stay outside the public inbound index. The exact
+    // origin and placement were checked in _verifyDestination.
+    if (provider != null) return forward;
     if (forward) {
       final edges = _items(doc['incoming_navigation']).where(
         (edge) =>
@@ -121,6 +129,16 @@ bool _stillLinks(Data source, _LinkLocation location, String route) {
         _sectionPaths(definitions.single['root']).contains(route);
   }
   return false;
+}
+
+({String name, String path})? _provider(Data page) {
+  if (page['actor'] case {
+    'name': final String name,
+    'path': final String path,
+  }) {
+    if (name.isNotEmpty && path.isNotEmpty) return (name: name, path: path);
+  }
+  return null;
 }
 
 class _PageRoutes {
@@ -243,6 +261,7 @@ class _PageRoutes {
     if (source['name'] != origin.name ||
         source['page']?['route'] != origin.route ||
         (source['actor'] != null) != (doc['actor'] != null) ||
+        _provider(source) != _provider(doc) ||
         !matches(source) ||
         !_stillLinks(source, location, target.route))
       throw stale;
@@ -267,7 +286,7 @@ class _PageRoutes {
     return showDialog<void>(
       context: context,
       builder: (dialog) => AlertDialog(
-        title: const Text('Separate sign-in'),
+        title: const Text('Protected link'),
         scrollable: true,
         content: FutureBuilder<Data>(
           future: check,
@@ -278,23 +297,71 @@ class _PageRoutes {
               );
             final saved = snapshot.data;
             if (saved == null) return const Text('Checking the saved link…');
-            return Column(
-              mainAxisSize: MainAxisSize.min,
-              crossAxisAlignment: CrossAxisAlignment.start,
-              children: [
-                Text('${target.name} · ${target.route}'),
-                Text(
-                  'Provider ${saved["actor"]["name"]} · ${saved["actor"]["path"]}',
-                ),
-                const Text(
-                  'Run opens this saved page separately. Stop any running app first. Sign in again. No credentials or drafts are transferred.',
-                ),
-                LaunchActions(
-                  call: request,
-                  target: target.target,
-                  document: saved,
-                ),
-              ],
+            final provider = _provider(saved);
+            final same = provider != null && provider == _provider(doc);
+            bool originFirst = same;
+            return StatefulBuilder(
+              builder: (_, update) => Column(
+                mainAxisSize: MainAxisSize.min,
+                crossAxisAlignment: CrossAxisAlignment.start,
+                spacing: 8,
+                children: [
+                  Text('${target.name} · ${target.route}'),
+                  Text(
+                    'Provider ${saved["actor"]["name"]} · ${saved["actor"]["path"]}',
+                  ),
+                  if (same) ...[
+                    TextButton.icon(
+                      icon: const Icon(Icons.arrow_forward),
+                      label: Text('Design ${target.name} · ${target.route}'),
+                      onPressed: () {
+                        Navigator.pop(dialog);
+                        follow(
+                          _Visit(
+                            from: origin,
+                            to: target,
+                            file: file,
+                            revision: doc['revision'],
+                            kind: location.section == null
+                                ? 'link'
+                                : 'section_link',
+                            address: location.address,
+                            section: location.section,
+                            forward: true,
+                            provider: provider,
+                          ),
+                        );
+                      },
+                    ),
+                    const Text(
+                      'Both pages declare this provider. Choose where to start a fresh run.',
+                    ),
+                    Wrap(
+                      spacing: 8,
+                      children: [
+                        for (final page in [origin, target])
+                          ChoiceChip(
+                            label: Text('Start at ${page.route}'),
+                            selected: (page == origin) == originFirst,
+                            onSelected: (_) =>
+                                update(() => originFirst = page == origin),
+                          ),
+                      ],
+                    ),
+                  ],
+                  Text(
+                    originFirst
+                        ? 'Sign in and follow the link in the app. Access is checked again. Leaving a form discards its draft after confirmation. Pages with live peer notices require separate sign-in.'
+                        : 'Run opens this saved page separately. Stop any running app first. Sign in again. No credentials or drafts are transferred.',
+                  ),
+                  LaunchActions(
+                    key: ValueKey(originFirst),
+                    call: request,
+                    target: originFirst ? origin.target : target.target,
+                    document: originFirst ? {...doc, 'file': file} : saved,
+                  ),
+                ],
+              ),
             );
           },
         ),
@@ -369,8 +436,8 @@ class _PageRoutes {
           icon: const Icon(Icons.lock_outline),
           label: Text(
             location.section == null
-                ? 'Review separate sign-in'
-                : 'Review separate sign-in · $path',
+                ? 'Review protected link'
+                : 'Review protected link · $path',
           ),
           onPressed: () =>
               _reviewGuarded(context, file, origin, target, location),

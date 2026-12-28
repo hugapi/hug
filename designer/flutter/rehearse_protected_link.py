@@ -49,7 +49,7 @@ PUBLIC = SHARED.replace(
 
 
 def trial(browser, launcher, root, source=SOURCE):
-    label = "Review separate sign-in"
+    label = "Review protected link"
     if source != SOURCE:
         label += " · /review"
     module = root / "desk.py"
