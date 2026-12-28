@@ -248,7 +248,7 @@ def invoke(name, source, target, args, expected):
     }
 
 
-def adapt(name, values, expected, flags, reviewed):
+def adapt(name, values, expected, flags, reviewed, *, bound_args=None):
     filename = name.replace(".", "_") + ".py"
     row = {
         "flags": flags,
@@ -280,7 +280,11 @@ def adapt(name, values, expected, flags, reviewed):
     row["reviewed"] = True
     row.update(
         invoke(
-            name, source, f"{filename}:{function}", arguments(name, values), expected
+            name,
+            source,
+            f"{filename}:{function}",
+            arguments(name, values) if bound_args is None else bound_args,
+            expected,
         )
     )
     return row
@@ -292,6 +296,19 @@ def probe(case):
     selected = (
         adapt(name, values, expected, *SELECTED[name]) if name in SELECTED else None
     )
+    # Keep the constructor-only and explicitly selected conversion measurements
+    # intact. A further, separately reported arm can use a generated method
+    # with the same receiver and context used by the handwritten control.
+    method = None
+    if name == "jinja2.Template":
+        method = adapt(
+            name + ".render",
+            values,
+            expected,
+            ["--construct"],
+            "bbc52d26862f262e24934975bd3c3317805d5c5fd24cfc5620bc6e07fba71a1f",
+            bound_args=[*values, "--args", json.dumps([{"name": "Ada"}])],
+        )
     # Independent hand-written control from audit.py, never a generated win.
     source = audit.wrapper(name, values)
     manual = invoke(
@@ -305,6 +322,7 @@ def probe(case):
         "expected": expected,
         "default": default,
         "selected": selected,
+        "method": method,
         "manual": manual,
     }
 
@@ -319,6 +337,14 @@ def summarize(rows):
         counts[mode] = {
             "cases": len(cases),
             **{key: sum(case[key] is True for case in cases) for key in keys},
+        }
+    for modes in (("default", "selected"), ("default", "selected", "method")):
+        counts["_or_".join(modes)] = {
+            "cases": len(rows),
+            "match": sum(
+                any((row.get(k) or {}).get("match") is True for k in modes)
+                for row in rows
+            ),
         }
     return counts
 
