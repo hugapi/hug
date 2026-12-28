@@ -39,11 +39,12 @@ String _plural(String name) {
 }
 
 class _Input {
-  _Input(String text, {this.kind = 'str'})
+  _Input(String text, {this.kind = 'str', this.unique})
     : controller = TextEditingController(text: text);
   final TextEditingController controller;
   final focus = FocusNode();
   String kind;
+  String? unique;
   bool manual = false;
   String get value => controller.text.trim();
   void suggest(String text) {
@@ -95,7 +96,9 @@ class _RecordPlanState extends State<_RecordPlan> {
       timestamp = initial['timestamp'] != null;
       if (timestamp) stamp.controller.text = initial['timestamp'];
       for (final field in initial['fields'] ?? const []) {
-        fields.add(_Input(field['name'], kind: field['kind']));
+        fields.add(
+          _Input(field['name'], kind: field['kind'], unique: field['unique']),
+        );
       }
     }
     if (fields.isEmpty) fields.add(_Input('title'));
@@ -185,6 +188,12 @@ class _RecordPlanState extends State<_RecordPlan> {
       if ((field == stamp || fields.contains(field)) && !inputs.add(name)) {
         return reject(field, 'Each field needs a different name.');
       }
+      if (field.unique != null && (!sqlite || field.kind != 'str')) {
+        return reject(
+          field,
+          'Turn off uniqueness here or choose Text and SQLite.',
+        );
+      }
       if (!_types.containsKey(field.kind))
         return reject(field, 'Choose a supported field type.');
     }
@@ -196,7 +205,12 @@ class _RecordPlanState extends State<_RecordPlan> {
       'writer': writer.value,
       'parameter': parameter.value,
       'fields': [
-        for (final input in fields) {'name': input.value, 'kind': input.kind},
+        for (final input in fields)
+          {
+            'name': input.value,
+            'kind': input.kind,
+            if (input.unique != null) 'unique': input.unique,
+          },
       ],
       'timestamp': timestamp ? stamp.value : null,
     });
@@ -317,6 +331,37 @@ class _RecordPlanState extends State<_RecordPlan> {
               type,
               Align(alignment: Alignment.centerRight, child: actions),
             ],
+            if ((sqlite && input.kind == 'str') || input.unique != null)
+              CheckboxListTile(
+                title: Text('Unique field $n'),
+                subtitle: Text(
+                  sqlite && input.kind == 'str'
+                      ? 'Prevent duplicate values in this collection, including empty text.'
+                      : 'Use Text and SQLite or turn off this rule.',
+                ),
+                contentPadding: EdgeInsets.zero,
+                controlAffinity: ListTileControlAffinity.leading,
+                value: input.unique != null,
+                onChanged: (yes) => setState(() {
+                  input.unique = yes == true ? 'exact' : null;
+                  invalid = null;
+                }),
+              ),
+            if (input.unique != null)
+              CheckboxListTile(
+                title: Text('Ignore case for field $n'),
+                subtitle: Text(
+                  input.unique == 'folded'
+                      ? 'Reading and reading conflict. Spaces still count.'
+                      : 'Reading and reading are distinct.',
+                ),
+                contentPadding: const EdgeInsetsDirectional.only(start: 20),
+                controlAffinity: ListTileControlAffinity.leading,
+                value: input.unique == 'folded',
+                onChanged: (yes) => setState(
+                  () => input.unique = yes == true ? 'folded' : 'exact',
+                ),
+              ),
           ],
         ),
       ),

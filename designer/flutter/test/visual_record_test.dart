@@ -75,6 +75,27 @@ const _existing = <String, dynamic>{
 };
 
 void main() {
+  testWidgets('Uniqueness follows text fields and needs a deliberate reset', (
+    t,
+  ) async {
+    final plans = await _start(t, width: 380);
+    await _enter(t, 'Record name', 'Activity');
+    expect(find.text('Unique field 1'), findsNothing);
+    await _tap(t, find.text('Keep records in SQLite'));
+    await _tap(t, find.text('Unique field 1'));
+    await _tap(t, find.text('Ignore case for field 1'));
+    await _tap(t, find.text('Open canvas'));
+    expect(plans.single!['fields'].single['unique'], 'folded');
+    final changed = await _start(t, initial: plans.single);
+    expect(find.textContaining('reading conflict'), findsOneWidget);
+    await _tap(t, find.text('Keep records in SQLite'));
+    await _tap(t, find.text('Update canvas'));
+    expect(changed, isEmpty);
+    await _tap(t, find.text('Unique field 1'));
+    await _tap(t, find.text('Update canvas'));
+    expect(changed.single!['fields'].single.containsKey('unique'), isFalse);
+  });
+
   testWidgets('Local storage is explicit and reversible before saving', (
     t,
   ) async {

@@ -1,6 +1,7 @@
 import 'package:material_ui/material_ui.dart';
 
 import 'projection.dart';
+import 'unique_preview.dart';
 import 'storage_inspector.dart' show storageEffect;
 
 class DataModel extends StatelessWidget {
@@ -235,6 +236,13 @@ class _RecordsState extends State<_Records> {
               if (f['archived'] != null) 'archive flag ${f["archived"]}',
             ].join(' · '),
           ),
+          if (f['unique'] case final Data rule)
+            UniquePreview(
+              record: selected,
+              field: name,
+              rule: rule,
+              nullable: f['optional'] == true,
+            ),
           if (records.containsKey(target) && relation != null)
             TextButton.icon(
               icon: const Icon(Icons.account_tree_outlined),
