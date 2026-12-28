@@ -180,7 +180,10 @@ def _methods(value):
 
 def _origin(module):
     """Record the loaded module's origin without importing it again."""
-    path = vars(module).get("__file__") if module is not None else None
+    if not issubclass(type(module), types.ModuleType):
+        return None
+    namespace = types.ModuleType.__dict__["__dict__"].__get__(module)
+    path = namespace.get("__file__")
     if type(path) is not str:
         return None
     try:
@@ -486,7 +489,11 @@ class ObjectSession:
             if module:
                 self._imports[module] = None
             self._steps.append(_Step(label, operation, consequential, line))
-            self._remember(type.__dict__["__module__"].__get__(type(result)))
+            # Pin inherited declarations before the first method selection.
+            for base in type.__dict__["__mro__"].__get__(type(result)):
+                self._remember(
+                    type.__dict__["__dict__"].__get__(base).get("__module__")
+                )
             self._source_size += size
             self._names.add(label)
             handle = secrets.token_urlsafe(24)
@@ -517,7 +524,8 @@ class ObjectSession:
             revision = _methods(receiver).get(name)
             if revision is None:
                 raise ValueError("Select a listed public method.")
-            origin = sys.modules.get(type(receiver).__module__)
+            owner = type.__dict__["__dict__"].__get__(type(receiver)).get("__module__")
+            origin = sys.modules.get(owner) if type(owner) is str else None
         if approval is None and revision is not self._grants[key].declaration:
             del self._grants[key]
             raise PermissionError("Callable changed. Review and approve again.")

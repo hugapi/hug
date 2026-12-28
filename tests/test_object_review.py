@@ -1,3 +1,4 @@
+import collections
 import functools
 import subprocess
 import sys
@@ -189,3 +190,45 @@ class SuggestionTests(unittest.TestCase):
         }
         self.assertEqual(hints["im"], [image, other])
         self.assertEqual(hints["mask"], [image, other])
+
+
+class Items(collections.UserList):
+    pass
+
+
+class InheritedSourceTests(unittest.TestCase):
+    def test_changed_base_before_first_invocation(self):
+        s = ObjectSession()
+        with tempfile.TemporaryDirectory() as folder:
+            path = Path(folder, "base.py")
+            path.write_text("# original")
+            with patch.object(collections, "__file__", str(path)):
+                token = s.call(__name__, "Items", [], {}, approval="once")
+                path.write_text("# replacement")
+                with self.assertRaises(StaleSource):
+                    s.invoke(token, "append", [1], {}, approval="once")
+                self.assertEqual(s.value(token), [])
+                self.assertIn("append", s.members(token))
+                s.release(token)
+
+    @unittest.skipUnless(find_spec("PIL"), "requires Pillow")
+    def test_save_is_deliberate_and_never_repeated(self):
+        s = ObjectSession()
+        with tempfile.TemporaryDirectory() as folder:
+            path = Path(folder, "small.png")
+            image = s.call("PIL.Image", "new", ["RGB", [4, 4]], {}, approval="once")
+            small = s.invoke(image, "resize", [[2, 2]], {}, approval="once")
+            gray = s.invoke(small, "convert", ["L"], {}, approval="once")
+            with self.assertRaises(OneTimeRequired):
+                s.invoke(gray, "save", [str(path)], {}, approval="session")
+            self.assertFalse(path.exists())
+            s.invoke(gray, "save", [str(path)], {}, approval="once")
+            self.assertTrue(path.read_bytes().startswith(b"\x89PNG"))
+            path.unlink()
+            run = subprocess.run(
+                [sys.executable, "-I", "-c", s.source()],
+                capture_output=True,
+                check=False,
+            )
+            self.assertIn(b"Stopped before result_3.save", run.stderr)
+            self.assertFalse(path.exists())
