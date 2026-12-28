@@ -148,6 +148,8 @@ class _Expansion:
                 if module in _TYPING:
                     return ast.Name(id=name, ctx=ast.Load())
                 if module:
+                    if ast.unparse(node).partition(".")[0] not in scope.imports:
+                        return node
                     other = self.load(module)
                     if other is None or (
                         name not in other.aliases
@@ -191,10 +193,12 @@ class _Expansion:
             case ast.List(elts):
                 return ast.List([child(e) for e in elts], ast.Load())
             case ast.Subscript():
-                base = child(node.value)
+                # Generic aliases need substitution. Leave an unknown generic
+                # head intact instead of subscripting its expanded union.
+                path = scope.qualified(node.value)
+                module, _, name = path.rpartition(".")
+                base = ast.Name(name, ast.Load()) if module in _TYPING else node.value
                 args = _args(node)
-                if not isinstance(base, (ast.Name, ast.Attribute)):
-                    base = node.value
                 kind = ast.unparse(base)
                 if kind == "Literal":
                     if any(

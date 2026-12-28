@@ -183,3 +183,48 @@ def parse(x: Literal['c'] | str): ...
         first, second = symbols["parse"]["variants"]
         self.assertEqual(first["parameters"][0]["choices"], ["a", "b"])
         self.assertNotIn("choices", second["parameters"][0])
+
+    def test_same_shape_conflicts_and_alternate_shapes_are_visible(self):
+        self.write("parcel.py", "def parse(x: int) -> bytes: ...")
+        self.write("parcel.pyi", "def parse(x: str) -> bool: ...")
+        item = _installed.describe("parcel")
+        self.assertIn(
+            "adjacent annotations differ from source for x, return",
+            item["diagnostics"][0],
+        )
+        self.assertEqual(item["symbols"][0]["source"], "adjacent")
+        self.write(
+            "parcel.pyi",
+            """
+from typing import overload
+@overload
+def parse(x: int) -> bytes: ...
+@overload
+def parse(x: int, *, mode: str) -> str: ...
+""",
+        )
+        item = _installed.describe("parcel")
+        self.assertIn("overload 2", item["diagnostics"][0])
+        self.assertEqual(len(item["symbols"][0]["variants"]), 2)
+
+    def test_linked_broken_and_overridden_type_files(self):
+        self.write(
+            "parcel/__init__.py", "from .model import Kind\ndef parse(x: Kind): ..."
+        )
+        path = self.write("parcel/model.pyi", "Kind = int")
+        path.unlink()
+        path.symlink_to(self.write("alternate.pyi", "Kind = str"))
+        item = _installed.describe("parcel")
+        self.assertTrue(any("Linked" in d for d in item["diagnostics"]))
+        parse = next(s for s in item["symbols"] if s["name"] == "parse")
+        self.assertNotIn("resolved", parse["parameters"][0])
+        path.unlink()
+        path.write_text("Kind = (")
+        self.assertTrue(_installed.describe("parcel")["diagnostics"])
+        self.write("override/parcel/model.pyi", "Kind = bool")
+        with patch.dict("os.environ", HUG_STUB_PATH=str(self.root / "override")):
+            item = _installed.describe("parcel")
+        parse = next(s for s in item["symbols"] if s["name"] == "parse")
+        field = parse["parameters"][0]
+        self.assertEqual(field["resolved"], "bool")
+        self.assertEqual(field["aliases"][0]["source"], "override")

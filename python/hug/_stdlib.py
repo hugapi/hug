@@ -345,6 +345,18 @@ def _shape(entry):
     ]
 
 
+def _differences(source, stub):
+    """Compare simple leaf annotations only. A spelling difference need not be a conflict."""
+    scalars = {"int", "float", "bool", "str", "bytes", "None"}
+    for a, b in zip(source["parameters"], stub["parameters"]):
+        left, right = a["annotation"], b["annotation"]
+        if left in scalars and right in scalars and left != right:
+            yield a["name"]
+    left, right = source["returns"], stub["returns"]
+    if left in scalars and right in scalars and left != right:
+        yield "return"
+
+
 def _merge(item, symbols, tree, provenance, exports):
     found, _ = _declarations(tree.body, provenance, exports=exports)
     for name, symbol in found.items():
@@ -363,6 +375,23 @@ def _merge(item, symbols, tree, provenance, exports):
                     f"{name}: ignored {provenance} signature that differs from source."
                 )
                 continue
+            if previous["signature"] and provenance != "typeshed":
+                if symbol["overloads"]:
+                    for number, variant in enumerate(symbol["variants"], 1):
+                        if _shape(previous) != _shape(
+                            dict(variant, kind=symbol["kind"])
+                        ):
+                            item["diagnostics"].append(
+                                f"{name}: {provenance} overload {number} has a different "
+                                "call shape. Check the implementation before use."
+                            )
+                elif not previous["overloads"]:
+                    differences = list(_differences(previous, symbol))
+                    if differences:
+                        item["diagnostics"].append(
+                            f"{name}: {provenance} annotations differ from source for "
+                            f"{', '.join(differences)}. Showing the static stub."
+                        )
         symbols[name] = symbol
 
 

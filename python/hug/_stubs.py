@@ -203,83 +203,54 @@ def _condition(node, names, checking):
     raise ValueError
 
 
-class _Filter(ast.NodeTransformer):
-    def __init__(self, checking):
-        self.checking = checking
-        self.names = {}
-        self.type_only = []
-        self.in_class = False
-
-    def visit(self, node):
-        if isinstance(
-            node, (ast.Module, ast.ClassDef, ast.If, ast.Import, ast.ImportFrom)
-        ):
-            return super().visit(node)
-        return node
-
-    def visit_Import(self, node):
-        for alias in node.names:
-            self.names[alias.asname or alias.name.split(".")[0]] = (
-                alias.name if alias.asname else alias.name.split(".")[0]
-            )
-        return node
-
-    def visit_ImportFrom(self, node):
-        for alias in node.names:
-            self.names[alias.asname or alias.name] = (
-                "." * node.level + f"{node.module}.{alias.name}"
-            )
-        return node
-
-    def visit_ClassDef(self, node):
-        outer = self.names
-        in_class, self.in_class = self.in_class, True
-        self.names = outer.copy()
-        self.generic_visit(node)
-        self.names = outer
-        self.in_class = in_class
-        return node
-
-    def visit_If(self, node):
-        try:
-            active = _condition(node.test, self.names, self.checking)
-            branch = node.body if active else node.orelse
-            if not self.checking and not self.in_class:
+def _active(body, names, checking, type_only=None):
+    """Filter declaration lists only. Never descend into a function body."""
+    for node in body:
+        if isinstance(node, ast.Import):
+            for alias in node.names:
+                root = alias.name.partition(".")[0]
+                names[alias.asname or root] = alias.name if alias.asname else root
+        elif isinstance(node, ast.ImportFrom):
+            for alias in node.names:
+                names[alias.asname or alias.name] = (
+                    "." * node.level + f"{node.module}.{alias.name}"
+                )
+        elif isinstance(node, ast.ClassDef):
+            node.body = list(_active(node.body, names.copy(), checking))
+        elif isinstance(node, ast.If):
+            try:
+                active = bool(_condition(node.test, names, checking))
+            except (LookupError, ValueError, TypeError, OverflowError):
+                yield node
+                continue
+            if type_only is not None:
                 try:
-                    typed = _condition(node.test, self.names, True)
+                    typed = bool(_condition(node.test, names, True))
                 except (LookupError, ValueError, TypeError, OverflowError):
                     typed = active
-                if bool(typed) != bool(active):
-                    other = _Filter(True)
-                    other.names = self.names.copy()
-                    self.type_only.extend(
-                        other.visit(
-                            ast.Module(
-                                body=node.body if typed else node.orelse,
-                                type_ignores=[],
-                            )
-                        ).body
+                if typed != active:
+                    type_only.extend(
+                        _active(node.body if typed else node.orelse, names.copy(), True)
                     )
-        except (LookupError, ValueError, TypeError, OverflowError):
-            return node
-        # Let NodeTransformer splice nested elif and conditional declarations.
-        node.body, node.orelse = branch, []
-        return self.generic_visit(node).body
+            yield from _active(
+                node.body if active else node.orelse, names, checking, type_only
+            )
+            continue
+        yield node
 
 
 def active_source(tree):
-    """Select runtime definitions, including the else branch of TYPE_CHECKING."""
-    runtime = _Filter(False)
-    runtime.visit(tree)
-    tree.type_only = runtime.type_only
+    """Select runtime declarations. Keep type-only imports out of discovery."""
+    tree.type_only = []
+    tree.body = list(_active(tree.body, {}, False, tree.type_only))
     return tree
 
 
 def parse_stub(path: Path) -> ast.Module:
     """Return a fresh, interpreter-specific syntax tree, with no target imports."""
-    return _Filter(True).visit(
-        ast.parse(path.read_text(encoding="utf-8-sig"), filename=str(path))
-    )
+    tree = ast.parse(path.read_text(encoding="utf-8-sig"), filename=str(path))
+    tree.body = list(_active(tree.body, {}, True))
+    return tree
 
 
 def overloads(
