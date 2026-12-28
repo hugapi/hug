@@ -1,5 +1,7 @@
 """Portable build boundaries, without a network or a local interpreter tree."""
 
+import platform
+import sys
 import tempfile
 import unittest
 from pathlib import Path
@@ -9,6 +11,9 @@ from hug import _portable
 from hug._bundle import _launcher
 
 
+@unittest.skipUnless(
+    sys.platform == "linux" and platform.machine() == "x86_64", "Linux x86-64 runtime"
+)
 class Portable(unittest.TestCase):
     def setUp(self):
         self.root = Path(self.enterContext(tempfile.TemporaryDirectory()))

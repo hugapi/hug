@@ -12,6 +12,7 @@ ROOT = Path(__file__).resolve().parents[1] / "examples"
 HUG = Path(sys.executable).with_name("hug")
 
 
+@unittest.skipUnless(sys.platform == "linux", "Linux source bundle")
 class References(unittest.TestCase):
     def transfer(self, folder, target, *options):
         root = Path(self.enterContext(tempfile.TemporaryDirectory()))
