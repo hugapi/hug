@@ -64,7 +64,22 @@ def verify(app, focus):
     elif kind == "tool":
         expect(button(active, "Export Activity")).to_be_attached()
     elif kind == "block":
-        expect(app.get_by_role("heading", name=HEADING, exact=True)).to_be_focused()
+        # A banner for the enclosing card is a different destination.
+        heading = app.get_by_role("heading", name=HEADING, exact=True, level=1)
+        expect(heading).to_be_focused()
+        author = app.get_by_role(
+            "textbox", name="Activity · Author (required)", exact=True
+        )
+        author.click()
+        app.keyboard.type("Fictional author")
+        for width in (390, 1280):
+            app.set_viewport_size({"width": width, "height": 980})
+            app.evaluate(
+                "() => new Promise(done => requestAnimationFrame(() => requestAnimationFrame(() => done())))"
+            )
+            expect(author).to_be_focused()
+            expect(author).to_have_value("Fictional author")
+            expect(heading).not_to_be_focused()
     elif focus["name"] == "activities":
         expect(button(active, "Refresh")).to_be_attached()
     else:

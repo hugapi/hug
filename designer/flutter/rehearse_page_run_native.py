@@ -69,7 +69,7 @@ def stock(*, _actor):
     return hug.heading("Private inventory")
 """
 CASES = {
-    "heading": (None, None, "Fictional stock"),
+    "heading": (None, "heading", "Fictional stock"),
     "form": ("Whole form", None, "Store part"),
     "field task.code": ("Field · task.code", "textbox", "Task · Code"),
     "action": ("Submit button", "button", "Store part"),
@@ -91,7 +91,9 @@ def browser(target):
             route.abort()
             return
         if route.request.method == "POST":
-            actions.append(route.request.post_data_json["action"])
+            actions.append(
+                route.request.post_data_json["op" if target == "studio" else "action"]
+            )
         route.continue_()
 
     with (
@@ -103,6 +105,38 @@ def browser(target):
         page = chrome.new_page(service_workers="block")
         page.route("**/*", local)
         page.goto(url)
+        if target == "studio":
+            page.set_viewport_size({"width": 1450, "height": 1100})
+
+            def tap(label):
+                page.get_by_role("button", name=label, exact=True).dispatch_event(
+                    "click"
+                )
+
+            tap("Workshop directions heading")
+            tap("Run from block directions")
+            tap("Desktop")
+            tap("Trust and run")
+            expect(
+                page.get_by_role("button", name="Stop app", exact=True)
+            ).to_be_enabled()
+            assert sys.stdin.readline().strip() == "stop"
+            tap("Stop app")
+            expect(page.get_by_text("App stopped.", exact=False).first).to_be_attached()
+            assert (
+                not blocked
+                and actions.count("adaptive_run") == 1
+                and actions.count("stop") == 1
+            ), actions
+            return
+        if target == "nested":
+            expect(
+                page.get_by_role(
+                    "heading", name="Workshop directions", level=1, exact=True
+                )
+            ).to_be_focused()
+            assert not blocked and actions == ["open"], (blocked, actions)
+            return
         if target == "numeric":
             expect(
                 page.get_by_role("heading", name="Book details", exact=True)
@@ -223,7 +257,7 @@ def desktop(launcher):
         def select(label):
             def match():
                 for n in ui.nodes():
-                    if n.get_name() == label:
+                    if " ".join((n.get_name() or "").split()) == label:
                         for i in range(n.get_n_actions()):
                             if n.get_action_name(i) == "Tap":
                                 return n, i
@@ -323,7 +357,7 @@ def desktop(launcher):
                         if label not in (n.get_name() or ""):
                             continue
                         # Flutter exposes the whole-form focus as a container.
-                        for _ in range({"form": 6, "heading": 3}.get(target, 1)):
+                        for _ in range({"form": 6}.get(target, 1)):
                             if n.get_state_set().contains(Atspi.StateType.FOCUSED):
                                 return True
                             n = n.get_parent()
@@ -532,6 +566,97 @@ def desktop(launcher):
             close_window(next(ui.nodes()).get_process_id())
             assert child.wait(timeout=10) == 0
             assert snapshot() == before
+
+        # A selected adaptive heading must own focus, not the enclosing
+        # card or the first enabled form. Stay on an isolated third project.
+        nested = root / "nested"
+        nested.mkdir()
+        (nested / "notes.py").write_text(
+            "from pathlib import Path\n"
+            "def save(note: str) -> str:\n"
+            "    Path('submitted').touch()\n"
+            "    return note\n"
+        )
+        (nested / "hug.layout.toml").write_text(
+            '[visual."notes.py"]\nversion=1\n'
+            'blocks=[{id="card",kind="card",label="Workshop",children=['
+            '{id="directions",kind="heading",text="Workshop directions"}]}]\n'
+        )
+        before = snapshot()
+        os.chdir(nested)
+        with running(launcher, "hug", "design", "notes.py") as child:
+            os.chdir(tmp)
+            try:
+                select("Workshop directions heading")
+                for host in ("Desktop", "Browser"):
+                    click("Run from block directions")
+                    click(host)
+                    wait(
+                        lambda: ui.find("button", "Trust and run"),
+                        "Review nested heading",
+                    )
+                    assert snapshot() == before
+                    click("Trust and run")
+                    wait(lambda: ui.find("button", "Stop app"), "Running")
+                    if host == "Browser":
+                        port = web("nested")
+                    else:
+                        port = None
+                        wait(
+                            lambda: any(
+                                n.get_name() == "Workshop directions"
+                                and n.get_state_set().contains(Atspi.StateType.FOCUSED)
+                                for n in app.nodes()
+                            ),
+                            "Heading itself focused",
+                        )
+                    stop(port)
+                    assert snapshot() == before
+                    print(f"{host} nested heading focused, no submission", flush=True)
+            except Exception:
+                print(labels(ui)[:550], labels(app)[:250], flush=True)
+                raise
+            close_window(next(ui.nodes()).get_process_id())
+            assert child.wait(timeout=10) == 0
+
+        # The browser editor can also start the independent desktop renderer.
+        with subprocess.Popen(
+            [launcher, "hug", "design", "--web", "--no-open", "notes.py"],
+            cwd=nested,
+            stdout=subprocess.PIPE,
+            text=True,
+        ) as server:
+            try:
+                with subprocess.Popen(
+                    ["/trial/python", "-IB", __file__, "--web", "studio"],
+                    stdin=subprocess.PIPE,
+                    text=True,
+                ) as driver:
+                    try:
+                        driver.stdin.write(server.stdout.readline())
+                        driver.stdin.flush()
+                        wait(
+                            lambda: any(
+                                n.get_name() == "Workshop directions"
+                                and n.get_state_set().contains(Atspi.StateType.FOCUSED)
+                                for n in app.nodes()
+                            ),
+                            "Web studio to native heading",
+                        )
+                        driver.stdin.write("stop\n")
+                        driver.stdin.flush()
+                        assert driver.wait(timeout=12) == 0
+                        wait(lambda: not list(app.nodes()), "Desktop stopped")
+                        assert snapshot() == before
+                        print(
+                            "Browser editor to desktop nested heading, no submission",
+                            flush=True,
+                        )
+                    finally:
+                        if driver.poll() is None:
+                            driver.terminate()
+            finally:
+                server.terminate()
 
 
 if __name__ == "__main__":

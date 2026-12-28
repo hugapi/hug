@@ -313,6 +313,9 @@ before saving.
 - [x] Run a manual zero-input record action and tool from Chromium.
   Verify focus does not submit and automatic tables lack an action.
 - [x] Verify an explanatory notice for focus hidden by the target viewport.
+- [x] Run a nested heading in all four Linux and Chromium editor and app
+  pairings. Verify the heading itself gets focus, no implicit submission,
+  and Stop. Preserve a later draft and its focus across browser resizing.
 - [ ] Run each exact project, package, module, page, route, group, section,
   component, function, field, action and result context across the four
   editor and app host pairings. Verify parameters, dependencies, identity,
@@ -1412,6 +1415,44 @@ pages and an unrelated overlap. The installation used the isolated
 pair above, 279 Rust tests, 392 Flutter tests and 13 web host checks.
 Studio wheel SHA256 is
 `a2d3570c3b7d991a0971fc1e6787803e7e6b34cc56462a44fc0fa043c9dd93b9`.
+
+### Check the exact Run destination
+
+With studio `266f0975`, core `6b80b5e1` and renderer `36ac099d`,
+**Run from block** reached the Workshop card but the browser focused
+the banner enclosing the requested heading. Renderer `ac1f67ff`
+(heading fix `96266df4`, Linux wheel digest starting `5b27a5ec`)
+keeps the focus request inside the heading's accessibility boundary.
+The widget test failed before and passed after the change.
+
+* Chromium studio launched a browser app at a field, tool, action,
+  automatic table, scalar result and nested heading. After launch at
+  the heading, typing in Author and resizing to 390 and back to 1280
+  kept focus and the draft. Only open and one initial read occurred.
+  Stop still worked with an unsaved layout. Changing the Python return
+  annotation invalidated the result approval before import.
+* In private KWin, Linux studio launched the nested heading in both
+  apps. Chromium studio launched the same heading in the Linux app.
+  Each check required focus on the heading itself. Neither the card
+  nor an adjacent form counted. No submission occurred.
+* The Linux editor also launched both app hosts at a project picker,
+  a package picker, an authored heading, form, nested field, action
+  and result. Chromium studio opened the browser at those authored
+  components and their row. Linux studio separately reviewed an integer
+  route argument, canceled a desktop sign-in and checked a fresh denied
+  browser sign-in. No protected page content was displayed.
+
+Repeat with a disposable launcher, the Playwright Python environment
+and the local Chromium headless shell. Run from the designer directory.
+
+```sh
+python -IB flutter/rehearse_focus.py "$studio"
+python -IB flutter/rehearse_page_focus.py "$studio"
+python -IB flutter/rehearse_page_run_native.py "$studio" --chromium "$chromium"
+```
+
+These are isolated development checks. The other scope and host
+combinations remain tracked above. No beta change was made.
 
 ### Move working forms into linked pages
 

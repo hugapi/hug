@@ -93,7 +93,11 @@ def trial(root, browser, launcher):
                 try:
                     app.wait_for_load_state()
                     assert urlsplit(app.url).netloc == urlsplit(running["url"]).netloc
-                    if role:
+                    if part == "heading":
+                        expect(
+                            app.get_by_role("heading", name=label, exact=True, level=1)
+                        ).to_be_focused(timeout=14000)
+                    elif role:
                         expect(app.get_by_role(role, name=label)).to_be_focused(
                             timeout=14000
                         )
