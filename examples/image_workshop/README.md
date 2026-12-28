@@ -56,3 +56,5 @@ Hug copies up to 16 million source pixels per picture, fits each preview
 within 384 × 384 and strips metadata. Larger sources, unsupported types,
 invalid labels and failed conversions are skipped. Protected pages,
 record tables, shared sessions and other adapters keep their usual output.
+
+For a chosen local file, see [Open a PNG](FILES.md).

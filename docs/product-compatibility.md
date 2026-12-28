@@ -57,7 +57,7 @@ exception messages, absolute input paths and generated source.
 
 ## Evidence contracts
 
-Follow the [ecosystem trial instructions](../benchmarks/ecosystem/README.md)
+Follow the ecosystem trial instructions in `benchmarks/ecosystem/README.md` in the source checkout
 for the installed-wheel measurements. Keep execution in disposable
 environments with the reviewed dependency lock. Preserve the frozen
 inputs and expected outcomes. The report checks package and target sets,
