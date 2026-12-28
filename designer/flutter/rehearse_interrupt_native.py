@@ -63,6 +63,7 @@ def sandbox(launcher, projects, *, scenario="interrupt", chromium=None):
         "copy": "rehearse_copy_native.py",
         "table_events": "rehearse_table_events_native.py",
         "navigation": "rehearse_navigation_native.py",
+        "guarded_navigation": "rehearse_guarded_navigation.py",
         "section_routes": "rehearse_section_routes_native.py",
         "page_compare": "rehearse_page_compare_native.py",
         "archive": "rehearse_archive.py",
@@ -85,6 +86,7 @@ def sandbox(launcher, projects, *, scenario="interrupt", chromium=None):
     }[scenario]
     if scenario in {
         "decorative",
+        "guarded_navigation",
         "repeat_moves",
         "media_section",
         "combined",
@@ -145,6 +147,7 @@ def sandbox(launcher, projects, *, scenario="interrupt", chromium=None):
         "archive",
         "repeat_moves",
         "decorative",
+        "guarded_navigation",
         "media_section",
         "combined",
         "geometry",
