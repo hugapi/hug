@@ -47,7 +47,7 @@ class Portable(unittest.TestCase):
             self.build()
         self.assertTrue((self.output / "launch").is_file())
 
-    def test_moved_launcher_forwards_explicit_interface_requests_to_selected_target(self):
+    def test_moved_launcher_forwards_interface_requests_to_selected_target(self):
         self.bundle["target"] = "work.py:sample"
         with patch.object(_portable, "_install", return_value={}):
             self.build()

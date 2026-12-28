@@ -1,6 +1,7 @@
 # Give someone a shipping calculator
 
-For an offline recipient without Hug, use the [standalone option](#offline-linux-recipient).
+For offline use, send a [folder with Python included](#a-movable-folder-with-python-included)
+or a [wheel archive](#offline-linux-recipient) for an existing Python installation.
 For a smaller, editable source bundle, use a trusted Linux installation
 of the same Hug development wheel on both
 computers. This path was designed for a Python 3.12 virtual environment
@@ -85,6 +86,67 @@ versions and any application data until you have reviewed an upgrade.
 * The format has no directories, native binaries, database files, links,
   installation hooks or sender-defined launcher. Use standard Python
   packaging for larger projects. A changed bundle needs a fresh review.
+
+## A movable folder with Python included
+
+Use this Linux x86-64 option when the recipient has no Python installation.
+The sender needs an installed Hug, a trusted relocatable CPython tree
+with bundled pip and no added packages, and local wheels for **that tree**.
+A virtual environment can depend on its original interpreter. Use a clean
+standalone Python distribution instead.
+
+From the Hug checkout, set `RUNTIME` to that tree and `WHEELS` to a folder
+with one matching wheel for each project below. This example uses CPython
+3.14 and Pillow 13. The workshop creates its sunset in memory. The market
+needs a separate CSV file.
+
+```sh
+hug build examples/image_workshop/workshop.py:compare --standalone \
+  --runtime "$RUNTIME" --wheel "$WHEELS"/hug-*.whl \
+  --wheel "$WHEELS"/hug_flutter-*.whl --wheel "$WHEELS"/pillow-13.*-cp314-*.whl \
+  --capability 'Create landscape.png on request' --output Workshop
+hug build examples/data_explorer/explorer.py:report --standalone \
+  --runtime "$RUNTIME" --wheel "$WHEELS"/hug-*.whl \
+  --wheel "$WHEELS"/hug_flutter-*.whl --include sales.csv \
+  --capability 'Create selection.csv on request' --output Market
+```
+
+Run the checks on disposable copies. pip checks the wheel requirements.
+It cannot see every application import. For example, omitting Pillow here
+still builds a folder, but running the workshop fails with `HUG-IMPORT-001`.
+Rebuild with the matching Pillow wheel. A CPython 3.12 Pillow wheel failed
+during the 3.14 build and the incomplete output was removed.
+
+Review the entire folder, including the launcher and runtime. `source.hug`
+records the original application and `wheels.json` identifies the input
+wheels. Neither authenticates the delivered files. Keep the Python, pip,
+Hug, renderer, font, Pillow and third-party notices. Check redistribution
+terms for every bundled library. Transfer the **whole fresh folder** with
+permissions and symbolic links intact, for example in a tar archive.
+Verify the archive against a trusted digest before unpacking. Never launch
+an untrusted copy.
+
+From the parent directory, the recipient can now run these commands.
+
+```sh
+./Workshop/launch ui
+./Market/launch ui
+```
+
+Choose **Compare versions** to see both images. In Market use **Load
+example → Market**, then **Build report** for three rows and $388. Save
+only when ready. Both apps create their exports in `app/` and refuse to
+overwrite them. Close the app before moving its folder, then use the same
+launcher in the new location. Edit the Python in `app/` to change a copy.
+The original `source.hug` stays unchanged.
+
+The offline rehearsal used Fedora 45 x86-64, glibc 2.44, GTK 3, a private
+Wayland display, system libraries, fonts, a shell and `dirname`. Use a
+writable directory that allows execution. The recipient had no host Python
+executable, Flutter SDK, checkout or external network. This verifies one
+system configuration. Other wheels can depend on additional system libraries
+or fixed paths. The [wheel archive](#offline-linux-recipient) below is a
+different option for recipients with an installed Python.
 
 ## Offline Linux recipient
 
