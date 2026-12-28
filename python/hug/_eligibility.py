@@ -31,7 +31,7 @@ _EXPORTS = {
     "bisect": "bisect bisect_left bisect_right",
     "builtins": (
         "abs all any ascii bin bool bytearray bytes chr complex dict divmod "
-        "enumerate float format frozenset hex int iter len list max min oct ord "
+        "enumerate float format frozenset hex int iter len list max memoryview min oct ord "
         "pow range repr reversed round set slice sorted str sum tuple zip"
     ),
     "bz2": "compress decompress",
@@ -47,7 +47,7 @@ _EXPORTS = {
     "collections": "Counter deque OrderedDict ChainMap UserDict UserList UserString",
     "colorsys": "hls_to_rgb hsv_to_rgb rgb_to_hls rgb_to_hsv rgb_to_yiq yiq_to_rgb",
     "copy": "copy deepcopy",
-    "csv": "reader list_dialects",
+    "csv": "DictReader reader list_dialects",
     "curses.ascii": (
         "alt ascii ctrl isalnum isalpha isascii isblank iscntrl isctrl isdigit "
         "isgraph islower ismeta isprint ispunct isspace isupper isxdigit unctrl"
@@ -55,7 +55,7 @@ _EXPORTS = {
     "dataclasses": "is_dataclass",
     "datetime": "date datetime time timedelta",
     "decimal": "Decimal Context",
-    "difflib": "get_close_matches ndiff unified_diff context_diff restore",
+    "difflib": "IS_CHARACTER_JUNK IS_LINE_JUNK get_close_matches ndiff unified_diff context_diff restore",
     "doctest": "script_from_examples",
     "email": "message_from_bytes message_from_string",
     "email.base64mime": "body_encode decode header_encode header_length",
@@ -73,16 +73,20 @@ _EXPORTS = {
     ),
     "encodings": "normalize_encoding",
     "encodings.base64_codec": "base64_decode base64_encode",
+    "encodings.bz2_codec": "bz2_encode",
     "encodings.hex_codec": "hex_decode hex_encode",
     "encodings.idna": "ToASCII ToUnicode nameprep",
-    "encodings.punycode": "punycode_decode punycode_encode",
+    "encodings.punycode": "punycode_decode punycode_encode segregate insertion_unsort generate_integers",
     "encodings.quopri_codec": "quopri_decode quopri_encode",
+    "encodings.utf_7": "decode",
     "encodings.utf_8": "decode",
-    "encodings.utf_8_sig": "decode",
+    "encodings.utf_8_sig": "encode decode",
     "encodings.utf_16_be": "decode",
     "encodings.utf_16_le": "decode",
     "encodings.utf_32_be": "decode",
     "encodings.utf_32_le": "decode",
+    "encodings.uu_codec": "uu_encode uu_decode",
+    "encodings.zlib_codec": "zlib_encode",
     "fnmatch": "filter fnmatch fnmatchcase translate",
     "fractions": "Fraction",
     "genericpath": "commonprefix",
@@ -100,9 +104,10 @@ _EXPORTS = {
     ),
     "itertools": (
         "accumulate batched chain combinations combinations_with_replacement "
-        "compress count cycle islice pairwise permutations product repeat zip_longest"
+        "compress count cycle groupby islice pairwise permutations product repeat tee zip_longest"
     ),
     "json": "loads dumps",
+    "json.encoder": "encode_basestring encode_basestring_ascii",
     "keyword": "iskeyword issoftkeyword",
     "locale": "normalize",
     "logging": "getLevelName",
@@ -123,6 +128,8 @@ _EXPORTS = {
     ),
     "os": "fsencode fsdecode fspath",
     "pathlib": "PurePath PurePosixPath PureWindowsPath",
+    "platform": "system_alias",
+    "plistlib": "dumps",
     "pprint": "pformat isreadable isrecursive saferepr",
     "quopri": "decodestring encodestring",
     "re": "escape findall finditer fullmatch match search split sub subn",
@@ -147,12 +154,12 @@ _EXPORTS = {
         "in_table_c5 in_table_c6 in_table_c7 in_table_c8 in_table_c9 "
         "in_table_d1 in_table_d2 map_table_b2 map_table_b3"
     ),
-    "struct": "calcsize pack unpack iter_unpack",
+    "struct": "calcsize pack unpack unpack_from iter_unpack",
     "sys": "getdefaultencoding",
     "textwrap": "TextWrapper dedent fill indent shorten wrap",
     "time": "gmtime",
     "token": "ISTERMINAL ISNONTERMINAL ISEOF",
-    "tokenize": "untokenize",
+    "tokenize": "any group maybe untokenize",
     "tomllib": "loads",
     "types": "SimpleNamespace",
     "typing": "get_args get_origin is_typeddict",
@@ -169,7 +176,8 @@ _EXPORTS = {
         "urlunsplit urlunparse unwrap"
     ),
     "uuid": "UUID",
-    "wsgiref.util": "guess_scheme request_uri application_uri is_hop_by_hop",
+    "wsgiref.util": "guess_scheme request_uri application_uri is_hop_by_hop shift_path_info",
+    "xml.etree.ElementPath": "xpath_tokenizer",
     "xml.etree.ElementTree": "QName",
     "xml.sax.saxutils": "escape unescape quoteattr",
     "xmlrpc.client": "escape",
@@ -179,7 +187,7 @@ _EXPORTS = {
 # Lexical operations only. Even abspath, relpath and expanduser consult
 # ambient state. Path, globbing, stat calls and symlink resolution stay out.
 _PATHS = (
-    "basename commonprefix dirname isabs join normcase normpath split splitdrive "
+    "basename commonpath commonprefix dirname isabs join normcase normpath split splitdrive "
     "splitext splitroot"
 )
 _EXPORTS["posixpath"] = _EXPORTS["ntpath"] = _PATHS
@@ -221,10 +229,12 @@ _MEMBERS = {
         "builtins",
         "int",
     ): "as_integer_ratio bit_count bit_length conjugate from_bytes is_integer to_bytes",
+    ("builtins", "memoryview"): "cast hex tobytes tolist",
+    ("builtins", "slice"): "indices",
     ("builtins", "range"): "count index",
     ("builtins", "set"): _SET,
     ("builtins", "str"): _TEXT
-    + " casefold encode isdecimal isidentifier isnumeric isprintable translate",
+    + " casefold encode isdecimal isidentifier isnumeric isprintable maketrans translate",
     ("builtins", "tuple"): "count index",
     ("calendar", "Calendar"): (
         "getfirstweekday iterweekdays itermonthdates itermonthdays itermonthdays2 "
@@ -247,8 +257,8 @@ _MEMBERS = {
     ("collections", "UserString"): _TEXT
     + " casefold encode isdecimal isidentifier isnumeric isprintable translate",
     ("collections", "UserList"): "copy count index pop",
-    ("collections", "UserDict"): "copy fromkeys",
-    ("collections", "ChainMap"): "copy get",
+    ("collections", "UserDict"): "copy fromkeys get",
+    ("collections", "ChainMap"): "copy fromkeys get new_child pop popitem setdefault",
     (
         "configparser",
         "RawConfigParser",
@@ -290,7 +300,22 @@ _MEMBERS = {
     ): "get_content_type get_content_maintype get_content_subtype is_multipart",
     ("email.parser", "Parser"): "parsestr",
     ("email.policy", "EmailPolicy"): "header_source_parse header_max_count",
+    # Stateless codecs only, with fixed conversions. Stream readers,
+    # registry lookups and codecs that always raise stay out.
     ("encodings.ascii", "Codec"): "encode decode",
+    ("encodings.base64_codec", "Codec"): "encode decode",
+    ("encodings.charmap", "Codec"): "encode decode",
+    ("encodings.cp1125", "Codec"): "encode decode",
+    ("encodings.cp720", "Codec"): "encode decode",
+    ("encodings.cp858", "Codec"): "encode decode",
+    ("encodings.hex_codec", "Codec"): "encode decode",
+    ("encodings.idna", "Codec"): "encode",
+    ("encodings.koi8_t", "Codec"): "encode decode",
+    ("encodings.palmos", "Codec"): "encode decode",
+    ("encodings.punycode", "Codec"): "encode decode",
+    ("encodings.quopri_codec", "Codec"): "encode decode",
+    ("encodings.raw_unicode_escape", "Codec"): "encode decode",
+    ("encodings.unicode_escape", "Codec"): "encode decode",
     ("encodings.latin_1", "Codec"): "encode decode",
     ("encodings.rot_13", "Codec"): "encode decode",
     (
@@ -300,9 +325,13 @@ _MEMBERS = {
     ("gettext", "NullTranslations"): "gettext ngettext pgettext npgettext",
     ("graphlib", "TopologicalSorter"): "static_order",
     ("html.parser", "HTMLParser"): "get_starttag_text",
+    (
+        "http.cookiejar",
+        "DefaultCookiePolicy",
+    ): "allowed_domains blocked_domains is_blocked is_not_allowed",
     ("http.cookies", "BaseCookie"): "output value_decode value_encode",
     ("http.cookies", "SimpleCookie"): "value_decode value_encode",
-    ("io", "BytesIO"): "getvalue read readline readlines tell",
+    ("io", "BytesIO"): "getbuffer getvalue read read1 readline readlines tell",
     ("io", "StringIO"): "getvalue read readline readlines tell",
     ("ipaddress", "IPv4Network"): "hosts subnets supernet",
     ("ipaddress", "IPv6Network"): "hosts subnets supernet",
@@ -328,7 +357,7 @@ _MEMBERS = {
     ): "cdf from_samples inv_cdf pdf quantiles samples zscore",
     ("string", "Formatter"): "parse",
     ("string", "Template"): "get_identifiers is_valid safe_substitute substitute",
-    ("struct", "Struct"): "pack unpack iter_unpack",
+    ("struct", "Struct"): "pack unpack unpack_from iter_unpack",
     ("tarfile", "TarInfo"): "isreg isfile isdir issym islnk ischr isblk isfifo isdev",
     ("textwrap", "TextWrapper"): "fill wrap",
     ("threading", "Event"): "is_set",
@@ -342,6 +371,11 @@ _MEMBERS = {
         "Element",
     ): "getAttribute getAttributeNS hasAttribute hasAttributeNS hasAttributes",
     ("xml.etree.ElementTree", "Element"): "get items keys",
+    ("xml.sax.xmlreader", "AttributesImpl"): (
+        "get getLength getNameByQName getNames getQNameByName getQNames getType "
+        "getValue getValueByQName items keys values"
+    ),
+    ("xmlrpc.client", "Marshaller"): "dumps",
     ("xml.sax.xmlreader", "InputSource"): "getSystemId getPublicId getEncoding",
 }
 

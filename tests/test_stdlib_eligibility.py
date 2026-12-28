@@ -99,3 +99,64 @@ class EligibilityTests(unittest.TestCase):
             with self.subTest(name=name):
                 self.assertFalse(_eligibility.permitted(module, name))
         self.assertTrue(_eligibility.permitted("decimal", "Decimal.canonical"))
+
+    def test_data_transforms_do_not_grant_adjacent_effects(self):
+        for module, symbol in (
+            ("csv", "DictWriter.writerow"),
+            ("http.cookiejar", "MozillaCookieJar.load"),
+            ("http.cookiejar", "DefaultCookiePolicy.return_ok"),
+            ("xml.sax.xmlreader", "XMLReader.parse"),
+            ("xmlrpc.client", "ServerProxy"),
+            ("plistlib", "dump"),
+            ("encodings.uu_codec", "StreamReader"),
+            ("encodings.undefined", "Codec.encode"),
+            ("codecs", "getencoder"),
+            ("uu", "decode"),
+            ("itertools", "starmap"),
+            ("itertools", "takewhile"),
+            ("struct", "pack_into"),
+            ("posixpath", "realpath"),
+        ):
+            with self.subTest(symbol=symbol):
+                self.assertFalse(_eligibility.permitted(module, symbol))
+
+
+class WorkflowTests(unittest.TestCase):
+    def setUp(self):
+        from hug._explorer import Explorer
+
+        self.app = Explorer()
+
+    def invoke(self, module, symbol, **values):
+        self.app.request({"action": "describe", "module": module})
+        return self.app.request(
+            {"action": "run", "module": module, "symbol": symbol, "values": values}
+        )
+
+    def test_supplied_csv_records_preserve_missing_fields(self):
+        result = self.invoke("csv", "DictReader", f='["sku,qty","p,2","q"]')
+        self.assertEqual(
+            result["result"], [{"sku": "p", "qty": "2"}, {"sku": "q", "qty": None}]
+        )
+
+    def test_offsets_and_recovery(self):
+        for offset, expected in (("2", "error"), ("1", "result")):
+            reply = self.invoke(
+                "struct",
+                "Struct.unpack_from",
+                **{"new.format": ">H", "buffer": "xAB", "offset": offset},
+            )
+            self.assertIn(expected, reply)
+        self.assertEqual(reply["result"], [16706])
+
+    def test_bounded_group_members(self):
+        reply = self.invoke("itertools", "groupby", iterable="a" * 60)
+        self.assertTrue(reply["truncated"])
+        self.assertEqual(reply["result"], [["a", ["a"] * 50]])
+
+    def test_invalid_domain_and_successful_encoding(self):
+        self.assertIn(
+            "error", self.invoke("encodings.idna", "Codec.encode", input="a..b")
+        )
+        reply = self.invoke("encodings.idna", "Codec.encode", input="café.test")
+        self.assertEqual(reply["result"], ["b'xn--caf-dma.test'", 9])
