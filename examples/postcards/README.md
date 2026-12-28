@@ -16,11 +16,11 @@ seven times in separate processes. Each call creates a fresh RGB strip,
 writes three colors, reverses it for printing and converts it to grayscale.
 The public receipt pairs each color with the pixel read from the converted
 image. Look for blue at level 29 on the left and red at 76 on the right.
-The [named fixture](cards.proof.hug.json) checks the size, order and
+The named fixture `cards.proof.hug.json` checks the size, order and
 levels. Its expectation is independent of the conversion code.
 
 To try a regression in a disposable copy, change `FLIP_LEFT_RIGHT` to
-`FLIP_TOP_BOTTOM` in [cards.py](cards.py). A vertical flip leaves this
+`FLIP_TOP_BOTTOM` in `cards.py`. A vertical flip leaves this
 single row unchanged. Run the suite again and expect seven failures.
 Restore the original line and expect seven passes. No live image crosses
 an interface or survives a check.
@@ -32,7 +32,7 @@ an interface or survives a check.
 | `cards.py:sheets` | Thirteen copies need two sheets. |
 | `cards.py:address` | idna encodes the imprint domain into bytes. The app decodes them as ASCII. |
 | `cards.py:postmark` | The date constructor accepts leap day and its `isoformat()` method returns `2028-02-29`. |
-| `file.py:quote` | The [adjacent stub](file.pyi) supplies a number and a checkbox for the overseas rate. |
+| `file.py:quote` | The adjacent stub `file.pyi` supplies a number and a checkbox for the overseas rate. |
 
 Each scalar fixture names an existing return assertion. Compare a reviewed
 fixture with the selection of all public return assertions on one function.
@@ -63,7 +63,7 @@ independent remote grants or persistent receiver sessions.
 Python, CLI, TUI, Flutter, Flutter web, HTTP and MCP check the same public
 answer. The terminal and Flutter checks use sessions. They give no evidence
 about screen layout, keyboard use or accessibility. See the
-[fixture guide](../../docs/fixtures.md) for evidence types, optional
+fixture guide (`docs/fixtures.md`) for evidence types, optional
 rendered HTML checks and how to rerun one reviewed adapter.
 
 ## Check the rendered proof separately
@@ -92,5 +92,5 @@ python -IB -m unittest discover -s tests -p test_tui_pty.py -k postcard
 
 Use the installed Hug interpreter for the terminal test. It sends real
 keys through a pseudo-terminal and checks the result after scrolling.
-See [the regression drill](../../benchmarks/ecosystem/README.md#seven-adapter-regressions)
+See the regression drill in `benchmarks/ecosystem/README.md`
 for separate per-adapter JSON reports.

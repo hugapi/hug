@@ -41,7 +41,7 @@ hug build workshop.py:compare --capability 'Create landscape.png on request'
 
 Share the bundle with a recipient who has Hug and Pillow. Include the
 matching Flutter wheel for visual forms. For an offline folder, include
-Pillow with the wheels in the [Household Clock guide](../household_clock/README.md).
+Pillow with the wheels in the Household Clock guide (`examples/household_clock/README.md`).
 
 ## Adding a preview to another form
 
