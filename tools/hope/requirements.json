@@ -2157,6 +2157,155 @@
     "gap": "Controller fixture only."
   },
   {
+    "id": "317-session-ref",
+    "hope": "317",
+    "section": "Field selection",
+    "area": "Projection",
+    "category": "normative",
+    "description": "Reject live object references in declared, dynamic and nested public results.",
+    "source": [
+      "python/hug/_projection.py",
+      "python/hug/_objects.py"
+    ],
+    "suite": "installed",
+    "tests": [
+      "tests/test_hope_projection.py::SessionProjection.test_live_references_have_no_public_result_shape"
+    ],
+    "gap": ""
+  },
+  {
+    "id": "317-ordinary-token",
+    "hope": "317",
+    "section": "Field selection",
+    "area": "Projection",
+    "category": "normative",
+    "description": "Preserve ordinary public application fields named token and omit private fields.",
+    "source": [
+      "python/hug/_projection.py"
+    ],
+    "suite": "installed",
+    "tests": [
+      "tests/test_hope_projection.py::SessionProjection.test_ordinary_application_field_names_are_unchanged"
+    ],
+    "gap": ""
+  },
+  {
+    "id": "mcp-interfaces-preview",
+    "hope": "mcp-interfaces",
+    "section": "Tool boundary",
+    "area": "Authority",
+    "category": "normative",
+    "description": "Preview the selected MCP tools without importing application code.",
+    "source": [
+      "python/hug/_mcp.py"
+    ],
+    "suite": "installed",
+    "tests": [
+      "tests/test_mcp.py::MCP.test_preview_without_import_or_sdk"
+    ],
+    "gap": ""
+  },
+  {
+    "id": "mcp-interfaces-exports",
+    "hope": "mcp-interfaces",
+    "section": "Tool boundary",
+    "area": "Authority",
+    "category": "normative",
+    "description": "Do not expose undeclared helpers or private names.",
+    "source": [
+      "python/hug/_mcp.py"
+    ],
+    "suite": "installed",
+    "tests": [
+      "tests/test_mcp.py::MCP.test_no_implicit_exports"
+    ],
+    "gap": ""
+  },
+  {
+    "id": "mcp-interfaces-provider",
+    "hope": "mcp-interfaces",
+    "section": "Tool boundary",
+    "area": "Authority",
+    "category": "normative",
+    "description": "Reject provider and registered handler selection before acquisition.",
+    "source": [
+      "python/hug/_mcp.py"
+    ],
+    "suite": "installed",
+    "tests": [
+      "tests/test_mcp.py::MCP.test_refuse_provider_and_registered_handler_even_by_name"
+    ],
+    "gap": ""
+  },
+  {
+    "id": "mcp-interfaces-client",
+    "hope": "mcp-interfaces",
+    "section": "Acceptance",
+    "area": "Adapters",
+    "category": "normative",
+    "description": "Exercise an MCP client over stdio with public results, unsupported calls and input errors.",
+    "source": [
+      "python/hug/_mcp.py",
+      "python/hug/_projection.py"
+    ],
+    "suite": "installed",
+    "tests": [
+      "tests/test_mcp.py::MCP.test_sdk"
+    ],
+    "gap": ""
+  },
+  {
+    "id": "mcp-interfaces-stub",
+    "hope": "mcp-interfaces",
+    "section": "Acceptance",
+    "area": "Callables",
+    "category": "normative",
+    "description": "Exercise an adjacent-stub tool through the MCP SDK.",
+    "source": [
+      "python/hug/_mcp.py",
+      "python/hug/_type_evidence.py"
+    ],
+    "suite": "installed",
+    "tests": [
+      "tests/test_mcp.py::MCP.test_adjacent_stub"
+    ],
+    "gap": ""
+  },
+  {
+    "id": "328-inheritance",
+    "hope": "328",
+    "section": "Find the right code",
+    "area": "Discovery",
+    "category": "normative",
+    "description": "Resolve an inherited initializer through package registry aliases.",
+    "source": [
+      "python/hug/_installed.py",
+      "python/hug/_installed_call.py"
+    ],
+    "suite": "installed",
+    "tests": [
+      "tests/test_installed_aliases.py::InstalledAliases.test_common_initializer_through_registry_aliases"
+    ],
+    "gap": ""
+  },
+  {
+    "id": "328-replaced",
+    "hope": "328",
+    "section": "Find the right code",
+    "area": "Discovery",
+    "category": "normative",
+    "description": "Reject divergent initializer choices or a replaced method before entry.",
+    "source": [
+      "python/hug/_installed.py",
+      "python/hug/_installed_call.py"
+    ],
+    "suite": "installed",
+    "tests": [
+      "tests/test_installed_aliases.py::InstalledAliases.test_distinct_initializers_or_replaced_method"
+    ],
+    "gap": ""
+  },
+  {
     "id": "0-index",
     "hope": "0",
     "section": "Reading the record",
