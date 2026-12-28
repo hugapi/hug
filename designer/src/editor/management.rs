@@ -1300,6 +1300,7 @@ impl Project {
             proposal.files.into_iter(),
         )?;
         let site = super::existing_site(&files, path)?;
+        let mut table_layout = None;
         let expected = if let Some(prior) = slot.as_deref_mut().and_then(Option::as_mut) {
             // A second review retires the previous confirmation even after
             // another window restores identical old and current file bytes.
@@ -1359,12 +1360,14 @@ impl Project {
                     indices,
                 )?;
             }
+            let stamp = super::page_styles::stamp(layout.as_deref());
+            table_layout = Some(stamp.clone());
             format!(
                 "{:x}",
                 Sha256::new()
                     .chain_update(b"table_result")
                     .chain_update(tx.digest())
-                    .chain_update(super::page_styles::stamp(layout.as_deref()))
+                    .chain_update(stamp)
                     .finalize()
             )
         } else {
@@ -1377,7 +1380,14 @@ impl Project {
             if shared_edit || matches!(op, Operation::RepairFields { .. }) {
                 preview_page(&visible, &files, path, focus, site.as_ref(), &affected)?;
             }
-            return self.commit_management(&selected, focus, tx, proposal.review, affected, &op);
+            return self.commit_management(
+                &selected,
+                focus,
+                (tx, table_layout),
+                proposal.review,
+                affected,
+                &op,
+            );
         }
         let mut response = preview_page(&visible, &files, path, focus, site.as_ref(), &affected)?;
         response["name"] = json!(focus);
@@ -1907,6 +1917,85 @@ result={shared={kind="table"}}
                 format!("{mapping}# changed after review\n")
             );
             assert!(!root.join("app.imported").exists());
+        }
+    }
+
+    #[test]
+    fn table_history_rechecks_project_layout_before_review_and_confirmation() {
+        for (relative, correction) in [("app.py", false), ("pkg/app.py", true)] {
+            let dir = tempfile::tempdir().unwrap();
+            let root = dir.path().canonicalize().unwrap();
+            let file = root.join(relative);
+            fs::create_dir_all(file.parent().unwrap()).unwrap();
+            fs::write(&file, SOURCE).unwrap();
+            let layout = root.join("hug.layout.toml");
+            let mapping = MAPPING.replace("app.py", relative);
+            let project = Project::discover(&root).unwrap();
+            let id = project
+                .targets
+                .lock()
+                .unwrap()
+                .iter()
+                .position(|t| t.name == "home")
+                .unwrap();
+            let doc = project.open_target(id).unwrap();
+            let revision = doc["revision"].as_str().unwrap();
+            let op = || {
+                if correction {
+                    edit()
+                } else {
+                    options(&["entry", "title", "revision"])
+                }
+            };
+            let review = project
+                .manage(id, revision, op(), Mode::Review, None, false)
+                .unwrap();
+            let saved = project
+                .manage(
+                    id,
+                    revision,
+                    op(),
+                    Mode::Save,
+                    Some(review["digest"].as_str().unwrap().into()),
+                    true,
+                )
+                .unwrap();
+            let changed = fs::read_to_string(&file).unwrap();
+            let mut token = saved["reverse"].as_str().unwrap().to_owned();
+            for redo in [false, true] {
+                let before = if redo { SOURCE } else { &changed };
+                let review = project.reverse(&token, None, false).unwrap();
+                let new_layout = if redo {
+                    mapping.clone()
+                } else {
+                    mapping.replace(r#""revision","title""#, r#""title","revision""#)
+                };
+                fs::write(&layout, &new_layout).unwrap();
+                assert!(project
+                    .reverse(
+                        &token,
+                        Some(review["digest"].as_str().unwrap().into()),
+                        true
+                    )
+                    .is_err());
+                assert!(project.reverse(&token, None, false).is_err());
+                assert_eq!(fs::read_to_string(&file).unwrap(), before);
+                assert_eq!(fs::read_to_string(&layout).unwrap(), new_layout);
+                fs::remove_file(&layout).unwrap();
+                let review = project.reverse(&token, None, false).unwrap();
+                let result = project
+                    .reverse(
+                        &token,
+                        Some(review["digest"].as_str().unwrap().into()),
+                        true,
+                    )
+                    .unwrap();
+                token = result["reverse"].as_str().unwrap().to_owned();
+                assert_eq!(
+                    fs::read_to_string(&file).unwrap(),
+                    if redo { &changed } else { SOURCE }
+                );
+            }
         }
     }
 }

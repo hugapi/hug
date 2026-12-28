@@ -12,6 +12,8 @@ const CHECK: &str = "Review the latest undo or redo and confirm the change to th
 pub(super) struct Reversal {
     source: PathBuf,
     inverse: Transaction,
+    // None for unrelated edits. A missing project layout has its own stamp.
+    table_layout: Option<String>,
     focus: Option<String>,
     previous: Option<String>,
     original_review: Vec<String>,
@@ -44,11 +46,23 @@ impl Project {
         Ok(())
     }
 
+    // The Python transaction may be in a package. Check the project layout
+    // separately and retain the original approval across both directions.
+    fn check_table_layout(&self, expected: Option<&str>) -> Result<(), String> {
+        if let Some(stamp) = expected {
+            let bytes = crate::transaction::read_layout(&self.root)?;
+            if super::page_styles::stamp(bytes.as_deref()) != stamp {
+                return Err("The project layout changed. Reopen the table and review its result view before editing.".into());
+            }
+        }
+        Ok(())
+    }
+
     pub(super) fn commit_management(
         &self,
         selected: &Target,
         focus: Option<&str>,
-        tx: Transaction,
+        (tx, table_layout): (Transaction, Option<String>),
         review: Vec<String>,
         affected: Vec<(String, String)>,
         operation: &management::Operation,
@@ -69,10 +83,12 @@ impl Project {
         };
         let token = nonce()?;
         let mut slot = self.reversal.lock().map_err(|_| STALE)?;
+        self.check_table_layout(table_layout.as_deref())?;
         let inverse = tx.commit()?;
         *slot = Some(Reversal {
             source: selected.source.clone(),
             inverse,
+            table_layout,
             focus: Some(selected.name.clone()),
             previous: focus.map(str::to_owned),
             original_review: review,
@@ -177,6 +193,7 @@ impl Project {
             style.as_ref(),
             &entry.affected,
         )?;
+        self.check_table_layout(entry.table_layout.as_deref())?;
         if digest.is_some() {
             let token = nonce()?;
             entry.inverse = tx.commit()?;
