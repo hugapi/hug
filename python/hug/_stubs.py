@@ -1,0 +1,238 @@
+"""File-only stub lookup. Never import a target, run finders or evaluate a stub."""
+
+import ast
+import operator
+import os
+import sys
+from functools import cache
+from pathlib import Path
+
+_TYPESHED = Path(__file__).with_name("_typeshed")
+
+
+def _overrides():
+    for directory in os.environ.get("HUG_STUB_PATH", "").split(os.pathsep):
+        if directory:
+            yield Path(directory).absolute()
+
+
+def provenance(path: Path) -> str:
+    if path.is_relative_to(_TYPESHED):
+        return "typeshed"
+    if any(path.absolute().is_relative_to(root) for root in _overrides()):
+        return "override"
+    if any(part.endswith("-stubs") for part in path.parts):
+        return "stub-package"
+    return "adjacent"
+
+
+@cache
+def _versions():
+    from ._typeshed_info import VERSIONS
+
+    result = {}
+    for line in VERSIONS.splitlines():
+        name, _, versions = line.partition("#")[0].partition(":")
+        if versions:
+            result[name] = tuple(
+                tuple(map(int, v.split("."))) if v else ()
+                for v in versions.strip().split("-")
+            )
+    return result
+
+
+def _supported(module):
+    versions = _versions()
+    while module:
+        if module in versions:
+            first, last = versions[module]
+            version = sys.version_info[:2]
+            return first <= version and (not last or version <= last)
+        module = module.rpartition(".")[0]
+    return False
+
+
+def _lookup(base):
+    for candidate in (base / "__init__.pyi", base.with_suffix(".pyi")):
+        if candidate.is_file():
+            return candidate
+    return None
+
+
+def _stdlib(source):
+    if source is None:
+        return True
+    # A local math.py must not inherit the interpreter's math contract.
+    root = Path(os.__file__).parent
+    return (
+        source.is_relative_to(root)
+        and not {"site-packages", "dist-packages"}.intersection(source.parts)
+    ) or source.parent == Path(sys.base_prefix) / "DLLs"
+
+
+def find_stub(module: str, source: Path | None = None) -> Path | None:
+    """Resolve a dotted name in this interpreter, optionally pinned to a source."""
+    parts = module.split(".")
+    if not all(part.isidentifier() for part in parts):
+        return None
+    for directory in _overrides():
+        if path := _lookup(directory.joinpath(*parts)):
+            return path
+
+    if parts[0] in sys.stdlib_module_names and _stdlib(source):
+        if _supported(module) and (path := _lookup(_TYPESHED.joinpath(*parts))):
+            return path
+        if source is None:
+            return None
+
+    roots = [Path(p) for p in sys.path if isinstance(p, str)]
+    if source is not None:
+        # CPython extension suffixes may have multiple dots.
+        adjacent = source.with_name(source.name.split(".")[0] + ".pyi")
+        root = source.parent
+        if adjacent.name == "__init__.pyi":
+            root = root.parent
+        for _ in parts[1:]:
+            root = root.parent
+        if root not in roots:
+            roots.insert(0, root)
+
+    for directory in roots:
+        package = directory / (parts[0] + "-stubs")
+        if not package.is_dir():
+            continue
+        candidate = package.joinpath(*parts[1:])
+        if len(parts) == 1:
+            path = package / "__init__.pyi"
+            if path.is_file():
+                return path
+        elif path := _lookup(candidate):
+            return path
+        marker = package / "py.typed"
+        if (package / "__init__.pyi").is_file() and not (
+            marker.is_file() and b"partial" in marker.read_bytes().splitlines()
+        ):
+            return None
+
+    if source is not None:
+        return adjacent if adjacent.is_file() else None
+    for directory in roots:
+        if path := _lookup(directory.joinpath(*parts)):
+            return path
+    return None
+
+
+_COMPARE = {
+    ast.Eq: operator.eq,
+    ast.NotEq: operator.ne,
+    ast.Lt: operator.lt,
+    ast.LtE: operator.le,
+    ast.Gt: operator.gt,
+    ast.GtE: operator.ge,
+    ast.In: lambda a, b: a in b,
+    ast.NotIn: lambda a, b: a not in b,
+}
+
+
+def _condition(node):
+    """Closed expression language. Unknown conditions stay as If nodes."""
+    match node:
+        case ast.Attribute(ast.Name("sys"), "version_info"):
+            return sys.version_info
+        case ast.Attribute(ast.Name("sys"), "platform"):
+            return sys.platform
+        case ast.Attribute(ast.Name("os"), "name"):
+            return os.name
+        case ast.Name("TYPE_CHECKING") | ast.Attribute(
+            ast.Name("typing"), "TYPE_CHECKING"
+        ):
+            return True
+        case ast.Subscript(value, ast.Slice(start, end, None)):
+            return _condition(value)[
+                slice(
+                    _condition(start) if start else None,
+                    _condition(end) if end else None,
+                )
+            ]
+        case ast.Subscript(value, index):
+            return _condition(value)[_condition(index)]
+        case ast.Compare(left, ops, rest):
+            a = _condition(left)
+            for op, item in zip(ops, rest):
+                b = _condition(item)
+                if not _COMPARE[type(op)](a, b):
+                    return False
+                a = b
+            return True
+        case ast.UnaryOp(ast.Not(), value):
+            return not _condition(value)
+        case ast.BoolOp(op, values):
+            return (all if isinstance(op, ast.And) else any)(
+                _condition(v) for v in values
+            )
+        case ast.Constant() | ast.Tuple() | ast.List():
+            return ast.literal_eval(node)
+    raise ValueError
+
+
+class _Filter(ast.NodeTransformer):
+    def visit_If(self, node):
+        try:
+            branch = node.body if _condition(node.test) else node.orelse
+        except (LookupError, ValueError, TypeError, OverflowError):
+            return node
+        # Let NodeTransformer splice nested elif and conditional declarations.
+        node.body, node.orelse = branch, []
+        return self.generic_visit(node).body
+
+    def visit_FunctionDef(self, node):
+        return node
+
+    visit_AsyncFunctionDef = visit_FunctionDef
+
+
+def parse_stub(path: Path) -> ast.Module:
+    """Return a fresh, interpreter-specific syntax tree, with no target imports."""
+    return _Filter().visit(
+        ast.parse(path.read_text(encoding="utf-8-sig"), filename=str(path))
+    )
+
+
+def overloads(
+    tree: ast.Module, qualname: str
+) -> tuple[ast.FunctionDef | ast.AsyncFunctionDef, ...]:
+    """All matching signatures in declaration order, including singletons."""
+    *owners, name = qualname.split(".")
+    body = tree.body
+    for owner in owners:
+        body = [
+            item
+            for cls in body
+            if isinstance(cls, ast.ClassDef) and cls.name == owner
+            for item in cls.body
+        ]
+    return tuple(
+        node
+        for node in body
+        if isinstance(node, (ast.FunctionDef, ast.AsyncFunctionDef))
+        and node.name == name
+    )
+
+
+def alternatives(tree: ast.Module, qualname: str) -> list[str]:
+    """Display declarations without copying bodies or exposing default values."""
+    result = []
+    for node in overloads(tree, qualname):
+        args = node.args
+        display = ast.arguments(
+            posonlyargs=args.posonlyargs,
+            args=args.args,
+            vararg=args.vararg,
+            kwonlyargs=args.kwonlyargs,
+            kw_defaults=[ast.Constant(...) if d else None for d in args.kw_defaults],
+            kwarg=args.kwarg,
+            defaults=[ast.Constant(...) for _ in args.defaults],
+        )
+        returns = f" -> {ast.unparse(node.returns)}" if node.returns else ""
+        result.append(f"({ast.unparse(display)}){returns}")
+    return result
