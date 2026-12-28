@@ -1100,6 +1100,10 @@ fn dispatch() -> Result<u8, String> {
     if data {
         return data::inspect(&[s], &[], true, json);
     }
+    // The form worker checks the bare names against the implementation
+    // before resolving live stubs. Controls and examples still use the
+    // enriched symbol, as they do for ordinary inspection.
+    let form_selection = form_drafts.then(|| source::selected_text(&s));
     let s = if action == "inspect" {
         source::inspect_adjacent(s)
     } else {
@@ -1114,7 +1118,7 @@ fn dispatch() -> Result<u8, String> {
     // signature, type comparisons and example eligibility unchanged.
     let mut text = Vec::new();
     if named && (ui || action == "inspect" && against.is_none()) {
-        let selected = source::selected_text(&s);
+        let selected = form_selection.unwrap_or_else(|| source::selected_text(&s));
         for field in selected.fields.iter().filter(|f| f.is_selected_text()) {
             text.push(field.name.clone());
             if !json && action != "inspect" {

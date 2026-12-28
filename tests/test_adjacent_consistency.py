@@ -53,8 +53,32 @@ class AdjacentConsistency(unittest.TestCase):
         self.assertFalse((self.root / "imported").exists())
         return static, review
 
+    def test_named_form_reviews_raw_names_and_keeps_typed_controls(self):
+        self.source.write_text(
+            'from pathlib import Path\nPath("imported").touch()\n'
+            "def cost(weight, label, *, rush=False): return weight * 1.25\n"
+        )
+        self.stub.write_text(
+            "def cost(weight: float, label, *, rush: bool = ...) -> float: ..."
+        )
+        static = self.command("inspect", "cost")
+        self.assertEqual(static["selected_text"], ["label"])
+        form = self.command("inspect", "cost", "--form-examples")
+        self.assertEqual(form["selected_text"], ["weight", "label"])
+        self.assertEqual(form["fields"], static["fields"])
+        self.assertEqual(
+            [f["control"] for f in form["fields"]], ["number", None, "checkbox"]
+        )
+        self.assertFalse((self.root / "imported").exists())
+
     def test_valid_invalid_and_restored(self):
         static, review = self.inspect()
+        form = self.command("inspect", "quote", "--form-examples")
+        self.assertEqual(form["fields"], static["fields"])
+        self.assertEqual(
+            form["form_examples"],
+            [{"name": None, "inputs": {"weight": 10, "international": True}}],
+        )
         self.assertEqual(static["warnings"], [])
         self.assertEqual(static["fields"][0]["type_source"], "adjacent")
         self.assertEqual(static["fields"][0]["control"], "number")
