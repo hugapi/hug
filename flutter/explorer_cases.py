@@ -1,5 +1,9 @@
 """Reviewed inputs and expected displays shared by the two installed clients."""
 
+import argparse
+import json
+from pathlib import Path
+
 # Deliberately fixed examples. Never call arbitrary inventory items.
 CASES = [
     ("math", "sqrt", {"x": "144"}, "12.0"),
@@ -201,7 +205,41 @@ EXTENDED = [
 ]
 
 
-def journeys(extended):
+# Direct, opt-in checks. Each target imports a separately installed dependency.
+INSTALLED = {
+    "idna.encode": ("s", "café.example", "b'xn--caf-dma.example'"),
+    "humanize.intcomma": ("value", "1234567", "1,234,567"),
+    "packaging.version.parse": ("version", "1.0RC1", "1.0rc1"),
+}
+
+# Separate from the frozen denominator. Re-select members in the same module,
+# verifying that each visible new.* field still holds the constructor input.
+RECEIVERS = [
+    ("datetime", "date", {"year": "2024", "month": "2", "day": "29"}, "2024-02-29"),
+    (
+        "collections",
+        "Counter",
+        {"iterable": '["red","blue","red"]'},
+        {"red": 2, "blue": 1},
+    ),
+    ("pathlib", "PurePath", {"args": '["reports","trial.csv"]'}, "reports/trial.csv"),
+]
+MEMBERS = {
+    "date": [("isoformat", {}, "2024-02-29")],
+    "Counter": [("most_common", {"n": "1"}, [["red", 2]])],
+    "PurePath": [
+        ("parts", {}, ["reports", "trial.csv"]),
+        ("suffix", {}, ".csv"),
+        ("with_suffix", {"suffix": ".txt"}, "reports/trial.txt"),
+    ],
+}
+
+
+def journeys(extended, receivers=False):
+    if receivers:
+        for case in RECEIVERS:
+            yield "receiver-", case
+        return
     for case in CASES + [METHOD]:
         yield "", case
     for case in CONVERSIONS:
@@ -211,9 +249,38 @@ def journeys(extended):
             yield "extended-", case
 
 
-# Direct, opt-in checks. Each target imports a separately installed dependency.
-INSTALLED = {
-    "idna.encode": ("s", "café.example", "b'xn--caf-dma.example'"),
-    "humanize.intcomma": ("value", "1234567", "1,234,567"),
-    "packaging.version.parse": ("version", "1.0RC1", "1.0rc1"),
-}
+def display(expected):
+    if isinstance(expected, str):
+        return expected
+    return json.dumps(expected, indent=2, ensure_ascii=False)
+
+
+def run_checks(check, description):
+    parser = argparse.ArgumentParser(description=description)
+    parser.add_argument("hug", type=Path)
+    parser.add_argument("output", type=Path)
+    suite = parser.add_mutually_exclusive_group()
+    suite.add_argument(
+        "--installed",
+        choices=INSTALLED,
+        help="Run a trusted installed package instead of the standard library",
+    )
+    suite.add_argument(
+        "--extended",
+        action="store_true",
+        help="Include frozen stretch probes and report browse-only entries",
+    )
+    suite.add_argument(
+        "--receivers",
+        action="store_true",
+        help="Check constructor fields across methods and properties",
+    )
+    args = parser.parse_args()
+    args.output.mkdir(parents=True)
+    check(
+        args.hug.resolve(strict=True),
+        args.output.resolve(),
+        args.extended,
+        args.installed,
+        args.receivers,
+    )

@@ -1,7 +1,5 @@
 """Use the installed local Flutter browser client in an isolated Chromium context."""
 
-import argparse
-import json
 import re
 import sys
 import tempfile
@@ -10,11 +8,11 @@ from pathlib import Path
 from playwright.sync_api import expect, sync_playwright
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
-from explorer_cases import INSTALLED, journeys
+from explorer_cases import INSTALLED, MEMBERS, display, journeys, run_checks
 from test_browser import click, frames, session
 
 
-def check(hug, output, extended=False, installed=None):
+def check(hug, output, extended=False, installed=None, receivers=False):
     with (
         tempfile.TemporaryDirectory() as folder,
         sync_playwright() as driver,
@@ -48,11 +46,7 @@ def check(hug, output, extended=False, installed=None):
             button.dispatch_event("click")
 
         def result(expected):
-            value = (
-                expected
-                if isinstance(expected, str)
-                else json.dumps(expected, indent=2, ensure_ascii=False)
-            )
+            value = display(expected)
             expect(
                 page.get_by_role("group", name="Result\n" + value, exact=True)
             ).to_be_attached()
@@ -105,7 +99,9 @@ def check(hug, output, extended=False, installed=None):
             page.get_by_role("heading", name="Python standard library", level=1)
         ).to_be_attached()
         history = ["open"]
-        for prefix, (module, symbol, arguments, expected) in journeys(extended):
+        for prefix, (module, symbol, arguments, expected) in journeys(
+            extended, receivers
+        ):
             keyboard = module == "math"
             enter("Search modules", module, True, keyboard=keyboard)
             if keyboard:
@@ -193,6 +189,24 @@ def check(hug, output, extended=False, installed=None):
             assert actions == history, actions
             frames(page)
             page.screenshot(path=output / f"{prefix}{module}.{symbol}.png")
+            if receivers:
+                for member, values, answer in MEMBERS[symbol]:
+                    target = f"{symbol}.{member}"
+                    enter("Search symbols", target, True)
+                    choose(target, "method|property")
+                    for key, value in arguments.items():
+                        expect(
+                            page.get_by_role("textbox", name=f"new.{key}", exact=True)
+                        ).to_have_value(value)
+                    for key, value in values.items():
+                        enter(key, value)
+                    assert actions == history, actions
+                    click(page, "Run")
+                    result(answer)
+                    history.append("run")
+                    assert actions == history, actions
+                    frames(page)
+                    page.screenshot(path=output / f"{module}.{target}.png")
             if prefix and module == "re":
                 # The same numeric inputs must now produce byte matches.
                 click(page, "2 overloads")
@@ -221,25 +235,4 @@ def check(hug, output, extended=False, installed=None):
 
 
 if __name__ == "__main__":
-    parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument("hug", type=Path)
-    parser.add_argument("output", type=Path)
-    suite = parser.add_mutually_exclusive_group()
-    suite.add_argument(
-        "--installed",
-        choices=INSTALLED,
-        help="Run a trusted installed package instead of the standard library",
-    )
-    suite.add_argument(
-        "--extended",
-        action="store_true",
-        help="Include frozen stretch probes and report browse-only entries",
-    )
-    args = parser.parse_args()
-    args.output.mkdir(parents=True)
-    check(
-        args.hug.resolve(strict=True),
-        args.output.resolve(),
-        args.extended,
-        args.installed,
-    )
+    run_checks(check, __doc__)

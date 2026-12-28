@@ -1,7 +1,5 @@
 """Exercise the installed native standard library explorer on private Wayland."""
 
-import argparse
-import json
 import subprocess
 import sys
 import tempfile
@@ -10,11 +8,11 @@ from contextlib import ExitStack
 from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
-from explorer_cases import INSTALLED, journeys
+from explorer_cases import INSTALLED, MEMBERS, display, journeys, run_checks
 from native_smoke import controls, isolate, running, wait
 
 
-def check(hug, output, extended=False, installed=None):
+def check(hug, output, extended=False, installed=None, receivers=False):
     with tempfile.TemporaryDirectory(dir="/tmp") as scratch, ExitStack() as stack:
         isolate(scratch, stack, width=1366, height=850)
         started = time.monotonic()
@@ -87,6 +85,12 @@ def check(hug, output, extended=False, installed=None):
                 f"Edit {name}",
             )
 
+        def submit(name, expected, prefix=""):
+            tap("button", "Run")
+            result = display(expected)
+            wait(lambda: "Result\n" + result in visible(), f"{name} result {result!r}")
+            capture(prefix + name)
+
         if installed:
             key, value, expected = INSTALLED[installed]
             wait(lambda: installed in visible(), installed)
@@ -101,7 +105,7 @@ def check(hug, output, extended=False, installed=None):
             capture("confirm")
             tap("button", "Cancel")
             wait(lambda: not find("button", "Import and run"), "Cancel")
-            assert text(find("text", key)) == value
+            assert text(wait(lambda: find("text", key), "Restore draft")) == value
             assert not any(t.startswith("Result") for t in visible())
             tap("button", "Run")
             tap("button", "Import and run")
@@ -114,7 +118,7 @@ def check(hug, output, extended=False, installed=None):
         capture("modules")
         try:
             for i, (prefix, (module, symbol, arguments, expected)) in enumerate(
-                journeys(extended), 1
+                journeys(extended, receivers), 1
             ):
                 before = time.monotonic()
                 enter("Search modules", module, already_focused=True)
@@ -163,17 +167,18 @@ def check(hug, output, extended=False, installed=None):
                     capture("domain-error")
                 for key, value in arguments.items():
                     enter(key, value)
-                tap("button", "Run")
-                result = (
-                    expected
-                    if isinstance(expected, str)
-                    else json.dumps(expected, indent=2, ensure_ascii=False)
-                )
-                wait(
-                    lambda result=result: "Result\n" + result in visible(),
-                    f"{name} result {result!r}",
-                )
-                capture(prefix + name)
+                submit(name, expected, prefix)
+                if receivers:
+                    for member, values, answer in MEMBERS[symbol]:
+                        target = f"{symbol}.{member}"
+                        enter("Search symbols", target)
+                        tap("button", target)
+                        focused("new." + next(iter(arguments)))
+                        for key, value in arguments.items():
+                            assert text(find("text", "new." + key)) == value
+                        for key, value in values.items():
+                            enter(key, value)
+                        submit(f"{module}.{target}", answer)
                 tap("button", "Modules")
                 wait(
                     lambda: (
@@ -192,25 +197,4 @@ def check(hug, output, extended=False, installed=None):
 
 
 if __name__ == "__main__":
-    parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument("hug", type=Path)
-    parser.add_argument("output", type=Path)
-    suite = parser.add_mutually_exclusive_group()
-    suite.add_argument(
-        "--installed",
-        choices=INSTALLED,
-        help="Run a trusted installed package instead of the standard library",
-    )
-    suite.add_argument(
-        "--extended",
-        action="store_true",
-        help="Include frozen stretch probes and report browse-only entries",
-    )
-    args = parser.parse_args()
-    args.output.mkdir(parents=True)
-    check(
-        args.hug.resolve(strict=True),
-        args.output.resolve(),
-        args.extended,
-        args.installed,
-    )
+    run_checks(check, __doc__)

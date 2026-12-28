@@ -123,3 +123,10 @@ a trusted copy of the corresponding package. Append `--installed idna.encode`,
 to either command above, using a new output directory each time. These
 checks cancel the first confirmation, check the draft, then explicitly
 authorize a call. Chromium also checks that cancellation sent no run request.
+
+Use `--receivers` separately to run three constructors and then five
+methods or properties. Both drivers check the displayed constructor
+fields before each submission. For example, selecting `PurePath.parts`,
+`PurePath.suffix` and `PurePath.with_suffix` keeps the original path
+visible. Each call constructs a new path. These extra checks add no
+modules to the coverage count.
