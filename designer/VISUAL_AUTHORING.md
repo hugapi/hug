@@ -1712,6 +1712,39 @@ python -IB flutter/rehearse_website_native.py "$studio"
 python -IB flutter/rehearse_website.py "$studio" --app-launcher "$runtime"
 ```
 
+### Workshop targets and stored references in cv
+
+Chromium reviewed and saved the workshop heading, a paragraph hidden on
+narrow screens, a narrow title override and 32 px spacing. The independent
+app retained both drafts and its station choice on resize. It applied the
+14 px spacing difference across 599 and 600 logical pixels, submitted
+once and refreshed once. The native editor reopened the same settings
+on a fresh fixture and reported the matching labels, paragraph visibility
+and spacing sources in its two simulated panes without importing the app.
+
+In the private Linux Xwayland test, the standalone application switched
+between **Job** and **Task · Title** at 390, 1100, 599 and 600 px while
+retaining both drafts. Selecting Lathe and saving showed one matching
+row in the refreshed list. Direct Wayland remains unresolved. KWin reported
+a 390 px frame through AT-SPI while the accessibility tree still showed
+the wide label and paragraph. That experiment does not establish the
+painted width or distinguish an accessibility issue from a resize issue.
+
+The picker test used a separate fictional form. Both editors reviewed
+the change from an integer to an existing typed reference and restored
+the exact CRLF source without creating a database. Chromium selected
+the second identically labeled activity in the standalone app and
+observed ID 2. The guarded two-session correction rehearsal passed
+separately. This does not cover migrating an existing schema.
+
+```sh
+python -IB flutter/rehearse_workshop_targets_native.py "$studio"
+python -IB flutter/rehearse_workshop_targets.py "$studio" --app-launcher "$runtime"
+python -IB flutter/rehearse_input_link_native.py "$studio"
+python -IB flutter/rehearse_input_link.py --studio "$studio" --app-launcher "$runtime"
+python -IB flutter/rehearse_correction.py "$studio" --app-launcher "$runtime"
+```
+
 ### Move working forms into linked pages
 
 1. From **Blank canvas**, sketch two forms with different typed inputs.
