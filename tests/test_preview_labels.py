@@ -1,5 +1,6 @@
 """Readable labels on paged private results, with no new public projection."""
 
+import datetime as dt
 import io
 import json
 import unittest
@@ -7,6 +8,7 @@ from collections import OrderedDict, deque
 from fractions import Fraction
 from importlib.util import find_spec
 from uuid import UUID
+from zoneinfo import ZoneInfo, ZoneInfoNotFoundError
 
 from hug._explorer_call import _present
 from hug._local_result import local_result
@@ -115,6 +117,45 @@ class PreviewLabels(unittest.TestCase):
 
         self.assertEqual(present(validators.ge(Surprise()))["kind"], "opaque")
 
+    def test_zoned_calendar_preserves_both_sides_of_a_clock_change(self):
+        try:
+            zone = ZoneInfo("America/New_York")
+        except ZoneInfoNotFoundError:
+            self.skipTest("requires time zone data")
+        clock = dt.time(1, 30, tzinfo=zone)
+        self.assertEqual(present(clock)["text"], "01:30:00 · offset needs a date")
+        first = dt.datetime(2025, 11, 2, 1, 30, tzinfo=zone)
+        second = first.replace(fold=1)
+        for event, offset in [(first, "-04:00"), (second, "-05:00")]:
+            expected = "2025-11-02T01:30:00" + offset
+            self.assertEqual(present(event)["text"], expected)
+            self.assertEqual(present({"event": event})["rows"], [["event", expected]])
+            self.assertEqual(local_result(event)["result"], str(event))
+            self.assertEqual(_present(event)["result"], str(event))
+
+    def test_calendar_never_probes_subclasses_or_unknown_zones(self):
+        calls = []
+
+        def fail(*args):
+            calls.append("called")
+            raise AssertionError
+
+        class UnknownZone(dt.tzinfo):
+            utcoffset = dst = tzname = fail
+
+        class Custom(dt.datetime):
+            isoformat = __str__ = __repr__ = fail
+            tzinfo = property(fail)
+
+        for value in (
+            Custom(2025, 4, 3),
+            dt.datetime(2025, 4, 3, tzinfo=UnknownZone()),
+            dt.time(8, 30, tzinfo=UnknownZone()),
+        ):
+            present(value)
+            present([{"event": value}])
+        self.assertEqual(calls, [])
+
     @unittest.skipUnless(find_spec("pendulum"), "requires pendulum")
     def test_calendar_uses_iso_without_changing_one_call_format(self):
         import pendulum
@@ -122,4 +163,12 @@ class PreviewLabels(unittest.TestCase):
         event = pendulum.datetime(2024, 2, 29)
         self.assertEqual(present(event)["text"], "2024-02-29T00:00:00+00:00")
         self.assertEqual(local_result(event)["result"], "2024-02-29 00:00:00+00:00")
+        clock = pendulum.time(7, 8, 9, 123456)
+        self.assertEqual(
+            present(clock), {"kind": "temporal", "text": "07:08:09.123456"}
+        )
         self.assertEqual(present(event.date())["text"], "2024-02-29")
+        self.assertEqual(
+            present([{"start": event, "day": event.date(), "alarm": clock}])["rows"],
+            [["2024-02-29T00:00:00+00:00", "2024-02-29", "07:08:09.123456"]],
+        )

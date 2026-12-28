@@ -153,15 +153,33 @@ def _local_text(value):
     return None
 
 
-def _timestamp(value):
-    # Never ask an arbitrary tzinfo implementation for its offset.
+def _calendar_text(value):
+    """Use the same ISO label for a retained value and a cell in a result."""
+    cls = type(value)
+    if cls is dt.date or cls is _loaded("pendulum", "Date"):
+        return value.isoformat()
+    clock = cls is dt.time or cls is _loaded("pendulum", "Time")
+    if not (
+        clock
+        or cls is dt.datetime
+        or cls is _loaded("pendulum", "DateTime")
+        or cls is _loaded("pandas", "Timestamp")
+    ):
+        return None
+    # Even a built-in datetime can delegate isoformat to arbitrary tzinfo.
     zone = value.tzinfo
     if (
         zone is None
         or type(zone) is dt.timezone
         or type(zone) is _loaded("zoneinfo", "ZoneInfo")
+        or type(zone) is _loaded("pendulum.tz.timezone", "Timezone")
+        or type(zone) is _loaded("pendulum.tz.timezone", "FixedTimezone")
     ):
+        if clock and zone is not None and value.utcoffset() is None:
+            return f"{value.isoformat()} · offset needs a date"
         return value.isoformat()
+    if clock:
+        return f"‹{type_name(value)} · custom time zone›"
     return f"{value.year:04}-{value.month:02}-{value.day:02} · custom time zone"
 
 
@@ -169,8 +187,6 @@ def _cell(value):
     cls = type(value)
     if cls is str:
         return _clip(value)
-    if cls is _loaded("pandas", "Timestamp"):
-        return _timestamp(value)
     if cls is _loaded("pandas", "Timedelta") or cls is _loaded("uuid", "UUID"):
         return str(value)
     if (
@@ -189,11 +205,9 @@ def _cell(value):
         cls is t for t in (bool, int, float, complex, dt.timedelta)
     ):
         return str(value)
-    if cls is dt.date or (
-        (cls is dt.datetime or cls is dt.time)
-        and (value.tzinfo is None or type(value.tzinfo) is dt.timezone)
-    ):
-        return value.isoformat()
+    calendar = _calendar_text(value)
+    if calendar is not None:
+        return calendar
     if cls is bytes:
         return value[:32].hex(" ") + (" …" if len(value) > 32 else "")
     if _numpy_scalar(cls):
@@ -313,8 +327,9 @@ def _preview(value, start, limit):
         cls
     ):
         return {"kind": "number", "text": _cell(value)}
-    if any(cls is t for t in (dt.date, dt.datetime, dt.time, dt.timedelta)):
-        return {"kind": "temporal", "text": _cell(value)}
+    calendar = _calendar_text(value)
+    if calendar is not None:
+        return {"kind": "temporal", "text": calendar}
     if any(
         cls is t
         for t in (
@@ -335,22 +350,12 @@ def _preview(value, start, limit):
     scalar = _local_text(value)
     if scalar is not None:
         return {"kind": "text", "text": _clip(scalar, 4096)}
-    if cls is _loaded("pendulum", "DateTime"):
-        zone = value.tzinfo
-        if (
-            zone is None
-            or type(zone) is _loaded("pendulum.tz.timezone", "Timezone")
-            or type(zone) is _loaded("pendulum.tz.timezone", "FixedTimezone")
-        ):
-            return {"kind": "temporal", "text": value.isoformat()}
-    if cls is _loaded("pendulum", "Date"):
-        return {"kind": "temporal", "text": value.isoformat()}
     if cls is _loaded("uuid", "UUID"):
         return {"kind": "text", "text": _cell(value)}
     if cls is _loaded("fractions", "Fraction"):
         return {"kind": "number", "text": _cell(value)}
     if (
-        cls is _loaded("pandas", "Timestamp")
+        cls is dt.timedelta
         or cls is _loaded("pandas", "Timedelta")
         or (value is not None and value is _loaded("pandas", "NaT"))
     ):
