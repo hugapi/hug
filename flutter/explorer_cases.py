@@ -49,3 +49,11 @@ METHOD = (
     {"new.year": "2026", "new.month": "12", "new.day": "28"},
     "2026-12-28",
 )
+
+# Keep the original coverage denominator and exercise conversions separately.
+CONVERSIONS = [
+    ("decimal", "Decimal", {"value": "0.1"}, "0.1"),
+    ("urllib.parse", "quote", {"string": "2024"}, "2024"),
+    ("re", "findall", {"pattern": "1", "string": "111"}, ["1", "1", "1"]),
+    ("base64", "b64encode", {"s": "é"}, "b'w6k='"),
+]

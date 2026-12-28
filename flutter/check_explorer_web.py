@@ -10,7 +10,7 @@ from pathlib import Path
 from playwright.sync_api import expect, sync_playwright
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
-from explorer_cases import CASES, METHOD
+from explorer_cases import CASES, CONVERSIONS, METHOD
 from test_browser import click, frames, session
 
 
@@ -65,7 +65,9 @@ def check(hug, output):
         )
         assert denied.status == 403
         history = ["open"]
-        for module, symbol, arguments, expected in CASES + [METHOD]:
+        for i, (module, symbol, arguments, expected) in enumerate(
+            CASES + [METHOD] + CONVERSIONS, 1
+        ):
             enter("Search modules", module, True)
             choose(module, "source|package|builtin|extension|frozen")
             enter("Search symbols", symbol, True)
@@ -73,7 +75,7 @@ def check(hug, output):
             history.append("describe")
             if module == "math":
                 domain_error = page.get_by_role(
-                    "group", name=re.compile("domain error")
+                    "group", name=re.compile("^Error: .*domain error")
                 )
                 enter("x", "-1")
                 click(page, "Run")
@@ -95,7 +97,8 @@ def check(hug, output):
             history.append("run")
             assert actions == history, actions
             frames(page)
-            page.screenshot(path=output / f"{module}.{symbol}.png")
+            prefix = "conversion-" if i > len(CASES) + 1 else ""
+            page.screenshot(path=output / f"{prefix}{module}.{symbol}.png")
             if module == "calendar":
                 page.set_viewport_size({"width": 1280, "height": 812})
                 frames(page)
