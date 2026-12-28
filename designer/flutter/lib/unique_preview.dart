@@ -226,7 +226,7 @@ class _MigrationReview extends StatelessWidget {
             const Text(
               '1. In a trusted Python session, bind the revised model to the same collection. Replace collection below with your binding. Planning reads the existing values.',
             ),
-            SelectableText('collection.plan_migration(unique="$field")'),
+            Text('collection.plan_migration(unique="$field")'),
             const Text(
               '2. Review the affected field and count. Only after separate approval, choose a fresh private backup path and apply with migrate. SQLite rechecks under the write lock and preserves IDs and revisions.',
             ),
