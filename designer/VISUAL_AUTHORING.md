@@ -344,9 +344,11 @@ before saving.
   independent. See the field and result history checks below.
 - [x] Distinguish automatic geometry from an explicit uniform setting.
   Measure grid cells after reset. Compare corners with the app theme.
-- [ ] Arrange the same children as a row, column or grid per target.
+- [x] Arrange the same children as a row, column or grid per target.
   Keep drafts and focus while resizing. Check reading order and run
-  the saved layout independently. Track reordering siblings separately.
+  the saved layout independently. See dt below.
+- [ ] Support target-specific sibling order while keeping keyboard and
+  assistive technology order consistent and retaining live state.
 - [ ] Place a second view of a snapshot in a different container with
   independent presentation and the same authorized read.
 - [ ] Promote a composed writer and reader together, preserving supported
@@ -2693,3 +2695,32 @@ app and followed a parent change through a phone override and reset.
 See rehearse_page_styles.py, rehearse_page_styles_native.py and
 rehearse_style_inheritance.py. All 453 widget checks, 14 installed
 web host checks and analysis passed.
+
+
+### Responsive arrangement in dt
+
+Studio dd4cf6bb (wheel 1542e944) used isolated core 41257a07 and
+renderer a2cc29a3 with source changes 5331bd27 and e0142e9f. See
+[the steps](docs/adaptive.md#place-tools-side-by-side-only-on-wide-screens).
+The three packages must agree on this option. No installed beta change.
+
+- Chromium studio created a column with the writer and reader, then
+  set only Wide to Row. The wide preview changed from one 499 px column
+  to two 244 px placements. The phone kept a single column. Review,
+  save, reopen, reset and undo kept the same two placement IDs. The
+  independent browser app rendered two 510 px placements at 1350,
+  a 358 px column at 390 and the original row at 1350. The trial saw
+  one save, one refresh after it, and both draft fields survived resizing.
+  Use `flutter/rehearse_activity_row.py STUDIO --arrangement --app-launcher APP`.
+- Linux studio used a row with 2:1 sibling proportions. It chose Column
+  for Narrow, reset, reapplied and saved. Reopened measurement showed
+  equal widths only in the narrow pane. The separate Linux app retained
+  heading order. Live Linux pixel bounds were not measured.
+  Use `flutter/rehearse_resize_native.py STUDIO` with the adjacent
+  app-only launcher.
+- The shared app widget test keeps a focused entry through 390 → 1040 →
+  390 with an unwrapped row, one initial read and zero writes. Rust
+  rejects conflicting targets, invalid container types and null settings.
+  Exact reset preserves the other variant properties and original bytes.
+  Flutter analysis, 455 studio and 207 app widget tests, 14 installed web
+  host checks, 66 hug-source library tests and source Clippy passed.

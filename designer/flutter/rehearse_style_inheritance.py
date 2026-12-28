@@ -157,6 +157,7 @@ def trial(browser, root, studio, app):
     with visit(browser, root, editor) as page:
         canvas(page)
         button(page, "Select Labels").first.dispatch_event("click")
+        expect(button(page, "Style name · Shared")).to_be_attached()
         click(page, "Preview 2 style sources")
         click(page, "Show all 3 spacing sources")
         expect(button(page, "Hide earlier spacing sources")).to_be_enabled()

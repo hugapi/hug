@@ -16,6 +16,7 @@ from playwright.sync_api import expect, sync_playwright
 HERE = Path(__file__).resolve().parent
 sys.path.insert(0, str(HERE))
 from rehearse import button, enter, visit
+from rehearse_reuse import choose
 from rehearse_visual import (
     EXPORT,
     HEADING,
@@ -66,7 +67,15 @@ def previews(page):
     geometry(forms.last, results.last, wide=False, where="Narrow studio")
 
 
-def design(page, root):
+def wide_row(page):
+    button(page, "Select column").first.dispatch_event("click")
+    choose(page, "Style column")
+    click(page, "Target filters")
+    pick(page, "Width Any", "Wide")
+    expect(button(page, "Style target Wide")).to_be_attached()
+
+
+def design(page, root, *, arrangement=False):
     canvas(page)
     click(page, "Exclude Export Activity")
     expect(button(page, "Restore Export Activity")).to_be_attached()
@@ -76,7 +85,7 @@ def design(page, root):
     click(page, "Paragraph")
     enter(page, "Paragraph", HELP)
     click(page, "Insert content")
-    click(page, "Row")
+    click(page, "Column" if arrangement else "Row")
     for label in ["Create Activity Form", "Activities Result"]:
         click(page, label)
         click(page, "Nest in previous container")
@@ -85,10 +94,26 @@ def design(page, root):
         page.get_by_role("checkbox", name=width, exact=True).dispatch_event("click")
         click(page, kind)
         if width == "Wide":
+            button(page, "Table").hover()
+            page.mouse.wheel(0, 290)
             click(page, "Move timestamp up")
     pick(page, "Title field", "title")
     pick(page, "Subtitle field", "author")
     expect(button(page, "Subtitle field author")).to_be_attached()
+    if arrangement:
+        wide_row(page)
+        geometry(
+            button(page, "Select Create Activity").first,
+            button(page, "Select Activities result").first,
+            wide=False,
+            where="Shared column",
+        )
+        pick(page, "Arrangement Column", "Arrangement Row")
+        expect(button(page, "Reset target Arrangement")).to_be_enabled()
+        assert "Inherits Column from Shared" in safe(page)
+        click(page, "Preview 1 style sources")
+        expect(page.get_by_text("Arrangement · Row", exact=True)).to_be_attached()
+        click(page, "Close")
     previews(page)
     with exchange(page, "op", "adaptive_layout") as review:
         click(page, "Review changes")
@@ -119,7 +144,12 @@ def design(page, root):
     title, detail, row = visual["blocks"]
     assert (title["kind"], title["text"]) == ("heading", HEADING)
     assert (detail["kind"], detail["text"]) == ("text", HELP)
-    assert row["kind"] == "row" and row.get("wrap", True)
+    if arrangement:
+        assert row["kind"] == "column" and row["variants"] == {
+            "wide": {"layout": "row"}
+        }
+    else:
+        assert row["kind"] == "row" and row.get("wrap", True)
     assert [tool["target"] for tool in row["children"]] == [WRITER, READER]
     return data
 
@@ -209,15 +239,28 @@ def run(page, root):
         )
 
 
-def trial(browser, root, studio, app):
+def trial(browser, root, studio, app, *, arrangement=False):
     original = fixture(root)
     layout = root / "hug.layout.toml"
     command = [studio, "hug", "design", "--web", "--no-open"]
     with visit(browser, root, [*command, "."]) as page:
-        saved = design(page, root)
+        saved = design(page, root, arrangement=arrangement)
     with visit(browser, root, [*command, MODULE]) as page:
         canvas(page)
         previews(page)
+        if arrangement:
+            wide_row(page)
+            click(page, "Reset target Arrangement")
+            expect(button(page, "Arrangement Column")).to_be_attached()
+            geometry(
+                button(page, "Select Create Activity").first,
+                button(page, "Select Activities result").first,
+                wide=False,
+                where="Reset column",
+            )
+            click(page, "Undo")
+            expect(button(page, "Review changes")).to_be_disabled()
+            previews(page)
     assert set(root.iterdir()) == {root / MODULE, layout}
     assert (root / MODULE).read_bytes() == original
     with visit(
@@ -232,6 +275,7 @@ def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("studio", type=Path)
     parser.add_argument("--app-launcher", required=True, type=Path)
+    parser.add_argument("--arrangement", action="store_true")
     args = parser.parse_args()
     with tempfile.TemporaryDirectory() as folder, sync_playwright() as pw:
         browser = pw.chromium.launch()
@@ -241,6 +285,7 @@ def main():
                 Path(folder),
                 args.studio.resolve(),
                 args.app_launcher.resolve(),
+                arrangement=args.arrangement,
             )
         finally:
             browser.close()

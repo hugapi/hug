@@ -20,6 +20,30 @@ A longer form or description may lead to a stack. A grid can also appear
 as a single column in a narrow window. Compare the proposed layout and
 its explanation with the saved choice in the overview before saving.
 
+## Place tools side by side only on wide screens
+
+Use a development build with matching arrangement support in studio,
+hug and the Flutter app renderer. Older builds can reject this layout.
+
+1. Insert a **Column**. Put the form and result inside it with **Nest in
+   previous container**. Both previews start with the same reading order.
+2. Select the column, open **Style** and expand **Target filters**.
+   Choose **Width → Wide** and set **Arrangement → Row**. Check the wide
+   and narrow previews side by side. **Style sources** in each preview
+   shows which rule is active.
+3. Review and save. Only the container needs a new setting in
+   `hug.layout.toml`. Its children keep their existing identities.
+4. Close studio and run `hug ui .` or `hug web .`. Start a draft and
+   resize. The wide rule applies from 600 logical pixels. The row can
+   still wrap if its contents need more room.
+5. To use the column everywhere again, return to the same target and
+   choose **Reset target Arrangement**. Other properties such as gap
+   and padding stay in place.
+
+A **Grid** can also be chosen for the same items. Reading order follows
+the shared children. A row's wrapping switch only affects a row.
+Membership, access, submission and refresh rules stay the same.
+
 ## Follow the layout through a package
 
 Imagine two files named `delivery/north/tools.py` and

@@ -115,6 +115,48 @@ def desktop(launcher):
                     "narrow": {"width": 296}
                 }
                 assert tomllib.loads(layout.read_text()) == expected
+                wait(lambda: ui.find("button", "Close canvas"), "Reopen saved width")
+                time.sleep(0.6)
+                ui.tap("button", "Select row")
+                time.sleep(0.45)
+                ui.tap("panel", "Style")
+                ui.tap("panel", "Target filters")
+                ui.tap("button", "Width")
+                ui.tap("button", "Narrow")
+
+                def choice(name):
+                    def locate():
+                        for n in ui.nodes():
+                            if " ".join((n.get_name() or "").split()) not in {
+                                name,
+                                "Arrangement " + name,
+                            }:
+                                continue
+                            for i in range(n.get_n_actions()):
+                                if n.get_action_name(i) == "Tap":
+                                    return n, i
+                        return None
+
+                    node, action = wait(locate, name)
+                    assert node.do_action(action)
+                    time.sleep(0.45)
+
+                choice("Row")
+                choice("Column")
+                ui.tap("button", "Reset target Arrangement")
+                time.sleep(0.4)
+                choice("Row")
+                choice("Column")
+                before = layout.read_bytes()
+                ui.tap("button", "Review changes")
+                wait(lambda: ui.find("button", "Save changes"), "Review arrangement")
+                assert layout.read_bytes() == before
+                ui.tap("button", "Save changes")
+                wait(lambda: layout.read_bytes() != before, "Save arrangement")
+                expected["visual"]["activities.py"]["blocks"][0]["variants"] = {
+                    "narrow": {"layout": "column"}
+                }
+                assert tomllib.loads(layout.read_text()) == expected
             except Exception:
                 print(
                     [
@@ -137,6 +179,12 @@ def desktop(launcher):
             for pane, width in ((2, 296), (1, 480)):
                 ui.tap("button", f"Preview {pane} display options")
                 ui.tap("button", "Reading order & overflow")
+                first = measure("left")[0]
+                last = measure("right")[0]
+                if pane == 2:
+                    assert first == last, (first, last)
+                else:
+                    assert abs(first - 2 * last) <= 2, (first, last)
                 assert measure("edge")[0] == width
                 assert measure("fixed")[0] == width - 20
                 ui.tap("button", "· edge ·")
