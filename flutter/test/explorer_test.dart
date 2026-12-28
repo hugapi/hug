@@ -21,7 +21,11 @@ void main() {
     await tester.pump();
   }
 
-  Future<void> open(WidgetTester tester, {bool direct = false}) async {
+  Future<void> open(
+    WidgetTester tester, {
+    bool direct = false,
+    bool external = false,
+  }) async {
     calls = [];
     pending = null;
     await tester.pumpWidget(
@@ -32,6 +36,7 @@ void main() {
             case 'open':
               return {
                 'explorer': <String, dynamic>{
+                  'external': external,
                   'module': direct ? 'pkg.math' : '',
                   'symbol': direct ? 'sqrt' : '',
                   'modules': [
@@ -132,10 +137,33 @@ void main() {
                     ],
                   },
                   {
+                    'name': 'Date.month',
+                    'kind': 'property',
+                    'parameters': [
+                      {
+                        'name': 'new.year',
+                        'required': true,
+                        'control': 'integer',
+                      },
+                    ],
+                  },
+                  {
                     'name': 'limit',
                     'kind': 'constant',
                     'value': '999',
                     'reason': 'Read only',
+                  },
+                  {
+                    'name': 'style',
+                    'kind': 'function',
+                    'parameters': [
+                      {
+                        'name': 'format',
+                        'control': 'choice',
+                        'choices': ['short', 'long'],
+                        'required': true,
+                      },
+                    ],
                   },
                 ],
               };
@@ -322,6 +350,18 @@ void main() {
       await tester.pumpAndSettle();
       expect(find.text('new.year'), findsOneWidget);
       expect(find.text('2024'), findsOneWidget);
+      await tester.enterText(find.byType(TextField).first, 'Dat');
+      await tester.pumpAndSettle();
+      await tester.tap(find.text('Date.month'));
+      await tester.pumpAndSettle();
+      expect(find.text('pkg.math.Date.month'), findsOneWidget);
+      expect(find.text('2024'), findsOneWidget);
+      await tester.tap(find.text('Date'));
+      await tester.pumpAndSettle();
+      expect(find.text('year'), findsOneWidget);
+      expect(find.text('2024'), findsOneWidget);
+      await tester.enterText(find.byType(TextField).first, 'lim');
+      await tester.pumpAndSettle();
       await tester.tap(find.text('limit'));
       await tester.pumpAndSettle();
       expect(find.text('999'), findsOneWidget);
@@ -330,6 +370,92 @@ void main() {
       await tester.pumpAndSettle();
       expect(find.text('Recently viewed'), findsOneWidget);
       expect(calls.length, 2);
+    },
+  );
+
+  testWidgets('installed code requires confirmation for every invocation', (
+    tester,
+  ) async {
+    await open(tester, direct: true, external: true);
+    expect(find.text('Installed Python libraries'), findsOneWidget);
+    await tester.enterText(find.byType(TextField).last, '144');
+    await runShortcut(tester);
+    await tester.pumpAndSettle();
+    expect(find.text('Run pkg.math.sqrt?'), findsOneWidget);
+    expect(find.textContaining('account’s access to files'), findsOneWidget);
+    expect(find.textContaining('sample.so'), findsWidgets);
+    expect(calls.length, 2);
+    await tester.tap(find.text('Cancel'));
+    await tester.pumpAndSettle();
+    expect(calls.length, 2);
+    expect(find.text('144'), findsOneWidget);
+    await tester.ensureVisible(find.text('Run'));
+    await tester.tap(find.text('Run'));
+    await tester.pumpAndSettle();
+    expect(calls.length, 2);
+    await tester.tap(find.text('Import and run'));
+    await tester.pumpAndSettle();
+    expect(calls.last, {
+      'action': 'run',
+      'trust': true,
+      'module': 'pkg.math',
+      'symbol': 'sqrt',
+      'values': {'x': '144'},
+    });
+    await tester.ensureVisible(find.text('Run'));
+    await tester.tap(find.text('Run'));
+    await tester.pumpAndSettle();
+    expect(find.text('Import and run'), findsOneWidget);
+    expect(calls.length, 3);
+  });
+
+  testWidgets('choice values are submitted exactly as selected', (
+    tester,
+  ) async {
+    await open(tester, direct: true);
+    await tester.enterText(find.byType(TextField).first, 'style');
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('style').last);
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('Choose a value'));
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('long').last);
+    await tester.pumpAndSettle();
+    expect(calls.length, 2);
+    await tester.ensureVisible(find.text('Run'));
+    await tester.tap(find.text('Run'));
+    await tester.pumpAndSettle();
+    expect(calls.last['values'], {'format': 'long'});
+  });
+
+  testWidgets(
+    'inspect nested results and reopen without replaying or retaining arguments',
+    (tester) async {
+      await open(tester, direct: true);
+      await tester.enterText(find.byType(TextField).last, '144');
+      pending = Completer<Data>();
+      await runShortcut(tester);
+      pending!.complete({
+        'result': {
+          'items': [1, 2],
+          'total': 2,
+        },
+      });
+      await tester.pumpAndSettle();
+      await tester.tap(find.text('Inspect result · 2 keys'));
+      await tester.pumpAndSettle();
+      await tester.tap(find.text('items · 2 items'));
+      await tester.pumpAndSettle();
+      expect(find.text('[1]  ·  2'), findsOneWidget);
+      await tester.tap(find.text('Modules'));
+      await tester.pumpAndSettle();
+      await tester.ensureVisible(find.text('pkg.math.sqrt'));
+      await tester.tap(find.text('pkg.math.sqrt'));
+      await tester.pumpAndSettle();
+      expect(calls.last, {'action': 'describe', 'module': 'pkg.math'});
+      expect(calls.length, 4);
+      expect(find.text('144'), findsNothing);
+      expect(focused(tester, 'x'), isTrue);
     },
   );
 }

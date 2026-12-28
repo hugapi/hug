@@ -39,6 +39,12 @@ class _LibraryExplorerState extends State<LibraryExplorer> {
   String package = '';
   String? kind;
   final recent = <String>[];
+  final runs = <(String, String)>[];
+  bool get external => widget.inventory['external'] == true;
+  String get title =>
+      external ? 'Installed Python libraries' : 'Python standard library';
+  ExplorerData? get selectedModule =>
+      catalog.where((item) => item['name'] == module?['name']).firstOrNull;
   late final kinds = <String, int>{
     for (final type
         in catalog.map((item) => item['kind']).whereType<String>().toSet())
@@ -148,36 +154,80 @@ class _LibraryExplorerState extends State<LibraryExplorer> {
     // A method constructs a fresh instance. Carry forward only its visible
     // constructor arguments from the same class, never a previous result.
     final constructor = <String, String>{};
-    if (entry['kind'] == 'method' &&
+    if (const {'class', 'method', 'property'}.contains(entry['kind']) &&
         symbol != null &&
+        entry['name'] != symbol!['name'] &&
         entry['name'].split('.').first == symbol!['name'].split('.').first) {
       for (final field in arguments.entries) {
-        if (symbol!['kind'] == 'class') {
-          constructor['new.${field.key}'] = field.value.text;
-        } else if (field.key.startsWith('new.')) {
-          constructor[field.key] = field.value.text;
+        if (symbol!['kind'] != 'class' && !field.key.startsWith('new.')) {
+          continue;
         }
+        final key = symbol!['kind'] == 'class'
+            ? field.key
+            : field.key.substring(4);
+        constructor[entry['kind'] == 'class' ? key : 'new.$key'] =
+            field.value.text;
       }
     }
     _clear();
     symbol = entry;
+    if (detail.hasClients) detail.jumpTo(0);
+    if ((entry['reason'] ?? '') != '') return;
     for (final p in _parameters) {
       final node = FocusNode();
       node.addListener(() {
         if (node.hasFocus) lastInput = node;
       });
       inputs[p['name']] = node;
+      final previous = constructor[p['name']];
+      final compatible = switch (p['control']) {
+        'boolean' => const {'true', 'false'}.contains(previous),
+        'choice' => (p['choices'] as List).contains(previous),
+        _ => true,
+      };
       arguments[p['name']] = TextEditingController(
-        text: constructor[p['name']],
+        text: compatible ? previous : null,
       );
     }
     if (inputs.isNotEmpty) _focus(inputs.values.first);
-    if (detail.hasClients) detail.jumpTo(0);
+  }
+
+  Future<bool> _confirmImport() async {
+    final target = "${module!['name']}.${symbol!['name']}";
+    final origin = selectedModule?['origin'] ?? module?['origin'];
+    return await showDialog<bool>(
+          context: context,
+          builder: (context) => AlertDialog(
+            title: Text('Run $target?'),
+            content: SingleChildScrollView(
+              child: _readable(
+                [
+                  'This imports and calls installed Python code with your account’s access to files and the network. Continue only if you trust the package.',
+                  if (origin is String && origin.isNotEmpty)
+                    'Origin  ·  $origin',
+                ].join('\n\n'),
+              ),
+            ),
+            actions: [
+              TextButton(
+                autofocus: true,
+                onPressed: () => Navigator.pop(context, false),
+                child: const Text('Cancel'),
+              ),
+              FilledButton(
+                onPressed: () => Navigator.pop(context, true),
+                child: const Text('Import and run'),
+              ),
+            ],
+          ),
+        ) ??
+        false;
   }
 
   Future<void> _run() async {
     if (busy || symbol == null || (symbol!['reason'] ?? '') != '') return;
 
+    if (external && (!await _confirmImport() || !mounted)) return;
     // Release Chromium's editor before making the field read-only. On
     // failure, restore it after the editable semantics node is mounted.
     if (kIsWeb) FocusScope.of(context).unfocus();
@@ -187,6 +237,7 @@ class _LibraryExplorerState extends State<LibraryExplorer> {
     });
     final reply = await _send({
       'action': 'run',
+      if (external) 'trust': true,
       'module': module!['name'],
       'symbol': symbol!['name'],
       if (symbol!['variants'] != null) 'variant': symbol!['variant'],
@@ -200,8 +251,13 @@ class _LibraryExplorerState extends State<LibraryExplorer> {
     setState(() {
       busy = false;
       output = reply;
-      if ((reply['error'] ?? '') != '' && lastInput != null) {
-        _focus(lastInput!);
+      if ((reply['error'] ?? '') != '') {
+        if (lastInput != null) _focus(lastInput!);
+      } else {
+        final target = (module!['name'] as String, symbol!['name'] as String);
+        runs.remove(target);
+        runs.insert(0, target);
+        if (runs.length > 5) runs.removeLast();
       }
     });
     if (detail.hasClients) detail.jumpTo(0);
@@ -245,7 +301,7 @@ class _LibraryExplorerState extends State<LibraryExplorer> {
   Widget build(BuildContext context) {
     final theme = Theme.of(context);
     return Title(
-      title: 'Python standard library · Hug',
+      title: '$title · Hug',
       color: theme.colorScheme.primary,
       child: _browser(theme),
     );
@@ -281,12 +337,26 @@ class _LibraryExplorerState extends State<LibraryExplorer> {
                     child: Semantics(
                       container: true,
                       headingLevel: 1,
-                      child: Text(
-                        'Python standard library',
-                        style: theme.textTheme.titleLarge,
-                      ),
+                      child: Text(title, style: theme.textTheme.titleLarge),
                     ),
                   ),
+                  if (runs.isNotEmpty &&
+                      module == null &&
+                      MediaQuery.sizeOf(context).width < 700)
+                    PopupMenuButton<(String, String)>(
+                      tooltip: 'Recently run',
+                      icon: const Icon(Icons.history),
+                      enabled: !busy,
+                      onSelected: (target) =>
+                          _describe(target.$1, initial: target.$2),
+                      itemBuilder: (_) => [
+                        for (final target in runs)
+                          PopupMenuItem(
+                            value: target,
+                            child: Text('${target.$1}.${target.$2}'),
+                          ),
+                      ],
+                    ),
                   if (module != null)
                     TextButton.icon(
                       onPressed: busy
@@ -586,6 +656,7 @@ class _LibraryExplorerState extends State<LibraryExplorer> {
       'integer' => 'Integer',
       'number' => 'Number',
       'boolean' => 'True or false',
+      'choice' => 'Choose one',
       'json' => switch (p['kind']) {
         'VAR_POSITIONAL' => 'JSON array of arguments',
         'VAR_KEYWORD' => 'JSON object of keyword arguments',
@@ -610,12 +681,18 @@ class _LibraryExplorerState extends State<LibraryExplorer> {
       helperText: hint,
       helperMaxLines: 4,
     );
-    if (control == 'boolean') {
+    if (control == 'boolean' || control == 'choice') {
+      final options = control == 'boolean'
+          ? const {'true': 'True', 'false': 'False'}
+          : {
+              for (final value in (p['choices'] as List).cast<String>())
+                if (value.isNotEmpty) value: value,
+            };
       return DropdownButtonFormField<String>(
         key: ObjectKey(field),
         focusNode: inputs[name],
         decoration: decoration,
-        initialValue: field.text,
+        initialValue: options.containsKey(field.text) ? field.text : '',
         items: [
           DropdownMenuItem(
             value: '',
@@ -623,8 +700,11 @@ class _LibraryExplorerState extends State<LibraryExplorer> {
               p['required'] == true ? 'Choose a value' : 'Use default',
             ),
           ),
-          const DropdownMenuItem(value: 'true', child: Text('True')),
-          const DropdownMenuItem(value: 'false', child: Text('False')),
+          for (final option in options.entries)
+            DropdownMenuItem(
+              value: option.key,
+              child: Text(option.value, overflow: TextOverflow.ellipsis),
+            ),
         ],
         isExpanded: true,
         onChanged: busy
@@ -661,9 +741,44 @@ class _LibraryExplorerState extends State<LibraryExplorer> {
     final text =
         reply['display'] ??
         const JsonEncoder.withIndent('  ').convert(reply['result']);
-    return _notice(
+    final display = _notice(
       "Result${reply['truncated'] == true ? ' (truncated)' : ''}\n$text",
       false,
+    );
+    final result = reply['result'];
+    if (result is! List && result is! Map) return display;
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.stretch,
+      children: [_inspect('Inspect result', result), display],
+    );
+  }
+
+  Widget _inspect(String label, Object? value) {
+    if (value is List || value is Map) {
+      final entries = value is List ? value.asMap() : value as Map;
+      return ExpansionTile(
+        tilePadding: EdgeInsets.zero,
+        childrenPadding: const EdgeInsets.only(left: 12),
+        expandedCrossAxisAlignment: CrossAxisAlignment.stretch,
+        title: Text(
+          '$label · ${entries.length} ${value is List ? "items" : "keys"}',
+        ),
+        children: [
+          for (final entry in entries.entries)
+            _inspect(
+              value is List ? '[${entry.key}]' : entry.key.toString(),
+              entry.value,
+            ),
+        ],
+      );
+    }
+    // JavaScript may round large numbers. Keep Python's original display authoritative.
+    final text = kIsWeb && value is num && value.abs() >= 9007199254740992
+        ? 'See exact number below'
+        : jsonEncode(value);
+    return Padding(
+      padding: const EdgeInsets.symmetric(vertical: 6),
+      child: _readable('$label  ·  $text'),
     );
   }
 
@@ -738,6 +853,22 @@ class _LibraryExplorerState extends State<LibraryExplorer> {
                         ),
                     ],
                   ),
+                  if (runs.isNotEmpty) ...[
+                    const SizedBox(height: 20),
+                    Text('Recently run', style: type.titleSmall),
+                    Wrap(
+                      spacing: 8,
+                      children: [
+                        for (final (name, member) in runs)
+                          ActionChip(
+                            label: Text('$name.$member'),
+                            onPressed: busy
+                                ? null
+                                : () => _describe(name, initial: member),
+                          ),
+                      ],
+                    ),
+                  ],
                   if (recent.isNotEmpty) ...[
                     const SizedBox(height: 20),
                     Text('Recently viewed', style: type.titleSmall),
@@ -764,7 +895,7 @@ class _LibraryExplorerState extends State<LibraryExplorer> {
       );
     }
     final name = module!['name'];
-    final info = catalog.where((item) => item['name'] == name).firstOrNull;
+    final info = selectedModule;
     final doc = current['doc'] as String? ?? '';
     final reason = current['reason'] as String? ?? '';
     final alternatives = (current['overloads'] as List? ?? []).cast<String>();
@@ -879,7 +1010,8 @@ class _LibraryExplorerState extends State<LibraryExplorer> {
                   else
                     _readable(_summary(doc)),
                 ],
-                if (current['kind'] == 'method' &&
+                if ((current['kind'] == 'method' ||
+                        current['kind'] == 'property') &&
                     fields.any((p) => p['name'].startsWith('new.'))) ...[
                   const SizedBox(height: 14),
                   Text(
@@ -909,8 +1041,10 @@ class _LibraryExplorerState extends State<LibraryExplorer> {
                       ],
                     ),
                   const SizedBox(height: 20),
-                  const Text(
-                    'Run imports this module and executes Python on your computer. Only run code you trust.',
+                  Text(
+                    external
+                        ? 'Run asks for confirmation before importing and calling installed Python code with your account’s access.'
+                        : 'Run imports this module and executes Python on your computer. Only run code you trust.',
                   ),
                   const SizedBox(height: 12),
                   const Text('Keyboard shortcut: Ctrl+Enter'),

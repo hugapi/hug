@@ -19,7 +19,10 @@ Tab moves through the controls. Back or Escape moves up a level and
 The left column lists top-level modules first. Folder buttons open
 submodules. A search includes nested names. On wider screens, the opening
 view offers filters over the whole inventory, including unavailable entries,
-and the last five modules viewed in this window. Narrow screens show one
+and the last five modules viewed in this window. **Recently run** reopens one
+of the last five successful selections with a fresh form. On smaller
+screens use the history icon on the module list. History stores names
+only and disappears when you close the window. Narrow screens show one
 step at a time. **About** opens module documentation there.
 
 ## Read before running
@@ -39,7 +42,16 @@ the positional arguments.
 Select `datetime.date`, enter the year, month and day and choose **Run**.
 Select `date.isoformat` in the same module. Review the visible `new.`
 fields copied from the constructor. Run creates a fresh instance for the
-method. No object is held across calls. A truncated result is labeled.
+method. You can also switch from a constructor to a property such as
+`PurePath.suffix` and back. Check the visible constructor values each
+time. No object is held across calls. A truncated result is labeled.
+**Inspect result** expands lists and mappings by index or key. The full
+display supplied by Python remains below it, including large integers.
+
+When opening an installed library, check its origin. **Run** and
+Ctrl+Enter ask before each import and call. **Cancel** keeps your edits.
+**Import and run** authorizes that call with your account’s access to
+files and the network. Only confirm for code you trust.
 
 Browsing requests static data. Only **Run** asks the shared Python
 explorer to execute a reviewed operation. Treat private links like
