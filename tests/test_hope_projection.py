@@ -255,15 +255,13 @@ class LedgerProjection(unittest.TestCase):
     def test_private_preview_does_not_change_the_return_or_export(self):
         import runpy
 
-        from hug._table_proof import capture_table
-
-        from hug import InputError
+        from hug import InputError, _table_proof
 
         load = runpy.run_path(str(self.root / "explorer.py"))["open_csv"]
         rows = b"studio,item,units,price\nCedar,Mug,11,14\nLinden,Mug,8,12\n"
         fields = {"columns": "Revenue", "adjustment": -2, "reverse": True}
         plain = load(rows, **fields)
-        with capture_table() as records:
+        with _table_proof.capture_table() as records:
             self.assertEqual(load(rows, **fields), plain)
         self.assertEqual(records["columns"], ["studio", "item", "sales"])
         self.assertEqual(
@@ -273,7 +271,10 @@ class LedgerProjection(unittest.TestCase):
         self.assertIn("argv[1]", plain)
         self.assertNotIn("11,14", plain)
         for invalid in (rows + b"Private,Mug,no,2", b"\xff", b"item,password\n"):
-            with capture_table() as preview, self.assertRaises(InputError) as error:
+            with (
+                _table_proof.capture_table() as preview,
+                self.assertRaises(InputError) as error,
+            ):
                 load(invalid, export=True)
             self.assertEqual(error.exception.field, "data")
             self.assertFalse(preview)
