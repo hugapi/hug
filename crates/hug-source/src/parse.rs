@@ -912,6 +912,28 @@ fn text_metadata(expr: &Expr) -> Option<TextMetadata> {
     for hint in hints {
         let Expr::Call(call) = hint else { return None };
         match checks::member(call)? {
+            "Unique" if hints.len() == 1 && call.arguments.args.is_empty() => {
+                let display = match call.arguments.keywords.as_slice() {
+                    [] => "Annotated[str, hug.Unique()]",
+                    [kw] if kw.arg.as_deref() == Some("case_sensitive") => {
+                        let Expr::BooleanLiteral(b) = &kw.value else {
+                            return None;
+                        };
+                        if b.value {
+                            "Annotated[str, hug.Unique(case_sensitive=True)]"
+                        } else {
+                            "Annotated[str, hug.Unique(case_sensitive=False)]"
+                        }
+                    }
+                    _ => return None,
+                };
+                return Some(TextMetadata {
+                    display: display.into(),
+                    rows: None,
+                    control: "text",
+                    validation: "plain",
+                });
+            }
             name @ ("Email" | "NonEmpty") if rule.is_none() && call.arguments.is_empty() => {
                 rule = Some(name);
             }
