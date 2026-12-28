@@ -42,6 +42,7 @@ class UniquePreview extends StatelessWidget {
             context: context,
             builder: (_) => _Examples(
               path: '$record.$field',
+              field: field,
               exact: exact,
               nullable: nullable,
             ),
@@ -56,10 +57,11 @@ class UniquePreview extends StatelessWidget {
 class _Examples extends StatefulWidget {
   const _Examples({
     required this.path,
+    required this.field,
     required this.exact,
     required this.nullable,
   });
-  final String path;
+  final String path, field;
   final bool exact, nullable;
   @override
   State<_Examples> createState() => _ExamplesState();
@@ -69,12 +71,14 @@ class _ExamplesState extends State<_Examples> {
   String scope = 'Local collection', second = 'Reading';
 
   // Only this fixed pair differs by case. Python owns Unicode comparison.
+  bool get collision =>
+      second != 'None' && (second != 'reading' || !widget.exact);
+
   String get outcome {
     if (second == 'None') return 'Skipped · None reserves no key.';
     if (scope == 'Different households')
       return 'Separate households · These keys do not compete.';
-    if (second == 'reading' && widget.exact)
-      return 'Distinct keys · Capitalization differs.';
+    if (!collision) return 'Distinct keys · Capitalization differs.';
     if (second == 'Empty text')
       return 'Conflict · Empty text counts as a value.';
     return 'Conflict · The first record reserves this key.';
@@ -146,10 +150,24 @@ class _ExamplesState extends State<_Examples> {
               'Archiving keeps the key reserved. A successful rename to a different key frees the old one.',
             ),
             const Text(
-              'A pending change is unconfirmed until sync. If it conflicts, keep the draft, choose a different value and retry after review.',
+              'A pending change is unconfirmed. After a lost reply, sync the same outbox again. After a duplicate rejection, use the draft to create a new operation with a different value. Reconnect rejected dependents only after confirming the new ID.',
             ),
             const Text(
               'Constructing a Python record does not check the collection. Review existing data and plan any migration separately.',
+            ),
+            OutlinedButton.icon(
+              icon: const Icon(Icons.fact_check_outlined),
+              onPressed: () => showDialog<void>(
+                context: context,
+                builder: (_) => _MigrationReview(
+                  path: widget.path,
+                  field: widget.field,
+                  pair: pair,
+                  appliesLocally: scope == 'Local collection',
+                  collision: collision,
+                ),
+              ),
+              label: const Text('Review migration impact'),
             ),
           ],
         ),
@@ -162,4 +180,65 @@ class _ExamplesState extends State<_Examples> {
       ],
     );
   }
+}
+
+/// Uses only the two fictional values. Database planning reads real rows
+/// and belongs in an explicitly trusted process outside studio.
+class _MigrationReview extends StatelessWidget {
+  const _MigrationReview({
+    required this.path,
+    required this.field,
+    required this.pair,
+    required this.appliesLocally,
+    required this.collision,
+  });
+  final String path, field, pair;
+  final bool appliesLocally, collision;
+
+  @override
+  Widget build(BuildContext context) => AlertDialog(
+    title: Text('Migration impact · $path'),
+    scrollable: true,
+    content: SizedBox(
+      width: 480,
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        spacing: 12,
+        children: [
+          const Text(
+            'Simulation only. Studio has not checked a database or applied a change.',
+          ),
+          if (!appliesLocally)
+            const Text(
+              'Changing a synchronized schema is unsupported. The local SQLite migration cannot update a shared authority or existing replicas.',
+            )
+          else ...[
+            const Text(
+              'Only adding uniqueness to one existing plain text field is supported here. Changing comparison mode needs a separate migration.',
+            ),
+            Text('Example · $pair'),
+            Text(
+              collision
+                  ? 'Blocked by a duplicate. Review the original records under the previous schema. Resolve the duplicate explicitly before planning again.'
+                  : 'No duplicate in this pair. Existing records still need a full check.',
+              style: Theme.of(context).textTheme.titleMedium,
+            ),
+            const Text(
+              '1. In a trusted Python session, bind the revised model to the same collection. Replace collection below with your binding. Planning reads the existing values.',
+            ),
+            SelectableText('collection.plan_migration(unique="$field")'),
+            const Text(
+              '2. Review the affected field and count. Only after separate approval, choose a fresh private backup path and apply with migrate. SQLite rechecks under the write lock and preserves IDs and revisions.',
+            ),
+          ],
+        ],
+      ),
+    ),
+    actions: [
+      TextButton(
+        onPressed: () => Navigator.pop(context),
+        child: const Text('Back to examples'),
+      ),
+    ],
+  );
 }

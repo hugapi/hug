@@ -40,7 +40,7 @@ def review(page):
     return change, info
 
 
-def sketch(page, root, *, collision=False):
+def sketch(page, root, *, collision=False, unique=None):
     page.set_viewport_size({"width": 1470, "height": 1170})
     button(page, "Blank canvas").first.dispatch_event("click")
     click(page, "Add heading")
@@ -52,15 +52,27 @@ def sketch(page, root, *, collision=False):
     expect(persist).not_to_be_checked()
     persist.dispatch_event("click")
     expect(persist).to_be_checked()
+    if unique:
+        for label in ["Unique field 1"] + (
+            ["Ignore case for field 1"] if unique == "folded" else []
+        ):
+            flag = page.get_by_role("checkbox", name=label)
+            flag.dispatch_event("click")
+            expect(flag).to_be_checked()
     with exchange(page, "op", "sketch") as preview:
         click(page, "Open canvas")
     assert preview.value.request.post_data_json["mode"] == "preview"
     source = preview.value.json()["result"]["source"]
     # Normalize quoting without importing the generated module.
     code = ast.unparse(ast.parse(source))
+    annotation = {
+        None: "str",
+        "exact": "Annotated[str, hug.Unique()]",
+        "folded": "Annotated[str, hug.Unique(case_sensitive=False)]",
+    }[unique]
     for fragment in (
         "class Activity:",
-        "title: str",
+        f"title: {annotation}",
         "timestamp: datetime = field(default_factory=lambda: datetime.now(UTC),",
         "init=False",
         "hug.store.sqlite('activities.sqlite3').collection('items', Activity)",

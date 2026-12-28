@@ -82,6 +82,31 @@ void main() {
     expect(find.text('Close preview'), findsNothing);
   });
 
+  testWidgets('Migration impact is separate and uses only the displayed pair', (
+    t,
+  ) async {
+    await show(t);
+    await tap(t, 'Preview uniqueness');
+    await tap(t, 'Review migration impact');
+    expect(find.textContaining('Blocked by a duplicate'), findsOneWidget);
+    expect(
+      find.text('collection.plan_migration(unique="title")'),
+      findsOneWidget,
+    );
+    await tap(t, 'Back to examples');
+    await tap(t, 'reading');
+    await tap(t, 'Review migration impact');
+    expect(find.textContaining('No duplicate in this pair'), findsOneWidget);
+    await tap(t, 'Back to examples');
+    await tap(t, 'Same household');
+    await tap(t, 'Review migration impact');
+    expect(
+      find.textContaining('synchronized schema is unsupported'),
+      findsOneWidget,
+    );
+    expect(find.textContaining('plan_migration'), findsNothing);
+  });
+
   testWidgets('Missing case mode is not inferred', (t) async {
     await show(t, unknown: true);
     expect(find.text('Preview uniqueness'), findsNothing);
