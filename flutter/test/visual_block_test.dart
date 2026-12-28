@@ -1,3 +1,5 @@
+import 'dart:ui' show Tristate;
+
 import 'package:flutter_test/flutter_test.dart';
 import 'package:hug_flutter/application.dart';
 import 'package:hug_flutter/appearance.dart';
@@ -64,6 +66,47 @@ Future<void> _tap(WidgetTester t, Finder finder) async {
 }
 
 void main() {
+  testWidgets(
+    'nested contextual heading owns focus independently of its card',
+    (t) async {
+      final session = _Session();
+      await session.open(t, {
+        'kind': 'column',
+        'children': [
+          {
+            'kind': 'card',
+            'visual_block': true,
+            'label': 'Workshop',
+            'initial_path': true,
+            'children': [
+              {
+                'kind': 'heading',
+                'text': 'Directions',
+                'level': 2,
+                'initial_target': true,
+                'initial_path': true,
+              },
+            ],
+          },
+          _reader,
+        ],
+      });
+      final title = t.getSemantics(find.text('Directions')).getSemanticsData();
+      expect(title.headingLevel, 2);
+      expect(title.flagsCollection.isFocused, Tristate.isTrue);
+      expect(
+        t
+            .getSemantics(find.text('Workshop'))
+            .getSemanticsData()
+            .flagsCollection
+            .isFocused,
+        isNot(Tristate.isTrue),
+      );
+      expect(session.reads, 1);
+      expect(session.writes, 0);
+    },
+  );
+
   for (final manual in [false, true]) {
     testWidgets(
       'hidden launch target reports without dispatch (manual $manual)',

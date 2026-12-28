@@ -76,11 +76,16 @@ AlignmentDirectional _alignment(VisualNode node) => switch (node['align']) {
 
 /// Keep authored heading levels consistent in the app and studio canvas.
 class HugHeading extends StatelessWidget {
-  const HugHeading(this.text, {super.key, required this.level})
-    : assert(level >= 1 && level <= 6);
+  const HugHeading(
+    this.text, {
+    super.key,
+    required this.level,
+    this.initialFocus = false,
+  }) : assert(level >= 1 && level <= 6);
 
   final String text;
   final int level;
+  final bool initialFocus;
 
   @override
   Widget build(BuildContext context) {
@@ -93,15 +98,18 @@ class HugHeading extends StatelessWidget {
       6 => theme.labelMedium,
       _ => theme.headlineMedium,
     };
+    final title = Text(
+      text,
+      // The site's heading family also applies to the smaller titles.
+      style: style?.copyWith(fontFamily: theme.headlineMedium?.fontFamily),
+    );
     return Semantics(
       container: true,
       header: true,
       headingLevel: level,
-      child: Text(
-        text,
-        // The site's heading family also applies to the smaller titles.
-        style: style?.copyWith(fontFamily: theme.headlineMedium?.fontFamily),
-      ),
+      // Keep focus inside the heading boundary. Otherwise the enclosing
+      // card can inherit focus while the heading remains unfocusable.
+      child: initialFocus ? _LaunchLocation(child: title) : title,
     );
   }
 }
@@ -290,10 +298,18 @@ class HugVisualBlock extends StatelessWidget {
     final String content = item['text'] ?? item['label'] ?? '';
     final children = _children(item);
     final kind = item['kind'];
+    final initialFocus =
+        decorate == null &&
+        (item['initial_target'] == true ||
+            item['control']?['initial_target'] == true);
     Widget body;
     switch (kind) {
       case 'heading':
-        body = HugHeading(content, level: item['level'] ?? 1);
+        body = HugHeading(
+          content,
+          level: item['level'] ?? 1,
+          initialFocus: initialFocus,
+        );
       case 'text':
         body = Text(content);
       case 'label':
@@ -372,9 +388,7 @@ class HugVisualBlock extends StatelessWidget {
     }
     if (kind == 'card') body = Card(margin: EdgeInsets.zero, child: body);
     body = _size(item, body);
-    if (decorate == null &&
-        (item['initial_target'] == true ||
-            item['control']?['initial_target'] == true)) {
+    if (initialFocus && kind != 'heading') {
       body = _LaunchLocation(child: body);
     }
     if (decorate != null && item['id'] != null) body = decorate!(item, body);
