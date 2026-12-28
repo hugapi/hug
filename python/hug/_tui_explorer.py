@@ -27,8 +27,10 @@ class Library:
 
     def __init__(self, explorer):
         self.objects = None
+        self.load_catalog(explorer, explorer.request({"action": "inventory"}))
+
+    def load_catalog(self, explorer, inventory):
         self.explorer = explorer
-        inventory = explorer.request({"action": "inventory"})
         if error := inventory.get("error"):
             raise ValueError(error)
         self.external = inventory.get("external", False)
@@ -304,13 +306,100 @@ class Library:
         self.approvals.discard(self.approval_key())
         s.message = "Approval cleared. The next run will ask again."
 
+    def launcher(self, s):
+        from . import _distributions
+        from ._explorer import Explorer
+
+        choice = s.choose(
+            "Explore Python",
+            [
+                "Standard library",
+                "Installed packages",
+                "Open a dotted name",
+                "Local projects and help",
+                "Review a new Python starter",
+            ],
+        )
+        if choice is None:
+            return
+        if choice >= 3:
+            self.projects(s, choice == 4)
+            return
+        target = "stdlib"
+        if choice == 1:
+            query = s.ask("Find packages · blank lists all")
+            if query is None:
+                return
+            packages = [
+                (item["name"], root)
+                for item in _distributions.discover(query)
+                for root in item["roots"]
+            ]
+            if not packages:
+                s.message = "No matching installed imports. Try a distribution name."
+                return
+            selected = s.choose(
+                "Choose an installed import",
+                [f"{name} · {root}" for name, root in packages],
+            )
+            if selected is None:
+                return
+            target = packages[selected][1]
+        elif choice == 2:
+            target = s.ask("Python name · e.g. datetime.date or PIL.Image.new")
+            if not target:
+                return
+            target = target.strip()
+        if (
+            self.symbol
+            and self.values
+            and not s.confirm("Leave this form and discard its inputs?")
+        ):
+            return
+        try:
+            explorer = Explorer(target, local_results=True)
+            inventory = explorer.request({"action": "inventory"})
+            if "error" in inventory:
+                raise ValueError(inventory["error"])
+        except ValueError as exc:
+            s.message = str(exc)
+            return
+        self.load_catalog(explorer, inventory)
+        s.index = s.top = 0
+        s.message = "Catalog opened. Retained objects stay in this session."
+
+    def projects(self, s, create):
+        from ._launcher import Launcher
+
+        launcher = Launcher()
+        info = launcher.respond({"action": "launcher"})
+        if not create:
+            lines = [item["command"] for item in info["projects"]]
+            s.dialog(
+                "Local projects · review before running",
+                [*lines, info.get("notice", ""), info["docs"]],
+                "Close",
+                info=True,
+            )
+            return
+        filename = info["file"]
+        s.dialog(f"Review {filename}", info["create"].splitlines(), "Close", info=True)
+        if s.confirm(f"Create {filename} in this directory without running it?"):
+            reply = launcher.respond(
+                {"action": "create_project", "review": info["review"]}
+            )
+            s.message = (
+                reply.get("error")
+                or f"Saved {filename}. Run hug tui {filename} to open it."
+            )
+
     def open_objects(self, s):
         if self.objects is None:
             from ._tui_objects import Objects
             from ._workspace import Workspace
 
             self.objects = Objects(Workspace())
-        self.objects.open(s, self.module["name"], self.symbol)
+        self.objects.open(s, self.module["name"], self.symbol, self.values)
 
     def close(self):
         if self.objects is not None:
@@ -476,6 +565,7 @@ class Library:
                 s.shortcut("r", "Run", partial(self.run, s))
             if self.symbol.get("variants"):
                 s.shortcut("o", "Overloads", partial(self.variant, s))
+        s.shortcut("F5", "Libraries", partial(self.launcher, s))
         if self.recent:
             s.shortcut("h" if self.symbol else "F3", "Recent", partial(self.reopen, s))
         if self.symbol and not self.symbol["reason"]:
@@ -499,6 +589,8 @@ class Library:
         s.button("Filter  [/]  " + (self.query or "Type to search"), self.search, s)
         if self.module:
             s.button("Module info  [F2]  " + self.module["origin"], self.about, s)
+        if not self.module and not self.query:
+            s.button("Installed packages, projects and help  [F5]", self.launcher, s)
         if self.notice:
             s.paragraph(self.notice)
         name = self.module["name"] if self.module else ""

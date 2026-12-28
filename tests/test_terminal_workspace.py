@@ -15,7 +15,7 @@ class TerminalWorkspace(unittest.TestCase):
         self.view.symbol = {"name": "probe", "signature": "()"}
         self.view.module = "sample"
         self.view.prepare()
-        self.view.result = {"token": "opaque", "label": "selected"}
+        self.view.result = {"token": "opaque", "label": "selected", "type": "Sample"}
         self.view.objects = [self.view.result]
 
     def test_stop_discards_all_approvals_and_objects_without_replay(self):
@@ -60,3 +60,133 @@ class TerminalWorkspace(unittest.TestCase):
         self.worker.request.assert_called_with(
             {"op": "decode", "token": "opaque", "encoding": "ascii", "approval": "once"}
         )
+
+    def test_parameter_editing_and_named_references_hide_tokens(self):
+        self.view.description = {
+            "signature": "(size, *, image)",
+            "revision": "reviewed",
+            "requires_once": True,
+            "parameters": [
+                {
+                    "name": "size",
+                    "kind": "POSITIONAL_ONLY",
+                    "required": True,
+                    "control": "integer",
+                },
+                {
+                    "name": "image",
+                    "kind": "KEYWORD_ONLY",
+                    "required": True,
+                    "control": "auto",
+                },
+            ],
+        }
+        self.s.choose.side_effect = [0, 1, 0]
+        self.s.ask.return_value = "4"
+        self.view.field(self.s)
+        self.view.field(self.s, True)
+        self.assertEqual(self.view.draft, {"size": "4", "image": {"$ref": "selected"}})
+        self.assertNotIn("opaque", str(self.s.mock_calls))
+        self.s.confirm.return_value = False
+        self.view.run(self.s)
+        self.worker.request.assert_not_called()
+        self.s.confirm.return_value = True
+        self.worker.request.return_value = {"ok": True, "objects": []}
+        self.view.run(self.s)
+        self.s.confirm_library.assert_not_called()
+        self.worker.request.assert_called_once_with(
+            {
+                "op": "call",
+                "module": "sample",
+                "name": "probe",
+                "revision": "reviewed",
+                "args": [4],
+                "kwargs": {"image": {"$ref": "opaque"}},
+                "approval": "once",
+            }
+        )
+
+    def test_nested_reference_must_use_a_live_label(self):
+        self.view.args = [[{"image": {"$ref": "selected"}}]]
+        self.assertEqual(self.view.inputs()[0], [[{"image": {"$ref": "opaque"}}]])
+        self.view.objects = []
+        self.view.run(self.s)
+        self.worker.request.assert_not_called()
+        self.assertIn("live object label", self.s.message)
+
+    def test_wrong_field_type_preserves_draft(self):
+        self.view.description = {
+            "parameters": [
+                {
+                    "name": "year",
+                    "kind": "POSITIONAL_ONLY",
+                    "required": True,
+                    "control": "integer",
+                }
+            ]
+        }
+        self.view.draft = {"year": "not a year"}
+        self.view.run(self.s)
+        self.assertIn("year", self.s.message)
+        self.assertEqual(self.view.draft, {"year": "not a year"})
+        self.worker.request.assert_not_called()
+
+    def test_switch_preserves_workspace_and_clears_one_shot_authority(self):
+        from hug._explorer import Explorer
+        from hug._tui_explorer import Library
+
+        app = Library(Explorer("datetime.date"))
+        app.objects = self.view
+        app.approvals.add(("sample", "probe", "origin", "revision"))
+        app.values = {"year": "2025"}
+        self.s.choose.return_value = 2
+        self.s.ask.return_value = "math.sqrt"
+        self.s.confirm.return_value = False
+        app.launcher(self.s)
+        self.assertEqual(app.title, "datetime.date")
+        self.s.confirm.return_value = True
+        app.launcher(self.s)
+        self.assertEqual(app.title, "math.sqrt")
+        self.assertFalse(app.approvals)
+        self.assertIs(app.objects, self.view)
+        self.assertTrue(app.explorer.local_results)
+        self.worker.request.assert_not_called()
+
+    def test_table_search_survives_paging_and_reset(self):
+        self.view.result["preview"] = {"columns": ["name", "age"]}
+        self.worker.request.return_value = {"ok": True, "objects": []}
+        self.s.choose.return_value = 0
+        self.s.ask.return_value = "lime"
+        self.view.table_options(self.s)
+        self.view.page(self.s, 20)
+        self.worker.request.assert_called_with(
+            {"op": "inspect", "token": "opaque", "offset": 20, "query": "lime"}
+        )
+        self.s.choose.return_value = 4
+        self.view.table_options(self.s)
+        self.assertEqual(self.view.table, {})
+
+    def test_variant_revision_only_for_typed_arguments(self):
+        param = {
+            "name": "x",
+            "kind": "POSITIONAL_ONLY",
+            "required": True,
+            "control": "integer",
+        }
+        self.view.description = {
+            "revision": "raw",
+            "variants": [
+                {"signature": "(x)", "revision": "typed", "parameters": [param]}
+            ],
+        }
+        self.s.choose.return_value = 0
+        self.view.change_signature(self.s)
+        self.view.draft = {"x": "2"}
+        self.s.confirm_library.return_value = "once"
+        self.worker.request.return_value = {"ok": True, "objects": []}
+        self.view.run(self.s)
+        self.assertEqual(self.worker.request.call_args.args[0]["revision"], "typed")
+        self.view.draft.clear()
+        self.view.args = [2]
+        self.view.run(self.s)
+        self.assertEqual(self.worker.request.call_args.args[0]["revision"], "raw")

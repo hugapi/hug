@@ -15,25 +15,180 @@ class Objects:
         self.objects = []
         self.result = None
         self.grants = set()
+        self.base = {}
+        self.table = {}
 
-    def open(self, screen, module, symbol):
+    def open(self, screen, module, symbol, values=None):
         from .tui import Screen
 
         self.module = module
         self.symbol = symbol
         self.title = f"Objects · {module}.{symbol['name']}"
+        self.base = symbol
         self.prepare()
+        if not self.describe(screen, module=module, name=symbol["name"]):
+            return
+        self.base = self.description
+        if values:
+            from ._stdlib_inputs import _rule
+
+            names = {p["name"] for p in self.parameters()}
+            if values.keys() <= names and not any(
+                _rule(module, symbol["name"], key) for key in values
+            ):
+                self.draft = values.copy()
+            else:
+                screen.dialog(
+                    "Review object inputs",
+                    [
+                        "This form uses different conversions. Enter arguments for the Python call."
+                    ],
+                    "Close",
+                    info=True,
+                )
         nested = Screen(screen.window)
         nested.back = True
         nested.loop(self)
 
     def prepare(self, method=None):
+        self.description = {} if method else self.base
+        self.draft = {}
         self.method = method
         self.args = []
         self.kwargs = {}
         self.label = ""
         self.refs = []
         self.suggestions = []
+
+    def describe(self, s, **fields):
+        reply = self.interruptible(s, {"op": "describe", **fields})
+        if reply is None:
+            return False
+        if not reply["ok"]:
+            if reply["error"] == "Choose a supported workspace action.":
+                return True
+            s.dialog("Cannot review operation", [reply["error"]], "Close", info=True)
+            return False
+        self.description = reply["description"]
+        key = (fields.get("module") or fields.get("token"), fields["name"])
+        if self.description.get("has_grant"):
+            self.grants.add(key)
+        else:
+            self.grants.discard(key)
+        return True
+
+    def parameters(self):
+        return self.description.get("parameters", [])
+
+    def change_signature(self, s):
+        variants = self.description["variants"]
+        index = s.choose(
+            "Change signature and clear inputs", [v["signature"] for v in variants]
+        )
+        if index is not None:
+            self.description = {
+                **self.description,
+                **variants[index],
+                "variant": index,
+                "revision": self.description.get("revision"),
+            }
+            self.draft.clear()
+            self.args, self.kwargs, self.refs = [], {}, []
+
+    def field(self, s, bind=False):
+        from ._tui_explorer import field_hint
+
+        params = self.parameters()
+        index = s.choose(
+            "Use a retained value" if bind else "Edit a parameter",
+            [
+                f"{p['name']} · {field_hint(p)} · "
+                + (
+                    str(self.draft[p["name"]])
+                    if p["name"] in self.draft
+                    else "required"
+                    if p["required"]
+                    else "default " + (p["default"] or "optional")
+                )
+                for p in params
+            ],
+        )
+        if index is None:
+            return
+        p = params[index]
+        name = p["name"]
+        current = self.draft.get(name, "")
+        if bind:
+            if p["kind"].startswith("VAR_"):
+                s.message = "Use a nested reference in the JSON array or object."
+                return
+            index = s.choose(
+                "Choose an object for " + name,
+                [item["label"] + " · " + item["type"] for item in self.objects],
+            )
+            if index is None:
+                return
+            value = {"$ref": self.objects[index]["label"]}
+        elif p["control"] in {"boolean", "choice"}:
+            choices = ["true", "false"] if p["control"] == "boolean" else p["choices"]
+            index = s.choose(
+                name, choices if p["required"] else [*choices, "Use default"]
+            )
+            if index is None:
+                return
+            value = choices[index] if index < len(choices) else ""
+        else:
+            value = s.ask(
+                f"{name} · {field_hint(p)}"
+                + ("" if p["required"] else " · blank for default"),
+                current if type(current) is str else "",
+            )
+            if value is None:
+                return
+        if (self.args or self.kwargs or self.refs) and not s.confirm(
+            "Replace raw arguments with parameter inputs?"
+        ):
+            return
+        self.args, self.kwargs, self.refs = [], {}, []
+        if value or p["required"]:
+            self.draft[name] = value
+        else:
+            self.draft.pop(name, None)
+
+    def inputs(self):
+        from ._explorer_call import _arguments
+
+        if self.draft:
+            # Reuse one-shot argument ordering. Never instantiate an input
+            # object in this process. References are resolved in the child.
+            fields = [
+                dict(p, control="text")
+                if type(self.draft.get(p["name"])) is dict
+                else p
+                for p in self.parameters()
+            ]
+            args, kwargs = _arguments(fields, self.draft)
+        else:
+            args, kwargs = self.args, self.kwargs
+        labels = {item["label"]: item["token"] for item in self.objects}
+
+        def resolve(value):
+            if type(value) is bytes:
+                return {"$utf8": value.decode("utf-8")}
+            if type(value) is dict:
+                if value.keys() == {"$ref"}:
+                    label = value["$ref"]
+                    if type(label) is not str or label not in labels:
+                        raise ValueError("Choose a live object label for $ref.")
+                    return {"$ref": labels[label]}
+                return {key: resolve(item) for key, item in value.items()}
+            if type(value) is list:
+                return [resolve(item) for item in value]
+            return value
+
+        return resolve(args) + [{"$ref": item["token"]} for item in self.refs], resolve(
+            kwargs
+        )
 
     def discard(self):
         self.objects = []
@@ -88,12 +243,51 @@ class Objects:
         if "result" in reply:
             self.result = reply["result"]
             if "offset" not in fields:
+                self.table = {}
                 self.prepare()
             s.top = s.index = 0
         return reply
 
     def page(self, s, offset):
-        self.request(s, "inspect", token=self.result["token"], offset=offset)
+        self.request(
+            s, "inspect", token=self.result["token"], offset=offset, **self.table
+        )
+
+    def table_options(self, s):
+        preview = self.result["preview"]
+        columns = preview.get("all_columns", preview["columns"])
+        options = [
+            "Search visible cells",
+            "Sort ascending",
+            "Sort descending",
+            "Show one column",
+            "Reset view",
+        ]
+        choice = s.choose("Table view · first 1,000 rows for search and sort", options)
+        if choice is None:
+            return
+        settings = self.table.copy()
+        if choice == 0:
+            query = s.ask(
+                "Find rows · blank clears", settings.get("query", ""), limit=256
+            )
+            if query is None:
+                return
+            settings["query"] = query
+        elif choice == 4:
+            settings.clear()
+        else:
+            index = s.choose(options[choice], columns)
+            if index is None:
+                return
+            if choice == 3:
+                settings = {"columns": [index]}
+            else:
+                if "columns" in settings and index not in settings["columns"]:
+                    settings.pop("columns")
+                settings.update(sort=index, descending=choice == 2)
+        if self.request(s, "inspect", token=self.result["token"], offset=0, **settings):
+            self.table = settings
 
     def edit(self, s, field):
         value = getattr(self, field)
@@ -116,6 +310,9 @@ class Objects:
                 else 'Expected a JSON object like {"year": 2028}.'
             )
             return
+        if self.draft and not s.confirm("Replace parameter inputs with raw arguments?"):
+            return
+        self.draft.clear()
         setattr(self, field, parsed)
 
     def name(self, s):
@@ -131,6 +328,9 @@ class Objects:
         if index is not None:
             item = self.objects[index]
             if reuse:
+                if self.draft:
+                    s.message = "Use Bind to choose a parameter for this object."
+                    return
                 self.refs.append(item)
             else:
                 self.request(s, "inspect", token=item["token"])
@@ -191,6 +391,9 @@ class Objects:
             self.prepare(matches[index])
         else:
             return
+        if not self.describe(s, token=self.result["token"], name=self.method):
+            self.prepare()
+            return
         reply = self.request(
             s, "suggestions", token=self.result["token"], name=self.method
         )
@@ -216,21 +419,39 @@ class Objects:
             target = f"{self.module}.{self.symbol['name']}"
             fields = {"module": self.module, "name": self.symbol["name"]}
             key = (self.module, fields["name"])
-        if key not in self.grants:
+        try:
+            args, kwargs = self.inputs()
+        except (ValueError, RecursionError) as error:
+            s.message = str(error)
+            return
+        revision = self.description.get("revision")
+        if self.draft and self.description.get("variants"):
+            selected = self.description["variants"][self.description.get("variant", 0)]
+            revision = selected.get("revision", revision)
+        if revision:
+            fields["revision"] = revision
+        origin = self.description.get("origin")
+        location = f" Origin · {origin}" if origin else ""
+        if self.description.get("requires_once"):
+            if not s.confirm(
+                f"Run {target} once? This can change files and use your account. Inputs may appear in Python export.{location}"
+            ):
+                return
+            fields["approval"] = "once"
+        elif key not in self.grants:
             choice = s.confirm_library(
-                f"Run {target}? Trusted local Python can change files and access your account. Inputs may appear in Python export."
+                f"Run {target}? Trusted local Python can change files and access your account. Inputs may appear in Python export.{location}"
             )
             if choice not in ("once", "session"):
                 return
             fields["approval"] = choice
         if self.label:
             fields["label"] = self.label
-        args = self.args + [{"$ref": item["token"]} for item in self.refs]
         reply = self.request(
             s,
             "invoke" if self.method else "call",
             args=args,
-            kwargs=self.kwargs,
+            kwargs=kwargs,
             **fields,
         )
         if not reply:
@@ -300,6 +521,8 @@ class Objects:
             s.paragraph(preview["text"])
             for line in preview.get("ascii", []):
                 s.line(line)
+            if preview.get("kind") == "table" and preview.get("columns"):
+                action("l", "Search, sort or choose columns", self.table_options)
             if preview.get("columns"):
                 s.line(" │ ".join(preview["columns"]), color=2)
                 for row in preview["rows"]:
@@ -339,7 +562,33 @@ class Objects:
                     )
         else:
             target = f"{self.module}.{self.symbol['name']}"
-            s.paragraph(target + self.symbol["signature"])
+        s.paragraph(
+            target
+            + self.description.get(
+                "signature", "" if self.method else self.symbol["signature"]
+            )
+        )
+        if doc := self.description.get("doc"):
+            s.paragraph(" ".join(doc.split())[:180])
+        if self.description.get("requires_once"):
+            s.line("One-time approval required · review effects before running")
+        if self.description.get("reason"):
+            s.paragraph(self.description["reason"])
+        if self.description.get("variants"):
+            action("o", "Choose signature", self.change_signature)
+        if self.parameters():
+            summary = ", ".join(f"{k}={v}" for k, v in self.draft.items())
+            action(
+                "f",
+                "Edit parameters" + (" · " + summary if summary else ""),
+                self.field,
+            )
+            if self.objects:
+                action("b", "Bind an object to a parameter", self.field, True)
+        if self.objects:
+            s.line(
+                'Nested JSON reference · {"$ref": "' + self.objects[0]["label"] + '"}'
+            )
         action(
             "a",
             "Arguments · " + json.dumps(self.args, ensure_ascii=False),
