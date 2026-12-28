@@ -18,6 +18,7 @@ from ._object_inputs import (
     check_parameters,
     sensitive_name,
 )
+from ._object_suggestions import suggestions
 
 
 class OneTimeRequired(PermissionError):
@@ -265,6 +266,14 @@ class ObjectSession:
 
     def members(self, token):
         return sorted(_methods(self.value(token)))
+
+    def suggestions(self, token, name):
+        with self._operation():
+            self._check_sources()
+            if not _public(name):
+                raise ValueError("Select a public method.")
+            method = _methods(self._binding(token)[0]).get(name)
+            return suggestions(method, self._values, _public)
 
     def release(self, token):
         with self._operation():

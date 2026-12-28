@@ -3,6 +3,7 @@ import subprocess
 import sys
 import tempfile
 import unittest
+from importlib.util import find_spec
 from pathlib import Path
 from unittest.mock import patch
 
@@ -132,3 +133,59 @@ class ReviewTests(unittest.TestCase):
         self.assertEqual(s.history()[0]["status"], "failed")
         self.assertNotIn("unlisted", str(s.history()))
         self.assertEqual(s.source(), "")
+
+
+def unexpected():
+    raise AssertionError("annotation evaluated")
+
+
+class SuggestionProbe:
+    def __getattribute__(self, name):
+        raise AssertionError("no dynamic lookup")
+
+    @property
+    def unsafe(self):
+        raise AssertionError
+
+    @staticmethod
+    def copy(
+        item: "SuggestionProbe", *, size: "list[int] | tuple[int, int]", password: str
+    ):
+        raise AssertionError
+
+    def unknown(self, other: "unexpected()"):
+        raise AssertionError
+
+
+class Child(SuggestionProbe):
+    pass
+
+
+class SuggestionTests(unittest.TestCase):
+    def test_static_suggestions(self):
+        s = ObjectSession()
+        probe = s.call(__name__, "Child", [], {}, approval="once")
+        size = s.call("builtins", "list", [[1, 2]], {}, approval="once")
+        self.assertEqual(s.suggestions(probe, "unsafe"), [])
+        self.assertEqual(s.suggestions(probe, "unknown"), [])
+        self.assertEqual(s.suggestions(size, "append"), [])
+        self.assertEqual(
+            s.suggestions(probe, "copy"),
+            [
+                {"parameter": "item", "type": "SuggestionProbe", "tokens": [probe]},
+                {"parameter": "size", "type": "list | tuple", "tokens": [size]},
+            ],
+        )
+        s.release(size)
+        self.assertEqual(s.suggestions(probe, "copy")[1]["tokens"], [])
+
+    @unittest.skipUnless(find_spec("PIL"), "requires Pillow")
+    def test_paste(self):
+        s = ObjectSession()
+        image = s.call("PIL.Image", "new", ["RGB", [12, 12]], {}, approval="once")
+        other = s.invoke(image, "copy", [], {}, approval="once")
+        hints = {
+            item["parameter"]: item["tokens"] for item in s.suggestions(image, "paste")
+        }
+        self.assertEqual(hints["im"], [image, other])
+        self.assertEqual(hints["mask"], [image, other])
