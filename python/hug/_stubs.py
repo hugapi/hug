@@ -88,7 +88,11 @@ def find_stub(module: str, source: Path | None = None) -> Path | None:
     roots = [Path(p) for p in sys.path if isinstance(p, str)]
     if source is not None:
         # CPython extension suffixes may have multiple dots.
-        adjacent = source.with_name(source.name.split(".")[0] + ".pyi")
+        adjacent = (
+            source.with_suffix(".pyi")
+            if source.suffix in (".py", ".pyw", ".pyi")
+            else source.with_name(source.name.split(".")[0] + ".pyi")
+        )
         root = source.parent
         if adjacent.name == "__init__.pyi":
             root = root.parent
@@ -139,6 +143,10 @@ def _condition(node):
     match node:
         case ast.Attribute(ast.Name("sys"), "version_info"):
             return sys.version_info
+        case ast.Attribute(ast.Attribute(ast.Name("sys"), "version_info"), "major"):
+            return sys.version_info[0]
+        case ast.Attribute(ast.Attribute(ast.Name("sys"), "version_info"), "minor"):
+            return sys.version_info[1]
         case ast.Attribute(ast.Name("sys"), "platform"):
             return sys.platform
         case ast.Attribute(ast.Name("os"), "name"):

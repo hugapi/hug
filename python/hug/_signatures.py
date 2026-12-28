@@ -5,6 +5,7 @@ import inspect
 import operator
 import sys
 import typing
+from enum import EnumType
 from functools import partial, reduce
 from pathlib import Path
 
@@ -96,7 +97,7 @@ def _sensitive(name):
     ) or any(word in lower.split("_") for word in ("pin", "otp", "pwd"))
 
 
-# No eval, target globals, user objects or dynamic imports in stub annotations.
+# Stub expressions can only construct types from the vocabulary below.
 # A small vocabulary gives adapters concrete Python data types. All other
 # expressions stay visible in the original declarations.
 _SCALARS = {t.__name__: t for t in (str, bool, int, float, complex, bytes)}
@@ -112,76 +113,113 @@ _CONTAINERS["FrozenSet"] = frozenset
 _EMPTY = inspect.Parameter.empty
 
 
-def _annotation(node, aliases, seen=frozenset()):
-    if node is None:
-        return _EMPTY
-    if isinstance(node, ast.Constant):
-        if node.value is None:
-            return type(None)
-        if isinstance(node.value, str):
-            return _annotation(ast.parse(node.value, mode="eval").body, aliases, seen)
-    if isinstance(node, ast.Name):
-        name = node.id
-        if name in aliases and name not in seen:
-            return _annotation(aliases[name], aliases, seen | {name})
-        if name in _SCALARS:
-            return _SCALARS[name]
-        if name in _CONTAINERS:
-            return _CONTAINERS[name]
-        if name == "SupportsIndex":
-            return int
-        if name == "SupportsFloat":
-            return float
-    if (
-        isinstance(node, ast.Attribute)
-        and isinstance(node.value, ast.Name)
-        and node.value.id in ("typing", "typing_extensions", "builtins")
-    ):
-        return _annotation(ast.Name(id=node.attr, ctx=ast.Load()), {}, seen)
-    if isinstance(node, ast.BinOp) and isinstance(node.op, ast.BitOr):
-        left = _annotation(node.left, aliases, seen)
-        right = _annotation(node.right, aliases, seen)
-        if {ast.unparse(node.left), ast.unparse(node.right)} == {
-            "SupportsFloat",
-            "SupportsIndex",
-        }:
-            return float
-        return left | right
-    if isinstance(node, ast.Subscript):
-        base = node.value
-        if isinstance(base, ast.Name) and base.id in aliases:
-            base = aliases[base.id]
-        name = (
-            ast.unparse(base).removeprefix("typing.").removeprefix("typing_extensions.")
-        )
-        items = node.slice.elts if isinstance(node.slice, ast.Tuple) else [node.slice]
-        if name == "Literal":
-            values = tuple(ast.literal_eval(i) for i in items)
-            if values and all(
-                type(v) in (int, str, bool, bytes, type(None)) for v in values
+def _annotation(expression, aliases, records):
+    # Only exact named records can use a live class. Do not apply operators
+    # or subscriptions to user-defined classes while reading stub expressions.
+    if isinstance(expression, ast.Name) and expression.id in records:
+        return records[expression.id]
+    budget = 256
+
+    def convert(node, seen=frozenset()):
+        # Even a short chain of pair aliases can expand exponentially.
+        nonlocal budget
+        budget -= 1
+        if budget < 0:
+            raise ValueError
+        if node is None:
+            return _EMPTY
+        if isinstance(node, ast.Constant):
+            if node.value is None:
+                return type(None)
+            if isinstance(node.value, str):
+                return convert(ast.parse(node.value, mode="eval").body, seen)
+        if isinstance(node, ast.Name):
+            name = node.id
+            if name in seen:
+                raise ValueError
+            if name in aliases:
+                return convert(aliases[name], seen | {name})
+            if name in _SCALARS:
+                return _SCALARS[name]
+            if name in _CONTAINERS:
+                return _CONTAINERS[name]
+            if name == "SupportsIndex":
+                return int
+            if name == "SupportsFloat":
+                return float
+        if (
+            isinstance(node, ast.Attribute)
+            and isinstance(node.value, ast.Name)
+            and node.value.id in ("typing", "typing_extensions", "builtins")
+        ):
+            return convert(ast.Name(id=node.attr, ctx=ast.Load()), seen)
+        if isinstance(node, ast.BinOp) and isinstance(node.op, ast.BitOr):
+            left = convert(node.left, seen)
+            right = convert(node.right, seen)
+            if {ast.unparse(node.left), ast.unparse(node.right)} == {
+                "SupportsFloat",
+                "SupportsIndex",
+            }:
+                return float
+            return left | right
+        if isinstance(node, ast.Subscript):
+            base = node.value
+            if isinstance(base, ast.Name) and base.id in aliases:
+                base = aliases[base.id]
+            name = (
+                ast.unparse(base)
+                .removeprefix("typing.")
+                .removeprefix("typing_extensions.")
+            )
+            items = (
+                node.slice.elts if isinstance(node.slice, ast.Tuple) else [node.slice]
+            )
+            if name == "Literal":
+                values = tuple(ast.literal_eval(i) for i in items)
+                if values and all(
+                    type(v) in (int, str, bool, bytes, type(None)) for v in values
+                ):
+                    return typing.Literal[values]
+            elif name == "Annotated" and len(items) > 1:
+                metadata = tuple(ast.literal_eval(i) for i in items[1:])
+                if all(
+                    type(v) in (int, str, float, bool, bytes, type(None))
+                    for v in metadata
+                ):
+                    return typing.Annotated[convert(items[0], seen), *metadata]
+            elif name == "Optional" and len(items) == 1:
+                return convert(items[0], seen) | None
+            elif name == "Union":
+                return reduce(operator.or_, (convert(i, seen) for i in items))
+            elif name in _CONTAINERS:
+                container = _CONTAINERS[name]
+                if (
+                    container is tuple
+                    and len(items) == 2
+                    and isinstance(items[1], ast.Constant)
+                    and items[1].value is ...
+                ):
+                    return tuple[convert(items[0], seen), ...]
+                if container is tuple or len(items) == (2 if container is dict else 1):
+                    return container[tuple(convert(i, seen) for i in items)]
+        raise ValueError
+
+    return convert(expression)
+
+
+def _records(tree, module):
+    """Recognize matching declarations already present in a trusted module."""
+    records = {}
+    for item in tree.body:
+        if isinstance(item, ast.ClassDef):
+            cls = vars(module).get(item.name)
+            if (
+                type(cls) is EnumType
+                or typing.is_typeddict(cls)
+                or (type(cls) is type and "__dataclass_fields__" in vars(cls))
             ):
-                return typing.Literal[values]
-        elif name == "Annotated" and len(items) > 1:
-            metadata = tuple(ast.literal_eval(i) for i in items[1:])
-            if all(
-                type(v) in (int, str, float, bool, bytes, type(None)) for v in metadata
-            ):
-                return typing.Annotated[_annotation(items[0], aliases, seen), *metadata]
-        elif name == "Optional" and len(items) == 1:
-            return _annotation(items[0], aliases, seen) | None
-        elif name == "Union":
-            return reduce(operator.or_, (_annotation(i, aliases, seen) for i in items))
-        elif name in _CONTAINERS:
-            container = _CONTAINERS[name]
-            if container is tuple or len(items) == (2 if container is dict else 1):
-                types = tuple(
-                    ...
-                    if isinstance(i, ast.Constant) and i.value is ...
-                    else _annotation(i, aliases, seen)
-                    for i in items
-                )
-                return container[types]
-    raise ValueError
+                records[item.name] = cls
+    return records
 
 
 def _parameters(node):
@@ -212,6 +250,11 @@ def _parameters(node):
 def _matches(node, sig, bound, constructor):
     fields = list(_parameters(node))
     if bound:
+        if not fields or fields[0][1] not in (
+            inspect.Parameter.POSITIONAL_ONLY,
+            inspect.Parameter.POSITIONAL_OR_KEYWORD,
+        ):
+            return None
         fields = fields[1:]
     if len(fields) != len(sig.parameters):
         return None
@@ -242,9 +285,16 @@ def _merge(fn, sig, info):
         or getattr(fn, "__signature__", None) is not None
     ):
         return sig
-    file = getattr(sys.modules.get(module), "__file__", None)
+    live = sys.modules.get(module)
+    file = getattr(live, "__file__", None)
     source = Path(file) if file else None
-    if source and module in ("_hug_target", "__main__"):
+    if (
+        not source
+        and inspect.isfunction(fn)
+        and not fn.__code__.co_filename.startswith("<")
+    ):
+        source = Path(fn.__code__.co_filename)
+    if source and module in ("_hug_target", "__main__") and source.stem.isidentifier():
         module = source.stem
     path = _stubs.find_stub(module, source)
     if not path:
@@ -268,10 +318,11 @@ def _merge(fn, sig, info):
         )
         return sig
     aliases = _stubs.aliases(tree)
+    records = _records(tree, live) if live else {}
     updates = {}
     for key in matches[0]:
         try:
-            values = [_annotation(m[key], aliases) for m in matches]
+            values = [_annotation(m[key], aliases, records) for m in matches]
         except (ValueError, SyntaxError, TypeError, RecursionError, OverflowError):
             diagnostics.append(
                 f"{key} has an unsupported stub type. See the original declaration."
@@ -295,6 +346,18 @@ def _merge(fn, sig, info):
                     f"{key} already has a different inline type. Kept the inline annotation."
                 )
         elif annotation is not _EMPTY:
+            if key != "return":
+                default = sig.parameters[key].default
+                if (
+                    default is not _EMPTY
+                    and annotation in (str, int, float, bool, bytes)
+                    and type(default) is not annotation
+                    and not (annotation is float and type(default) is int)
+                ):
+                    diagnostics.append(
+                        f"{key} has a default incompatible with the stub. Kept the runtime default."
+                    )
+                    continue
             updates[key] = annotation
             info["annotations"][key] = info["source"]
     return sig.replace(
@@ -309,11 +372,12 @@ def _merge(fn, sig, info):
 def resolve(fn) -> tuple[inspect.Signature, dict]:
     """Trusted inspection with per-field origins and inert stub alternatives."""
     sig = _runtime_signature(fn)
+    origin = "runtime" if getattr(fn, "__signature__", None) is not None else "inline"
     annotations = {
-        p.name: "inline" for p in sig.parameters.values() if p.annotation is not _EMPTY
+        p.name: origin for p in sig.parameters.values() if p.annotation is not _EMPTY
     }
     if sig.return_annotation is not _EMPTY:
-        annotations["return"] = "inline"
+        annotations["return"] = origin
     info = {
         "source": "runtime",
         "annotations": annotations,
@@ -326,6 +390,13 @@ def resolve(fn) -> tuple[inspect.Signature, dict]:
         info["diagnostics"].append(
             "Could not read the stub. Check its syntax and file permissions."
         )
+    info["suggestions"] = {
+        p.name: type(p.default).__name__
+        for p in sig.parameters.values()
+        if not p.name.startswith("_")
+        and p.annotation is _EMPTY
+        and type(p.default) in (str, bool, int, float)
+    }
     return sig, info
 
 

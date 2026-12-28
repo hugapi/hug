@@ -260,3 +260,103 @@ class Reader:
             with self.subTest(fn=fn):
                 self.assertIs(signature(fn).parameters["count"].annotation, int)
         self.assertIs(signature(cls).return_annotation, inspect.Signature.empty)
+
+    def test_declared_records_use_the_matching_live_class_without_construction(self):
+        obj = self.load(
+            """
+from dataclasses import dataclass
+from enum import Enum
+from typing import TypedDict
+class Size(Enum):
+    SMALL = 1
+
+@dataclass
+class Box:
+    count: int
+    def __post_init__(self):
+        raise AssertionError("never construct during inspection")
+
+class Receipt(TypedDict):
+    amount: float
+
+def book(size, box): pass
+""",
+            """
+class Size(Enum): ...
+@dataclass
+class Box:
+    count: int
+class Receipt(TypedDict):
+    amount: float
+def book(size: Size, box: Box) -> Receipt: ...
+""",
+        )
+        sig = signature(obj.book)
+        self.assertIs(sig.parameters["size"].annotation, obj.Size)
+        self.assertIs(sig.parameters["box"].annotation, obj.Box)
+        self.assertIs(sig.return_annotation, obj.Receipt)
+
+    def test_default_suggestions_are_not_binding_evidence(self):
+        fn = self.load(
+            "def book(count=4, _private=True): pass",
+            "def book(count: str=..., _private: bool=...): ...",
+        ).book
+        sig, info = resolve(fn)
+        self.assertEqual(sig, inspect.signature(fn))
+        self.assertEqual(info["suggestions"], {"count": "int"})
+        self.assertIn("default incompatible", info["diagnostics"][0])
+
+    def test_cyclic_and_expanding_aliases_preserve_the_spelling(self):
+        aliases = "\n".join(f"A{i} = tuple[A{i - 1}, A{i - 1}]" for i in range(1, 40))
+        fn = self.load(
+            "def book(size, box): pass",
+            f"A0 = int\n{aliases}\nCycle = list[Cycle]\ndef book(size: A39, box: Cycle): ...",
+        ).book
+        sig, info = resolve(fn)
+        self.assertEqual(sig, inspect.signature(fn))
+        self.assertEqual(info["overloads"], ["(size: A39, box: Cycle)"])
+        self.assertEqual(len(info["diagnostics"]), 2)
+
+    def test_all_bundled_stubs_are_readable(self):
+        paths = list(_stubs.find_stub("math").parent.rglob("*.pyi"))
+        self.assertEqual(len(paths), 742)
+        for path in paths:
+            with self.subTest(path=path):
+                _stubs.parse_stub(path)
+
+    def test_installed_command_coerces_only_with_type_evidence(self):
+        import subprocess
+
+        from test_runtime import HUG
+
+        self.write(
+            "file.py",
+            "def calculate_shipping(weight, international=False):\n    return weight * (4.5 if international else 1.25)\n",
+        )
+        stub = self.write(
+            "file.pyi",
+            "def calculate_shipping(weight: float, international: bool = False) -> float: ...",
+        )
+
+        def run(*args):
+            return subprocess.run(
+                [HUG, "run", "calculate_shipping", *args],
+                cwd=self.root,
+                capture_output=True,
+                text=True,
+                timeout=15,
+                check=False,
+                env={**os.environ, "HUG_PYTHON": sys.executable},
+            )
+
+        for args, result in ((["10"], "12.5"), (["10", "--international"], "45.0")):
+            process = run(*args)
+            self.assertEqual(process.returncode, 0, process.stderr)
+            self.assertEqual(process.stdout.strip(), result)
+        bad = run("oops")
+        self.assertNotEqual(bad.returncode, 0)
+        self.assertIn("invalid_float", bad.stderr)
+        stub.unlink()
+        bare = run("10")
+        self.assertNotEqual(bare.returncode, 0)
+        self.assertIn("weight", bare.stderr)
