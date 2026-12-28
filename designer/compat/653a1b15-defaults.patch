@@ -1,0 +1,229 @@
+diff --git a/designer/flutter/lib/explorer.dart b/designer/flutter/lib/explorer.dart
+index 2ba2ea41..bb7e6d3f 100644
+--- a/designer/flutter/lib/explorer.dart
++++ b/designer/flutter/lib/explorer.dart
+@@ -981,6 +981,7 @@ class _Preview extends StatelessWidget {
+               }
+             },
+           ),
++          const Text(previewNotice),
+           Wrap(
+             spacing: 8,
+             children: [
+diff --git a/designer/flutter/lib/main.dart b/designer/flutter/lib/main.dart
+index 191bf66a..f1029491 100644
+--- a/designer/flutter/lib/main.dart
++++ b/designer/flutter/lib/main.dart
+@@ -659,10 +659,7 @@ class _EditorState extends State<Editor> {
+           submit: (_) => throw StateError('A preview cannot submit.'),
+         ),
+       ),
+-      const Text(
+-        'Sample inputs only. Preview never runs your Python.',
+-        style: TextStyle(color: muted),
+-      ),
++      const Text(previewNotice, style: TextStyle(color: muted)),
+     ],
+   );
+
+diff --git a/designer/flutter/lib/projection.dart b/designer/flutter/lib/projection.dart
+index 1694b087..ffc371db 100644
+--- a/designer/flutter/lib/projection.dart
++++ b/designer/flutter/lib/projection.dart
+@@ -49,6 +49,51 @@ String? inputKind(Data field) {
+   };
+ }
+
++const previewNotice =
++    'Public defaults where available, sample inputs otherwise. '
++    'Preview never runs your Python.';
++
++// Core supplies public display text, not Python to evaluate. Keep numeric
++// text intact even when the web host cannot represent the integer exactly.
++Object? _previewValue(
++  Data field,
++  String kind,
++  List<String> choices,
++  Object? selected,
++  bool nullable,
++) {
++  if (field['reference'] == true) return null;
++  final optional = field['required'] == false;
++  final value = optional ? field['default'] : null;
++  return switch (kind) {
++    'bool' when value == 'True' => true,
++    'bool' when value == 'False' => false,
++    'int' when value is String && RegExp(r'^-?[0-9]+$').hasMatch(value) =>
++      value,
++    'float'
++        when value is String &&
++            RegExp(r'^-?[0-9]+(?:\.[0-9]+)?(?:[eE][+-]?[0-9]+)?$')
++                .hasMatch(value) =>
++      value,
++    'choice'
++        when optional &&
++            selected is int &&
++            selected >= 0 &&
++            selected < choices.length =>
++      choices[selected],
++    _ when optional && nullable => null,
++    'date' => '2026-01-17',
++    'time' => '09:15',
++    'datetime' => '2026-01-17T09:15',
++    'bool' => false,
++    'strings' => ['Example'],
++    'records' => const [],
++    'choice' => choices.first,
++    'int' || 'float' => 10,
++    _ => 'Example',
++  };
++}
++
+ Data projection(Data doc, Data draft) {
+   final defaults = doc['defaults'];
+   final title = defaults['button']['value'];
+@@ -64,7 +109,7 @@ Data projection(Data doc, Data draft) {
+     final props = draft['fields']?[name];
+     final inferred = defaults['fields'][name];
+     final choices = inputChoices(field);
+-    final selected = doc['preview_choices']?[name] ?? 0;
++    final selected = doc['preview_choices']?[name];
+     if (kind == null ||
+         name.split('.').any((part) => part.isEmpty || part.startsWith('_'))) {
+       throw const FormatException(
+@@ -86,20 +131,7 @@ Data projection(Data doc, Data draft) {
+       'required': field['required'],
+       'nullable': nullable,
+       'choices': choices,
+-      'default':
+-          field['reference'] == true || (nullable && field['required'] == false)
+-          ? null
+-          : switch (kind) {
+-              'date' => '2026-01-17',
+-              'time' => '09:15',
+-              'datetime' => '2026-01-17T09:15',
+-              'bool' => false,
+-              'strings' => ['Example'],
+-              'records' => const [],
+-              'choice' => choices[selected],
+-              'int' || 'float' => 10,
+-              _ => 'Example',
+-            },
++      'default': _previewValue(field, kind, choices, selected, nullable),
+     });
+   }
+   return {
+diff --git a/designer/flutter/test/preview_defaults_test.dart b/designer/flutter/test/preview_defaults_test.dart
+new file mode 100644
+index 00000000..2449bbde
+--- /dev/null
++++ b/designer/flutter/test/preview_defaults_test.dart
+@@ -0,0 +1,108 @@
++import 'package:flutter_test/flutter_test.dart';
++import 'package:hug_studio_flutter/controls.dart';
++import 'package:hug_studio_flutter/projection.dart';
++import 'package:material_ui/material_ui.dart';
++
++Data preview(List<Data> fields, {Data selected = const {}}) {
++  final names = [for (final field in fields) field['name'] as String];
++  return projection({
++    'name': 'convert',
++    'fields': fields,
++    'preview_choices': selected,
++    'defaults': {
++      'button': {'value': 'Convert'},
++      'order': {'value': names},
++      'fields': {
++        for (final name in names)
++          name: {
++            'label': {'value': defaultCaption(name)},
++            'hint': {'value': null},
++          },
++      },
++    },
++    'examples': [
++      {
++        'inputs': {'strict': false, 'private': 'from an example'},
++      },
++    ],
++  }, {});
++}
++
++Data field(String name, String control, String? value) => {
++  'name': name,
++  'control': control,
++  'required': false,
++  'default': value,
++};
++
++void main() {
++  testWidgets('Boolean defaults and null stay distinct in the inert preview', (
++    tester,
++  ) async {
++    final form = preview([
++      field('strict', 'checkbox', 'True'),
++      field('other', 'checkbox', 'False'),
++      field('enabled', 'nullable_checkbox', 'True'),
++      field('disabled', 'nullable_checkbox', 'False'),
++      field('absent', 'nullable_checkbox', 'None'),
++    ]);
++    await tester.pumpWidget(
++      MaterialApp(
++        home: Scaffold(
++          body: SingleChildScrollView(
++            child: HugForm(
++              form: form,
++              inert: true,
++              submit: (_) => fail('preview submitted'),
++            ),
++          ),
++        ),
++      ),
++    );
++    await tester.pumpAndSettle();
++    void check(String label, bool expected) {
++      final tile = tester.widget<CheckboxListTile>(
++        find.widgetWithText(CheckboxListTile, label),
++      );
++      expect(tile.value, expected, reason: label);
++      expect(tile.onChanged, isNull);
++    }
++
++    check('Strict', true);
++    check('Other', false);
++    check('Enabled', true);
++    check('Use null for Enabled', false);
++    check('Disabled', false);
++    check('Use null for Disabled', false);
++    check('Use null for Absent', true);
++    await tester.tap(find.text('Strict'));
++    await tester.pumpAndSettle();
++    check('Strict', true);
++  });
++
++  test(
++    'Use public numeric text and resolved choices without evaluating defaults',
++    () {
++      final form = preview(
++        [
++          {...field('amount', 'number', '9007199254740993'), 'type': 'int'},
++          field('rate', 'number', '0.25'),
++          {...field('minimum', 'nullable_number', '0'), 'type': 'int | None'},
++          {
++            ...field('mode', 'nullable_select', '"fast"'),
++            'choices': ['slow', 'fast'],
++          },
++          field('private', 'text', 'private value'),
++          field('computed', 'number', 'calculate()'),
++          {...field('owner', 'number', '42'), 'reference': true},
++          {...field('required', 'number', '42'), 'required': true},
++        ],
++        selected: {'mode': 1},
++      );
++      expect(
++        [for (final f in form['fields']) f['default']],
++        ['9007199254740993', '0.25', '0', 'fast', 'Example', 10, null, 10],
++      );
++    },
++  );
++}
