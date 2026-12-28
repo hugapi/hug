@@ -46,7 +46,11 @@ no Python code. The application calls the helper when building the page.
 
 Choose a public, synchronous helper in the same file with no decorators,
 parameters or return annotation. Use a single return statement with
-literal headings, text, unkeyed rows and unkeyed columns.
+literal headings, text, unkeyed rows and unkeyed columns. A group can
+include a local link to a verified fixed page or an image under an
+existing literal asset mount. The proposal reports labels, destinations
+and alternative text even if the diff shows only the new call. Review
+the audience again for each placement. No asset contents are checked.
 Choose a nonempty row or column for the destination. A nested group's
 path uses zero-based child indices. Unknown expressions on the edited
 page and ambiguous comment placement can prevent the edit.
