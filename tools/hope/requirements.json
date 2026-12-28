@@ -2324,7 +2324,8 @@
     ],
     "suite": "installed",
     "tests": [
-      "tests/test_object_adapters.py::ResultAdapters.test_local_image_never_changes_public_projection"
+      "tests/test_object_adapters.py::ResultAdapters.test_local_image_never_changes_public_projection",
+      "tests/test_preview_labels.py::PreviewLabels.test_reopen"
     ],
     "gap": ""
   },
@@ -2689,7 +2690,8 @@
     ],
     "suite": "installed",
     "tests": [
-      "tests/test_review_changes.py::ApplicationReview.test_stale_presentation_keeps_the_source_diff"
+      "tests/test_review_changes.py::ApplicationReview.test_stale_presentation_keeps_the_source_diff",
+      "tests/test_review_changes.py::ApplicationReview.test_presentation_only_and_unchanged_source"
     ],
     "gap": ""
   },
@@ -3171,13 +3173,15 @@
     "section": "Evidence contract",
     "area": "Tooling",
     "category": "draft",
-    "description": "Require a completed test observation independent of incidental output.",
+    "description": "Require the selected invocation and completed case to agree with the report. Reject incomplete widget runs and incidental success output.",
     "source": [
       "tools/hope_status.py"
     ],
     "suite": "checkout",
     "tests": [
-      "tests/test_hope_status.py::Evidence.test_unittest_output_cannot_imply_success_or_hide_a_real_pass"
+      "tests/test_hope_status.py::Evidence.test_unittest_output_cannot_imply_success_or_hide_a_real_pass",
+      "tests/test_hope_status.py::Evidence.test_receipt_for_a_different_command_never_counts",
+      "tests/test_hope_status.py::Evidence.test_widget_success_requires_the_selected_case_and_clean_suite"
     ],
     "gap": ""
   },
@@ -4625,7 +4629,8 @@
     "tests": [
       "tests/test_table_proof.py::TableProof.test_snapshot_keeps_public_order_and_one_submission",
       "tests/test_table_proof.py::TableProof.test_refuse_whole_preview_without_running_user_hooks",
-      "tests/test_table_proof.py::TableProof.test_only_local_success_can_attach_records"
+      "tests/test_table_proof.py::TableProof.test_only_local_success_can_attach_records",
+      "tests/test_table_proof.py::TableProof.test_refuse_bad_caption"
     ],
     "gap": ""
   },
@@ -4748,6 +4753,250 @@
       "tests/test_compatibility_report.py::CompatibilityReport.test_no_external_assets_and_escaped_evidence"
     ],
     "gap": "Synthetic report fixtures. No additional live compatibility claim."
+  },
+  {
+    "id": "319-workflow",
+    "hope": "319",
+    "section": "Show the consequences of a change",
+    "area": "Review",
+    "category": "normative",
+    "description": "Link saved operations to dependent consumers across line moves and report a removed replay stop without continuing execution.",
+    "source": [
+      "python/hug/_review.py",
+      "python/hug/_review_changes.py"
+    ],
+    "suite": "installed",
+    "tests": [
+      "tests/test_review_changes.py::ApplicationReview.test_saved_workflow_links_only_consumers_and_survives_line_moves",
+      "tests/test_review_changes.py::ApplicationReview.test_removing_a_replay_stop_never_runs_the_next_operation"
+    ],
+    "gap": ""
+  },
+  {
+    "id": "319-registration",
+    "hope": "319",
+    "section": "Evidence and reporting",
+    "area": "Review",
+    "category": "normative",
+    "description": "Report changes to collection exports, registration, storage, layout and results without claiming runtime exposure.",
+    "source": [
+      "python/hug/_review.py",
+      "python/hug/_review_changes.py"
+    ],
+    "suite": "installed",
+    "tests": [
+      "tests/test_review_changes.py::ApplicationReview.test_collection_export_change_is_not_a_runtime_exposure_claim",
+      "tests/test_review_changes.py::ApplicationReview.test_registration_storage_layout_and_result"
+    ],
+    "gap": ""
+  },
+  {
+    "id": "311-labels",
+    "hope": "311",
+    "section": "A useful default for every state",
+    "area": "Presentation",
+    "category": "normative",
+    "description": "Keep meaningful row labels and matrix axes in bounded previews. Omit private index values and keep unknown subclasses opaque.",
+    "source": [
+      "python/hug/_presentation_objects.py"
+    ],
+    "suite": "installed",
+    "tests": [
+      "tests/test_preview_labels.py::PreviewLabels.test_exact_types",
+      "tests/test_preview_labels.py::PreviewLabels.test_labels",
+      "tests/test_preview_labels.py::PreviewLabels.test_matrix"
+    ],
+    "gap": ""
+  },
+  {
+    "id": "317-chosen-image",
+    "hope": "317",
+    "section": "Switch views without expanding disclosure",
+    "area": "Projection",
+    "category": "normative",
+    "description": "Replay the chosen still image with the same pixels and without inherited metadata. Refuse invalid input before export.",
+    "source": [
+      "examples/image_workshop/workshop.py",
+      "python/hug/_image_proof.py"
+    ],
+    "suite": "installed",
+    "tests": [
+      "tests/test_image_proof.py::ChosenImage.test_replay_selected_pixels_and_strip_metadata",
+      "tests/test_image_proof.py::ChosenImage.test_invalid_input_does_not_export"
+    ],
+    "gap": ""
+  },
+  {
+    "id": "interactive-python-objects-shape",
+    "hope": "interactive-python-objects",
+    "section": "Review and display",
+    "area": "Callables",
+    "category": "draft",
+    "description": "Check the real entry point before approval. Refuse a bad Python or native argument shape without appending history or tainting replay.",
+    "source": [
+      "python/hug/_object_description.py",
+      "python/hug/_objects.py",
+      "python/hug/_workspace.py"
+    ],
+    "suite": "installed",
+    "tests": [
+      "tests/test_object_description.py::CatalogTests.test_shape_uses_actual_entry_point_without_unwrapping",
+      "tests/test_object_session.py::ObjectTests.test_argument_shape_is_checked_without_grant_or_history",
+      "tests/test_workspace.py::WorkspaceTests.test_native_shape_refusal_keeps_the_script_complete"
+    ],
+    "gap": ""
+  },
+  {
+    "id": "interactive-python-objects-writers",
+    "hope": "interactive-python-objects",
+    "section": "Review and display",
+    "area": "Authority",
+    "category": "draft",
+    "description": "Distinguish known writers from unknown effects and execution grants. Keep one-time symlink creation stopped during replay.",
+    "source": [
+      "python/hug/_object_description.py",
+      "python/hug/_objects.py",
+      "python/hug/_workspace.py"
+    ],
+    "suite": "installed",
+    "tests": [
+      "tests/test_object_description.py::FormTests.test_reviewed_and_unknown_are_distinct_from_execution_grants",
+      "tests/test_object_review.py::ReviewTests.test_known_writers",
+      "tests/test_object_review.py::ReviewTests.test_symlink_requires_one_time_and_stops_in_recovered_script"
+    ],
+    "gap": ""
+  },
+  {
+    "id": "python-operation-export-recovery",
+    "hope": "python-operation-export",
+    "section": "Record data dependencies",
+    "area": "Composition",
+    "category": "draft",
+    "description": "After a possible partial mutation, recover only earlier completed steps on request. Keep the exception name inert and require separate consent for terminal preview and export.",
+    "source": [
+      "python/hug/_objects.py",
+      "python/hug/_workspace.py",
+      "python/hug/_tui_objects.py"
+    ],
+    "suite": "installed",
+    "tests": [
+      "tests/test_workspace.py::WorkspaceTests.test_recover_only_completed_prefix_after_partial_mutation",
+      "tests/test_object_session.py::ObjectTests.test_exception_name_cannot_inject_code_into_prefix",
+      "tests/test_terminal_objects.py::TerminalObjects.test_prefix_requires_explicit_choice_for_both_preview_and_export"
+    ],
+    "gap": ""
+  },
+  {
+    "id": "python-operation-export-function",
+    "hope": "python-operation-export",
+    "section": "Record data dependencies",
+    "area": "Composition",
+    "category": "draft",
+    "description": "Save the reviewed function with chosen parameters and result projection. Require current history and matching content, and never wrap a stopped write.",
+    "source": [
+      "python/hug/_objects.py",
+      "python/hug/_workspace.py",
+      "python/hug/_workflow_function.py"
+    ],
+    "suite": "installed",
+    "tests": [
+      "tests/test_workflow_function.py::FunctionExport.test_save_and_replay",
+      "tests/test_workflow_function.py::FunctionExport.test_review_and_staleness",
+      "tests/test_workflow_function.py::FunctionExport.test_stopped_call_never_wrapped",
+      "tests/test_workflow_function.py::FunctionExport.test_date_projection"
+    ],
+    "gap": ""
+  },
+  {
+    "id": "330-suggestions",
+    "hope": "330",
+    "section": "Evidence",
+    "area": "Flutter",
+    "category": "normative",
+    "description": "Prepare an editable draft from a name or field suggestion without executing the call.",
+    "source": [
+      "flutter/lib/object_workspace.dart"
+    ],
+    "suite": "flutter",
+    "tests": [
+      "flutter/test/object_workspace_test.dart::name and field suggestions only prepare an editable draft"
+    ],
+    "gap": "Widget checks only. Retain real window and browser interactions separately."
+  },
+  {
+    "id": "330-recovery",
+    "hope": "330",
+    "section": "Evidence",
+    "area": "Flutter",
+    "category": "normative",
+    "description": "Require separate review of recovered earlier steps and bind export to the matching preview.",
+    "source": [
+      "flutter/lib/object_workspace.dart"
+    ],
+    "suite": "flutter",
+    "tests": [
+      "flutter/test/object_workspace_test.dart::earlier steps require separate review and a matching save"
+    ],
+    "gap": "Widget checks only. Retain real window and browser interactions separately."
+  },
+  {
+    "id": "330-function",
+    "hope": "330",
+    "section": "One application across device sizes",
+    "area": "Flutter",
+    "category": "normative",
+    "description": "Review and save the selected function on both narrow and wide forms.",
+    "source": [
+      "flutter/lib/object_workspace.dart"
+    ],
+    "suite": "flutter",
+    "tests": [
+      "flutter/test/object_workspace_test.dart::Edit and save a reviewed function at 375.0",
+      "flutter/test/object_workspace_test.dart::Edit and save a reviewed function at 1024.0"
+    ],
+    "gap": "Widget checks only. Retain real window and browser interactions separately.",
+    "flutter_template": "Edit and save a reviewed function at $width"
+  },
+  {
+    "id": "317-ledger",
+    "hope": "317",
+    "section": "Switch views without expanding disclosure",
+    "area": "Projection",
+    "category": "example",
+    "description": "Keep chosen and sample CSV previews separate from the ordinary result. Verify reversed rows, adjusted totals and refusal before export on invalid inputs.",
+    "source": [
+      "examples/data_explorer/explorer.py",
+      "examples/data_explorer/sales.csv",
+      "python/hug/_table_proof.py"
+    ],
+    "suite": "installed",
+    "tests": [
+      "tests/test_hope_projection.py::LedgerProjection.test_private_preview_does_not_change_the_return_or_export",
+      "tests/test_workshop_transfers.py::References.test_market_chosen_csv_and_preview_preserve_return_value"
+    ],
+    "gap": ""
+  },
+  {
+    "id": "320-ledger",
+    "hope": "320",
+    "section": "Check one promise through selected adapters",
+    "area": "Adapters",
+    "category": "example",
+    "description": "Check the structured ledger selection through all seven planned adapters and keep the export opt-in.",
+    "source": [
+      "examples/data_explorer/explorer.py",
+      "examples/data_explorer/explorer.selection.hug.json",
+      "benchmarks/ecosystem/postcards.py",
+      "tests/test_fixture_sessions.py",
+      "python/hug/_fixture_sessions.py",
+      "python/hug/_fixture_mcp.py",
+      "python/hug/_fixture_plan.py"
+    ],
+    "suite": "installed",
+    "tests": [
+      "tests/test_hope_projection.py::LedgerProjection.test_structured_ledger_through_all_selected_adapters"
+    ],
+    "gap": "Adapter checks compare the selected example. They do not interact with rendered controls."
   },
   {
     "id": "0-index",
@@ -5088,14 +5337,17 @@
     "section": "Show the consequences of a change",
     "area": "Review",
     "category": "normative",
-    "description": "Expose the changed interface and evidence behind a conversion.",
+    "description": "Identify potential callers of a changed conversion, receiver or projected result without invoking application code.",
     "source": [
+      "python/hug/_review.py",
       "python/hug/_review_changes.py"
     ],
-    "suite": "review",
-    "tests": [],
-    "gap": "Compare a changed wrapper, stub and independent display override.",
-    "state": "Partial"
+    "suite": "installed",
+    "tests": [
+      "tests/test_review_changes.py::ApplicationReview.test_project_callers_for_call_free_result_conversion",
+      "tests/test_review_changes.py::ApplicationReview.test_generated_adapter_receiver_and_result_projection"
+    ],
+    "gap": "Potential callers are static evidence. Dynamic dispatch may have other consumers."
   },
   {
     "id": "320-rendering",
@@ -5397,14 +5649,14 @@
     "section": "Tool boundary",
     "area": "Authority",
     "category": "draft",
-    "description": "Expose only selected operations to MCP clients.",
+    "description": "Recheck the current actor and grant at invocation after listing a tool.",
     "source": [
       "python/hug/_mcp.py"
     ],
     "suite": "review",
     "tests": [],
-    "gap": "Revoke actor access between listing and invocation on the same connection. A local tool selection is not a membership grant.",
-    "state": "Draft"
+    "gap": "The local host selects plain functions and rejects providers. It has no actor membership grant to revoke between listing and invocation on the same connection.",
+    "state": "Missing implementation"
   },
   {
     "id": "standalone-application-distribution-relocation",
@@ -5421,6 +5673,22 @@
     "tests": [],
     "gap": "Verify offline use, missing native prerequisites and recovery on a second independent recipient. Keep installer and self-contained folder evidence separate.",
     "state": "Draft"
+  },
+  {
+    "id": "standalone-application-distribution-rollback",
+    "hope": "standalone-application-distribution",
+    "section": "Distribution contract",
+    "area": "Packaging",
+    "category": "draft",
+    "description": "Restore the previous working launcher after an interrupted upgrade without replacing application data.",
+    "source": [
+      "python/hug/_portable.py",
+      "python/hug/_standalone.py"
+    ],
+    "suite": "review",
+    "tests": [],
+    "gap": "The portable builder creates a fresh directory and cleans up failed builds. It does not activate an upgrade or restore a previous installation.",
+    "state": "Missing implementation"
   },
   {
     "id": "executable-hope-verification-receipts",
@@ -5466,7 +5734,7 @@
     "section": "Interaction contract",
     "area": "Terminal",
     "category": "example",
-    "description": "Filter and adjust the fictional ledger from the keyboard, scroll the table and check the exported rows against the displayed total.",
+    "description": "Choose a CSV separately from submission or use the sample. Filter and adjust rows from the keyboard, scroll the table and compare the export with the displayed total.",
     "source": [
       "examples/data_explorer/explorer.py",
       "examples/data_explorer/explorer.hug.toml",
@@ -5476,8 +5744,9 @@
     ],
     "suite": "installed",
     "tests": [
-      "tests/test_tui_pty.py::Terminal.test_market_table_and_filtered_export"
+      "tests/test_tui_pty.py::Terminal.test_market_table_and_filtered_export",
+      "tests/test_tui_pty.py::Terminal.test_market_choose_csv_without_sample"
     ],
-    "gap": "Requires a POSIX pseudo-terminal and pandas."
+    "gap": "Requires a POSIX pseudo-terminal."
   }
 ]

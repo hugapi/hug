@@ -103,7 +103,9 @@ such as `source_archive_sha256`. Do not attach unrelated wheel identities.
    authorship or establish which build made a capture.
 4. A reviewer who examined the evidence can add `manual.observer` and set
    the overall state. A pass requires every named host to pass. A failure
-   takes precedence over a skip. Keep a prior observation for comparison.
+   takes precedence over a skip. An observer may reject a clipped or
+   misleading result even when every driver found the expected text.
+   Record that reason in `manual.actual`. Keep the earlier capture.
 
 Copy the evidence and completed record into the candidate directory, then
 compare the artifact identities in a non-executing report.
@@ -121,7 +123,9 @@ successful desktop and web interactions. It rejects unreadable files,
 single-color frames and captures over 32 megapixels. Keep the rejected
 capture and repeat the interaction in a new directory. A browser can
 expose a correct accessibility tree before painting a single visible pixel.
-A nonblank frame still needs visual inspection. Without this option the
+A nonblank frame still needs visual inspection. With `--html`, open
+**Evidence and references** for links to checked PNG files. Keep the
+local captures alongside their receipts. Without this option the
 offline report only checks the declared files and hashes.
 
 To exercise two concrete rows, use `flutter/check_postcards.py` with the

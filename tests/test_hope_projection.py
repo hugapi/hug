@@ -1,4 +1,4 @@
-"""HOPE 317 regression at the boundary between live handles and public results."""
+"""Check owner lifetimes, replay, local previews and public results."""
 
 import asyncio
 import inspect
@@ -236,3 +236,62 @@ assert top == [('red', 2)] and alias['blue'] == 1
         subprocess.run(
             [sys.executable, "-IS", "-c", source + check], check=True, timeout=5
         )
+
+
+@unittest.skipUnless(
+    find_spec("hug") and find_spec("hug._table_proof"),
+    "requires installed Hug table previews",
+)
+class LedgerProjection(unittest.TestCase):
+    def setUp(self):
+        import shutil
+
+        self.root = Path(self.enterContext(tempfile.TemporaryDirectory()))
+        self.checkout = Path(__file__).resolve().parents[1]
+        source = self.checkout / "examples/data_explorer"
+        for name in ("explorer.py", "explorer.selection.hug.json"):
+            shutil.copyfile(source / name, self.root / name)
+
+    def test_private_preview_does_not_change_the_return_or_export(self):
+        import runpy
+
+        from hug._table_proof import capture_table
+
+        from hug import InputError
+
+        load = runpy.run_path(str(self.root / "explorer.py"))["open_csv"]
+        rows = b"studio,item,units,price\nCedar,Mug,11,14\nLinden,Mug,8,12\n"
+        fields = {"columns": "Revenue", "adjustment": -2, "reverse": True}
+        plain = load(rows, **fields)
+        with capture_table() as records:
+            self.assertEqual(load(rows, **fields), plain)
+        self.assertEqual(records["columns"], ["studio", "item", "sales"])
+        self.assertEqual(
+            records["rows"], [["Linden", "Mug", "80"], ["Cedar", "Mug", "132"]]
+        )
+        self.assertIn("$212", plain)
+        self.assertIn("argv[1]", plain)
+        self.assertNotIn("11,14", plain)
+        for invalid in (rows + b"Private,Mug,no,2", b"\xff", b"item,password\n"):
+            with capture_table() as preview, self.assertRaises(InputError) as error:
+                load(invalid, export=True)
+            self.assertEqual(error.exception.field, "data")
+            self.assertFalse(preview)
+        self.assertFalse((self.root / "selection.csv").exists())
+
+    def test_structured_ledger_through_all_selected_adapters(self):
+        import runpy
+
+        from test_fixture_sessions import ALL
+
+        if not ALL:
+            self.skipTest("requires curses, Flutter and MCP")
+        drill = runpy.run_path(str(self.checkout / "benchmarks/ecosystem/postcards.py"))
+        target = "explorer.py:selection"
+        plan = drill["check"](self.root, target, "--plan")
+        self.assertTrue(drill["planned"](plan, "example"), plan)
+        observed = drill["check"](self.root, target)
+        self.assertTrue(
+            drill["matches"](observed, plan["report"]["revision"]), observed
+        )
+        self.assertFalse((self.root / "selection.csv").exists())

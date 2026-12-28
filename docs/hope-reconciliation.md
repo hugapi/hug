@@ -71,3 +71,22 @@ See the dashboard's design conflicts for affected proposals, concrete
 checks, files and outstanding work. The next useful verification is to
 change a declaration, withhold approval and interrupt a mutation, then
 observe binding, invocation count, public output and restored navigation.
+
+## What the evidence can settle
+
+A failed method can change its receiver before raising. A recovered
+program therefore stops at the last completed step. Review the shorter
+program independently. A one-time write also blocks creating a reusable
+function from that history. The export checks exercise both refusals
+and replay a reviewed function with changed arguments.
+
+Two draft requirements still lack implementations. The local MCP host
+cannot revoke an actor’s grant between listing and calling a tool. The
+portable builder creates fresh output and removes failed builds, but
+does not activate an upgrade or roll back a launcher. The report keeps
+these gaps visible alongside passing local and packaging checks.
+
+A browser once exposed the expected swatches to its accessibility tree
+while a capture showed only white. Retain the failed capture, repeat the
+interaction and inspect both files. The [verification guide](hope-verification.md)
+explains how to attach host observations without declaring a manual pass.

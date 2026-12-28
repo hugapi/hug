@@ -419,6 +419,13 @@ class Evidence(unittest.TestCase):
         file.write_text(source.replace("Show $kind", "Show one $kind"))
         self.assertEqual(self.state(code=1), "Missing test")
 
+        self.row["tests"] = ["flutter/test/fixture.dart::Show 375.0 result"]
+        self.save()
+        file.write_text(source.replace("'bytes'", "375.0"))
+        self.assertEqual(self.state(), "Missing evidence")
+        file.write_text(source.replace("'bytes'", "1375.0"))
+        self.assertEqual(self.state(code=1), "Missing test")
+
     def test_shared_test_conflict_survives_filters_and_recovers(self):
         self.test.write_text(
             SOURCE.replace(
@@ -507,4 +514,45 @@ class Evidence(unittest.TestCase):
         pixels.putpixel((1, 1), (0, 0, 0, 255))
         pixels.save(capture)
         retain()
-        self.assertEqual(self.state("--check-renders"), "Manual verification required")
+        self.assertEqual(
+            self.state("--check-renders", "--html"), "Manual verification required"
+        )
+        page = self.root / "target/hope/index.html"
+        self.assertIn(capture.as_uri(), page.read_text())
+        self.assertIn("Inspect web capture", page.read_text())
+        self.assertNotIn("Manual judgment by", page.read_text())
+        info.update(observer="Fixture", actual="Result is visually clipped")
+        template["state"] = "Failed"
+        retain()
+        self.assertEqual(self.state("--check-renders", code=1), "Failed")
+        capture.write_bytes(b"broken")
+        self.assertEqual(
+            self.state("--html", "--check-renders", code=1), "Stale evidence"
+        )
+        self.assertNotIn(capture.as_uri(), page.read_text())
+
+    def test_receipt_for_a_different_command_never_counts(self):
+        self.check("--verify")
+        path = self.root / "target/hope/receipts/328-double.json"
+        receipt = json.loads(path.read_text())
+        receipt["results"][0]["command"][-1] = "test_double.Case.test_unrelated"
+        path.write_text(json.dumps(receipt))
+        self.assertEqual(self.state(code=1), "Contradictory evidence")
+
+    def test_widget_success_requires_the_selected_case_and_clean_suite(self):
+        import runpy
+
+        outcome = runpy.run_path(str(SCRIPT))["widget_outcome"]
+
+        def observed(*events):
+            return outcome("\n".join(map(json.dumps, events)), "Double")
+
+        start = {"type": "testStart", "test": {"id": 7, "name": "Double"}}
+        end = {"type": "testDone", "testID": 7, "skipped": False, "result": "success"}
+        done = {"type": "done", "success": True}
+        self.assertEqual(observed(start, end, done), "Verified")
+        self.assertEqual(observed(start, end | {"skipped": True}, done), "Skipped")
+        self.assertEqual(observed(done), "Missing test")
+        self.assertEqual(observed(start, end, done | {"success": False}), "Failed")
+        self.assertEqual(observed(start, end), "Contradictory evidence")
+        self.assertEqual(observed(start, end, end, done), "Contradictory evidence")

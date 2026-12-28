@@ -79,6 +79,11 @@
     "conflict": "A clean wheel installation does not demonstrate offline recipient independence.",
     "decision": "Qualify install, source bundle and standalone launcher separately."
   },
+  "326": {
+    "priority": "P1",
+    "conflict": "The same result can pass an adapter check while a graphical host shows a blank window.",
+    "decision": "Keep application assertions, per-host observations and manual inspection separate. Repeat an incomplete capture without discarding the original."
+  },
   "327": {
     "priority": "P0",
     "conflict": "Reusing an observation as an expectation can bless an incorrect result.",
@@ -129,9 +134,34 @@
     "conflict": "Terminal shortcuts may steal typed search input or lose approval scope.",
     "decision": "Test focus, cancellation, restoration and revocation through a real pseudo-terminal."
   },
+  "executable-hope-verification": {
+    "priority": "P0",
+    "conflict": "A successful process can select the wrong case or finish before a frame is painted.",
+    "decision": "Check the invocation, selected case and completion. Compare shared test outcomes. Keep capture checks distinct from a named observer’s judgment."
+  },
   "independent-execution-and-interaction": {
     "priority": "P0",
     "conflict": "A change of interaction surface must never move live state between execution destinations.",
     "decision": "Reject remote references and never fall back to local replay."
+  },
+  "interactive-python-objects": {
+    "priority": "P0",
+    "conflict": "A method can change its receiver before raising. An argument shape refusal can also happen before entry.",
+    "decision": "Reject known argument mismatches before granting access. Treat failures after entry as uncertain and require review before recovering earlier steps."
+  },
+  "mcp-interfaces": {
+    "priority": "P0",
+    "conflict": "A selected local function identifies an operation but establishes no current actor membership.",
+    "decision": "Keep local selection explicit. Leave actor revocation open until a host can deny an already listed tool after a grant changes."
+  },
+  "python-operation-export": {
+    "priority": "P0",
+    "conflict": "Permission for a single write does not authorize a saved function to repeat it.",
+    "decision": "Bind the saved text to the reviewed history, parameters and projection. Refuse to wrap a stopped side effect."
+  },
+  "standalone-application-distribution": {
+    "priority": "P1",
+    "conflict": "Removing an incomplete build cannot restore an upgraded launcher or establish schema compatibility.",
+    "decision": "Keep fresh output checks separate from the interrupted upgrade and data recovery requirement."
   }
 }

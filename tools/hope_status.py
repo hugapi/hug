@@ -83,7 +83,15 @@ def references(row):
                     ok
                     and selector == prefix + value + suffix
                     and value
-                    and re.search(r"""['"]""" + re.escape(value) + """['"]""", body)
+                    and (
+                        re.search(r"""['"]""" + re.escape(value) + """['"]""", body)
+                        or (
+                            re.fullmatch(r"\d+(?:\.\d+)?", value)
+                            and re.search(
+                                r"(?<![\w.])" + re.escape(value) + r"(?![\w.])", body
+                            )
+                        )
+                    )
                 )
         else:
             cls, method = selector.split(".")
@@ -207,25 +215,37 @@ sys.exit(0 if result.wasSuccessful() else 1)
 """
 
 
-def run_test(suite, test):
+def widget_outcome(output, selector):
+    # A zero exit (including during shutdown) does not imply a clean suite.
+    try:
+        events = [
+            json.loads(line) for line in output.splitlines() if line.startswith("{")
+        ]
+        complete = [e["success"] for e in events if e.get("type") == "done"]
+        starts = [
+            e["test"]["id"]
+            for e in events
+            if e.get("type") == "testStart" and e["test"]["name"] == selector
+        ]
+        ends = [
+            e for e in events if e.get("type") == "testDone" and e["testID"] in starts
+        ]
+        if False in complete or any(e["result"] != "success" for e in ends):
+            return "Failed"
+        if not starts:
+            return "Missing test"
+        if complete == [True] and len(starts) == len(ends) == 1:
+            return "Skipped" if ends[0]["skipped"] else PASS
+    except (ValueError, TypeError, KeyError, AttributeError):
+        return CONFLICT
+    return CONFLICT
+
+
+def test_command(suite, test):
     name, selector = test.split("::", 1)
-    path = local(name)
-    cwd = ROOT
-    env = dict(
-        os.environ,
-        HUG_PYTHON=sys.executable,
-        HUG_BIN=str(
-            Path(sys.executable).with_name("hug.exe" if os.name == "nt" else "hug")
-        ),
-    )
-    if suite in ("installed", "browser"):
-        # Some test helpers locate Hug via PATH even when HUG_BIN is set.
-        # Bind them to the same CLI whose bytes we compared with the wheel.
-        env["PATH"] = os.pathsep.join(
-            [str(Path(sys.executable).parent), *os.get_exec_path()]
-        )
+    path = ROOT / name
     if suite == "rust":
-        command = [
+        return [
             "cargo",
             "test",
             "--offline",
@@ -239,8 +259,7 @@ def run_test(suite, test):
             "--exact",
         ]
     elif suite == "flutter":
-        cwd = ROOT / "flutter"
-        command = [
+        return [
             "flutter",
             "--no-version-check",
             "test",
@@ -252,7 +271,7 @@ def run_test(suite, test):
         ]
     else:
         # -I excludes the checkout and user site. Add just the reviewed tests.
-        command = [
+        return [
             sys.executable,
             "-IB",
             "-c",
@@ -260,6 +279,25 @@ def run_test(suite, test):
             str(path.parent),
             f"{path.stem}.{selector}",
         ]
+
+
+def run_test(suite, test):
+    _, selector = test.split("::", 1)
+    command = test_command(suite, test)
+    cwd = ROOT / "flutter" if suite == "flutter" else ROOT
+    env = dict(
+        os.environ,
+        HUG_PYTHON=sys.executable,
+        HUG_BIN=str(
+            Path(sys.executable).with_name("hug.exe" if os.name == "nt" else "hug")
+        ),
+    )
+    if suite in ("installed", "browser"):
+        # Some test helpers locate Hug via PATH even when HUG_BIN is set.
+        # Bind them to the same CLI whose bytes we compared with the wheel.
+        env["PATH"] = os.pathsep.join(
+            [str(Path(sys.executable).parent), *os.get_exec_path()]
+        )
     if (
         not shutil.which(command[0])
         or suite == "flutter"
@@ -295,19 +333,7 @@ def run_test(suite, test):
             elif "1 ignored" in output:
                 state = "Skipped"
         elif suite == "flutter":
-            events = [
-                json.loads(line) for line in output.splitlines() if line.startswith("{")
-            ]
-            ids = {
-                e["test"]["id"]
-                for e in events
-                if e.get("type") == "testStart" and e["test"]["name"] == selector
-            }
-            ends = [
-                e for e in events if e.get("type") == "testDone" and e["testID"] in ids
-            ]
-            if len(ends) == 1 and ends[0]["result"] == "success":
-                state = "Skipped" if ends[0]["skipped"] else PASS
+            state = widget_outcome(output, selector)
         else:
             reports = [
                 json.loads(line.removeprefix("HOPE-RESULT "))
@@ -319,7 +345,7 @@ def run_test(suite, test):
                 if (
                     result["success"]
                     and result["count"] == 1
-                    and result["id"] == f"{path.stem}.{selector}"
+                    and result["id"] == command[-1]
                 ):
                     state = "Skipped" if result["skipped"] else PASS
     if state != PASS:
@@ -474,7 +500,13 @@ def manual_state(row, receipt, args):
         ):
             return CONFLICT, receipt, f"Incomplete {host} interaction"
         attachments.append((host, render))
-    if renders and state != MANUAL and state != outcome(renders.values()):
+    # A reviewer can reject a visually broken result even when every driver
+    # found the expected accessibility text. A failed driver still vetoes a pass.
+    if (
+        renders
+        and state not in (MANUAL, "Failed")
+        and state != outcome(renders.values())
+    ):
         return CONFLICT, receipt, "Rendered host outcomes disagree with verdict"
     seen = set()
     for label, attachment in attachments:
@@ -532,12 +564,31 @@ def changed_inputs(before, receipt, inputs):
     )
 
 
+def ran_selected_test(suite, test, command):
+    """The recorded invocation must agree with the named check, even offline."""
+    if not isinstance(command, list) or not all(
+        isinstance(arg, str) for arg in command
+    ):
+        return False
+    expected = test_command(suite, test)
+    if suite in ("rust", "flutter"):
+        return command == expected
+    # An archived Python receipt can refer to a different checkout and interpreter.
+    return (
+        len(command) == len(expected)
+        and command[1:4] == ["-IB", "-c", "<UNITTEST_RUNNER>"]
+        and command[-1] == expected[-1]
+    )
+
+
 def valid_results(row, receipt):
     results = receipt.get("results")
     return (
         isinstance(results, list)
         and len(results) == len(row["tests"])
         and "manual" not in receipt
+        and nonempty(receipt, "python")
+        and sha256(receipt.get("verifier_sha256"))
         and all(
             isinstance(r, dict)
             and r.get("test") == test
@@ -550,6 +601,7 @@ def valid_results(row, receipt):
                     type(r.get("exit")) is int
                     and r["exit"] == 0
                     and sha256(r.get("output_sha256"))
+                    and ran_selected_test(row["suite"], test, r.get("command"))
                 )
             )
             for r, test in zip(results, row["tests"])
@@ -714,7 +766,7 @@ def needs_review(row, previous, baseline):
     )
 
 
-def dashboard(report):
+def dashboard(report, evidence_dir):
     def links(row):
         return "".join(
             f'<li><a href="{escape((ROOT / n.split("::")[0]).as_uri())}">{escape(n)}</a></li>'
@@ -749,7 +801,21 @@ def dashboard(report):
                 + escape(last["revision"])
             )
         if receipt.get("manual"):
-            evidence += "<br>" + escape(encode(receipt["manual"]))
+            manual = receipt["manual"]
+            if (
+                report["render_check_requested"]
+                and row["suite"] == "manual"
+                and row["state"] in (PASS, MANUAL, "Failed", "Skipped")
+            ):
+                for host, render in manual.get("renders", {}).items():
+                    if host in ("native", "web") and render["state"] == PASS:
+                        path = evidence_dir / render["file"]
+                        if path.suffix.lower() == ".png":
+                            evidence += (
+                                f'<br><a href="{escape(path.absolute().as_uri())}">'
+                                f"Inspect {escape(host)} capture</a> · {escape(render['actual'])}"
+                            )
+            evidence += "<br>" + escape(encode(manual))
         state = escape(row["state"])
         area = escape(row["area"])
         return f"""<div class="check" data-state="{state}" data-area="{area}">
@@ -1130,7 +1196,7 @@ def main():
     }
     if args.html:
         args.html.parent.mkdir(parents=True, exist_ok=True)
-        args.html.write_text(dashboard(report), encoding="utf8")
+        args.html.write_text(dashboard(report, args.evidence), encoding="utf8")
     if args.json:
         print(encode(report))
     else:
