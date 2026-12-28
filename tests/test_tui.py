@@ -320,6 +320,40 @@ class PointerTests(unittest.TestCase):
         with patch("hug.tui.mouse", side_effect=[("click", 18, 10), ("click", 63, 16)]):
             self.assertEqual(self.screen.confirm_library("Run?"), "once")
 
+    def test_review_paging_does_not_accept_or_skip_the_last_line(self):
+        self.window.getmaxyx.return_value = (12, 38)
+        rows = [f"step {i:02}" for i in range(16)]
+        self.window.get_wch.side_effect = [
+            curses.KEY_NPAGE,
+            curses.KEY_END,
+            curses.KEY_PPAGE,
+            curses.KEY_HOME,
+            " ",
+            "a",
+            "\x1b",
+        ]
+        self.assertIsNone(self.screen.dialog("Review", rows, "Choose file", info=True))
+        frames = [
+            args.args[2].strip()
+            for args in self.window.addstr.call_args_list
+            if args.args[0] == 3 and "step" in args.args[2]
+        ]
+        self.assertEqual(frames, [rows[i] for i in (0, 4, 12, 8, 0, 0, 0)])
+        self.window.get_wch.side_effect = ["\r"]
+        self.assertTrue(self.screen.dialog("Review", rows, "Choose file", info=True))
+
+    def test_review_wraps_wide_input_in_terminal_cells(self):
+        self.window.getmaxyx.return_value = (14, 30)
+        self.window.get_wch.side_effect = ["\r"]
+        text = "日" * 19 + "本"
+        self.screen.dialog("Review", [text], "Choose file", info=True)
+        chunks = [
+            args.args[2].strip()
+            for args in self.window.addstr.call_args_list
+            if "日" in args.args[2]
+        ]
+        self.assertEqual("".join(chunks), text)
+
     def test_masked_dialog_cancel_never_draws_secret(self):
         self.window.get_wch.side_effect = ["x", "y", "z", curses.KEY_MOUSE]
         with patch("hug.tui.mouse", return_value=("click", 17, 15)):

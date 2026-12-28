@@ -352,6 +352,7 @@ class Screen:
         text = value or ""
         pos = len(text)
         offset = 0
+        review_width = None
         if secret:
             title = "Sign in"
             accept = "Sign in"
@@ -376,9 +377,25 @@ class Screen:
                     mouse()
                 continue
             inner = w - 6
-            body = [
-                chunk for line in lines for chunk in textwrap.wrap(clean(line), inner)
-            ]
+            if info:
+                if review_width != inner:
+                    review_width = inner
+                    body = []
+                    for item in lines:
+                        for chunk in textwrap.wrap(clean(item), inner) or [""]:
+                            # textwrap counts characters. Keep wide values fully
+                            # visible when reviewing code in a narrow terminal.
+                            while width(chunk) > inner:
+                                end = len(fit(chunk, inner)) - 1
+                                body.append(chunk[:end])
+                                chunk = chunk[end:]
+                            body.append(chunk)
+            else:
+                body = [
+                    chunk
+                    for line in lines
+                    for chunk in textwrap.wrap(clean(line), inner)
+                ]
             if secret:
                 body = ["Authorization"]
             if remember is not None:
@@ -440,7 +457,7 @@ class Screen:
                     hint = "Masked   ·   Enter to sign in"
                 self.put(field + 1, x + 3, hint, 5, inner)
             elif len(body) > capacity:
-                line(h - 3, "  ↑ ↓  Scroll", 5)
+                line(h - 3, f"  ↑↓ PgUp/Dn  {offset + capacity}/{len(body)}", 5)
             buttons = []
             for label, ok in [(accept, True), ("Cancel", False)]:
                 if info and not ok:
@@ -502,10 +519,19 @@ class Screen:
                         pos += 1
                 continue
             if info:
-                if key in (curses.KEY_DOWN, curses.KEY_UP):
-                    offset += 1 if key == curses.KEY_DOWN else -1
-                    continue
-                return True
+                if key in ("\n", "\r", curses.KEY_ENTER):
+                    return True
+                if key == "q":
+                    return None
+                offset += {
+                    curses.KEY_DOWN: 1,
+                    curses.KEY_UP: -1,
+                    curses.KEY_NPAGE: capacity,
+                    curses.KEY_PPAGE: -capacity,
+                    curses.KEY_HOME: -offset,
+                    curses.KEY_END: len(body),
+                }.get(key, 0)
+                continue
             if key in ("\n", "\r", curses.KEY_ENTER):
                 if remember is not None:
                     if text.lower() != "yes":
