@@ -623,6 +623,44 @@ impl<'a> CopyReview<'a> {
     }
 }
 
+// Mirror the live renderer's placement check on the reparsed proposal.
+// An explicit container key starts a separate namespace, so a bare page
+// placement must never match the suffix of a nested control ID.
+fn check_table_result(
+    text: &str,
+    file: &str,
+    page: &str,
+    mut node: &hug_source::LayoutNode,
+    path: &[usize],
+) -> Result<(), String> {
+    for &index in path {
+        if node.properties.contains_key("key") {
+            return Ok(());
+        }
+        node = node.children.get(index).ok_or(CHECK)?;
+    }
+    if node.kind != "table" {
+        return Err(CHECK.into());
+    }
+    let key = node
+        .properties
+        .get("key")
+        .map(|p| p.value.as_str())
+        .or(node.target.as_deref())
+        .ok_or(CHECK)?;
+    let layers = hug_source::adaptive::appearance::placements(text, file, page)
+        .map_err(|_| "Check hug.layout.toml before editing this table.")?;
+    if layers.get(key).is_some_and(|layer| {
+        layer.result.is_some() && (layer.columns != node.fields || node.row_edit.is_some())
+    }) {
+        return Err(
+            "Reset this table’s result view before changing column order or enabling row editing."
+                .into(),
+        );
+    }
+    Ok(())
+}
+
 impl Project {
     // The source projection checks the helper body and public binding.
     // Launch scope still controls which helpers can be chosen for a new use.
@@ -1298,6 +1336,37 @@ impl Project {
                     .chain_update(tx.digest())
                     .finalize()
             )
+        } else if let Operation::SetTableOptions { path: indices, .. }
+        | Operation::SetRowEdit { path: indices, .. } = &op
+        {
+            // The layout belongs to the project, even when the Python
+            // transaction is rooted in a nested module directory. Recheck
+            // on Save and invalidate approval even for a new or removed map.
+            let layout = crate::transaction::read_layout(&self.root)?;
+            if let Some(bytes) = layout.as_deref() {
+                let file = selected
+                    .source
+                    .strip_prefix(&self.root)
+                    .map_err(|_| STALE)?
+                    .to_str()
+                    .ok_or(STALE)?
+                    .replace(std::path::MAIN_SEPARATOR, "/");
+                check_table_result(
+                    std::str::from_utf8(bytes).map_err(|_| STALE)?,
+                    &file,
+                    page,
+                    root(page)?,
+                    indices,
+                )?;
+            }
+            format!(
+                "{:x}",
+                Sha256::new()
+                    .chain_update(b"table_result")
+                    .chain_update(tx.digest())
+                    .chain_update(super::page_styles::stamp(layout.as_deref()))
+                    .finalize()
+            )
         } else {
             tx.digest().to_owned()
         };
@@ -1735,6 +1804,109 @@ def done(*, _actor):
                     !body.contains("hug.form")
                 );
             }
+        }
+    }
+}
+
+#[cfg(test)]
+mod mapped_table_tests {
+    use super::*;
+    use std::fs;
+
+    const SOURCE: &str = r#"import hug
+from pathlib import Path
+Path(__file__).with_suffix('.imported').touch()
+
+def correct(entry: int, revision: int, title: str): pass
+def recent(): return []
+
+@hug.page("/")
+def home():
+    editor = hug.form(correct)
+    return hug.column(editor, hug.table(recent, columns=['entry','revision','title'], page_size=20))
+"#;
+    const MAPPING: &str = r#"[appearance."app.py:home/recent"]
+version=1
+rules={}
+columns=["entry","revision","title"]
+result={shared={kind="table"}}
+"#;
+    fn options(columns: &[&str]) -> Operation {
+        Operation::SetTableOptions {
+            path: vec![1],
+            columns: columns.iter().map(|c| c.to_string()).collect(),
+            page_size: 10,
+            refresh_every: None,
+        }
+    }
+    fn edit() -> Operation {
+        Operation::SetRowEdit {
+            path: vec![1],
+            edit: Some(hug_author::RowEdit {
+                form: "editor".into(),
+                identity: "entry".into(),
+                revision: "revision".into(),
+                fields: [("title".into(), "title".into())].into(),
+            }),
+        }
+    }
+
+    #[test]
+    fn mapped_columns_and_correction_are_checked_on_review_and_save() {
+        for key in ["recent", "history"] {
+            let dir = tempfile::tempdir().unwrap();
+            let root = dir.path().canonicalize().unwrap();
+            let file = root.join("app.py");
+            let layout = root.join("hug.layout.toml");
+            let source = if key == "recent" {
+                SOURCE.to_owned()
+            } else {
+                SOURCE.replace("page_size=20", "page_size=20, key='history'")
+            };
+            fs::write(&file, &source).unwrap();
+            let project = Project::one(&file, "home").unwrap();
+            let doc = project.open_target(0).unwrap();
+            let revision = doc["revision"].as_str().unwrap();
+            let review = |op| project.manage(0, revision, op, Mode::Review, None, false);
+            let save = |op, digest| project.manage(0, revision, op, Mode::Save, Some(digest), true);
+            let reorder = || options(&["entry", "title", "revision"]);
+            let resize = || options(&["entry", "revision", "title"]);
+            let old = review(reorder()).unwrap();
+            review(edit()).unwrap();
+            let mapping = MAPPING.replace("/recent", &format!("/{key}"));
+            fs::write(&layout, &mapping).unwrap();
+            for op in [edit(), reorder()] {
+                assert!(review(op).unwrap_err().contains("Reset this table"));
+            }
+            assert!(save(reorder(), old["digest"].as_str().unwrap().to_owned())
+                .unwrap_err()
+                .contains("Reset this table"));
+            let first = review(resize()).unwrap();
+            fs::write(&layout, format!("{mapping}# changed after review\n")).unwrap();
+            assert!(save(resize(), first["digest"].as_str().unwrap().to_owned()).is_err());
+            assert_eq!(fs::read_to_string(&file).unwrap(), source);
+            let next = review(resize()).unwrap();
+            let saved = save(resize(), next["digest"].as_str().unwrap().to_owned()).unwrap();
+            assert!(fs::read_to_string(&file).unwrap().contains("page_size=10"));
+            assert_eq!(
+                project.open_target(0).unwrap()["placement_results"][key]["shared"]["kind"],
+                "table"
+            );
+            let token = saved["reverse"].as_str().unwrap();
+            let undo = project.reverse(token, None, false).unwrap();
+            project
+                .reverse(
+                    token,
+                    Some(undo["digest"].as_str().unwrap().to_owned()),
+                    true,
+                )
+                .unwrap();
+            assert_eq!(fs::read_to_string(&file).unwrap(), source);
+            assert_eq!(
+                fs::read_to_string(&layout).unwrap(),
+                format!("{mapping}# changed after review\n")
+            );
+            assert!(!root.join("app.imported").exists());
         }
     }
 }
