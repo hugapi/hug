@@ -28,8 +28,8 @@ sys.addaudithook(audit)
 
 # Enable the existing native startup markers while keeping the actual dev supervisor.
 dev = _native.dev
-def measured(routes, assets, profile, proxy, site, open_browser, marker=None):
-    return dev(routes, assets, _native.profiler(None), proxy, site, open_browser, marker)
+def measured(routes, assets, profile, proxy, site, open_browser, marker=None, pwa=None):
+    return dev(routes, assets, _native.profiler(None), proxy, site, open_browser, marker, pwa)
 _native.dev = measured
 """
 

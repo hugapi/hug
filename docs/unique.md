@@ -25,7 +25,7 @@ class Activity:
 ```
 
 With the experimental wheel and Flutter installed, copy the
-[fictional journal](../examples/unique_journal/file.py) into a disposable folder
+fictional journal (`examples/unique_journal/file.py`) into a disposable folder
 and run `hug web file.py` or `hug ui file.py`. Enter Reading, then reading.
 The second submission should leave the input intact. Change it to Sketch
 and submit again. To rename, use the entry and revision shown in Recent.
@@ -95,6 +95,6 @@ draft, choose a new name and create a new operation. After confirmation,
 explicitly re-create any rejected dependents with the new ID. Never relink
 by matching text. Do not publish raw operation history.
 
-See the [provider tests](../tests/test_unique.py), [installed Chromium
-exercise](../flutter/test_unique_live.py) and
+See the provider tests (`tests/test_unique.py`), installed Chromium
+exercise (`flutter/test_unique_live.py`) and
 [HOPE 332](https://github.com/hugapi/HOPE/blob/5604e05c2b6c2daac9c13272efc9348bb518d591/all/HOPE-332--First-Class-Invariants.md#unique-text-at-commit).

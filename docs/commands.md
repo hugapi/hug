@@ -16,6 +16,37 @@ for automatic opening and manual fallback.
 | Try a desktop form, browser form or JSON endpoint | `hug ui`, `hug web`, `hug serve` | Yes |
 | Serve a registered application | `hug dev`, `hug profile`, `hug start` | Yes |
 
+## hug tui
+
+Try `hug tui stdlib` in an interactive terminal. Press F to filter,
+Enter to open a module and R to review a call. Use `hug tui calculate_shipping`
+to open a trusted local function. See [terminal controls](terminal.md).
+
+## hug mcp
+
+Run `hug mcp calculate_shipping --preview` before connecting a client.
+With the MCP extra installed, `hug mcp calculate_shipping` serves just
+that tool on local standard input and output. See [client setup](mcp.md).
+
+## hug review
+
+Use `hug review` in a project or `hug review calculate_shipping` for one
+function. Save `hug inspect calculate_shipping --json > before.json` before
+editing. Then run `hug review calculate_shipping --against before.json`.
+Compare the implementation with [type stubs](type-stubs.md) using
+`hug inspect calculate_shipping --types`. Runtime access still needs review.
+
+## hug build
+
+Use `hug build calculate_shipping` to package the defining file.
+Review every included file before sharing. See [Linux bundles](application-sharing.md).
+
+## hug install
+
+Read a bundle using `hug install calculate_shipping.hug --inspect`.
+Run `hug install calculate_shipping.hug` to extract it into a new directory.
+Installation leaves execution and dependency setup to the recipient.
+
 ## hug execution
 
 For experimental private execution, type `hug execution`. The client

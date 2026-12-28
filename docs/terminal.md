@@ -20,7 +20,7 @@ Redirection is refused before import. Ordinary shell commands still work.
 
 ## Household Clock
 
-Copy [the fictional example](../examples/household_clock/app.py) to a
+Copy the fictional example (`examples/household_clock/app.py`) to a
 fresh directory as `app.py` and run `hug tui app.py`. Use a directory that
 does not already contain demo.sqlite3. This is a local sample, with no
 connection to a real household, cloud database or credential store.

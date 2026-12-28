@@ -7,8 +7,8 @@ the directory can read everything you enter.
 
 ## Convert an export and count records
 
-Copy [the converter](../examples/csv_tool/file.py), its presentation settings
-and [the optional report](../examples/csv_tool/report.py) to an empty folder.
+Copy the converter (`examples/csv_tool/file.py`), its presentation settings
+and the optional report (`examples/csv_tool/report.py`) to an empty folder.
 
 ```sh
 trial=$(mktemp -d)
@@ -43,7 +43,7 @@ only the original converter. Each server runs the selected trusted source.
 
 ## Keep a workshop journal
 
-Start with [the local journal](../examples/linked_journal/file.py).
+Start with the local journal (`examples/linked_journal/file.py`).
 This exercise uses one local SQLite file with no sign-in. All readers can
 see every event. Filtering changes the view only.
 
@@ -101,14 +101,14 @@ separate synchronization exercise.
 Follow [Give someone a shipping calculator](application-sharing.md).
 Transfer the two-page version. Inspect it and install it under a new name.
 Try a bad weight, correct it, open the second page and reopen the calculator
-to quote an international package. The [source](../examples/shipping/app.py)
+to quote an international package. The source (`examples/shipping/app.py`)
 keeps navigation and pickup instructions separate from the price function.
 
 ## Verification scope
 
-The installed-wheel tests in [test_reference_apps.py](../tests/test_reference_apps.py)
+The installed-wheel tests in test_reference_apps.py (`tests/test_reference_apps.py`)
 exercise CLI calls, loopback HTML forms, a filtered read, a stale update,
-SQLite migration and a fresh launch. [test_bundle.py](../tests/test_bundle.py)
+SQLite migration and a fresh launch. test_bundle.py (`tests/test_bundle.py`)
 checks the isolated module, including a source file that writes a marker
 on import. To rerun both from the repository root, use the matching wheel.
 

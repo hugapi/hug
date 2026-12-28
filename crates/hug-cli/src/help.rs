@@ -1,6 +1,19 @@
 //! Local command help stays available outside a project and without Python.
 pub fn command(name: &str) -> &'static str {
     match name {
+        "build" => "Usage: hug build TARGET [--output FILE] [--include FILE] [--capability TEXT]
+Package a Python source file or named function and explicit supporting files.
+Inspect the complete bundle before sharing. No application code runs.",
+        "install" => "Usage: hug install FILE.hug [--inspect | --to NEW_DIRECTORY]
+Print a source bundle or unpack it in a new directory without launching it.
+Review the complete source and dependencies before running the launcher.",
+        "mcp" => "Usage: hug mcp TARGET [--tool NAME] [--preview]
+Serve one trusted function over local stdio with hug[mcp].
+For FILE.py or a directory containing tools.py select exports with __all__ or --tool.
+Use --preview to list proposed tools without importing the project.",
+        "review" => "Usage: hug review [TARGET] [--against BEFORE.json] [--json]
+Read public inputs, stubs and likely interface changes without importing a project.
+Save a source baseline with hug inspect TARGET --json before editing.",
         "execution" => "Usage: hug execution (experimental)
 Choose interaction and execution independently (experimental).
   hug serve greeting --socket ./worker.sock    # in a private directory
@@ -54,6 +67,7 @@ Use hug run TARGET --help for the live options. This imports the module."
         }
         "inspect" => {
             "Usage: hug inspect TARGET [--json] [--examples] [--presentation | --against FILE [--strict]]
+       hug inspect TARGET --types [--json]
        hug inspect FILE.py --layout [--json]
        hug inspect TARGET --data [--json]
        hug inspect --runtime FILE.py FUNCTION --data [--json]

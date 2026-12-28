@@ -19,7 +19,7 @@ Both print one confirmed entry at revision 1 even after losing the first
 reply. After the first user corrects it, the second user's stale edit
 stays in conflict. Both clients see entry 1 at revision 2.
 
-Start with the [local app](../examples/shared_journal/file.py). Copy it
+Start with the local app (`examples/shared_journal/file.py`). Copy it
 to an empty directory and run `hug ui file.py`. Local `add` returns an
 integer ID. To experiment with disconnection, bind the same record to a
 new dedicated local replica. The writer and correction calls stay the same.

@@ -407,7 +407,7 @@ def ship(API_KEY: Literal["sensitive-choice", "other-key"] = "sensitive-choice",
         def complete(*words):
             return self.cli("completion", "--", *words).stdout.splitlines()
 
-        self.assertEqual(complete("ins"), ["inspect"])
+        self.assertEqual(complete("ins"), ["inspect", "install"])
         self.assertEqual(complete("ui", "calc"), ["calculate_shipping"])
         self.assertEqual(
             complete("run", "calculate_shipping", "--int"), ["--international"]

@@ -4,7 +4,7 @@ Two potters each create an activity called Glazing while offline. Each records
 an event before either reconnects. After synchronization Ari renames one
 activity Blue glaze. Only Ari’s event should show the new title.
 
-Use the [example](../examples/linked_journal/file.py) with the development
+Use the example (`examples/linked_journal/file.py`) with the development
 wheel in a disposable folder. The installed responsive beta predates this API.
 
 ## Start with local SQLite
@@ -104,8 +104,8 @@ isolated installations. Linux and Chromium studio followed the reference
 without reading SQLite. Both standalone clients reopened the simulated
 synchronized cache and exposed distinct IDs. Chromium at 390 pixels made two
 picker lookups, one capture and one refresh. Reopening showed the pending
-note with no second write. The [live test](../flutter/test_linked_live.py)
-and [provider tests](../tests/test_linked_journal.py) use disposable data.
+note with no second write. The live test (`flutter/test_linked_live.py`)
+and provider tests (`tests/test_linked_journal.py`) use disposable data.
 Static group and uniqueness discovery was extended separately in 6ac442be.
 Revision eedfbc9c follows a single unambiguous sibling model from a supplied
 source snapshot. A conflicting package or ambiguous group leaves the model
@@ -117,7 +117,7 @@ ID 2. Linux and Chromium reopened both confirmed links and a pending event
 with its original token. The pending capture left the authority unchanged.
 
 The bounded experiment has no hard deletion or automatic migration. Existing
-local integer links can use the [reviewed SQLite migration](../tests/test_store_links.py)
+local integer links can use the reviewed SQLite migration (`tests/test_store_links.py`)
 where supported. A changed synchronized schema requires migration and is
 refused. Custom primary keys, synchronized embedded records, dependent draft
 repair, secure device storage and migration with pending work remain open.

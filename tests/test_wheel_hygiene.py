@@ -30,6 +30,7 @@ class WheelHygiene(unittest.TestCase):
         header = pe(0x8664) if os.name == "nt" else elf(62)
         self.wheel = self.root / f"hug-3.0.0a1-cp311-abi3-{platform}.whl"
         (self.root / "pyproject.toml").write_text('[project]\nversion = "3.0.0a1"')
+        (self.root / "setup.py").write_text("from setuptools import setup\nsetup()\n")
         (self.root / "LICENSE").write_bytes(b"License")
         (self.root / "python/hug").mkdir(parents=True)
         (self.root / "python/hug/__init__.py").write_bytes(b"pass\r\n")

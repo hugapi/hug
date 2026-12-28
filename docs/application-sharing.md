@@ -8,7 +8,7 @@ contains source. It does not include Python, Hug, Flutter or installed packages.
 
 ## Pack the two-page app
 
-From [the shipping example](../examples/shipping/app.py), run these commands
+From the shipping example (`examples/shipping/app.py`), run these commands
 in the directory containing both Python files. Choose an unused output path.
 
 ```sh
