@@ -40,6 +40,31 @@ class InstalledCatalog(unittest.TestCase):
         os.utime(stub, ns=(info.st_atime_ns, info.st_mtime_ns))
         self.assertFalse(snapshot.unchanged())
 
+    def test_conditional_origins_stay_read_only(self):
+        self.write(
+            "catalogsample/__init__.py",
+            """
+if choose_runtime():
+    from .fallback import Reader, optional
+else:
+    try:
+        from ._extension import Reader, _private
+    except ImportError:
+        from .fallback import Reader
+if maybe():
+    from .fallback import Partial
+raise AssertionError
+""",
+        )
+        self.write("catalogsample/fallback.py", "class Reader: pass")
+        (reader,) = _installed.describe("catalogsample")["symbols"]
+        self.assertEqual(reader["name"], "Reader")
+        self.assertEqual(reader["kind"], "unknown")
+        self.assertFalse(reader["signature"])
+        self.assertIn("catalogsample._extension.Reader", reader["reason"])
+        self.assertIn("catalogsample.fallback.Reader", reader["reason"])
+        self.assertNotIn("catalogsample", sys.modules)
+
     def test_package_reexport_preserves_public_identity(self):
         init = self.write(
             "catalogsample/__init__.py",

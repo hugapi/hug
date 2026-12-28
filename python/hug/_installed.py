@@ -476,6 +476,7 @@ def _read(item, use_stubs, revision, parents, visited, scopes, leaves):
     symbols = {}
     exports = None
     links = {}
+    conditional = {}
     lazy = {}
     blocked = {}
     classes, aliases, imports = {}, {}, {}
@@ -513,6 +514,13 @@ def _read(item, use_stubs, revision, parents, visited, scopes, leaves):
             protected = {}
             _protect(tree, protected)
             if not stub:
+                if item["kind"] == "package" or exports:
+                    conditional = _conditional_imports(
+                        tree.body,
+                        module
+                        if item["kind"] == "package"
+                        else module.rpartition(".")[0],
+                    )
                 classes, aliases, imports = _class_aliases(tree, item, exports)
                 if len(parents) < 2:
                     for target, _, _ in aliases.values():
@@ -681,6 +689,13 @@ def _read(item, use_stubs, revision, parents, visited, scopes, leaves):
             class_alias=True,
             holder=(base, attr) if attr else None,
         )
+    for name, paths in conditional.items():
+        if name not in symbols and (exports is None or name in exports):
+            choices = ", ".join(sorted(paths)[:4])
+            symbols[name] = dict(
+                _stdlib._symbol(name, "unknown", "export"),
+                reason=f"Conditional import ({choices}). Review the installed implementation and write a wrapper.",
+            )
     if exports is not None:
         symbols = {
             name: s for name, s in symbols.items() if name.partition(".")[0] in exports
@@ -688,6 +703,35 @@ def _read(item, use_stubs, revision, parents, visited, scopes, leaves):
     item["exports"] = sorted(exports) if exports is not None else None
     _stdlib._finish(item, symbols, exports)
     return local
+
+
+def _conditional_imports(body, package, *, branch=False):
+    """Describe imports common to every arm without choosing a runtime origin."""
+    found = {}
+    for node in body:
+        if isinstance(node, ast.If):
+            arms = [node.body, node.orelse]
+        elif isinstance(node, ast.Try) and node.handlers:
+            arms = [node.body, *(handler.body for handler in node.handlers)]
+        elif branch and isinstance(node, ast.ImportFrom):
+            try:
+                origin = resolve_name("." * node.level + (node.module or ""), package)
+            except ImportError:
+                continue
+            for alias in node.names:
+                name = alias.asname or alias.name
+                if (
+                    _public(name)
+                    and origin.partition(".")[0] == package.partition(".")[0]
+                ):
+                    found.setdefault(name, set()).add(f"{origin}.{alias.name}")
+            continue
+        else:
+            continue
+        branches = [_conditional_imports(arm, package, branch=True) for arm in arms]
+        for name in set.intersection(*(set(arm) for arm in branches)):
+            found[name] = set.union(*(arm[name] for arm in branches))
+    return found
 
 
 def _links(tree, item, exports, links, stub):

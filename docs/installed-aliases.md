@@ -69,3 +69,12 @@ comes from the package's own source and is checked before construction.
 A conflicting known call shape is diagnosed and ignored. A declaration
 cannot make a protected constructor public. Consult the author of a
 package before relying on a signature whose origin you cannot verify.
+
+## Runtime choices
+
+A package can import a name on every branch but choose its implementation
+at import time. For example, `hug inspect msgpack.Packer` can show both
+the compiled and fallback origins. Without a declaration, this entry is
+read-only. Hug does not consult environment switches or run the package
+to select a branch. Write a wrapper that imports the public name and
+states which operation to perform on the resulting object.
