@@ -1,0 +1,238 @@
+"""Exercise the actual installed object worker and fresh Python replay."""
+
+import base64
+import io
+import json
+import subprocess
+import sys
+import threading
+import time
+import unittest
+from collections import namedtuple
+from dataclasses import dataclass
+from importlib.util import find_spec
+
+from hug._presentation_objects import present
+from hug._workspace import Workspace
+
+
+class PresentationTests(unittest.TestCase):
+    def test_inert_bounded_values(self):
+        calls = []
+
+        class Surprise:
+            def __getattribute__(self, name):
+                calls.append(name)
+                raise AssertionError
+
+            def __repr__(self):
+                calls.append("repr")
+                raise AssertionError
+
+        value = Surprise()
+        self.assertEqual(present(value)["kind"], "opaque")
+        nested = {"value": value, "password": "hidden", "_other": "hidden"}
+        nested["cycle"] = nested
+        text = json.dumps(present(nested))
+        self.assertLess(len(text), 4096)
+        self.assertNotIn("hidden", text)
+        self.assertEqual(calls, [])
+        stream = (i for i in range(10))
+        self.assertEqual(present(stream)["kind"], "iterator")
+        self.assertEqual(next(stream), 0)
+        self.assertLess(len(present("a" * 100000)["text"]), 8200)
+        self.assertIn("bit integer", present(2**100000)["text"])
+
+    def test_records(self):
+        @dataclass
+        class Row:
+            city: str
+            api_key: str
+
+        Point = namedtuple("Point", "x y")
+        self.assertEqual(present(Point(1, 2))["rows"], [["x", "1"], ["y", "2"]])
+        self.assertEqual(present(Row("Lima", "hidden"))["rows"], [["city", "Lima"]])
+        self.assertEqual(
+            present(
+                [{"day": n, "token": "hidden"} for n in range(100)], offset=50, limit=2
+            )["rows"],
+            [["50"], ["51"]],
+        )
+
+    @unittest.skipUnless(
+        all(
+            find_spec(m)
+            for m in ("bs4", "pydantic", "numpy", "pandas", "jinja2", "rich", "pint")
+        ),
+        "optional presentation libraries",
+    )
+    def test_optional_adapters(self):
+        import jinja2
+        import numpy
+        import pandas
+        import pint
+        from bs4 import BeautifulSoup
+        from pydantic import BaseModel
+        from rich.text import Text
+
+        class Item(BaseModel):
+            name: str
+            secret: str
+
+        cases = [
+            (numpy.arange(1000000), "array", "1000000"),
+            (pandas.DataFrame([{"name": "Sue", "secret": "hidden"}]), "table", "Sue"),
+            (pint.Quantity(3, "m"), "quantity", "meter"),
+            (Text("Headline"), "text", "Headline"),
+            (BeautifulSoup("<h1>Text</h1>", "html.parser"), "table", "h1"),
+            (
+                jinja2.Template("{% block banner %}hidden{% endblock %}"),
+                "template",
+                "banner",
+            ),
+            (Item(name="Star", secret="hidden"), "tree", "Star"),
+        ]
+        for value, kind, expected in cases:
+            with self.subTest(kind=kind):
+                preview = present(value)
+                self.assertEqual(preview["kind"], kind)
+                self.assertIn(expected, json.dumps(preview))
+                self.assertNotIn("hidden", json.dumps(preview))
+
+
+class WorkspaceTests(unittest.TestCase):
+    def setUp(self):
+        self.worker = Workspace()
+        self.addCleanup(self.worker.close)
+
+    def send(self, op, **fields):
+        response = self.worker.request({"op": op, **fields})
+        self.assertTrue(response["ok"], response.get("error"))
+        return response
+
+    @unittest.skipUnless(find_spec("PIL"), "Pillow required")
+    def test_pillow_reuse_and_export(self):
+        from PIL import Image
+
+        image = self.send(
+            "call",
+            module="PIL.Image",
+            name="new",
+            args=["RGB", [40, 30], "blue"],
+            label="image",
+            approval="once",
+        )["result"]
+        self.assertIn("resize", image["members"])
+        small = self.send(
+            "invoke",
+            token=image["token"],
+            name="resize",
+            args=[[8, 6]],
+            approval="once",
+            label="small",
+        )["result"]
+        gray = self.send(
+            "invoke",
+            token=small["token"],
+            name="convert",
+            args=["L"],
+            approval="once",
+            label="gray",
+        )["result"]
+        self.send(
+            "invoke",
+            token=image["token"],
+            name="paste",
+            args=[{"$ref": gray["token"]}, [0, 0]],
+            approval="once",
+        )
+        preview = self.send("inspect", token=image["token"])["result"]["preview"]
+        self.assertIn("40 × 30", preview["text"])
+        self.assertTrue(preview["ascii"])
+        pixels = Image.open(io.BytesIO(base64.b64decode(preview["png"])))
+        self.assertNotEqual(pixels.getpixel((0, 0)), pixels.getpixel((39, 29)))
+        source = self.send("source")["source"]
+        self.assertNotIn(image["token"], source)
+        output = subprocess.check_output(
+            [
+                sys.executable,
+                "-I",
+                "-c",
+                source
+                + "\nimport sys\nsys.stdout.buffer.write(image.convert('RGBA').tobytes())",
+            ]
+        )
+        self.assertEqual(output, pixels.tobytes())
+
+    def test_scope_and_grants(self):
+        request = {
+            "op": "call",
+            "module": "datetime",
+            "name": "date",
+            "args": [2024, 2, 29],
+        }
+        self.assertFalse(self.worker.request(request)["ok"])
+        result = self.worker.request({**request, "approval": "session"})["result"]
+        self.assertEqual(result["type"], "datetime.date")
+        self.assertTrue(self.worker.request(request)["ok"])
+        self.send("revoke")
+        self.assertFalse(self.worker.request(request)["ok"])
+        other = Workspace()
+        self.addCleanup(other.close)
+        inspect = {"op": "inspect", "token": result["token"]}
+        self.assertFalse(other.request(inspect)["ok"])
+        self.send("release", token=result["token"])
+        self.assertFalse(self.worker.request(inspect)["ok"])
+        self.send("reset")
+        self.assertEqual(self.send("list")["objects"], [])
+
+    def test_cancel_discards_process(self):
+        self.send("list")
+        replies = []
+        thread = threading.Thread(
+            target=lambda: replies.append(
+                self.worker.request(
+                    {
+                        "op": "call",
+                        "module": "time",
+                        "name": "sleep",
+                        "args": [10],
+                        "approval": "once",
+                    }
+                )
+            )
+        )
+        thread.start()
+        try:
+            deadline = time.monotonic() + 2
+            while not self.worker._busy.locked() and time.monotonic() < deadline:
+                time.sleep(0.005)
+            self.assertTrue(self.worker._busy.locked())
+            self.assertFalse(self.worker.request({"op": "list"})["ok"])
+            self.send("stop")
+        finally:
+            thread.join(timeout=2)
+        self.assertFalse(thread.is_alive())
+        self.assertFalse(replies[0]["ok"])
+        self.assertEqual(self.send("list")["objects"], [])
+
+    def test_timeout_and_invalid_input(self):
+        self.worker.timeout = 0.2
+        start = time.monotonic()
+        reply = self.worker.request(
+            {
+                "op": "call",
+                "module": "time",
+                "name": "sleep",
+                "args": [10],
+                "approval": "once",
+            }
+        )
+        self.assertFalse(reply["ok"])
+        self.assertLess(time.monotonic() - start, 4)
+        self.assertFalse(
+            self.worker.request({"op": "call", "args": [float("nan")]})["ok"]
+        )
+        self.assertFalse(
+            self.worker.request({"op": "call", "args": ["x" * 300000]})["ok"]
+        )

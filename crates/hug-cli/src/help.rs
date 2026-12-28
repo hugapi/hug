@@ -13,6 +13,7 @@ Review a Python wrapper for a library callable or save it in a new file.
 Check the import and its effects before running the generated application.",
         "build" => "Usage: hug build TARGET [--output FILE] [--include FILE] [--capability TEXT]
 Use --standalone with --wheel FILE for each trusted offline wheel, including Hug.
+Add --runtime DIR for a movable Linux folder with a trusted python-build-standalone install tree.
 Package a Python source file or named function and explicit supporting files.
 Inspect the complete bundle before sharing. No application code runs.",
         "install" => "Usage: hug install FILE.hug [--inspect | --to NEW_DIRECTORY]
