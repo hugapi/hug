@@ -3798,15 +3798,20 @@
     "section": "Field selection",
     "area": "Projection",
     "category": "normative",
-    "description": "Unknown objects need explicit conversion before public projection.",
+    "description": "HTTP and MCP withhold local references and opaque results without hooks or retries.",
     "source": [
+      "python/hug/_objects.py",
       "python/hug/_projection.py",
-      "python/hug/_library_service.py"
+      "python/hug/_mcp.py",
+      "python/hug/_worker.py",
+      "tests/test_runtime.py"
     ],
-    "suite": "review",
-    "tests": [],
-    "gap": "Try a local handle and user-defined presentation hooks through HTTP and MCP.",
-    "state": "Partial"
+    "suite": "installed",
+    "tests": [
+      "tests/test_hope_projection.py::PublicTransports.test_selected_http_result_never_publishes_a_reference_or_calls_a_hook",
+      "tests/test_hope_projection.py::PublicTransports.test_selected_mcp_result_never_publishes_a_reference_or_calls_a_hook"
+    ],
+    "gap": "Requires the installed MCP SDK and a loopback HTTP listener."
   },
   {
     "id": "318-failures",
