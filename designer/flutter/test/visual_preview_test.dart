@@ -523,6 +523,30 @@ void main() {
     },
   );
 
+  testWidgets(
+    'Only an automatic table indexes column captions in the tool chooser',
+    (t) async {
+      final host = _Host()..layout = 'sidebar';
+      final result = host.blocks.last['result'];
+      result['columns'] = ['receipt_code'];
+      await host.show(t);
+      final box = find
+          .byWidgetPredicate(
+            (w) => w is TextField && w.decoration?.labelText == 'Search tools',
+          )
+          .first;
+      await t.enterText(box, 'receipt code');
+      await t.pumpAndSettle();
+      expect(find.text('No matching tools'), findsOneWidget);
+      host.update(() => result['passive_after'] = ['board.py:create']);
+      await t.pumpAndSettle();
+      expect(find.text('No matching tools'), findsNothing);
+      expect(find.text('activities'), findsNWidgets(2));
+      expect(host.selected, isNull);
+      expect(host.moves, isEmpty);
+    },
+  );
+
   testWidgets('A sidebar keeps introductory text with its tool in both panes', (
     t,
   ) async {

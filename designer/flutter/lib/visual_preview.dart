@@ -710,10 +710,22 @@ String visualLayerName(Data b, {bool preview = false}) {
 /// The host supplies visible placements in reading order. Keep the editor's
 /// selection (including a field within a tool) visible on both devices.
 class _Screen extends StatelessWidget {
+  late final _visibleTools = {
+    for (final item in VisualDesign.flatten(blocks))
+      if (item['kind'] == 'tool') item['target'],
+  };
+
+  bool _automatic(Data? result) {
+    final writers =
+        (result?['after'] ?? result?['passive_after']) as List? ?? const [];
+    return writers.any(_visibleTools.contains);
+  }
+
   // Match the runtime's one destination per top-level container. Search
   // public descriptions and labels, never example inputs or actual values.
   Data _destination(Data block, List<Data> tools) {
     final first = tools.first;
+    final result = first['result'] as Data?;
     final grouped = block['label'] != null || tools.length > 1;
     return {
       'id': (first['target'] as String? ?? first['id'] as String)
@@ -730,8 +742,10 @@ class _Screen extends StatelessWidget {
               ],
             ].whereType<String>().join(' ')
           : first['form']?['description'],
-      'fields': first['form']?['fields'],
-      'columns': first['result']?['columns'],
+      if (_automatic(result))
+        'columns': [for (final name in result!['columns']) _columnLabel(name)]
+      else
+        'fields': first['form']?['fields'],
     };
   }
 
@@ -1075,13 +1089,7 @@ class _Screen extends StatelessWidget {
     // parameters is an explicit form again. Check the complete draft,
     // including sibling tabs and other pages of the local sidebar.
     final filters = (result?['filters'] as List? ?? const []).cast<Data>();
-    final writers =
-        (result?['after'] ?? result?['passive_after']) as List? ?? const [];
-    final automatic =
-        writers.isNotEmpty &&
-        VisualDesign.flatten(blocks).any(
-          (item) => item['kind'] == 'tool' && writers.contains(item['target']),
-        );
+    final automatic = _automatic(result);
     final pageSize = result?['page_size'] as int?;
     if (pageSize != null && !automatic) {
       return const Text('Restore a linked writer to preview this history.');
@@ -1405,16 +1413,7 @@ Widget _records(Data result, _Scene scene, String title) {
     inert: true,
     searchTitle: title,
     fieldNames: columns,
-    columns: [
-      for (final name in columns.cast<String>())
-        name
-            .replaceAll('_', ' ')
-            .toLowerCase()
-            .replaceAllMapped(
-              RegExp(r'(^|[^a-z])([a-z])'),
-              (m) => m[0]!.toUpperCase(),
-            ),
-    ],
+    columns: [for (final name in columns.cast<String>()) _columnLabel(name)],
     now: () => DateTime.utc(2026, 3, 5, 10),
     rows: [
       for (var i = 0; i < count; i++)
@@ -1423,3 +1422,8 @@ Widget _records(Data result, _Scene scene, String title) {
     presentation: result['presentation'],
   );
 }
+
+String _columnLabel(String name) => name
+    .replaceAll('_', ' ')
+    .toLowerCase()
+    .replaceAllMapped(RegExp(r'(^|[^a-z])([a-z])'), (m) => m[0]!.toUpperCase());
