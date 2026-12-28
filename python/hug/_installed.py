@@ -191,7 +191,7 @@ def _read(item, use_stubs, revision, parents, visited):
                 if data is None:
                     continue
                 tree = ast.parse(data.decode("utf-8-sig"), filename=str(path))
-                tree.body = list(_active(tree.body))
+                _stubs.active_source(tree)
                 provenance = "source"
             item["doc"] = item["doc"] or ast.get_docstring(tree) or ""
             if exports is None:
@@ -285,26 +285,6 @@ def _links(tree, item, exports, links, stub):
                 )
             ):
                 links.setdefault(target, {}).setdefault(alias.name, []).append(public)
-
-
-def _active(body):
-    """Use the stub predicate evaluator only for interpreter conditions."""
-    for node in body:
-        if isinstance(node, ast.If) and not any(
-            isinstance(n, ast.Name)
-            and n.id == "TYPE_CHECKING"
-            or isinstance(n, ast.Attribute)
-            and n.attr == "TYPE_CHECKING"
-            for n in ast.walk(node.test)
-        ):
-            try:
-                branch = node.body if _stubs._condition(node.test) else node.orelse
-            except (LookupError, ValueError, TypeError, OverflowError):
-                pass
-            else:
-                yield from _active(branch)
-                continue
-        yield node
 
 
 def _protect(tree, blocked):

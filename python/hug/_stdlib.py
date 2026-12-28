@@ -408,7 +408,9 @@ def _describe(module, use_stubs, follow):
                     raise ValueError(
                         "Source exceeds the 4 MiB static inspection limit."
                     )
-                tree = ast.parse(source.read_bytes(), filename=str(source))
+                tree = _stubs.active_source(
+                    ast.parse(source.read_bytes(), filename=str(source))
+                )
                 provenance = "source"
             else:
                 continue

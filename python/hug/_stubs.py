@@ -103,21 +103,25 @@ def find_stub(module: str, source: Path | None = None) -> Path | None:
             roots.insert(0, root)
 
     for directory in roots:
-        package = directory / (parts[0] + "-stubs")
-        if not package.is_dir():
-            continue
-        candidate = package.joinpath(*parts[1:])
-        if len(parts) == 1:
-            path = package / "__init__.pyi"
-            if path.is_file():
-                return path
-        elif path := _lookup(candidate):
-            return path
-        marker = package / "py.typed"
-        if (package / "__init__.pyi").is_file() and not (
-            marker.is_file() and b"partial" in marker.read_bytes().splitlines()
-        ):
-            return None
+        # A namespace portion can own its stub package below the top level.
+        for index, part in enumerate(parts):
+            package = directory.joinpath(*parts[:index], part + "-stubs")
+            if not package.is_dir():
+                continue
+            rest = parts[index + 1 :]
+            init = package / "__init__.pyi"
+            if rest:
+                if path := _lookup(package.joinpath(*rest)):
+                    return path
+            elif init.is_file():
+                return init
+            marker = package / "py.typed"
+            if init.is_file() and not (
+                marker.is_file()
+                and marker.stat().st_size <= 4096
+                and b"partial" in marker.read_bytes().splitlines()
+            ):
+                return None
 
     if source is not None:
         return adjacent if adjacent.is_file() else None
@@ -139,55 +143,93 @@ _COMPARE = {
 }
 
 
-def _condition(node):
+def _condition(node, names, checking):
     """Closed expression language. Unknown conditions stay as If nodes."""
+
+    def read(child):
+        return _condition(child, names, checking)
+
     match node:
-        case ast.Attribute(ast.Name("sys"), "version_info"):
-            return sys.version_info
-        case ast.Attribute(ast.Attribute(ast.Name("sys"), "version_info"), "major"):
-            return sys.version_info[0]
-        case ast.Attribute(ast.Attribute(ast.Name("sys"), "version_info"), "minor"):
-            return sys.version_info[1]
-        case ast.Attribute(ast.Name("sys"), "platform"):
-            return sys.platform
-        case ast.Attribute(ast.Name("os"), "name"):
-            return os.name
-        case ast.Name("TYPE_CHECKING") | ast.Attribute(
-            ast.Name("typing"), "TYPE_CHECKING"
+        case ast.Name() | ast.Attribute():
+            root, dot, tail = ast.unparse(node).partition(".")
+            name = names.get(root, root) + dot + tail
+            return {
+                "sys.version_info": sys.version_info,
+                "sys.version_info.major": sys.version_info[0],
+                "sys.version_info.minor": sys.version_info[1],
+                "sys.platform": sys.platform,
+                "sys.implementation.name": sys.implementation.name,
+                "os.name": os.name,
+                "TYPE_CHECKING": checking,
+                "typing.TYPE_CHECKING": checking,
+                "typing_extensions.TYPE_CHECKING": checking,
+            }[name]
+        case ast.Call(
+            ast.Attribute(value, "startswith"), [ast.Constant(str() as prefix)], []
         ):
-            return True
+            platform = read(value)
+            if isinstance(platform, str):
+                return platform.startswith(prefix)
+            raise ValueError
         case ast.Subscript(value, ast.Slice(start, end, None)):
-            return _condition(value)[
+            return read(value)[
                 slice(
-                    _condition(start) if start else None,
-                    _condition(end) if end else None,
+                    read(start) if start else None,
+                    read(end) if end else None,
                 )
             ]
         case ast.Subscript(value, index):
-            return _condition(value)[_condition(index)]
+            return read(value)[read(index)]
         case ast.Compare(left, ops, rest):
-            a = _condition(left)
+            a = read(left)
             for op, item in zip(ops, rest):
-                b = _condition(item)
+                b = read(item)
                 if not _COMPARE[type(op)](a, b):
                     return False
                 a = b
             return True
         case ast.UnaryOp(ast.Not(), value):
-            return not _condition(value)
+            return not read(value)
         case ast.BoolOp(op, values):
-            return (all if isinstance(op, ast.And) else any)(
-                _condition(v) for v in values
-            )
+            return (all if isinstance(op, ast.And) else any)(read(v) for v in values)
         case ast.Constant() | ast.Tuple() | ast.List():
             return ast.literal_eval(node)
     raise ValueError
 
 
 class _Filter(ast.NodeTransformer):
+    def __init__(self, checking):
+        self.checking = checking
+        self.names = {}
+
+    def visit_Import(self, node):
+        for alias in node.names:
+            self.names[alias.asname or alias.name.split(".")[0]] = (
+                alias.name if alias.asname else alias.name.split(".")[0]
+            )
+        return node
+
+    def visit_ImportFrom(self, node):
+        for alias in node.names:
+            self.names[alias.asname or alias.name] = (
+                "." * node.level + f"{node.module}.{alias.name}"
+            )
+        return node
+
+    def visit_ClassDef(self, node):
+        outer = self.names
+        self.names = outer.copy()
+        self.generic_visit(node)
+        self.names = outer
+        return node
+
     def visit_If(self, node):
         try:
-            branch = node.body if _condition(node.test) else node.orelse
+            branch = (
+                node.body
+                if _condition(node.test, self.names, self.checking)
+                else node.orelse
+            )
         except (LookupError, ValueError, TypeError, OverflowError):
             return node
         # Let NodeTransformer splice nested elif and conditional declarations.
@@ -200,9 +242,14 @@ class _Filter(ast.NodeTransformer):
     visit_AsyncFunctionDef = visit_FunctionDef
 
 
+def active_source(tree):
+    """Select runtime definitions, including the else branch of TYPE_CHECKING."""
+    return _Filter(False).visit(tree)
+
+
 def parse_stub(path: Path) -> ast.Module:
     """Return a fresh, interpreter-specific syntax tree, with no target imports."""
-    return _Filter().visit(
+    return _Filter(True).visit(
         ast.parse(path.read_text(encoding="utf-8-sig"), filename=str(path))
     )
 
