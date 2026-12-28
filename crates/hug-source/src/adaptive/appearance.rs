@@ -1,5 +1,5 @@
 //! Sparse visual tokens. A rule cannot change data, authority or behavior.
-use super::settings::check_path;
+use super::{settings::check_path, visual};
 use serde::{Deserialize, Serialize};
 use std::collections::{BTreeMap, BTreeSet};
 use toml::Spanned;
@@ -26,10 +26,15 @@ pub struct Style {
 }
 
 pub type Rules = BTreeMap<String, Style>;
-#[derive(Clone, Debug, Serialize)]
+#[derive(Clone, Debug, Default, Serialize)]
 pub struct Layer {
     pub scope: String,
     pub rules: Rules,
+    /// Exact ordered public names required before applying the mapping.
+    #[serde(skip_serializing_if = "Vec::is_empty")]
+    pub columns: Vec<String>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub result: Option<visual::Views>,
 }
 
 fn axes(target: &str) -> Result<[Option<&str>; 4], String> {
@@ -133,7 +138,65 @@ struct Document {
 struct Section {
     version: u8,
     rules: Spanned<Rules>,
+    columns: Option<Vec<String>>,
+    result: Option<visual::Views>,
 }
+
+fn public_name(name: &str) -> bool {
+    use icu_properties::{
+        props::{XidContinue, XidStart},
+        CodePointSetData,
+    };
+    name.starts_with(|c| CodePointSetData::new::<XidStart>().contains(c))
+        && name
+            .chars()
+            .all(|c| CodePointSetData::new::<XidContinue>().contains(c))
+}
+
+// A table promotion can change presentation only. It cannot declare a new
+// reader, widen the authored projection or infer field types.
+fn check_result(scope: &str, columns: &[String], result: &visual::Views) -> Result<(), String> {
+    if !scope
+        .split_once(':')
+        .and_then(|(_, page)| page.split_once('/'))
+        .is_some_and(|(page, _)| public_name(page))
+    {
+        return Err("Choose a keyed table on a public page for result presentation.".into());
+    }
+    let mut seen = BTreeSet::new();
+    if columns.is_empty()
+        || columns
+            .iter()
+            .any(|name| !public_name(name) || crate::hide_default(name) || !seen.insert(name))
+    {
+        return Err("List each public table column once, in its original order.".into());
+    }
+    if !result.targets.is_empty() {
+        return Err("Use only shared, narrow and wide page result views.".into());
+    }
+    for view in [&result.shared, &result.narrow, &result.wide]
+        .into_iter()
+        .flatten()
+    {
+        let allowed = visual::View {
+            kind: view.kind.clone(),
+            fields: view.fields.clone(),
+            title: view.title.clone(),
+            subtitle: view.subtitle.clone(),
+            ..Default::default()
+        };
+        if !matches!(view.kind.as_str(), "" | "auto" | "table" | "cards") || *view != allowed {
+            return Err(
+                "Choose automatic, table or cards with fields, title and subtitle only.".into(),
+            );
+        }
+    }
+    result.check(&visual::ResultShape {
+        columns: columns.to_vec(),
+        fields: vec![],
+    })
+}
+
 fn check_scope(scope: &str) -> Result<(), String> {
     if scope == "project" {
         return Ok(());
@@ -177,6 +240,11 @@ fn parse(text: &str) -> Result<Document, String> {
         if section.version != 1 {
             return Err("Unsupported appearance version.".into());
         }
+        match (&section.columns, &section.result) {
+            (None, None) => (),
+            (Some(columns), Some(result)) => check_result(scope, columns, result)?,
+            _ => return Err("Specify columns and result together for a keyed page table.".into()),
+        }
         validate(section.rules.get_ref()).map_err(|e| format!("{scope} — {e}"))?;
     }
     Ok(doc)
@@ -208,13 +276,15 @@ fn keyed_layers(doc: &Document, scope: &str) -> BTreeMap<String, Layer> {
     doc.appearance
         .range(prefix.clone()..)
         .take_while(|(name, _)| name.starts_with(&prefix))
-        .filter(|(_, section)| !section.rules.get_ref().is_empty())
+        .filter(|(_, section)| section.result.is_some() || !section.rules.get_ref().is_empty())
         .map(|(name, section)| {
             (
                 name[prefix.len()..].to_owned(),
                 Layer {
                     scope: name.clone(),
                     rules: section.rules.get_ref().clone(),
+                    columns: section.columns.clone().unwrap_or_default(),
+                    result: section.result.clone(),
                 },
             )
         })
@@ -240,7 +310,11 @@ fn collect(doc: &mut Document, file: &str, page: Option<&str>) -> Result<Vec<Lay
                 .remove(&scope)
                 .map(|s| s.rules.into_inner())
                 .unwrap_or_default();
-            Ok(Layer { scope, rules })
+            Ok(Layer {
+                scope,
+                rules,
+                ..Default::default()
+            })
         })
         .collect()
 }
@@ -269,6 +343,7 @@ pub fn launch(text: &str, file: &str, symbols: &[crate::Symbol]) -> Result<Optio
                 Layer {
                     scope,
                     rules: section.rules.into_inner(),
+                    ..Default::default()
                 },
             );
         }
@@ -290,6 +365,40 @@ pub struct Launch {
     pages: BTreeMap<String, Layer>,
     #[serde(skip_serializing_if = "BTreeMap::is_empty")]
     placements: BTreeMap<String, BTreeMap<String, Layer>>,
+}
+
+/// Append one promoted table to a new keyed scope. Recheck the exact public
+/// column list against the live table before applying these display choices.
+pub fn plan_result(
+    text: &str,
+    scope: &str,
+    columns: &[String],
+    result: &visual::Views,
+) -> Result<String, String> {
+    check_scope(scope)?;
+    check_result(scope, columns, result)?;
+    if parse(text)?.appearance.contains_key(scope) {
+        return Err(
+            "This placement already has an appearance section. Choose a new table key.".into(),
+        );
+    }
+    let nl = if text.contains("\r\n") { "\r\n" } else { "\n" };
+    let mut candidate = text.to_owned();
+    if !text.is_empty() && !text.ends_with('\n') {
+        candidate.push_str(nl);
+    }
+    let key = serde_json::to_string(scope).unwrap();
+    let names = serde_json::to_string(columns).unwrap();
+    let value = visual::inline(&serde_json::to_value(result).unwrap(), nl, 0);
+    candidate.push_str(&format!("[appearance.{key}]{nl}version = 1{nl}rules = {{}}{nl}columns = {names}{nl}result = {value}{nl}"));
+    if parse(&candidate)?
+        .appearance
+        .get(scope)
+        .is_none_or(|s| s.columns.as_deref() != Some(columns) || s.result.as_ref() != Some(result))
+    {
+        return Err("Check the promoted result before saving.".into());
+    }
+    Ok(candidate)
 }
 
 pub fn plan(text: &str, scope: &str, rules: &Rules) -> Result<String, String> {
@@ -465,6 +574,103 @@ def helper(): pass
         let data = serde_json::to_value(launch(&plain, "app.py", &symbols).unwrap()).unwrap();
         assert!(data.get("placements").is_none());
         assert_eq!(data["pages"]["home"]["scope"], "app.py:home");
+    }
+
+    #[test]
+    fn promoted_table_retains_reviewed_columns_through_style_changes() {
+        let scope = "app.py:home/activities";
+        let names = ["title".to_owned(), "author".to_owned()];
+        let result: visual::Views = serde_json::from_str(
+            r#"{
+            "shared":{"kind":"cards","title":"title","subtitle":"author"},
+            "narrow":{"fields":["author","title"]},"wide":{"kind":"table"}
+        }"#,
+        )
+        .unwrap();
+        let base = "[project]\r\nlayout = 'grid' # keep\r\n";
+        let text = plan_result(base, scope, &names, &result).unwrap();
+        assert!(text.starts_with(base));
+        assert!(!text.replace("\r\n", "").contains('\n'));
+        assert!(plan_result(&text, scope, &names, &result).is_err());
+        let styled = plan(&text, scope, &rules(r#"{"shared":{"scale":120}}"#)).unwrap();
+        let reset = plan(&styled, scope, &Rules::new()).unwrap();
+        let symbols = crate::symbols_from_text(
+            std::path::Path::new("app.py"),
+            "import hug\n@hug.page('/')\ndef home(): raise RuntimeError\n",
+        )
+        .unwrap();
+        for candidate in [&text, &styled, &reset] {
+            assert_eq!(
+                super::super::settings::preferences(candidate)
+                    .unwrap()
+                    .0
+                    .as_deref(),
+                Some("grid")
+            );
+            let value =
+                serde_json::to_value(launch(candidate, "app.py", &symbols).unwrap()).unwrap();
+            let layer = &value["placements"]["home"]["activities"];
+            assert_eq!(layer["columns"], serde_json::json!(names));
+            assert_eq!(layer["result"], serde_json::json!(result));
+            let placement = placements(candidate, "app.py", "home").unwrap();
+            assert_eq!(placement["activities"].result.as_ref(), Some(&result));
+        }
+        assert_eq!(
+            text.split_once("columns =").unwrap().1,
+            reset.split_once("columns =").unwrap().1
+        );
+    }
+
+    #[test]
+    fn reject_stale_hidden_or_unsupported_page_mappings() {
+        let scope = "app.py:home/log";
+        let names = ["title".to_owned(), "author".to_owned()];
+        let table = serde_json::from_str(r#"{"shared":{"kind":"auto"}}"#).unwrap();
+        for invalid in [
+            "app.py",
+            "project",
+            "app.py:home",
+            "app.py:_private/log",
+            "app.py:home/log.item",
+        ] {
+            assert!(plan_result("", invalid, &names, &table).is_err());
+        }
+        for invalid in [
+            vec![],
+            vec!["_private"],
+            vec!["password"],
+            vec!["a.b"],
+            vec!["x", "x"],
+        ] {
+            assert!(plan_result(
+                "",
+                scope,
+                &invalid.into_iter().map(String::from).collect::<Vec<_>>(),
+                &table
+            )
+            .is_err());
+        }
+        for value in [
+            r#"{}"#,
+            r#"{"shared":{"kind":"cards","title":"title"},"narrow":{"fields":["author"]}}"#,
+            r#"{"wide":{"fields":["title","title"]}}"#,
+            r#"{"wide":{"fields":["gone"]}}"#,
+            r#"{"shared":{"kind":"list"}}"#,
+            r#"{"narrow":{"search":false}}"#,
+            r#"{"shared":{"decimals":{}}}"#,
+            r#"{"targets":{"web":{"kind":"table"}}}"#,
+        ] {
+            let invalid = serde_json::from_str(value).unwrap();
+            assert!(plan_result("", scope, &names, &invalid).is_err(), "{value}");
+        }
+        for fragment in [
+            "columns=['title']",
+            "result={shared={kind='table'}}",
+            "columns=['title']\nresult={shared={kind='chart'}}",
+        ] {
+            let text = format!("[appearance.'{scope}']\nversion=1\nrules={{}}\n{fragment}");
+            assert!(placements(&text, "app.py", "home").is_err());
+        }
     }
 
     #[test]
