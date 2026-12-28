@@ -92,8 +92,11 @@ def desktop(launcher):
             flush=True,
         )
 
-        # Use a private Xwayland surface for deterministic client sizing.
-        # The editor above runs directly under the private Wayland compositor.
+        # The editor above runs directly under private KWin. In virtual
+        # sessions without compositing, even a plain GTK Wayland window can
+        # acknowledge configure and report a resized AT-SPI frame while the
+        # first frame callback remains pending and its buffers never resize.
+        # Use private Xwayland for the app and check both client and AX widths.
         display = ":97"
         stack.enter_context(
             running("Xwayland", display, "-geometry", "1440x960", "-nolisten", "tcp")
@@ -108,6 +111,15 @@ def desktop(launcher):
         stack.callback(x.XCloseDisplay, connection)
         x.XDefaultRootWindow.restype = c.c_ulong
         root = c.c_ulong(x.XDefaultRootWindow(connection))
+
+        def client_size(win):
+            outer = c.c_ulong()
+            values = [c.c_int() for _ in range(6)]
+            if x.XGetGeometry(
+                connection, win, c.byref(outer), *(c.byref(v) for v in values)
+            ):
+                return values[2].value, values[3].value
+            return 0, 0
 
         def find_window():
             parent, outer = c.c_ulong(), c.c_ulong()
@@ -124,14 +136,8 @@ def desktop(launcher):
             try:
                 for index in range(count.value):
                     win = c.c_ulong(children[index])
-                    args = [c.c_int() for _ in range(6)]
-                    if (
-                        x.XGetGeometry(
-                            connection, win, c.byref(outer), *(c.byref(v) for v in args)
-                        )
-                        and args[2].value > 600
-                        and args[3].value > 400
-                    ):
+                    width, height = client_size(win)
+                    if width > 600 and height > 400:
                         return win
             finally:
                 x.XFree(children)
@@ -152,6 +158,7 @@ def desktop(launcher):
             for width in (390, 1100, 599, 600):
                 x.XMoveResizeWindow(connection, window, 0, 0, width, 900)
                 x.XSync(connection, 0)
+                assert client_size(window) == (width, 900)
                 wait(
                     lambda w=width: Atspi.Component.get_size(frame).x == w,
                     f"Width {width}",
