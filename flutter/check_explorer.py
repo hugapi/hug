@@ -57,15 +57,26 @@ def check(hug, output):
                     return
             raise AssertionError(f"Cannot tap {name}")
 
-        def enter(name, value):
-            tap("text", name)
-            node = wait(lambda: find("text", name), name)
-            wait(
-                lambda: node.get_state_set().contains(Atspi.StateType.FOCUSED),
-                f"Focus {name}",
-            )
+        def focused(name):
+            # Returning to the index can replace the editor between frames.
+            # Wait for the current node, not a retired AT-SPI object.
+            def current():
+                node = find("text", name)
+                if node and node.get_state_set().contains(Atspi.StateType.FOCUSED):
+                    return node
+                return None
+
+            return wait(current, f"Focus {name}")
+
+        def enter(name, value, *, already_focused=False):
+            if not already_focused:
+                tap("text", name)
+            node = focused(name)
             assert Atspi.EditableText.set_text_contents(node, value)
-            wait(lambda: text(node) == value, f"Edit {name}")
+            wait(
+                lambda: (current := find("text", name)) and text(current) == value,
+                f"Edit {name}",
+            )
 
         wait(lambda: find("text", "Search modules"), "Launch")
         print(f"Launch to search {time.monotonic() - started:.3f}s", flush=True)
@@ -75,15 +86,16 @@ def check(hug, output):
                 CASES + [METHOD] + CONVERSIONS, 1
             ):
                 before = time.monotonic()
-                enter("Search modules", module)
+                enter("Search modules", module, already_focused=True)
                 tap("button", module)
-                enter("Search symbols", symbol)
+                enter("Search symbols", symbol, already_focused=True)
                 if symbol == module:
                     ui.tap("button", symbol + "\nfunction")
                 else:
                     tap("button", symbol)
                 name = f"{module}.{symbol}"
                 wait(lambda name=name: name in visible(), name)
+                focused(next(iter(arguments)))
                 if name == "math.sqrt":
                     enter("x", "-1")
                     tap("button", "Run")
@@ -94,7 +106,7 @@ def check(hug, output):
                         ),
                         "math domain error",
                     )
-                    assert text(find("text", "x")) == "-1"
+                    assert text(focused("x")) == "-1"
                     capture("domain-error")
                 for key, value in arguments.items():
                     enter(key, value)
