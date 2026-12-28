@@ -593,6 +593,25 @@ _CHANGED_RECEIVERS = {
 _REVIEWED.update(_CHANGED_RECEIVERS)
 
 
+# These functions mutate their first positional argument. Only project a
+# fresh JSON collection built for this call. Existing scalar-returning
+# operations keep their original result shape.
+_CHANGED_ARGUMENTS = {
+    ("heapq", "heapify"): "x",
+    ("heapq", "heappush"): "heap",
+    ("heapq", "heapify_max"): "x",
+    ("heapq", "heappush_max"): "heap",
+    ("heapq", "heappop_max"): "heap",
+    ("heapq", "heappushpop_max"): "heap",
+    ("heapq", "heapreplace_max"): "heap",
+    ("bisect", "insort_left"): "a",
+    ("bisect", "insort_right"): "a",
+    ("operator", "setitem"): "a",
+    ("operator", "delitem"): "a",
+}
+_REVIEWED.update(_CHANGED_ARGUMENTS)
+
+
 def receiver_result(module, name):
     if (module, name) in _CHANGED_RECEIVERS:
         return (

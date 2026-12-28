@@ -453,3 +453,75 @@ class Ambiguous(External, _Base[int]): ...
             self.assertEqual(forms[name]["declaration_module"], "typing")
         self.assertNotIn("method_owner", forms["ChainMap.pop"])
         self.assertFalse(permitted("collections", "UserDict.clear"))
+
+    def test_function_mutations_preview_a_fresh_input(self):
+        for module, name, values, expected in (
+            ("heapq", "heapify", {"x": "[5,2,1]"}, {"x": [1, 2, 5]}),
+            (
+                "heapq",
+                "heappush",
+                {"heap": "[1,2,5]", "item": "0"},
+                {"heap": [0, 1, 5, 2]},
+            ),
+            (
+                "operator",
+                "setitem",
+                {"a": '{"x":1}', "b": "y", "c": "[2,3]"},
+                {"a": {"x": 1, "y": [2, 3]}},
+            ),
+            ("operator", "delitem", {"a": "[10,12,14]", "b": "1"}, {"a": [10, 14]}),
+            (
+                "bisect",
+                "insort_left",
+                {"a": "[1,2,4]", "x": "-2", "key": "abs"},
+                {"a": [1, -2, 2, 4]},
+            ),
+            (
+                "bisect",
+                "insort_right",
+                {"a": "[1,2,4]", "x": "-2", "key": "abs"},
+                {"a": [1, 2, -2, 4]},
+            ),
+        ):
+            with self.subTest(name=name):
+                reply = self.invoke(module, name, **values)
+                self.assertEqual(
+                    reply.get("result"), {"return_value": None, **expected}, reply
+                )
+                form = self.app.current[1][name]
+                self.assertEqual(form["parameters"][0]["control"], "json")
+                self.assertIn("No changes are saved", form["doc"])
+        self.assertIn(
+            "listed",
+            self.invoke("bisect", "insort_left", a="[]", x="1", key="eval")["error"],
+        )
+        self.assertIn("array", self.invoke("heapq", "heapify", x="{}")["error"])
+        self.assertIn("error", self.invoke("heapq", "heappush", heap="[1]", item="x"))
+        self.assertEqual(self.invoke("heapq", "heappop", heap="[1,2]")["result"], 1)
+        self.assertIn("error", self.invoke("operator", "delitem", a="[]", b="1"))
+        self.assertIn(
+            "array or object",
+            self.invoke("operator", "setitem", a="1", b="1", c="2")["error"],
+        )
+        self.assertFalse(permitted("operator", "attrgetter"))
+        self.assertFalse(permitted("_heapq", "heapify"))
+
+    def test_public_max_heap_only_when_declared(self):
+        import sys
+
+        self.app.request({"action": "describe", "module": "heapq"})
+        forms = self.app.current[1]
+        if sys.version_info < (3, 14):
+            self.assertNotIn("heapify_max", forms)
+            return
+        for name, values, result, state in (
+            ("heapify_max", {"x": "[1,2,4]"}, None, [4, 2, 1]),
+            ("heappush_max", {"heap": "[4,2,1]", "item": "3"}, None, [4, 3, 1, 2]),
+            ("heappop_max", {"heap": "[4,2,1]"}, 4, [2, 1]),
+            ("heappushpop_max", {"heap": "[4,2,1]", "item": "5"}, 5, [4, 2, 1]),
+            ("heapreplace_max", {"heap": "[4,2,1]", "item": "5"}, 4, [5, 2, 1]),
+        ):
+            reply = self.invoke("heapq", name, **values)
+            self.assertEqual(
+                reply["result"], {"return_value": result, next(iter(values)): state}
+            )

@@ -10,7 +10,12 @@ from importlib.util import resolve_name
 from pathlib import Path
 
 from . import _stubs, _type_evidence
-from ._eligibility import _HEX_CODECS, _MULTIBYTE, _NETWORK_COMPARISONS
+from ._eligibility import (
+    _CHANGED_ARGUMENTS,
+    _HEX_CODECS,
+    _MULTIBYTE,
+    _NETWORK_COMPARISONS,
+)
 
 
 def _entry(name, kind, origin, reason=""):
@@ -740,6 +745,17 @@ _INPUT_HELP = {
     },
     "pickle": {"decode_long": "Enter up to 1024 hexadecimal bytes, e.g. 00 ff."},
 }
+
+
+for (_module, _name), _arg in _CHANGED_ARGUMENTS.items():
+    _guide = {
+        "heapq": "Enter a JSON array. For push, pop or replace, start with a heap.",
+        "bisect": "Enter a sorted JSON array. Use the same key for sorting and insertion.",
+        "operator": "Enter a JSON array and index or a JSON object and key.",
+    }[_module]
+    _INPUT_HELP.setdefault(_module, {})[_name] = (
+        f"{_guide} Preview return_value and the updated {_arg}. No changes are saved."
+    )
 
 
 def _finish(item, symbols, exports):

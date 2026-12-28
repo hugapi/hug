@@ -14,7 +14,12 @@ import sys
 import types
 
 if __package__:
-    from ._eligibility import permitted, receiver_result, validate_inputs
+    from ._eligibility import (
+        _CHANGED_ARGUMENTS,
+        permitted,
+        receiver_result,
+        validate_inputs,
+    )
     from ._signatures import _sensitive
     from ._stdlib_inputs import convert_input
 else:
@@ -23,7 +28,12 @@ else:
 
     sys.path.insert(0, str(Path(__file__).resolve().parent))
     try:
-        from _eligibility import permitted, receiver_result, validate_inputs
+        from _eligibility import (
+            _CHANGED_ARGUMENTS,
+            permitted,
+            receiver_result,
+            validate_inputs,
+        )
         from _signatures import _sensitive
         from _stdlib_inputs import convert_input
     finally:
@@ -142,6 +152,8 @@ def _invoke(module, origin, form, values):
             return fn
     args, kwargs = _arguments(fields, values, operation=(module, name))
     result = fn(*args, **kwargs)
+    if argument := _CHANGED_ARGUMENTS.get((module, name)):
+        return {"return_value": result, argument: args[0]}
     if projection := receiver_result(module, name):
         state = dict(receiver) if projection == "mapping" else list(receiver)
         return {"return_value": result, "receiver": state}

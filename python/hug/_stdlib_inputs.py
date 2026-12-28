@@ -1,9 +1,9 @@
 """Data formats for selected explorer fields. These rules never authorize a call."""
 
 if __package__:
-    from ._eligibility import _HEX_CODECS, _NETWORK_COMPARISONS
+    from ._eligibility import _CHANGED_ARGUMENTS, _HEX_CODECS, _NETWORK_COMPARISONS
 else:  # Standalone -I -S worker
-    from _eligibility import _HEX_CODECS, _NETWORK_COMPARISONS
+    from _eligibility import _CHANGED_ARGUMENTS, _HEX_CODECS, _NETWORK_COMPARISONS
 
 
 def _hex_bytes(text):
@@ -202,6 +202,24 @@ def _fields(module, operations, names, convert, prefix=""):
             _FIELDS[module, prefix + operation, name] = convert
 
 
+def _mutable_array(data):
+    if type(data) is not list:
+        raise ValueError("enter a JSON array such as [3, 1, 2]")
+    return data
+
+
+def _mutable_collection(data):
+    if type(data) not in (list, dict):
+        raise ValueError('enter a JSON array or object such as {"a": 2}')
+    return data
+
+
+for (_module, _name), _arg in _CHANGED_ARGUMENTS.items():
+    _FIELDS[_module, _name, _arg] = (
+        _mutable_collection if _module == "operator" else _mutable_array
+    )
+
+
 def _pairs(rows):
     if type(rows) is not list:
         raise ValueError("enter a JSON array of pairs such as [[2, 3], [4, 5]]")
@@ -264,6 +282,8 @@ _PREDICATES = {
     "str.isspace": str.isspace,
 }
 _FUNCTIONS = {
+    ("bisect", "insort_left", "key"): _UNARY,
+    ("bisect", "insort_right", "key"): _UNARY,
     ("builtins", "map", "func"): _UNARY | _BINARY,
     ("builtins", "filter", "function"): {"None": None, **_PREDICATES},
     ("functools", "reduce", "function"): _BINARY,
@@ -389,6 +409,17 @@ def _rule(module, operation, key):
     return _FIELDS.get((module, operation, key))
 
 
+_JSON_RULES = {
+    _context,
+    _normal,
+    _networks,
+    _pairs,
+    _hex_lines,
+    _mutable_array,
+    _mutable_collection,
+}
+
+
 def adapt_field(module, operation, field):
     """Keep exact decimal digits out of the automatic JSON float parser."""
     if (
@@ -398,6 +429,11 @@ def adapt_field(module, operation, field):
     ):
         # Typecode selects either a number or a Unicode character.
         return dict(field, control="auto")
+    if module == "bisect" and operation in {"insort_left", "insort_right"}:
+        if field["name"] == "key":
+            return dict(field, control="choice", choices=list(_UNARY))
+        if field["name"] in {"lo", "hi"}:
+            return dict(field, control="integer")
     if (module, operation) == ("gzip", "compress"):
         if field["name"] == "data":
             return dict(field, control="utf8")
@@ -418,12 +454,7 @@ def adapt_field(module, operation, field):
         return dict(field, control="choice", choices=["DNS", "URL", "OID", "X500"])
     if rule is None:
         return field
-    return dict(
-        field,
-        control="json"
-        if rule in (_context, _normal, _networks, _pairs, _hex_lines)
-        else "text",
-    )
+    return dict(field, control="json" if rule in _JSON_RULES else "text")
 
 
 def convert_input(module, operation, key, value):
