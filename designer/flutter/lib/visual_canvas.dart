@@ -1457,6 +1457,20 @@ class _CanvasState extends State<_Canvas> {
   ) {
     final container = VisualDesign.containers.contains(b['kind']);
     final children = VisualDesign.children(b);
+    final name = label(b);
+    final String role = b.containsKey('result')
+        ? 'Result'
+        : b['kind'] == 'tool'
+        ? 'Form'
+        : b['kind'] == 'draft'
+        ? 'Unbound form'
+        : b['kind'] == 'reuse'
+        ? 'Linked group'
+        : b['kind'];
+    // The tile merges title and subtitle into a single accessible name.
+    final lower = name.toLowerCase();
+    final redundant =
+        lower == role.toLowerCase() || lower.endsWith(' ${role.toLowerCase()}');
     final tile = ListTile(
       contentPadding: EdgeInsets.only(left: 5 + 12.0 * depth.clamp(0, 4)),
       minLeadingWidth: 20,
@@ -1471,24 +1485,13 @@ class _CanvasState extends State<_Canvas> {
           elevation: 4,
           child: Padding(
             padding: const EdgeInsets.all(8),
-            child: Text(label(b), maxLines: 1),
+            child: Text(name, maxLines: 1),
           ),
         ),
         child: const Icon(Icons.drag_indicator),
       ),
-      title: Text(label(b), maxLines: 2, overflow: TextOverflow.ellipsis),
-      subtitle: Text(
-        b.containsKey('result')
-            ? 'Result'
-            : b['kind'] == 'tool'
-            ? 'Form'
-            : b['kind'] == 'draft'
-            ? 'Unbound form'
-            : b['kind'] == 'reuse'
-            ? 'Linked group'
-            : b['kind'],
-      ),
-
+      title: Text(name, maxLines: 2, overflow: TextOverflow.ellipsis),
+      subtitle: redundant ? null : Text(role),
       trailing: b['kind'] == 'tool'
           ? action(
               'Exclude ${label(b)}',

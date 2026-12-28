@@ -312,7 +312,8 @@ class VisualInspector extends StatelessWidget {
                   Text(switch (kind) {
                     'tabs' => 'Set the label on each child to name its tab.',
                     'stack' => 'Layer decorative content here. Keep tools outside a stack.',
-                    'icon' => 'Describe what this icon means. A label can also name a tab.',
+                    'icon' => 'Screen readers announce this label. Leave it blank for a decorative icon. Inside Tabs it also names the tab.',
+                    'divider' || 'spacer' => 'Names this layer in studio and its tab inside Tabs. The app does not read the divider or space aloud.',
                     _ => 'Also used as the tab name inside Tabs.',
                   }, style: Theme.of(context).textTheme.bodySmall),
                   if (kind == 'spacer')

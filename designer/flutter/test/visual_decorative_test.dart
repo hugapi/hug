@@ -52,6 +52,28 @@ void main() {
         );
         expect(t.getSemantics(item(0, pair.key)).label, 'Select ${pair.value}');
       }
+      expect(
+        t
+            .getSemantics(
+              find.descendant(
+                of: layer('star'),
+                matching: find.text('Star icon'),
+              ),
+            )
+            .label,
+        'Star icon',
+      );
+      expect(
+        t
+            .getSemantics(
+              find.descendant(
+                of: layer('alert'),
+                matching: find.text('Check tools'),
+              ),
+            )
+            .label,
+        contains('Check tools\nicon'),
+      );
       await focusLayer(t, 'star');
       await shortcut(t, LogicalKeyboardKey.arrowUp);
       expect(preview(t).selected, 'star');

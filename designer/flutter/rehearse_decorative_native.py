@@ -65,7 +65,7 @@ def exercise(ui, wait):
         "Library",
     ):
         assert ui.find("button", "Select " + name), name
-    assert "Star icon icon" in text() and "Before details spacer" in text()
+    assert ui.find("button", "Star icon") and "Before details spacer" in text()
     tap("Expand Preview 1")
     tap("Preview 1 at actual size")
     tap("Select Star icon")

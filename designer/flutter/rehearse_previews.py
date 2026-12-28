@@ -148,7 +148,7 @@ def decorations(page):
         "Library",
     ):
         expect(button(page, "Select " + label)).to_have_count(2)
-    layer = button(page, "Star icon icon")
+    layer = button(page, "Star icon")
     focus(page, layer)
     for direction, first, clean in (
         ("Up", False, False),

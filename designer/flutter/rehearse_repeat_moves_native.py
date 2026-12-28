@@ -14,7 +14,7 @@ from pathlib import Path
 HERE = Path(__file__).resolve().parent
 sys.path.insert(0, str(HERE))
 ROOT = Path("/projects")
-ICON = "Star icon icon"
+ICON = "Star icon"
 GROUP = "Workshop group"
 
 
