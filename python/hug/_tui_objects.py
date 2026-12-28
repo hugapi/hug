@@ -593,6 +593,7 @@ class Objects:
             "Review function · each run repeats all steps",
             preview["source"].splitlines(),
             "Choose file",
+            info=True,
         ):
             return
         filename = s.ask("New .py file in launch folder", "app.py", limit=103)
