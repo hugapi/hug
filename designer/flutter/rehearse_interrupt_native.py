@@ -79,10 +79,12 @@ def sandbox(launcher, projects, *, scenario="interrupt", chromium=None):
         "combined": "rehearse_combined_native.py",
         "decorative": "rehearse_decorative_native.py",
         "repeat_moves": "rehearse_repeat_moves_native.py",
+        "media_section": "rehearse_media_section_native.py",
     }[scenario]
     if scenario in {
         "decorative",
         "repeat_moves",
+        "media_section",
         "combined",
         "geometry",
         "resize",
