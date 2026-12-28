@@ -1,6 +1,10 @@
 # Implementation status
 
 **27 December 2026 · [Local terminal apps](docs/terminal.md).**
+Clickable site tabs, actions and modal prompts work alongside keyboard
+shortcuts. A terminal rehearsal switched between Quote and Packing guide
+and preserved a draft. A fictional journal exercised wrapping tabs,
+masked sign-in and a confirmed timer start. Eight installed tests passed.
 The experimental Linux curses host shares application sessions with
 Flutter. A display-free terminal exercised a named function and a public
 page. A draft survived a resize, one submit cleared its field and the

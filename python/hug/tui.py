@@ -1,4 +1,4 @@
-"""Keyboard-driven local host for hug application sessions."""
+"""Keyboard and mouse local host for hug application sessions."""
 
 import argparse
 import curses
@@ -21,40 +21,80 @@ def width(text):
     )
 
 
+def fit(text, cells):
+    """Clip in terminal cells, including full-width characters."""
+    text = clean(text)
+    if width(text) <= cells:
+        return text
+    end = 0
+    for i, ch in enumerate(text):
+        end += width(ch)
+        if end >= cells:
+            return text[:i] + "…"
+    return text
+
+
+def mouse():
+    try:
+        _, x, y, _, state = curses.getmouse()
+    except curses.error:
+        return None
+    if state & curses.BUTTON4_PRESSED:
+        return "up", x, y
+    if state & getattr(curses, "BUTTON5_PRESSED", 0):
+        return "down", x, y
+    if state & curses.BUTTON1_PRESSED:
+        return "click", x, y
+    return None
+
+
 class Screen:
-    """A scrollable list of text, editable inputs and explicit actions."""
+    """A keyboard and mouse host. Only the current frame owns click targets."""
 
     def __init__(self, window):
         self.window = window
         self.index = self.top = 0
         self.message = ""
         self.rows = []
-        self.colors = [0, curses.A_BOLD, curses.A_BOLD, curses.A_REVERSE]
+        self.hits = []
+        self.stopped = False
+        self.colors = [
+            0,
+            curses.A_BOLD,
+            curses.A_BOLD,
+            curses.A_REVERSE,
+            curses.A_REVERSE,
+            curses.A_BOLD,
+            curses.A_UNDERLINE,
+        ]
         if curses.has_colors():
             curses.start_color()
-            blue = 33 if curses.COLORS >= 256 else curses.COLOR_BLUE
-            for i, (fg, bg) in enumerate(
-                [
-                    (curses.COLOR_WHITE, blue),
-                    (curses.COLOR_CYAN, curses.COLOR_BLACK),
-                    (
-                        curses.COLOR_BLACK,
-                        117 if curses.COLORS >= 256 else curses.COLOR_CYAN,
-                    ),
-                ],
-                1,
-            ):
-                curses.init_pair(i, fg, bg)
-                self.colors[i] = curses.color_pair(i) | curses.A_BOLD
+            palette = (
+                [(255, 25), (117, 17), (17, 117), (255, 24), (153, 17), (231, 32)]
+                if curses.COLORS >= 256
+                else [(7, 4), (6, 0), (0, 6), (7, 4), (7, 0), (7, 4)]
+            )
+            for i, pair in enumerate(palette, 1):
+                curses.init_pair(i, *pair)
+                self.colors[i] = curses.color_pair(i) | (curses.A_BOLD if i != 5 else 0)
         self.window.keypad(True)
         curses.set_escdelay(40)
+        try:
+            curses.mouseinterval(0)
+            curses.mousemask(
+                curses.BUTTON1_PRESSED
+                | curses.BUTTON4_PRESSED
+                | getattr(curses, "BUTTON5_PRESSED", 0)
+            )
+        except curses.error:
+            pass
 
     def line(self, text, action=None, color=0):
         self.rows.append((clean(text), action, color))
 
     def paragraph(self, text):
         for part in str(text).splitlines():
-            for line in textwrap.wrap(clean(part), max(16, self.cols - 6)):
+            for line in textwrap.wrap(clean(part), max(12, self.cols - 9)):
                 self.line(line)
 
     def heading(self, text):
@@ -63,71 +103,282 @@ class Screen:
         self.line(text, color=2)
 
     def button(self, text, action, *args):
-        self.line("[ " + str(text) + " ]", partial(action, *args))
+        self.line(text, partial(action, *args), 4)
 
-    def put(self, y, text, color=0):
-        if 0 <= y < self.height:
-            try:
-                self.window.addnstr(
-                    y,
-                    0,
-                    clean(text),
-                    max(0, self.cols - 1),
-                    self.colors[color] if color else 0,
-                )
-            except curses.error:
-                pass
+    def put(self, y, x, text, color=0, cells=None):
+        available = self.cols - x - 1
+        if not 0 <= y < self.height or available <= 0 or x < 0:
+            return
+        cells = min(cells, available) if cells is not None else available
+        if cells <= 0:
+            return
+        text = fit(text, cells)
+        try:
+            self.window.addstr(
+                y, x, text + " " * (cells - width(text)), self.colors[color]
+            )
+        except curses.error:
+            pass
 
-    def draw(self, title, footer):
+    def target(self, y, x, cells, action):
+        self.hits.append((y, x, x + cells, action))
+
+    def select(self, index):
+        self.index = index
+        action = self.rows[index][1]
+        if action:
+            self.message = ""
+            action()
+
+    def stop(self):
+        self.stopped = True
+
+    def tabs(self, labels, active, change):
+        """Register tab labels and their zero-based destination for this frame."""
+        self.labels = list(map(clean, labels))
+        self.active = active
+        self.change = change
+
+    def switch(self, index):
+        if index != self.active:
+            self.change(index)
+
+    def draw_tabs(self):
+        if not self.labels:
+            return 1
+        span = self.cols - 3
+        count = min(len(self.labels), max(1, span // 14))
+        if count < len(self.labels) <= 2 * count:
+            count = (len(self.labels) + 1) // 2
+        # Wrap short bars. For large menus page to the active group.
+        if len(self.labels) > count * 2:
+            first = max(0, self.active) // count * count
+            indices = range(first, min(first + count, len(self.labels)))
+        else:
+            indices = range(len(self.labels))
+        for j, i in enumerate(indices):
+            y = 1 + j // count
+            x = 1 + (j % count) * span // count
+            size = 1 + ((j % count) + 1) * span // count - x - 1
+            prefix = f"{i + 1} " if i < 9 else ""
+            text = fit(prefix + self.labels[i], size)
+            self.put(
+                y,
+                x,
+                " " * ((size - width(text)) // 2) + text,
+                3 if i == self.active else 5,
+                size,
+            )
+            self.target(y, x, size, partial(self.switch, i))
+        return 2 + (len(indices) - 1) // count
+
+    def draw(self, app):
         self.window.erase()
-        self.put(0, ("  hug   /   " + title).ljust(self.cols), 1)
-        size = max(1, self.height - 4)
+        self.hits = []
+        self.put(0, 0, "  hug   /   " + app.title, 1)
+        y = self.draw_tabs()
+        if self.height < 8 or self.height - y < 5 or self.cols < 26:
+            self.hits = []
+            self.put(0, 0, "Resize terminal", 1)
+            self.window.refresh()
+            return False
+        size = self.height - y - 2
         self.index = max(0, min(self.index, len(self.rows) - 1))
         self.top = max(0, min(self.top, self.index, max(0, len(self.rows) - size)))
         self.top = max(self.top, self.index - size + 1)
         for i, (text, action, color) in enumerate(
             self.rows[self.top : self.top + size], self.top
         ):
-            label = (" › " if action else "   ") + text
-            self.put(
-                1 + i - self.top,
-                label.ljust(self.cols) if self.index == i else label,
-                3 if self.index == i else color,
+            row = y + i - self.top
+            selected = i == self.index
+            if action:
+                self.put(
+                    row,
+                    2,
+                    (" ▸ " if selected else "   ") + text,
+                    3 if selected else color or 5,
+                    self.cols - 7,
+                )
+                self.put(row, self.cols - 5, " › ", 3 if selected else color or 5, 3)
+                self.target(row, 2, self.cols - 4, partial(self.select, i))
+            elif color == 2:
+                self.put(
+                    row,
+                    1,
+                    " " + text + "  " + "─" * max(0, self.cols - width(text) - 7),
+                    2,
+                    self.cols - 3,
+                )
+            else:
+                self.put(row, 2, "  " + text, 0, self.cols - 5)
+        if len(self.rows) > size:
+            thumb = self.top * (size - 1) // (len(self.rows) - size)
+            for step in range(size):
+                self.put(y + step, self.cols - 2, "█" if step == thumb else "│", 2, 1)
+                self.target(
+                    y + step, self.cols - 2, 1, partial(self.scroll, step - thumb)
+                )
+        self.put(
+            self.height - 2,
+            0,
+            " " + (self.message or "Tab to move   Enter to select   ↑↓ scroll"),
+            5,
+        )
+        x = 0
+        commands = [("q", "Quit", self.stop), ("F1", "Help", self.help)]
+        if getattr(app, "refreshable", True):
+            commands.append(("F5", "Refresh", partial(app.key, self, curses.KEY_F5)))
+        if self.labels:
+            commands.extend(
+                [
+                    ("←", "Prev", partial(self.relative, -1)),
+                    ("→", "Next", partial(self.relative, 1)),
+                ]
             )
-        self.put(self.height - 2, " " + self.message, 2)
-        self.put(self.height - 1, footer)
+        for key, label, action in commands:
+            text = f" {key} {label} "
+            if x + width(text) >= self.cols:
+                break
+            self.put(self.height - 1, x, text, 1, width(text))
+            self.target(self.height - 1, x, width(text), action)
+            x += width(text) + 1
         self.window.refresh()
+        return True
+
+    def relative(self, step):
+        if self.labels:
+            self.switch(
+                (self.active + step) % len(self.labels)
+                if self.active >= 0
+                else (0 if step > 0 else len(self.labels) - 1)
+            )
+
+    def scroll(self, step):
+        self.index = max(0, min(self.index + step, len(self.rows) - 1))
+        self.top = max(0, self.top + step)
+
+    def click(self, event):
+        if not event:
+            return
+        kind, x, y = event
+        if kind != "click":
+            self.scroll(3 if kind == "down" else -3)
+            return
+        for row, left, right, action in self.hits:
+            if row == y and left <= x < right:
+                action()
+                return
+
+    def help(self):
+        self.dialog(
+            "Keyboard & mouse",
+            [
+                "Click a tab or use ← → and 1–9",
+                "Tab / Shift+Tab   Move between controls",
+                "Enter or click     Open a control",
+                "Wheel / PgUp / PgDn   Scroll",
+                "Edit: Ctrl+U clears, Esc cancels",
+                "F5 refresh   q quit",
+            ],
+            "Close",
+            info=True,
+        )
+
+    def confirm(self, label):
+        return self.dialog("Confirm action", [label], "Confirm")
 
     def ask(self, label, value="", *, secret=False, limit=4096):
-        value = str(value)
-        pos = len(value)
+        return self.dialog(
+            label, [], "OK", value=str(value), secret=secret, limit=limit
+        )
+
+    def dialog(
+        self, title, lines, accept, *, value=None, secret=False, limit=4096, info=False
+    ):
+        """Modal input owns the pointer until accepted or cancelled."""
+        answer = ""
+        pos = len(value or "")
         self.window.timeout(-1)
         while True:
             self.height, self.cols = self.window.getmaxyx()
-            y = self.height - 3
-            if y < 1 or self.cols < 16:
+            w = min(64, self.cols - 4)
+            if w < 22 or self.height < 8:
                 return None
-            self.window.move(y, 0)
-            self.window.clrtobot()
-            self.put(y, " " + label, 1)
-            shown = "*" * len(value) if secret else clean(value)
-            start = pos
-            used = 0
-            while start and used + width(shown[start - 1]) < self.cols - 5:
-                start -= 1
-                used += width(shown[start])
-            self.put(y + 1, " > " + shown[start:])
-            self.put(y + 2, " Enter accept   Esc cancel   Ctrl-U clear")
-            self.window.move(y + 1, 3 + used)
-            curses.curs_set(1)
+            body = [
+                chunk for line in lines for chunk in textwrap.wrap(clean(line), w - 4)
+            ]
+            if value is not None:
+                body = ["", ""]
+            elif not info:
+                body.append("Type yes ↵    " + answer)
+            h = len(body) + 5
+            if h > self.height:
+                self.message = "Enlarge the terminal to view the full dialog."
+                return None
+            x = (self.cols - w) // 2
+            y = (self.height - h) // 2
+            for row in range(y, y + h):
+                self.put(row, x, "", 5, w)
+            self.put(y, x, " " + title, 1, w)
+            for i, line in enumerate(body):
+                self.put(y + 2 + i, x + 2, line, 5, w - 4)
+            buttons = []
+            for word, offset, ok in [(accept, 2, True), ("Cancel", w - 10, False)]:
+                if info and not ok:
+                    continue
+                size = len(word) + 2
+                self.put(y + h - 2, x + offset, " " + word + " ", 6 if ok else 4, size)
+                buttons.append((x + offset, x + offset + size, ok))
+            if value is not None:
+                shown = "*" * len(value) if secret else clean(value)
+                start = pos
+                used = 0
+                while start and used + width(shown[start - 1]) < w - 5:
+                    start -= 1
+                    used += width(shown[start])
+                self.put(y + 2, x + 2, shown[start:], 3, w - 4)
+                self.window.move(y + 2, x + 2 + used)
+                curses.curs_set(1)
+            self.window.refresh()
             try:
                 c = self.window.get_wch()
             finally:
                 curses.curs_set(0)
-            if c in ("\n", "\r", curses.KEY_ENTER):
-                return value
+            if c == curses.KEY_RESIZE:
+                self.window.erase()
+                continue
+            if c == curses.KEY_MOUSE:
+                event = mouse()
+                if not event or event[0] != "click":
+                    continue
+                _, mx, my = event
+                if my == y + h - 2:
+                    for left, right, ok in buttons:
+                        if left <= mx < right:
+                            return (True if value is None else value) if ok else None
+                if value is not None and my == y + 2 and x + 2 <= mx < x + w - 2:
+                    pos = start
+                    while (
+                        pos < len(shown) and width(shown[start : pos + 1]) <= mx - x - 2
+                    ):
+                        pos += 1
+                continue
             if c == "\x1b":
                 return None
+            if value is None:
+                if info:
+                    return True
+                if c in ("\n", "\r", curses.KEY_ENTER):
+                    return answer == "yes"
+                if c in (curses.KEY_BACKSPACE, "\b", "\x7f"):
+                    answer = answer[:-1]
+                elif c == "\x15":
+                    answer = ""
+                elif isinstance(c, str) and c.isprintable():
+                    answer = (answer + c.lower())[:4]
+                continue
+            if c in ("\n", "\r", curses.KEY_ENTER):
+                return value
             if c in (curses.KEY_BACKSPACE, "\b", "\x7f") and pos:
                 value = value[: pos - 1] + value[pos:]
                 pos -= 1
@@ -148,9 +399,6 @@ class Screen:
                 value = value[:pos] + c + value[pos:]
                 pos += 1
 
-    def confirm(self, label):
-        return self.ask(label + "  (type yes)") == "yes"
-
     def step(self, direction):
         for n in range(1, len(self.rows) + 1):
             i = (self.index + direction * n) % len(self.rows)
@@ -160,11 +408,12 @@ class Screen:
 
     def loop(self, app):
         curses.curs_set(0)
-        while True:
+        while not self.stopped:
             self.height, self.cols = self.window.getmaxyx()
             self.rows = []
+            self.labels = []
             app.render(self)
-            self.draw(app.title, app.footer)
+            ready = self.draw(app)
             self.window.timeout(1000)
             try:
                 c = self.window.get_wch()
@@ -173,11 +422,15 @@ class Screen:
                 continue
             if c in ("q", "\x1b"):
                 return 0
-            if c in ("\n", "\r", curses.KEY_ENTER, " ") and self.rows:
-                _, action, _ = self.rows[self.index]
-                if action:
-                    self.message = ""
-                    action()
+            if not ready:
+                if c == curses.KEY_MOUSE:
+                    mouse()
+                continue
+            if c == curses.KEY_MOUSE:
+                self.click(mouse())
+            elif c in ("\n", "\r", curses.KEY_ENTER, " ") and self.rows:
+                if self.rows[self.index][1]:
+                    self.select(self.index)
                 else:
                     self.step(1)
             elif c in ("\t", curses.KEY_BTAB):
@@ -185,11 +438,18 @@ class Screen:
             elif c in (curses.KEY_DOWN, "j", curses.KEY_UP, "k"):
                 self.index += 1 if c in (curses.KEY_DOWN, "j") else -1
             elif c in (curses.KEY_NPAGE, curses.KEY_PPAGE):
-                self.index += (self.height - 5) * (1 if c == curses.KEY_NPAGE else -1)
+                self.scroll((self.height - 5) * (1 if c == curses.KEY_NPAGE else -1))
             elif c in (curses.KEY_HOME, curses.KEY_END):
                 self.index = 0 if c == curses.KEY_HOME else len(self.rows) - 1
+            elif c in (curses.KEY_LEFT, curses.KEY_RIGHT):
+                self.relative(1 if c == curses.KEY_RIGHT else -1)
+            elif isinstance(c, str) and c in "123456789" and int(c) <= len(self.labels):
+                self.switch(int(c) - 1)
+            elif c in (curses.KEY_F1, "?"):
+                self.help()
             else:
                 app.key(self, c)
+        return 0
 
 
 def flatten(node):
@@ -204,7 +464,6 @@ def flatten(node):
 
 class Application:
     title = "Terminal"
-    footer = " Tab move   Enter edit/select   F5 refresh   q quit"
 
     def __init__(self, session):
         self.session = session
@@ -223,7 +482,14 @@ class Application:
         self.nodes = list(flatten(data["root"])) if "root" in data else []
         self.filters = {}
         self.tables = {}
-        self.title = self.nav.get("route") or "Terminal"
+        self.title = next(
+            (
+                m["text"]
+                for m in self.nav.get("menu", [])
+                if m.get("path") and m["path"] == self.nav.get("route")
+            ),
+            self.nav.get("route") or "Terminal",
+        )
         self.notice = data.get("error", "")
         if data.get("sign_in"):
             self.notice = "Protected page. Open with hug ui --sign-in."
@@ -259,7 +525,7 @@ class Application:
         data = self.request(action, **kwargs)
         if "root" in data or "project" in data:
             self.open(data)
-            screen.index = 0
+            screen.index = screen.top = 0
         else:
             screen.message = data.get("error", "Cannot open selection.")
 
@@ -401,7 +667,22 @@ class Application:
             return
         if self.nav.get("back"):
             s.button("Back", self.go, s, "back")
-        for node in self.nav.get("menu", []) + self.nodes:
+        menu = [item for item in self.nav.get("menu", []) if item.get("path")]
+        if menu:
+            active = next(
+                (
+                    i
+                    for i, item in enumerate(menu)
+                    if item["path"] == self.nav.get("route")
+                ),
+                -1,
+            )
+            s.tabs(
+                [item["text"] for item in menu],
+                active,
+                lambda i: self.go(s, "navigate", path=menu[i]["path"]),
+            )
+        for node in self.nodes:
             kind = node["kind"]
             if kind == "form":
                 self.form(s, node)
