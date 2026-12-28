@@ -335,21 +335,20 @@ class _Pane extends StatelessWidget {
         : VisualDesign.path(VisualGroups(canvas.blocks).display(), selected);
     final site = canvas.pageSite;
     final explicit = siteOverrides(site);
-    final layers = <Data>[
-      ...canvas.layers,
-      if (explicit.isNotEmpty)
-        {
-          'scope': 'hug.site',
-          'rules': {'shared': explicit},
-        },
-      if (chain != null)
-        for (final step in chain)
-          if (step.node['style'] != null)
-            {
-              'scope': step.node['label'] ?? step.node['id'],
-              'rules': step.node['style'],
-            },
-    ];
+    final layers = VisualDesign.styleLayers(
+      [
+        ...canvas.layers,
+        if (explicit.isNotEmpty)
+          {
+            'scope': 'hug.site',
+            'rules': {'shared': explicit},
+          },
+      ],
+      [
+        if (chain != null)
+          for (final step in chain) step.node,
+      ],
+    );
     final values = traceSources(layers, options.axes);
     final field = canvas.selected?.split('/').elementAtOrNull(1);
     final placement = chain == null

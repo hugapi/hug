@@ -95,6 +95,37 @@ Future<void> menu(WidgetTester t, int pane, String label, String value) async {
 
 void main() {
   testWidgets(
+    'Repeated labels identify the exact winning and inherited layer',
+    (t) async {
+      final host = Host();
+      final outer = host.blocks.single;
+      final inner = outer['children'].first;
+      for (final layer in [outer, inner]) {
+        layer['label'] = 'Shelf';
+        layer['style'] = {
+          'shared': {'spacing': 21},
+        };
+      }
+      await host.mount(t);
+      await t.tap(find.byTooltip('Preview 1 style sources'));
+      await t.pumpAndSettle();
+      expect(find.text('Shelf (layer recent) · shared'), findsOneWidget);
+      expect(
+        find.text('Inherits 21 px from Shelf (layer outer) · shared'),
+        findsOneWidget,
+      );
+      expect(
+        find.bySemanticsLabel(RegExp(r'Shelf \(layer recent\)')),
+        findsOneWidget,
+      );
+      expect(
+        find.bySemanticsLabel(RegExp(r'Shelf \(layer outer\)')),
+        findsOneWidget,
+      );
+    },
+  );
+
+  testWidgets(
     'Style history follows the active preview and leaves the draft alone',
     (t) async {
       final host = Host();

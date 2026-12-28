@@ -59,18 +59,37 @@ class VisualDesign {
     return null;
   }
 
+  // Disambiguate human labels on the selected path, including a block
+  // named after a scope. Keep IDs out of the common unambiguous case.
+  static List<Data> styleLayers(List<Data> scopes, Iterable<Data> nodes) {
+    final labels = <String, int>{};
+    String label(Data node) => node['label'] ?? node['id'];
+    for (final name in [
+      for (final scope in scopes) scope['scope'] as String,
+      for (final node in nodes) label(node),
+    ]) {
+      labels[name] = (labels[name] ?? 0) + 1;
+    }
+    return [
+      ...scopes,
+      for (final node in nodes)
+        if (node['style'] != null)
+          {
+            'scope': labels[label(node)] == 1
+                ? label(node)
+                : '${label(node)} (layer ${node['id']})',
+            'rules': node['style'],
+          },
+    ];
+  }
+
   List<Data> ancestors(String id) {
     final trail = path(complete, id);
-    return [
-      ...layers,
-      if (trail != null)
-        for (final step in trail.take(trail.length - 1))
-          if (step.node['style'] != null)
-            {
-              'scope': step.node['label'] ?? step.node['id'],
-              'rules': step.node['style'],
-            },
-    ];
+    if (trail == null) return layers;
+    return styleLayers(
+      layers,
+      trail.take(trail.length - 1).map((step) => step.node),
+    );
   }
 
   void style(String name, Data values) => edit(() {
