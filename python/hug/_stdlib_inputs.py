@@ -202,6 +202,45 @@ def _fields(module, operations, names, convert, prefix=""):
             _FIELDS[module, prefix + operation, name] = convert
 
 
+def _pairs(rows):
+    if type(rows) is not list:
+        raise ValueError("enter a JSON array of pairs such as [[2, 3], [4, 5]]")
+    for index, row in enumerate(rows, 1):
+        if type(row) is not list or len(row) != 2:
+            raise ValueError(f"row {index} needs exactly two values in a JSON array")
+    return rows
+
+
+def _hex_lines(rows):
+    if type(rows) is not list:
+        raise ValueError('enter a JSON array of hexadecimal lines such as ["410a"]')
+    lines = []
+    for index, row in enumerate(rows, 1):
+        if type(row) is not str:
+            raise ValueError(f"line {index} needs hexadecimal text")
+        try:
+            lines.append(_hex_bytes(row))
+        except ValueError as exc:
+            raise ValueError(f"line {index} — {exc}") from None
+    return lines
+
+
+def _unified(*args):
+    from difflib import unified_diff
+
+    return unified_diff(*args)
+
+
+def _context_diff(*args):
+    from difflib import context_diff
+
+    return context_diff(*args)
+
+
+_fields("itertools", "starmap", "iterable", _pairs)
+_fields("difflib", "diff_bytes", "a b", _hex_lines)
+
+
 # Only fixed operations on data. Never resolve user-provided module paths,
 # attributes or expressions. Check the selection again inside the worker.
 _UNARY = {
@@ -228,7 +267,14 @@ _FUNCTIONS = {
     ("builtins", "map", "func"): _UNARY | _BINARY,
     ("builtins", "filter", "function"): {"None": None, **_PREDICATES},
     ("functools", "reduce", "function"): _BINARY,
+    ("collections", "UserList.sort", "key"): _UNARY,
+    ("difflib", "diff_bytes", "dfunc"): {
+        "unified_diff": _unified,
+        "context_diff": _context_diff,
+    },
     ("itertools", "dropwhile", "predicate"): _PREDICATES,
+    ("itertools", "takewhile", "predicate"): _PREDICATES,
+    ("itertools", "starmap", "function"): _BINARY,
     ("itertools", "filterfalse", "function"): _PREDICATES,
     ("itertools", "accumulate", "func"): _BINARY,
     ("itertools", "groupby", "key"): _UNARY,
@@ -373,7 +419,10 @@ def adapt_field(module, operation, field):
     if rule is None:
         return field
     return dict(
-        field, control="json" if rule in (_context, _normal, _networks) else "text"
+        field,
+        control="json"
+        if rule in (_context, _normal, _networks, _pairs, _hex_lines)
+        else "text",
     )
 
 

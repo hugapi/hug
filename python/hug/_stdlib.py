@@ -705,6 +705,13 @@ def _merge(item, symbols, tree, provenance, exports):
 
 
 _INPUT_HELP = {
+    "itertools": {
+        "starmap": "Apply the selected function to each JSON pair, e.g. [[2, 3], [4, 5]].",
+        "takewhile": "Keep the initial items that satisfy the predicate. Stop at the first false result.",
+    },
+    "difflib": {
+        "diff_bytes": 'Enter a and b as JSON arrays of hexadecimal lines, up to 1024 bytes each, e.g. ["410a", "ff0a"]. Use UTF-8 text for labels and line endings.',
+    },
     "builtins": {
         name: "Paste the 256-byte hex result of bytes.maketrans, or null for deletion only."
         for name in ("bytes.translate", "bytearray.translate")

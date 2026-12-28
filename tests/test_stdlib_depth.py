@@ -283,6 +283,13 @@ class Ambiguous(External, _Base[int]): ...
                 {"key": "str.casefold", "iterable": '["tea","Z","Ana"]'},
                 ["Ana", "tea", "Z"],
             ),
+            (
+                "collections",
+                "UserList.sort",
+                1,
+                {"new.initlist": '["Tea","apple","pear"]', "key": "str.casefold"},
+                {"receiver": ["apple", "pear", "Tea"], "return_value": None},
+            ),
             ("functools", "reduce", 1, {"function": "add", "iterable": "[1,2,3]"}, 6),
             (
                 "itertools",
@@ -356,4 +363,62 @@ class Ambiguous(External, _Base[int]): ...
         override = dict(original, source="override")
         self.assertTrue(_form("builtins", override, {"map": override})["reason"])
         self.assertFalse(permitted("operator", "call"))
-        self.assertFalse(permitted("itertools", "starmap"))
+        self.assertFalse(permitted("operator", "methodcaller"))
+
+    def test_fixed_iterators_validate_all_rows_and_bound_the_preview(self):
+        import json
+
+        def pairs(rows, function="subtract"):
+            return self.invoke(
+                "itertools", "starmap", function=function, iterable=json.dumps(rows)
+            )
+
+        self.assertEqual(pairs([[7, 3], [4, 6]])["result"], [4, -2])
+        form = self.app.current[1]["starmap"]
+        self.assertIn("[[2, 3]", form["doc"])
+        self.assertEqual(form["parameters"][1]["control"], "json")
+        self.assertIn("listed", pairs([], "open")["error"])
+        self.assertIn("listed", pairs([], "str.strip")["error"])
+        self.assertIn("pairs", pairs({})["error"])
+        rows = [[1, 2]] * 60
+        for invalid in ("ab", [1], [1, 2, 3], {"x": 1, "y": 2}):
+            self.assertIn("row 61", pairs(rows + [invalid])["error"])
+        reply = pairs(rows)
+        self.assertEqual(reply["result"], [-1] * 50)
+        self.assertTrue(reply["truncated"])
+
+        def prefix(predicate):
+            return self.invoke(
+                "itertools",
+                "takewhile",
+                predicate=predicate,
+                iterable='["a","ß","1","b"]',
+            )
+
+        self.assertIn("listed", prefix("str.format")["error"])
+        self.assertEqual(prefix("str.isalpha")["result"], ["a", "ß"])
+
+    def test_byte_diff_converts_lines_without_decoding_or_opening_labels(self):
+        import difflib
+
+        def compare(method, lines='["ff0a"]'):
+            return self.invoke(
+                "difflib",
+                "diff_bytes",
+                dfunc=method,
+                a='["410a"]',
+                b=lines,
+                fromfile="été",
+                tofile="new",
+            )
+
+        for function in (difflib.unified_diff, difflib.context_diff):
+            expected = difflib.diff_bytes(
+                function, [b"A\n"], [b"\xff\n"], "été".encode(), b"new"
+            )
+            self.assertEqual(
+                compare(function.__name__)["result"], list(map(repr, expected))
+            )
+        self.assertIn("listed", compare("difflib.ndiff")["error"])
+        for lines in ('["41", 2]', '["41", "fg"]', '["41", "' + "00" * 1025 + '"]'):
+            self.assertIn("b — line 2", compare("unified_diff", lines)["error"])

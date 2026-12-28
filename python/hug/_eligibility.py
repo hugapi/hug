@@ -75,7 +75,7 @@ _EXPORTS = {
     "dataclasses": "is_dataclass",
     "datetime": "date datetime time timedelta timezone",
     "decimal": "Decimal Context",
-    "difflib": "Differ HtmlDiff SequenceMatcher IS_CHARACTER_JUNK IS_LINE_JUNK get_close_matches ndiff unified_diff context_diff restore",
+    "difflib": "Differ HtmlDiff SequenceMatcher IS_CHARACTER_JUNK IS_LINE_JUNK get_close_matches ndiff unified_diff context_diff diff_bytes restore",
     "dis": "pretty_flags",
     "doctest": "script_from_examples",
     # Fixed RFC 2047 transforms, never the charset-selecting decoder.
@@ -142,7 +142,7 @@ _EXPORTS = {
     ),
     "itertools": (
         "accumulate batched chain combinations combinations_with_replacement "
-        "compress count cycle dropwhile filterfalse groupby islice pairwise permutations product repeat tee zip_longest"
+        "compress count cycle dropwhile filterfalse groupby islice pairwise permutations product repeat starmap takewhile tee zip_longest"
     ),
     "json": "loads dumps",
     "json.decoder": "JSONDecoder",
