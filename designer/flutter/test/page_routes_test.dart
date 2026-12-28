@@ -104,95 +104,142 @@ Future<void> openPages(WidgetTester t, Data change, {bool back = false}) async {
 }
 
 void main() {
-  for (final outcome in ['ready', 'revision', 'guard', 'scope', 'recovery']) {
-    testWidgets(
-      'Separate protected link review requires both saved routes · $outcome',
-      (t) async {
-        var inventory = 0;
-        final opened = <int>[];
-        Future<Data> request(Data msg) async {
-          if (msg['op'] == 'actors') {
-            inventory++;
-            if (inventory > 1 && outcome == 'scope')
-              return {'targets': (catalog['targets'] as List).take(2).toList()};
-            if (inventory > 1 && outcome == 'recovery')
-              return {
-                ...catalog,
-                'recovery': [<String, dynamic>{}],
-              };
-            return catalog;
-          }
-          expect(msg['op'], 'open');
-          final id = msg['target'] as int;
-          opened.add(id);
-          final destination = id == 5;
-          final selected = destination ? later : home;
-          return {
-            'name': selected['name'],
-            'settings': 'app.py',
-            if (!destination || outcome != 'guard')
-              'actor': {
-                'name': destination ? 'check' : 'first',
-                'path': 'policy.py',
-                'line': 8,
+  for (final shared in [false, true]) {
+    final reviewLabel = shared
+        ? 'Review separate sign-in · /later'
+        : 'Review separate sign-in';
+    for (final outcome in [
+      'ready',
+      'revision',
+      'guard',
+      'scope',
+      'recovery',
+      'moved',
+      if (shared) 'missing',
+    ]) {
+      testWidgets(
+        'Separate protected link review requires both saved routes · $outcome · shared=$shared',
+        (t) async {
+          var inventory = 0;
+          final opened = <int>[];
+          Future<Data> request(Data msg) async {
+            if (msg['op'] == 'actors') {
+              inventory++;
+              if (inventory > 1 && outcome == 'scope')
+                return {
+                  'targets': (catalog['targets'] as List).take(2).toList(),
+                };
+              if (inventory > 1 && outcome == 'recovery')
+                return {
+                  ...catalog,
+                  'recovery': [<String, dynamic>{}],
+                };
+              return catalog;
+            }
+            expect(msg['op'], 'open');
+            final id = msg['target'] as int;
+            opened.add(id);
+            final destination = id == 5;
+            final selected = destination ? later : home;
+            return {
+              'name': selected['name'],
+              'settings': 'app.py',
+              if (!destination || outcome != 'guard')
+                'actor': {
+                  'name': destination ? 'check' : 'first',
+                  'path': 'policy.py',
+                  'line': 8,
+                },
+              'revision': destination && outcome == 'revision'
+                  ? 'new'
+                  : 'original',
+              if (!destination &&
+                  shared &&
+                  !(inventory > 1 && outcome == 'missing'))
+                'sections': [
+                  {
+                    'name': 'guide',
+                    'line': 2,
+                    'root': {
+                      'kind': 'column',
+                      'children': [link, link],
+                    },
+                  },
+                ],
+              'site_routes': [
+                {...home, 'guarded': true},
+                {...later, 'guarded': true},
+              ],
+              'page': {
+                'route': selected['route'],
+                'root': destination
+                    ? {'kind': 'column', 'children': []}
+                    : {
+                        'kind': 'column',
+                        'children': [
+                          if (inventory > 1 && outcome == 'moved')
+                            {'kind': 'column', 'children': []},
+                          if (shared)
+                            {
+                              'kind': 'section',
+                              'properties': {
+                                'section': {'value': 'guide'},
+                              },
+                            }
+                          else
+                            link,
+                        ],
+                      },
               },
-            'revision': destination && outcome == 'revision'
-                ? 'new'
-                : 'original',
-            'site_routes': [
-              {...home, 'guarded': true},
-              {...later, 'guarded': true},
-            ],
-            'page': {
-              'route': selected['route'],
-              'root': destination ? {'kind': 'column', 'children': []} : link,
-            },
-          };
-        }
+            };
+          }
 
-        await t.pumpWidget(
-          MaterialApp(
-            home: Builder(
-              builder: (context) => Scaffold(
-                body: TextButton(
-                  onPressed: () =>
-                      editPages(context, request, catalog, target: 3),
-                  child: const Text('Open'),
+          await t.pumpWidget(
+            MaterialApp(
+              home: Builder(
+                builder: (context) => Scaffold(
+                  body: TextButton(
+                    onPressed: () =>
+                        editPages(context, request, catalog, target: 3),
+                    child: const Text('Open'),
+                  ),
                 ),
               ),
             ),
-          ),
-        );
-        await tap(t, 'Open');
-        expect(find.textContaining('Design later'), findsNothing);
-        await tap(t, 'Review separate sign-in');
-        expect(
-          opened,
-          outcome == 'recovery'
-              ? [3]
-              : outcome == 'scope'
-              ? [3, 3]
-              : [3, 3, 5],
-        );
-        if (outcome == 'ready') {
-          expect(find.text('Provider check · policy.py'), findsOneWidget);
-          expect(
-            find.descendant(
-              of: find.byType(AlertDialog),
-              matching: find.text('Run app'),
-            ),
-            findsOneWidget,
           );
-        } else {
-          expect(find.textContaining('protected link changed'), findsOneWidget);
-          expect(find.text('Provider check · policy.py'), findsNothing);
-        }
-        await tap(t, 'Back to link');
-        expect(find.text('Review separate sign-in'), findsOneWidget);
-      },
-    );
+          await tap(t, 'Open');
+          expect(find.textContaining('Design later'), findsNothing);
+          await tap(t, reviewLabel);
+          expect(
+            opened,
+            outcome == 'recovery'
+                ? [3]
+                : ['scope', 'moved', 'missing'].contains(outcome)
+                ? [3, 3]
+                : [3, 3, 5],
+          );
+          if (outcome == 'ready') {
+            expect(find.text('Provider check · policy.py'), findsOneWidget);
+            expect(
+              find.descendant(
+                of: find.byType(AlertDialog),
+                matching: find.text('Run app'),
+              ),
+              findsOneWidget,
+            );
+          } else {
+            expect(
+              find.textContaining('protected link changed'),
+              findsOneWidget,
+            );
+            expect(find.text('Provider check · policy.py'), findsNothing);
+          }
+          await tap(t, 'Back to link');
+          expect(find.text(reviewLabel), findsOneWidget);
+        },
+      );
+    }
   }
-
   testWidgets(
     'Repeated links stay in the selected package and focus the chosen source',
     (t) async {

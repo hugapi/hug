@@ -102,6 +102,27 @@ Set<String> _sectionPaths(Data root) => {
       if (_property(layer.node, 'path') case final String path) path,
 };
 
+typedef _LinkLocation = ({String address, String? section});
+
+bool _stillLinks(Data source, _LinkLocation location, String route) {
+  for (final layer in _layers(source['page']['root'])) {
+    if (_address(layer.path) != location.address) continue;
+    final node = layer.node;
+    if (location.section == null) {
+      return node['kind'] == 'link' && _routeOf(node) == route;
+    }
+    if (node['kind'] != 'section' ||
+        _property(node, 'section') != location.section)
+      return false;
+    final definitions = _items(source['sections'])
+        .where((s) => s['name'] == location.section);
+    return definitions.length == 1 &&
+        definitions.single['root'] is Data &&
+        _sectionPaths(definitions.single['root']).contains(route);
+  }
+  return false;
+}
+
 class _PageRoutes {
   const _PageRoutes(
     this.doc,
@@ -185,6 +206,7 @@ class _PageRoutes {
     String file,
     _FixedPage origin,
     _FixedPage target,
+    _LinkLocation location,
   ) async {
     const stale = FormatException(
       'The protected link changed. Refresh the page before reviewing it again.',
@@ -221,7 +243,8 @@ class _PageRoutes {
     if (source['name'] != origin.name ||
         source['page']?['route'] != origin.route ||
         (source['actor'] != null) != (doc['actor'] != null) ||
-        !matches(source))
+        !matches(source) ||
+        !_stillLinks(source, location, target.route))
       throw stale;
     final next = await request({'op': 'open', 'target': target.target});
     if (next['name'] != target.name ||
@@ -238,8 +261,9 @@ class _PageRoutes {
     String file,
     _FixedPage origin,
     _FixedPage target,
+    _LinkLocation location,
   ) {
-    late final check = _verifyDestination(file, origin, target);
+    late final check = _verifyDestination(file, origin, target, location);
     return showDialog<void>(
       context: context,
       builder: (dialog) => AlertDialog(
@@ -293,46 +317,9 @@ class _PageRoutes {
       address,
     );
     if (visit == null) {
-      // This is a distinct editor command, never live page navigation.
-      if (node['kind'] != 'link' ||
-          doc['site_error'] != null ||
-          doc['site_repair'] != null)
-        return null;
-      final entries = pages.where(
-        (p) => p['target'] == selected && p['removed'] != true,
-      );
-      if (entries.length != 1) return null;
-      final file = entries.single['file'];
-      final current = doc['page']['route'];
-      if (file is! String ||
-          !_sameFile(doc, file) ||
-          current is! String ||
-          current == path ||
-          doc['revision'] is! String)
-        return null;
-      final origin = _fixedPage(
-        doc,
-        pages,
-        file,
-        current,
-        guarded: doc['actor'] != null,
-      );
-      final target = _fixedPage(doc, pages, file, path, guarded: true);
-      if (origin == null ||
-          origin.target != selected ||
-          origin.name != doc['name'] ||
-          target == null)
-        return null;
-      return Align(
-        alignment: Alignment.centerLeft,
-        child: Builder(
-          builder: (context) => TextButton.icon(
-            icon: const Icon(Icons.lock_outline),
-            label: const Text('Review separate sign-in'),
-            onPressed: () => _reviewGuarded(context, file, origin, target),
-          ),
-        ),
-      );
+      return node['kind'] == 'link'
+          ? _guardedLink(path, (address: address, section: null))
+          : null;
     }
     return Align(
       alignment: Alignment.centerLeft,
@@ -340,6 +327,54 @@ class _PageRoutes {
         onPressed: () => follow(visit),
         icon: const Icon(Icons.arrow_forward),
         label: Text('Design ${visit.name} · $path'),
+      ),
+    );
+  }
+
+  // This is a distinct editor command, never live page navigation.
+  Widget? _guardedLink(String path, _LinkLocation location) {
+    if (doc['site_error'] != null ||
+        doc['site_repair'] != null ||
+        doc['revision'] is! String ||
+        (doc['revision'] as String).isEmpty)
+      return null;
+    final entries = pages.where(
+      (p) => p['target'] == selected && p['removed'] != true,
+    );
+    if (entries.length != 1) return null;
+    final file = entries.single['file'];
+    final current = doc['page']['route'];
+    if (file is! String ||
+        !_sameFile(doc, file) ||
+        current is! String ||
+        current == path)
+      return null;
+    final origin = _fixedPage(
+      doc,
+      pages,
+      file,
+      current,
+      guarded: doc['actor'] != null,
+    );
+    final target = _fixedPage(doc, pages, file, path, guarded: true);
+    if (origin == null ||
+        origin.target != selected ||
+        origin.name != doc['name'] ||
+        target == null)
+      return null;
+    return Align(
+      alignment: Alignment.centerLeft,
+      child: Builder(
+        builder: (context) => TextButton.icon(
+          icon: const Icon(Icons.lock_outline),
+          label: Text(
+            location.section == null
+                ? 'Review separate sign-in'
+                : 'Review separate sign-in · $path',
+          ),
+          onPressed: () =>
+              _reviewGuarded(context, file, origin, target, location),
+        ),
       ),
     );
   }
@@ -358,6 +393,9 @@ class _PageRoutes {
           icon: const Icon(Icons.arrow_forward),
           label: Text('Design ${visit.name} · $path'),
         );
+      } else if (definition['name'] case final String name) {
+        final button = _guardedLink(path, (address: address, section: name));
+        if (button != null) yield button;
       }
     }
   }
