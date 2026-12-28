@@ -987,7 +987,8 @@ class _RecentState extends State<_Recent> {
           )
         else if (_rows == null)
           _stale ? const SizedBox.shrink() : const LinearProgressIndicator()
-        else if (widget.node['automatic'] == true)
+        else if (widget.node['automatic'] == true ||
+            widget.node['presentation'] != null)
           Padding(
             padding: const EdgeInsets.only(top: 8),
             child: HugRecords(

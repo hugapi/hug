@@ -101,6 +101,14 @@ def _still_png(data):
     return None
 
 
+class _TableNode(dict):
+    """Retain exact column names for local comparison, outside the JSON payload."""
+
+    def __init__(self, columns, data):
+        super().__init__(data)
+        self.names = list(columns)
+
+
 class Session:
     """Only selected placements are addressable. Python callables stay in the worker."""
 
@@ -340,26 +348,29 @@ class Session:
                 edit = edits[0] if edits else None
                 defaults = {name: default for name, _, default in filters}
                 self.tables[key] = read, columns, limit, edit, defaults
-                return {
-                    "kind": kind,
-                    "id": key,
-                    "title": title(key),
-                    "columns": list(map(title, columns)),
-                    "refresh": refresh,
-                    **({"invalidate": invalidate} if invalidate else {}),
-                    **({"check_changes": True} if key in self.channels else {}),
-                    "every": every,
-                    "filters": [
-                        {
-                            "name": name,
-                            "label": title(name),
-                            "choices": choices,
-                            "default": default,
-                        }
-                        for name, choices, default in filters
-                    ],
-                    **({"edit": edit} if edit else {}),
-                }
+                return _TableNode(
+                    columns,
+                    {
+                        "kind": kind,
+                        "id": key,
+                        "title": title(key),
+                        "columns": list(map(title, columns)),
+                        "refresh": refresh,
+                        **({"invalidate": invalidate} if invalidate else {}),
+                        **({"check_changes": True} if key in self.channels else {}),
+                        "every": every,
+                        "filters": [
+                            {
+                                "name": name,
+                                "label": title(name),
+                                "choices": choices,
+                                "default": default,
+                            }
+                            for name, choices, default in filters
+                        ],
+                        **({"edit": edit} if edit else {}),
+                    },
+                )
             raise Unsupported(
                 "Flutter tables need explicit public columns. "
                 "Use hug dev for a semantic HTML page."
@@ -1884,7 +1895,20 @@ def _style(root, appearance, page=None):
             else:
                 pending.extend(node.get("children", ()))
         for key, node in controls.items():
-            node["style"] = placements[key]["rules"]
+            placement = placements[key]
+            if (view := placement.get("result")) is not None:
+                if (
+                    not isinstance(node, _TableNode)
+                    or node.names != placement.get("columns")
+                    or node.get("edit") is not None
+                ):
+                    raise Unsupported(
+                        "Review this result view. It needs a read-only table with "
+                        "the same public columns in the same order."
+                    )
+                node.update(field_names=node.names, presentation=view)
+            if placement["rules"]:
+                node["style"] = placement["rules"]
 
 
 def _page_argument(presentation, route, raw, focus):

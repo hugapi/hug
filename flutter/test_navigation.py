@@ -58,6 +58,40 @@ class PageNavigation(unittest.TestCase):
         bridge["InstalledBridge"].setUp(self)
         self.source.write_text(APP)
 
+    def test_keyed_table_uses_raw_names_without_changing_reads(self):
+        self.source.write_text("""import hug
+from pathlib import Path
+
+def activities(cursor=None, limit=5):
+    Path("calls").touch()
+    return hug.Page([{"entry_name": "Sketch", "author": "Kim"}])
+
+@hug.page("/")
+def home():
+    return hug.table(activities, columns=["entry_name", "author"])
+""")
+        (
+            self.root / "hug.layout.toml"
+        ).write_text("""[appearance."file.py:home/activities"]
+version = 1
+rules = {}
+columns = ["entry_name", "author"]
+result = { wide = { kind = "table" }, narrow = { kind = "cards", title = "entry_name" } }
+""")
+        self.start("file.py")
+        table = self.send(OPEN)["root"]
+        self.assertEqual(table["id"], "activities")
+        self.assertEqual(table["columns"], ["Entry Name", "Author"])
+        self.assertEqual(table["field_names"], ["entry_name", "author"])
+        self.assertEqual(table["presentation"]["narrow"]["kind"], "cards")
+        self.assertNotIn("automatic", table)
+        self.assertFalse(self.calls.exists())
+        self.assertEqual(
+            self.send({"action": "read", "id": "activities"})["rows"],
+            [["Sketch", "Kim"]],
+        )
+        self.assertTrue(self.calls.exists())
+
     def test_shipping_site_returns_to_a_working_quote(self):
         shipping = Path(__file__).resolve().parents[1] / "examples/shipping"
         for filename in ("app.py", "file.py"):

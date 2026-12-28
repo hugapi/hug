@@ -109,6 +109,26 @@ wide = { kind = "table", fields = ["timestamp", "title"] }
                 runtime._style(root, appearance, "desk")
             self.assertNotIn("style", target)
 
+    def test_keyed_result_rejects_changed_columns_forms_and_row_editors(self):
+        columns = ["entry_name", "author"]
+        layer = {"rules": {}, "columns": columns, "result": {"wide": {"kind": "table"}}}
+        appearance = {"placements": {"home": {"entries": layer}}}
+        for node in (
+            {"kind": "form", "id": "entries"},
+            runtime._TableNode(
+                ["author", "entry_name"], {"kind": "table", "id": "entries"}
+            ),
+            runtime._TableNode(
+                ["entry_Name", "author"], {"kind": "table", "id": "entries"}
+            ),
+            runtime._TableNode(
+                columns, {"kind": "table", "id": "entries", "edit": {"id": "fix"}}
+            ),
+        ):
+            with self.assertRaisesRegex(runtime.Unsupported, "read-only table"):
+                runtime._style(node, appearance, "home")
+            self.assertNotIn("presentation", node)
+
     def test_inferred_activity_controls_keep_bindings_and_visibility(self):
         session = self.open()
         nodes = session.respond({"action": "open"})["root"]["children"]
