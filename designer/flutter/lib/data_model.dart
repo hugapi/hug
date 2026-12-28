@@ -10,9 +10,12 @@ class DataModel extends StatelessWidget {
     this.groups = const [],
     this.module,
     this.onLabel,
+    this.links = const [],
+    this.onLink,
     required this.collections,
   });
-  final List<Data> records, collections, groups;
+  final List<Data> records, collections, groups, links;
+  final ValueChanged<Data>? onLink;
   final String? module;
   final void Function(String, String, String)? onLabel;
   @override
@@ -21,7 +24,15 @@ class DataModel extends StatelessWidget {
     label: const Text('Data model'),
     onPressed: () => showDialog<void>(
       context: context,
-      builder: (_) => _Records(records, collections, groups, onLabel, module),
+      builder: (_) => _Records(
+        records,
+        collections,
+        groups,
+        onLabel,
+        module,
+        links,
+        onLink,
+      ),
     ),
   );
 }
@@ -33,8 +44,11 @@ class _Records extends StatefulWidget {
     this.groups,
     this.onLabel,
     this.module,
+    this.links,
+    this.onLink,
   );
-  final List<Data> records, collections, groups;
+  final List<Data> records, collections, groups, links;
+  final ValueChanged<Data>? onLink;
   final String? module;
   final void Function(String, String, String)? onLabel;
   @override
@@ -90,6 +104,11 @@ class _RecordsState extends State<_Records> {
 
   Widget field(Data f) {
     final name = f['name'], relation = f['relation'], target = f['target'];
+    final links = widget.links
+        .where(
+          (choice) => choice['record'] == selected && choice['field'] == name,
+        )
+        .toList();
     final description = switch (relation) {
       'reference' => 'Linked ID · label ${f["label"] ?? "unknown"}',
       'embedded' => 'Embedded value',
@@ -119,6 +138,15 @@ class _RecordsState extends State<_Records> {
               if (f['archived'] != null) 'archive flag ${f["archived"]}',
             ].join(' · '),
           ),
+          if (widget.onLink != null && links.isNotEmpty)
+            _LinkOptions((record: selected, field: name), links, (choice) {
+              if (!mounted ||
+                  selected != choice['record'] ||
+                  ModalRoute.of(context)?.isCurrent != true)
+                return;
+              Navigator.pop(context);
+              widget.onLink!(choice);
+            }),
           if (relation == 'reference')
             Text(
               f['optional'] == true
@@ -245,6 +273,134 @@ class _RecordsState extends State<_Records> {
         TextButton(
           onPressed: () => Navigator.pop(context),
           child: const Text('Close'),
+        ),
+      ],
+    );
+  }
+}
+
+typedef _LinkOrigin = ({String record, String field});
+
+/// A gesture selects only an offered reference. Source review stays with
+/// the caller, just as it does for changing an existing label.
+class _LinkOptions extends StatelessWidget {
+  const _LinkOptions(this.origin, this.choices, this.review);
+  final _LinkOrigin origin;
+  final List<Data> choices;
+  final ValueChanged<Data> review;
+
+  Widget target(
+    Data choice,
+    VoidCallback select, {
+    bool first = false,
+    Color? highlight,
+  }) {
+    final uses = (choice['uses'] as List?) ?? const [];
+    final alias = choice['alias'];
+    final archived = choice['archived'];
+    return Column(
+      mainAxisSize: MainAxisSize.min,
+      crossAxisAlignment: CrossAxisAlignment.start,
+      children: [
+        OutlinedButton(
+          autofocus: first,
+          style: highlight != null
+              ? OutlinedButton.styleFrom(
+                  side: BorderSide(color: highlight, width: 3),
+                )
+              : null,
+          onPressed: select,
+          child: Text('${choice['target']} · ${choice['label']}'),
+        ),
+        Text('Use $alias'),
+        if (archived != null) Text('Archive flag $archived'),
+        if (uses.isNotEmpty) Text('Also used by ${uses.join(', ')}'),
+      ],
+    );
+  }
+
+  Future<void> choose(BuildContext context) async {
+    final selection = await showDialog<Data>(
+      context: context,
+      builder: (dialog) => AlertDialog(
+        scrollable: true,
+        title: Text('Link ${origin.record}.${origin.field}'),
+        content: Column(
+          mainAxisSize: MainAxisSize.min,
+          crossAxisAlignment: CrossAxisAlignment.start,
+          spacing: 10,
+          children: [
+            const Text(
+              'Choose an existing reference to review the Python change. No records are read or changed.',
+            ),
+            for (final choice in choices)
+              target(
+                choice,
+                () => Navigator.pop(dialog, choice),
+                first: identical(choice, choices.first),
+              ),
+          ],
+        ),
+        actions: [
+          TextButton(
+            onPressed: () => Navigator.pop(dialog),
+            child: const Text('Cancel'),
+          ),
+        ],
+      ),
+    );
+    if (context.mounted && selection != null) review(selection);
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final label = 'Link ${origin.field}';
+    return Column(
+      mainAxisSize: MainAxisSize.min,
+      crossAxisAlignment: CrossAxisAlignment.start,
+      children: [
+        const Text('Drag to a reference or select one to review.'),
+        Wrap(
+          spacing: 16,
+          runSpacing: 6,
+          children: [
+            Draggable<_LinkOrigin>(
+              data: origin,
+              maxSimultaneousDrags: 1,
+              dragAnchorStrategy: pointerDragAnchorStrategy,
+              feedback: Material(
+                elevation: 4,
+                child: SizedBox(
+                  width: 180,
+                  child: Padding(
+                    padding: const EdgeInsets.all(10),
+                    child: Text(
+                      label,
+                      maxLines: 2,
+                      overflow: TextOverflow.ellipsis,
+                    ),
+                  ),
+                ),
+              ),
+              child: TextButton.icon(
+                onPressed: () => choose(context),
+                icon: const Icon(Icons.drag_indicator),
+                label: Text(label),
+              ),
+            ),
+            for (final choice in choices)
+              DragTarget<_LinkOrigin>(
+                onWillAcceptWithDetails: (drag) => drag.data == origin,
+                onAcceptWithDetails: (_) => review(choice),
+                builder: (context, hits, _) => target(
+                  choice,
+                  () => review(choice),
+                  highlight: hits.isEmpty
+                      ? null
+                      : Theme.of(context).colorScheme.primary,
+                ),
+              ),
+          ],
         ),
       ],
     );
