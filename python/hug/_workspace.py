@@ -270,7 +270,7 @@ def _dispatch(session, objects, message):
 
 
 def _serve(fd):
-    from ._object_description import SelectionError
+    from ._object_description import ArgumentShapeError, SelectionError
     from ._objects import (
         CallFailed,
         ObjectSession,
@@ -302,6 +302,7 @@ def _serve(fd):
                 from ._presentation_objects import type_name
 
                 if type(exc) in (
+                    ArgumentShapeError,
                     CallFailed,
                     OneTimeRequired,
                     SensitiveInput,

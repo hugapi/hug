@@ -580,7 +580,7 @@ class ObjectSession:
                 if _consequential(module, name, receiver):
                     raise OneTimeRequired()
                 raise PermissionError("Approve this callable once or for this session.")
-            from ._object_description import selection, validate_revision
+            from ._object_description import check_shape, selection, validate_revision
 
             selected = selection(self, key, running=True)
             validate_revision(selected, revision, args, kwargs)
@@ -623,6 +623,7 @@ class ObjectSession:
             if self._source_size + size > 2 * 1024**2:
                 raise ValueError("Session source is too large. Export and reset first.")
             target, grant = self._resolve(key, approval, len(args), selected)
+            check_shape(target, args, kwargs, reviewed=replay == "review")
             operation = f"{prefix}.{name}"
             try:
                 result = target(

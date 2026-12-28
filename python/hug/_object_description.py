@@ -32,6 +32,68 @@ class SelectionError(ValueError):
         )
 
 
+class ArgumentShapeError(TypeError):
+    def __init__(self):
+        super().__init__(
+            "Arguments do not fit the callable. Check required, positional and keyword inputs. "
+            "The callable was not run."
+        )
+
+
+def check_shape(target, args, kwargs, *, reviewed):
+    """After approval, check only the actual entry point, never a wrapped signature."""
+    count = len(args)
+    if type(target) is types.BuiltinFunctionType and reviewed:
+        try:
+            signature = inspect.signature(target)
+        except (TypeError, ValueError):
+            return  # Many native callables have no complete text signature.
+        try:
+            signature.bind(*args, **kwargs)
+        except TypeError:
+            raise ArgumentShapeError() from None
+        return
+    if type(target) is types.MethodType:
+        target = target.__func__
+        count += 1
+    elif (
+        type(target) is type
+        and inspect.getattr_static(target, "__new__") is object.__new__
+    ):
+        target = inspect.getattr_static(target, "__init__")
+        count += 1
+    if type(target) is not types.FunctionType:
+        return
+
+    # Read names and counts only. inspect.signature on a Python function can
+    # follow a decorator, honor an unrelated __signature__ or run annotations.
+    code = target.__code__
+    n = code.co_argcount
+    positional = code.co_varnames[:n]
+    keyword_only = code.co_varnames[n : n + code.co_kwonlyargcount]
+    defaults = target.__defaults__
+    required = n - (tuple.__len__(defaults) if defaults is not None else 0)
+    optional = target.__kwdefaults__
+    if optional is not None and type(optional) is not dict:
+        return
+    names = set(kwargs)
+    if (
+        (count > n and not code.co_flags & inspect.CO_VARARGS)
+        or count < min(required, code.co_posonlyargcount)
+        or names.intersection(positional[code.co_posonlyargcount : count])
+        or not names.issuperset(positional[count:required])
+        or any(
+            k not in names and (optional is None or k not in optional)
+            for k in keyword_only
+        )
+        or (
+            not code.co_flags & inspect.CO_VARKEYWORDS
+            and names.difference(positional[code.co_posonlyargcount :], keyword_only)
+        )
+    ):
+        raise ArgumentShapeError()
+
+
 def _catalog(module, name, snapshot):
     external = module.partition(".")[0] not in sys.stdlib_module_names
     try:

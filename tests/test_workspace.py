@@ -325,6 +325,21 @@ class WorkspaceTests(unittest.TestCase):
                 )["ok"]
             )
 
+    def test_native_shape_refusal_keeps_the_script_complete(self):
+        token = self.send("call", module="builtins", name="list", approval="once")[
+            "result"
+        ]["token"]
+        append = {"op": "invoke", "token": token, "name": "append"}
+        before = self.send("source")
+        for bad in ({"args": []}, {"args": [1, 2]}, {"kwargs": {"object": 1}}):
+            reply = self.worker.request({**append, **bad, "approval": "session"})
+            self.assertFalse(reply["ok"])
+            self.assertIn("not run", reply["error"])
+            self.assertEqual(self.send("source"), before)
+        self.assertFalse(self.worker.request(dict(append, args=[1]))["ok"])
+        self.send(**append, args=[1], approval="once")
+        self.assertIn(".append(1)", self.send("source")["source"])
+
     def test_scope_and_grants(self):
         request = {
             "op": "call",

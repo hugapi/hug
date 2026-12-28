@@ -208,6 +208,31 @@ class ObjectTests(unittest.TestCase):
         self.assertNotIn("injected", str(self.session.history()))
         compile(prefix, "<prefix>", "exec")
 
+    def test_argument_shape_is_checked_without_grant_or_history(self):
+        s = self.session
+        t = self.call(__name__, "Probe")
+        script = s.source()
+        for args, kwargs in (
+            ([], {"item": 1, "flag": True}),
+            ([1], {}),
+            ([1, 2], {"more": 3, "flag": False}),
+            ([1, 2, 3], {"flag": True}),
+            ([1], {"flag": True, "other": 4}),
+        ):
+            with self.assertRaisesRegex(TypeError, "not run"):
+                s.invoke(t, "accept", args, kwargs, approval="session")
+            self.assertEqual(s.source(), script)
+            self.assertEqual(len(s.history()), 1)
+        self.assertEqual(s.value(t).count, 0)
+        with self.assertRaises(PermissionError):
+            s.invoke(t, "accept", [1], {"flag": False})
+        self.invoke(t, "accept", 1, flag=True)
+        self.invoke(t, "accept", 1, 2, flag=False)
+        self.assertEqual(s.value(t).count, 2)
+        # The positional-only name can also appear in **kwargs.
+        answer = self.invoke(t, "flexible", 2, 3, item=4)
+        self.assertEqual(s.value(answer), (2, (3,), {"item": 4}))
+
     def test_approval_scope_and_replacement(self):
         s = self.session
         t = self.call(__name__, "Probe")
@@ -363,6 +388,12 @@ class Probe:
     def computed(self):
         self.count += 1
         return 42
+
+    def accept(self, item, /, more=0, *, flag):
+        self.count += 1
+
+    def flexible(self, item, /, *args, **kwargs):
+        return item, args, kwargs
 
     def malformed(self):
         raise type("Bad\nraise Exception('injected')", (Exception,), {})()

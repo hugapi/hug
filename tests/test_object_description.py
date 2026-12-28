@@ -291,6 +291,34 @@ def create(value=2):
             describe(s, {"token": token, "name": "prop"})
         self.assertEqual(len(s.history()), 1)
 
+    def test_shape_uses_actual_entry_point_without_unwrapping(self):
+        self.file.write_text("""
+from functools import wraps
+def strict(value):
+    raise AssertionError
+@wraps(strict)
+def create(*args, **kwargs):
+    return Child()
+class Child:
+    def __init__(self, *, enabled=True):
+        self.enabled = enabled
+    def act(self, a, /, *, flag):
+        raise TypeError("private body text")
+""")
+        s = self.session
+        with self.assertRaisesRegex(TypeError, "not run"):
+            s.call(self.module, "Child", [1], {}, approval="once")
+        self.assertEqual(s.history(), [])
+        t = s.call(self.module, "create", [], {}, approval="once")
+        with self.assertRaisesRegex(TypeError, "not run"):
+            s.invoke(t, "act", [], {"a": 1, "flag": True}, approval="once")
+        self.assertIn(".create()", s.source())
+        with self.assertRaisesRegex(RuntimeError, "raised TypeError"):
+            s.invoke(t, "act", [1], {"flag": True}, approval="once")
+        with self.assertRaises(RuntimeError):
+            s.source()
+        self.assertNotIn("private body text", s.source(prefix=True))
+
     def test_explicit_dynamic_export_is_once_only(self):
         self.file.write_text("""__all__ = ["factory"]
 def __getattr__(name):
