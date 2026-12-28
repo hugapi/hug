@@ -6,6 +6,8 @@ use ruff_python_parser::Parsed;
 use ruff_text_size::Ranged;
 use std::path::Path;
 
+mod adjacent;
+pub use adjacent::inspect_adjacent;
 mod aliases;
 mod bindings;
 mod bounds;
@@ -756,6 +758,7 @@ fn parameter(
         None
     };
     fields.push(StaticField {
+        type_source: None,
         item_fields: Vec::new(),
         name: name.into(),
         reference: is_reference,

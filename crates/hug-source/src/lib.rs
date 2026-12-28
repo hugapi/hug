@@ -21,8 +21,8 @@ pub use parse::storage;
 pub use parse::{
     actor_provider, ambiguous_module, analyze_editor, analyze_editor_workspace, check, check_text,
     check_with_examples, has_page_declaration, has_page_declaration_from_text, hide_default,
-    inspect_data, local_imports, numeric_page_path, numeric_pages_from_text, pages,
-    pages_from_text, pages_in_workspace, pages_with_actor_in_workspace, script_metadata,
+    inspect_adjacent, inspect_data, local_imports, numeric_page_path, numeric_pages_from_text,
+    pages, pages_from_text, pages_in_workspace, pages_with_actor_in_workspace, script_metadata,
     stable_binding, symbols_from_text, ActorControl, ActorPageLayout, ActorReference, ByteSpan,
     Diagnostic, EditorAnalysis, FieldHover, LayoutNode, LayoutProperty, NumericPage, PageLayout,
     RowEdit, ScriptMetadata, Span, StorageField,
@@ -164,6 +164,8 @@ pub struct Requirement {
 
 #[derive(Clone, Debug, Serialize)]
 pub struct StaticField {
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub type_source: Option<&'static str>,
     #[serde(skip_serializing_if = "Option::is_none")]
     pub requirement: Option<Requirement>,
     /// Bare scalar children of a repeated dataclass, never populated from live rows.
