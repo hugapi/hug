@@ -6571,5 +6571,564 @@
       "tests/test_tui_pty.py::Terminal.test_market_choose_csv_without_sample"
     ],
     "gap": "Requires a POSIX pseudo-terminal."
+  },
+  {
+    "id": "336-entry",
+    "hope": "336",
+    "section": "The smallest useful change",
+    "area": "Terminal",
+    "category": "normative",
+    "description": "Open a named function, a single-form project or the empty-directory search screen from a pseudo-terminal.",
+    "source": [
+      "crates/hug-cli/src/main.rs",
+      "python/hug/tui.py",
+      "python/hug/_tui_explorer.py"
+    ],
+    "suite": "installed",
+    "tests": [
+      "tests/test_tui_pty.py::Terminal.test_bare_project_and_named_form_keep_their_starting_screen"
+    ],
+    "gap": "POSIX starting screens only."
+  },
+  {
+    "id": "329-terminal-tree",
+    "hope": "329",
+    "section": "One description, four hosts",
+    "area": "Discovery",
+    "category": "normative",
+    "description": "Search a nested module by name, honor exclusions, refresh its signature and remove a vanished match without importing or losing the current draft.",
+    "source": [
+      "python/hug/_tui_explorer.py",
+      "python/hug/_launcher.py"
+    ],
+    "suite": "installed",
+    "tests": [
+      "tests/test_terminal_launcher.py::TerminalLauncher.test_search_nested_preview_refresh_and_escape_preserve_the_form"
+    ],
+    "gap": "Terminal controller with a simulated screen."
+  },
+  {
+    "id": "329-terminal-starter",
+    "hope": "329",
+    "section": "Open the application",
+    "area": "Discovery",
+    "category": "normative",
+    "description": "Allow cancellation before creating a starter. Keep saved names across catalog switches within one session and withhold stale launch commands.",
+    "source": [
+      "python/hug/_tui_explorer.py",
+      "python/hug/_launcher.py"
+    ],
+    "suite": "installed",
+    "tests": [
+      "tests/test_terminal_launcher.py::TerminalLauncher.test_starter_saved_across_catalog_switch_but_not_another_session",
+      "tests/test_explorer_terminal.py::TerminalExplorer.test_cancel_starter_review_returns_without_a_create_prompt"
+    ],
+    "gap": "Checks the terminal controller."
+  },
+  {
+    "id": "329-terminal-direct",
+    "hope": "329",
+    "section": "Open the application",
+    "area": "Discovery",
+    "category": "normative",
+    "description": "Keep explicit library launch and the terminal manual shortcut independent of the project catalog.",
+    "source": [
+      "python/hug/_tui_explorer.py",
+      "python/hug/_launcher.py"
+    ],
+    "suite": "installed",
+    "tests": [
+      "tests/test_terminal_launcher.py::TerminalLauncher.test_documentation_and_explicit_launch_do_not_read_the_project"
+    ],
+    "gap": "Checks catalog access from the controller."
+  },
+  {
+    "id": "327-starter-inputs",
+    "hope": "327",
+    "section": "Write the example where the decision lives",
+    "area": "Examples",
+    "category": "normative",
+    "description": "Populate editable starter inputs without invoking the selected function. Cancellation retains the current draft.",
+    "source": [
+      "python/hug/_tui_explorer.py",
+      "python/hug/_explorer.py"
+    ],
+    "suite": "installed",
+    "tests": [
+      "tests/test_terminal_launcher.py::TerminalLauncher.test_editable_examples_never_run_and_cancel_keeps_the_form"
+    ],
+    "gap": "Built-in terminal starters only."
+  },
+  {
+    "id": "336-back",
+    "hope": "336",
+    "section": "Interaction contract",
+    "area": "Terminal",
+    "category": "normative",
+    "description": "Return to the same project review or constructor with the original draft and no automatic invocation.",
+    "source": [
+      "python/hug/_tui_explorer.py",
+      "python/hug/_launcher.py",
+      "python/hug/tui.py"
+    ],
+    "suite": "installed",
+    "tests": [
+      "tests/test_tui_pty.py::Terminal.test_launcher_back_reopens_the_same_module_and_preserves_the_draft",
+      "tests/test_explorer_terminal.py::TerminalExplorer.test_method_back_restores_constructor_draft_without_calling"
+    ],
+    "gap": "Project navigation uses a POSIX pseudo-terminal. Constructor navigation uses a simulated screen."
+  },
+  {
+    "id": "336-hint",
+    "hope": "336",
+    "section": "Interaction contract",
+    "area": "Terminal",
+    "category": "normative",
+    "description": "Offer the object shortcut only where available and keep input editing reachable below long documentation at 38 by 12 cells.",
+    "source": [
+      "python/hug/_tui_explorer.py",
+      "python/hug/tui.py",
+      "python/hug/_tui_objects.py"
+    ],
+    "suite": "installed",
+    "tests": [
+      "tests/test_terminal_workspace.py::TerminalWorkspace.test_reuse_hint_only_appears_where_w_opens_objects",
+      "tests/test_tui_pty.py::Terminal.test_short_object_hints_survive_a_long_docstring"
+    ],
+    "gap": "POSIX. Does not exercise approval at this size."
+  },
+  {
+    "id": "336-browse-variant",
+    "hope": "336",
+    "section": "Interaction contract",
+    "area": "Terminal",
+    "category": "normative",
+    "description": "Keep signature selection reachable from a browse-only overload and allow a return to the first alternative.",
+    "source": [
+      "python/hug/_tui_explorer.py",
+      "python/hug/tui.py",
+      "python/hug/_stdlib_inputs.py"
+    ],
+    "suite": "installed",
+    "tests": [
+      "tests/test_tui_pty.py::Terminal.test_overload_shortcut_stays_available_on_a_read_only_variant"
+    ],
+    "gap": "POSIX filter fixture."
+  },
+  {
+    "id": "336-object-overload",
+    "hope": "336",
+    "section": "Interaction contract",
+    "area": "Terminal",
+    "category": "normative",
+    "description": "Carry the chosen overload into the object form, check required inputs before approval and reject a changed signature instead of reinterpreting the draft.",
+    "source": [
+      "python/hug/_tui_objects.py",
+      "python/hug/_explorer_call.py"
+    ],
+    "suite": "installed",
+    "tests": [
+      "tests/test_terminal_workspace.py::TerminalWorkspace.test_open_keeps_selected_overload_and_checks_empty_inputs",
+      "tests/test_terminal_workspace.py::TerminalWorkspace.test_changed_overload_does_not_reinterpret_library_draft"
+    ],
+    "gap": "Simulated worker and screen."
+  },
+  {
+    "id": "336-record-binding",
+    "hope": "336",
+    "section": "Interaction contract",
+    "area": "Terminal",
+    "category": "normative",
+    "description": "Reject missing or mistyped record keys before approval. Display a live reference by label and send its opaque identity separately.",
+    "source": [
+      "python/hug/_tui_objects.py",
+      "python/hug/_typed_dict.py",
+      "python/hug/_explorer_call.py"
+    ],
+    "suite": "installed",
+    "tests": [
+      "tests/test_terminal_workspace.py::TerminalWorkspace.test_typed_dict_literal_checked_but_binding_is_a_child_reference"
+    ],
+    "gap": "Controller fixture. Does not check a live receiver type."
+  },
+  {
+    "id": "336-nullable-editor",
+    "hope": "336",
+    "section": "Interaction contract",
+    "area": "Terminal",
+    "category": "normative",
+    "description": "Keep omitted, null and false distinct when displaying and editing an optional example input in a narrow field.",
+    "source": [
+      "python/hug/_example_tui.py",
+      "python/hug/tui.py"
+    ],
+    "suite": "installed",
+    "tests": [
+      "tests/test_example_tui_nullable.py::NullableExampleEditor.test_optional_input_shows_value_before_hint_and_edits_raw_json"
+    ],
+    "gap": "Simulated control with a 32-cell label budget."
+  },
+  {
+    "id": "336-repair-result",
+    "hope": "336",
+    "section": "Interaction contract",
+    "area": "Terminal",
+    "category": "normative",
+    "description": "Return to invalid input without another call, retry after correction and forget the displayed answer while keeping the corrected input.",
+    "source": [
+      "python/hug/_tui_explorer.py",
+      "python/hug/_explorer.py"
+    ],
+    "suite": "installed",
+    "tests": [
+      "tests/test_explorer_terminal.py::TerminalExplorer.test_error_offers_input_repair_and_forget_removes_the_visible_result"
+    ],
+    "gap": "Terminal controller."
+  },
+  {
+    "id": "interactive-python-objects-terminal-reuse",
+    "hope": "interactive-python-objects",
+    "section": "Acceptance",
+    "area": "Terminal",
+    "category": "draft",
+    "description": "Bind the retained escaped string by label in a second call, cancel and retry approval, then page through the generated function and cancel without writing.",
+    "source": [
+      "python/hug/_tui_explorer.py",
+      "python/hug/tui.py",
+      "python/hug/_tui_objects.py",
+      "python/hug/_workspace.py",
+      "python/hug/_workflow_function.py"
+    ],
+    "suite": "installed",
+    "tests": [
+      "tests/test_tui_pty.py::Terminal.test_reuse_live_result_across_calls_and_review_on_a_small_screen"
+    ],
+    "gap": "POSIX terminal only. Does not prove identity or mutation in other hosts."
+  },
+  {
+    "id": "interactive-python-objects-terminal-drift",
+    "hope": "interactive-python-objects",
+    "section": "Review and display",
+    "area": "Terminal",
+    "category": "draft",
+    "description": "Revoke terminal method grants on source drift, retain inspection and reset controls, then require a fresh description and approval after reset.",
+    "source": [
+      "python/hug/_tui_objects.py"
+    ],
+    "suite": "installed",
+    "tests": [
+      "tests/test_terminal_workspace.py::TerminalWorkspace.test_stale_method_keeps_inspection_and_requires_fresh_selection",
+      "tests/test_terminal_workspace.py::TerminalWorkspace.test_stale_description_still_opens_reset_and_inspection"
+    ],
+    "gap": "Simulated worker replies."
+  },
+  {
+    "id": "interactive-python-objects-terminal-selection",
+    "hope": "interactive-python-objects",
+    "section": "Review and display",
+    "area": "Terminal",
+    "category": "draft",
+    "description": "Refuse unsupported descriptions. Review an attribute with its own revision and one-time approval without displacing the selected method.",
+    "source": [
+      "python/hug/_tui_objects.py"
+    ],
+    "suite": "installed",
+    "tests": [
+      "tests/test_terminal_workspace.py::TerminalWorkspace.test_no_unreviewed_fallback_on_unsupported_description",
+      "tests/test_terminal_workspace.py::TerminalWorkspace.test_attribute_uses_independent_revision_and_preserves_method"
+    ],
+    "gap": "Checks requests from the terminal controller only."
+  },
+  {
+    "id": "interactive-python-objects-changed-grant",
+    "hope": "interactive-python-objects",
+    "section": "Acceptance",
+    "area": "Authority",
+    "category": "draft",
+    "description": "Refuse grants for a different receiver, replaced implementation or reset session. After source drift block further calls and export while allowing release.",
+    "source": [
+      "python/hug/_objects.py",
+      "python/hug/_object_description.py"
+    ],
+    "suite": "installed",
+    "tests": [
+      "tests/test_object_session.py::ObjectTests.test_approval_scope_and_replacement",
+      "tests/test_object_description.py::FormTests.test_replaced_grant_not_advertised",
+      "tests/test_object_review.py::ReviewTests.test_stale_source_after_one_time_approval"
+    ],
+    "gap": "In-process session and description tests."
+  },
+  {
+    "id": "interactive-python-objects-invalid-selection",
+    "hope": "interactive-python-objects",
+    "section": "Review and display",
+    "area": "Authority",
+    "category": "draft",
+    "description": "Reject malformed, private or ambiguous member requests. Keep rejected sensitive inputs and invalid labels out of generated source.",
+    "source": [
+      "python/hug/_objects.py",
+      "python/hug/_object_description.py",
+      "python/hug/_object_inputs.py"
+    ],
+    "suite": "installed",
+    "tests": [
+      "tests/test_object_description.py::FormTests.test_invalid_selections",
+      "tests/test_object_session.py::ObjectTests.test_denials_before_execution"
+    ],
+    "gap": ""
+  },
+  {
+    "id": "interactive-python-objects-image-actions",
+    "hope": "interactive-python-objects",
+    "section": "Review and display",
+    "area": "Objects",
+    "category": "draft",
+    "description": "Describe image method inputs and suggest retained images for paste. Require one-time save approval and stop exported replay before writing again.",
+    "source": [
+      "python/hug/_objects.py",
+      "python/hug/_object_description.py",
+      "python/hug/_object_inputs.py"
+    ],
+    "suite": "installed",
+    "tests": [
+      "tests/test_object_description.py::FormTests.test_image_methods",
+      "tests/test_object_review.py::SuggestionTests.test_paste",
+      "tests/test_object_review.py::InheritedSourceTests.test_save_is_deliberate_and_never_repeated"
+    ],
+    "gap": "Requires Pillow. Tests the session without a renderer."
+  },
+  {
+    "id": "328-alternatives",
+    "hope": "328",
+    "section": "Start with software that already works",
+    "area": "Discovery",
+    "category": "normative",
+    "description": "Explain supported alternatives for browse-only factories and methods, deny invocation and allow a reviewed item lookup.",
+    "source": [
+      "python/hug/_stdlib.py",
+      "python/hug/_stdlib_inputs.py",
+      "python/hug/_eligibility.py",
+      "python/hug/_explorer_call.py"
+    ],
+    "suite": "installed",
+    "tests": [
+      "tests/test_stdlib_depth.py::StdlibDepth.test_callable_factories_explain_alternatives_without_permission"
+    ],
+    "gap": ""
+  },
+  {
+    "id": "328-mutation-input",
+    "hope": "328",
+    "section": "One reviewed call at a time",
+    "area": "Callables",
+    "category": "normative",
+    "description": "Show the changed input beside the None return for fresh heap, item and insertion operations. Explain that changes are not saved and reject bad input or unlisted keys.",
+    "source": [
+      "python/hug/_stdlib.py",
+      "python/hug/_stdlib_inputs.py",
+      "python/hug/_eligibility.py",
+      "python/hug/_explorer_call.py"
+    ],
+    "suite": "installed",
+    "tests": [
+      "tests/test_stdlib_depth.py::StdlibDepth.test_function_mutations_preview_a_fresh_input"
+    ],
+    "gap": ""
+  },
+  {
+    "id": "328-max-heap",
+    "hope": "328",
+    "section": "Explain every suggested control",
+    "area": "Callables",
+    "category": "normative",
+    "description": "Hide public max-heap operations before Python 3.14 and check their return values and altered heaps where supported.",
+    "source": [
+      "python/hug/_stdlib.py",
+      "python/hug/_stdlib_inputs.py",
+      "python/hug/_eligibility.py",
+      "python/hug/_explorer_call.py"
+    ],
+    "suite": "installed",
+    "tests": [
+      "tests/test_stdlib_depth.py::StdlibDepth.test_public_max_heap_only_when_declared"
+    ],
+    "gap": "Each interpreter exercises only its own branch. Execution requires Python 3.14 or newer."
+  },
+  {
+    "id": "328-url-tuples",
+    "hope": "328",
+    "section": "Explain every suggested control",
+    "area": "Callables",
+    "category": "normative",
+    "description": "Resolve matching text and byte URL tuple constructors and geturl. Reject mismatched stubs and leave password lookup and network access unavailable.",
+    "source": [
+      "python/hug/_stdlib.py",
+      "python/hug/_stdlib_inputs.py",
+      "python/hug/_eligibility.py",
+      "python/hug/_explorer_call.py"
+    ],
+    "suite": "installed",
+    "tests": [
+      "tests/test_stdlib_depth.py::StdlibDepth.test_url_tuple_specializations_assemble_without_network_operations",
+      "tests/test_stdlib_depth.py::StdlibDepth.test_url_tuple_does_not_guess_overrides_or_other_mixins"
+    ],
+    "gap": ""
+  },
+  {
+    "id": "328-mapping-update",
+    "hope": "328",
+    "section": "Explain every suggested control",
+    "area": "Callables",
+    "category": "normative",
+    "description": "Show the inherited mutable mapping owner, required pair input and keyword alternative. Check failed updates and the resulting receiver on success.",
+    "source": [
+      "python/hug/_stdlib.py",
+      "python/hug/_stdlib_inputs.py",
+      "python/hug/_eligibility.py",
+      "python/hug/_explorer_call.py"
+    ],
+    "suite": "installed",
+    "tests": [
+      "tests/test_stdlib_depth.py::StdlibDepth.test_mapping_mixins_show_the_fresh_receiver_and_shared_owner",
+      "tests/test_stdlib_depth.py::StdlibDepth.test_mapping_overload_and_failed_update"
+    ],
+    "gap": ""
+  },
+  {
+    "id": "328-mutable-values",
+    "hope": "328",
+    "section": "One reviewed call at a time",
+    "area": "Callables",
+    "category": "normative",
+    "description": "Return the changed collection for supported fresh receiver operations and keep unreviewed neighboring methods unavailable.",
+    "source": [
+      "python/hug/_stdlib.py",
+      "python/hug/_stdlib_inputs.py",
+      "python/hug/_eligibility.py",
+      "python/hug/_explorer_call.py"
+    ],
+    "suite": "installed",
+    "tests": [
+      "tests/test_stdlib_depth.py::StdlibDepth.test_mutable_protocols_use_real_receivers",
+      "tests/test_collection_changes.py::CollectionChanges.test_every_change"
+    ],
+    "gap": "One-call operations on supplied data only."
+  },
+  {
+    "id": "328-callable-inputs",
+    "hope": "328",
+    "section": "One reviewed call at a time",
+    "area": "Authority",
+    "category": "normative",
+    "description": "Accept fixed function choices without resolving arbitrary names or enabling other overloads. Check every pair even past the iterator preview limit.",
+    "source": [
+      "python/hug/_stdlib.py",
+      "python/hug/_stdlib_inputs.py",
+      "python/hug/_eligibility.py",
+      "python/hug/_explorer_call.py"
+    ],
+    "suite": "installed",
+    "tests": [
+      "tests/test_stdlib_depth.py::StdlibDepth.test_fixed_function_inputs",
+      "tests/test_stdlib_depth.py::StdlibDepth.test_choices_do_not_resolve_names_or_grant_other_signatures",
+      "tests/test_stdlib_depth.py::StdlibDepth.test_fixed_iterators_validate_all_rows_and_bound_the_preview"
+    ],
+    "gap": ""
+  },
+  {
+    "id": "328-byte-diff",
+    "hope": "328",
+    "section": "One reviewed call at a time",
+    "area": "Callables",
+    "category": "normative",
+    "description": "Compare byte lines with a reviewed diff function. Identify malformed input by side and line and refuse unlisted diff functions.",
+    "source": [
+      "python/hug/_stdlib.py",
+      "python/hug/_stdlib_inputs.py",
+      "python/hug/_eligibility.py",
+      "python/hug/_explorer_call.py"
+    ],
+    "suite": "installed",
+    "tests": [
+      "tests/test_stdlib_depth.py::StdlibDepth.test_byte_diff_converts_lines_without_decoding_or_opening_labels"
+    ],
+    "gap": ""
+  },
+  {
+    "id": "328-path-scope",
+    "hope": "328",
+    "section": "One reviewed call at a time",
+    "area": "Authority",
+    "category": "normative",
+    "description": "Limit one-call permission to exact reviewed paths. Keep ambient defaults, discarded changes and adjacent effects unavailable.",
+    "source": [
+      "python/hug/_eligibility.py"
+    ],
+    "suite": "installed",
+    "tests": [
+      "tests/test_stdlib_eligibility.py::EligibilityTests.test_review_is_for_the_exact_path",
+      "tests/test_stdlib_eligibility.py::EligibilityTests.test_ambient_defaults_and_discarded_mutations_stay_browse_only",
+      "tests/test_stdlib_eligibility.py::EligibilityTests.test_data_transforms_do_not_grant_adjacent_effects"
+    ],
+    "gap": "Eligibility predicates only."
+  },
+  {
+    "id": "328-conditional-choice",
+    "hope": "328",
+    "section": "Find the right code",
+    "area": "Discovery",
+    "category": "normative",
+    "description": "Require a distinct implementation selection for an unresolved conditional export. Do not suggest hidden, stub-only or guarded alternatives.",
+    "source": [
+      "python/hug/_installed.py",
+      "python/hug/_adapt.py",
+      "python/hug/_explorer.py",
+      "python/hug/_installed_call.py"
+    ],
+    "suite": "installed",
+    "tests": [
+      "tests/test_installed_conditional.py::ConditionalAdaptation.test_review_separate_implementation_before_constructing",
+      "tests/test_installed_conditional.py::ConditionalAdaptation.test_no_command_for_unsupported_or_hidden_declarations",
+      "tests/test_installed_conditional.py::ConditionalAdaptation.test_export_restrictions_and_private_paths",
+      "tests/test_installed_conditional.py::ConditionalAdaptation.test_do_not_suggest_stub_only_reexports_or_guarded_classes",
+      "tests/test_installed_conditional.py::ConditionalAdaptation.test_no_implicit_implementation_for_trusted_calls"
+    ],
+    "gap": ""
+  },
+  {
+    "id": "328-optional-gap",
+    "hope": "328",
+    "section": "One reviewed call at a time",
+    "area": "Callables",
+    "category": "normative",
+    "description": "Require a deliberate adaptation choice when omitting an optional parameter before variadic arguments. Check the resulting required-only wrapper.",
+    "source": [
+      "python/hug/_installed.py",
+      "python/hug/_adapt.py"
+    ],
+    "suite": "installed",
+    "tests": [
+      "tests/test_installed_conditional.py::ConditionalAdaptation.test_optional_gap_before_varargs_requires_an_explicit_choice"
+    ],
+    "gap": ""
+  },
+  {
+    "id": "328-method-guard",
+    "hope": "328",
+    "section": "One reviewed call at a time",
+    "area": "Authority",
+    "category": "normative",
+    "description": "Honor inherited overrides and protected inputs even with a direct stub. Refuse a replaced inherited method.",
+    "source": [
+      "python/hug/_installed.py",
+      "python/hug/_installed_call.py"
+    ],
+    "suite": "installed",
+    "tests": [
+      "tests/test_installed_aliases.py::InstalledAliases.test_inherited_methods_honor_overrides_and_protected_inputs",
+      "tests/test_installed_aliases.py::InstalledAliases.test_replaced_inherited_method_is_denied",
+      "tests/test_installed_aliases.py::InstalledAliases.test_direct_stub_does_not_erase_inherited_restrictions"
+    ],
+    "gap": ""
   }
 ]
