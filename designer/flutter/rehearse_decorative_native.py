@@ -6,6 +6,7 @@ import socket
 import sys
 import tempfile
 import time
+import tomllib
 from contextlib import ExitStack
 from pathlib import Path
 
@@ -113,6 +114,14 @@ def exercise(ui, wait):
     assert not ui.find("button", "Review changes").get_n_actions()
 
 
+def check_save(saved):
+    before = tomllib.loads(LAYOUT.decode())
+    panel, copy = before["visual"]["activities.py"]["blocks"]
+    assert copy["target"] == panel["id"]
+    panel["children"][2]["label"] = "Favorite"
+    assert tomllib.loads(saved.decode()) == before
+
+
 def desktop(launcher):
     assert socket.if_nameindex() == [(1, "lo")]
     assert (
@@ -140,6 +149,14 @@ def desktop(launcher):
             pid = next(ui.nodes()).get_process_id()
             try:
                 exercise(ui, wait)
+                ui.tap("button", "Redo")
+                wait(lambda: ui.find("button", "Select Favorite"), "Restored name")
+                ui.tap("button", "Review changes")
+                wait(lambda: ui.find("button", "Save changes"), "Review")
+                assert layout.read_bytes() == LAYOUT
+                ui.tap("button", "Save changes")
+                wait(lambda: layout.read_bytes() != LAYOUT, "Saved name")
+                check_save(layout.read_bytes())
             except Exception:
                 print(
                     [
@@ -154,7 +171,36 @@ def desktop(launcher):
             close_window(pid)
             assert child.wait(timeout=10) == 0
         assert set(root.iterdir()) == {source, layout}
-        assert source.read_bytes() == data and layout.read_bytes() == LAYOUT
+        assert source.read_bytes() == data
+        project = Path(tmp) / "app"
+        project.mkdir()
+        (project / source.name).write_bytes(data)
+        (project / layout.name).write_bytes(layout.read_bytes())
+        os.chdir(project)
+        with running(launcher.with_name("app-only"), "hug", "ui", source.name) as child:
+            os.chdir(tmp)
+            ui = controls("org.hugapi.hug_flutter")
+
+            def spoken():
+                return " ".join(
+                    " ".join(n.get_name() or "" for n in ui.nodes()).split()
+                )
+
+            try:
+                wait(
+                    lambda: spoken().count("Favorite") == 2,
+                    "Named icon in both placements",
+                )
+                for name in ("Supply list", "Bring tools"):
+                    assert spoken().count(name) == 2
+                for name in ("End of notes", "Before details", "Star icon"):
+                    assert name not in spoken()
+            except Exception:
+                print(spoken()[:900], flush=True)
+                raise
+            close_window(next(ui.nodes()).get_process_id())
+            assert child.wait(timeout=10) == 0
+        assert (project / "imported").exists()
         layout.write_bytes(REPEATED)
         os.chdir(root)
         with running(launcher, "hug", "design", ".") as child:
@@ -186,7 +232,7 @@ def desktop(launcher):
         assert set(root.iterdir()) == {source, layout}
         assert source.read_bytes() == data and layout.read_bytes() == REPEATED
     print(
-        "Native repeated layer labels, decorative handles, shared outline sample, focused label and undo passed without imports or writes."
+        "Native repeated layer labels, decorative handles, shared outline sample, focused label, undo, reviewed redo and two independent app announcements passed."
     )
 
 

@@ -8,7 +8,7 @@ from pathlib import Path
 from playwright.sync_api import expect, sync_playwright
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
-from rehearse import button, visit
+from rehearse import button, focus, visit
 from rehearse_reuse import headings, save
 from rehearse_visual import MODULE, canvas, click, fixture, safe
 
@@ -16,17 +16,6 @@ DESIGN = (Path(__file__).resolve().parent / "fixtures/layer_move.toml").read_tex
     encoding="utf-8"
 )
 TITLE = "Morning tasks"
-
-
-def focus(page, target, *, reverse=False):
-    for _ in range(85):
-        if target.and_(page.locator(":focus")).count():
-            return
-        page.keyboard.press("Shift+Tab" if reverse else "Tab")
-        page.evaluate(
-            "() => new Promise(done => requestAnimationFrame(() => requestAnimationFrame(() => done())))"
-        )
-    raise AssertionError(f"Could not Tab to {target}")
 
 
 def keyboard(page):

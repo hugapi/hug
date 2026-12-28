@@ -48,6 +48,17 @@ def button(page, name):
     )
 
 
+def focus(page, target, *, reverse=False):
+    for _ in range(85):
+        if target.and_(page.locator(":focus")).count():
+            return
+        page.keyboard.press("Shift+Tab" if reverse else "Tab")
+        page.evaluate(
+            "() => new Promise(done => requestAnimationFrame(() => requestAnimationFrame(() => done())))"
+        )
+    raise AssertionError(f"Could not Tab to {target}")
+
+
 def enter(page, name, text):
     entry = page.get_by_role("textbox", name=name, exact=False)
     entry.click()

@@ -190,6 +190,76 @@ def desktop(launcher):
             assert child.poll() is None
         assert {f: f.read_bytes() for f in ROOT.iterdir()} == initial
 
+        # Exercise an independent app with two placements of the same tabs.
+        project = Path(tmp) / "tabs"
+        project.mkdir()
+        (project / "activities.py").write_bytes(initial[ROOT / "activities.py"])
+        (project / layout.name).write_bytes((HERE / "linked_tabs.toml").read_bytes())
+        os.chdir(project)
+        with running(
+            launcher.with_name("app-only"), "hug", "ui", "activities.py"
+        ) as child:
+            os.chdir(tmp)
+            ui = controls("org.hugapi.hug_flutter")
+            win = wait(editor, "App window")
+            x.XSetInputFocus(conn, win, 1, 0)
+            x.XSync(conn, 0)
+
+            def visible():
+                return " ".join(
+                    " ".join(n.get_name() or "" for n in ui.nodes()).split()
+                )
+
+            def tabs():
+                return [
+                    (
+                        name,
+                        n.get_state_set().contains(Atspi.StateType.FOCUSED),
+                        n.get_state_set().contains(Atspi.StateType.SELECTED),
+                    )
+                    for name, n in buttons()
+                    if name in {"Details", "More"}
+                ]
+
+            def resize(width):
+                x.XMoveResizeWindow(conn, win, 0, 0, width, 1050)
+                x.XSync(conn, 0)
+                time.sleep(0.4)
+
+            try:
+                wait(lambda: visible().count("Bring tools") == 2, "Linked tabs")
+                resize(390)
+                for _ in range(15):
+                    if len(tabs()) == 4 and tabs()[-1][1]:
+                        break
+                    press("Tab")
+                assert tabs()[-1][:2] == ("More", True)
+                press("space")
+                for width in (390, 1200, 390):
+                    resize(width)
+                    assert tabs()[-1] == ("More", True, True)
+                    assert tabs()[0] == ("Details", False, True)
+                    for label in ("Favorite", "Reserve a bench", "Bring tools"):
+                        assert visible().count(label) == 1
+                key("Shift_L", True)
+                try:
+                    press("Tab")
+                finally:
+                    key("Shift_L", False)
+                press("space")
+                wait(lambda: visible().count("Bring tools") == 2, "Restored tabs")
+                assert (
+                    "Favorite" not in visible() and "Reserve a bench" not in visible()
+                )
+                assert child.poll() is None
+            except Exception:
+                print(tabs(), visible()[:650], flush=True)
+                raise
+        assert not (project / "imported").exists()
+        print(
+            "Linked tab focus and independent selections at 150% across 390, 1200 and 390."
+        )
+
 
 if __name__ == "__main__":
     parser = argparse.ArgumentParser(description=__doc__)

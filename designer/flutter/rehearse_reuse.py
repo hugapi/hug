@@ -10,7 +10,7 @@ from pathlib import Path
 from playwright.sync_api import expect, sync_playwright
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
-from rehearse import button, enter, visit
+from rehearse import button, enter, focus, visit
 from rehearse_visual import MODULE, canvas, click, exchange, fixture, pick, safe
 
 SHARED = "Find the oak door"
@@ -188,6 +188,49 @@ def trial(browser, root, studio, app):
     assert not (root / "activities.hug.toml").exists()
 
 
+def linked_tabs(browser, root, app):
+    root.mkdir()
+    original = fixture(root)
+    layout = root / "hug.layout.toml"
+    settings = (
+        Path(__file__).resolve().parent / "fixtures/linked_tabs.toml"
+    ).read_bytes()
+    layout.write_bytes(settings)
+    with visit(browser, root, [app, "hug", "web", "--no-open", MODULE]) as page:
+        details = page.get_by_role("checkbox", name="Details")
+        more = page.get_by_role("checkbox", name="More")
+        expect(details).to_have_count(2)
+        expect(details.first).to_be_checked()
+        expect(details.last).to_be_checked()
+        requests = []
+        page.on(
+            "request",
+            lambda r: requests.append(r.method) if r.method == "POST" else None,
+        )
+        page.set_viewport_size({"width": 390, "height": 1400})
+        focus(page, more.last)
+        page.keyboard.press("Space")
+        for width in (390, 1200, 390):
+            page.set_viewport_size({"width": width, "height": 1400})
+            page.evaluate(
+                "() => new Promise(done => requestAnimationFrame(() => requestAnimationFrame(() => done())))"
+            )
+            expect(details.first).to_be_checked()
+            expect(more.last).to_be_checked()
+            expect(more.last).to_be_focused()
+            snapshot = safe(page)
+            for label in ("Bring tools", "Favorite", "Reserve a bench"):
+                assert snapshot.count(label) == 1, snapshot
+            assert "Info icon" not in snapshot
+        focus(page, details.last, reverse=True)
+        page.keyboard.press("Space")
+        expect(details.last).to_be_checked()
+        assert "Favorite" not in safe(page) and "Reserve a bench" not in safe(page)
+        assert not requests, requests
+    assert set(root.iterdir()) == {root / MODULE, layout}
+    assert (root / MODULE).read_bytes() == original and layout.read_bytes() == settings
+
+
 if __name__ == "__main__":
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("studio", type=Path)
@@ -196,14 +239,17 @@ if __name__ == "__main__":
     with tempfile.TemporaryDirectory() as directory, sync_playwright() as client:
         browser = client.chromium.launch()
         try:
+            linked_tabs(browser, Path(directory) / "tabs", args.app_launcher.resolve())
+            root = Path(directory) / "cards"
+            root.mkdir()
             trial(
                 browser,
-                Path(directory),
+                root,
                 args.studio.resolve(),
                 args.app_launcher.resolve(),
             )
         finally:
             browser.close()
     print(
-        "Verified linked groups, width override and reset, independent detachment and app-only rendering."
+        "Verified keyboard tab independence at 150%, linked groups, width override and reset, independent detachment and app-only rendering."
     )

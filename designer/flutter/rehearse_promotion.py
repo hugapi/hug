@@ -122,7 +122,7 @@ blocks = [
     editor = [studio, "hug", "design", "--web", "--no-open", "."]
     with visit(browser, root, editor) as page:
         canvas(page)
-        click(page, "column column")
+        click(page, "column")
         click(page, "Copy group to page")
         click(page, "Cancel")
         assert not path.exists()

@@ -1,0 +1,18 @@
+[appearance.project]
+version = 1
+rules = {shared = {scale = 150}}
+
+[visual."activities.py"]
+version = 1
+members = []
+blocks = [
+  {id="guide", kind="tabs", label="Workshop", children=[
+    {id="first", kind="help", label="Details", text="Bring tools"},
+    {id="second", kind="group", label="More", children=[
+      {id="fav", kind="icon", icon="star", label="Favorite"},
+      {id="extra", kind="icon", icon="info"},
+      {id="tip", kind="help", text="Reserve a bench"}
+    ]}
+  ]},
+  {id="other", kind="reuse", target="guide", label="Library"}
+]

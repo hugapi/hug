@@ -127,7 +127,13 @@ def sandbox(launcher, projects, *, scenario="interrupt", chromium=None):
         "collection_bind",
     }:
         mounts.extend(["--ro-bind", HERE / script, f"/trial/{script}"])
+    if scenario == "repeat_moves":
+        mounts.extend(
+            ["--ro-bind", HERE / "fixtures/linked_tabs.toml", "/trial/linked_tabs.toml"]
+        )
     if scenario in {
+        "repeat_moves",
+        "decorative",
         "media_section",
         "combined",
         "geometry",

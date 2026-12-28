@@ -262,8 +262,9 @@ before saving.
   and the independent app. See the platform limits below.
 - [x] Extract a mounted image and local page link into a shared section.
   Run independent Flutter apps and a semantic website.
-- [ ] Verify labels, help, icons, buttons, dividers, images, links and
+- [x] Verify labels, help, icons, buttons, dividers, images, links and
   spacers inside reusable groups, including zoom, focus and accessible names.
+  See the linked group and authored section checks in di for scope.
 - [x] Exercise tables, cards, timeline, calendar, chart, summary, local
   selection and projected JSON. Share a custom view and companion table
   without an extra read. Reject incompatible mappings.
@@ -2329,4 +2330,49 @@ python -IB flutter/rehearse_custom_native.py "$studio"
 python -IB flutter/rehearse_custom.py "$studio" --app-launcher "$runtime"
 python -IB flutter/rehearse_projection_native.py "$studio" --paged
 python -IB flutter/rehearse_paged_gallery.py "$runtime" --check-search-reset
+```
+
+### Linked groups and authored sections in di
+
+The isolated Linux and Chromium editors used studio `b1c4d51d` (wheel
+`9ff7ec33`) with the dh core and app renderer. The clean build passed
+439 widget checks, analysis and 14 installed web host tests.
+
+* Layers now says “Star icon” once. A named icon retains its kind and the
+  inspector explains what a blank label means. Both editors exercised fit
+  and actual size, comparison and repeated keyboard moves. On Linux the
+  editor kept focus through label changes, undid and redid the change,
+  then saved after review. Only the original icon gained a label. The
+  independent app exposed Favorite and the help and label twice each.
+  Divider and spacer names remained in the editor. The separate keyboard
+  exercise saved the new reading order and undid it byte for byte.
+* In the content-only fixture `linked_tabs.toml`, the same two tab names
+  occurred in both placements. At 150% text scale, Tab and Space selected
+  More in the second placement. Focus and both independent selections
+  survived 390 → 1200 → 390. Shift+Tab and Space restored Details and
+  removed the inactive content from the accessibility tree. Linux exposed
+  selected buttons and Chromium exposed checked controls. Neither app
+  imported the module. The browser recorded no POST during the interaction.
+* Chromium also reviewed shared edits, reset a width override and detached
+  a copy. The independent app reflected the different headings. Mounted
+  images and links use authored sections. The Linux map test opened the
+  image only in the independent app, followed the link and returned.
+  Chromium separately checked explicit PNG preview and stale refusal.
+  Both editors reviewed launches of keyed form sections into both app
+  hosts. After denied and successful sign-in, the chosen field or submit
+  button received focus without a submission. Linked display groups
+  cannot duplicate actions. These checks used programmatic accessibility
+  inspection, not a human screen-reader session.
+
+Run with the development launchers and a local Chromium headless shell.
+
+```sh
+python -IB flutter/rehearse_previews.py "$studio"
+python -IB flutter/rehearse_decorative_native.py "$studio"
+python -IB flutter/rehearse_repeat_moves_native.py "$studio"
+python -IB flutter/rehearse_reuse.py "$studio" --app-launcher "$runtime"
+python -IB flutter/rehearse_sections.py "$studio" --app-launcher "$runtime"
+python -IB flutter/rehearse_media_section_native.py "$studio"
+python -IB flutter/rehearse_image_preview.py "$studio"
+python -IB flutter/rehearse_section_focus_native.py "$studio" --chromium "$chromium"
 ```
