@@ -1158,7 +1158,19 @@ fn dispatch() -> Result<u8, String> {
         println!("{output}");
         return Ok(0);
     }
-    for warning in &s.warnings {
+    let run_help = action == "run"
+        && args.len() == 1
+        && args
+            .peek()
+            .is_some_and(|arg| arg == "--help" || arg == "-h");
+    // Keep diagnostics, help and named drafts on one description. The
+    // worker still receives the original implementation shape below.
+    let reviewed = (run_help
+        || named && ui
+        || !s.warnings.is_empty() && !matches!(action.as_str(), "inspect" | "docs"))
+    .then(|| source::inspect_adjacent(s.clone()));
+    let display_symbol = reviewed.as_ref().unwrap_or(&s);
+    for warning in &display_symbol.warnings {
         if examples && warning.starts_with("Example at line ") {
             continue;
         }
@@ -1264,23 +1276,12 @@ fn dispatch() -> Result<u8, String> {
         &s.name,
         s.script.as_ref(),
     )?;
-    if mode == "run"
-        && args
-            .peek()
-            .is_some_and(|arg| arg == "--help" || arg == "-h")
-        && args.len() == 1
-    {
-        print_examples(&source::inspect_adjacent(s.clone()), false)?;
+    if run_help {
+        print_examples(display_symbol, false)?;
         io::stdout().flush().map_err(|e| e.to_string())?;
     }
     if ui {
-        // Preserve the source-only worker review. Only the optional drafts
-        // may use the additional type evidence for a named form.
-        if named {
-            form_examples(&mut cmd, &source::inspect_adjacent(s.clone()))?;
-        } else {
-            form_examples(&mut cmd, &s)?;
-        }
+        form_examples(&mut cmd, display_symbol)?;
         if !text.is_empty() {
             let fields: Vec<_> = s.fields.iter().map(|field| &field.name).collect();
             cmd.env(

@@ -41,6 +41,7 @@ class AdjacentConsistency(unittest.TestCase):
             timeout=90,
         )
         self.assertEqual(result.returncode, status, result)
+        self.stderr = result.stderr
         return json.loads(result.stdout) if machine else result.stdout
 
     def inspect(self):
@@ -98,6 +99,18 @@ class AdjacentConsistency(unittest.TestCase):
         issues = self.command("check", "file.py", "--examples", status=1)
         self.assertIn("HUG-EXAMPLE-001", str(issues))
         self.assertIn("HUG-EXAMPLE-003", str(issues))
+
+    def test_help_and_run_report_only_unresolved_warnings(self):
+        help_text = self.command("run", "quote", "--help", machine=False)
+        self.assertIn("Expected 45", help_text)
+        self.assertNotIn("Example at line", self.stderr)
+        self.assertNotIn("Decorators may change", self.stderr)
+        result = self.command("run", "quote", "10", "--international", machine=False)
+        self.assertEqual(result.strip(), "45.0")
+        self.assertNotIn("Example at line", self.stderr)
+        self.source.write_text(QUOTE.replace("10", "'wrong'"))
+        self.command("run", "quote", "--help", machine=False)
+        self.assertIn("Example at line", self.stderr)
 
     def test_valid_invalid_and_restored(self):
         static, review = self.inspect()
