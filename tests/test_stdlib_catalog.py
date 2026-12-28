@@ -95,6 +95,26 @@ class Example:
             symbols("collections.abc")["Mapping"]["defined_in"], "_collections_abc"
         )
 
+    def test_collections_abc_is_browsable_without_stubs_or_execution(self):
+        from hug._explorer import Explorer
+
+        data = _stdlib.describe("collections.abc", use_stubs=False)
+        mapping = next(s for s in data["symbols"] if s["name"] == "Mapping")
+        self.assertEqual(mapping["defined_in"], "_collections_abc")
+        app = Explorer("collections.abc.Mapping")
+        self.assertEqual(app.catalog()["module"], "collections.abc")
+        with patch("hug._explorer._run") as launch:
+            reply = app.request(
+                {
+                    "action": "run",
+                    "module": app.module,
+                    "symbol": "Mapping",
+                    "values": {},
+                }
+            )
+            self.assertIn("error", reply)
+            launch.assert_not_called()
+
     def test_stale_override_keeps_source_and_explains_disagreement(self):
         with tempfile.TemporaryDirectory() as directory:
             path = Path(directory) / "calendar.pyi"

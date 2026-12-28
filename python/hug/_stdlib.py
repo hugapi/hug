@@ -89,6 +89,21 @@ def _catalog():
             if modules[name]["kind"] in {"package", "source"}:
                 item["file"] = modules[name]["origin"]
             modules[name] = item
+    # CPython 3.14 registers collections.abc in collections/__init__.py
+    # instead of shipping abc.py. Follow the same one-hop re-export as
+    # earlier versions without importing collections or trusting sys.modules.
+    if (
+        sys.implementation.name == "cpython"
+        and sys.version_info >= (3, 14)
+        and "collections.abc" not in modules
+        and modules.get("collections", {}).get("kind") == "package"
+        and modules.get("_collections_abc", {}).get("available")
+    ):
+        alias = _entry(
+            "collections.abc", "alias", modules["_collections_abc"]["origin"]
+        )
+        alias["alias_for"] = "_collections_abc"
+        modules[alias["name"]] = alias
     return modules
 
 
@@ -584,10 +599,12 @@ def _describe(module, use_stubs, follow):
     if not item["available"]:
         return item
     path = item.get("file", item["origin"])
-    source = Path(path) if path.endswith(".py") else None
+    source = Path(path) if path.endswith(".py") and item["kind"] != "alias" else None
     symbols = {}
     exports = None
     links = {}
+    if follow and "alias_for" in item:
+        links[item["alias_for"]] = {"*": "*"}
     scopes = {}
     for is_stub in (False, True):
         if is_stub and not use_stubs:
