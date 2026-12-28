@@ -294,7 +294,7 @@ before saving.
   parent edits and individual resets. Verify intentional differences in
   content, membership, arrangement, controls, results and style.
 - [ ] Verify typography, color, spacing, shape, interaction states,
-  contrast, keyboard traversal and CSS asset review. Check the same workshop record and picker on
+  contrast and keyboard traversal. Check the same workshop record and picker on
   both hosts with target-specific spacing, label and visibility changes,
   no invented IDs or lookups, destructive warnings and a schema change.
 
@@ -1687,6 +1687,30 @@ isolated Linux development installation. No active slot changed.
 * Analysis, 425 studio and 196 application widget tests passed. Installed
   checks covered 14 web host, six page and two Run cases. Use the sidebar
   commands above with matching launchers. Phone dimensions are simulations.
+
+### Review website styles from either studio host
+
+Open a disposable copy of `examples/shipping/app.py`. Choose **Website CSS**
+and enter `h1 { color: #6b2344; font-family: monospace; }`. Review **Scope**,
+**Selectors**, **Resource loads** and both affected pages before saving.
+Run `hug web --html app.py` to see the result. The stylesheet only applies
+inside the HTML main content. Site styles on Flutter use separate settings.
+CSS imports and URL loads are unsupported. The editor refuses these before
+save, including a local image URL.
+
+In cv, both installed editors refused the asset declaration. Both required
+acknowledgement, saved the approved rule set, undid creation of the companion
+and restored its exact bytes. The private Linux test used AT-SPI. Chromium
+also inspected the one-use preview with no additional resource requests.
+Neither editor imported the app. Each separate HTML trial verified styles
+on both pages, submitted the international quote for 10 and obtained 45.0.
+A second session used keyboard submission with JavaScript and styles
+disabled. No live external resources were involved.
+
+```sh
+python -IB flutter/rehearse_website_native.py "$studio"
+python -IB flutter/rehearse_website.py "$studio" --app-launcher "$runtime"
+```
 
 ### Move working forms into linked pages
 
