@@ -89,6 +89,7 @@ def trial(browser, launcher, root):
                 with exchange(page, "op", "stop") as stopped:
                     click(page, "Stop app")
                 assert stopped.value.json()["result"] == {"running": False}
+            expect(button(page, "Close")).to_be_enabled()
             click(page, "Close")
             click(page, "Back to link")
             expect(button(page, "Open page inbox · desk.py")).to_be_enabled()
