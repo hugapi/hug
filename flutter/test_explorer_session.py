@@ -16,6 +16,24 @@ class ExplorerSessionTests(unittest.TestCase):
         )
         explorer.request.assert_called_once_with({"action": "inventory"})
 
+    def test_workspace_is_explicit_private_and_shares_the_invocation_lock(self):
+        explorer = Mock()
+        explorer.request.return_value = {"modules": []}
+        workspace = Mock()
+        workspace.request.return_value = {"ok": False, "error": "Approve first"}
+        call = {"op": "call", "module": "PIL.Image", "name": "new"}
+        message = {"action": "workspace", "request": call}
+        self.assertIn("error", _Session(explorer).respond(message))
+        session = _Session(explorer, workspace=workspace)
+        self.assertTrue(session.respond({"action": "open"})["explorer"]["workspace"])
+        with session.lock:
+            self.assertIn("error", session.respond(message))
+        self.assertIn("error", session.respond(dict(message, approval="once")))
+        workspace.request.assert_not_called()
+        self.assertEqual(session.respond(message)["error"], "Approve first")
+        workspace.request.assert_called_once_with(call)
+        explorer.request.assert_called_once_with({"action": "inventory"})
+
     def test_busy_or_malformed_request_never_runs(self):
         explorer = Mock()
         session = _Session(explorer)

@@ -9,7 +9,8 @@ from ._doc_label import parts
 class _Session:
     stdlib_explorer = True
 
-    def __init__(self, explorer):
+    def __init__(self, explorer, *, workspace=None):
+        self.workspace = workspace
         self.explorer = explorer
         self.lock = threading.Lock()
 
@@ -22,9 +23,20 @@ class _Session:
             reply = {"error": "Another request is running. Wait for it to finish."}
         else:
             try:
+                if message.get("action") == "workspace":
+                    request = message.get("request")
+                    if (
+                        self.workspace is None
+                        or set(message) != {"action", "request"}
+                        or not isinstance(request, dict)
+                    ):
+                        return {"error": "Open a local object workspace first."}
+                    return self.workspace.request(request)
                 reply = self.explorer.request(
                     {"action": "inventory"} if opening else message
                 )
+                if opening and self.workspace is not None:
+                    reply = dict(reply, workspace=True)
                 if message.get("action") == "describe" and "symbols" in reply:
                     # Keep raw catalog documentation intact for inspection.
                     symbols = []
@@ -56,11 +68,18 @@ def launch(web: bool, target: str, args: list[str]) -> int:
         return 2
     from hug._explorer import Explorer
 
+    from hug._workspace import Workspace
+
     try:
-        session = _Session(Explorer(target))
-        if web:
-            return runtime.web(session, no_open=bool(args))
-        return runtime.desktop(session)
+        explorer = Explorer(target)
+        workspace = Workspace()
+        try:
+            session = _Session(explorer, workspace=workspace)
+            if web:
+                return runtime.web(session, no_open=bool(args))
+            return runtime.desktop(session)
+        finally:
+            workspace.close()
     except (runtime.Unsupported, ValueError) as exc:
         print(exc, file=sys.stderr)
         return 2
