@@ -49,6 +49,18 @@ def test_json_underscore():
         "camel_case": {"because_we_can": "ValueExempt"}
     }
 
+    test_data = BytesIO(b'{"lineItems": [{"unitPrice": 2, "subItems": [{"itemId": 1}]}, "rawValue"]}')
+    assert hug.input_format.json_underscore(test_data) == {
+        "line_items": [{"unit_price": 2, "sub_items": [{"item_id": 1}]}, "rawValue"]
+    }
+
+    test_data = BytesIO(b'[{"firstName": "Ada"}, [{"lastName": "Lovelace"}], 3]')
+    assert hug.input_format.json_underscore(test_data) == [
+        {"first_name": "Ada"},
+        [{"last_name": "Lovelace"}],
+        3,
+    ]
+
 
 def test_urlencoded():
     """Ensure that urlencoded input format works as intended"""

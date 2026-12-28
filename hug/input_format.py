@@ -43,15 +43,15 @@ def json(body, charset="utf-8", **kwargs):
     return json_converter.loads(text(body, charset=charset))
 
 
-def _underscore_dict(dictionary):
-    new_dictionary = {}
-    for key, value in dictionary.items():
-        if isinstance(value, dict):
-            value = _underscore_dict(value)
-        if isinstance(key, str):
-            key = underscore(key)
-        new_dictionary[key] = value
-    return new_dictionary
+def _underscore_keys(value):
+    if isinstance(value, dict):
+        return {
+            underscore(key) if isinstance(key, str) else key: _underscore_keys(item)
+            for key, item in value.items()
+        }
+    if isinstance(value, list):
+        return [_underscore_keys(item) for item in value]
+    return value
 
 
 def json_underscore(body, charset="utf-8", **kwargs):
@@ -59,7 +59,7 @@ def json_underscore(body, charset="utf-8", **kwargs):
 
     The keys in any JSON dict are transformed from camelcase to underscore separated words.
     """
-    return _underscore_dict(json(body, charset=charset))
+    return _underscore_keys(json(body, charset=charset))
 
 
 @content_type("application/x-www-form-urlencoded")
