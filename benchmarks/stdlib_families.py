@@ -268,7 +268,9 @@ def run():
     for module, symbol, values, expected in cases():
         data = app.request({"action": "describe", "module": module})
         form = next((s for s in data.get("symbols", []) if s["name"] == symbol), None)
-        enabled = bool(form and not form["reason"])
+        reason = form["reason"] if form else data.get("error", "missing")
+        enabled = bool(form and not reason)
+        parameters = form["parameters"] if form else []
         reply = (
             app.request(
                 {"action": "run", "module": module, "symbol": symbol, "values": values}
@@ -283,11 +285,19 @@ def run():
                 "values": values,
                 "expected": expected,
                 "enabled": enabled,
-                "error": reply.get("error")
-                if enabled
-                else form["reason"]
-                if form
-                else data.get("error", "missing"),
+                "kind": form["kind"] if form else None,
+                "signature": form["signature"] if form else None,
+                "overloads": len(form.get("variants", ())) if form else 0,
+                "inputs": {
+                    field["name"]: {
+                        "annotation": field["annotation"],
+                        "control": field["control"],
+                        "required": field["required"],
+                    }
+                    for field in parameters
+                },
+                "error": reply.get("error") if enabled else reason,
+                "truncated": reply.get("truncated"),
                 "result": reply.get("result"),
                 "passed": "result" in reply
                 and not reply["truncated"]
@@ -298,6 +308,8 @@ def run():
     return {
         "python": sys.version,
         "cases": len(rows),
+        "modules": len({r["module"] for r in rows}),
+        "enabled": sum(r["enabled"] for r in rows),
         "passed": sum(row["passed"] for row in rows),
         "rows": rows,
     }
