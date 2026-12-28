@@ -131,6 +131,64 @@ It supplies no credentials or live data. Omitted arguments stay omitted.
 Forms use decimal text for numbers and keep booleans as booleans. Choose
 Python, CLI, HTTP or MCP for an explicit null input.
 
+## Check one example across seven interfaces
+
+Use the named quote above with Python curses support and the
+`hug[app,mcp]` extras in the interpreter running Hug. Replace the contents
+of `file.quote.hug.json` with this fixture.
+
+```json
+{
+  "version": 1,
+  "cases": [
+    {
+      "example": "International",
+      "adapters": ["python", "cli", "tui", "flutter", "flutter_web", "http", "mcp"]
+    }
+  ]
+}
+```
+
+```sh
+hug test quote --interfaces --plan
+hug test quote --interfaces
+hug test quote --interfaces --json
+```
+
+The first command reviews the selection without loading the project.
+The next two commands **each execute the function seven times** on success.
+Use only the adapters you intend to run. Change the rate from 4.50 to 5.00
+and rerun to see seven failures against the independent expectation of 45.
+Restore 4.50 to recover seven passes.
+
+| Adapter | What a pass verifies |
+| --- | --- |
+| `python` | A direct Python call returns the expected value. |
+| `cli` | The installed command exits successfully and prints the expected answer. |
+| `tui` | The terminal application's submit action encodes the draft and receives the result. |
+| `flutter` | The installed desktop session processes JSON form messages, as with `native`. |
+| `flutter_web` | The installed web host handles authenticated open and submit requests on a temporary loopback port. |
+| `http` | The in-memory HTTP router returns the expected JSON response. |
+| `mcp` | The SDK calls the selected tool over stdio and receives the expected structured result. |
+
+The three session checks compare the typed result and the returned display
+text. They run without a terminal screen, Dart, a window or a browser.
+They cannot verify layout, focus, keystrokes or accessibility. Use the
+[headless browser check](#add-a-browser-keyboard-check) for rendered HTML.
+Selecting both `native` and `flutter` runs the desktop session twice.
+The three new names require a version 1 named example or ID. Version 2
+page fixtures keep their existing adapters.
+
+The suite JSON includes a review revision, overall `status`, `counts` and
+a `checks` list. Each row gives the case number (null for suite checks),
+adapter, evidence type and status. Only `passed` means the specified
+check succeeded. A `failed` check can include a runtime error or timeout.
+A `skipped` row records an omitted check or absent doctest. A
+`missing_dependency` or `unsupported` preflight result blocks the suite.
+Other declared checks are then `not_executed`. Invalid fixtures can return
+`not_executed` with no rows. Review plain output for diagnostics. Reports
+omit example names, arguments, results and captured application output.
+
 ## Check a named example through MCP
 
 Install the [MCP extra](mcp.md) in the interpreter that runs Hug. In the
@@ -462,8 +520,8 @@ and clipboard behavior.
 Use public field names and text for ordinary inputs and choices. Use
 JSON booleans for boolean fields, including a required boolean displayed
 as a dropdown. A file picker or repeated input needs a separate test.
-The default desktop launch does not select a test adapter. Without a
-`native` case, this command does not need Flutter. When requested, hug checks
+Only `native`, `flutter` and `flutter_web` need the installed Flutter bridge.
+When requested, Hug checks
 the bridge protocol and opens an inert component before importing any
 disposable project copy.
 
@@ -552,16 +610,16 @@ needs a live server. Test asset loading and cookie policies separately.
 | --- | --- |
 | 0 | All requested checks passed |
 | 1 | A check failed, including a failed doctest, process error or timeout |
-| 2 | Missing or invalid fixture, including an empty case list |
+| 2 | Missing or invalid fixture, unsupported selection or unavailable runtime |
 
 ## Use disposable resources
 
 Use a trusted, self-contained script and fictional values. Each check
 gets a fresh process and a temporary directory with a copy of the selected
-script. For `native` and `browser` cases, Hug also copies the script’s
-[display settings](presentation.md) if present. Both forms use the same
-snapshot. A setting that references an old field can fail the form check
-before submission. Other adapters receive only the script.
+script and any adjacent stub. For form and session checks, Hug also
+copies the script’s [display settings](presentation.md) if present. All
+these checks use the same snapshot. A setting that references an old field can fail the form check
+before submission. Other adapters receive no display settings.
 
 Relative files and ordinary module state start fresh. Sibling modules and
 project data files are unavailable. Dependencies must
