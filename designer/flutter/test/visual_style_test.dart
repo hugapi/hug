@@ -103,6 +103,7 @@ void main() {
       );
       await panel.choose('scale', '175%');
       expect(panel.rules['narrow'], {'scale': 175});
+      expect(find.bySemanticsLabel('Reset text size'), findsOneWidget);
       await panel.tap(find.byTooltip('Reset text size'));
       expect(panel.rules, {
         'shared': {'scale': 110},

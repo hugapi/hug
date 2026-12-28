@@ -348,7 +348,11 @@ class _VisualStyleState extends State<VisualStyle> {
             ),
             IconButton(
               tooltip: 'Reset ${label.toLowerCase()}',
-              icon: const Icon(Icons.restart_alt, size: 20),
+              icon: Icon(
+                Icons.restart_alt,
+                size: 20,
+                semanticLabel: 'Reset ${label.toLowerCase()}',
+              ),
               onPressed: here ? () => change(key, null) : null,
             ),
           ],
