@@ -133,6 +133,7 @@ class Library:
         if index is None:
             return
         module, name = self.recent[index]
+        s.message = ""
         self.history.clear()
         self.query = ""
         self.open_symbol(None)
@@ -238,6 +239,7 @@ class Library:
         if index is None:
             return
         item = choices[index]
+        s.message = ""
         drafts = {"new." + name: value for name, value in self.values.items()}
         self.open_symbol(item, constructor=(self.symbol, self.values))
         self.values = {
@@ -303,6 +305,7 @@ class Library:
         )
         if index is None or index == item["variant"]:
             return
+        s.message = ""
         self.open_symbol(
             {**item, **item["variants"][index], "variant": index},
             constructor=self.constructor,
@@ -381,11 +384,7 @@ class Library:
             return
         self.load_catalog(explorer, inventory)
         s.index = s.top = 0
-        s.message = (
-            "[w] Objects · reuse live results"
-            if self.objects and self.objects.objects
-            else ""
-        )
+        s.message = ""
 
     def projects(self, s, create):
         from ._launcher import Launcher
@@ -481,7 +480,7 @@ class Library:
             )
         self.first(s)
         if reason := item["reason"]:
-            s.paragraph("Browse only · " + reason)
+            s.paragraph("Browse only · " + reason.removeprefix("Browse only. "))
             if item.get("value"):
                 s.paragraph(item["value"])
         else:
@@ -596,9 +595,11 @@ class Library:
                 s.shortcut("r", "Run", partial(self.run, s))
                 if self.symbol["kind"] in {"function", "class"}:
                     s.shortcut("w", "Objects", partial(self.open_objects, s))
-                    # The fourth shortcut no longer fits below 41 columns.
-                    if self.focus and not self.reply and not s.message and s.cols < 41:
-                        s.message = "Tab to move · [w] Objects for reuse"
+                    if self.focus and not self.reply and not s.message:
+                        if self.objects and self.objects.objects:
+                            s.message = "[w] Objects · reuse live results"
+                        elif s.cols < 41:  # The fourth shortcut no longer fits.
+                            s.message = "Tab to move · [w] Objects for reuse"
             if self.symbol.get("variants"):
                 s.shortcut("o", "Overloads", partial(self.variant, s))
         s.shortcut("F5", "Libraries", partial(self.launcher, s))

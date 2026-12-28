@@ -152,6 +152,30 @@ class TerminalWorkspace(unittest.TestCase):
         self.assertTrue(app.explorer.local_results)
         self.worker.request.assert_not_called()
 
+    def test_reuse_hint_only_appears_where_w_opens_objects(self):
+        from hug._explorer import Explorer
+        from hug._tui_explorer import Library
+
+        app = Library(Explorer())
+        app.objects = self.view
+        self.s.cols = 38
+        for name, enabled in [
+            ("math.sqrt", True),
+            ("os.system", False),
+            ("math", False),
+        ]:
+            self.s.choose.return_value = 2
+            self.s.ask.return_value = name
+            self.s.shortcut.reset_mock()
+            app.launcher(self.s)
+            app.render(self.s)
+            keys = [c.args[0] for c in self.s.shortcut.call_args_list]
+            self.assertEqual("w" in keys, enabled)
+            self.assertEqual("[w] Objects" in self.s.message, enabled)
+        app.key(self.s, "w")
+        self.assertEqual(app.query, "w")
+        self.worker.request.assert_not_called()
+
     def test_table_search_survives_paging_and_reset(self):
         self.view.result["preview"] = {"columns": ["name", "age"]}
         self.worker.request.return_value = {"ok": True, "objects": []}
