@@ -28,6 +28,39 @@ AWS_SDK = {
 }
 
 
+MCP_SDK = {
+    "annotated_types-0.9.0-py3-none-any.whl": "aaec44242fa1ca64010f6ee8b9f5c19108ad9d0ffed1bdf51a6676c639261ed0",
+    "anyio-4.16.0-py3-none-any.whl": "c66ae634e0b8228396b801741beb3294326d4b6102f7bba4041c0dfb58c29026",
+    "attrs-26.1.0-py3-none-any.whl": "c647aa4a12dfbad9333ca4e71fe62ddc36f4e63b2d260a37a8b83d2f043ac309",
+    "certifi-2026.11.20-py3-none-any.whl": "7422df25243767b9877031a2248cb14d09ddac9beee846f4cef3d5c9191d488f",
+    "cffi-2.1.1-cp312-cp312-manylinux2014_x86_64.manylinux_2_17_x86_64.whl": "c1453022f490d2459a11819d83ad1d586e9ff65a12ac3e705ffebd46d3685dcf",
+    "click-8.5.1-py3-none-any.whl": "8bb5376d2006950386f8c6427613334a2acadc5f559cb80e638d00b4df957e37",
+    "cryptography-51.0.1-cp311-abi3-manylinux_2_34_x86_64.whl": "17805e0fa1d90997b0841d4091e7f96b333af9ad5807f6dfee3ea2e630f5ed54",
+    "h11-0.16.0-py3-none-any.whl": "63cf8bbe7522de3bf65932fda1d9c2772064ffb3dae62d55932da54b31cb6c86",
+    "httpcore-1.0.9-py3-none-any.whl": "2d400746a40668fc9dec9810239072b40b4484b640a8c38fd654a024c7a1bf55",
+    "httpx-0.29.0-py3-none-any.whl": "6734dcf742ced6e8018e45d3f9f7728975b6b3e1085a24f3e2c056069d858bd1",
+    "httpx_sse-0.4.3-py3-none-any.whl": "0ac1c9fe3c0afad2e0ebb25a934a59f4c7823b60792691f779fad2c5568830fc",
+    "idna-3.22-py3-none-any.whl": "31a31af1332d71003834bba75d6ace36b5c68932a27e803d745d3fb0e78988e4",
+    "jsonschema-4.26.0-py3-none-any.whl": "d489f15263b8d200f8387e64b4c3a75f06629559fb73deb8fdfb525f2dab50ce",
+    "jsonschema_specifications-2025.9.1-py3-none-any.whl": "98802fee3a11ee76ecaca44429fda8a41bff98b00a0f2838151b113f210cc6fe",
+    "mcp-1.30.0-py3-none-any.whl": "666edb5009503e1047c9d60346a756f94b261f05cc2625f23d41c728ffc484d0",
+    "pycparser-3.12-py3-none-any.whl": "a076f3f489b39b43ed13563a1dafe42447445bec2e294154ec5c57fcdda4c85e",
+    "pydantic-2.14.4-py3-none-any.whl": "653a2ad9f6d8858529c77c72717d0ea991d6c6837fe683246b2f4b2bbfc3fadc",
+    "pydantic_core-2.50.5-cp312-cp312-manylinux2014_x86_64.manylinux_2_17_x86_64.whl": "470bbc2495367f60d3ca849a8039e4c164701d10637e7743f4427d92651bdb6d",
+    "pydantic_settings-2.16.4-py3-none-any.whl": "4847e7bee4579e8cc3c74beb22e462807270811e6aaadb4d07271a481e9daa75",
+    "pyjwt-2.15.1-py3-none-any.whl": "42d59d631f7768a1028a64c7ff581a9bf7519804daf91fc5b6c56e30eec5e193",
+    "python_dotenv-1.2.5-py3-none-any.whl": "073c49d7fb901a4825ab4a42bb8c4b18e1a13b7b920344888a6f40dc1f9ae300",
+    "python_multipart-0.0.37-py3-none-any.whl": "d5b93904aa435d764f9fe8136daf870671aeaba51655be8c1112131bfe8369cd",
+    "referencing-0.37.0-py3-none-any.whl": "381329a9f99628c9069361716891d34ad94af76e461dcb0335825aecc7692231",
+    "rpds_py-2026.12.2-cp312-cp312-manylinux2014_x86_64.manylinux_2_17_x86_64.whl": "766949b55603920e450a9f38025af80cedd35d0af0237162067d929efa82aa9f",
+    "sse_starlette-5.0.0-py3-none-any.whl": "b661fdea3bca44a2f5e3c0bfdcdab74437ae2562351e65dd14322acbe27608fd",
+    "starlette-1.11.2-py3-none-any.whl": "90b90d0111f9dee1411d613b4a57efb31e6cd8c3f506efddd5f7b15dd32e1aa1",
+    "typing_extensions-4.16.0-py3-none-any.whl": "481caa481374e813c1b176ada14e97f1f67a4539ce9cfeb3f350d78d6370c2e8",
+    "typing_inspection-0.4.5-py3-none-any.whl": "bc210535442b39e1bf2805e0c7a17dfd6a4ace760c84c7f7d16245d23a6b1c39",
+    "uvicorn-0.58.0-py3-none-any.whl": "438461e63406d4d7688c70cfe5b83ac9bbb3dae0554e653fe4d154c64665603e",
+}
+
+
 def check_home(home, *, init=False):
     if ".." in home.parts or any(
         p.is_symlink() for p in (*reversed(home.parents), home)
@@ -199,7 +232,11 @@ def validate(report):
     if "aws_sdk" in report:
         if report["aws_sdk"] != AWS_SDK:
             raise ValueError("Expected the exact pinned AWS SDK wheels.")
-        return wheels | AWS_SDK
+        wheels = wheels | AWS_SDK
+    if "mcp_sdk" in report:
+        if report["mcp_sdk"] != MCP_SDK:
+            raise ValueError("Expected the exact pinned MCP SDK wheels.")
+        wheels = wheels | MCP_SDK
     return wheels
 
 
@@ -266,6 +303,14 @@ def test(slot, tag, wheels=None):
                 "--no-deps",
                 "--only-binary=:all:",
                 *wheels,
+            )
+        if wheels and any(path.name in MCP_SDK for path in wheels):
+            run(
+                slot / "bin/python",
+                "-I",
+                "-B",
+                "-c",
+                "import mcp.client.stdio, mcp.server",
             )
         env["PATH"] = str(slot / "bin") + os.pathsep + os.defpath
         run(slot / "bin/python", "-I", "-m", "pip", "--isolated", "check")

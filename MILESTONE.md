@@ -109,3 +109,15 @@ checks. Direct Python assertions still use Python semantics. Interactive
 authoring refuses an observed run when it cannot check a stub contract.
 Keep companion permissions, allow leaving a browse-only overload via the
 keyboard and diagnose index timeouts. Repeat the clean build and suites.
+
+## Local beta promotion
+
+After the isolated handoff, the owner requested promotion. The official
+candidate check passed the protocol upgrade and rollback from d59518ad,
+manual verification and native and web checks. A disposable copy of the
+previous pair updated, rolled back and switched forward with a sample
+edit intact. All 42 beta tests passed. The live launcher activated core
+42ee34ba and Studio 653a1b15 with all eight AWS and 29 MCP SDK wheel pins
+verified. Both synthetic shipping cases passed Python, CLI, HTTP and MCP.
+An independent stdio client returned 12.5 and 45. The earlier eee5a44b
+and 84c2656f pair remains selectable. No AWS services were contacted.

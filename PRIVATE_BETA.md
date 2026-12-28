@@ -1,5 +1,10 @@
 # hug 3 private beta 1
 
+The 28 December local promotion uses core 42ee34ba and Flutter Studio
+653a1b15. Open a fresh beta terminal and try `hug ui stdlib` or
+`hug tui stdlib`. The [MCP SDK](docs/mcp.md) is installed alongside
+the pinned AWS SDK. Rollback restores eee5a44b and 84c2656f without MCP.
+
 The [Flutter-first checkpoint](FLUTTER_FIRST.md) uses core be2eac09 and
 studio 81f678de. New beta terminals use Flutter for apps and studio.
 The installed environment is Qt-free. Source retirement remains open.
@@ -79,7 +84,7 @@ offline. To restore the previous pair, run
 `~/Projects/hug-beta/start rollback`. After either change, type `exit`
 in your beta terminal and run `~/Projects/hug-beta/start` again.
 Existing terminals keep their packages.
-The updater checks four wheel hashes, installs into a separate directory,
+The updater checks every staged wheel hash, installs into a separate directory,
 verifies dependencies and protocol, runs both quotes and checks both editor
 previews before switching. Projects stay separate. Deleted samples stay deleted.
 Older environments remain on disk for open sessions.
@@ -174,7 +179,17 @@ For the [candidate check](packaging/candidate.md) supply both
 `--core-commit` and `--studio-commit`. Use an older protocol of the same
 release for `--previous`. Put each verified pair in its own wheelhouse
 because builds may have identical filenames.
-For a new directory only, pass --init once. Stage later pairs with
+For a new directory only, pass --init once. For a packaged Flutter pair,
+use the verified three-wheel directory and both optional SDK wheelhouses.
+The launcher must support the selected pins before staging.
+
+```bash
+python3.12 -IB tools/beta/stage.py --aws-sdk AWS_WHEELS --mcp-sdk MCP_WHEELS --sample-archive SOURCE_ARCHIVE ~/Projects/hug-beta REPORT WHEELHOUSE
+~/Projects/hug-beta/start update
+~/Projects/hug-beta/start status
+```
+
+The older Qt pair with a separate Flutter preview uses
 
 ```bash
 python3.12 -IB tools/beta/stage.py --aws-sdk SDK_WHEELS ~/Projects/hug-beta REPORT WHEELHOUSE QT_WHEELS

@@ -68,6 +68,21 @@ class BetaLauncher(unittest.TestCase):
         self.switch.__globals__["test"] = self.smoke
         self.enterContext(contextlib.redirect_stdout(io.StringIO()))
 
+    def test_sdk_sets_are_independent_and_exact(self):
+        launcher = self.switch.__globals__
+        report = json.loads(self.next.read_text())
+        for aws in (False, True):
+            if aws:
+                report["aws_sdk"] = launcher["AWS_SDK"]
+            expected = launcher["validate"](report)
+            pins = launcher["MCP_SDK"]
+            report["mcp_sdk"] = pins.copy()
+            self.assertEqual(launcher["validate"](report), expected | pins)
+            report["mcp_sdk"].pop(next(iter(pins)))
+            with self.assertRaisesRegex(ValueError, "MCP SDK"):
+                launcher["validate"](report)
+            del report["mcp_sdk"]
+
     def stage(self, revision, *, init=False, fail=False):
         source = self.artifacts / revision
         report = receipt(source, revision)

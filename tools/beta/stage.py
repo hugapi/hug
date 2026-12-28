@@ -1,4 +1,4 @@
-"""Stage a trusted, locally verified private trial report with an optional pinned AWS SDK."""
+"""Stage a trusted, locally verified private trial report with optional pinned AWS and MCP SDKs."""
 
 import argparse
 import os
@@ -23,6 +23,11 @@ def main():
         type=Path,
         help="Include the pinned SDK from this offline wheelhouse",
     )
+    parser.add_argument(
+        "--mcp-sdk",
+        type=Path,
+        help="Include the pinned MCP SDK and dependencies from this offline wheelhouse",
+    )
     for name in ("home", "report", "wheelhouse"):
         parser.add_argument(name, type=Path)
     parser.add_argument("qt", type=Path, nargs="?")
@@ -34,11 +39,17 @@ def main():
         report.setdefault("aws_sdk", launcher["AWS_SDK"])
     elif "aws_sdk" in report:
         parser.error("Supply the pinned SDK wheelhouse with --aws-sdk.")
+    if args.mcp_sdk is not None:
+        report.setdefault("mcp_sdk", launcher["MCP_SDK"])
+    elif "mcp_sdk" in report:
+        parser.error("Supply the pinned SDK wheelhouse with --mcp-sdk.")
     sources = {}
     for name, sha in launcher["validate"](report).items():
         directory = args.wheelhouse if name.startswith("hug") else args.qt
         if name in launcher["AWS_SDK"]:
             directory = args.aws_sdk
+        elif name in launcher["MCP_SDK"]:
+            directory = args.mcp_sdk
         if directory is None:
             parser.error("The previous preview requires a Qt wheelhouse.")
         source = directory / name

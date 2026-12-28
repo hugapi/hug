@@ -99,6 +99,7 @@ def install(bundle, home):
             "--sample-archive",
             wheels / sample[0],
             *(["--aws-sdk", wheels] if "aws_sdk" in report else []),
+            *(["--mcp-sdk", wheels] if "mcp_sdk" in report else []),
             home,
             manifest,
             wheels,
