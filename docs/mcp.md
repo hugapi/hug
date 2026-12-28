@@ -1,0 +1,130 @@
+# Use a Python function from an MCP client
+
+Install the local candidate wheel with its optional MCP SDK in a fresh
+Python 3.12 environment. Use the path to your own wheel.
+
+```sh
+python3.12 -m venv .venv
+. .venv/bin/activate
+python -m pip install "/path/to/hug-3.0.0a2-cp311-abi3-linux_x86_64.whl[mcp]"
+```
+
+Save this as `tools.py` in a new project.
+
+```python
+__all__ = ["calculate_shipping"]
+
+
+def calculate_shipping(weight: float, international: bool = False) -> float:
+    """Calculate shipping cost for a package."""
+    if weight < 0:
+        raise ValueError("Negative weight")
+    return weight * (4.50 if international else 1.25)
+
+
+def helper():
+    raise AssertionError("This is an implementation detail")
+```
+
+Review the selection without importing the application. The preview lists
+source locations only. Use `inspect` for the signature. Neither needs the SDK.
+
+```sh
+hug mcp . --preview
+hug inspect tools.py:calculate_shipping
+```
+
+## Connect over local stdio
+
+In a client that reads `mcpServers`, replace all three absolute paths below.
+Use the same environment for the Hug executable and the project interpreter.
+A client launches the server and communicates over its pipes. Starting it
+in a terminal by hand waits for protocol messages.
+
+```json
+{
+  "mcpServers": {
+    "shipping": {
+      "command": "/path/to/.venv/bin/hug",
+      "args": ["mcp", "/path/to/project/tools.py:calculate_shipping"],
+      "env": {"HUG_PYTHON": "/path/to/.venv/bin/python"}
+    }
+  }
+}
+```
+
+List tools and call `calculate_shipping` with `{"weight":10}`. Expect
+`structuredContent` equal to `{"result":12.5}`. Add `"international":true`
+to get `{"result":45.0}`. There is also a JSON text result for older clients.
+Close the client connection to stop the server.
+
+From the project directory, these are equivalent selections for this example.
+
+```sh
+hug mcp calculate_shipping
+hug mcp tools.py:calculate_shipping
+hug mcp tools.py --tool calculate_shipping
+hug mcp tools.py
+hug mcp .
+```
+
+A directory selects only its `tools.py`. A collection requires a literal
+list or tuple of names in `__all__`, or repeat `--tool NAME` to choose
+individual functions. An existing `__all__` limits either selection.
+Review exports before sharing a collection. Adding a name to that list can
+expose another tool on restart. Select a named function to keep the list fixed.
+
+## What a client can see and do
+
+- Serve only trusted source. Startup imports the selected file and evaluates
+  runtime annotations. Discovery never runs handlers or example assertions.
+  Review imports, docstrings, public defaults, example inputs and output fields.
+  Application stdout goes to stderr and clients may log it.
+- Choose ordinary top-level functions with ASCII public names. Private inputs
+  with defaults remain internal. Imported functions, registered handlers,
+  registered providers in the module and modules with lifespan hooks are
+  refused. A protected HTTP route cannot be converted into a tool by dropping
+  its authorization. Keep any authority and access checks in the application.
+- Hug uses its live signature resolver, JSON binder and result projection.
+  An adjacent `tools.pyi` can supply compatible missing annotations.
+  Public `@hug.example` inputs except expected failures appear in the input
+  schema. Use `hug test NAME` to run assertions. Output schemas describe
+  supported declared types. An unknown result shape leaves `result` open.
+- Calls run serially. A tool can write to disk or contact other services.
+  No read-only guarantee is inferred. A rejected argument returns a field
+  correction. An application exception returns a tool error without the
+  exception text. Check the outcome before retrying after a failure or a
+  lost connection. Restart the server to load source changes.
+
+## Verify with a separate client
+
+In an empty directory with Node.js and npm, install the TypeScript SDK with
+`npm install @modelcontextprotocol/sdk@1`. Save the following as `check.mjs`
+and run `node check.mjs /path/to/.venv/bin/hug /path/to/project/tools.py`
+from the activated environment.
+
+```js
+import assert from "node:assert/strict";
+import { Client } from "@modelcontextprotocol/sdk/client/index.js";
+import { StdioClientTransport } from "@modelcontextprotocol/sdk/client/stdio.js";
+
+const [command, file] = process.argv.slice(2);
+const client = new Client({ name: "shipping-check", version: "1" });
+try {
+  await client.connect(new StdioClientTransport({ command, args: ["mcp", file] }));
+  const { tools } = await client.listTools();
+  assert.deepEqual(tools.map(t => t.name), ["calculate_shipping"]);
+  const [tool] = tools;
+  assert.deepEqual(tool.inputSchema.required, ["weight"]);
+  assert.equal(tool.inputSchema.properties.international.default, false);
+  const call = args => client.callTool({ name: tool.name, arguments: args });
+  assert.deepEqual((await call({ weight: 10 })).structuredContent, { result: 12.5 });
+  assert.deepEqual((await call({ weight: 10, international: true })).structuredContent,
+                   { result: 45 });
+  assert.equal((await call({ weight: "ten" })).isError, true);
+  assert.equal((await call({ weight: -1 })).isError, true);
+  console.log("Shipping checks passed");
+} finally {
+  await client.close();
+}
+```
