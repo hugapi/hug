@@ -1445,14 +1445,14 @@ fn fixture_review(target: &str, options: Vec<String>) -> Result<u8, String> {
     let examples = match words.as_slice() {
         ["--examples", adapters] => Some((*adapters, "text")),
         ["--examples", adapters, "--json"] => Some((*adapters, "json")),
-        ["--examples", adapters, "--plan"] | ["--examples", adapters, "--plan", "--json"] => {
-            Some((*adapters, "plan"))
-        }
+        ["--examples", adapters, "--plan"]
+        | ["--examples", adapters, "--plan", "--json"]
+        | ["--examples", adapters, "--json", "--plan"] => Some((*adapters, "plan")),
         _ => None,
     };
     let selection = match words.as_slice() {
         _ if examples.is_some() => None,
-        ["--json"] | ["--plan"] | ["--plan", "--json"] => None,
+        ["--json"] | ["--plan"] | ["--plan", "--json"] | ["--json", "--plan"] => None,
         ["--case", index, "--adapter", adapter, "--review", revision, "--json"] => {
             Some([*index, *adapter, *revision])
         }
