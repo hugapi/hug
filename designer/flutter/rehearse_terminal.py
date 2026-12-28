@@ -1,6 +1,7 @@
 """Use a disposable installed studio and the fictional Household Clock example."""
 
 import os
+import subprocess
 import sys
 import tempfile
 import time
@@ -98,12 +99,80 @@ def web(launcher, root):
         browser.close()
 
 
+def ttys():
+    for file in Path("/proc").glob("[0-9]*/cmdline"):
+        try:
+            if b"--project-review" in file.read_bytes() and os.readlink(
+                file.parent / "fd/0"
+            ).startswith("/dev/pts/"):
+                return True
+        except (FileNotFoundError, ProcessLookupError):
+            continue
+    return False
+
+
+def browser_terminal(launcher):
+    from playwright.sync_api import expect, sync_playwright
+    from rehearse import button, visit
+    from rehearse_visual import click, exchange
+
+    root = Path("/projects")
+    with (
+        sync_playwright() as pw,
+        pw.chromium.launch(
+            executable_path="/trial/headless/chrome-headless-shell"
+        ) as chrome,
+        visit(
+            chrome, root, [launcher, "hug", "design", "--web", "--no-open", "app.py"]
+        ) as page,
+    ):
+        page.set_viewport_size({"width": 1680, "height": 1450})
+        expect(button(page, "Terminal preview")).to_be_enabled()
+        click(page, "Terminal preview")
+        expect(button(page, "40×16")).to_be_enabled()
+        click(page, "Close page preview")
+        click(page, "Open page home · app.py")
+        page.get_by_role("menuitem", name="journal · app.py", exact=True).click()
+        expect(button(page, "Open page journal · app.py")).to_be_enabled()
+        click(page, "Run app")
+        with exchange(page, "op", "runreview") as review:
+            click(page, "Terminal")
+        info = review.value.json()["result"]
+        assert info["kind"] == "terminal" and info["route"] == "/journal"
+        assert not (root / "imported").exists()
+        click(page, "Trust and run")
+        expect(button(page, "Stop app")).to_be_enabled()
+        for _ in range(100):
+            if ttys() and (root / "imported").exists():
+                break
+            page.wait_for_timeout(100)
+        else:
+            raise AssertionError("expected a reviewed terminal on a PTY")
+        with exchange(page, "op", "stop") as stopped:
+            click(page, "Stop app")
+        assert stopped.value.json()["result"] == {"running": False}
+        for _ in range(100):
+            if not ttys():
+                break
+            page.wait_for_timeout(100)
+        assert not ttys()
+        assert (root / "imported").read_text() == "opened"
+        print("Chromium launched and stopped /journal on a real terminal")
+
+
 def desktop(launcher):
     from native_smoke import controls, isolate, running, wait
 
     root = Path("/projects")
     with tempfile.TemporaryDirectory() as tmp, ExitStack() as stack:
         isolate(Path(tmp), stack)
+        if Path("/trial/headless").is_dir():
+            subprocess.run(
+                ["/trial/python", "-IB", __file__, launcher, "--drive"],
+                check=True,
+                timeout=70,
+            )
+            return
         os.chdir(root)
         with running(launcher, "hug", "design", "app.py"):
             os.chdir(tmp)
@@ -131,14 +200,6 @@ def desktop(launcher):
                 wait((root / "imported").exists, "approved import")
                 wait(lambda: ui.find("button", "Stop app"), "terminal launched")
 
-                def ttys():
-                    return [
-                        p
-                        for p in Path("/proc").glob("[0-9]*/cmdline")
-                        if b"--project-review" in p.read_bytes()
-                        and b"/dev/pts/" in os.fsencode(os.readlink(p.parent / "fd/0"))
-                    ]
-
                 wait(ttys, "real pty")
                 tap("Stop app")
                 wait(lambda: not ttys(), "terminal closed")
@@ -154,7 +215,10 @@ def desktop(launcher):
 if __name__ == "__main__":
     launcher = Path(sys.argv[1]).resolve()
     if HERE == Path("/trial"):
-        desktop(launcher)
+        if "--drive" in sys.argv:
+            browser_terminal(launcher)
+        else:
+            desktop(launcher)
     else:
         with tempfile.TemporaryDirectory(dir=launcher.parent) as d:
             project = Path(d)
@@ -162,9 +226,16 @@ if __name__ == "__main__":
                 Path(sys.argv[2]).read_text()
                 + '\nfrom pathlib import Path as _Path\n_Path("imported").open("a").write("opened")\n'
             )
-            if "--native" in sys.argv:
+            if "--native" in sys.argv or "--chromium" in sys.argv:
                 from rehearse_interrupt_native import sandbox
 
-                sandbox(launcher, d, scenario="terminal")
+                sandbox(
+                    launcher,
+                    d,
+                    scenario="terminal",
+                    chromium=Path(sys.argv[-1]).resolve(strict=True)
+                    if "--chromium" in sys.argv
+                    else None,
+                )
             else:
                 web(launcher, project)

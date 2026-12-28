@@ -3050,3 +3050,7 @@ Phone and back, entered and left comparison, checked linked styles,
 reviewed a save and ran the app separately. The activities walkthrough
 verified one write and one refresh in Chromium. Phone and tablet sizes
 were simulated. The existing beta and installer remain separate.
+
+## Terminal applications
+
+See [the HOPE 336 trial](docs/terminal.md) for preview, reviewed Run, and remaining work.

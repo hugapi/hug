@@ -222,6 +222,9 @@ def sandbox(launcher, projects, *, scenario="interrupt", chromium=None):
             "rehearse_module_choices",
         ):
             mounts.extend(["--ro-bind", HERE / f"{name}.py", f"/trial/{name}.py"])
+    if scenario == "terminal" and chromium is not None:
+        for name in ("rehearse", "rehearse_visual"):
+            mounts.extend(["--ro-bind", HERE / f"{name}.py", f"/trial/{name}.py"])
     if scenario == "shared_cross":
         for name in ("rehearse", "rehearse_visual", "rehearse_shared_child_native"):
             mounts.extend(["--ro-bind", HERE / f"{name}.py", f"/trial/{name}.py"])
@@ -241,6 +244,7 @@ def sandbox(launcher, projects, *, scenario="interrupt", chromium=None):
             "shared_cross",
             "module_choices",
             "module_choices_cross",
+            "terminal",
         }
         and chromium is not None
     ):
