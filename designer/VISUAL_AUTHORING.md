@@ -255,6 +255,17 @@ before saving.
 - [x] Review, reset and reopen narrow field labels and display-only
   visibility. Resize across 599 and 600 logical pixels without an extra
   read. Verify a scoped website CSS change and an independent HTML form.
+- [x] Trace authored site spacing through draft, reset and save. In the
+  isolated Linux and Chromium editors at `29546d4e`, switch Compact
+  to Default, Comfortable and Default again. The preview reports 37 px
+  inherited, 18 px from the site and 37 px inherited again. Linux used
+  project spacing and retained a draft navigation label across both
+  simulated viewports. Chromium used module spacing. Review omitted the
+  explicit spacing setting, preserved the layout file and never imported
+  the module. Two independent browser launches measured the expected
+  27 px increase between equal headings from Compact to inherited.
+  This fixes an earlier preview that treated Default as Comfortable.
+  The inspector also names explicit site overrides above page settings.
 - [ ] Trace each inherited value from project through package, module,
   page, nested placement and target. Check ties, authored precedence,
   parent edits and individual resets. Verify intentional differences in
@@ -1612,6 +1623,7 @@ do
     python -IB "flutter/rehearse_${trial}.py" "$studio" --app-launcher "$runtime" || exit 1
 done
 # In the private Linux desktop test environment with an app-only sibling
+python -IB flutter/rehearse_page_compare_native.py "$studio"
 python -IB flutter/rehearse_detach_native.py "$studio"
 python -IB flutter/rehearse_membership_native.py "$studio"
 for trial in focus inputs recovery page_run schedule image_preview project_browser previews interrupt connections inheritance size_review insert_keys selection_path measure remove_keys

@@ -16,7 +16,7 @@ sys.path.insert(0, str(HERE))
 
 LAYOUT = b"""[appearance.project]
 version = 1
-rules = {shared = {scale = 110, accent = "#225e98"}}
+rules = {shared = {scale = 110, spacing = 37, accent = "#225e98"}}
 
 [appearance."app.py:home"]
 version = 1
@@ -29,7 +29,7 @@ from pathlib import Path
 import hug
 
 Path("imported").touch()
-hug.site(navigation=[("Workshop index", "/")], accent="#245c90")
+hug.site(navigation=[("Workshop index", "/")], accent="#245c90", spacing="compact")
 
 
 @dataclass
@@ -130,10 +130,13 @@ def desktop(launcher):
                     "button", "Run app"
                 )
 
-            def sources(index, axes, narrow):
+            def sources(index, axes, narrow, spacing=10):
                 click(f"Preview {index} style sources")
                 text = labels()
                 assert axes in text, text
+                assert f"Spacing · {spacing} px" in text, text
+                if spacing != 37:
+                    assert "Inherits 37 px from project · shared" in text, text
                 assert "Accent · #245c90" in text and "hug.site · shared" in text, text
                 assert "Inherits #225e98 from project · shared" in text, text
                 if narrow:
@@ -265,7 +268,25 @@ def desktop(launcher):
                 click("Appearance and navigation")
                 ui.enter("Label for /", "Inventory index")
                 compare(navigation="Inventory index")
-                assert ui.value("Label for /") == "Inventory index"
+                for label, spacing in (
+                    ("Default", 37),
+                    ("Comfortable", 18),
+                    ("Default", 37),
+                ):
+                    click("Spacing")
+                    option(label)
+                    click("Compare page sizes")
+                    wait(
+                        lambda: ui.find("button", "Close page preview"), "Close preview"
+                    )
+                    assert labels().count("Inventory index") == 2, labels()
+                    sources(2, "Native · iOS · Light", True, spacing)
+                    inert()
+                    click("Close page preview")
+                    wait(
+                        lambda: ui.value("Label for /") == "Inventory index",
+                        "Restored navigation label",
+                    )
                 click("Cancel")
                 click("Discard")
                 wait(lambda: ui.find("button", "Edit text"), "Page restored")

@@ -10,6 +10,7 @@ from playwright.sync_api import expect, sync_playwright
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 from rehearse import button, visit
+from rehearse_promotion import approve
 from rehearse_visual import click, exchange, pick, safe
 
 MODULE = "desk.py"
@@ -127,6 +128,73 @@ def trial(browser, root, studio, runtime):
     assert source.read_bytes() == SOURCE
 
 
+def spacing(browser, root, studio, runtime):
+    source = root / MODULE
+    layout = root / "hug.layout.toml"
+    original = (
+        SOURCE.replace(
+            b'hug.heading("Workshop"),hug.form(store)',
+            b'hug.heading("Alpha", level=2), hug.heading("Bravo", level=2)',
+        )
+        + b'\nhug.site(navigation=[("Workshop", "/")], spacing="compact")\n'
+    )
+    source.write_bytes(original)
+    settings = b'[appearance."desk.py"]\nversion=1\nrules={shared={spacing=37}}\n'
+    layout.write_bytes(settings)
+    command = [studio, "hug", "design", "--web", "--no-open", MODULE]
+    with visit(browser, root, command) as page:
+        page.set_viewport_size({"width": 1450, "height": 1530})
+        click(page, "Page styles")
+        expect(button(page, "Text size 100%")).to_be_attached()
+        trace = safe(page)
+        assert (
+            "hug.site sets Spacing to 10 px" in trace
+            and "Inherits 37 px from desk.py" in trace
+        ), trace
+    with visit(browser, root, command) as page:
+        page.set_viewport_size({"width": 1450, "height": 1530})
+        click(page, "Appearance and navigation")
+        for name, px, owner in [
+            ("Default", 37, MODULE),
+            ("Comfortable", 18, "hug.site"),
+            ("Default", 37, MODULE),
+        ]:
+            pick(page, "Spacing", name)
+            click(page, "Compare page sizes")
+            click(page, "Preview 2 style sources")
+            expect(button(page, "Close")).to_be_attached()
+            trace = safe(page)
+            assert f"Spacing · {px} px" in trace and f"{owner} · shared" in trace, trace
+            click(page, "Close")
+            click(page, "Close page preview")
+        with exchange(page, "op", "manage") as review:
+            click(page, "Review Python")
+        assert (
+            review.value.request.post_data_json["operation"]["site"]["spacing"] is None
+        )
+        assert source.read_bytes() == original
+        approve(page)
+        expect(button(page, "Undo")).to_be_enabled()
+    assert set(root.iterdir()) == {source, layout}
+    assert layout.read_bytes() == settings
+    saved = source.read_bytes()
+    assert b"spacing=" not in saved
+    gaps = []
+    for data in (original, saved):
+        source.write_bytes(data)
+        with visit(browser, root, [runtime, "hug", "web", "--no-open", MODULE]) as page:
+            headings = [
+                page.get_by_role("heading", name=name, exact=True)
+                for name in ("Alpha", "Bravo")
+            ]
+            for h in headings:
+                expect(h).to_be_attached()
+            a, b = [h.bounding_box() for h in headings]
+            gaps.append(b["y"] - a["y"] - a["height"])
+    assert abs(gaps[1] - gaps[0] - 27) < 1, gaps
+    assert not (root / "called").exists()
+
+
 if __name__ == "__main__":
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("studio", type=Path)
@@ -137,6 +205,13 @@ if __name__ == "__main__":
         sync_playwright() as client,
         client.chromium.launch() as browser,
     ):
+        with tempfile.TemporaryDirectory() as folder:
+            spacing(
+                browser,
+                Path(folder),
+                args.studio.resolve(),
+                args.app_launcher.resolve(),
+            )
         trial(
             browser, Path(directory), args.studio.resolve(), args.app_launcher.resolve()
         )
