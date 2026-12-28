@@ -33,6 +33,42 @@ again, edit its expectation or cancel. Hug checks the source, adjacent
 stub, catalog and interface fixture for changes before running and saving.
 Avoid concurrent writers during final replacement.
 
+## Use the keyboard editor
+
+Run `hug example parcel.py:quote --tui` in an interactive terminal with
+Python curses. Omit `--tui` for the line prompts above. Both paths use the
+same static signature, public data checks, disposable execution and file
+change checks. The editor shows your input on screen. Use fictional data
+that you could publish.
+
+1. Select **New example** or a saved case. Tab and Shift+Tab move between
+   controls. Enter opens a field and applies your edit. Ctrl+U clears it.
+   Esc discards an open field edit. Outside a dialog, Esc or q cancels
+   authoring. Use the arrows or Page Down to read long reviews.
+2. Enter `Pair`, `["box","letter"]` and your independently calculated
+   `{"items":["box","letter"],"count":2}`. Leave **Adapters** blank for
+   automatic format selection. To request an interface fixture even for
+   a scalar, enter `python cli http`, another supported list or `ALL`.
+3. Select **Review draft**. Check the inputs, expected return and replay
+   adapters. To run trusted code, open **Run trusted copy** and type
+   `RUN`. This calls Python for scalar examples or in-memory HTTP for an
+   interface case. Real effects are possible. **Edit draft** lets you
+   change your own values and discards the comparison. To skip execution,
+   go directly to **Approve expectation**.
+4. Type `APPROVE` in the approval dialog. Inspect the exact file edit,
+   select **Save assertion** and type `SAVE`. Replay instructions appear
+   after the editor closes. A mismatch can be saved as a regression.
+   No comparison fills the expected field.
+
+Reopen with the same command. The list includes scalar companion return
+assertions whose ID matches their authoring name and named version 1
+interface assertions. Reopened names and file formats stay fixed. Start
+a new case to switch formats. Inline declarations, input-only examples,
+exception expectations, raw adapter checks and page fixtures are outside
+this editor. Correct stale or invalid files before opening the editor.
+An adjacent stub disables direct Python observation. Choose interfaces
+to run through HTTP. Use at least 30 columns and 10 rows for dialogs.
+
 ## Review the suite, then run trusted code
 
 ```sh

@@ -3,10 +3,12 @@
 import json
 import os
 import re
+import shlex
 import stat
 import subprocess
 import sys
 import tempfile
+from functools import partial
 from pathlib import Path
 
 from . import _example_suite, _fixtures
@@ -16,7 +18,7 @@ _CLI = Path(sys.executable).with_name("hug.exe" if os.name == "nt" else "hug")
 _EMPTY = _example_suite.EMPTY
 
 
-class Refused(Exception):
+class Refused(ValueError):
     pass
 
 
@@ -55,6 +57,10 @@ def _read(path, limit):
 
 def _value(label, optional=False):
     raw = input(label + (" [Enter for default]" if optional else "") + "> ")
+    return _parse(raw, optional)
+
+
+def _parse(raw, optional=False):
     if optional and not raw:
         return ...
     try:
@@ -85,11 +91,6 @@ def _validate(root, target, path, data):
 
 def _prompt(target, report, existing):
     fields = report["fields"]
-    if any(
-        f["binding"] not in ("positional_or_keyword", "keyword_only") for f in fields
-    ):
-        raise Refused("Choose a function with named parameters.")
-
     print("Authoring", ascii(target))
     print("Use public synthetic JSON only. Quote text. Ctrl+C cancels.")
     label = input(
@@ -171,7 +172,30 @@ def _observe(code, name, stub, case):
     return json.loads(result.stdout)
 
 
-def _review(root, local, label, stub, check, suite, code, name, case):
+def _run(root, local, label, stub, check, suite, code, name, case):
+    check()
+    if suite:
+        passed, observed = _observe(code, name, stub, case)
+    else:
+        if stub is not None:
+            raise Refused(
+                "Direct Python replay cannot verify the stub. Use SUITE name to run through HTTP."
+            )
+        result = _cli(
+            root, "test", local, "--example", label, "--json", "--show-result"
+        )
+        if result.returncode not in (0, 1) or not result.stdout:
+            raise Refused(
+                "Cannot verify this standalone example. Check imports and signature."
+            )
+        passed, observed = (
+            result.returncode == 0,
+            json.loads(result.stdout)["observed"],
+        )
+    return ("PASS" if passed else "FAIL") + " Observed " + json.dumps(observed)
+
+
+def _review(case, suite, run):
     print("Inputs", json.dumps(case["inputs"]))
     print(
         "Expected return",
@@ -188,31 +212,12 @@ def _review(root, local, label, stub, check, suite, code, name, case):
         "Trust this standalone script and show public result? [RUN/Enter to skip]> "
     )
     if choice == "RUN":
-        check()
-        if suite:
-            passed, observed = _observe(code, name, stub, case)
-        else:
-            if stub is not None:
-                raise Refused(
-                    "Direct Python replay cannot verify the stub. Use SUITE name to run through HTTP."
-                )
-            result = _cli(
-                root, "test", local, "--example", label, "--json", "--show-result"
-            )
-            if result.returncode not in (0, 1) or not result.stdout:
-                raise Refused(
-                    "Cannot verify this standalone example. Check imports and signature."
-                )
-            passed, observed = (
-                result.returncode == 0,
-                json.loads(result.stdout)["observed"],
-            )
-        print("PASS" if passed else "FAIL", "Observed", json.dumps(observed))
+        print(run())
     elif choice:
         raise EOFError
 
 
-def _author(target):
+def _author(target, ui=None):
     if target.startswith("-"):
         raise Refused("Use hug example file.py:function.")
     selected = _inspect(Path.cwd(), target)
@@ -254,7 +259,7 @@ def _author(target):
             )
 
     code, catalog, stub, existing = snapshot()
-    if stub is not None:
+    if stub is not None and ui is None:
         print("Adjacent stub found. Use SUITE name to verify adapter contracts.")
     if code is None:
         raise Refused("Source disappeared. Start again.")
@@ -269,68 +274,113 @@ def _author(target):
         script.write_bytes(code)
         if _inspect(root, local)["fields"] != selected["fields"] or report["warnings"]:
             raise Refused("Choose a standalone function with a clear static signature.")
-        draft, index, requested = _prompt(selected["target"], report, existing)
-        if index is not None:
-            _fixtures._prepare(
-                _fixtures._read(existing)["cases"], _CLI, script, code, name, stub
-            )
-        label, inputs, expected = draft["name"], draft["inputs"], draft["expect"]
-        suite = (
-            requested
-            or projected != code
-            or isinstance(expected, (list, dict))
-            or any(f["type"] == "list[str]" for f in report["fields"])
-        )
-        if suite:
-            if index is not None:
-                adapters = draft["adapters"]
-                print("Reopened", ascii(label), "for", *adapters)
-            else:
-                print("Interface fixture. Choose from", *_example_suite.ADAPTERS)
-                choices = input(
-                    "Adapters (space separated, ALL for seven, Enter for python cli http)> "
-                )
-                adapters = (
-                    list(_example_suite.ADAPTERS)
-                    if choices == "ALL"
-                    else (choices or "python cli http").split()
-                )
-            destination, old = fixture, existing
-            if old is not None and _fixtures._read(old)["version"] != 1:
-                raise Refused("Choose a version 1 interface fixture.")
-        else:
-            destination, old = companion, catalog
-        original = _EMPTY if old is None else old
-        while True:
-            case = {"name": label, "inputs": inputs}
-            if suite:
-                case.update(expect=expected, adapters=adapters)
-            else:
-                if isinstance(expected, (dict, list)):
-                    raise Refused(
-                        "Start with SUITE name to change to a structured expectation."
-                    )
-                case.update(
-                    id=label, expectation={"kind": "returns", "value": expected}
-                )
-            proposed, offset, removed, addition = _edit(original, case, index)
-            if old is None:
-                proposed += b"\n"
-            if suite:
+        if any(
+            f["binding"] not in ("positional_or_keyword", "keyword_only")
+            for f in report["fields"]
+        ):
+            raise Refused("Choose a function with named parameters.")
+
+        if ui:
+            cases = []
+            if existing is not None:
+                fixture_data = _fixtures._read(existing)
+                if fixture_data["version"] != 1:
+                    raise Refused("Choose a version 1 interface fixture.")
+                cases = fixture_data["cases"]
                 try:
-                    _fixtures._prepare(
-                        _fixtures._read(proposed)["cases"],
-                        _CLI,
-                        script,
-                        code,
-                        name,
-                        stub,
+                    _fixtures._prepare(cases.copy(), _CLI, script, code, name, stub)
+                except ValueError:
+                    raise Refused(
+                        "Check the existing suite with hug test TARGET --interfaces --plan."
+                    ) from None
+            ui.browse(selected["target"], report, cases, stub is not None)
+        else:
+            draft, index, requested = _prompt(selected["target"], report, existing)
+            if index is not None:
+                _fixtures._prepare(
+                    _fixtures._read(existing)["cases"], _CLI, script, code, name, stub
+                )
+                print("Reopened", ascii(draft["name"]), "for", *draft["adapters"])
+        while True:
+            if ui:
+                draft, index, requested = ui.edit(_parse)
+            label, inputs, expected = draft["name"], draft["inputs"], draft["expect"]
+            suite = (
+                requested
+                or projected != code
+                or isinstance(expected, (list, dict))
+                or any(f["type"] == "list[str]" for f in report["fields"])
+            )
+            if ui and index is not None and suite != requested:
+                ui.error(
+                    "Create a new interface case for structured data or stub inputs."
+                )
+                continue
+            if suite:
+                staged.write_bytes(_EMPTY if catalog is None else catalog)
+                if "adapters" in draft:
+                    adapters = draft["adapters"]
+                else:
+                    print("Interface fixture. Choose from", *_example_suite.ADAPTERS)
+                    choices = input(
+                        "Adapters (space separated, ALL for seven, Enter for python cli http)> "
                     )
-                except ValueError as exc:
-                    raise Refused(str(exc)) from None
+                    adapters = _example_suite.adapter_choices(choices)
+                destination, old = fixture, existing
+                if old is not None and _fixtures._read(old)["version"] != 1:
+                    raise Refused("Choose a version 1 interface fixture.")
             else:
-                _validate(root, local, staged, proposed)
-            _review(root, local, label, stub, check, suite, code, name, case)
+                destination, old = companion, catalog
+            original = _EMPTY if old is None else old
+            try:
+                case = {"name": label, "inputs": inputs}
+                if suite:
+                    case.update(expect=expected, adapters=adapters)
+                else:
+                    case.update(
+                        id=label, expectation={"kind": "returns", "value": expected}
+                    )
+                proposed, offset, removed, addition = _edit(original, case, index)
+                if old is None:
+                    proposed += b"\n"
+                if suite:
+                    try:
+                        _fixtures._prepare(
+                            _fixtures._read(proposed)["cases"],
+                            _CLI,
+                            script,
+                            code,
+                            name,
+                            stub,
+                        )
+                    except ValueError as exc:
+                        raise Refused(str(exc)) from None
+                else:
+                    _validate(root, local, staged, proposed)
+                    if ui and cases:
+                        try:
+                            _fixtures._prepare(
+                                cases.copy(), _CLI, script, code, name, stub
+                            )
+                        except ValueError:
+                            raise Refused(
+                                "This edit conflicts with an existing interface case."
+                            ) from None
+            except Refused as exc:
+                if not ui:
+                    raise
+                ui.error(str(exc))
+                continue
+
+            run = partial(
+                _run, root, local, label, stub, check, suite, code, name, case
+            )
+
+            if ui:
+                if ui.approve(draft, suite, run):
+                    break
+                continue
+            _review(case, suite, run)
             decision = input(
                 f"Approve expected return {json.dumps(expected)}? [APPROVE/EDIT]> "
             )
@@ -338,18 +388,30 @@ def _author(target):
                 break
             if decision != "EDIT":
                 raise EOFError
-            expected = _value("Replacement expected return from your specification")
-    print("Exact edit to", ascii(str(destination)))
+            replacement = _value("Replacement expected return from your specification")
+            if not suite and isinstance(replacement, (dict, list)):
+                raise Refused(
+                    "Start with SUITE name to change to a structured expectation."
+                )
+            draft["expect"] = replacement
+            # Keep the original format and adapter selection during text edits.
+            if suite:
+                draft["adapters"] = adapters
+            requested = suite
+    title = "Exact edit to " + ascii(str(destination))
     if old is None:
-        print("Create with bytes", repr(proposed))
+        edit = f"Create with bytes {proposed!r}"
     elif removed:
-        print(
-            "Replace", removed, "bytes at byte offset", offset, "with", repr(addition)
-        )
+        edit = f"Replace {removed} bytes at byte offset {offset} with {addition!r}"
     else:
-        print("Insert at byte offset", offset, repr(addition))
-    if input("Save this assertion for future tests? [SAVE]> ") != "SAVE":
-        raise EOFError
+        edit = f"Insert at byte offset {offset} {addition!r}"
+    if ui:
+        ui.save(title, edit)
+    else:
+        print(title)
+        print(edit)
+        if input("Save this assertion for future tests? [SAVE]> ") != "SAVE":
+            raise EOFError
     with tempfile.TemporaryDirectory(dir=source.parent) as directory:
         temp = Path(directory) / destination.name
         temp.touch(mode=0o666)
@@ -360,20 +422,54 @@ def _author(target):
         else:
             temp.chmod(stat.S_IMODE(destination.stat().st_mode) & 0o777)
             temp.replace(destination)
-    print("Saved", ascii(label), "in", ascii(str(destination)))
-    if suite:
-        print(
-            "Review with hug test TARGET --interfaces --plan. Replay trusted code with hug test TARGET --interfaces."
+    return label, destination, suite
+
+
+def _start(target, interactive):
+    if not interactive:
+        return _author(target)
+    if (
+        not sys.stdin.isatty()
+        or not sys.stdout.isatty()
+        or os.getenv("TERM") in (None, "", "dumb")
+    ):
+        raise Refused(
+            "Use --tui in an interactive terminal or omit --tui for text prompts."
         )
-    else:
-        print("Replay trusted code with hug test TARGET --example", label)
+    try:
+        import curses
+
+        from ._example_tui import Author
+    except ImportError:
+        raise Refused(
+            "Install Python with curses or omit --tui for text prompts."
+        ) from None
+    try:
+        curses.setupterm()
+        return curses.wrapper(lambda window: _author(target, Author(window)))
+    except curses.error:
+        raise Refused(
+            "Check your terminal settings or omit --tui for text prompts."
+        ) from None
 
 
 def main():
     try:
-        if len(sys.argv) != 2:
-            raise Refused("Use hug example file.py:function.")
-        _author(sys.argv[1])
+        if sys.argv[2:] not in ([], ["--tui"]) or len(sys.argv) < 2:
+            raise Refused("Use hug example file.py:function [--tui].")
+        label, destination, suite = _start(sys.argv[1], len(sys.argv) == 3)
+        print("Saved", ascii(label), "in", ascii(str(destination)))
+        target = (
+            shlex.quote(sys.argv[1])
+            if sys.argv[1].isascii() and sys.argv[1].isprintable()
+            else "TARGET"
+        )
+        if suite:
+            print(
+                f"Review with hug test {target} --interfaces --plan. Replay trusted code with hug test {target} --interfaces."
+            )
+        else:
+            print(f"Replay trusted code with hug test {target} --example", label)
     except (KeyboardInterrupt, EOFError):
         print("Cancelled.", file=sys.stderr)
         return 1

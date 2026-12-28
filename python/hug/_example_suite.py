@@ -12,6 +12,12 @@ ADAPTERS = ("python", "cli", "tui", "flutter", "flutter_web", "http", "mcp")
 EMPTY = b'{"version":1,"cases":[]}'
 
 
+def adapter_choices(choices):
+    return (
+        list(ADAPTERS) if choices == "ALL" else (choices or "python cli http").split()
+    )
+
+
 def reviewed_source(source, name, stub):
     """Fill simple missing annotations for static inspection only. Never run this copy."""
     try:
