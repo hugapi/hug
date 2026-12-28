@@ -67,7 +67,7 @@ pub struct UniqueText {
     pub alias: Option<String>,
 }
 
-fn unique_text(expr: &Expr, aliases: &aliases::Aliases<'_>) -> Option<(bool, usize)> {
+pub(super) fn unique_text(expr: &Expr, aliases: &aliases::Aliases<'_>) -> Option<(bool, usize)> {
     let Expr::Subscript(sub) = expr else {
         return None;
     };
