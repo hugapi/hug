@@ -140,9 +140,8 @@ class _LibraryExplorerState extends State<LibraryExplorer> {
       (symbol?['parameters'] as List? ?? []).cast<ExplorerData>();
 
   void _select(ExplorerData entry) {
-    if (entry == symbol ||
-        (entry['name'] == symbol?['name'] &&
-            entry['variant'] == symbol?['variant'])) {
+    if (entry['name'] == symbol?['name'] &&
+        entry['variant'] == symbol?['variant']) {
       if (inputs.isNotEmpty) _focus(inputs.values.first);
       return;
     }
@@ -179,6 +178,9 @@ class _LibraryExplorerState extends State<LibraryExplorer> {
   Future<void> _run() async {
     if (busy || symbol == null || (symbol!['reason'] ?? '') != '') return;
 
+    // Release Chromium's editor before making the field read-only. On
+    // failure, restore it after the editable semantics node is mounted.
+    if (kIsWeb) FocusScope.of(context).unfocus();
     setState(() {
       output = null;
       busy = true;
@@ -277,7 +279,8 @@ class _LibraryExplorerState extends State<LibraryExplorer> {
                   const SizedBox(width: 12),
                   Expanded(
                     child: Semantics(
-                      header: true,
+                      container: true,
+                      headingLevel: 1,
                       child: Text(
                         'Python standard library',
                         style: theme.textTheme.titleLarge,
@@ -389,6 +392,7 @@ class _LibraryExplorerState extends State<LibraryExplorer> {
             _clear();
             module = null;
             error = item['reason'];
+            _focus(moduleSearch);
           });
         } else {
           _describe(item['name']);
@@ -405,7 +409,6 @@ class _LibraryExplorerState extends State<LibraryExplorer> {
           padding: const EdgeInsets.fromLTRB(14, 16, 14, 8),
           child: TextField(
             focusNode: library ? moduleSearch : symbolSearch,
-            onEditingComplete: () {},
             autofocus: library && module == null,
             controller: controller,
             decoration: InputDecoration(
@@ -423,7 +426,11 @@ class _LibraryExplorerState extends State<LibraryExplorer> {
             onSubmitted: (value) {
               // A fast Enter can arrive before the next search frame.
               final matches = _matches(library, value.trim().toLowerCase());
-              if (matches.isNotEmpty) choose(matches.first);
+              if (matches.isNotEmpty) {
+                choose(matches.first);
+              } else {
+                (library ? moduleSearch : symbolSearch).requestFocus();
+              }
             },
           ),
         ),
@@ -476,11 +483,14 @@ class _LibraryExplorerState extends State<LibraryExplorer> {
           ),
         Padding(
           padding: const EdgeInsets.symmetric(horizontal: 18, vertical: 8),
-          child: Text(
-            library
-                ? '${items.length} modules'
-                : "${module!['name']}  ·  ${items.length} symbols",
-            style: Theme.of(context).textTheme.labelLarge,
+          child: Semantics(
+            container: true,
+            child: Text(
+              library
+                  ? '${items.length} modules'
+                  : "${module!['name']}  ·  ${items.length} symbols",
+              style: Theme.of(context).textTheme.labelLarge,
+            ),
           ),
         ),
         Expanded(
@@ -533,12 +543,16 @@ class _LibraryExplorerState extends State<LibraryExplorer> {
 
   // Chromium exposes SelectableText as an empty disabled editor. Preserve
   // selection while exposing the actual content to the browser accessibility tree.
-  Widget _readable(String text, {TextStyle? style}) => kIsWeb
+  Widget _readable(String text, {TextStyle? style, int? headingLevel}) => kIsWeb
       ? Semantics(
           container: true,
+          headingLevel: headingLevel,
           child: SelectionArea(child: Text(text, style: style)),
         )
-      : SelectableText(text, style: style);
+      : Semantics(
+          headingLevel: headingLevel,
+          child: SelectableText(text, style: style),
+        );
 
   Widget _notice(String text, bool error) {
     final colors = Theme.of(context).colorScheme;
@@ -793,12 +807,10 @@ class _LibraryExplorerState extends State<LibraryExplorer> {
                   ),
                 ),
                 const SizedBox(height: 6),
-                Semantics(
-                  header: true,
-                  child: _readable(
-                    symbol == null ? name : "$name.${current['name']}",
-                    style: type.headlineSmall,
-                  ),
+                _readable(
+                  symbol == null ? name : "$name.${current['name']}",
+                  headingLevel: 2,
+                  style: type.headlineSmall,
                 ),
                 if (output != null) ...[
                   const SizedBox(height: 12),

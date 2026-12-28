@@ -56,6 +56,15 @@ void main() {
                 'required': true,
                 'control': 'text',
               };
+              const textParameters = [
+                text,
+                {
+                  'name': 'context',
+                  'annotation': '_Private',
+                  'default': '...',
+                  'control': 'auto',
+                },
+              ];
               const bytes = {
                 'name': 'data',
                 'required': true,
@@ -85,21 +94,13 @@ void main() {
                     'signature': '(string: str)',
                     'doc':
                         'Encode :class:`str` as ``bytes``.\n\n${'More details. ' * 20}',
-                    'parameters': [
-                      text,
-                      {
-                        'name': 'context',
-                        'annotation': '_Private',
-                        'default': '...',
-                        'control': 'auto',
-                      },
-                    ],
+                    'parameters': textParameters,
                     'variant': 0,
                     'overloads': ['(string: str)', '(data: bytes)'],
                     'variants': [
                       {
                         'signature': '(string: str)',
-                        'parameters': [text],
+                        'parameters': textParameters,
                       },
                       {
                         'signature': '(data: bytes)',
@@ -216,6 +217,10 @@ void main() {
     tester,
   ) async {
     await open(tester);
+    await tester.enterText(find.byType(TextField).first, 'no_match');
+    await tester.testTextInput.receiveAction(TextInputAction.done);
+    await tester.pumpAndSettle();
+    expect(focused(tester, 'Search modules'), isTrue);
     await tester.enterText(find.byType(TextField).first, 'MATH');
     await tester.testTextInput.receiveAction(TextInputAction.done);
     await tester.pumpAndSettle();
