@@ -645,9 +645,14 @@ class _WorkspaceState extends State<_ObjectWorkspace>
       } else {
         (positional, named) = _values();
       }
-      // Display the parsed literals that will cross the transport, including
-      // any normalization of numbers by the browser.
+      // Never execute a silently rounded integer, including when a previous
+      // approval would otherwise allow the browser to skip the review.
       Object? display(Object? value) {
+        if (kIsWeb && value is int && value.abs() > 9007199254740991) {
+          throw const FormatException(
+            'This browser cannot preserve integers beyond ±9007199254740991. Use hug tui for this call.',
+          );
+        }
         if (value is Map && value.length == 1 && value.containsKey(r'$ref')) {
           final item = objects
               .where((o) => o['token'] == value[r'$ref'])
@@ -665,7 +670,7 @@ class _WorkspaceState extends State<_ObjectWorkspace>
       setState(() => error = 'Use finite JSON numbers.');
       return;
     } on FormatException catch (e) {
-      if (!raw) {
+      if (!raw || (positional is List && named is Map)) {
         setState(() => error = e.message);
         return;
       }
@@ -1660,6 +1665,11 @@ class _WorkspaceState extends State<_ObjectWorkspace>
 
   Widget _workspace(double width) => Scaffold(
     appBar: AppBar(
+      leading: _iconAction(
+        label: MaterialLocalizations.of(context).backButtonTooltip,
+        icon: Icons.arrow_back,
+        onPressed: () => Navigator.maybePop(context),
+      ),
       title: const Text('Objects'),
       actions: [
         if (busy) TextButton(onPressed: _stop, child: const Text('Stop')),
