@@ -106,3 +106,45 @@ fn integer_overflow_cannot_become_a_float_in_a_companion() {
         br#"["\"18446744073709551616","\\",-9223372036854775809]"#
     ));
 }
+
+#[test]
+fn public_documentation_origins_and_escaped_markup_preserve_privacy_guards() {
+    fn accepted(input: &str, output: &str) -> bool {
+        let function = target(&format!(
+            "import hug\n@hug.example(text={input:?}).returns({output:?})\ndef show(text:str): pass"
+        ));
+        !function.examples.is_empty()
+    }
+    for origin in [
+        "https://example.com/",
+        "http://example.org",
+        "https://EXAMPLE.NET",
+    ] {
+        assert!(accepted(origin, origin));
+    }
+    for markup in ["[blue]hello", "*italic*", "(note)"] {
+        assert!(accepted(markup, &format!(r"\{markup}")));
+    }
+    for private in [
+        "https://example.com/private",
+        "https://example.com?token=secret",
+        "https://example.org#private",
+        "https://example.com:8443/",
+        "https://example.com.other/",
+        "https://user@example.com/",
+        "https://example.com@host/",
+        "https://localhost/",
+        "file://example.net/",
+        "read https://example.com/",
+        r"C:\Users\name",
+        r"\\server\share",
+        r"\[private]\path",
+        r"\[blue]hello",
+    ] {
+        assert!(!accepted(private, "ok"), "{private}");
+        assert!(!accepted("ok", private), "{private}");
+    }
+    assert!(!accepted("data", r"\data"));
+    assert!(!accepted("[dir]/file", r"\[dir]/file"));
+    assert!(!accepted("[x]token=secret", r"\[x]token=secret"));
+}

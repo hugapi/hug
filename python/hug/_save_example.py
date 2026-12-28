@@ -10,6 +10,7 @@ import tempfile
 from pathlib import Path
 
 from . import _example_suite, _fixtures
+from ._examples import _literal
 
 _CLI = Path(sys.executable).with_name("hug.exe" if os.name == "nt" else "hug")
 _EMPTY = _example_suite.EMPTY
@@ -58,7 +59,11 @@ def _value(label, optional=False):
         return ...
     try:
         value = _fixtures._json(raw)
-        _example_suite.public_value(value)
+        # The Rust catalog decides which scalar text can be published.
+        if _fixtures._scalar(value):
+            _literal(value)
+        else:
+            _example_suite.public_value(value)
         return value
     except (ValueError, RecursionError):
         raise Refused(

@@ -77,3 +77,11 @@ then restore the original and run them again.
 - Authoring accepts a standalone script and adjacent stub up to 1 MiB
   each and example files up to 64 KiB each. Imports must be available
   in the selected interpreter. Sibling files are absent from the copy.
+
+For scalar catalog cases, the only accepted web origins are bare HTTP or
+HTTPS addresses for `example.com`, `example.org` and `example.net`, with an
+optional final slash. Credentials, ports, paths, queries and fragments
+remain excluded. A return can escape leading markup punctuation with one
+backslash when the rest exactly matches a public input without slashes.
+This lets a markup formatter demonstrate its escaping without allowing
+arbitrary paths in examples.

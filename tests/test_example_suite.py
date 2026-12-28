@@ -182,3 +182,19 @@ class ExampleSuite(unittest.TestCase):
         output = self.author('Sample\n2\n{"x":["a"]}\n\nRUN\nno\n', 1)
         self.assertIn("withheld", output)
         self.assertFalse(self.fixture.exists())
+
+    def test_scalar_authoring_uses_catalog_text_guards(self):
+        self.script.write_text("def quote(text: str): return text\n")
+        for value in ("https://example.org/", "[note]hello"):
+            result = value if value.startswith("https") else "\\" + value
+            label = "Origin" if value == result else "Markup"
+            self.author(
+                f"{label}\n{json.dumps(value)}\n{json.dumps(result)}\n\n" + SAVE
+            )
+        for value in (
+            "https://example.org/?q=CANARY",
+            "https://elsewhere.invalid/",
+            r"C:\CANARY",
+        ):
+            self.author(f"Other\n{json.dumps(value)}\n2\nRUN\n" + SAVE, 2)
+        self.assertFalse(self.fixture.exists())

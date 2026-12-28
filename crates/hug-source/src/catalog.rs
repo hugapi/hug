@@ -272,16 +272,51 @@ fn shareable(text: &str) -> bool {
         .any(|p| lower.contains(p))
 }
 
+// Exact documentation origins only. A parsed host alone would also admit
+// credentials, ports, paths, queries and fragments.
+fn documentation_origin(text: &str) -> bool {
+    let lower = text.to_ascii_lowercase();
+    let Some(host) = lower
+        .strip_prefix("https://")
+        .or_else(|| lower.strip_prefix("http://"))
+    else {
+        return false;
+    };
+    matches!(
+        host.strip_suffix('/').unwrap_or(host),
+        "example.com" | "example.net" | "example.org"
+    )
+}
+
+// A return may quote the leading punctuation of an already public input.
+// Never accept arbitrary backslashes in inputs, labels or filesystem paths.
+fn escaped_markup(value: &ExampleValue, inputs: &BTreeMap<String, ExampleValue>) -> bool {
+    let ExampleValue::Text(text) = value else {
+        return false;
+    };
+    let Some(original) = text.strip_prefix('\\') else {
+        return false;
+    };
+    original.starts_with(['[', '(', '*', '_', '`', '#', '!', '>'])
+        && !original.contains('/')
+        && inputs
+            .values()
+            .any(|v| matches!(v, ExampleValue::Text(s) if s == original))
+}
+
 pub(crate) fn safe_case(
     name: Option<&str>,
     inputs: &BTreeMap<String, ExampleValue>,
     expectation: &ExampleExpectation,
 ) -> bool {
-    let safe = |v: &ExampleValue| !matches!(v,ExampleValue::Text(t) if !shareable(t));
+    let safe = |v: &ExampleValue| match v {
+        ExampleValue::Text(text) => shareable(text) || documentation_origin(text),
+        _ => true,
+    };
     name.is_none_or(shareable)
         && inputs.values().all(safe)
         && match expectation {
-            ExampleExpectation::Returns(value) => safe(value),
+            ExampleExpectation::Returns(value) => safe(value) || escaped_markup(value, inputs),
             ExampleExpectation::Raises(name) => shareable(name),
             ExampleExpectation::Unspecified => true,
         }
