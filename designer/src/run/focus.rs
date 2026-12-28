@@ -131,8 +131,16 @@ enum Part {
 }
 
 impl Placement {
+    pub(super) fn required_section(&self) -> Option<&str> {
+        if self.kind == "form" {
+            self.section.as_deref()
+        } else {
+            None
+        }
+    }
+
     pub(super) fn in_scope(&self, sections: &std::collections::BTreeSet<String>) -> bool {
-        self.kind != "form" || self.section.as_ref().is_none_or(|s| sections.contains(s))
+        self.required_section().is_none_or(|s| sections.contains(s))
     }
 
     pub(super) fn matches_numeric(&self, root: &Value) -> bool {

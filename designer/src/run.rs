@@ -817,30 +817,33 @@ impl Runner {
     }
 
     // A refreshed catalog is shared by all tabs. Keep a pending approval
-    // only while its exact target is continuously available. A running
+    // only while its target and any required shared writer stay visible. A running
     // process has its own id and remains stoppable after scope changes.
-    pub fn retain_review(&mut self, visible: impl Fn(usize) -> bool) {
+    pub fn retain_review(&mut self, visible: impl Fn(usize, Option<&str>) -> bool) {
         self.module = None;
         self.browser = None;
         if self
             .interfaces
             .as_ref()
-            .is_some_and(|a| !visible(a.review.target))
+            .is_some_and(|a| !visible(a.review.target, None))
         {
             self.interfaces = None;
         }
         if self
             .example
             .as_ref()
-            .is_some_and(|(review, _)| !visible(review.target))
+            .is_some_and(|(review, _)| !visible(review.target, None))
         {
             self.example = None;
         }
-        if self
-            .review
-            .as_ref()
-            .is_some_and(|review| !visible(review.target))
-        {
+        if self.review.as_ref().is_some_and(|review| {
+            let helper = review
+                .page_context
+                .as_ref()
+                .and_then(|context| context.focus.as_ref())
+                .and_then(focus::Placement::required_section);
+            !visible(review.target, helper)
+        }) {
             self.review = None;
         }
     }
@@ -1185,12 +1188,87 @@ def book(book_id: int):
     }
 
     #[test]
+    fn pending_expanded_focus_expires_when_the_helper_leaves_scope() {
+        use crate::editor::{Action, Project};
+        use std::{fs, sync::Mutex};
+        let dir = tempfile::tempdir().unwrap();
+        let file = dir.path().canonicalize().unwrap().join("app.py");
+        let source = r#"import hug
+
+def send(note: str) -> str: return note
+def note_form():
+    return hug.column(hug.heading("New"), hug.form(send, key="review"))
+
+@hug.page("/desk")
+def desk():
+    return hug.column(hug.heading("Notes"), note_form())
+"#;
+        fs::write(&file, source).unwrap();
+        let focus = "0.1.1/field/note";
+        let context = || {
+            native::page_context(
+                &file,
+                "desk",
+                "/desk",
+                &Snapshot::read(&file).unwrap(),
+                Some(focus),
+                None,
+            )
+            .unwrap()
+        };
+        let expected = context();
+        for action in [Action::Rescan {}, Action::Actors] {
+            let project = Project::file(&file).unwrap();
+            let runner = Mutex::new(pending());
+            let catalog = project.handle(Action::Project, &runner).unwrap();
+            let target = catalog["targets"]
+                .as_array()
+                .unwrap()
+                .iter()
+                .position(|item| item["name"] == "desk")
+                .unwrap();
+            {
+                let mut guard = runner.lock().unwrap();
+                let review = guard.review.as_mut().unwrap();
+                review.target = target;
+                review.source = file.clone();
+                review.page = true;
+                review.kind = "flutter_web";
+                review.route = Some("/desk".into());
+                review.flutter_page =
+                    Some(flutter::Page::review(file.parent().unwrap(), &file).unwrap());
+                review.name = "desk".into();
+                review.revision = expected.revision.clone();
+                review.focus_node = Some(focus.into());
+                review.page_context = Some(context());
+            }
+            project.handle(Action::Rescan {}, &runner).unwrap();
+            assert!(runner.lock().unwrap().review.is_some());
+            fs::write(&file, source.replace("note_form", "other_form")).unwrap();
+            let changed = project.handle(action, &runner).unwrap();
+            assert_eq!(changed["targets"][target]["removed"], false);
+            fs::write(&file, source).unwrap();
+            assert_eq!(context(), expected);
+            assert!(runner.lock().unwrap().review.is_none());
+            project.handle(Action::Rescan {}, &runner).unwrap();
+            assert_eq!(
+                runner
+                    .lock()
+                    .unwrap()
+                    .start(target, &expected.revision, "approval", true)
+                    .unwrap_err(),
+                STALE
+            );
+        }
+    }
+
+    #[test]
     fn retiring_a_selection_expires_only_its_own_pending_approval() {
         let mut runner = pending();
-        runner.retain_review(|id| id != 1);
+        runner.retain_review(|id, _| id != 1);
         assert!(runner.review.is_some());
-        runner.retain_review(|id| id != 0);
-        runner.retain_review(|_| true);
+        runner.retain_review(|id, _| id != 0);
+        runner.retain_review(|_, _| true);
         assert!(runner.review.is_none());
         assert_eq!(
             runner.start(0, "revision", "approval", true).unwrap_err(),

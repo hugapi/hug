@@ -857,7 +857,14 @@ impl Project {
                 // the picker's stable IDs, launch scope and grouped save lock.
                 let mut runner = control()?;
                 let mut catalog = self.catalog(true)?;
-                runner.retain_review(|id| self.target(id).is_ok());
+                runner.retain_review(|id, helper| {
+                    self.target(id).is_ok_and(|target| {
+                        helper.is_none_or(|name| {
+                            self.visible_sections(&target)
+                                .is_ok_and(|sections| sections.contains(name))
+                        })
+                    })
+                });
                 if matches!(action, Action::Actors) {
                     catalog["actors"] = self.actors()?;
                 }
