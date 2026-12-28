@@ -77,3 +77,92 @@ class ImageProof(unittest.TestCase):
         self.assertEqual(reply["result"], "Plain text")
         self.assertEqual([item["label"] for item in reply["images"]], ["Before"])
         self.assertEqual(prepared.calls, 6)
+
+
+@unittest.skipUnless(importlib.util.find_spec("PIL"), "requires Pillow")
+class ChosenImage(unittest.TestCase):
+    def setUp(self):
+        import runpy
+        import shutil
+        import tempfile
+        from pathlib import Path
+
+        self.root = Path(self.enterContext(tempfile.TemporaryDirectory()))
+        source = (
+            Path(__file__).resolve().parents[1] / "examples/image_workshop/workshop.py"
+        )
+        shutil.copyfile(source, self.root / "workshop.py")
+        self.open_png = runpy.run_path(str(self.root / "workshop.py"))["open_png"]
+        self.output = self.root / "landscape.png"
+
+    def png(self, size, **options):
+        from PIL import Image
+
+        stream = BytesIO()
+        image = Image.new("RGBA", size, (128, 0, 0, 0))
+        image.putpixel((size[0] // 2, size[1] // 2), (0, 55, 98, 255))
+        image.save(stream, "PNG", **options)
+        return stream.getvalue()
+
+    def test_replay_selected_pixels_and_strip_metadata(self):
+        import subprocess
+        import sys
+
+        from PIL import Image, PngImagePlugin
+
+        info = PngImagePlugin.PngInfo()
+        info.add_text("Comment", "private")
+        data = self.png((36, 16), pnginfo=info)
+        text = self.open_png(data, width=16, mode="RGB")
+        with capture_images() as images:
+            self.assertEqual(text, self.open_png(data, width=16, mode="RGB"))
+        self.assertEqual(
+            [item["text"] for item in images], ["36 × 16 · RGBA", "16 × 16 · RGB"]
+        )
+        self.assertFalse(self.output.exists())
+        self.assertNotIn("private", text)
+        result = self.open_png(data, width=16, mode="RGB", export=True)
+        with Image.open(self.output) as image:
+            self.assertNotIn("Comment", image.info)
+            self.assertEqual(image.getpixel((0, 0)), (255, 255, 255))
+            self.assertEqual(image.getpixel((8, 8)), (0, 55, 98))
+        before = self.output.read_bytes()
+        with self.assertRaises(hug.InputError):
+            self.open_png(data, export=True)
+        self.assertEqual(self.output.read_bytes(), before)
+        (self.root / "chosen.png").write_bytes(data)
+        code = result.split("\nPython\n", 1)[1]
+        (self.root / "replay.py").write_text(
+            code + '\nassert Image.open("landscape.png").tobytes() == image.tobytes()\n'
+        )
+        subprocess.run(
+            [sys.executable, "-B", "replay.py", "chosen.png"],
+            cwd=self.root,
+            timeout=10,
+            check=True,
+        )
+
+    def test_invalid_input_does_not_export(self):
+        from PIL import Image
+
+        animated = self.png(
+            (20, 15), save_all=True, append_images=[Image.new("RGBA", (20, 15))]
+        )
+        valid = self.png((32, 28))
+        with capture_images() as images:
+            for data in (
+                b"bad",
+                valid[:-3],
+                valid + b"junk",
+                b"x" * 49_153,
+                animated,
+                self.png((1001, 1000)),
+            ):
+                with self.assertRaises(hug.InputError) as error:
+                    self.open_png(data, export=True)
+                self.assertEqual(error.exception.field, "png")
+            with self.assertRaises(hug.InputError) as error:
+                self.open_png(self.png((1, 1000)), frame="Full", export=True)
+            self.assertEqual(error.exception.field, "width")
+        self.assertEqual(images, [])
+        self.assertFalse(self.output.exists())

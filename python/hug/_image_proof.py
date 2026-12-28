@@ -21,7 +21,7 @@ def capture_images():
 
 
 def preview_image(image, *, label: str) -> None:
-    """Show a Pillow image beside the successful form result in Flutter.
+    """Experimental. Show a Pillow image beside a successful private Flutter result.
 
     Call once or twice in display order. The label and pixels will be visible
     to the submitting client. Return a useful textual result for other hosts.
