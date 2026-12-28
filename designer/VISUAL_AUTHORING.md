@@ -2832,3 +2832,30 @@ protocol 28. Studio analysis, 462 widgets, 296 Rust checks, Clippy and
   prefill remain unsupported for copying. Keep the original interface when
   that translation would lose meaning. The inheritance and page style
   rehearsals also passed on this build.
+
+### Project and package picker membership (dy)
+
+Linux development wheel 0831b0cb, SHA256
+`e5952e8589fbc865cc4d9963e273113a933c43f9cad40a62f964550610b73ce8`,
+core 672703d9 and renderer f55d6cfe. No activation. Passed 371 Rust
+source tests, 299 studio Rust tests, Clippy, analysis, 463 Flutter tests
+and 14 installed web host tests. The file set and settings participate
+in change review. A layout edit invalidates pending picker approval.
+The editor still lists hidden modules. Direct launch remains independent.
+
+- `flutter/rehearse_module_choices.py STUDIO` in Chromium excluded one of
+  two rates.py modules, verified exact undo and redo, reopened and
+  switched to a curated list. A new future.py stayed out. Searching
+  the managed app returned one quote. Cancel imported nothing. Trust
+  loaded the selected module and two package initializers once each.
+- `flutter/rehearse_module_choices_native.py STUDIO` repeated exclusion,
+  search, cancel, activation, Stop and byte-exact undo in private KWin.
+  No handlers ran. AT-SPI exposed Search as an unnamed button beside
+  the filter in this renderer. The test used its Tap action.
+- `flutter/rehearse_project_browser.py STUDIO` repeated project and two
+  nested scopes with both ordinary and deferred scans in Chromium.
+  Parent intersections, empty inclusion, stale files and missing paths
+  have Rust tests. The core team separately checked alias filtering
+  and application of search limits after exclusions. Visual selection
+  only covers an inventoried scope. Deferred browsing retains its
+  independent read-only tree until a scope is loaded.

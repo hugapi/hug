@@ -100,7 +100,7 @@ def reject_change(page, root):
     click(page, "Close")
 
 
-def inspect(app, package, root, expected_files):
+def inspect(app, package, root, expected_files, restricted=False):
     # Name collisions and shared dotted prefixes must not expand the scope.
     search = f"Search package {package}" if package else "Search whole project"
     expect(button(app, "Up to parent")).to_have_count(0)
@@ -109,7 +109,7 @@ def inspect(app, package, root, expected_files):
         click(app, search)
     catalog = event.value.json()["project"]
     assert catalog.get("scope", "") == package
-    allowed = {MODULE} if package == "pkg.nested" else {MODULE, SIBLING}
+    allowed = {MODULE} if restricted or package == "pkg.nested" else {MODULE, SIBLING}
     assert {m["module"] for m in catalog["matches"]} == allowed
     match = app.get_by_role("button", name=MODULE + ".quote")
     expect(match).to_be_enabled()
@@ -163,7 +163,7 @@ def approved_files(original, launches):
     return expected
 
 
-def popup(page, running, package, root, expected_files):
+def popup(page, running, package, root, expected_files, restricted=False):
     origin = urlsplit(running["url"])
     assert origin.scheme == "http" and origin.hostname == "127.0.0.1"
     assert origin.port and origin.netloc != urlsplit(page.url).netloc
@@ -193,7 +193,7 @@ def popup(page, running, package, root, expected_files):
         try:
             app.wait_for_load_state()
             assert urlsplit(app.url).netloc == origin.netloc
-            inspect(app, package, root, expected_files)
+            inspect(app, package, root, expected_files, restricted)
         finally:
             app.close()
     finally:
@@ -203,7 +203,7 @@ def popup(page, running, package, root, expected_files):
     assert actions.count("activate") == 1 and "submit" not in actions
 
 
-def launch(page, package, root, expected_files):
+def launch(page, package, root, expected_files, restricted=False):
     approved = review(page, package)
     with exchange(page, "op", "project_browser_start") as event:
         click(page, "Open picker")
@@ -218,7 +218,7 @@ def launch(page, package, root, expected_files):
     assert running["package"] == package
     expect(button(page, "Stop app")).to_be_enabled()
     try:
-        popup(page, running, package, root, expected_files)
+        popup(page, running, package, root, expected_files, restricted)
     finally:
         with exchange(page, "op", "stop") as stopped:
             click(page, "Stop app")

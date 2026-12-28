@@ -143,6 +143,28 @@ authority to change the parent layout. Existing authored pages take
 priority over generated previews. A private name, unresolved input or
 provider requirement cannot be made runnable by reordering it.
 
+## Choose modules for a project or package
+
+Open a directory with two public modules, choose **Edit layout** and
+expand **Modules in this interface**. Clear the checkbox beside
+`delivery/south/tools.py`. Under Automatic, new files still join the
+picker. Turn on **Only selected modules** to keep the current selection
+as a curated list. Clear every checkbox to start with an empty picker.
+Review the exact change before saving. For example, the only new line in
+an existing project table might be `included_modules = ["delivery/north/tools.py"]`.
+
+Choose a package to narrow its list further. The paths still start at
+the project root. Every applicable rule must allow a file. A disabled
+choice means a different scope also excludes it. **Reset module choices**
+clears just this scope's list and keeps the layout and order. Review the
+diff before saving. **Review undo** restores the previous file.
+
+**Run project browser** and **Run package browser** apply the saved rules
+to the picker and search. Studio keeps excluded sources available for
+editing. Direct launches remain available. Excluding a module does not
+prevent imports by other code, including package initializers. Review
+the selected module separately before allowing it to execute.
+
 ## Group forms and hide a tool
 
 In either editor open the project folder and select the northern module.
