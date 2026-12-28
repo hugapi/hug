@@ -86,6 +86,32 @@ object. A later mutation can affect that object. Histories with replay stops
 or uncertain failures require script review. **Effects unknown** marks calls
 whose side effects Hug cannot predict.
 
+## Check a saved function
+
+To test a scalar result in the graphical workspace, construct
+`datetime.date(2024, 2, 29)`, then call `isoformat()`. Save as function
+with the name `leap_day`, the last result, **Original Python value** and
+`year` for the first date input. Select **Add a public example**. Type
+`"2024-02-29"` including the quotes. The expected value is yours to
+supply. Hug does not run the history again or copy the preview into the test.
+
+Check the proposed `@hug.example(year=2024).returns("2024-02-29")` and
+save to a new `calendar_demo.py`. Review imports and effects before testing.
+Each adapter can execute the function independently.
+
+```sh
+hug test calendar_demo.py:leap_day --interfaces --examples all --plan
+hug test calendar_demo.py:leap_day --interfaces --examples all
+hug run calendar_demo.py:leap_day --year 2028
+```
+
+The override should return `2028-02-29`. An example adds a dependency on
+Hug and makes the chosen defaults and expected result public. Leave it off
+for a plain function. For bytes, choose hexadecimal, UTF-8 or ASCII
+explicitly. Decoding can fail on incompatible bytes. To check a list such
+as the image summary, [author a structured case](example-authoring.md)
+after saving with `hug example app.py:resize_sample --ui`.
+
 ## Switch hosts
 
 Use `hug web PIL.Image.new` for a private browser session on this machine.

@@ -171,3 +171,56 @@ class FunctionExport(unittest.TestCase):
             "function_preview", projection="field", field="month", **plan
         )["source"]
         self.assertIn("return event.month", field)
+
+    def test_explicit_byte_formats_and_independent_example(self):
+        self.request(
+            "call",
+            module="builtins",
+            name="bytes",
+            args=[[195, 169]],
+            approval="once",
+            label="data",
+        )
+        options = self.request("function_options")["options"]
+        plan = {
+            "name": "decode",
+            "parameters": {"2": "last"},
+            "result": "data",
+            "revision": options["revision"],
+        }
+        for projection, expression in [
+            ("ascii", "data.decode('ascii')"),
+            ("utf-8", "data.decode('utf-8')"),
+            ("hex", "data.hex()"),
+        ]:
+            preview = self.request("function_preview", projection=projection, **plan)
+            self.assertIn("return " + expression, preview["source"])
+            self.assertNotIn("import hug", preview["source"])
+        plan.update(projection="utf-8", expected_json='"é"')
+        self.request("function_preview", False, **(plan | {"expected_json": '["é"]'}))
+        self.request("function_preview", False, **(plan | {"name": "hug"}))
+        for invalid in ("NaN", "1e999", "unquoted", "9223372036854775808"):
+            self.request(
+                "function_preview", False, **(plan | {"expected_json": invalid})
+            )
+        precise = self.request(
+            "function_preview", **(plan | {"expected_json": "9007199254740993"})
+        )
+        self.assertIn("returns(9007199254740993)", precise["source"])
+        reviewed = self.request("function_preview", **plan)
+        self.assertIn("@hug.example(last=169).returns('é')", reviewed["source"])
+        save = {"filename": "decoder.py", "digest": reviewed["digest"]}
+        self.request(
+            "save_function", False, **save, **(plan | {"expected_json": '"wrong"'})
+        )
+        self.assertFalse(Path("decoder.py").exists())
+        self.request("save_function", **save, **plan)
+        subprocess.run(
+            [
+                sys.executable,
+                "-I",
+                "-c",
+                "import runpy; f=runpy.run_path('decoder.py')['decode']; assert f()=='é' and f(168)=='è'",
+            ],
+            check=True,
+        )

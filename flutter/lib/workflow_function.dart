@@ -19,11 +19,16 @@ class _WorkflowFunctionState extends State<_WorkflowFunction> {
     'array': 'Array as a list',
     'items': 'First 100 items',
     'field': 'Public field',
+    'hex': 'Bytes as hexadecimal',
+    'utf-8': 'Decode bytes as UTF-8',
+    'ascii': 'Decode bytes as ASCII',
   };
   final parameters = <String, String>{};
   String name = 'my_workflow';
   String filename = 'app.py';
   String field = '';
+  bool example = false;
+  String expected = '';
   late String result = widget.options['results'].last;
   String format = 'raw';
   bool busy = false;
@@ -45,6 +50,7 @@ class _WorkflowFunctionState extends State<_WorkflowFunction> {
         'result': result,
         'projection': format,
         'parameters': parameters,
+        if (example) 'expected_json': expected,
         if (format == 'field') 'field': field,
         if (preview != null) ...{
           'filename': filename,
@@ -133,6 +139,11 @@ class _WorkflowFunctionState extends State<_WorkflowFunction> {
               _readable(
                 'hug inspect $saved:$name --types\nhug ui $saved:$name\nhug design $saved:$name',
               ),
+              _readable(
+                example
+                    ? 'hug test $saved:$name --interfaces --examples all'
+                    : 'hug example $saved:$name --ui',
+              ),
             ] else if (preview != null) ...[
               const Text(
                 'Check defaults and return format. Calling the function repeats every step and may change files or other data.',
@@ -211,6 +222,24 @@ class _WorkflowFunctionState extends State<_WorkflowFunction> {
                   ),
                 ],
               ],
+              CheckboxListTile(
+                contentPadding: EdgeInsets.zero,
+                title: const Text('Add a public example'),
+                subtitle: const Text(
+                  'Check the defaults against your own expected result. Adds an import of hug.',
+                ),
+                value: example,
+                onChanged: busy
+                    ? null
+                    : (value) => setState(() => example = value == true),
+              ),
+              if (example)
+                input(
+                  'Expected result as JSON',
+                  expected,
+                  (v) => expected = v,
+                  hint: 'Use a number, "text", true, false or null. For lists or objects, use hug example after saving.',
+                ),
             ],
             if (busy) const LinearProgressIndicator(),
           ],

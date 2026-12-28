@@ -415,6 +415,25 @@ void main() {
     });
   }
 
+  testWidgets('Example expectations retain the authored JSON through review', (
+    tester,
+  ) async {
+    await start(tester);
+    await tap(tester, 'Run once');
+    await tap(tester, 'Save as function');
+    await tap(tester, 'Add a public example');
+    await tester.enterText(find.byType(TextField).last, '9007199254740993');
+    await tap(tester, 'Preview function');
+    expect(requests.last['expected_json'], '9007199254740993');
+    await tap(tester, 'Edit');
+    expect(find.text('9007199254740993'), findsOneWidget);
+    await tap(tester, 'Preview function');
+    await tap(tester, 'Save function');
+    expect(requests.last['expected_json'], '9007199254740993');
+    expect(find.textContaining('hug test app.py:my_workflow'), findsOneWidget);
+    expect(requests.where((r) => r['op'] == 'call'), hasLength(1));
+  });
+
   testWidgets('save uses only reviewed digest and chosen filename', (
     tester,
   ) async {

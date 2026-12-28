@@ -2,12 +2,25 @@
 
 import ast
 import hashlib
+import json
 import textwrap
 
 from ._adapt import _result
 from ._objects import _public
 
-_PROJECTIONS = ("raw", "text", "image", "records", "columns", "array", "items", "field")
+_PROJECTIONS = (
+    "raw",
+    "text",
+    "image",
+    "records",
+    "columns",
+    "array",
+    "items",
+    "field",
+    "hex",
+    "utf-8",
+    "ascii",
+)
 
 
 def _literals(node, path):
@@ -98,9 +111,11 @@ def draft(source, message):
     if projection == "field" and not _public(field):
         raise ValueError("Choose a public field name.")
     notes = []
-    annotation, expression = _result("", notes, None, projection, field)
+    encoding = projection if projection in ("hex", "utf-8", "ascii") else None
+    annotation, expression = _result("", notes, encoding, projection, field)
     lines = source.split("\n")
     params = []
+    defaults = {}
     # AST columns are UTF-8 byte offsets. Replace from the right so that every
     # other literal retains its original location, including repeated values.
     edits = []
@@ -112,6 +127,7 @@ def draft(source, message):
             )
         names.add(param)
         node, _, value, _ = inputs[key]
+        defaults[param] = value
         params.append(f"{param}: {type(value).__name__} = {value!r}")
         edits.append((node.lineno - 1, node.col_offset, node.end_col_offset, param))
     if len(params) != len(parameters):
@@ -154,6 +170,20 @@ def draft(source, message):
             "",
         ]
     )
+    if "expected_json" in message:
+        from ._flutter_adapt import _with_example
+
+        # Use the public values chosen as defaults. The expected result must
+        # come from the author, never from the live object or its preview.
+        if name == "hug":
+            raise ValueError("Choose a name other than hug when adding an example.")
+        try:
+            expected = json.loads(message["expected_json"])
+        except (ValueError, TypeError, RecursionError) as exc:
+            raise ValueError(
+                "Enter an expected JSON value. Put text in double quotes."
+            ) from exc
+        generated = _with_example(generated, defaults, expected)
     ast.parse(generated)
     return {
         "source": generated,
