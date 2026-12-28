@@ -36,6 +36,88 @@ Widget host(
 );
 
 void main() {
+  for (final narrow in ['cards', 'selection']) {
+    testWidgets(
+      'Selection survives $narrow with a different projection only on the same snapshot',
+      (t) async {
+        t.view.devicePixelRatio = 1;
+        addTearDown(t.view.reset);
+        final rows = [
+          ['Other', 'First', 'hidden0'],
+          ['Pack', 'Second', 'hidden1'],
+          ['Pack', 'Third', 'hidden2'],
+        ];
+        final menu = find.byType(DropdownButton<int>);
+        Future<void> show(double width, List<List<String>> snapshot) async {
+          t.view.physicalSize = Size(width, 900);
+          await t.pumpWidget(
+            MaterialApp(
+              home: Scaffold(
+                body: SingleChildScrollView(
+                  child: HugRecords(
+                    rows: snapshot,
+                    columns: const ['Name', 'Detail', 'Hidden'],
+                    fieldNames: const ['name', 'detail', 'secret'],
+                    presentation: {
+                      'shared': {
+                        'kind': 'selection',
+                        'title': 'name',
+                        'fields': ['name', 'detail'],
+                        'search': true,
+                      },
+                      'narrow': {
+                        'kind': narrow,
+                        'fields': ['name'],
+                      },
+                    },
+                  ),
+                ),
+              ),
+            ),
+          );
+          await t.pumpAndSettle();
+          expect(find.bySemanticsLabel(RegExp('hidden')), findsNothing);
+        }
+
+        Future<void> choose() async {
+          await t.tap(menu);
+          await t.pumpAndSettle();
+          await t.tap(find.text('3 · Pack').last);
+          await t.pumpAndSettle();
+          expect(find.text('Third'), findsOneWidget);
+        }
+
+        await show(840, rows);
+        await choose();
+        await t.enterText(find.byType(TextField), 'Pack');
+        await t.pumpAndSettle();
+        expect(t.widget<DropdownButton<int>>(menu).value, 1);
+        await show(390, rows);
+        expect(find.text('Third'), findsNothing);
+        expect(find.bySemanticsLabel(RegExp('Third')), findsNothing);
+        if (narrow == 'selection') {
+          expect(t.widget<DropdownButton<int>>(menu).value, 2);
+        }
+        await show(840, rows);
+        expect(t.widget<DropdownButton<int>>(menu).value, 2);
+        expect(find.text('Third'), findsOneWidget);
+        await show(390, rows);
+        await t.enterText(find.byType(TextField), 'Other');
+        await t.pumpAndSettle();
+        await t.tap(find.bySemanticsLabel('Clear search'));
+        await t.pumpAndSettle();
+        await show(840, rows);
+        expect(t.widget<DropdownButton<int>>(menu).value, isNull);
+        await choose();
+        await show(390, rows);
+        final replacement = [...rows];
+        await show(390, replacement);
+        await show(840, replacement);
+        expect(t.widget<DropdownButton<int>>(menu).value, isNull);
+      },
+    );
+  }
+
   testWidgets(
     'Bar tooltip uses the accessible projection and leaves with the query',
     (t) async {
