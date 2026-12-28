@@ -6,6 +6,7 @@ import 'package:flutter/services.dart'
 import 'package:material_ui/material_ui.dart';
 
 part 'explorer_result.dart';
+part 'explorer_rows.dart';
 
 typedef ExplorerData = Map<String, dynamic>;
 
@@ -64,6 +65,7 @@ class _LibraryExplorerState extends State<LibraryExplorer> {
   static const examples = [
     ('math', 'sqrt', {'x': '144'}),
     ('datetime', 'date', {'year': '2024', 'month': '2', 'day': '29'}),
+    ('statistics', 'mean', {'data': '[10, 20, 30]'}),
     ('collections', 'Counter', {'iterable': 'aba'}),
     ('pathlib', 'PurePath', {'args': '["reports", "trial.csv"]'}),
   ];
@@ -887,7 +889,7 @@ class _LibraryExplorerState extends State<LibraryExplorer> {
               },
       );
     }
-    return TextField(
+    final input = TextField(
       controller: field,
       focusNode: inputs[name],
       readOnly: busy,
@@ -904,6 +906,38 @@ class _LibraryExplorerState extends State<LibraryExplorer> {
       maxLines: control == 'json' || control == 'auto' || control == 'text'
           ? 6
           : 1,
+    );
+    if (control != 'json' && control != 'auto') return input;
+    return FocusTraversalGroup(
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          input,
+          TextButton.icon(
+            icon: const Icon(Icons.table_rows_outlined),
+            label: const Text('Edit as rows'),
+            onPressed: busy
+                ? null
+                : () async {
+                    final original = field.text;
+                    final result = await showDialog<String>(
+                      context: context,
+                      builder: (_) => _ExplorerRows(name, original, p['kind']),
+                    );
+                    if (!mounted ||
+                        arguments[name] != field ||
+                        field.text != original) {
+                      return;
+                    }
+                    if (result != null && result != original) {
+                      field.text = result;
+                      _edited();
+                    }
+                    _focus(inputs[name]!);
+                  },
+          ),
+        ],
+      ),
     );
   }
 

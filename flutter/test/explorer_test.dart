@@ -45,7 +45,11 @@ void main() {
                   'module': direct ? 'pkg.math' : '',
                   'symbol': direct ? 'sqrt' : '',
                   'modules': [
-                    if (starters) {'name': 'math', 'kind': 'extension'},
+                    if (starters) ...[
+                      {'name': 'math', 'kind': 'extension'},
+                      {'name': 'statistics', 'kind': 'module'},
+                      {'name': 'collections', 'kind': 'package'},
+                    ],
                     {'name': 'pkg', 'kind': 'package'},
                     {
                       'name': 'pkg.math',
@@ -84,6 +88,25 @@ void main() {
               return {
                 'name': message['module'],
                 'symbols': [
+                  if (message['module'] == 'statistics' ||
+                      message['module'] == 'collections')
+                    {
+                      'name': message['module'] == 'statistics'
+                          ? 'mean'
+                          : 'Counter',
+                      'kind': message['module'] == 'statistics'
+                          ? 'function'
+                          : 'class',
+                      'parameters': [
+                        {
+                          'name': message['module'] == 'statistics'
+                              ? 'data'
+                              : 'iterable',
+                          'control': 'auto',
+                          'required': true,
+                        },
+                      ],
+                    },
                   {
                     'name': 'sqrt',
                     'kind': 'function',
@@ -241,6 +264,106 @@ void main() {
     await tester.pumpAndSettle();
     expect(find.text('Run'), findsOneWidget);
     expect(calls.last, {'action': 'describe', 'module': 'pkg.math'});
+    expect(calls.length, 2);
+  });
+
+  Future<void> tapLabel(WidgetTester tester, String label) async {
+    final button = find.text(label);
+    await tester.ensureVisible(button);
+    await tester.pumpAndSettle();
+    await tester.tap(button);
+    await tester.pumpAndSettle();
+  }
+
+  testWidgets('mean rows keep numeric spelling and wait for Run', (
+    tester,
+  ) async {
+    await open(tester, starters: true);
+    await tapLabel(tester, 'Try statistics.mean');
+    await tester.sendKeyEvent(LogicalKeyboardKey.tab);
+    await tester.pumpAndSettle();
+    await tester.sendKeyEvent(LogicalKeyboardKey.enter);
+    await tester.pumpAndSettle();
+    expect(find.text('10'), findsOneWidget);
+    await tester.enterText(find.byType(TextFormField).at(1), '3,4');
+    await tapLabel(tester, 'Apply');
+    expect(find.textContaining('Enter one value'), findsOneWidget);
+    await tester.enterText(
+      find.byType(TextFormField).at(1),
+      '2.000000000000000001e+3',
+    );
+    await tapLabel(tester, 'Apply');
+    expect(focused(tester, 'data'), isTrue);
+    expect(calls.length, 2);
+    await runShortcut(tester);
+    expect(calls.last['values'], {'data': '[10, 2.000000000000000001e+3, 30]'});
+  });
+
+  testWidgets('narrow Counter keeps plain text until explicit replacement', (
+    tester,
+  ) async {
+    tester.view.physicalSize = const Size(320, 600);
+    tester.view.devicePixelRatio = 1;
+    addTearDown(tester.view.reset);
+    await open(tester, starters: true);
+    await tapLabel(tester, 'Try an example');
+    await tapLabel(tester, 'Try collections.Counter');
+    await tapLabel(tester, 'Edit as rows');
+    await tapLabel(tester, 'New list of words');
+    await tester.enterText(find.byType(TextFormField), 'red');
+    await tester.sendKeyEvent(LogicalKeyboardKey.escape);
+    await tester.pumpAndSettle();
+    expect(find.text('aba'), findsOneWidget);
+    await tapLabel(tester, 'Edit as rows');
+    await tapLabel(tester, 'New list of words');
+    await tester.enterText(find.byType(TextFormField), '007');
+    await tapLabel(tester, 'Add text');
+    await tester.enterText(find.byType(TextFormField).last, 'red');
+    await tapLabel(tester, 'Apply');
+    expect(find.text('["007","red"]'), findsOneWidget);
+    expect(calls.length, 2);
+  });
+
+  testWidgets(
+    'object rows preserve nested source, escapes and duplicate keys',
+    (tester) async {
+      await open(tester, starters: true);
+      await tapLabel(tester, 'Try collections.Counter');
+      final input = find.byType(TextField).last;
+      const raw = r'  {"x":[9007199254740993,{"x":"a\",b"}], "x":2} ';
+      await tester.enterText(input, raw);
+      await tapLabel(tester, 'Edit as rows');
+      expect(find.byType(TextFormField), findsNWidgets(2));
+      await tapLabel(tester, 'Apply');
+      expect(find.text(raw), findsOneWidget);
+      await tapLabel(tester, 'Edit as rows');
+      await tester.enterText(find.byType(TextFormField).last, '"y":3');
+      await tapLabel(tester, 'Apply');
+      expect(find.text(raw.replaceFirst('"x":2', '"y":3')), findsOneWidget);
+      expect(calls.length, 2);
+    },
+  );
+
+  testWidgets('JSON array editor leaves malformed input available for repair', (
+    tester,
+  ) async {
+    await open(tester, direct: true);
+    await tester.enterText(find.byType(TextField).first, 'combine');
+    await tester.testTextInput.receiveAction(TextInputAction.done);
+    await tester.pumpAndSettle();
+    final args = find.byType(TextField).at(1);
+    await tester.enterText(args, '[1,');
+    await tapLabel(tester, 'Edit as rows');
+    expect(find.textContaining('Check JSON at character'), findsOneWidget);
+    expect(find.text('Apply'), findsNothing);
+    await tapLabel(tester, 'Cancel');
+    expect(find.text('[1,'), findsOneWidget);
+    await tester.enterText(args, '[1,2]');
+    await tapLabel(tester, 'Edit as rows');
+    await tester.tap(find.byTooltip('Remove row 1'));
+    await tester.pumpAndSettle();
+    await tapLabel(tester, 'Apply');
+    expect(find.text('[2]'), findsOneWidget);
     expect(calls.length, 2);
   });
 
