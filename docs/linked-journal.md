@@ -107,6 +107,14 @@ picker lookups, one capture and one refresh. Reopening showed the pending
 note with no second write. The [live test](../flutter/test_linked_live.py)
 and [provider tests](../tests/test_linked_journal.py) use disposable data.
 Static group and uniqueness discovery was extended separately in 6ac442be.
+Revision eedfbc9c follows a single unambiguous sibling model from a supplied
+source snapshot. A conflicting package or ambiguous group leaves the model
+unresolved. This check neither imports Python nor opens the replica.
+
+In a separate studio 27797881 trial, both hosts reviewed and undid a picker
+label edit. Selecting the second duplicate label saved one event linked to
+ID 2. Linux and Chromium reopened both confirmed links and a pending event
+with its original token. The pending capture left the authority unchanged.
 
 The bounded experiment has no hard deletion or automatic migration. Existing
 local integer links can use the [reviewed SQLite migration](../tests/test_store_links.py)

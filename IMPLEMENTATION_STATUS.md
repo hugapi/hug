@@ -5,7 +5,8 @@ The isolated installed core passed 124 Python checks across storage, references
 and synchronization, including 20 linked cases split between SQLite and Moto.
 Both studio hosts inspected the fictional records without opening the database.
 Independent Linux and Chromium clients reopened the synchronized local cache.
-The latest Rust metadata revision passed 353 source tests. No live service,
+Rust revision eedfbc9c passed 355 source tests, including recognition of
+linked replicas using an unambiguous sibling model. No live service,
 physical phones, personal data, beta or installer changes were involved.
 
 **27 December 2026 · [QuickPython menu](PERSONAL_PLATFORM.md#quickpython-menu).**
