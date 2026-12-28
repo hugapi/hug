@@ -18,6 +18,7 @@ class Objects:
         self.objects = []
         self.result = None
         self.grants = set()
+        self.stale = False
         self.base = {}
         self.table = {}
 
@@ -29,9 +30,16 @@ class Objects:
         self.title = f"Objects · {module}.{symbol['name']}"
         self.base = symbol
         self.prepare()
-        if not self.describe(screen, module=module, name=symbol["name"]):
+        reviewed = not self.stale and self.describe(
+            screen, module=module, name=symbol["name"]
+        )
+        if self.stale:
+            # A changed import can prevent every new description. Keep
+            # inspection, release and explicit reset reachable from the library.
+            values = None
+        elif not reviewed:
             return
-        if "variant" in symbol:
+        elif "variant" in symbol:
             index = symbol["variant"]
             choices = self.description.get("variants", [])
             if (
@@ -68,7 +76,9 @@ class Objects:
                 )
         nested = Screen(screen.window)
         nested.back = True
-        if self.objects:
+        if self.stale:
+            nested.message = "Source changed · [x] Reset"
+        elif self.objects:
             nested.message = "Esc keeps objects · u Save function"
         elif self.parameters():
             nested.message = "[f] Edit inputs · [a] JSON arguments"
@@ -89,15 +99,8 @@ class Objects:
         self.suggestions = []
 
     def review(self, s, **fields):
-        reply = self.interruptible(s, {"op": "describe", **fields})
-        if reply is None:
-            return None
-        if not reply["ok"]:
-            if "objects and approvals expired" in reply["error"]:
-                self.discard()
-            s.dialog("Cannot review operation", [reply["error"]], "Close", info=True)
-            return None
-        return reply["description"]
+        reply = self.request(s, "describe", **fields)
+        return reply["description"] if reply else None
 
     def describe(self, s, **fields):
         description = self.review(s, **fields)
@@ -255,6 +258,7 @@ class Objects:
         )
 
     def discard(self):
+        self.stale = False
         self.objects = []
         self.result = None
         self.grants.clear()
@@ -292,7 +296,7 @@ class Objects:
 
     def request(self, s, op, **fields):
         message = {"op": op, **fields}
-        if op in {"call", "invoke", "take", "decode", "inspect"}:
+        if op in {"call", "invoke", "take", "decode", "inspect", "describe"}:
             reply = self.interruptible(s, message)
             if reply is None:
                 return None
@@ -308,6 +312,10 @@ class Objects:
         if not reply["ok"]:
             if "objects and approvals expired" in reply["error"]:
                 self.discard()
+            elif reply["error"].startswith("Source changed."):
+                self.stale = True
+                self.grants.clear()
+                s.top = s.index = 0
             s.dialog("Workspace error", [reply["error"]], "Close", info=True)
             return None
         self.objects = reply["objects"]
@@ -316,7 +324,11 @@ class Objects:
             if "offset" not in fields:
                 self.table = {}
                 self.prepare()
-                s.message = "Esc keeps objects · u Save function"
+                s.message = (
+                    "Source changed · [x] Reset"
+                    if self.stale
+                    else "Esc keeps objects · u Save function"
+                )
             s.top = s.index = 0
         return reply
 
@@ -566,6 +578,16 @@ class Objects:
             if op != "revoke":
                 self.result = None
                 self.prepare()
+            if op == "reset" and self.stale:
+                self.stale = False
+                self.base = {}
+                if not self.describe(s, module=self.module, name=self.symbol["name"]):
+                    s.stop()
+                    return
+                self.base = self.description
+                s.top = s.index = 0
+                s.message = "Workspace reset · Review new inputs"
+                return
             s.message = {
                 "reset": "Workspace reset.",
                 "release": "Object released.",
@@ -710,12 +732,25 @@ class Objects:
             s.button(f"[{key}] {text}", activate)
 
         # The footer stays visible even when a long result fills the viewport.
-        if self.objects and self.parameters():
-            bind = shortcut("b", "Bind", self.field, True)
-        run = shortcut("r", "Run", self.run)
-        function = shortcut("u", "Save", self.function)
-        if self.objects:
-            append = shortcut("v", "Append", self.pick, True)
+        if self.stale:
+            s.paragraph(
+                "Source changed. Inspect or release objects before resetting the workspace."
+            )
+            action("x", "Reset workspace", self.clear, "reset")
+            action("h", "Operation history", self.history)
+            if self.objects:
+                action(
+                    "i", f"Inspect retained objects ({len(self.objects)})", self.pick
+                )
+            if self.result:
+                action("d", "Release " + self.result["label"], self.clear, "release")
+        else:
+            if self.objects and self.parameters():
+                bind = shortcut("b", "Bind", self.field, True)
+            run = shortcut("r", "Run", self.run)
+            function = shortcut("u", "Save", self.function)
+            if self.objects:
+                append = shortcut("v", "Append", self.pick, True)
 
         if self.result:
             result = self.result
@@ -735,6 +770,9 @@ class Objects:
                     action("[", "Previous rows", self.page, max(0, offset - 20))
                 if offset + 20 < preview.get("count", 0):
                     action("]", "Next rows", self.page, offset + 20)
+        if self.stale:
+            return
+        if self.result:
             if preview.get("kind") in {"iterator", "bytes"}:
                 action(
                     "c",

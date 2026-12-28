@@ -229,7 +229,11 @@ class TerminalWorkspace(unittest.TestCase):
                 {"signature": "(x, base)", "revision": "second", "parameters": params},
             ],
         }
-        self.worker.request.return_value = {"ok": True, "description": description}
+        self.worker.request.return_value = {
+            "ok": True,
+            "description": description,
+            "objects": [],
+        }
         symbol = {"name": "int", "signature": "(x, base)", "variant": 1}
         with patch("hug.tui.Screen"):
             self.view.open(self.s, "builtins", symbol, {"x": "ff"})
@@ -256,6 +260,7 @@ class TerminalWorkspace(unittest.TestCase):
     def test_changed_overload_does_not_reinterpret_library_draft(self):
         self.worker.request.return_value = {
             "ok": True,
+            "objects": [],
             "description": {"revision": "new", "variants": [{"signature": "(other)"}]},
         }
         with patch("hug.tui.Screen") as screen:
@@ -274,7 +279,11 @@ class TerminalWorkspace(unittest.TestCase):
         self.view.description = {"revision": "method"}
         self.s.ask.return_value = "size"
         self.worker.request.side_effect = [
-            {"ok": True, "description": {"revision": "attribute"}},
+            {
+                "ok": True,
+                "description": {"revision": "attribute"},
+                "objects": self.view.objects,
+            },
             {"ok": False, "error": "Source changed."},
         ]
         self.view.read_attribute(self.s)
@@ -325,3 +334,56 @@ class TerminalWorkspace(unittest.TestCase):
         self.view.run(self.s)
         self.assertIn("Expected int", self.s.message)
         self.worker.request.assert_not_called()
+
+    def test_stale_method_keeps_inspection_and_requires_fresh_selection(self):
+        self.view.prepare("scale")
+        self.view.result.update(preview={"text": "first"}, members=["scale"])
+        self.view.description = {"revision": "method"}
+        self.view.grants.add(("opaque", "scale"))
+        self.worker.request.side_effect = [
+            {"ok": False, "error": "Source changed. Reset the worker."},
+            {"ok": True, "objects": []},
+            {"ok": True, "objects": [], "description": {"revision": "fresh"}},
+            {"ok": True, "objects": []},
+        ]
+        self.view.run(self.s)
+        self.assertFalse(self.view.grants)
+        self.view.render(self.s)
+        keys = {c.args[0] for c in self.s.shortcut.call_args_list}
+        self.assertEqual(keys, {"x", "i", "d", "h"})
+        self.s.confirm.return_value = False
+        self.view.clear(self.s, "reset")
+        self.worker.request.assert_called_once_with(
+            {
+                "op": "invoke",
+                "name": "scale",
+                "token": "opaque",
+                "revision": "method",
+                "args": [],
+                "kwargs": {},
+            }
+        )
+        self.s.confirm.return_value = True
+        self.view.clear(self.s, "reset")
+        self.assertIsNone(self.view.result)
+        self.assertEqual(self.view.base, {"revision": "fresh"})
+        self.s.confirm_library.return_value = "once"
+        self.view.run(self.s)
+        messages = [c.args[0] for c in self.worker.request.call_args_list]
+        self.assertEqual(
+            [m["op"] for m in messages], ["invoke", "reset", "describe", "call"]
+        )
+        self.assertEqual(messages[-1]["revision"], "fresh")
+        self.assertEqual(messages[-1]["approval"], "once")
+
+    def test_stale_description_still_opens_reset_and_inspection(self):
+        self.worker.request.return_value = {
+            "ok": False,
+            "error": "Source changed. Reset the worker.",
+        }
+        with patch("hug.tui.Screen") as screen:
+            self.view.open(self.s, "sample", self.view.symbol, {"x": "1"})
+            screen.return_value.loop.assert_called_once_with(self.view)
+        self.assertTrue(self.view.stale)
+        self.assertFalse(self.view.draft)
+        self.assertEqual(len(self.view.objects), 1)
