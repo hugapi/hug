@@ -463,7 +463,28 @@ _MULTIBYTE = {
     }.items()
     for name in names.split()
 }
-for _module in _MULTIBYTE:
+# Legacy text files often use an explicit Western, Central European or
+# Windows code page. These stateless modules have separate character tables.
+_CHARMAPS = {
+    "encodings.cp437",
+    "encodings.cp850",
+    "encodings.cp1250",
+    "encodings.cp1251",
+    "encodings.cp1252",
+    "encodings.cp1253",
+    "encodings.cp1254",
+    "encodings.cp1255",
+    "encodings.cp1256",
+    "encodings.cp1257",
+    "encodings.cp1258",
+    "encodings.iso8859_2",
+    "encodings.iso8859_15",
+    "encodings.koi8_r",
+    "encodings.koi8_u",
+    "encodings.mac_roman",
+}
+_HEX_CODECS = _CHARMAPS.union(_MULTIBYTE)
+for _module in _HEX_CODECS:
     _MEMBERS[_module, "Codec"] = "encode decode"
 
 # Reading a descriptor can run code. Review it independently of methods,

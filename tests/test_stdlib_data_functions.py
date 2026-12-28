@@ -283,3 +283,34 @@ class DataFunctions(unittest.TestCase):
         for name in ("getregentry", "StreamReader.decode", "IncrementalEncoder.encode"):
             self.assertFalse(permitted(self.module, name))
         self.assertFalse(permitted("encodings.unreviewed", "Codec.encode"))
+
+    def test_source_backed_legacy_character_maps(self):
+        checked = 0
+        for encoding, text, wire in (
+            ("cp437", "─", "c4"),
+            ("cp850", "ø", "9b"),
+            ("cp1250", "Ł", "a3"),
+            ("cp1251", "Я", "df"),
+            ("cp1252", "€", "80"),
+            ("cp1253", "Ω", "d9"),
+            ("cp1254", "ğ", "f0"),
+            ("cp1255", "ש", "f9"),
+            ("cp1256", "ع", "da"),
+            ("cp1257", "Ā", "c2"),
+            ("cp1258", "đ", "f0"),
+            ("iso8859_2", "č", "e8"),
+            ("iso8859_15", "€", "a4"),
+            ("koi8_r", "Я", "f1"),
+            ("koi8_u", "Є", "b4"),
+            ("mac_roman", "—", "d1"),
+        ):
+            module = "encodings." + encoding
+            if not self.app.modules.get(module, {}).get("available"):
+                continue  # Some distributions ship only bytecode for these tables.
+            self.select(module)
+            self.check("Codec.encode", [repr(bytes.fromhex(wire)), 1], input=text)
+            self.check("Codec.decode", [text, 1], input=wire)
+            self.assertFalse(permitted(module, "StreamReader.decode"))
+            checked += 1
+        if not checked:
+            self.skipTest("No source-backed legacy character maps")

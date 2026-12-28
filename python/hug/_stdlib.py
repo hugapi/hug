@@ -10,7 +10,7 @@ from importlib.util import resolve_name
 from pathlib import Path
 
 from . import _stubs, _type_evidence
-from ._eligibility import _MULTIBYTE
+from ._eligibility import _HEX_CODECS, _MULTIBYTE
 
 
 def _entry(name, kind, origin, reason=""):
@@ -579,17 +579,12 @@ def _bound_codec(module, symbols):
         contract = _codec_contract().get(name)
         if not contract or contract["kind"] != "method":
             continue
-        hint = (
-            "Enter up to 1024 hexadecimal bytes, e.g. 41."
-            if method == "decode"
-            else "Enter Unicode text."
-        )
         symbols[name] = dict(
             contract,
             parameters=[dict(p) for p in contract["parameters"]],
             declaration_module="codecs",
             value=binding["value"],
-            doc=f"{hint} Return the {encoding} conversion and input length consumed.",
+            doc=f"Return the {encoding} conversion and input length consumed.",
         )
 
 
@@ -637,6 +632,10 @@ def _merge(item, symbols, tree, provenance, exports):
 
 
 _INPUT_HELP = {
+    **{
+        module: {"Codec.decode": "Enter up to 1024 hexadecimal bytes, e.g. 41."}
+        for module in _HEX_CODECS
+    },
     "gzip": {
         "compress": "Supply mtime in seconds, or 0 for reproducible output.",
         "decompress": "Paste up to 1024 gzip bytes in hexadecimal.",
@@ -711,8 +710,8 @@ def _describe(module, use_stubs, follow):
             item["diagnostics"].append(str(exc))
     _reexports(links, exports, symbols, item, use_stubs)
     for name, hint in _INPUT_HELP.get(item["name"], {}).items():
-        if name in symbols:
-            symbols[name]["doc"] = hint + "\n\n" + symbols[name]["doc"]
+        if symbols.get(name, {}).get("signature"):
+            symbols[name]["doc"] = (hint + "\n\n" + symbols[name]["doc"]).strip()
     _finish(item, symbols, exports)
     _type_evidence.enrich(item, scopes)
     return item
