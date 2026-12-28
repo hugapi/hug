@@ -16,7 +16,7 @@ LOCK = "123e0bc52093b6fad3f64288b302b29203ff8e0cf21c76a88af858dda7ee92d4"
 audit = SimpleNamespace(**runpy.run_path(str(ROOT / "audit.py")))
 
 
-def cases():
+def cases(target=None):
     data = (ROOT / "holdout.json").read_bytes()
     lock = (ROOT / "requirements.txt").read_bytes()
     if (
@@ -26,11 +26,14 @@ def cases():
         raise ValueError(
             "Review changed holdout inputs or dependencies before execution."
         )
+    groups = json.loads(data)["cases"]
+    if target is not None and not any(target in group for group in groups.values()):
+        return {}
     for line in lock.decode().splitlines():
         package, version = line.split("==")
         if metadata.version(package) != version:
             raise ValueError(f"Expected {line}")
-    return json.loads(data)["cases"]
+    return groups
 
 
 def reference(name, values):
