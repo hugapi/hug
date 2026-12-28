@@ -20,6 +20,8 @@ use std::{
 };
 
 mod connected;
+mod promotion;
+pub use promotion::Promotion;
 
 const STALE: &str =
     "The selected functions or the new file changed. Review the latest project before saving.";
@@ -33,6 +35,10 @@ const REVIEW: &str = "Review the exact file and acknowledge its imports and acce
 #[serde(untagged, deny_unknown_fields)]
 pub(super) enum Draft {
     Public(Intent),
+    Promoted {
+        intent: Intent,
+        promotion: Promotion,
+    },
     Connected {
         intent: Intent,
         siblings: Vec<Intent>,
@@ -51,6 +57,7 @@ impl Draft {
     fn page(&self) -> &Intent {
         match self {
             Self::Public(intent)
+            | Self::Promoted { intent, .. }
             | Self::Configured { intent, .. }
             | Self::Connected { intent, .. } => intent,
         }
@@ -391,7 +398,7 @@ impl Project {
                 return Err("Choose a standalone project and a new, unambiguous file name. Check for an existing module, package or local copy of hug.".into());
             }
         }
-        let proposal = match intent {
+        let mut proposal = match intent {
             Draft::Configured {
                 intent,
                 actor,
@@ -405,7 +412,9 @@ impl Project {
                     super::filters::apply(&inputs, intent, actor.as_ref(), p, filters)
                 })
             }
-            Draft::Public(intent) => hug_author::plan(&inputs, intent),
+            Draft::Public(intent) | Draft::Promoted { intent, .. } => {
+                hug_author::plan(&inputs, intent)
+            }
             Draft::Connected {
                 intent, siblings, ..
             } => connected::plan(&inputs, intent, siblings, site.as_ref().ok_or(INVALID)?),
@@ -433,6 +442,11 @@ impl Project {
             }],
             deps,
         )?;
+        if let Draft::Promoted { intent, promotion } = intent {
+            let tx = tx.bind_layout()?;
+            promotion.check(&self.root, &inputs, intent, &tx, &mut proposal.review)?;
+            return Ok((proposal, tx));
+        }
         Ok((proposal, tx))
     }
 

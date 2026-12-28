@@ -436,12 +436,19 @@ impl Transaction {
         change: Change,
         dependencies: Vec<Dependency>,
     ) -> Result<Self, String> {
-        let mut tx = Self::prepare(root, vec![change], dependencies)?;
+        let tx = Self::prepare(root, vec![change], dependencies)?;
         let names = tx.sketch_names();
-        tx.dependencies.push((LAYOUT.into(), read_layout(root)?));
-        let tx = Self::review(root, tx.changes, tx.dependencies)?.with_modules(names);
+        let tx = tx.bind_layout()?.with_modules(names);
         tx.verify_current()?;
         Ok(tx)
+    }
+
+    /// Bind a Python-only proposal to the layout that selected its controls.
+    pub(crate) fn bind_layout(mut self) -> Result<Self, String> {
+        self.dependencies
+            .push((LAYOUT.into(), read_layout(&self.root)?));
+        self.digest = self.seal(&Directory::open(&self.root).map_err(|_| UNSAFE)?)?;
+        Ok(self)
     }
 
     /// Create a new module alongside its exact reviewed layout, or bind

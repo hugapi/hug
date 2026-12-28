@@ -28,7 +28,7 @@ pub(super) fn reviewed(root: &Path, scope: &str) -> Result<adaptive::ReviewedMod
     Ok(reviewed)
 }
 
-pub(super) fn verify(root: &Path, scope: &str, revision: &str) -> Result<(), String> {
+pub(in crate::editor) fn verify(root: &Path, scope: &str, revision: &str) -> Result<(), String> {
     if reviewed(root, scope)?.revision != revision {
         return Err(STALE.into());
     }
@@ -37,7 +37,11 @@ pub(super) fn verify(root: &Path, scope: &str, revision: &str) -> Result<(), Str
 
 // Build an allowlist, never a serialized Symbol with examples, raw signatures,
 // defaults, Python expressions, selected values or implementation details.
-pub(super) fn tool(symbol: &Symbol, target: usize, settings: &str) -> Result<Value, String> {
+pub(in crate::editor) fn tool(
+    symbol: &Symbol,
+    target: usize,
+    settings: &str,
+) -> Result<Value, String> {
     let saved = if settings.is_empty() {
         Presentation::default()
     } else {

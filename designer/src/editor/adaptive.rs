@@ -1,6 +1,6 @@
 //! Bind hug's static layout model to the editor's stable target IDs.
 //! A scope is an identity from the scan, never a client-supplied file to open.
-mod canvas;
+pub(super) mod canvas;
 mod fields;
 mod membership;
 mod refresh_edit;

@@ -157,6 +157,7 @@ pub enum Action {
     },
     Create {
         intent: hug_author::Intent,
+        promotion: Option<Box<creation::Promotion>>,
         #[serde(default)]
         siblings: Vec<hug_author::Intent>,
         #[serde(default)]
@@ -628,6 +629,7 @@ impl Project {
             } => return self.suggest_page(&path, &name, &route, &targets),
             Action::Create {
                 intent,
+                promotion,
                 siblings,
                 navigation,
                 include_controls,
@@ -643,7 +645,16 @@ impl Project {
                 } else {
                     None
                 };
-                let draft = if include_controls || !siblings.is_empty() || !navigation.is_empty() {
+                let linked = include_controls || !siblings.is_empty() || !navigation.is_empty();
+                let draft = if let Some(promotion) = promotion {
+                    if linked || actor.is_some() || !filters.is_empty() {
+                        return Err("Copy the saved tools to one public page without filters or a provider.".into());
+                    }
+                    creation::Draft::Promoted {
+                        intent,
+                        promotion: *promotion,
+                    }
+                } else if linked {
                     if actor.is_some() || !filters.is_empty() {
                         return Err("Connected pages cannot include a provider or filters.".into());
                     }

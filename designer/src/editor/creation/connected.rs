@@ -63,7 +63,7 @@ impl Draft {
 
 // Recheck current declarations on every preview, review and commit.
 // Importing a sibling also executes registrations on unrelated functions.
-fn review_placements<'a>(
+pub(super) fn review_placements<'a>(
     files: &Workspace,
     pages: impl Iterator<Item = &'a Intent>,
     review: &mut Vec<String>,
