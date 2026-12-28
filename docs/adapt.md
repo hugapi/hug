@@ -230,3 +230,30 @@ Selected in-place methods such as `hug adapt builtins.list.sort --construct`
 produce a wrapper returning both `return_value` and the changed `receiver`.
 Edit that wrapper to choose which data to share. The local Explorer limits
 its preview. A generated application returns its own full result.
+
+## Decode JSON and select a result
+
+Use a fresh directory with the relevant libraries installed. Start with
+`--preview`, inspect the code and remove that flag to write a new file.
+
+```sh
+hug adapt numpy.array --required-only --json-input object --result array --preview
+hug adapt pandas.DataFrame --json-input data --result columns --preview
+hug adapt toolz.partition_all --json-input n --json-input seq --result items --preview
+hug adapt msgpack.packb --json-input o --bytes hex --preview
+```
+
+Each `--json-input NAME` accepts text in the generated function and decodes
+it with `json.loads`. Use the **generated** parameter name. Review the shape
+and limits yourself. This option cannot replace a private input, a choice,
+a specialized converter or a non-null default. Use `--required-only` when
+you want Python to supply every optional argument. A numeric default in a
+stub can have a different meaning when passed explicitly, as happens with
+`ndmax=0` in some NumPy array signatures.
+
+`--result array` calls `tolist()`. `--result columns` calls
+`to_dict(orient="list")`. Both can materialize a large result and call
+custom code. `--result items` consumes up to the first 100 items. Choose
+this only when a prefix is useful. Explicit `--bytes` applies even when a
+return type is missing. These are application decisions. Inspecting a
+draft never tries a conversion on the installed library.

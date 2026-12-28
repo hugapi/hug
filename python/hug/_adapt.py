@@ -182,7 +182,7 @@ def _include_converter(rule, helpers):
             ) from error
 
 
-def _arguments(module, form, notes, helpers, *, prefix=""):
+def _arguments(module, form, notes, helpers, json_inputs, *, prefix=""):
     fields = form["parameters"]
     # Explorer can leave out defaulted Python-only controls. Detect gaps
     # before forwarding anything positionally, including *args.
@@ -207,6 +207,19 @@ def _arguments(module, form, notes, helpers, *, prefix=""):
         default = _default(field)
         control = _control(field, default)
         optional = not field["required"]
+        decode = name in json_inputs
+        if decode:
+            if (
+                key.startswith("_")
+                or mode == "VAR_KEYWORD"
+                or field["control"] in {"choice", "utf8"}
+                or _stdlib_inputs._rule(module, form["name"], key)
+                or (optional and mode != "VAR_POSITIONAL" and default is not None)
+            ):
+                raise ValueError(
+                    f"Cannot replace conversion or default for {name}. Edit a reviewed wrapper."
+                )
+            control = "json"
         if (
             key.startswith("_")
             or mode == "VAR_KEYWORD"
@@ -225,6 +238,8 @@ def _arguments(module, form, notes, helpers, *, prefix=""):
             if mode in ("POSITIONAL_ONLY", "POSITIONAL_OR_KEYWORD"):
                 omitted_positional = True
             continue
+        if decode:
+            json_inputs.remove(name)
         rule = _stdlib_inputs._rule(module, form["name"], key)
         if rule:
             _include_converter(rule, helpers)
@@ -275,7 +290,23 @@ def _result(hint, notes, byte_format, result, field):
             "str() can run custom __str__ code and expose private data. Review the full output."
         )
         return "str", "_text({})"
-    if hint == "bytes":
+    if result == "array":
+        notes.append(
+            "Call tolist() on the result. Review array size and element types."
+        )
+        return "", "{}.tolist()"
+    if result == "columns":
+        notes.append(
+            "Call to_dict(orient='list'). Review the columns and data before sharing."
+        )
+        return "", '{}.to_dict(orient="list")'
+    if result == "items":
+        notes.append(
+            "Consume at most 100 items. Review iteration effects and truncation."
+        )
+        return "", "[item for item in _islice({}, 100)]"
+    if hint == "bytes" or byte_format is not None:
+        byte_format = byte_format or "hex"
         conversion = ".hex()" if byte_format == "hex" else f".decode({byte_format!r})"
         notes.append(f"Bytes become text via {conversion}.")
         return "str", "{}" + conversion
@@ -309,7 +340,19 @@ def _values(args):
     return values
 
 
-def _render(module, form, *, byte_format="hex", result=None, field=None):
+def _render(
+    module,
+    form,
+    *,
+    byte_format=None,
+    result=None,
+    field=None,
+    json_inputs=(),
+    required_only=False,
+):
+    if len(json_inputs) != len(set(json_inputs)):
+        raise ValueError("Specify each JSON input once.")
+    json_inputs = set(json_inputs)
     symbol = form["name"]
     target = f"{module}.{symbol}"
     owner, _, name = symbol.rpartition(".")
@@ -318,6 +361,20 @@ def _render(module, form, *, byte_format="hex", result=None, field=None):
         notes.append(ascii(form["reason"]))
     if form["overloads"]:
         notes.append("One overload selected. Inspect the alternatives before use.")
+    if required_only:
+        notes.append(
+            "Only required fields are forwarded. The installed library supplies its own defaults."
+        )
+
+        def required(signature):
+            return dict(
+                signature,
+                parameters=[p for p in signature["parameters"] if p["required"]],
+            )
+
+        form = required(form)
+        if form.get("receiver"):
+            form["receiver"] = required(form["receiver"])
     helpers = {}
     init = []
     receiver = form.get("receiver")
@@ -333,18 +390,26 @@ def _render(module, form, *, byte_format="hex", result=None, field=None):
         method_names = {p["name"] for p in fields}
         while any(prefix + p["name"] in method_names for p in receiver["parameters"]):
             prefix += "new_"
-        params, init = _arguments(module, receiver, notes, helpers, prefix=prefix)
-        inputs, args = _arguments(module, dict(form, parameters=fields), notes, helpers)
+        params, init = _arguments(
+            module, receiver, notes, helpers, json_inputs, prefix=prefix
+        )
+        inputs, args = _arguments(
+            module, dict(form, parameters=fields), notes, helpers, json_inputs
+        )
         if params and inputs:
             if "*" not in params:
                 params.append("*")
             inputs = [p for p in inputs if p != "*"]
         params.extend(inputs)
     else:
-        params, args = _arguments(module, form, notes, helpers)
+        params, args = _arguments(module, form, notes, helpers, json_inputs)
+    if json_inputs:
+        raise ValueError(
+            "Choose a generated parameter for --json-input. Review the signature with --preview."
+        )
     change = form.get("receiver_result")
     if change:
-        if result or field:
+        if result or field or byte_format:
             raise ValueError(
                 "This method changes its receiver. Edit the wrapper to project the updated collection."
             )
@@ -418,22 +483,34 @@ def main():
     parser.add_argument("target", metavar="MODULE.FUNCTION")
     parser.add_argument("--preview", action="store_true")
     parser.add_argument("--output", type=Path, metavar="PATH")
+    parser.add_argument(
+        "--required-only",
+        action="store_true",
+        help="leave all optional values to the library",
+    )
     parser.add_argument("--overload", type=int, metavar="N")
     parser.add_argument(
         "--construct",
         action="store_true",
         help="create a fresh receiver for a method or property",
     )
+    parser.add_argument(
+        "--json-input",
+        action="append",
+        default=[],
+        metavar="NAME",
+        help="decode JSON for this wrapper input, repeatable",
+    )
     conversions = parser.add_mutually_exclusive_group()
     conversions.add_argument(
-        "--result", choices=["text"], help="convert the result with str()"
+        "--result",
+        choices=["text", "array", "columns", "items"],
+        help="explicit result conversion",
     )
     conversions.add_argument(
         "--field", metavar="PUBLIC_NAME", help="read one public result attribute"
     )
-    conversions.add_argument(
-        "--bytes", choices=["hex", "ascii", "utf-8"], default="hex"
-    )
+    conversions.add_argument("--bytes", choices=["hex", "ascii", "utf-8"])
     args = parser.parse_args()
     try:
         module, form = _select(args.target, construct=args.construct)
@@ -447,7 +524,13 @@ def main():
             if form["reason"]:
                 raise ValueError(form["reason"])
         source = _render(
-            module, form, byte_format=args.bytes, result=args.result, field=args.field
+            module,
+            form,
+            byte_format=args.bytes,
+            result=args.result,
+            field=args.field,
+            json_inputs=args.json_input,
+            required_only=args.required_only,
         )
         path = args.output or Path(args.target.replace(".", "_") + ".py")
         if path.suffix != ".py" or path.stem == module.split(".")[0]:

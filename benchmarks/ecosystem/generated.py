@@ -76,6 +76,46 @@ REVIEWED = {
 }
 
 SELECTED = {
+    "attrs.validators.ge": (
+        ["--json-input", "val", "--result", "text"],
+        "4072007222fc91ae3af925e46c87d3d262654d75a0895517b9ed9f44e40aa628",
+    ),
+    "msgpack.packb": (
+        ["--json-input", "o", "--bytes", "hex"],
+        "b4b7b042b3de6f704a7662df7949da7deca0d0f36a3727f1c46017944de7537a",
+    ),
+    "yaml.safe_dump": (
+        ["--json-input", "data"],
+        "8ad01cc7f1c636b063192b64610ae9185dd20c076876acbfb348fa229fe94600",
+    ),
+    "more_itertools.first": (
+        ["--json-input", "iterable"],
+        "1c974547dbfc0943b09a9651fe57ee1f98cb76100633dc961ff02e3cad805f85",
+    ),
+    "toolz.partition_all": (
+        ["--json-input", "n", "--json-input", "seq", "--result", "items"],
+        "72c41f41d1ff6f3f9c7309880339d8ff434111fbcb53c72a63f764ae2590aa85",
+    ),
+    "pandas.isna": (
+        ["--json-input", "obj", "--result", "array"],
+        "3f2cb50529b09bf61fa4dc444afb257ea40adbdaae250273896959ef5f0a759f",
+    ),
+    "pandas.DataFrame": (
+        ["--json-input", "data", "--result", "columns"],
+        "0ff7f819516f1310951f60af1e6c66012de0cc27701a01518fe9fbba4ebb40cb",
+    ),
+    "numpy.array": (
+        ["--json-input", "object", "--result", "array", "--required-only"],
+        "37bf169eb2ef283309d842346e2df3a40966be443b0e6896d5b9485661623d7f",
+    ),
+    "numpy.add": (
+        ["--result", "array"],
+        "c8728e7b721bc1b0be1d91e78c2d03d5b08f1dbc48da4422ecc39c7b94891a3c",
+    ),
+    "numpy.mean": (
+        ["--json-input", "a", "--result", "text"],
+        "77b2f56bc810f9db6f8b6a285871c148e46a59722b4748db2ba3f7a43aaa9b46",
+    ),
     "tomlkit.string": (
         ["--result", "text"],
         "67f27ffcec002f3858260faae2dc404b60da2a7bafa325ec98e6558bbd6d661e",
@@ -127,10 +167,6 @@ SELECTED = {
     "numpy.sqrt": (
         ["--result", "text"],
         "83b7218c5adb2ebb018323c0147dd3ae505ee97cc7493e02c07e1c7a68a6a8c1",
-    ),
-    "attrs.validators.ge": (
-        ["--result", "text"],
-        "40729c99a8bb8691931abf6315a5b25e601d72d45454d214d0ea4fe03d12dd9f",
     ),
     "idna.encode": (
         ["--bytes", "ascii"],

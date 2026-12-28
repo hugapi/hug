@@ -23,6 +23,31 @@ class AdaptInputs(unittest.TestCase):
             namespace = runpy.run_path(str(path))
         return namespace[form["name"].split(".")[-1]]
 
+    def test_named_json_input_and_bounded_items(self):
+        first = self.wrapper(
+            "builtins.reversed", json_inputs=["sequence"], result="items"
+        )
+        self.assertEqual(first("[1,2]"), [2, 1])
+        with self.assertRaises(ValueError):
+            first("bad JSON")
+        for keys in (["missing"], ["sequence", "sequence"], ["__dict__"]):
+            with self.assertRaises(ValueError):
+                self.wrapper("builtins.reversed", json_inputs=keys)
+        with self.assertRaises(ValueError):
+            self.wrapper("decimal.Context.add", construct=True, json_inputs=["x"])
+        self.assertEqual(len(self.wrapper("itertools.count", result="items")()), 100)
+
+    def test_required_only_leaves_defaults_in_the_library(self):
+        add = self.wrapper("decimal.Context.add", construct=True, required_only=True)
+        self.assertEqual(add("1.0", "2.0"), "3.0")
+        with self.assertRaises(TypeError):
+            add("1", "2", new_prec=3)
+
+    def test_explicit_byte_conversion_for_unannotated_result(self):
+        self.assertEqual(
+            self.wrapper("builtins.bytes.fromhex", byte_format="ascii")("41"), "A"
+        )
+
     def test_decimal_operands_and_optional_modulo(self):
         add = self.wrapper("decimal.Context.add", construct=True)
         self.assertEqual(

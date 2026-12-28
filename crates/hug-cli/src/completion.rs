@@ -68,10 +68,10 @@ const BASH: &str = r#"_hug_complete() {
                 context+=(target)
                 for (( i=3; i<COMP_CWORD; i++ )); do
                     case ${COMP_WORDS[i]} in
-                        --field|--output|--bytes|--result|--overload)
+                        --field|--json-input|--output|--bytes|--result|--overload)
                             context+=("${COMP_WORDS[i]}")
                             if (( i+1 < COMP_CWORD )); then context+=(value); i=$((i+1)); fi ;;
-                        --preview|--construct|--tui|--ui) context+=("${COMP_WORDS[i]}") ;;
+                        --preview|--construct|--required-only|--tui|--ui) context+=("${COMP_WORDS[i]}") ;;
                         *) return 0 ;;
                     esac
                 done ;;
@@ -382,10 +382,17 @@ fn suggestions(root: &Path, context: &[String], prefix: &str) -> BTreeSet<String
             let args = &context[2..];
             match args.last().map(String::as_str) {
                 Some("--bytes") => add("ascii hex utf-8"),
-                Some("--result") => add("text"),
-                Some("--output" | "--overload" | "--field") => {}
+                Some("--result") => add("array columns items text"),
+                Some("--output" | "--overload" | "--field" | "--json-input") => {}
                 _ => {
-                    for flag in ["--preview", "--construct", "--output", "--overload"] {
+                    add("--json-input");
+                    for flag in [
+                        "--preview",
+                        "--construct",
+                        "--output",
+                        "--overload",
+                        "--required-only",
+                    ] {
                         if !args.iter().any(|value| value == flag) {
                             add(flag);
                         }
