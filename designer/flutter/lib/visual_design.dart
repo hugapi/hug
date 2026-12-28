@@ -1160,12 +1160,13 @@ class VisualDesign {
 
   /// Copy only explicitly placed controls. Automatic siblings may appear in
   /// the module at any time and must never become endpoints by accident.
-  bool get placedForms => blocks.any(
-    (b) => b['kind'] == 'tool' && shown(b) && results[b['target']] == null,
-  );
+  bool get placedForms => flatten(
+    blocks,
+  ).any((b) => b['kind'] == 'tool' && shown(b) && results[b['target']] == null);
 
   bool get placedReader =>
-      blocks.any((b) => b['kind'] == 'tool' && results[b['target']] != null);
+      flatten(blocks)
+          .any((b) => b['kind'] == 'tool' && results[b['target']] != null);
 
   // Saving the automatic order is a layout edit. It must never grant
   // permission to create a page or include any other discovered functions.
@@ -1175,7 +1176,7 @@ class VisualDesign {
         scope.contains('/'))
       return false;
     final pair = complete;
-    if (pair
+    if (flatten(pair)
             .where((b) => b['kind'] == 'tool' && results[b['target']] != null)
             .length !=
         1)
@@ -1196,7 +1197,30 @@ class VisualDesign {
 
   Data _pageTable(String key, String name, List<Data> placements) {
     final shape = results[key];
-    final linked = (shape['after'] as List? ?? const []).cast<String>();
+    final linked = shape['after'] == null
+        ? _writers(shape).where(members.contains).toList()
+        : _writers(shape);
+    final views = design['results']?[key] as Data?;
+    if (views != null &&
+        views.entries.any((entry) {
+          if (!const {'shared', 'narrow', 'wide'}.contains(entry.key))
+            return true;
+          final view = entry.value as Data;
+          return !const {
+                null,
+                'auto',
+                'cards',
+                'table',
+              }.contains(view['kind']) ||
+              view.keys.any(
+                (k) =>
+                    !const {'kind', 'fields', 'title', 'subtitle'}.contains(k),
+              );
+        })) {
+      throw const FormatException(
+        'Copy automatic, table or cards layouts with fields, title and subtitle. Reset other result options first.',
+      );
+    }
     final toolsPlaced = placements.where((b) => b['kind'] == 'tool');
     final columns = (shape['columns'] as List? ?? const []).cast<String>();
     if (toolsPlaced.length != 2 ||
@@ -1235,12 +1259,28 @@ class VisualDesign {
     return _pageNodes(blocks);
   }
 
-  Data _pageNodes(List<Data> placements) {
+  Data _pageNodes(List<Data> placements, {List<Data>? all}) {
+    final placed = all ?? flatten(placements).toList();
     final nodes = <Data>[];
-    final connected = placements.any(
+    final connected = placed.any(
       (b) => b['kind'] == 'tool' && results[b['target']] != null,
     );
     for (final block in placements) {
+      if (const {'row', 'column'}.contains(block['kind'])) {
+        if (children(block).isEmpty ||
+            block.keys.any(
+              (k) => !const {'kind', 'id', 'children'}.contains(k),
+            )) {
+          throw const FormatException(
+            'Only plain, nonempty rows and columns can be copied. Reset extra layout options first.',
+          );
+        }
+        nodes.add({
+          ..._pageNodes(children(block), all: placed),
+          'kind': block['kind'],
+        });
+        continue;
+      }
       if (block['kind'] != 'tool') {
         nodes.add(_literalSection(block));
         continue;
@@ -1252,16 +1292,15 @@ class VisualDesign {
           key != '$scope:$name' ||
           usesPrefill(key) ||
           resultSources.containsKey(key) ||
-          design['results']?[key] != null ||
           (design['forms']?[key] != null &&
               (!connected || design['forms'][key]['confirmation'] != null)) ||
           block.keys.any((k) => !const {'kind', 'id', 'target'}.contains(k))) {
         throw const FormatException(
-          'Copy only visible placements. Reset extra settings or keep this layout in the module. The new page cannot carry over confirmation, prefill or result styling.',
+          'Copy only visible placements. Reset extra settings or keep this layout in the module. The new page cannot carry over confirmation, prefill or linked views.',
         );
       }
       if (results[key] != null) {
-        nodes.add(_pageTable(key, name, placements));
+        nodes.add(_pageTable(key, name, placed));
         continue;
       }
       final tool = tools[key];

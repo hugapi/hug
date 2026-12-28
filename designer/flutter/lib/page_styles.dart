@@ -2,10 +2,15 @@ part of 'pages.dart';
 
 // A group key creates a namespace. Its children cannot use a bare key
 // belonging to a different control on the page.
-String? _placementKey(Data doc, _Layer layer) {
+String? _placementKey(Data doc, _Layer layer, {bool result = false}) {
   if (!const {'form', 'table'}.contains(layer.node['kind'])) return null;
-  final key = _property(layer.node, 'key');
-  if (key == null || doc['placement_styles']?[key] is! Data) return null;
+  String? identity(Data n) =>
+      _property(n, 'key') ??
+      (result && n['kind'] == 'table' ? n['target'] as String? : null);
+  final key = identity(layer.node);
+  if (key == null ||
+      doc[result ? 'placement_results' : 'placement_styles']?[key] is! Data)
+    return null;
   Data node = doc['page']['root'];
   for (final index in layer.path) {
     if (!_group(node) || _property(node, 'key') != null) return null;
@@ -13,7 +18,7 @@ String? _placementKey(Data doc, _Layer layer) {
     if (index < 0 || index >= children.length) return null;
     node = children[index];
   }
-  return _property(node, 'key') == key ? key : null;
+  return identity(node) == key ? key : null;
 }
 
 /// Keep inherited values out of the write. Only the last, page-specific

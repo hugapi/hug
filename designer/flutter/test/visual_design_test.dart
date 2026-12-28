@@ -49,6 +49,53 @@ Data visualSource() => {
 };
 
 void main() {
+  test('Copy a passive list and visible writer across nested groups with responsive views', () {
+    final source = visualSource();
+    source['organization']['hidden'] = [exportKey];
+    source['results'][result]['passive_after'] = [create, exportKey];
+    source['design']['blocks'] = [
+      {
+        'kind': 'row',
+        'id': 'layout',
+        'children': [
+          {'kind': 'tool', 'id': 'entry', 'target': create},
+          {
+            'kind': 'column',
+            'id': 'history',
+            'children': [
+              {'kind': 'heading', 'id': 'title', 'text': 'History'},
+              {'kind': 'tool', 'id': 'recent', 'target': result},
+            ],
+          },
+        ],
+      },
+    ];
+    source['design']['results'][result] = {
+      'wide': {'kind': 'table'},
+      'narrow': {
+        'kind': 'cards',
+        'fields': ['title'],
+        'title': 'title',
+      },
+    };
+    final model = VisualDesign(source);
+    expect(model.placedReader && model.placedForms, isTrue);
+    final row = model.formPage()['children'].single;
+    expect(row['kind'], 'row');
+    final table = row['children'].last['children'].last;
+    expect(table['columns'], ['title', 'author', 'timestamp']);
+    expect(table['refresh_on'], row['children'].first['binding']);
+    for (final mutation in <void Function(Data)>[
+      (s) => s['organization']['hidden'] = [],
+      (s) => s['design']['blocks'].first['gap'] = 10,
+      (s) => s['design']['results'][result]['narrow']['search'] = true,
+      (s) => s['design']['results'][result]['targets'] = [],
+    ]) {
+      final copy = jsonDecode(jsonEncode(source)) as Data;
+      mutation(copy);
+      expect(VisualDesign(copy).formPage, throwsFormatException);
+    }
+  });
   test(
     'Pin only the visible pair without changing order or creating a page',
     () {

@@ -6,7 +6,7 @@ import 'projection.dart';
 /// A serif-headings choice leaves body typography in the cascade.
 Data siteOverrides(Data? site) => {
   if (site?['accent'] != null) 'accent': site!['accent'],
-  if (site?['font'] == 'mono' || site?['font'] == 'serif')
+  if (const {'mono', 'serif', 'system'}.contains(site?['font']))
     'font': site!['font'],
   if (site?['spacing'] != null) 'spacing': hugSiteSpacing(site!).toInt(),
 };

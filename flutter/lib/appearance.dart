@@ -133,7 +133,7 @@ class HugAppearance extends StatelessWidget {
     final current = Theme.of(context);
     final tokens = <String, dynamic>{
       if (style['accent'] is String) 'accent': style['accent'],
-      if (style['font'] == 'mono' || style['font'] == 'serif')
+      if (const {'system', 'mono', 'serif'}.contains(style['font']))
         'font': style['font'],
       if (style['font'] == 'serif-headings') 'serifHeadings': true,
     };

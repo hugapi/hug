@@ -41,6 +41,10 @@ class _ComparePage extends StatelessWidget {
       '_path': path,
       if (_placementKey(doc, (node: node, path: path)) case final key?)
         'style': doc['placement_styles'][key],
+      if (kind == 'table' && !(here && edit.kind == 'set_table_options'))
+        if (_placementKey(doc, (node: node, path: path), result: true)
+            case final key?)
+          'presentation': doc['placement_results'][key],
       if (kind == 'heading')
         'level': here && edit.kind == 'level'
             ? (edit.resetDisplay ? 1 : edit.level)
@@ -315,6 +319,15 @@ class _PageScreen extends StatelessWidget {
         final key = _property(node, 'key') ?? node['target'] ?? 'Table';
         final count = scene == 'single' ? 1 : 3;
         final limit = int.tryParse(_property(node, 'page_size') ?? '') ?? 20;
+        final rows = [
+          for (int i = 1; i <= count && i <= limit; i++)
+            [
+              for (final column in columns)
+                scene == 'long'
+                    ? 'Example $i · Long sample for $column showing how the value wraps on a smaller screen.'
+                    : 'Example $i',
+            ],
+        ];
         return Column(
           crossAxisAlignment: CrossAxisAlignment.stretch,
           children: [
@@ -336,22 +349,23 @@ class _PageScreen extends StatelessWidget {
             else if (scene == 'loading')
               const Text('Loading examples…')
             else if (scene != 'failed')
-              for (int i = 1; i <= count && i <= limit; i++) ...[
-                HugRecordFields(
+              if (node['presentation'] != null)
+                HugRecords(
+                  inert: true,
+                  fieldNames: _names(node['fields']),
                   columns: columns,
-                  row: [
-                    for (final column in columns)
-                      scene == 'long'
-                          ? 'Example $i · Long sample for $column showing how the value wraps on a smaller screen.'
-                          : 'Example $i',
-                  ],
-                ),
-                if (node['row_edit'] != null)
-                  OutlinedButton(
-                    onPressed: null,
-                    child: Text('Edit example $i'),
-                  ),
-              ],
+                  rows: rows,
+                  presentation: node['presentation'],
+                )
+              else
+                for (final (index, row) in rows.indexed) ...[
+                  HugRecordFields(columns: columns, row: row),
+                  if (node['row_edit'] != null)
+                    OutlinedButton(
+                      onPressed: null,
+                      child: Text('Edit example ${index + 1}'),
+                    ),
+                ],
           ],
         );
       default:
