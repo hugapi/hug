@@ -34,6 +34,7 @@ def stock(*, paper: str):
     _trace("stock")
     return f"Paper: {paper}"
 """
+PRESENTATION = b'[stock]\r\nbutton = "Check paper stock" # keep this comment\r\ntitle = "Module stock only"\r\n'
 LAYOUT = b"""[visual."actions.py"]
 version = 1
 blocks = [
@@ -55,7 +56,11 @@ def promote(launcher, tmp):
     module, layout, page = (
         ROOT / name for name in ("actions.py", "hug.layout.toml", "app.py")
     )
-    original = {module: ACTIONS, layout: LAYOUT}
+    original = {
+        module: ACTIONS,
+        layout: LAYOUT,
+        ROOT / "actions.hug.toml": PRESENTATION,
+    }
     for path, data in original.items():
         path.write_bytes(data)
 
@@ -88,6 +93,8 @@ def promote(launcher, tmp):
             tap("Copy forms to page")
             pid = next(ui.nodes()).get_process_id()
             check("Anyone who reaches the page can invoke price, stock from actions.py")
+            check("saved button captions")
+            check("default field order")
             unchanged()
             tap("Set up page")
             tap("Add linked page")
@@ -107,6 +114,7 @@ def promote(launcher, tmp):
             check("anyone can submit")
             check("actions.py:stock")
             check("actions.py:price")
+            check("Check paper stock")
             approve()
             wait(
                 lambda: page.exists() and ui.find("button", "Undo"),
@@ -114,6 +122,8 @@ def promote(launcher, tmp):
             )
             saved = page.read_bytes()
             assert saved.count(b"hug.form(") == 2 and saved.count(b"@hug.page(") == 2
+            assert saved.count(b"Check paper stock") == 1
+            assert b"Module stock only" not in saved
             unchanged(saved)
             tap("Undo")
             approve(saved)
@@ -146,12 +156,13 @@ def exercise(app, tmp, saved):
         try:
             for label, value, action, result in (
                 ("Sheets", "6", "Price", "18 credits"),
-                ("Paper", "Oak", "Stock", "Paper: Oak"),
+                ("Paper", "Oak", "Check paper stock", "Paper: Oak"),
             ):
                 if label == "Paper":
                     ui.tap("button", "Supplies")
                 wait(lambda label=label: ui.find("text", label), label)
                 assert not ui.find("text", "Paper" if label == "Sheets" else "Sheets")
+                assert "Module stock only" not in labels(ui)
                 ui.enter(label, value)
                 time.sleep(0.35)
                 ui.tap("button", action)
@@ -167,6 +178,7 @@ def exercise(app, tmp, saved):
     assert (ROOT / "trace").read_text().splitlines() == ["import", "price", "stock"]
     for name, expected in (
         ("actions.py", ACTIONS),
+        ("actions.hug.toml", PRESENTATION),
         ("hug.layout.toml", LAYOUT),
         ("app.py", saved),
     ):
@@ -186,7 +198,7 @@ def desktop(launcher):
         saved = promote(launcher, tmp)
         exercise(launcher.with_name("app-only"), tmp, saved)
     print(
-        "Reviewed public access, saved linked forms, reversed and restored exact files without imports, then ran both actions independently."
+        "Reviewed public access, saved linked forms and the explicit button caption, reversed and restored exact files without imports, then ran both actions independently."
     )
 
 
