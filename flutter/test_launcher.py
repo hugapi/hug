@@ -60,3 +60,118 @@ class LauncherTests(unittest.TestCase):
             draft = self.guide()
             self.assertIn("notice", draft)
             self.assertNotIn("private", str(draft))
+
+    def select(self, module, name=""):
+        return self.session.respond(
+            {"action": "launcher", "module": module, "name": name}
+        )
+
+    def test_project_search_to_static_form_and_refresh(self):
+        Path("shop").mkdir()
+        Path("shop/__init__.py").write_text('open("parent", "w")')
+        path = Path("shop/cart.py")
+        path.write_text('''open("imported", "w")
+def quote(weight: float, count: int = 1) -> float:
+    """Estimate postage."""
+    open("ran", "w")
+    return weight * count
+''')
+        self.assertEqual(self.select("shop")["modules"], ["shop.cart"])
+        matches = self.session.respond({"action": "launcher", "query": "quote"})
+        self.assertEqual(matches["matches"][0]["module"], "shop.cart")
+        self.assertEqual(self.select("shop.cart")["functions"][0]["name"], "quote")
+        view = self.select("shop.cart", "quote")
+        self.assertEqual(view["doc"], "Estimate postage.")
+        self.assertEqual(view["fields"][0]["control"], "number")
+        self.assertEqual(view["fields"][1]["default"], "1")
+        self.assertEqual(
+            view["commands"],
+            {
+                "Inspect": "hug inspect shop/cart.py:quote --types",
+                "Browse": "hug ui --project-browser . --package shop",
+            },
+        )
+        path.write_text(path.read_text().replace("count: int = 1", "count: int = 2"))
+        self.assertNotEqual(
+            self.select("shop.cart", "quote")["revision"], view["revision"]
+        )
+        path.unlink()
+        self.assertIn("error", self.select("shop.cart", "quote"))
+        self.assertFalse(
+            any(Path(marker).exists() for marker in ("ran", "imported", "parent"))
+        )
+        self.session.workspace.request.assert_not_called()
+
+    def test_picker_exclusions_and_no_caller_commands(self):
+        Path("hidden.py").write_text("def quote(): pass")
+        Path("hug.layout.toml").write_text('[project]\nexcluded_modules=["hidden.py"]')
+        Path("other.py").write_text('def account(password: str = "private"): pass')
+        for module, name in [
+            ("hidden", "quote"),
+            ("../hidden", ""),
+            ("other", "account; exit"),
+            ("other", []),
+            ("", ""),
+        ]:
+            self.assertIn("error", self.select(module, name))
+        self.assertIn(
+            "error",
+            self.session.respond(
+                {
+                    "action": "launcher",
+                    "module": "other",
+                    "name": "account",
+                    "command": "run",
+                }
+            ),
+        )
+        self.assertFalse(
+            self.session.respond({"action": "launcher", "query": "quote"})["matches"]
+        )
+        account = self.select("other", "account")
+        self.assertNotIn("private", str(account))
+        self.assertNotIn("Desktop", account["commands"])
+
+    def test_only_successful_local_saves_remember_names(self):
+        self.save(self.guide())
+        target = "hello_hug.py:greet"
+        view = self.select("hello_hug", "greet")
+        self.assertEqual(view["commands"]["Desktop"], f"hug ui {target}")
+        self.assertEqual(view["commands"]["Browser"], f"hug web {target}")
+        self.assertEqual(view["commands"]["Terminal"], f"hug tui {target}")
+        request = {
+            "op": "save_function",
+            "name": "compute",
+            "parameters": {"0": "private"},
+        }
+        self.session.workspace.request.return_value = {"ok": False, "error": "denied"}
+        message = {"action": "workspace", "request": request}
+        self.session.respond(message)
+        self.assertEqual(
+            self.guide()["saved_functions"], [{"module": "hello_hug", "name": "greet"}]
+        )
+        Path("report.py").write_text("def compute(): pass")
+        self.session.workspace.request.return_value = {"ok": True, "saved": "report.py"}
+        self.session.respond(message)
+        self.assertEqual(
+            self.guide()["saved_functions"][0], {"module": "report", "name": "compute"}
+        )
+        self.assertNotIn("private", str(self.guide()))
+        Path("report.py").unlink()
+        self.assertEqual(len(self.guide()["saved_functions"]), 1)
+        self.session = _Session(Mock(), workspace=Mock())
+        self.assertEqual(self.guide()["saved_functions"], [])
+
+    def test_saved_adaptation_is_reviewable_without_replaying(self):
+        from hug._explorer import Explorer
+
+        self.session = _Session(Explorer("math.sqrt"), workspace=Mock())
+        self.session.respond({"action": "describe", "module": "math"})
+        draft = self.session.respond(
+            {"action": "adapt", "module": "math", "symbol": "sqrt"}
+        )
+        self.session.respond({"action": "save_adapt", "review": draft["review"]})
+        (saved,) = self.guide()["saved_functions"]
+        self.assertEqual(saved, {"module": "math_sqrt", "name": draft["function"]})
+        self.assertIn("fields", self.select(**saved))
+        self.session.workspace.request.assert_not_called()

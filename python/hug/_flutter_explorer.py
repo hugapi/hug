@@ -83,7 +83,10 @@ class _Session:
 
                     if self.adaptation is None:
                         self.adaptation = Adaptation()
-                    return self.adaptation.respond(self.explorer.current, message)
+                    reply = self.adaptation.respond(self.explorer.current, message)
+                    if "saved" in reply:
+                        self.launcher.remember(reply["saved"], reply["function"])
+                    return reply
                 if message.get("action") == "workspace":
                     request = message.get("request")
                     if (
@@ -92,7 +95,10 @@ class _Session:
                         or not isinstance(request, dict)
                     ):
                         return {"error": "Open a local object workspace first."}
-                    return self.workspace.request(request)
+                    reply = self.workspace.request(request)
+                    if request.get("op") == "save_function" and "saved" in reply:
+                        self.launcher.remember(reply["saved"], request.get("name"))
+                    return reply
                 if opening or message.get("action") == "describe":
                     self.adaptation = None
                 reply = self.explorer.request(
