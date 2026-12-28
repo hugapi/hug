@@ -378,8 +378,7 @@ def _constructors(item, tree, found, provenance):
         cls = constructors.get(name)
         if cls is None:
             cls = constructors[name] = _symbol(name, "class", provenance)
-            # Only the constructor can be inherited from a hidden class.
-            # Avoid materializing its entire method catalog.
+            # Resolve hidden constructors separately from public methods.
             methods = [
                 n
                 for n in node.body
@@ -448,9 +447,84 @@ def _constructors(item, tree, found, provenance):
             )
 
 
+def _inherited_methods(tree, found, source):
+    """Collect public methods along unambiguous local base chains."""
+    classes = {node.name: node for node in tree.body if isinstance(node, ast.ClassDef)}
+
+    def plain(cls):
+        return not cls.keywords and all(
+            source == "typeshed" and _text(d) in {"disjoint_base", "final"}
+            for d in cls.decorator_list
+        )
+
+    members = {}
+    remaining = 2048
+    for name, cls in classes.items():
+        if name not in found or found[name]["kind"] != "class":
+            continue
+        hidden = set()
+        for _ in range(16):
+            if not plain(cls) or len(cls.bases) != 1:
+                break
+            base = cls.bases[0]
+            if not isinstance(base, ast.Name) or base.id not in classes:
+                break
+            parent = classes[base.id]
+            if parent.lineno >= cls.lineno or not plain(parent):
+                break
+            # A conditional definition or assignment may shadow a method even
+            # when not represented by a public declaration in this catalog.
+            for node in cls.body:
+                if isinstance(
+                    node, (ast.FunctionDef, ast.AsyncFunctionDef, ast.ClassDef)
+                ):
+                    hidden.add(node.name)
+                    continue
+                for child in ast.walk(node):
+                    if isinstance(child, ast.Name) and isinstance(
+                        child.ctx, (ast.Store, ast.Del)
+                    ):
+                        hidden.add(child.id)
+                    elif isinstance(
+                        child, (ast.FunctionDef, ast.AsyncFunctionDef, ast.ClassDef)
+                    ):
+                        hidden.add(child.name)
+                    elif isinstance(child, ast.alias):
+                        hidden.add(child.asname or child.name.partition(".")[0])
+            cls = parent
+            if cls not in members:
+                methods = [
+                    fn
+                    for fn in cls.body
+                    if isinstance(fn, (ast.FunctionDef, ast.AsyncFunctionDef))
+                ]
+                members[cls] = _declarations(methods, source, cls.name + ".")[0]
+            for key, method in members[cls].items():
+                tail = key.partition(".")[2]
+                if tail in hidden:
+                    continue
+                public = name + "." + tail
+                found[public] = dict(
+                    method,
+                    name=public,
+                    method_owner=cls.name,
+                    parameters=[dict(p) for p in method["parameters"]],
+                )
+                if "variants" in method:
+                    found[public]["variants"] = [
+                        dict(v, parameters=[dict(p) for p in v["parameters"]])
+                        for v in method["variants"]
+                    ]
+                remaining -= 1
+                if not remaining:
+                    return
+
+
 def _merge(item, symbols, tree, provenance, exports):
     found, _ = _declarations(tree.body, provenance, exports=exports)
     _constructors(item, tree, found, provenance)
+    if provenance in {"source", "typeshed"}:
+        _inherited_methods(tree, found, provenance)
     for name, symbol in found.items():
         previous = symbols.get(name)
         if previous:

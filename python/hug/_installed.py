@@ -761,6 +761,10 @@ def _read(item, use_stubs, revision, parents, visited, scopes, leaves):
         except (ValueError, OSError) as exc:
             item["diagnostics"].append(str(exc))
     for name, symbol in symbols.items():
+        if owner := symbol.get("method_owner"):
+            original = owner + "." + name.partition(".")[2]
+            if owner in blocked or original in blocked:
+                blocked[name] = blocked.get(owner) or blocked[original]
         if (parent := symbol.get("constructor")) and parent in blocked:
             blocked[name] = blocked[parent]
         if symbol["kind"] == "constant" and _hide_default(name):

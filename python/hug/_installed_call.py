@@ -160,9 +160,22 @@ def _load(module, data, symbol):
             ):
                 raise _ReviewError(_MISMATCH)
     if member:
-        if not isinstance(obj, type) or member not in vars(obj):
+        if not isinstance(obj, type):
             raise _ReviewError(_MISMATCH)
-        descriptor = vars(obj)[member]
+        declaring = obj
+        if base := symbol.get("method_owner"):
+            declaring = next((c for c in obj.__mro__ if member in vars(c)), None)
+            if (
+                declaring is None
+                or declaring is not vars(owner).get(base)
+                or declaring.__module__ != defining
+                or declaring.__qualname__ != base
+                or _registered(declaring)
+            ):
+                raise _ReviewError(_MISMATCH)
+        if member not in vars(declaring):
+            raise _ReviewError(_MISMATCH)
+        descriptor = vars(declaring)[member]
         checked.append(getattr(descriptor, "__func__", descriptor))
     if (
         bindings(package)

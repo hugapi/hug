@@ -367,3 +367,43 @@ class Right:
         self.assertFalse(symbols["Ambiguous"]["signature"])
         with self.assertRaises(_installed_call._ReviewError):
             self.invoke(symbols["Changed"], value="hi")
+
+    def test_inherited_methods_honor_overrides_and_protected_inputs(self):
+        symbols = self.describe("""
+__all__ = ['Box']
+class _Base:
+    def __init__(self, size: int): self.size = size
+    def scaled(self, factor: int): return self.size * factor
+    def login(self, password: str): pass
+    def hidden(self): raise AssertionError
+class Middle(_Base): pass
+class Box(Middle):
+    if bool(1):
+        hidden = None
+""")
+        self.assertNotIn("Box.hidden", symbols)
+        self.assertNotIn("_Base.scaled", symbols)
+        self.assertTrue(symbols["Box.login"]["requires_own_interface"])
+        self.assertNotIn("password", str(symbols["Box.login"]))
+        self.assertEqual(symbols["Box.scaled"]["method_owner"], "_Base")
+        form = _form("aliasfixture", symbols["Box.scaled"], symbols, external=True)
+        self.assertEqual(
+            _installed_call._invoke(
+                "aliasfixture",
+                self.data["origin"],
+                dict(form, revision=self.data["revision"]),
+                {"new.size": "6", "factor": "7"},
+            ),
+            42,
+        )
+
+    def test_replaced_inherited_method_is_denied(self):
+        symbol = self.describe("""
+class Parent:
+    @staticmethod
+    def label(text: str): return text
+class Child(Parent): pass
+Child.label = lambda text: None
+""")["Child.label"]
+        with self.assertRaises(_installed_call._ReviewError):
+            self.invoke(symbol, text="hi")

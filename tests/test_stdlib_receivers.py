@@ -197,8 +197,27 @@ class ReceiverTests(unittest.TestCase):
                 self.assertFalse(_eligibility.permitted(module, name))
         symbol = {
             "name": "UUID.hex",
+            "doc": "",
             "kind": "property",
             "parameters": [],
             "reason": "Restricted declaration.",
         }
         self.assertEqual(_form("uuid", symbol, {})["reason"], symbol["reason"])
+
+    def test_reviewed_inherited_methods(self):
+        self.check_results(
+            [
+                (
+                    "datetime",
+                    "datetime.weekday",
+                    {"new.year": "2024", "new.month": "2", "new.day": "29"},
+                    3,
+                ),
+                (
+                    "pathlib",
+                    "PureWindowsPath.as_posix",
+                    {"new.args": '["C:/tea", "milk"]'},
+                    "C:/tea/milk",
+                ),
+            ]
+        )
