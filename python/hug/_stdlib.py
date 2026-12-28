@@ -766,6 +766,19 @@ def _merge(item, symbols, tree, provenance, exports):
 
 
 _INPUT_HELP = {
+    "operator": {
+        "itemgetter": "This builds a callable. To read one key or index, use operator.getitem with a JSON object or array.",
+        "attrgetter": "Attribute lookup can run Python code. For a JSON field, use operator.getitem with its key.",
+        "methodcaller": "This builds a callable. Select a reviewed method directly and supply its constructor fields.",
+        "call": "Choose the target function directly. Text cannot supply executable Python.",
+    },
+    "functools": {
+        "partial": "Select the original function and fill its arguments. Saving a callable with bound arguments requires a Python wrapper."
+    },
+    "collections": {
+        "Counter.fromkeys": "Counter does not implement fromkeys. To count occurrences, pass the items to collections.Counter. For a shared default, use dict.fromkeys.",
+        "ChainMap.clear": "To see the remaining mappings without the first one, select ChainMap.parents.",
+    },
     "urllib.parse": {
         owner
         + ".geturl": "Assemble supplied URL parts locally. Enter empty text for unused parts."

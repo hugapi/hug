@@ -586,3 +586,26 @@ class DefragResult(_DefragResultBase[str], _ResultMixinStr):
             found, _ = _stdlib._declarations(tree.body, origin)
             _stdlib._constructors({"name": "urllib.parse"}, tree, found, origin)
             self.assertFalse(found["DefragResult"]["signature"])
+
+    def test_callable_factories_explain_alternatives_without_permission(self):
+        for module, name, hint in (
+            ("operator", "attrgetter", "operator.getitem"),
+            ("operator", "itemgetter", "operator.getitem"),
+            ("operator", "methodcaller", "reviewed method"),
+            ("operator", "call", "target function"),
+            ("functools", "partial", "original function"),
+            ("collections", "Counter.fromkeys", "dict.fromkeys"),
+            ("collections", "ChainMap.clear", "ChainMap.parents"),
+        ):
+            with self.subTest(name=name):
+                reply = self.invoke(module, name)
+                form = self.app.current[1][name]
+                self.assertFalse(permitted(module, name))
+                self.assertIn(hint, form["doc"])
+                self.assertEqual(reply["error"], form["reason"])
+        self.assertEqual(
+            self.invoke("operator", "getitem", a='{"fruit":"pear"}', b="fruit")[
+                "result"
+            ],
+            "pear",
+        )
