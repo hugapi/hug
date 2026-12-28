@@ -186,6 +186,7 @@ def sandbox(launcher, projects, *, scenario="interrupt", chromium=None):
         "detach",
         "multi_bind",
         "promote_pair",
+        "promote",
         "move",
     }:
         for name in ("app-only", "app-only-env"):

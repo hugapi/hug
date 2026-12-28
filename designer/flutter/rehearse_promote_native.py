@@ -1,6 +1,7 @@
 """Promote a nested passive record layout on an isolated KWin desktop."""
 
 import argparse
+import ctypes as c
 import os
 import socket
 import sys
@@ -41,6 +42,124 @@ COPY = "Copy form and table to page"
 KEY = "app.py:home/activities"
 
 
+# Observe actual invocations without changing the passive reader body.
+TRACE = b"""
+import sys
+import threading
+from pathlib import Path
+
+def _trace(frame, event, arg):
+    if event == 'call' and frame.f_code in (create_activity.__code__, activities.__code__):
+        with Path('calls').open('a') as log:
+            print(frame.f_code.co_name, file=log)
+
+with Path('calls').open('a') as log:
+    print('import', file=log)
+sys.setprofile(_trace)
+threading.setprofile(_trace)
+"""
+
+
+def independent(launcher, root, stack, tmp):
+    """Keep the app separate from studio, using only the reviewed files."""
+    from native_smoke import controls, running, wait
+
+    # The virtual compositor may acknowledge Wayland resizing before Flutter
+    # repaints. Resize the actual client on a private Xwayland display.
+    display = ":97"
+    stack.enter_context(
+        running("Xwayland", display, "-geometry", "1440x960", "-nolisten", "tcp")
+    )
+    wait(Path("/tmp/.X11-unix/X97").is_socket, "Private Xwayland")
+    os.environ.update(DISPLAY=display, GDK_BACKEND="x11")
+    x = c.CDLL("libX11.so.6")
+    x.XOpenDisplay.restype = c.c_void_p
+    conn = c.c_void_p(wait(lambda: x.XOpenDisplay(display.encode()), "Private display"))
+    stack.callback(x.XCloseDisplay, conn)
+    x.XDefaultRootWindow.restype = c.c_ulong
+    screen = c.c_ulong(x.XDefaultRootWindow(conn))
+
+    def size(win):
+        outer = c.c_ulong()
+        values = [c.c_int() for _ in range(6)]
+        if x.XGetGeometry(conn, win, c.byref(outer), *(c.byref(v) for v in values)):
+            return values[2].value, values[3].value
+        return 0, 0
+
+    def find_window():
+        parent, outer = c.c_ulong(), c.c_ulong()
+        children = c.POINTER(c.c_ulong)()
+        count = c.c_uint()
+        assert x.XQueryTree(
+            conn,
+            screen,
+            c.byref(outer),
+            c.byref(parent),
+            c.byref(children),
+            c.byref(count),
+        )
+        try:
+            for index in range(count.value):
+                win = c.c_ulong(children[index])
+                width, height = size(win)
+                if width > 600 and height > 400:
+                    return win
+        finally:
+            x.XFree(children)
+
+    ui = controls("org.hugapi.hug_flutter")
+    calls = root / "calls"
+
+    def labels():
+        return " ".join(" ".join(n.get_name() or "" for n in ui.nodes()).split())
+
+    title = "Activity · Title"
+    author = "Activity · Author"
+    os.chdir(root)
+    with running(launcher.with_name("app-only"), "hug", "ui", "app.py") as child:
+        os.chdir(tmp)
+        try:
+            wait(lambda: ui.find("text", title), "Record form")
+            window = wait(find_window, "Native application")
+            x.XSetInputFocus(conn, window, 1, 0)
+            x.XSync(conn, 0)
+            wait(lambda: "No entries yet." in labels(), "Initial read")
+            assert calls.read_text().splitlines() == ["import", "activities"]
+            ui.enter(title, "Glazing")
+            ui.enter(author, "Ari")
+            ui.tap("button", "Create Activity")
+            wait(lambda: "Author, Ari" in labels(), "Updated table")
+            ui.enter(title, "Unsent draft")
+            for width in (390, 1100, 599, 600):
+                x.XMoveResizeWindow(conn, window, 0, 0, width, 900)
+                x.XSync(conn, 0)
+                assert size(window) == (width, 900)
+
+                def rendered(wide=width >= 600):
+                    text = labels()
+                    return (
+                        text.count("Title, Glazing") == 1
+                        and ("Author, Ari" in text) == wide
+                        and ("Timestamp, " in text) == wide
+                        and text
+                    )
+
+                text = wait(rendered, f"View at {width}")
+                assert "private-example" not in text and "_internal" not in text
+                assert ui.value(title) == "Unsent draft"
+                assert child.poll() is None
+            time.sleep(0.4)
+        except Exception:
+            print(labels(), calls.read_bytes() if calls.exists() else None, flush=True)
+            raise
+    assert calls.read_text().splitlines() == [
+        "import",
+        "activities",
+        "create_activity",
+        "activities",
+    ]
+
+
 def desktop(launcher):
     assert socket.if_nameindex() == [(1, "lo")]
     assert not Path("/run/user").exists()
@@ -56,9 +175,7 @@ def desktop(launcher):
         module = root / "activities.py"
         page = root / "app.py"
         layout = root / "hug.layout.toml"
-        source = (HERE / module.name).read_bytes() + (
-            b"\nfrom pathlib import Path\nPath(__file__).with_suffix('.imported').touch()\n"
-        )
+        source = (HERE / module.name).read_bytes() + TRACE
         module.write_bytes(source)
         layout.write_bytes(LAYOUT)
         original = {module: source, layout: LAYOUT}
@@ -172,6 +289,8 @@ def desktop(launcher):
             check(saved)
             tap("Close page preview")
         check(saved)
+        independent(launcher, root, stack, tmp)
+        assert all(file.read_bytes() == contents for file, contents in saved.items())
 
 
 if __name__ == "__main__":
@@ -188,5 +307,5 @@ if __name__ == "__main__":
         with tempfile.TemporaryDirectory(dir=launcher.parent) as folder:
             sandbox(launcher, folder, scenario="promote")
         print(
-            "Verified reviewed calls, exact two-file undo and redo, inert responsive reopen."
+            "Verified reviewed calls, exact two-file undo and redo, inert reopen and standalone draft retention with a single write and refresh."
         )
