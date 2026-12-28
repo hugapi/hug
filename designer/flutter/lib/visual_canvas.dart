@@ -277,8 +277,9 @@ class _CanvasState extends State<_Canvas> {
       originalSketch = model;
       model = bound;
       plan = current;
-      selection = VisualDesign.flatten(model.visible)
-          .firstWhere((b) => b['target'] == chosen)['id'];
+      selection = VisualDesign.flatten(
+        model.visible,
+      ).firstWhere((b) => b['kind'] == 'tool' && b['target'] == chosen)['id'];
       tab = 1;
       generation++;
     });
@@ -352,8 +353,9 @@ class _CanvasState extends State<_Canvas> {
       sketch = null;
       model = bound;
       plan = current!;
-      selection = VisualDesign.flatten(model.visible)
-          .firstWhere((b) => b['target'] == choice.writer)['id'];
+      selection = VisualDesign.flatten(model.visible).firstWhere(
+        (b) => b['kind'] == 'tool' && b['target'] == choice.writer,
+      )['id'];
       tab = 1;
       generation++;
     });
@@ -2196,6 +2198,13 @@ class _CanvasState extends State<_Canvas> {
         ? null
         : () => insert(block['kind'], copy: block);
     final actions = groupActions(block, groups, duplicate, remove);
+    void visitTool(String tool) {
+      final node = VisualDesign.flatten(model.visible)
+          .where((b) => b['kind'] == 'tool' && b['target'] == tool)
+          .firstOrNull;
+      if (node != null) select(node['id']);
+    }
+
     final resultKey = '${model.scope}/${block['target']}';
     final panel = VisualInspector(
       initialResultTarget: _resultTargets[resultKey] ?? 'shared',
@@ -2235,25 +2244,75 @@ class _CanvasState extends State<_Canvas> {
                 ),
               ],
             )
+          : block['kind'] == 'snapshot'
+          ? Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                Text('Source · ${block["target"]}'),
+                const Text(
+                  'Shows the same loaded page and visible fields. Searching the original does not filter this view.',
+                ),
+                Wrap(
+                  spacing: 6,
+                  children: [
+                    for (final view in VisualDesign.snapshotViews.entries)
+                      ChoiceChip(
+                        label: Text(view.value),
+                        selected: block['view'] == view.key,
+                        onSelected: (_) => setState(
+                          () => model.update({...block, 'view': view.key}),
+                        ),
+                      ),
+                  ],
+                ),
+                TextButton(
+                  onPressed: () => visitTool(block['target']),
+                  child: const Text('Show original result'),
+                ),
+              ],
+            )
           : block['kind'] == 'tool'
-          ? _Connections(
-              model,
-              block['target'],
-              (link) => setState(() => model.prefill(block['target'], link)),
-              (source) => setState(() {
-                if (source == null) {
-                  model.detachView(block['target']);
-                } else {
-                  model.followView(block['target'], source);
-                }
-              }),
-              (tool) {
-                final node = VisualDesign.flatten(model.visible)
-                    .where((b) => b['target'] == tool)
-                    .firstOrNull;
-                if (node != null) select(node['id']);
-              },
-              blank || creating ? null : editRefresh,
+          ? Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                if (!blank &&
+                    !creating &&
+                    unfinished == null &&
+                    model.canShowSnapshot(block['target']))
+                  MenuAnchor(
+                    menuChildren: [
+                      for (final view in VisualDesign.snapshotViews.entries)
+                        MenuItemButton(
+                          onPressed: () => chooseGroup(
+                            model.addSnapshot(block['target'], view.key),
+                          ),
+                          child: Text('Add ${view.value.toLowerCase()} view'),
+                        ),
+                    ],
+                    builder: (_, controller, child) => OutlinedButton.icon(
+                      onPressed: () => controller.isOpen
+                          ? controller.close()
+                          : controller.open(),
+                      icon: const Icon(Icons.add_to_photos_outlined),
+                      label: const Text('Add second view'),
+                    ),
+                  ),
+                _Connections(
+                  model,
+                  block['target'],
+                  (link) =>
+                      setState(() => model.prefill(block['target'], link)),
+                  (source) => setState(() {
+                    if (source == null) {
+                      model.detachView(block['target']);
+                    } else {
+                      model.followView(block['target'], source);
+                    }
+                  }),
+                  visitTool,
+                  blank || creating ? null : editRefresh,
+                ),
+              ],
             )
           : null,
       key: ValueKey('$generation-${block['id']}'),

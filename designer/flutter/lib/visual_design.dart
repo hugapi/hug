@@ -153,6 +153,12 @@ class VisualDesign {
         }
       }
       for (final b in flatten(blocks)) {
+        if (b['kind'] == 'snapshot' && !canShowSnapshot(b['target'])) {
+          draft = jsonDecode(before);
+          rejection =
+              'Remove the second view of ${b["target"]} before changing its fields, view type or connections.';
+          return;
+        }
         if (b['kind'] == 'tool' &&
             (b['variants'] as Data?)?.values.any((v) => v['visible'] != null) ==
                 true &&
@@ -328,7 +334,7 @@ class VisualDesign {
     final taken = <String>{};
     for (final b in flatten(blocks)) {
       taken.add(b['id']);
-      remaining.remove(b['target']);
+      if (b['kind'] == 'tool') remaining.remove(b['target']);
     }
     final out = <Data>[...blocks];
     for (final target in remaining) {
@@ -475,6 +481,16 @@ class VisualDesign {
       };
     final tool = tools[key] as Data;
     final result = results[key];
+    if (item['kind'] == 'snapshot') {
+      return {
+        ...item,
+        'snapshot': {
+          ...result as Data,
+          'presentation': design['results']?[key] ?? <String, dynamic>{},
+          'title': tool['title'],
+        },
+      };
+    }
     return <String, dynamic>{
       ...item,
       if (_manual(item)) 'manual_visibility': true,
@@ -564,7 +580,7 @@ class VisualDesign {
     final remaining = members.toSet();
     for (final b in list) {
       for (final child in flatten(children(b))) {
-        remaining.remove(child['target']);
+        if (child['kind'] == 'tool') remaining.remove(child['target']);
       }
     }
     int keep = 0;
@@ -574,7 +590,7 @@ class VisualDesign {
           b.length > 3 ||
           remaining.firstOrNull != b['target'])
         keep = index + 1;
-      remaining.remove(b['target']);
+      if (b['kind'] == 'tool') remaining.remove(b['target']);
     }
     final next = list.take(keep).toList();
     // A shared removal or reparenting must retire the old reference in
@@ -616,7 +632,10 @@ class VisualDesign {
     final subtree = flatten([item]);
     if (subtree.any((b) => b['id'] == parent)) return false;
     final tool = subtree.any(
-      (b) => b['kind'] == 'tool' || b['kind'] == 'draft',
+      (b) =>
+          b['kind'] == 'tool' ||
+          b['kind'] == 'draft' ||
+          b['kind'] == 'snapshot',
     );
     if ((tool || subtree.any((b) => b['kind'] == 'reuse')) &&
         VisualGroups(root).ownersOf(parent).isNotEmpty)
@@ -808,7 +827,7 @@ class VisualDesign {
     final idx = peers.indexWhere((b) => b['id'] == id);
     final raw = peers[idx];
     if (item['kind'] != raw['kind'] || item['target'] != raw['target']) return;
-    final link = prefills[item['target']];
+    final link = item['kind'] == 'tool' ? prefills[item['target']] : null;
     if (link != null) {
       final allowed = copyColumns(
         item['target'],
@@ -827,6 +846,7 @@ class VisualDesign {
               'result',
               'children',
               'manual_visibility',
+              'snapshot',
             }.contains(pair.key) &&
             pair.value != null)
           pair.key: pair.value,
@@ -853,6 +873,53 @@ class VisualDesign {
       }
       if (jsonEncode(raw) != jsonEncode(peers[idx])) arrange(list);
     }, typing: item['text'] != raw['text'] ? id : null);
+  }
+
+  static const snapshotViews = {
+    'table': 'Table',
+    'cards': 'Cards',
+    'list': 'List',
+    'grid': 'Grid',
+  };
+
+  bool canShowSnapshot(String reader) {
+    if (source['snapshots'] != true ||
+        results[reader] == null ||
+        !members.contains(reader) ||
+        !writers(reader).any(members.contains) ||
+        usesPrefill(reader) ||
+        resultSources.containsKey(reader) ||
+        resultSources.containsValue(reader))
+      return false;
+    final views = design['results']?[reader] as Data? ?? {};
+    for (final view in [
+      for (final key in ['shared', 'narrow', 'wide']) views[key],
+      ...?(views['targets'] as Data?)?.values,
+    ]) {
+      final kind = view?['kind'] ?? 'auto';
+      if (kind != 'auto' && !snapshotViews.containsKey(kind)) return false;
+    }
+    return true;
+  }
+
+  String? addSnapshot(String reader, String view) {
+    if (!canShowSnapshot(reader) || !snapshotViews.containsKey(view))
+      return null;
+    final list = fresh();
+    final used = flatten(list);
+    final original = used.firstWhere(
+      (b) => b['kind'] == 'tool' && b['target'] == reader,
+    );
+    final peers = owner(list, original['id'])!;
+    final id = nextId('snapshot', used);
+    peers.insert(peers.indexOf(original) + 1, <String, dynamic>{
+      'kind': 'snapshot',
+      'id': id,
+      'target': reader,
+      'view': view,
+    });
+    edit(() => arrange(list));
+    return rejection == null ? id : null;
   }
 
   Data get resultSources => design['result_sources'] ?? <String, dynamic>{};
@@ -1006,7 +1073,8 @@ class VisualDesign {
     final updated = jsonDecode(jsonEncode(draft)) as Data;
     final visual = updated['visual'] as Data;
     for (final item in flatten((visual['blocks'] as List).cast<Data>())) {
-      if (item['kind'] == 'tool') item['target'] = rename(item['target']);
+      if (item['kind'] == 'tool' || item['kind'] == 'snapshot')
+        item['target'] = rename(item['target']);
     }
     if (visual['members'] case final List members) {
       visual['members'] = members.cast<String>().map(rename).toList();
@@ -1250,7 +1318,8 @@ class VisualGroups {
           (b) =>
               b['kind'] == 'tool' ||
               b['kind'] == 'draft' ||
-              b['kind'] == 'reuse',
+              b['kind'] == 'reuse' ||
+              b['kind'] == 'snapshot',
         );
   }
 

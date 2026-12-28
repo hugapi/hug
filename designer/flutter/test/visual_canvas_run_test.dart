@@ -15,7 +15,7 @@ Future<void> open(
   t.view.devicePixelRatio = 1;
   t.view.physicalSize = Size(width, 1010);
   addTearDown(t.view.reset);
-  final source = visualSource();
+  final source = visualSource()..['snapshots'] = true;
   source['design']['blocks'] = <Data>[
     {'id': 'input', 'kind': 'tool', 'target': create},
     {'id': 'reader', 'kind': 'tool', 'target': result},
@@ -71,6 +71,20 @@ Future<void> open(
 }
 
 void main() {
+  testWidgets(
+    'A second view previews the same page in both panes and returns to its reader',
+    (t) async {
+      await open(t);
+      await click(t, find.widgetWithText(ListTile, 'Activities'));
+      await click(t, find.text('Add second view'));
+      await click(t, find.text('Add cards view'));
+      expect(find.text('Sample · Same loaded page'), findsNWidgets(2));
+      await click(t, find.widgetWithText(ChoiceChip, 'Grid'));
+      await click(t, find.text('Show original result'));
+      expect(find.text('Add second view'), findsOneWidget);
+      expect(t.takeException(), isNull);
+    },
+  );
   testWidgets(
     'Run details show exact field context and passive dependencies without starting anything',
     (t) async {

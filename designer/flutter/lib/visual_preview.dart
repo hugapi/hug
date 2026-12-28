@@ -764,6 +764,8 @@ String visualLayerName(Data b, {bool preview = false}) {
   }
   if (kind == 'draft') return b['signature']['name'];
   if (kind == 'tool') return b['form']?['title'] ?? b['target'] ?? 'Tool';
+  if (kind == 'snapshot')
+    return "Snapshot · ${b['snapshot']?['title'] ?? b['target']}";
   if (kind == 'reuse') return 'Copy of ${b['target']}';
   final item = visualItems[kind];
   if (item == null) return 'Unsupported component';
@@ -991,7 +993,8 @@ class _Screen extends StatelessWidget {
               // Tab switches inside a linked projection stay local. Selecting
               // them still targets only the single, editable placement.
               onSelect: (id) => canvas.onSelect(id.split('/').first),
-              render: (block) => block['kind'] == 'tool'
+              render: (block) =>
+                  block['kind'] == 'tool' || block['kind'] == 'snapshot'
                   ? Card(
                       margin: EdgeInsets.zero,
                       child: Padding(
@@ -1166,6 +1169,19 @@ class _Screen extends StatelessWidget {
       _label(b),
       style: Theme.of(context).textTheme.headlineSmall,
     );
+    if (b['snapshot'] case final Data snapshot) {
+      return Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          title,
+          const Text('Sample · Same loaded page'),
+          if (_messages[scene] case final message?)
+            Text(message)
+          else
+            _records(snapshot, scene, _label(b), snapshotView: b['view']),
+        ],
+      );
+    }
     if (form == null && result == null)
       return const Text('Check this tool’s source before previewing.');
     final fields = (form?['fields'] as List? ?? const []).cast<Data>();
@@ -1456,7 +1472,12 @@ Widget previewFilter(Data input, String title) {
   );
 }
 
-Widget _records(Data result, _Scene scene, String title) {
+Widget _records(
+  Data result,
+  _Scene scene,
+  String title, {
+  String? snapshotView,
+}) {
   // Never consume rows, examples or Python defaults, even if supplied.
   final columns = result['columns'] as List?;
   if (columns == null || columns.isEmpty || !columns.every(_public)) {
@@ -1505,6 +1526,7 @@ Widget _records(Data result, _Scene scene, String title) {
   return HugRecords(
     inert: true,
     searchTitle: title,
+    snapshotView: snapshotView,
     fieldNames: columns,
     columns: [for (final name in columns.cast<String>()) _columnLabel(name)],
     now: () => DateTime.utc(2026, 3, 5, 10),

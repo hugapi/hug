@@ -156,6 +156,8 @@ class VisualInspector extends StatelessWidget {
               : form != null
               ? 'Form'
               : 'Tool')
+        : kind == 'snapshot'
+        ? 'Second view'
         : kind == 'reuse'
         ? 'Linked group'
         : kind == 'draft'

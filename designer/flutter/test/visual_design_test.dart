@@ -49,6 +49,70 @@ Data visualSource() => {
 };
 
 void main() {
+  test(
+    'A second view never owns the reader, its settings or synthetic samples',
+    () {
+      final source = visualSource()..['snapshots'] = true;
+      source['results'][result]['passive_after'] = [create];
+      source['design']['results'][result] = {
+        'narrow': {
+          'kind': 'cards',
+          'fields': ['title'],
+        },
+      };
+      final model = VisualDesign(source);
+      final id = model.addSnapshot(result, 'list')!;
+      Data view() => model.preview.firstWhere((b) => b['id'] == id);
+      expect(view()['form'], isNull);
+      expect(view()['snapshot']['presentation']['narrow']['fields'], ['title']);
+      model.update({...view(), 'view': 'grid'});
+      expect(view()['view'], 'grid');
+      expect(jsonEncode(model.blocks), isNot(contains('"snapshot":')));
+      expect(model.design['results'], source['design']['results']);
+      for (final key in [result, create]) {
+        model.exclude(key);
+        expect(model.rejection, contains('second view'));
+        expect(model.members, contains(key));
+      }
+      model.edit(
+        () => model.design['results'][result]['narrow']['kind'] = 'summary',
+      );
+      expect(model.rejection, contains('second view'));
+      expect(view()['snapshot']['presentation']['narrow']['kind'], 'cards');
+      model.remove(view());
+      model.step(redo: false);
+      expect(view()['view'], 'grid');
+      model.step(redo: true);
+      model.exclude(result);
+      expect(model.members, isNot(contains(result)));
+    },
+  );
+
+  test('A leading snapshot preserves automatic placement and needs an eligible source', () {
+    final source = visualSource();
+    source['results'][result]['after'] = [create];
+    expect(VisualDesign(source).canShowSnapshot(result), isFalse);
+    source['snapshots'] = true;
+    source['design']['blocks'] = [
+      {'id': 'extra', 'kind': 'snapshot', 'target': result, 'view': 'cards'},
+    ];
+    final model = VisualDesign(source);
+    expect(
+      model.preview.where((b) => b['kind'] == 'tool' && b['target'] == result),
+      hasLength(1),
+    );
+    model.insert('text', after: 'extra');
+    expect(model.blocks.map((b) => b['kind']), ['snapshot', 'text']);
+    for (final kind in ['calendar', 'chart', 'selection', 'custom']) {
+      source['design']['results'][result] = {
+        'targets': {
+          'web': {'kind': kind},
+        },
+      };
+      expect(VisualDesign(source).canShowSnapshot(result), isFalse);
+    }
+  });
+
   test('Order follows copies and reparenting without mutating the source', () {
     final source = visualSource();
     source['design']['blocks'] = [
