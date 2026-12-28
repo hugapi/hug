@@ -7,8 +7,8 @@ from pathlib import Path
 from playwright.sync_api import expect, sync_playwright
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
-from rehearse import button, visit
-from rehearse_numeric_page import inspect, review
+from rehearse import button, enter, visit
+from rehearse_numeric_page import FIELD, inspect, review
 from rehearse_visual import click, exchange, pick
 
 SOURCE = """from pathlib import Path
@@ -30,6 +30,23 @@ def details(book_id: int):
         hug.text(str(book_id)),
     )
 """
+
+
+def verify_older(root, browser, launcher):
+    module = root / "app.py"
+    module.write_text(SOURCE)
+    cmd = [launcher, "hug", "design", "--web", "--no-open", module.name]
+    with visit(browser, root, cmd) as page:
+        page.set_viewport_size({"width": 1440, "height": 1600})
+        click(page, "Run from component 0.0")
+        enter(page, FIELD, "7")
+        with exchange(page, "op", "runreview") as event:
+            click(page, "Browser")
+        denied = event.value.json()
+        assert not denied["ok"] and "approval" not in denied
+        expect(button(page, "Trust and run")).to_have_count(0)
+        assert set(root.iterdir()) == {module}
+        print("Earlier CLI refused before trust or project import.")
 
 
 def exercise(root, browser, launcher):
@@ -65,6 +82,16 @@ def exercise(root, browser, launcher):
             click(page, "Cancel")
             approval = review(page, "Browser", trigger=name, focus=address)
             assert approval != cancelled and set(root.iterdir()) == {module}
+            if part == "field/note":
+                module.write_text(SOURCE.replace('key="review"', 'key="changed"'))
+                with exchange(page, "op", "run") as stale:
+                    click(page, "Trust and run")
+                assert stale.value.status == 409 and not stale.value.json()["ok"]
+                assert set(root.iterdir()) == {module}
+                module.write_text(SOURCE)
+                click(page, "Close")
+                fresh = review(page, "Browser", trigger=name, focus=address)
+                assert fresh not in (approval, cancelled)
             with exchange(page, "op", "run") as launched:
                 click(page, "Trust and run")
             data = launched.value.json()["result"]
@@ -92,3 +119,6 @@ if __name__ == "__main__":
         client.chromium.launch() as browser,
     ):
         exercise(Path(directory), browser, Path(sys.argv[1]).resolve())
+        if len(sys.argv) == 3:
+            with tempfile.TemporaryDirectory() as earlier:
+                verify_older(Path(earlier), browser, Path(sys.argv[2]).resolve())
