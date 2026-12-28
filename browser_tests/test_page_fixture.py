@@ -106,7 +106,8 @@ RESULT = (
     .replace('<input type="text"', '<input autofocus type="text"')
     .replace(
         "<p>No entries yet.</p>",
-        "<table><thead><tr><th>Text</th></tr></thead><tbody><tr><td>Hi</td></tr></tbody></table>",
+        '<table><thead><tr><th scope="col">Text</th></tr></thead>'
+        "<tbody><tr><td>Hi</td></tr></tbody></table>",
     )
 )
 SAMPLE = {
@@ -167,5 +168,5 @@ class BrowserTransport(unittest.TestCase):
     def test_no_retry_and_no_acceptance_of_mislabeled_columns(self):
         self.assertFalse(self.exercise(status=409))
         self.assertEqual(len(self.calls), 2)
-        self.assertFalse(self.exercise(end=RESULT.replace("<th>Text", "<th>Wrong")))
+        self.assertFalse(self.exercise(end=RESULT.replace(">Text</th>", ">Wrong</th>")))
         self.assertEqual(len(self.calls), 3)
