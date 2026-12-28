@@ -575,6 +575,57 @@ def _inherited_methods(tree, found, source, existing):
                     return
 
 
+# Typeshed describes these concrete CPython implementations through the
+# mutable collection protocols. They are not aliases of the Python ABCs.
+_COLLECTION_BASES = {
+    "builtins": {
+        "list": ("MutableSequence", "reverse"),
+        "bytearray": ("MutableSequence", "reverse"),
+        "set": ("MutableSet", "pop"),
+        "dict": ("MutableMapping", "popitem setdefault update"),
+    },
+    "array": {"array": ("MutableSequence", "reverse")},
+    "collections": {"deque": ("MutableSequence", "reverse")},
+}
+
+
+@lru_cache(maxsize=1)
+def _collection_bases():
+    tree = _stubs.parse_stub(_stubs._TYPESHED / "typing.pyi")
+    return {
+        node.name: node
+        for node in tree.body
+        if isinstance(node, ast.ClassDef)
+        and node.name in {"MutableMapping", "MutableSequence", "MutableSet"}
+    }
+
+
+def _collection_methods(module, tree, symbols):
+    """Use only exact direct bases from bundled stubs, preserving local overrides."""
+    for cls in tree.body:
+        if (
+            not isinstance(cls, ast.ClassDef)
+            or cls.name not in _COLLECTION_BASES[module]
+        ):
+            continue
+        base, names = _COLLECTION_BASES[module][cls.name]
+        if (
+            len(cls.bases) != 1
+            or not isinstance(cls.bases[0], ast.Subscript)
+            or _text(cls.bases[0].value) != base
+            or not (parent := _collection_bases().get(base))
+        ):
+            continue
+        methods = [
+            fn
+            for fn in parent.body
+            if isinstance(fn, ast.FunctionDef) and fn.name in names.split()
+        ]
+        members, _ = _declarations(methods, "typeshed", cls.name + ".")
+        for name, member in members.items():
+            symbols.setdefault(name, dict(member, declaration_module="typing"))
+
+
 @lru_cache(maxsize=1)
 def _codec_contract():
     # The base contract includes both the converted value and consumed length.
@@ -740,6 +791,8 @@ def _describe(module, use_stubs, follow):
             if provenance == "typeshed" and module in _MULTIBYTE:
                 _bound_codec(module, symbols)
             _merge(item, symbols, tree, provenance, exports)
+            if provenance == "typeshed" and module in _COLLECTION_BASES:
+                _collection_methods(module, tree, symbols)
         except (SyntaxError, ValueError, OSError, RecursionError) as exc:
             item["diagnostics"].append(str(exc))
     _reexports(links, exports, symbols, item, use_stubs)

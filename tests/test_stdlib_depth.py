@@ -11,7 +11,7 @@ class StdlibDepth(unittest.TestCase):
         self.app = Explorer()
 
     def invoke(self, module, name, **values):
-        if self.app.module != module:
+        if not self.app.current or self.app.current[0] != module:
             self.app.request({"action": "describe", "module": module})
         return self.app.request(
             {"action": "run", "module": module, "symbol": name, "values": values}
@@ -169,3 +169,79 @@ class Ambiguous(External, _Base[int]): ...
         large = self.invoke("ipaddress", "IPv6Network.hosts", **{"new.address": "::/0"})
         self.assertTrue(large["truncated"])
         self.assertEqual(len(large["result"]), 50)
+
+    def test_mutable_protocols_use_real_receivers(self):
+        for module, name, values, result in [
+            (
+                "builtins",
+                "list.reverse",
+                {"new.iterable": '[1,"two",3]'},
+                [3, "two", 1],
+            ),
+            ("builtins", "bytearray.reverse", {"new.ints": "AB"}, [66, 65]),
+            (
+                "collections",
+                "deque.reverse",
+                {"new.iterable": "[1,2,3]", "new.maxlen": "2"},
+                [3, 2],
+            ),
+            (
+                "array",
+                "array.reverse",
+                {"new.typecode": "h", "new.initializer": "[1,-2]"},
+                [-2, 1],
+            ),
+            (
+                "builtins",
+                "dict.update",
+                {"new.kwargs": '{"a":1,"b":2}', "kwargs": '{"b":3}'},
+                {"a": 1, "b": 3},
+            ),
+        ]:
+            with self.subTest(name):
+                reply = self.invoke(module, name, **values)
+                self.assertEqual(
+                    reply.get("result"),
+                    {"return_value": None, "receiver": result},
+                    reply,
+                )
+        source = {"new.kwargs": '{"a":1,"b":2}'}
+        inserted = self.invoke(
+            "builtins", "dict.setdefault", key="c", default="3", **source
+        )
+        self.assertEqual(
+            inserted["result"],
+            {"return_value": 3, "receiver": {"a": 1, "b": 2, "c": 3}},
+        )
+        self.assertEqual(
+            self.invoke("builtins", "dict.popitem", **source)["result"], ["b", 2]
+        )
+        self.assertEqual(
+            self.invoke("builtins", "set.pop", **{"new.iterable": "[7,7]"})["result"], 7
+        )
+        self.assertIn(
+            "error", self.invoke("builtins", "set.pop", **{"new.iterable": "[]"})
+        )
+        self.assertFalse(permitted("builtins", "dict.clear"))
+        self.assertFalse(permitted("typing", "MutableMapping.update"))
+        self.assertFalse(permitted("array", "array.fromfile"))
+
+    def test_mapping_overload_and_failed_update(self):
+        catalog = self.app.request({"action": "describe", "module": "builtins"})
+        form = next(s for s in catalog["symbols"] if s["name"] == "dict.update")
+        self.assertEqual(form["declaration_module"], "typing")
+        index = next(
+            i
+            for i, v in enumerate(form["variants"])
+            if "Iterable" in v["signature"] and "**kwargs" not in v["signature"]
+        )
+        request = {
+            "action": "run",
+            "module": "builtins",
+            "symbol": "dict.update",
+            "variant": index,
+        }
+        invalid = self.app.request(dict(request, values={"m": "[[1,2,3]]"}))
+        self.assertIn("error", invalid)
+        valid = self.app.request(dict(request, values={"m": '[["x",2],["y",3]]'}))
+        self.assertEqual(valid["result"]["receiver"], {"x": 2, "y": 3})

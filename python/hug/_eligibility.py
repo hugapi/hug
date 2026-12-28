@@ -272,11 +272,11 @@ _MEMBERS = {
     ("builtins", "bytearray"): _TEXT + " copy decode fromhex hex pop translate",
     ("builtins", "bytes"): _TEXT + " decode fromhex hex maketrans translate",
     ("builtins", "frozenset"): _SET,
-    ("builtins", "set"): _SET,
+    ("builtins", "set"): _SET + " pop",
     ("builtins", "list"): "copy count index pop",
     ("collections", "deque"): "copy count index pop popleft",
     ("builtins", "complex"): "conjugate",
-    ("builtins", "dict"): "copy fromkeys get items keys pop values",
+    ("builtins", "dict"): "copy fromkeys get items keys pop popitem values",
     ("builtins", "float"): "as_integer_ratio conjugate fromhex hex is_integer",
     (
         "builtins",
@@ -564,22 +564,23 @@ _REVIEWED.update(
 # A mutator needs a visible post-call value before the worker exits. Never
 # infer these permissions from a None return annotation or a class grant.
 _CHANGES = {
-    ("builtins", "list"): "append extend insert remove sort",
-    ("builtins", "bytearray"): "append extend insert remove",
+    ("builtins", "list"): "append extend insert remove reverse sort",
+    ("builtins", "bytearray"): "append extend insert remove reverse",
+    ("builtins", "dict"): "setdefault update",
     ("builtins", "set"): (
         "add difference_update discard intersection_update remove symmetric_difference_update update"
     ),
     (
         "collections",
         "deque",
-    ): "append appendleft extend extendleft insert remove rotate",
+    ): "append appendleft extend extendleft insert remove reverse rotate",
     ("collections", "Counter"): "subtract update",
     ("collections", "UserList"): "append clear extend insert remove reverse sort",
     ("collections", "OrderedDict"): "move_to_end",
     (
         "array",
         "array",
-    ): "append byteswap extend frombytes fromlist fromunicode insert remove",
+    ): "append byteswap extend frombytes fromlist fromunicode insert remove reverse",
 }
 _CHANGED_RECEIVERS = {
     (module, f"{owner}.{name}")
@@ -593,7 +594,7 @@ def receiver_result(module, name):
     if (module, name) in _CHANGED_RECEIVERS:
         return (
             "mapping"
-            if name.partition(".")[0] in {"Counter", "OrderedDict"}
+            if name.partition(".")[0] in {"Counter", "OrderedDict", "dict"}
             else "sequence"
         )
     return None
