@@ -1,12 +1,14 @@
 """Exercise the isolated bundle module with a disposable sender and recipient."""
 
 import json
+import os
 import shutil
 import subprocess
 import sys
 import tempfile
 import unittest
 from pathlib import Path
+from unittest.mock import patch
 
 from test_runtime import FIXTURE
 
@@ -88,6 +90,59 @@ class Bundle(unittest.TestCase):
             self.assertTrue(marker.exists())
         self.command("install", bundle, "--to", destination, error="already exists")
         self.assertTrue(marker.exists())
+
+    def test_transferred_stub_preserves_choices_and_sibling_declarations(self):
+        (self.sender / "ship.py").write_text("def mode(kind='fast'): return kind\n")
+        (self.sender / "ship.pyi").write_text(
+            "from typing import Literal\n"
+            'def mode(kind: Literal["fast", "slow"] = ...) -> str: ...\n'
+        )
+        (self.sender / "file.pyi").write_text("def greet(name: str) -> str: ...\n")
+        (self.sender / "extra.pyi").write_text("Size = int\n")
+        self.command("build", "mode", "--include", "file.py", "--include", "extra.pyi")
+        bundle = shutil.move(self.sender / "mode.hug", self.receiver / "mode.hug")
+        shutil.rmtree(self.sender)
+        self.command("install", bundle)
+        app = self.receiver / "mode"
+        self.assertEqual(
+            {p.name for p in app.glob("*.pyi")}, {"ship.pyi", "file.pyi", "extra.pyi"}
+        )
+        launch = [app / "launch", "run", "--kind"]
+        self.assertEqual(
+            subprocess.check_output(
+                launch + ["slow"], cwd=self.root, text=True, timeout=10
+            ).strip(),
+            "slow",
+        )
+        rejected = subprocess.run(
+            launch + ["bogus"],
+            cwd=self.root,
+            text=True,
+            capture_output=True,
+            timeout=10,
+            check=False,
+        )
+        self.assertEqual(rejected.returncode, 2, rejected.stderr)
+        self.assertIn("invalid_choice", rejected.stderr)
+
+    def test_external_stub_precedence_and_symlink_refusal(self):
+        stub = self.sender / "file.pyi"
+        stub.write_text("def greet(name: str) -> str: ...\n")
+        override = self.root / "overrides"
+        override.mkdir()
+        shutil.copy(stub, override)
+        with patch.dict(os.environ, HUG_STUB_PATH=str(override)):
+            self.command("build", "greet", error="HUG_STUB_PATH unset")
+        package = self.sender / "file-stubs"
+        package.mkdir()
+        shutil.copy(stub, package / "__init__.pyi")
+        (self.sender / "other.py").write_text("def other(): pass\n")
+        self.command("build", "other.py", "--include", "file.py", error="stub-package")
+        shutil.rmtree(package)
+        stub.unlink()
+        stub.symlink_to(override / "file.pyi")
+        self.command("build", "greet", error="file.pyi")
+        self.assertFalse(list(self.sender.glob("*.hug")))
 
     def test_fixtures_and_existing_output(self):
         shutil.copy(FIXTURE, self.file)
