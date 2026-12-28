@@ -16,6 +16,15 @@ def _hex_bytes(text):
     return data
 
 
+def _translation_table(text):
+    if text == "null":
+        return None
+    table = _hex_bytes(text)
+    if len(table) != 256:
+        raise ValueError("enter 256 hexadecimal bytes from bytes.maketrans or null")
+    return table
+
+
 def _decimal(text):
     from decimal import Context, Decimal, InvalidOperation
 
@@ -241,6 +250,8 @@ _fields(
 _fields("datetime", "datetime.combine", "date", _date)
 _fields("datetime", "datetime.combine", "time", _time)
 _fields("datetime", "timezone", "offset", _offset)
+_fields("email.utils", "format_datetime", "dt", _when)
+_fields("builtins", "bytes.translate bytearray.translate", "table", _translation_table)
 _fields("datetime", "timezone.dst timezone.tzname timezone.utcoffset", "dt", _when)
 _fields("ipaddress", "summarize_address_range", "first last", _address)
 _fields("ipaddress", "collapse_addresses", "addresses", _networks)

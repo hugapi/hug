@@ -632,6 +632,13 @@ def _merge(item, symbols, tree, provenance, exports):
 
 
 _INPUT_HELP = {
+    "builtins": {
+        name: "Paste the 256-byte hex result of bytes.maketrans, or null for deletion only."
+        for name in ("bytes.translate", "bytearray.translate")
+    },
+    "email.utils": {
+        "format_datetime": "Enter an ISO datetime such as 2024-02-29T12:30+05:30."
+    },
     **{
         module: {"Codec.decode": "Enter up to 1024 hexadecimal bytes, e.g. 41."}
         for module in _HEX_CODECS

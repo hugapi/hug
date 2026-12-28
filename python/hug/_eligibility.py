@@ -96,7 +96,7 @@ _EXPORTS = {
     ),
     "email.utils": (
         "collapse_rfc2231_value decode_params decode_rfc2231 encode_rfc2231 "
-        "formataddr getaddresses parseaddr parsedate "
+        "format_datetime formataddr getaddresses parseaddr parsedate "
         "parsedate_to_datetime parsedate_tz unquote"
     ),
     "encodings": "normalize_encoding",
@@ -267,8 +267,8 @@ _PURE_PATH = (
 # Methods that change a fresh collection are reviewed separately below.
 _MEMBERS = {
     ("array", "array"): "count index pop tobytes tolist tounicode",
-    ("builtins", "bytearray"): _TEXT + " copy decode fromhex hex pop",
-    ("builtins", "bytes"): _TEXT + " decode fromhex hex",
+    ("builtins", "bytearray"): _TEXT + " copy decode fromhex hex pop translate",
+    ("builtins", "bytes"): _TEXT + " decode fromhex hex maketrans translate",
     ("builtins", "frozenset"): _SET,
     ("builtins", "set"): _SET,
     ("builtins", "list"): "copy count index pop",
@@ -494,11 +494,21 @@ _IP_FLAGS = (
     "is_unspecified packed"
 )
 _INTERFACE = "hostmask ip with_hostmask with_netmask with_prefixlen"
+_DATE_PARTS = "year month day"
+_TIME_PARTS = "hour minute second microsecond fold tzinfo"
 _PROPERTIES = {
     ("array", "array"): "itemsize typecode",
     ("builtins", "complex"): "imag real",
-    ("builtins", "memoryview"): "format itemsize nbytes shape strides",
+    (
+        "builtins",
+        "memoryview",
+    ): "format itemsize nbytes shape strides ndim readonly obj",
+    ("collections", "ChainMap"): "parents",
+    ("collections", "deque"): "maxlen",
     ("csv", "DictReader"): "fieldnames",
+    ("datetime", "date"): _DATE_PARTS,
+    ("datetime", "time"): _TIME_PARTS,
+    ("datetime", "datetime"): _DATE_PARTS + " " + _TIME_PARTS,
     ("datetime", "timedelta"): "days seconds microseconds",
     ("email.headerregistry", "Address"): "addr_spec domain username",
     ("fractions", "Fraction"): "denominator numerator",
@@ -515,7 +525,7 @@ _PROPERTIES = {
     ("ipaddress", "IPv4Network"): "is_global",
     ("ipaddress", "IPv6Network"): "is_site_local",
     ("pathlib", "PurePath"): "anchor drive name parent parts root stem suffix suffixes",
-    ("statistics", "NormalDist"): "variance",
+    ("statistics", "NormalDist"): "mean median mode stdev variance",
     ("struct", "Struct"): "format size",
     ("uuid", "UUID"): (
         "bytes bytes_le clock_seq clock_seq_hi_variant clock_seq_low fields hex int "
