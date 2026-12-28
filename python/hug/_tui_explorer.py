@@ -71,6 +71,14 @@ class Library:
             self.focus = True
         self.symbol = None
 
+    def about(self, s):
+        s.dialog(
+            self.module["name"],
+            [self.module["origin"], *self.module.get("doc", "").splitlines()],
+            "Close",
+            info=True,
+        )
+
     def search(self, s):
         query = s.ask("Filter names · blank clears", self.query, limit=128)
         if query is not None:
@@ -134,7 +142,8 @@ class Library:
             s.button("Run " + self.title + "  [r]", self.run, s)
             if self.reply:
                 if self.show_result:
-                    s.index = s.top = len(s.rows)
+                    s.index = len(s.rows)
+                    s.top = max(0, s.index - 3)
                     self.show_result = False
                 if error := self.reply.get("error"):
                     s.paragraph("Error · " + error)
@@ -150,8 +159,10 @@ class Library:
         for signature in item.get("overloads", []):
             if signature != item["signature"]:
                 s.paragraph(signature)
-        s.paragraph(item["doc"])
+        if source := item.get("defined_in"):
+            s.paragraph(f"Defined in {source}")
         s.paragraph(self.module["origin"])
+        s.paragraph(item["doc"])
 
     def first(self, s):
         if self.focus:
@@ -166,6 +177,8 @@ class Library:
         if self.module:
             s.button("Back  [b]", self.back, s)
         s.button("Filter  [f]  " + (self.query or "all names"), self.search, s)
+        if self.module:
+            s.button("Module info  [i]  " + self.module["origin"], self.about, s)
         if self.notice:
             s.paragraph(self.notice)
         name = self.module["name"] if self.module else ""
@@ -206,14 +219,12 @@ class Library:
             if self.focus:
                 s.index = int(bool(name))
                 self.focus = False
-        if name:
-            s.heading("Module")
-            s.paragraph(self.module["origin"])
-            s.paragraph(self.module.get("doc", ""))
 
     def key(self, s, key):
         if key == "b":
             self.back(s)
+        elif key == "i" and self.module:
+            self.about(s)
         elif key == "f" and not self.symbol:
             self.search(s)
         elif key == "r" and self.symbol and not self.symbol["reason"]:
