@@ -21,5 +21,5 @@ checks that invalid width is rejected. Banner is a loadable starting point.
 
 Share the code, settings and examples with
 `hug build workshop.py:compare --capability 'Create landscape.png on request'`.
-Include a matching Pillow wheel for an [offline folder](../household_clock/README.md).
+Include a matching Pillow wheel for an offline folder (see the Household Clock guide).
 The recipient needs Hug and Pillow to run the generated recipe locally.

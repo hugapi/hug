@@ -21,5 +21,5 @@ command and expect four lines totaling $458. Use only trusted fictional
 CSV data. The app expects the supplied column names and whole numbers.
 
 Share with `hug build explorer.py:report --include sales.csv --capability
-'Create selection.csv on request'`. For a [movable folder](../household_clock/README.md)
+'Create selection.csv on request'`. For a movable folder (see the Household Clock guide)
 add the runtime and Hug wheel. The Python csv module needs no extra wheel.
