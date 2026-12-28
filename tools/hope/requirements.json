@@ -5105,18 +5105,20 @@
     "section": "Evidence and reporting",
     "area": "Review",
     "category": "normative",
-    "description": "Explain each surviving source and default type when a stub is malformed. Preserve its diagnostic without copying private text or silently planning with fallback types.",
+    "description": "Keep per-field origins when a stub breaks. Reject relative or rebound aliases before calling and avoid copying private text into the diagnostic.",
     "source": [
       "crates/hug-source/src/parse/adjacent.rs",
       "python/hug/_review.py",
       "python/hug/_review_changes.py",
       "python/hug/_fixtures.py",
-      "python/hug/_example_suite.py"
+      "python/hug/_example_suite.py",
+      "python/hug/_stubs.py"
     ],
     "suite": "installed",
     "tests": [
       "tests/test_adjacent_consistency.py::AdjacentConsistency.test_default_inference_cannot_stand_in_for_unapplied_hints",
-      "tests/test_adjacent_consistency.py::AdjacentConsistency.test_broken_stub_preserves_inline_and_default_evidence"
+      "tests/test_adjacent_consistency.py::AdjacentConsistency.test_broken_stub_preserves_inline_and_default_evidence",
+      "tests/test_adjacent_consistency.py::AdjacentConsistency.test_relative_or_rebound_builtin_alias_never_supplies_weight"
     ],
     "gap": ""
   },
@@ -5394,6 +5396,22 @@
     "gap": "Private workspace checks only. No claim about catalog coverage, rendering or project discovery."
   },
   {
+    "id": "standalone-application-distribution-scripts",
+    "hope": "standalone-application-distribution",
+    "section": "Distribution contract",
+    "area": "Packaging",
+    "category": "draft",
+    "description": "Relocate Python dependency launchers with the runtime and update installed record hashes. Keep unrelated shell scripts and literal arguments intact.",
+    "source": [
+      "python/hug/_portable.py"
+    ],
+    "suite": "installed",
+    "tests": [
+      "tests/test_portable_build.py::Portable.test_dependency_scripts_follow_the_runtime_and_match_installed_record"
+    ],
+    "gap": "POSIX launchers only. This does not test an independent recipient or an upgrade."
+  },
+  {
     "id": "0-index",
     "hope": "0",
     "section": "Reading the record",
@@ -5637,14 +5655,19 @@
     "section": "Prove reuse",
     "area": "Composition",
     "category": "normative",
-    "description": "A tool should preserve its binding and authorization when embedded.",
+    "description": "Exercise the same guarded writer embedded on a page and standalone. Withhold private details and avoid claiming that a denied request made no write.",
     "source": [
-      "python/hug/_components.py"
+      "python/hug/_components.py",
+      "python/hug/_providers.py",
+      "python/hug/_worker.py",
+      "crates/hug-render/src/lib.rs"
     ],
-    "suite": "review",
-    "tests": [],
-    "gap": "Compare one guarded operation on a page and as a standalone form.",
-    "state": "Partial"
+    "suite": "installed",
+    "tests": [
+      "tests/test_page_denial.py::DocumentDenial.test_provider_reader_and_writer_share_one_neutral_document",
+      "tests/test_page_denial.py::DocumentDenial.test_standalone_handler_denial_never_assumes_a_write_outcome"
+    ],
+    "gap": "Checks HTML denial and the write ledger. Other hosts need their own presentation checks."
   },
   {
     "id": "311-design",
@@ -5721,14 +5744,18 @@
     "section": "Catch the error where the developer can fix it",
     "area": "Diagnostics",
     "category": "normative",
-    "description": "Explain a failed operation without disclosing submitted data.",
+    "description": "Report a pre-entry shape refusal as not run. After partial mutation, report the exception class and keep the failed input out of diagnostics, history and recovered source.",
     "source": [
-      "python/hug/_checks.py"
+      "python/hug/_workspace.py",
+      "python/hug/_objects.py",
+      "python/hug/_object_description.py"
     ],
-    "suite": "review",
-    "tests": [],
-    "gap": "Distinguish failure before entry from a failed result after mutation.",
-    "state": "Partial"
+    "suite": "installed",
+    "tests": [
+      "tests/test_workspace.py::WorkspaceTests.test_native_shape_refusal_keeps_the_script_complete",
+      "tests/test_workspace.py::WorkspaceTests.test_recover_only_completed_prefix_after_partial_mutation"
+    ],
+    "gap": "Checks workspace replies. Host controls may present those diagnostics differently."
   },
   {
     "id": "319-adapters",
@@ -5790,14 +5817,19 @@
     "section": "Test an expectation independently",
     "area": "Examples",
     "category": "normative",
-    "description": "An observed value requires independent acceptance as an expectation.",
+    "description": "Preserve an independent expectation when the observed result differs, allow cancellation and refuse stale saves after reopening.",
     "source": [
-      "python/hug/_example_suite.py"
+      "python/hug/_save_example.py",
+      "python/hug/_example_suite.py",
+      "python/hug/_example_flutter.py"
     ],
-    "suite": "review",
-    "tests": [],
-    "gap": "Check manual correction, cancellation and conflict on reopen.",
-    "state": "Partial"
+    "suite": "installed",
+    "tests": [
+      "tests/test_save_example.py::SaveExample.test_observation_never_replaces_expectation",
+      "tests/test_save_example.py::SaveExample.test_cancel_at_each_decision",
+      "tests/test_example_flutter.py::AuthorTests.test_interface_save_reopen_and_stale_file"
+    ],
+    "gap": "CLI and session checks. Inspect rendered authoring separately."
   },
   {
     "id": "328-typing",
@@ -5906,11 +5938,12 @@
     "category": "guidance",
     "description": "Recover interrupted migrations with outstanding operations.",
     "source": [
-      "docs/portable-persistence.md"
+      "docs/portable-persistence.md",
+      "python/hug/store.py"
     ],
     "suite": "review",
     "tests": [],
-    "gap": "Outside the object milestone. Rehearse offline migration before expanding synchronization.",
+    "gap": "A backed-up additive migration preserves existing journal events. Interrupted upgrades with outstanding synchronization work still need a separate recovery rehearsal.",
     "state": "Deferred"
   },
   {
@@ -5940,7 +5973,8 @@
     "description": "Qualify the Household Clock interaction from a keyboard.",
     "source": [
       "docs/terminal-acceptance.md",
-      "python/hug/tui.py"
+      "python/hug/tui.py",
+      "examples/household_clock/app.py"
     ],
     "suite": "manual",
     "tests": [],
