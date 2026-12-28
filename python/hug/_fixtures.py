@@ -92,7 +92,6 @@ def _prepare(cases, cli, path, source, name, stub=None):
                     case["inputs"],
                     case["expect"],
                     case["adapters"],
-                    inline=True,
                 )
                 named.add(index)
             elif selected:
@@ -249,16 +248,12 @@ def _expand_example(example, fields, adapters):
     return _wire(fields, inputs, expected["value"], adapters)
 
 
-def _wire(fields, inputs, expected, adapters, *, inline=False):
+def _wire(fields, inputs, expected, adapters):
     expanded = {"expect": expected}
     for adapter in adapters:
         if adapter == "cli":
             expanded[adapter] = _arguments(fields, inputs)
         elif adapter in _FORMS:
-            if not inline and None in inputs.values():
-                raise UnsupportedFixture(
-                    "Use explicit form cases for nullable controls."
-                )
             expanded[adapter] = {
                 key: value
                 if value is None or type(value) in (bool, list)
@@ -301,7 +296,11 @@ def _validate(case, *, named=False, inline=False):
         values = case[adapter]
         if not isinstance(values, dict) or not all(
             _public_path(k)
-            and (type(v) in (str, bool) or (inline and (type(v) is list or v is None)))
+            and (
+                type(v) in (str, bool)
+                or (named and v is None)
+                or (inline and type(v) is list)
+            )
             for k, v in values.items()
         ):
             raise ValueError(

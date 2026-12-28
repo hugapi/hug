@@ -42,6 +42,7 @@ def _enter(page, case, expect, settings, booleans):
 
     values = case["browser"]
     seen = set()
+    nulls = {name for name, value in values.items() if value is None}
     for field in page.locator(_CONTROLS).all():
         name = field.get_attribute("name")
         page.keyboard.press("Tab")
@@ -50,11 +51,15 @@ def _enter(page, case, expect, settings, booleans):
             target = name.removeprefix("_hug_null.")
             expect(field).to_have_accessible_name(f"Use null for {label(target)}")
             if target in values:
-                field.uncheck()
+                use_null = target in nulls
+                if field.is_checked() != use_null:
+                    page.keyboard.press("Space")
+                expect(field).to_be_checked(checked=use_null)
+                nulls.discard(target)
             continue
         seen.add(name)
         expect(field).to_have_accessible_name(label(name))
-        if name not in values:
+        if name not in values or values[name] is None:
             continue
         value = values[name]
         kind = field.evaluate("control => control.type")
@@ -79,7 +84,7 @@ def _enter(page, case, expect, settings, booleans):
                 return False
         else:
             return False
-    return values.keys() <= seen
+    return not nulls and values.keys() <= seen
 
 
 def _verify(page, status, case, expect, settings):

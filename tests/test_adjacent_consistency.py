@@ -216,6 +216,61 @@ class AdjacentConsistency(unittest.TestCase):
         self.assertFalse((self.root / "imported").exists())
         self.assertEqual(self.command(*args)["counts"], {"passed": 7})
 
+    @unittest.skipUnless(ALL, "requires Flutter, terminal and MCP adapters")
+    def test_nullable_examples_keep_null_zero_false_and_defaults_distinct(self):
+        self.source.write_text(
+            """import hug
+from pathlib import Path
+Path("imported").touch()
+
+@hug.example(weight=None).named("Null").returns(-1)
+@hug.example(weight=0, international=False).named("Zero").returns(0)
+@hug.example().named("Default").returns(14)
+def quote(weight=7, international=True):
+    if international is None:
+        return -2
+    if weight is None:
+        return -1 if international is True else -3
+    return weight + 7 if international is True else weight
+"""
+        )
+        self.stub.write_text(
+            "def quote(weight: int | None = ..., international: bool | None = ...) -> int: ..."
+        )
+        self.root.joinpath("file.quote.examples.json").write_text(
+            json.dumps(
+                {
+                    "version": 1,
+                    "cases": [
+                        {
+                            "id": "flag",
+                            "inputs": {"international": None},
+                            "expectation": {"kind": "returns", "value": -2},
+                        }
+                    ],
+                }
+            )
+        )
+        static, _ = self.inspect()
+        self.assertFalse(static["examples"]["issues"])
+        self.command("check", "file.py", "--examples", "--strict")
+        form = self.command("inspect", "quote", "--form-examples")
+        drafts = {item["name"]: item["inputs"] for item in form["form_examples"]}
+        self.assertEqual(drafts["Null"], {"weight": None})
+        self.assertEqual(drafts["Default"], {})
+        self.assertIs(drafts["Zero"]["international"], False)
+        self.assertEqual(drafts["Zero"]["weight"], 0)
+        args = ("test", "quote", "--interfaces", "--examples", "all")
+        plan = self.command(*args, "--plan")
+        self.assertFalse(plan["executed"])
+        self.assertEqual(len(plan["cases"]), 4)
+        for case in plan["cases"]:
+            self.assertCountEqual(case["adapters"], SEVEN)
+        self.assertFalse((self.root / "imported").exists())
+        report = self.command(*args)
+        self.assertEqual(report["revision"], plan["revision"])
+        self.assertEqual(report["counts"], {"passed": 28})
+
     def test_named_form_reviews_raw_names_and_keeps_typed_controls(self):
         self.source.write_text(
             'from pathlib import Path\nPath("imported").touch()\n'

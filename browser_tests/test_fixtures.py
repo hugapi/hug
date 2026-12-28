@@ -103,6 +103,27 @@ def calculate_shipping(parcel: Parcel):
             self.assertIn("case 3 browser: FAIL", result.stderr)
             self.assertEqual(marker.read_text().splitlines(), ["/True", "true/False"])
 
+    def test_named_nullable_examples_select_and_clear_null(self):
+        result = self.interfaces(
+            """import hug
+@hug.example(weight=None, flag=False).named("Null").returns(1)
+@hug.example(weight=0, flag=None).named("Zero").returns(2)
+@hug.example().named("Default").returns(3)
+def calculate_shipping(weight: int | None = 7, flag: bool | None = None):
+    if weight is None and flag is False:
+        return 1
+    if weight == 0 and flag is None:
+        return 2
+    return 3 if weight == 7 and flag is None else 0
+""",
+            [
+                {"example": name, "adapters": ["browser"]}
+                for name in ("Null", "Zero", "Default")
+            ],
+        )
+        self.assertEqual(result.returncode, 0, result)
+        self.assertEqual(result.stdout.count("browser: PASS"), 3)
+
     def test_shipping_in_disposable_processes(self):
         result = self.interfaces(
             SHIPPING.read_text(encoding="utf-8"),

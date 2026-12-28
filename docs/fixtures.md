@@ -171,8 +171,12 @@ Reuse requires a public, unregistered function with unambiguous scalar
 inputs. Hug rejects stale or ambiguous examples before executing any case.
 It supplies no credentials or live data. Forms can submit displayed defaults
 for omitted inputs. Other adapters leave those arguments out.
-Forms use decimal text for numbers and keep booleans as booleans. Choose
-Python, CLI, HTTP or MCP for an explicit null input.
+Forms use decimal text for numbers and keep booleans as booleans.
+For a nullable input such as `weight: int | None = 7`, a named example
+with `weight=None` selects null, `weight=0` supplies zero and leaving out
+`weight` uses 7. A companion example uses JSON `null`. These choices also
+work with `--examples all`. Explicit `browser` and `native` input maps
+still accept only text and booleans.
 
 ## Check one example across seven interfaces
 

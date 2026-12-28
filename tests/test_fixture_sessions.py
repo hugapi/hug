@@ -100,23 +100,40 @@ record("import")
             self.assertEqual(result.stdout, "")
         self.assertFalse(self.events.exists())
 
-    def test_invalid_selection_and_unsupported_null_are_distinct(self):
+    def test_raw_form_null_is_rejected_before_import(self):
         for key in SESSIONS:
             self.fixture.write_text(
                 json.dumps({"version": 1, "cases": [{key: {}, "expect": 0}]})
             )
             self.assertEqual(self.invoke(status=2)["status"], "not_executed")
+        for key in ("native", "browser"):
+            case = {key: {"weight": None}, "expect": 0}
+            self.fixture.write_text(json.dumps({"version": 1, "cases": [case]}))
+            self.assertEqual(self.invoke(status=2)["status"], "not_executed")
+        self.assertFalse(self.events.exists())
+
+    @unittest.skipUnless(ALL, "requires curses, hug[app] and hug[mcp]")
+    def test_named_null_and_omission_use_distinct_session_values(self):
         self.configure(
             """
-@hug.example(weight=None).named("Null").returns(0)
-def quote(weight: int | None = None):
-    return weight or 0
+@hug.example(weight=None).named("Null").returns(-1)
+@hug.example().named("Default").returns(7)
+def quote(weight: int | None = 7):
+    record(weight)
+    return -1 if weight is None else weight
 """,
-            ["python", "tui"],
+            [*SEVEN, "native"],
             "Null",
+            "Default",
         )
-        self.assertEqual(self.invoke(status=2)["status"], "unsupported")
+        plan = self.invoke("--plan")
         self.assertFalse(self.events.exists())
+        report = self.invoke()
+        self.assertEqual(report["revision"], plan["revision"])
+        self.assertEqual(report["counts"]["passed"], 16)
+        self.assertCountEqual(
+            self.events.read_text().splitlines(), ["import"] * 16 + ["None", "7"] * 8
+        )
 
     @unittest.skipUnless(TERMINAL, "requires Python curses")
     def test_terminal_review_ignores_other_runtimes_and_submits_once(self):

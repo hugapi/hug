@@ -151,17 +151,19 @@ def quote(weight: int):
             self.invoke("python", "text", 2)
         self.assertFalse(self.events.exists())
 
-    def test_unsupported_form_stops_even_a_valid_first_case(self):
+    def test_nonnullable_null_stops_even_a_valid_first_case(self):
         self.source.write_text(
             self.prefix
             + """@hug.example(weight=1).returns(1)
 @hug.example(weight=None).returns(0)
-def quote(weight: int | None = None):
+def quote(weight: int = 7):
     return weight or 0
 """
         )
-        result = self.invoke("python,tui", status=2)
-        self.assertEqual(result["status"], "unsupported")
+        for mode in ("plan", "json"):
+            result = self.invoke("all", mode, status=2)
+            self.assertEqual(result["status"], "not_executed")
+            self.assertEqual(result["checks"], [])
         self.assertFalse(self.events.exists())
 
     def test_failure_reproduces_only_selected_adapters_and_never_updates_source(self):
