@@ -43,6 +43,7 @@ def sandbox(launcher, projects, *, scenario="interrupt", chromium=None):
         "replica": "rehearse_replica_native.py",
         "unique": "rehearse_unique_native.py",
         "multi": "rehearse_multi_native.py",
+        "multi_bind": "rehearse_multi_bind_native.py",
         "move": "rehearse_move_native.py",
         "measure": "rehearse_measure_native.py",
         "search": "rehearse_search_native.py",
@@ -86,6 +87,7 @@ def sandbox(launcher, projects, *, scenario="interrupt", chromium=None):
         "replica",
         "unique",
         "multi",
+        "multi_bind",
         "move",
         "measure",
         "storage",
@@ -117,6 +119,7 @@ def sandbox(launcher, projects, *, scenario="interrupt", chromium=None):
         "replica",
         "unique",
         "multi",
+        "multi_bind",
         "move",
     }:
         for name in ("app-only", "app-only-env"):
