@@ -310,6 +310,39 @@ def assets(prefix: str, *, directory: str) -> None:
     namespace.setdefault("__hug_assets__", []).append((prefix, str(root)))
 
 
+def pwa(
+    name: str,
+    *,
+    short_name: str | None = None,
+    theme_color: str = "#225e98",
+    offline: bool = False,
+) -> None:
+    """Offer home-screen installation for composed HTML pages on a dedicated origin.
+
+    The public manifest always opens /. Use a stable HTTPS address. Set
+    offline=True to show a connection notice on offline launches. This
+    registers a root service worker and never stores pages or queues writes.
+    """
+    namespace = sys._getframe(1).f_globals
+    if "__hug_pwa__" in namespace:
+        raise ValueError("Declare hug.pwa only once in the application module.")
+    if short_name is None:
+        short_name = name
+    for label in (name, short_name):
+        if type(label) is not str or not label.strip() or not label.isprintable():
+            raise ValueError("Use nonempty single-line names for hug.pwa.")
+    if (
+        type(theme_color) is not str
+        or len(theme_color) != 7
+        or not theme_color.startswith("#")
+        or any(c not in "0123456789abcdefABCDEF" for c in theme_color[1:])
+    ):
+        raise ValueError("Use a six-digit hex theme_color such as #225e98.")
+    if type(offline) is not bool:
+        raise ValueError("Use True or False for the offline notice.")
+    namespace["__hug_pwa__"] = (name, short_name, theme_color, offline)
+
+
 def site(
     *,
     navigation: list[tuple[str, str]] | tuple[tuple[str, str], ...] = (),

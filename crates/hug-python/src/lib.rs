@@ -128,6 +128,7 @@ impl ScalarRule {
 }
 
 struct App {
+    install: Option<std::sync::Arc<web::pwa::Install>>,
     timeout: Option<std::time::Duration>,
     presentation: hug_render::Presentation,
     request_example: Option<Inputs>,
@@ -223,6 +224,7 @@ type Handler = (Py<PyAny>, String, String, Vec<Description>);
 fn compile(py: Python<'_>, (function, name, doc, fields): Handler) -> PyResult<App> {
     let fields = compile_fields(py, fields, false)?;
     Ok(App {
+        install: None,
         timeout: None,
         presentation: Default::default(),
         request_example: None,
@@ -432,7 +434,7 @@ fn prepare_site(
 }
 
 #[pyfunction]
-#[pyo3(signature=(routes,assets,profile,proxy,site,browser,marker=None))]
+#[pyo3(signature=(routes,assets,profile,proxy,site,browser,marker=None,pwa=None))]
 #[allow(clippy::too_many_arguments)]
 fn dev(
     py: Python<'_>,
@@ -443,7 +445,17 @@ fn dev(
     site: Option<PyRef<'_, PreparedSite>>,
     browser: (bool, String),
     marker: Option<&str>,
+    pwa: Option<(String, String, String, bool)>,
 ) -> PyResult<()> {
+    let install = pwa
+        .map(web::pwa::Install::new)
+        .transpose()?
+        .map(std::sync::Arc::new);
+    if install.is_some() && !routes.iter().any(|r| r.0 == "page" && r.1 == "/") {
+        return Err(PyValueError::new_err(
+            "hug.pwa needs a composed @hug.page('/') as the launch page.",
+        ));
+    }
     let profile = profile.map(|p| p.0.clone());
     let started = profile.is_some().then(std::time::Instant::now);
     // CSS belongs only to a composed HTML site. Flutter and standalone
@@ -470,6 +482,7 @@ fn dev(
                 app.presentation = hug_render::Presentation::registered(title, button);
                 if kind == "page" {
                     app.presentation.site = site.clone();
+                    app.install = install.clone();
                 }
                 app.timeout = timeout_ms.map(|ms| std::time::Duration::from_millis(ms.into()));
                 Ok((kind, path, app))

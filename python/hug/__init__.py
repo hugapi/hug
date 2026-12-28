@@ -38,7 +38,7 @@ from ._lifespan import lifespan
 from ._pages import HTML as html
 from ._postconditions import ensure
 from ._references import Reference
-from ._registry import assets, cli, get, page, post, site, stream, ui
+from ._registry import assets, cli, get, page, post, pwa, site, stream, ui
 from ._unique import Unique
 
 __all__ = [
@@ -69,6 +69,7 @@ __all__ = [
     "not_before",
     "page",
     "post",
+    "pwa",
     "refresh",
     "require",
     "required_if",

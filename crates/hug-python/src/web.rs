@@ -19,6 +19,7 @@ pub(crate) use start::start;
 mod pages;
 mod paths;
 pub(crate) mod profile;
+pub(crate) mod pwa;
 mod stream;
 mod upload;
 use super::App;
@@ -878,6 +879,9 @@ fn build_router(
 ) -> io::Result<Router> {
     let mut router = Router::new();
     let capacity = Arc::new(Capacity::worker());
+    if let Some(install) = routes.iter().find_map(|(_, _, app)| app.install.as_ref()) {
+        router = pwa::mount(router, &origin, install, &routes, &mounts)?;
+    }
     let mounts = assets::open_mounts(mounts, routes.iter().map(|(_, path, _)| path.as_str()))?;
     let asset_prefixes: Arc<[String]> = mounts.iter().map(|(prefix, _)| prefix.clone()).collect();
     for (prefix, directory) in mounts {

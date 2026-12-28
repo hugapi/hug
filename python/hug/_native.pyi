@@ -99,4 +99,5 @@ def dev(
     site: object | None,
     browser: tuple[bool, str],
     marker: str | None = None,
+    pwa: tuple[str, str, str, bool] | None = None,
 ) -> None: ...

@@ -856,6 +856,7 @@ def _application(
                         name if pages_only and name else "/",
                     ),
                     marker,
+                    vars(target).get("__hug_pwa__"),
                 )
             return 0
         binding, plan = plans[0]

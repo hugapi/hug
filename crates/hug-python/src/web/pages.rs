@@ -785,7 +785,7 @@ impl Request {
             policy.push_str(&format!("; script-src 'nonce-{nonce}'; connect-src 'self'"));
         }
         policy.push_str("; base-uri 'none'; frame-ancestors 'none'; form-action 'self'");
-        if root.has_image() {
+        if root.has_image() || site.app.install.is_some() {
             policy.push_str("; img-src 'self'");
         }
         // Keep user-supplied filters and private account information out of
@@ -818,6 +818,11 @@ impl Request {
                 interactive,
             )
         });
+        let html = if let Some(install) = &site.app.install {
+            install.decorate(html, &mut policy, &nonce, interactive)
+        } else {
+            html
+        };
         let cookie = (interaction == Interaction::Form)
             .then(|| [(header::SET_COOKIE, site.session_cookie(&self.id))]);
         Ok((

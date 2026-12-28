@@ -547,6 +547,14 @@ covers the desktop filter fix. It predates these fixture and CLI changes.
 
 ### Websites and utilities
 
+- Development wheel, Linux x86-64, [opt-in home-screen installation](docs/site-authoring.md#offer-installation-on-the-home-screen)
+  for composed HTML pages. The installed website, asset and PWA suites
+  passed 13 tests. Chromium reported no manifest or installability errors.
+  Chromium, Firefox and WebKit passed a disconnected root launch, recovery,
+  one failed POST without replay, empty Cache Storage and JS-off rendering
+  in `browser_tests/test_pwa.py`. No phone installation, production proxy,
+  live AWS deployment, offline records or background alarm claims.
+
 - All six [hosted jobs for the board](https://github.com/hugapi/hug/actions/runs/51740670142)
   passed. That revision predates optional templates and asset mounts.
 - M4/308. examples/blog, tests/test_blog.py, tests/test_website.py and

@@ -39,6 +39,43 @@ default surfaces. Try `#225e98` if a lighter color fails validation.
 Fonts are `system`, `serif`, `serif-headings` and `mono`. Spacing can be
 `compact`, `comfortable` or `spacious`.
 
+## Offer installation on the home screen
+
+To make the example above installable, add one declaration at module level.
+
+```python
+hug.pwa("Workshop Notes", short_name="Notes", theme_color="#225e98")
+```
+
+Run `hug dev app.py` to check the manifest at `/hug-pwa/app.webmanifest`.
+For everyday use, serve the site at a stable, dedicated HTTPS origin.
+The temporary loopback port will change. Use the browser’s install or
+Add to Home Screen command where available. The browser controls the
+install prompt and may require prior interaction.
+
+The public name, color and built-in hug icons are the same for every
+visitor. Keep personal information out of the names. Installation opens
+the composed `@hug.page("/")` through the usual access checks. Opening
+from a nested page never saves the current URL, query or private link
+in the manifest. The app may ask for a fresh sign-in.
+
+By default hug registers no service worker. Add `offline=True` to
+`hug.pwa(...)` for a connection notice when a later launch of `/`
+fails offline. Visit once online first. The worker handles only a GET
+navigation to the clean root. It uses no Cache Storage, stores no
+records and never queues or replays writes. A failed submission can
+have an unknown outcome. Check the journal before submitting again.
+
+The app reserves `/hug-pwa/` and the optional worker has root scope.
+Use a separate origin for each app and avoid registering a second worker.
+Removing the setting does not immediately unregister workers on existing
+devices. Clear the site's worker registration when retiring it.
+
+This option applies to composed semantic HTML. Templates, custom HTTP
+adapters and Flutter apps have separate document hosts. The
+[private Flutter shortcut](../research/flutter-private-proxy.md)
+keeps its own launch and sign-in flow.
+
 ## Propose a change from an editor
 
 For display, call `hug_author::existing_site(&files, "app.py")`. Applications
