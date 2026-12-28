@@ -3,12 +3,14 @@
 import base64
 import csv
 import hashlib
+import io
 import os
 import platform
 import subprocess
 import sys
 import tempfile
 import unittest
+from contextlib import redirect_stderr
 from itertools import product
 from pathlib import Path
 from unittest.mock import patch
@@ -47,6 +49,83 @@ class Portable(unittest.TestCase):
         with self.assertRaises(FileExistsError):
             self.build()
         self.assertTrue((self.output / "launch").is_file())
+
+    def test_review_direct_imports_without_loading_app_or_packages(self):
+        self.bundle["target"] = "work.py:sample"
+        marker = self.root / "imported"
+        effect = f"from pathlib import Path\nPath({str(marker)!r}).touch()\n"
+        self.bundle["files"].update(
+            {
+                "work.py": "from __future__ import annotations\n"
+                + effect
+                + """
+import sys, pathlib, local, cloud.tools, native
+from PIL import Image
+import babel.numbers as money, absent
+from babel import Locale
+try:
+    import optional
+except ImportError:
+    pass
+if TYPE_CHECKING:
+    import types_only
+if sys.platform == "win32":
+    import windows_only
+def sample():
+    import deferred
+""",
+                "local.py": effect,
+                "absent.pyi": "import stub_only",
+            }
+        )
+
+        def install(runtime, wheels):
+            (runtime / "bin/python").unlink()
+            (runtime / "bin/python").symlink_to(sys.executable)
+            site = runtime / "lib/python3.12/site-packages"
+            (site / "PIL").mkdir(parents=True)
+            (site / "PIL/__init__.py").write_text(effect)
+            (site / "pillow.dist-info").mkdir()
+            (site / "babel.dist-info").mkdir()
+            (site / "hook.pth").write_text(
+                f"import pathlib; pathlib.Path({str(marker)!r}).touch()\n"
+            )
+            plat = runtime / "lib64/python3.12/site-packages"
+            (plat / "cloud").mkdir(parents=True)
+            (plat / "native.abi3.so").touch()
+            return {}
+
+        with (
+            patch.object(_portable, "_install", install),
+            redirect_stderr(io.StringIO()) as errors,
+        ):
+            self.build()
+        self.assertFalse(marker.exists())
+        report = (self.output / "IMPORTS.txt").read_text()
+        self.assertIn(report, errors.getvalue())
+        self.assertEqual(
+            report.splitlines()[1:-1],
+            ["  work.py:7  'babel'", "  work.py:7  'absent'"],
+        )
+        self.assertIn("--include", report)
+        self.assertIn("--wheel", report)
+        self.assertNotIn(str(self.root), report)
+
+    def test_failed_import_probe_is_advisory_and_redacted(self):
+        self.bundle["files"]["work.py"] = "import something"
+        failure = subprocess.CompletedProcess(
+            [], 1, b"private output", b"private error"
+        )
+        with (
+            patch.object(_portable, "_install", return_value={}),
+            patch.object(subprocess, "run", return_value=failure),
+            redirect_stderr(io.StringIO()) as errors,
+        ):
+            self.build()
+        self.assertTrue((self.output / "launch").is_file())
+        self.assertIn("Could not check direct imports", errors.getvalue())
+        self.assertNotIn("private", errors.getvalue())
+        self.assertNotIn("private", (self.output / "IMPORTS.txt").read_text())
 
     def test_moved_launcher_forwards_interface_requests_to_selected_target(self):
         self.bundle["target"] = "work.py:sample"

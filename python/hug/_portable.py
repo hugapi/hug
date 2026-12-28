@@ -1,5 +1,6 @@
 """Sender-side assembly of a movable Linux application from trusted local inputs."""
 
+import ast
 import base64
 import csv
 import hashlib
@@ -8,6 +9,7 @@ import os
 import platform
 import shutil
 import subprocess
+import sys
 import tempfile
 from pathlib import Path
 
@@ -144,6 +146,66 @@ def _install(runtime, wheels):
     return hashes
 
 
+def _review_imports(runtime, bundle):
+    """Check direct entry-point imports without loading application or wheel code."""
+    entry = bundle["target"].partition(":")[0]
+    files = bundle["files"]
+    lines = {}
+    for node in ast.parse(files[entry], filename=entry).body:
+        if isinstance(node, ast.Import):
+            names = [alias.name for alias in node.names]
+        elif isinstance(node, ast.ImportFrom) and not node.level:
+            names = [node.module]
+        else:
+            continue
+        for name in names:
+            root = name.partition(".")[0]
+            if root + ".py" not in files:
+                lines.setdefault(root, node.lineno)
+    if not lines:
+        return
+
+    # Use the target's stdlib and extension suffixes. -S skips .pth hooks.
+    # Only look up roots: resolving dotted names could execute a parent package.
+    sites = [
+        path
+        for library in ("lib", "lib64")
+        for path in (runtime / library).glob("python*/site-packages")
+    ]
+    probe = """
+import json, sys
+from importlib.machinery import PathFinder
+for name in json.load(sys.stdin):
+    if name in sys.stdlib_module_names:
+        continue
+    if PathFinder.find_spec(name, sys.argv[1:]) is None:
+        print(ascii(name))
+"""
+    result = subprocess.run(
+        [runtime / "bin/python", "-ISB", "-c", probe, *sites],
+        input=json.dumps(list(lines)).encode(),
+        capture_output=True,
+        env={"PATH": os.defpath},
+        check=False,
+    )
+    if result.returncode:
+        return "Could not check direct imports. Review the entry point and test a disposable copy.\n"
+    missing = set(result.stdout.splitlines())
+    if missing:
+        locations = "".join(
+            f"  {entry}:{line}  {name!a}\n"
+            for name, line in lines.items()
+            if ascii(name).encode() in missing
+        )
+        return (
+            "Direct import names not found at build time (IMPORTS.txt):\n"
+            + locations
+            + "Ask the sender to rebuild with --include for a sibling Python file "
+            "or --wheel for a trusted distribution providing the import. "
+            "Distribution names can differ from import names.\n"
+        )
+
+
 def build(output, source, wheels, bundle, data, launcher):
     _check(path.name for path in wheels)
     output.mkdir(mode=0o700)
@@ -151,6 +213,15 @@ def build(output, source, wheels, bundle, data, launcher):
         runtime = output.resolve() / "runtime"
         _copy_runtime(source.resolve(), runtime)
         hashes = _install(runtime, wheels)
+        if review := _review_imports(runtime, bundle):
+            (output / "IMPORTS.txt").write_text(review, encoding="utf-8")
+            if len(review) > 2048:
+                print(
+                    review[:2048] + "... See IMPORTS.txt for all names and guidance.",
+                    file=sys.stderr,
+                )
+            else:
+                print(review, file=sys.stderr, end="")
         (output / "source.hug").write_bytes(data)
         (output / "wheels.json").write_text(json.dumps(hashes, indent=2) + "\n")
         app = output / "app"
@@ -161,7 +232,7 @@ def build(output, source, wheels, bundle, data, launcher):
         script.write_text(launcher(bundle["target"], None))
         script.chmod(0o700)
         print(
-            "Checked wheel dependencies only. Application imports were not run. "
+            "Checked wheel dependencies. Application imports were not run. "
             "Test a disposable copy before sharing."
         )
     except BaseException:
