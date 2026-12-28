@@ -977,3 +977,66 @@ def record(activity:ActivityID):
     }
     assert!(!root.join("not-opened.db").exists());
 }
+
+#[test]
+fn drawing_a_reference_rechecks_project_membership_and_shows_only_the_annotation() {
+    let (_tmp, root) = project();
+    let path = root.join("file.py");
+    fs::remove_file(root.join("file.hug.toml")).unwrap();
+    let source = r#"from dataclasses import dataclass
+from typing import Annotated
+import hug
+
+@dataclass
+class Activity:
+    title: str
+    archived: bool = False
+
+db = hug.store.sqlite("draft.sqlite3")
+activities = db.collection("activities", Activity)
+ActivityID = Annotated[int, hug.Reference(activities, label='title', archived="archived")]
+
+@dataclass
+class Draft:
+    activity: int  # Keep this comment.
+
+def choose(draft: Draft) -> int:
+    return draft.activity
+"#
+    .replace('\n', "\r\n");
+    fs::write(&path, &source).unwrap();
+    let project = open(&root, true);
+    let view = canvas(&project);
+    assert_eq!(view["reference_links"][0]["alias"], "ActivityID", "{view}");
+    let request = json!({"op":"reference_link","scope":"file.py","visual_revision":view["revision"],"record":"Draft","field":"activity","alias":"ActivityID"});
+    let review = api(&project, request.clone()).unwrap();
+    assert_eq!(review["link_change"], true);
+    assert!(review["diff"]
+        .as_str()
+        .unwrap()
+        .contains("- int\n+ ActivityID"));
+    assert!(!review.to_string().contains("Keep this comment"));
+    let mut save = request.clone();
+    save["digest"] = review["digest"].clone();
+    save["acknowledged"] = json!(true);
+    let other = root.join("other.py");
+    fs::write(&other, "from file import Draft").unwrap();
+    assert!(api(&project, save.clone()).is_err());
+    fs::remove_file(&other).unwrap();
+    assert!(api(&project, save.clone()).is_err());
+    save["digest"] = api(&project, request).unwrap()["digest"].clone();
+    api(&project, save).unwrap();
+    let changed = source.replace("activity: int", "activity: ActivityID");
+    assert_eq!(fs::read_to_string(&path).unwrap(), changed);
+    for expected in [source, changed] {
+        let review = api(&project, json!({"op":"adaptive_undo"})).unwrap();
+        assert_eq!(review["link_change"], true);
+        api(
+            &project,
+            json!({"op":"adaptive_undo","digest":review["digest"],"acknowledged":true}),
+        )
+        .unwrap();
+        assert_eq!(fs::read_to_string(&path).unwrap(), expected);
+    }
+    assert!(!root.join("draft.sqlite3").exists());
+}

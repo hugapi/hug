@@ -224,6 +224,7 @@ pub(crate) struct ModuleNames {
     // An unpublished sketch must not adopt sidecars or local shadows of
     // Python's imports between review and publication (or during undo).
     sketch: Option<(String, SketchImports)>,
+    single_source: bool,
 }
 
 impl ModuleNames {
@@ -239,6 +240,7 @@ impl ModuleNames {
             files,
             stems,
             sketch: None,
+            single_source: false,
         }
     }
 
@@ -261,6 +263,28 @@ impl ModuleNames {
     // seal() checks every known source and companion. Only new Python
     // names and potential import shadows require a directory scan.
     fn permits(&self, name: &OsStr, regular: impl FnOnce() -> bool) -> bool {
+        if self.single_source {
+            let Some(filename) = name.to_str() else {
+                return false;
+            };
+            // Publication creates its recovery directory after the clear check.
+            if matches!(candidate(name, false), Some(Entry::Group))
+                || matches!(filename, "." | ".." | ".git" | "__pycache__")
+            {
+                return true;
+            }
+            if !regular() {
+                return false;
+            }
+            let lower = filename.to_ascii_lowercase();
+            if lower.ends_with(".py") {
+                return self.files.contains(filename);
+            }
+            return !matches!(
+                lower.rsplit('.').next(),
+                Some("pyc" | "pyi" | "pyw" | "so" | "pyd" | "zip" | "pth")
+            );
+        }
         if let Some((module, imports)) = &self.sketch {
             let lower = name.to_string_lossy().to_ascii_lowercase();
             let (stem, ext) = lower.split_once('.').unwrap_or((&lower, ""));
@@ -352,6 +376,22 @@ impl Transaction {
             }
         }
         Self::review(root, changes, dependencies)
+    }
+
+    /// A new form reference is limited to an isolated module. Check the
+    /// same inventory at review, commit and both history directions.
+    pub(crate) fn single_source(mut self) -> Result<Self, String> {
+        self.modules.as_mut().ok_or(STALE)?.single_source = true;
+        self.verify_current()?;
+        Ok(self)
+    }
+
+    pub(crate) fn isolated(root: &Path, file: &str) -> bool {
+        let mut modules = ModuleNames::new(std::iter::once(&file.to_owned()));
+        modules.single_source = true;
+        Directory::open(root)
+            .and_then(|dir| dir.verify_modules(&modules))
+            .is_ok()
     }
 
     fn sketch_names(&self) -> ModuleNames {

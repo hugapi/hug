@@ -4,7 +4,7 @@ mod canvas;
 mod fields;
 mod refresh_edit;
 pub(super) use refresh_edit::SourceEdit;
-pub use refresh_edit::{LabelEdit, RefreshEdit};
+pub use refresh_edit::{LabelEdit, LinkEdit, RefreshEdit};
 mod sketch;
 use super::{creation::diff, rescan::Scope, reversal::nonce, Project, Target, STALE};
 use crate::storage::Snapshot;
@@ -414,7 +414,7 @@ impl Overview {
 pub(super) struct State {
     pending: Option<Review>,
     pending_source: Option<refresh_edit::PendingSource>,
-    label_review: Option<Value>,
+    model_review: Option<refresh_edit::ModelReview>,
     pending_sketch: Option<(String, String)>,
     inverse: Option<Transaction>,
     reviewed: Option<String>,
@@ -529,7 +529,7 @@ impl Project {
                 canvas::verify(&self.root, scope, revision)?;
             }
             state.inverse = Some(review.tx.commit()?);
-            state.label_review = None;
+            state.model_review = None;
             state.reviewed = None;
             state.redo = false;
             return Ok(json!({"saved":true}));
@@ -755,8 +755,8 @@ impl Project {
         }
         tx.verify_current()?;
         let token = nonce()?;
-        let response = if let Some(label) = &state.label_review {
-            refresh_edit::label_response(tx, &token, label)?
+        let response = if let Some(label) = &state.model_review {
+            refresh_edit::model_response(tx, &token, label)?
         } else if let Some(index) = replacement {
             let change = &tx.changes()[index];
             let settings = tx.reviewed_layout()?.unwrap_or_default();

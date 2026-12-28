@@ -28,16 +28,35 @@ pub struct LabelEdit {
     acknowledged: bool,
 }
 
+#[derive(serde::Deserialize, PartialEq)]
+#[serde(deny_unknown_fields)]
+pub struct LinkEdit {
+    scope: String,
+    visual_revision: String,
+    record: String,
+    field: String,
+    alias: String,
+    digest: Option<String>,
+    #[serde(default)]
+    acknowledged: bool,
+}
+
+pub(super) enum ModelReview {
+    Label(Value),
+    Link { review: Value, alias: String },
+}
+
 #[derive(PartialEq)]
 pub(in crate::editor) enum SourceEdit {
     Refresh(RefreshEdit),
     Label(LabelEdit),
+    Link(LinkEdit),
 }
 pub(super) struct PendingSource {
     pub token: String,
     edit: SourceEdit,
     tx: Transaction,
-    label_review: Option<Value>,
+    model_review: Option<ModelReview>,
 }
 
 impl Project {
@@ -48,10 +67,12 @@ impl Project {
         let (digest, acknowledged) = match &mut edit {
             SourceEdit::Refresh(e) => (e.digest.take(), std::mem::take(&mut e.acknowledged)),
             SourceEdit::Label(e) => (e.digest.take(), std::mem::take(&mut e.acknowledged)),
+            SourceEdit::Link(e) => (e.digest.take(), std::mem::take(&mut e.acknowledged)),
         };
         let (scope, revision) = match &edit {
             SourceEdit::Refresh(e) => (&e.scope, &e.visual_revision),
             SourceEdit::Label(e) => (&e.scope, &e.visual_revision),
+            SourceEdit::Link(e) => (&e.scope, &e.visual_revision),
         };
         if acknowledged != digest.is_some() {
             return Err("Review the Python change and its effects before saving.".into());
@@ -86,7 +107,7 @@ impl Project {
             let PendingSource {
                 edit: reviewed,
                 tx,
-                label_review,
+                model_review,
                 ..
             } = pending.ok_or(STALE)?;
 
@@ -95,7 +116,7 @@ impl Project {
             }
             canvas::verify(&self.root, scope, revision)?;
             state.inverse = Some(tx.commit()?);
-            state.label_review = label_review;
+            state.model_review = model_review;
             state.redo = false;
             return Ok(json!({"saved":true}));
         }
@@ -111,7 +132,7 @@ impl Project {
         let layout =
             std::str::from_utf8(settings.as_deref().unwrap_or_default()).map_err(|_| STALE)?;
         let path = Path::new(scope);
-        let (text, review, label_review) = match &edit {
+        let (text, review, model_review) = match &edit {
             SourceEdit::Refresh(e) => {
                 let plan = crate::refresh::plan(path, source, layout, &e.reader, &e.writers)?;
                 (plan.text, json!(plan.review), None)
@@ -123,7 +144,38 @@ impl Project {
                     "People who can use these pickers may see and search the chosen field. Check who can access it before saving.",
                     "Only the Python label changes. IDs, access rules and stored records stay unchanged."
                 ]);
-                (plan.text, review.clone(), Some(review))
+                (plan.text, review.clone(), Some(ModelReview::Label(review)))
+            }
+            SourceEdit::Link(e) => {
+                if !Transaction::isolated(&self.root, scope)
+                    || snapshot.companion_bytes().is_some()
+                    || settings.is_some()
+                {
+                    return Err(
+                        "Choose a standalone module without existing presentation settings.".into(),
+                    );
+                }
+                let choices = crate::model_edit::link::choices(path, source);
+                let choice = choices
+                    .iter()
+                    .find(|c| c.record == e.record && c.field == e.field && c.alias == e.alias)
+                    .ok_or(STALE)?;
+                let plan =
+                    crate::model_edit::link::plan(path, source, &e.record, &e.field, &e.alias)?;
+                let review=json!([
+                    format!("{}.{} → {} via {}. Affected inputs: {}",e.record,e.field,choice.target,e.alias,plan.uses.join(", ")),
+                    format!("The picker looks up {}.{} and an ID. Check who can see and search these values.",choice.target,choice.label),
+                    "With the reference, hug checks the selected record before submission. Plain Python still receives an integer. Without the reference, the field accepts integers without this lookup.",
+                    "Only the input annotation changes. No data is migrated. Confirm this record is never persisted, including by external code."
+                ]);
+                (
+                    plan.text,
+                    review.clone(),
+                    Some(ModelReview::Link {
+                        review,
+                        alias: e.alias.clone(),
+                    }),
+                )
             }
         };
         let tx = Transaction::sketched_functions(
@@ -135,13 +187,18 @@ impl Project {
             },
             vec![(path.with_extension("hug.toml"), snapshot.companion_bytes())],
         )?;
+        let tx = if matches!(model_review, Some(ModelReview::Link { .. })) {
+            tx.single_source()?
+        } else {
+            tx
+        };
         if tx.reviewed_layout()? != settings.as_deref() {
             return Err(STALE.into());
         }
         canvas::verify(&self.root, scope, revision)?;
         let token = nonce()?;
-        let response = if label_review.is_some() {
-            label_response(&tx, &token, &review)?
+        let response = if let Some(ref model) = model_review {
+            model_response(&tx, &token, model)?
         } else {
             json!({"review":review,"digest":token,"diff":super::super::creation::diff_with_context(&tx,0)?})
         };
@@ -149,16 +206,16 @@ impl Project {
             token,
             edit,
             tx,
-            label_review,
+            model_review,
         });
         Ok(response)
     }
 }
 
-pub(super) fn label_response(
+pub(super) fn model_response(
     tx: &Transaction,
     token: &str,
-    review: &Value,
+    model: &ModelReview,
 ) -> Result<Value, String> {
     let [change] = tx.changes() else {
         return Err(STALE.into());
@@ -170,6 +227,38 @@ pub(super) fn label_response(
         .zip(after)
         .position(|(a, b)| a != b)
         .ok_or(STALE)?;
+    let scope = super::slash(&change.path).ok_or(STALE)?;
+    let line = before[..mismatch].iter().filter(|b| **b == 10).count() + 1;
+    let review = match model {
+        ModelReview::Link { review, alias } => {
+            let (a, b) = ("int", alias.as_str());
+            let replace = |old: &str, new: &str| {
+                let common = old
+                    .bytes()
+                    .zip(new.bytes())
+                    .take_while(|(a, b)| a == b)
+                    .count();
+                let Some(start) = mismatch.checked_sub(common) else {
+                    return false;
+                };
+                before[start..].starts_with(old.as_bytes())
+                    && after[start..].starts_with(new.as_bytes())
+                    && before[start + old.len()..] == after[start + new.len()..]
+            };
+            let (old, new) = if replace(a, b) {
+                (a, b)
+            } else if replace(b, a) {
+                (b, a)
+            } else {
+                return Err(STALE.into());
+            };
+            return Ok(
+                json!({"link_change":true,"scope":scope,"review":review,"digest":token,
+                "diff":format!("{scope} · line {line} · field annotation only\n- {old}\n+ {new}")}),
+            );
+        }
+        ModelReview::Label(review) => review,
+    };
     let start = before[..mismatch]
         .iter()
         .rposition(|b| matches!(b, 39 | 34))
@@ -193,8 +282,6 @@ pub(super) fn label_response(
     if before[start + old.len()..] != after[start + new.len()..] {
         return Err(STALE.into());
     }
-    let line = before[..start].iter().filter(|b| **b == 10).count() + 1;
-    let scope = super::slash(&change.path).ok_or(STALE)?;
     Ok(
         json!({"label_change":true,"scope":scope,"review":review,"digest":token,
         "diff":format!("{scope} · line {line} · label literal only\n- {old}\n+ {new}")}),

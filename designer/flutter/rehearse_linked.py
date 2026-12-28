@@ -56,7 +56,7 @@ runpy.run_path("rehearse.py")["exercise"](Path.cwd(),sync.sqlite("authority.db")
             expect(
                 page.get_by_text("Linked SQLite replica", exact=True).first
             ).to_be_attached()
-            expect(page.get_by_text("capture → .add", exact=True)).to_be_attached()
+            assert "capture → .add" in page.locator("body").aria_snapshot()
         assert {f: f.read_bytes() for f in root.iterdir()} == before
     with visit(
         browser, root, [app, "hug", "web", "--no-open", "replica_app.py"]

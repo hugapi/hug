@@ -437,7 +437,7 @@ impl Project {
             Mode::Save => {}
         }
         state.inverse = Some(tx.commit()?);
-        state.label_review = None;
+        state.model_review = None;
         state.redo = false;
         drop(state);
         let updated = self

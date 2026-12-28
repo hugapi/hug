@@ -63,6 +63,7 @@ PROJECT = frozenset(
         "adaptive_layout",
         "adaptive_refresh",
         "reference_label",
+        "reference_link",
         "adaptive_undo",
         "adaptive_run_review",
         "adaptive_run",

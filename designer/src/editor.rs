@@ -78,6 +78,8 @@ pub enum Action {
     AdaptiveRefresh(adaptive::RefreshEdit),
     #[serde(rename = "reference_label")]
     ReferenceLabel(adaptive::LabelEdit),
+    #[serde(rename = "reference_link")]
+    ReferenceLink(adaptive::LinkEdit),
     Sketch(Box<adaptive::Sketch>),
     #[serde(rename = "adaptive_undo")]
     AdaptiveUndo {
@@ -814,6 +816,10 @@ impl Project {
             Action::AdaptiveRefresh(edit) => {
                 let _guard = grouped()?;
                 return self.edit_declaration(adaptive::SourceEdit::Refresh(edit));
+            }
+            Action::ReferenceLink(edit) => {
+                let _guard = grouped()?;
+                return self.edit_declaration(adaptive::SourceEdit::Link(edit));
             }
             Action::ReferenceLabel(edit) => {
                 let _guard = grouped()?;

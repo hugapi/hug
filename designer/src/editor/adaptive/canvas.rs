@@ -194,6 +194,15 @@ pub(super) fn describe(
         && !file.contains('/')
         && result.get("result_reset").is_none()
     {
+        if snapshot.companion_bytes().is_none()
+            && text.is_empty()
+            && transaction::Transaction::isolated(root, file)
+        {
+            let links = crate::model_edit::link::choices(Path::new(file), source);
+            if !links.is_empty() {
+                result["reference_links"] = json!(links);
+            }
+        }
         if let Ok(choices) = crate::refresh::choices(Path::new(file), source, text) {
             if !choices.readers.is_empty() && !choices.writers.is_empty() {
                 result["refresh"] = json!(choices);

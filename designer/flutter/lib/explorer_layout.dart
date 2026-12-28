@@ -202,9 +202,11 @@ class _ArrangementState extends State<_Arrangement> {
           : 'Save layout';
       final refreshHistory =
           widget.history && result['refresh_history'] == true;
-      final labelHistory = widget.history && result['label_change'] == true;
-      final ok = labelHistory
-          ? await _confirmLabel(
+      final modelHistory =
+          widget.history &&
+          (result['label_change'] == true || result['link_change'] == true);
+      final ok = modelHistory
+          ? await _confirmModel(
               context,
               result,
               direction: widget.plan['history'],
@@ -241,7 +243,7 @@ class _ArrangementState extends State<_Arrangement> {
       final saved = await widget.request({
         ...change,
         'digest': digest,
-        if (refreshHistory || labelHistory) 'acknowledged': true,
+        if (refreshHistory || modelHistory) 'acknowledged': true,
       });
       if (saved['saved'] != true)
         throw const FormatException(
@@ -417,17 +419,20 @@ class _ArrangementState extends State<_Arrangement> {
   );
 }
 
-Future<bool> _confirmLabel(
+Future<bool> _confirmModel(
   BuildContext context,
   Data reply, {
   String? scope,
   String? direction,
+  bool? link,
 }) {
   final module = reply['scope'],
       review = reply['review'],
       diff = reply['diff'],
       digest = reply['digest'];
-  if (reply['label_change'] != true ||
+  final connects = reply['link_change'] == true;
+  if ((reply['label_change'] == true) == connects ||
+      (link != null && connects != link) ||
       module is! String ||
       !module.endsWith('.py') ||
       (scope == null
@@ -446,14 +451,22 @@ Future<bool> _confirmLabel(
   }
   return _confirm(
     context,
-    title: 'Review picker label',
+    title: connects ? 'Review input reference' : 'Review picker label',
     message: review.join('\n\n'),
     diff: diff,
-    consent: 'I reviewed who may see the new label',
-    accept: switch (direction) {
-      'undo' => 'Undo label change',
-      'redo' => 'Redo label change',
-      _ => 'Save picker label',
-    },
+    consent: connects
+        ? 'I reviewed access and confirmed this input record is not stored'
+        : 'I reviewed who may see the new label',
+    accept: connects
+        ? switch (direction) {
+            'undo' => 'Undo link',
+            'redo' => 'Redo link',
+            _ => 'Save input link',
+          }
+        : switch (direction) {
+            'undo' => 'Undo label change',
+            'redo' => 'Redo label change',
+            _ => 'Save picker label',
+          },
   );
 }
