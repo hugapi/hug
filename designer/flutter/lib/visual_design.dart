@@ -955,11 +955,19 @@ class VisualDesign {
           'Copy plain, visible forms only. Keep readers, connections, overrides and excluded placements in the module.',
         );
       }
+      final tool = tools[key];
+      final caption = tool['button_saved'] == true ? tool['button'] : null;
+      if (tool['button_saved'] == true &&
+          (caption is! String || caption.trim().isEmpty)) {
+        throw const FormatException(
+          'Check the saved button caption before copying this form.',
+        );
+      }
       nodes.add({
         'kind': 'form',
         'target': {'path': scope, 'name': name},
         'binding': '${name}_form',
-        'button': null,
+        'button': caption,
         'clear_on_success': <String>[],
         'focus_on_success': null,
       });

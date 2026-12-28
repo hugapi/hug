@@ -272,6 +272,86 @@ void main() {
       expect(calls.last['siblings'].single['root']['children'].last, form);
     },
   );
+  testWidgets(
+    'Replace mapped controls after reviewing resets without moving either slot',
+    (t) async {
+      final calls = <Data>[];
+      final data = {
+        ...catalog,
+        'targets': [
+          ...(catalog['targets'] as List),
+          {
+            ..._writer,
+            'name': 'save_note',
+            'target': 5,
+            'has_private_input': false,
+          },
+          {
+            ..._reader,
+            'name': 'notes',
+            'target': 6,
+            'has_private_input': false,
+          },
+        ],
+      };
+      await _open(t, (msg) async {
+        calls.add(msg);
+        return msg['op'] == 'actors' ? data : _review;
+      }, target: null);
+      await t.enterText(_control('Page heading'), 'Board');
+      await _pick(t, 'Form action', 'create_post · posts.py');
+      await t.enterText(_control('Button caption'), 'Send');
+      await _click(t, 'Clear text');
+      await _pick(t, 'Table reader', 'recent_posts · posts.py');
+      await _tap(t, find.widgetWithText(FilterChip, 'created'));
+      await t.enterText(_control('Rows per page'), '12');
+      await _click(t, 'Refresh table after success');
+      await _click(t, 'Add linked page');
+      await t.enterText(_control('Destination title'), 'Posts');
+      await _click(t, 'Move connected form and table');
+      await _pick(t, 'Form action', 'save_note · posts.py');
+      expect(
+        find.textContaining(
+          'button caption, fields to clear, refresh after success',
+        ),
+        findsOneWidget,
+      );
+      await _click(t, 'Keep form');
+      expect(find.text('create_post · posts.py'), findsOneWidget);
+      expect(find.text('Move connected form and table'), findsOneWidget);
+      await _pick(t, 'Table reader', 'No table');
+      expect(
+        find.textContaining(
+          'column choices, rows per page, refresh after success',
+        ),
+        findsOneWidget,
+      );
+      await _click(t, 'Keep table');
+      expect(find.text('recent_posts · posts.py'), findsOneWidget);
+      await _click(t, 'Review Python');
+      final original = calls.last['siblings'].single['root']['children'];
+      expect(original[1]['button'], 'Send');
+      expect(original[2]['page_size'], 12);
+      expect(original[2]['refresh_on'], 'create_post_form');
+      await _click(t, 'Back');
+      await _pick(t, 'Form action', 'save_note · posts.py');
+      await _click(t, 'Replace form');
+      expect(find.text('Refresh after create_post_form.success'), findsNothing);
+      expect(find.text('Rows per page · 12'), findsOneWidget);
+      await _pick(t, 'Table reader', 'notes · posts.py');
+      await _click(t, 'Replace table');
+      await _tap(t, find.widgetWithText(FilterChip, 'text'));
+      await _click(t, 'Review Python');
+      final next = calls.last['siblings'].single['root']['children'];
+      expect(next[1]['target']['name'], 'save_note');
+      expect(next[1]['button'], isNull);
+      expect(next[1]['clear_on_success'], isEmpty);
+      expect(next[2]['target']['name'], 'notes');
+      expect(next[2]['columns'], ['text']);
+      expect(next[2]['page_size'], 20);
+      expect(next[2]['refresh_on'], isNull);
+    },
+  );
   testWidgets('No linked draft for private sibling controls', (t) async {
     await _open(
       t,

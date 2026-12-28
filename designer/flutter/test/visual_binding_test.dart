@@ -291,6 +291,12 @@ void main() {
           'button': null,
         },
       ]);
+      bound.tools[exportKey]['button_saved'] = true;
+      bound.tools[exportKey]['button'] = 'Save receipt';
+      expect(bound.formPage()['children'].last['button'], 'Save receipt');
+      bound.tools[exportKey]['button'] = ' ';
+      expect(bound.formPage, throwsFormatException);
+      bound.tools[exportKey].remove('button_saved');
       bound.blocks.last['variants'] = {
         'narrow': {'visible': false},
       };

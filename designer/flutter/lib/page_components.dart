@@ -303,13 +303,13 @@ class _Draft {
     if (!composing) component = role;
     if (role == 'form') {
       if (identical(writer, target)) return;
-      links.placement.remove(role);
+      if (target == null) links.placement.remove(role);
       writer = target;
       form.load(target);
       if (composing) table.binding = '';
     } else if (role == 'table') {
       if (identical(reader, target)) return;
-      links.placement.remove(role);
+      if (target == null) links.placement.remove(role);
       reader = target;
       table = _TableSettings();
     }
@@ -648,10 +648,7 @@ class _EditorState extends State<_Editor> {
             'No eligible sibling functions. You can save the page now and add controls after implementing functions in Python.',
           )
         else ...[
-          _Sources(
-            d.sources,
-            (choice) => update(() => d.select(choice.role, choice.target)),
-          ),
+          _Sources(d.sources, (choice) => choose(choice.role, choice.target)),
           ...role('form'),
           ...role('table'),
         ],
@@ -740,6 +737,67 @@ class _EditorState extends State<_Editor> {
     }, (v) => update(() => d.position = v));
   }
 
+  // DropdownButtonFormField eagerly selects the proposed function. Rebuild
+  // just that picker on cancel so the displayed value still matches review.
+  final _pickerRevision = <String, int>{};
+  Future<void> choose(String role, Data? target) async {
+    final form = role == 'form';
+    final prior = form ? d.writer : d.reader;
+    if (identical(prior, target)) return;
+    final lost = [
+      if (form && d.form.caption.isNotEmpty) 'button caption',
+      if (form && d.form.clear.isNotEmpty) 'fields to clear',
+      if (form && d.form.focus.isNotEmpty) 'focus after success',
+      if (!form && d.table.selected.isNotEmpty) 'column choices',
+      if (!form && d.table.size != '20') 'rows per page',
+      if (!form && d.table.interval.isNotEmpty) 'polling interval',
+      if ((!form || d.composing) && d.table.binding.isNotEmpty)
+        'refresh after success',
+      if (d.repeat) 'repeat placement',
+    ];
+    final page = d.links.placement[role];
+    if (prior != null && (lost.isNotEmpty || page != null)) {
+      final action = target == null ? 'Remove' : 'Replace';
+      final confirmed = await showDialog<bool>(
+        context: context,
+        builder: (context) => AlertDialog(
+          title: Text('$action $role?'),
+          scrollable: true,
+          content: Text(
+            [
+              if (target == null)
+                'Remove ${_title(prior)} from the draft.'
+              else
+                'Use ${_title(target)} in place of ${_title(prior)} on the same page.',
+              if (page != null) 'Destination · ${page.path}',
+              if (lost.isNotEmpty)
+                'These draft settings will be cleared — ${lost.join(', ')}.',
+            ].join('\n\n'),
+          ),
+          actions: [
+            TextButton(
+              autofocus: true,
+              onPressed: () => Navigator.pop(context, false),
+              child: Text('Keep $role'),
+            ),
+            FilledButton(
+              onPressed: () => Navigator.pop(context, true),
+              child: Text('$action $role'),
+            ),
+          ],
+        ),
+      );
+      if (!mounted) return;
+      if (confirmed != true) {
+        setState(
+          () => _pickerRevision[role] = (_pickerRevision[role] ?? 0) + 1,
+        );
+        return;
+      }
+    }
+    update(() => d.select(role, target));
+  }
+
   List<Widget> role(String role) {
     final form = role == 'form';
     final source = form ? d.writer : d.reader;
@@ -748,16 +806,17 @@ class _EditorState extends State<_Editor> {
     return [
       _Drop(
         role: role,
-        accept: (choice) => update(() => d.select(role, choice.target)),
-        child: _pick<int>(
-          label,
-          source?['target'] ?? -1,
-          {
-            -1: form ? 'No form' : 'No table',
-            for (final t in candidates) t['target']: _title(t),
-          },
-          (id) => update(
-            () => d.select(
+        accept: (choice) => choose(role, choice.target),
+        child: KeyedSubtree(
+          key: ValueKey((role, _pickerRevision[role])),
+          child: _pick<int>(
+            label,
+            source?['target'] ?? -1,
+            {
+              -1: form ? 'No form' : 'No table',
+              for (final t in candidates) t['target']: _title(t),
+            },
+            (id) => choose(
               role,
               candidates.where((s) => s['target'] == id).firstOrNull,
             ),

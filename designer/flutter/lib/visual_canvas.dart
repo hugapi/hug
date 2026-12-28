@@ -453,7 +453,7 @@ class _CanvasState extends State<_Canvas> {
                 ? 'Create public forms in a new page?'
                 : 'Copy group to a new Python page?',
             message: forms
-                ? 'Anyone who reaches the page can invoke ${names.join(', ')} from ${model.scope}. Check each action and its effects. Copy explicit content and forms only. Automatic siblings and module styles stay in the original layout.'
+                ? 'Anyone who reaches the page can invoke ${names.join(', ')} from ${model.scope}. Check each action and its effects. Only placed forms, saved button captions and explicit content copy over. The new page uses default field order, labels, help, text rows, titles and result formatting. Automatic siblings and module styles stay in the original layout.'
                 : 'Copy the text and nesting into an independent page. The original layout stays in place. The new page has its own route, access rules and styles. Later changes will not sync.',
             accept: 'Set up page',
           ))
