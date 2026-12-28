@@ -61,7 +61,16 @@ class Author(Draft):
         for field in self.fields:
             key = field["name"]
             hint = "" if field["required"] else " (blank uses default)"
-            entry(("input", key), f"{key} / {field['type']}{hint}")
+            value = self.values["input", key] or (
+                "(required)" if field["required"] else "(default)"
+            )
+            s.button(
+                f"{key}  {value} / {field['type']}",
+                self.change,
+                s,
+                ("input", key),
+                f"{key} / {field['type']}{hint}",
+            )
         entry("Expected JSON", "Expected JSON")
         if self.index is None or self.suite:
             entry("Adapters", "Adapters")
@@ -71,7 +80,8 @@ class Author(Draft):
         )
         if self.index is None or self.suite:
             s.paragraph(
-                "Blank uses scalar when possible, else python cli http. For interfaces enter ALL or select from "
+                "Leave Adapters blank for a scalar example when possible, "
+                "else python cli http. Enter ALL or select from "
                 + " ".join(_example_suite.ADAPTERS)
             )
         if self.stub:
