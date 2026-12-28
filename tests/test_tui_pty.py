@@ -1,0 +1,126 @@
+"""Exercise the installed Linux CLI in a real terminal with no graphical client."""
+
+import os
+import select
+import signal
+import subprocess
+import sys
+import tempfile
+import termios
+import time
+import unittest
+from contextlib import contextmanager
+from pathlib import Path
+
+
+class Terminal(unittest.TestCase):
+    @contextmanager
+    def launch(self, target, source="", status=0):
+        with tempfile.TemporaryDirectory() as project:
+            if source:
+                Path(project, "app.py").write_text(source)
+            master, slave = os.openpty()
+            try:
+                before = termios.tcgetattr(slave)
+                termios.tcsetwinsize(slave, (24, 80))
+                with subprocess.Popen(
+                    [Path(sys.executable).with_name("hug"), "tui", target],
+                    env={
+                        "HUG_PYTHON": sys.executable,
+                        "TERM": "xterm-256color",
+                        "HOME": project,
+                        "LC_ALL": "C.UTF-8",
+                    },
+                    cwd=project,
+                    stdin=slave,
+                    stdout=slave,
+                    stderr=slave,
+                    start_new_session=True,
+                ) as process:
+                    self.master = master
+                    self.pending = b""
+                    try:
+                        yield process, slave
+                        self.assertEqual(process.wait(timeout=5), status)
+                        self.assertEqual(termios.tcgetattr(slave), before)
+                    finally:
+                        if process.poll() is None:
+                            process.kill()
+            finally:
+                os.close(master)
+                os.close(slave)
+
+    def send(self, keys):
+        os.write(self.master, keys.encode())
+
+    def expect(self, text):
+        deadline = time.monotonic() + 8
+        while text.encode() not in self.pending:
+            delay = deadline - time.monotonic()
+            if delay <= 0 or not select.select([self.master], [], [], delay)[0]:
+                self.fail(f"Missing {text!r} in {self.pending[-900:]!r}")
+            self.pending += os.read(self.master, 65536)
+        self.pending = self.pending.partition(text.encode())[2]
+
+    def test_shipping_resize_in_editor_and_toggle(self):
+        source = (
+            "def calculate_shipping(weight: float, international: bool = False):\n"
+            "    return weight * (4.5 if international else 1.25)\n"
+        )
+        with self.launch("calculate_shipping", source) as (process, slave):
+            self.expect("Weight")
+            self.send("\t\r1")
+            self.expect("Clear")
+            for size, label in [((6, 20), "Resize terminal"), ((16, 40), "Clear")]:
+                termios.tcsetwinsize(slave, size)
+                process.send_signal(signal.SIGWINCH)
+                self.expect(label)
+            self.send("0\r\r\r")
+            self.expect("45.0")
+            self.send("q")
+
+    def test_interrupt_in_modal_restores_terminal(self):
+        with self.launch("stdlib", status=130) as (process, slave):
+            self.expect("Modules")
+            self.assertFalse(termios.tcgetattr(slave)[3] & termios.ECHO)
+            self.send("f")
+            self.expect("Filter names")
+            process.send_signal(signal.SIGINT)
+
+    def test_search_cancel_repair_and_back(self):
+        with self.launch("stdlib"):
+            self.expect("Modules")
+            self.send("fmath\r\rfsqrt\r\r\r-1\rr")
+            self.expect("Confirm action")
+            self.send("no\rryes\r")
+            self.expect("Error")
+            self.send("\x1bOH\t\r\x15144\rryes\r")
+            self.expect("12.0")
+            self.send("bb")
+            self.expect("Python standard library")
+            self.send("q")
+
+    def test_calls(self):
+        for target, fields, expected in [
+            ("calendar.isleap", ["2024"], "True"),
+            ("statistics.mean", ["[10,20,30]"], "20"),
+            ("textwrap.fill", ["hello world", "5"], "world"),
+            ("json.loads", ['{"count": 72}'], '"count": 72'),
+            ("datetime.date", ["2024", "2", "29"], "2024-02-29"),
+            ("datetime.date.isoformat", ["2024", "2", "29"], "2024-02-29"),
+            ("collections.Counter", ['["a","a","b"]'], '"a": 2'),
+            ("pathlib.PurePath", ['["book","pages"]'], "book/pages"),
+            ("itertools.combinations", ['["first","last"]', "2"], '"last"'),
+        ]:
+            with self.subTest(target=target), self.launch(target):
+                self.expect("Run ")
+                for value in fields:
+                    self.send("\r" + value + "\r")
+                self.send("ryes\r")
+                self.expect("Result")
+                self.expect(expected)
+                self.send("q")
+
+
+if __name__ == "__main__":
+    unittest.main()
