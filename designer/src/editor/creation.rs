@@ -160,6 +160,16 @@ pub(super) fn check_lookups(fields: &[hug_source::StaticField]) -> Result<(), St
     Ok(())
 }
 
+pub(super) fn check_public_forms(root: &hug_source::LayoutNode) -> Result<(), String> {
+    if root.kind == "form" {
+        check_lookups(root.form_fields())?;
+    }
+    for child in &root.children {
+        check_public_forms(child)?;
+    }
+    Ok(())
+}
+
 fn sources(node: &Component, names: &mut BTreeSet<(String, String)>) {
     match node {
         Component::Column { children } | Component::Row { children } => {
@@ -402,12 +412,8 @@ impl Project {
         }
         .map_err(|errors| errors.join(" "))?;
         if !matches!(intent, Draft::Configured { actor: Some(_), .. }) {
-            let mut pending: Vec<_> = proposal.pages.iter().map(|page| &page.root).collect();
-            while let Some(node) = pending.pop() {
-                if node.kind == "form" {
-                    check_lookups(node.form_fields())?;
-                }
-                pending.extend(&node.children);
+            for page in &proposal.pages {
+                check_public_forms(&page.root)?;
             }
         }
         let page = proposal.pages.first().ok_or(INVALID)?;

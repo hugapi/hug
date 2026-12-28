@@ -874,10 +874,10 @@ impl Project {
                 Ok(plan)
             }
             Operation::InsertSection { parent, index, section, arguments } => {
-                let form = catalog.forms.iter().any(|f| f.section.name == *section);
+                let form = catalog.forms.iter().find(|f| f.section.name == *section);
                 let table = catalog.tables.iter().any(|t| t.section.name == *section);
                 if !self.visible_sections(&selected)?.contains(section)
-                    || !form && !table && !catalog.sections.iter().any(|s| s.name == *section)
+                    || form.is_none() && !table && !catalog.sections.iter().any(|s| s.name == *section)
                 {
                     return Err("Open the whole module and choose a visible section in this file.".into());
                 }
@@ -887,7 +887,13 @@ impl Project {
                     path: p.actor.path.clone(),
                     name: p.actor.name.clone(),
                 });
-                let insert = if form { hug_author::insert_form_section } else if table { hug_author::insert_table_section } else { hug_author::insert_section_with_args };
+                let insert = if let Some(form) = form {
+                    // The call itself is a leaf. Check the helper's verified body.
+                    if actor.is_none() {
+                        super::creation::check_public_forms(&form.section.root)?;
+                    }
+                    hug_author::insert_form_section
+                } else if table { hug_author::insert_table_section } else { hug_author::insert_section_with_args };
                 insert(
                     &files, path, page, parent, *index, section, arguments, actor.as_ref()
                 )
@@ -1111,6 +1117,34 @@ impl Project {
             }
         }
         .map_err(|e| e.join(" "))?;
+        // Resolve the exact added subtree in the planner's final projection.
+        // A repeated insertion may also have pinned keys on older controls.
+        let root = |name: &str| {
+            proposal
+                .pages
+                .iter()
+                .find(|p| p.name == name)
+                .map(|p| &p.root)
+                .ok_or(CHECK)
+        };
+        match &op {
+            Operation::Insert { parent, index, .. } if guarded.is_none() => {
+                let mut added = root(page)?;
+                for &at in parent.iter().chain(std::iter::once(index)) {
+                    added = added.children.get(at).ok_or(CHECK)?;
+                }
+                super::creation::check_public_forms(added)?;
+            }
+            Operation::Attach {
+                intent,
+                actor: None,
+                ..
+            } => {
+                let Intent::CreatePage { name, .. } = intent.as_ref();
+                super::creation::check_public_forms(root(name)?)?;
+            }
+            _ => (),
+        }
         proposal.review.extend(copy.notes);
         if !proposal.files.contains_key(path)
             || (proposal.files.len() != 1 && !matches!(op, Operation::RepairFields { .. }))
@@ -1340,6 +1374,82 @@ def home():
         let result = project.manage(id, rev, op, Mode::Review, None, false);
         assert_eq!(fs::read_to_string(file).unwrap(), source);
         result
+    }
+
+    const LOOKUPS: &str = r#"from typing import Annotated
+import hug
+
+projects = dangerous()
+ProjectID = Annotated[int, hug.Reference(projects, label='title', owner='_owner')]
+
+def save(project: ProjectID) -> int:
+    return project
+
+def reply(title: str) -> str:
+    return title
+
+def identify(request) -> str:
+    raise PermissionError
+
+@hug.page("/")
+def home():
+    return hug.column(hug.row(hug.text("Existing")))
+"#;
+
+    fn form(name: &str) -> Value {
+        json!({"kind":"form","target":{"path":"app.py","name":name},"binding":"writer","clear_on_success":[]})
+    }
+
+    fn attach(name: &str) -> Value {
+        json!({"kind":"attach","intent":{"kind":"create_page","path":"app.py","name":"added","route":"/added",
+            "root":{"kind":"column","children":[form(name)]}}})
+    }
+
+    fn insert(name: &str) -> Value {
+        json!({"kind":"insert","parent":[0],"index":1,"component":{"kind":"column","children":[form(name)]}})
+    }
+
+    #[test]
+    fn only_new_public_form_placements_require_lookup_review() {
+        let existing = LOOKUPS.replace("hug.text(\"Existing\")", "hug.form(save)");
+        let mut repeat = insert("save");
+        repeat["repeat"] = json!(true);
+        for (source, op) in [
+            (LOOKUPS, attach("save")),
+            (LOOKUPS, insert("save")),
+            (existing.as_str(), repeat),
+        ] {
+            let err = review(source, false, op).unwrap_err();
+            assert!(err.contains("record lookups"), "{err}");
+            assert!(!err.contains("_owner"));
+        }
+        for op in [insert("reply"), attach("reply")] {
+            review(&existing, false, op).unwrap();
+        }
+        let mut guarded = attach("save");
+        guarded["actor"] = json!({"path":"app.py","name":"identify"});
+        review(LOOKUPS, false, guarded).unwrap();
+        let protected = LOOKUPS.replace(
+            "@hug.page(\"/\")\ndef home():",
+            "@hug.page('/', provide={'_actor': identify})\ndef home(*, _actor):",
+        );
+        review(&protected, false, insert("save")).unwrap();
+    }
+
+    #[test]
+    fn public_helper_placement_checks_the_selected_definition() {
+        let source = LOOKUPS.replace(
+            "@hug.page",
+            r#"def entry():
+    return hug.column(hug.heading("Entry", level=2), hug.form(save, key="entry"))
+
+@hug.page"#,
+        );
+        let op = json!({"kind":"insert_section","parent":[0],"index":1,"section":"entry"});
+        let err = review(&source, false, op.clone()).unwrap_err();
+        assert!(err.contains("record lookups"), "{err}");
+        let ordinary = source.replace("hug.form(save", "hug.form(reply");
+        review(&ordinary, false, op).unwrap();
     }
 
     #[test]
