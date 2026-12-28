@@ -59,39 +59,57 @@ class Service(object):
 
     def get(self, url, url_params=empty.dict, headers=empty.dict, timeout=None, **params):
         """Calls the service at the specified URL using the "GET" method"""
-        return self.request("GET", url=url, headers=headers, timeout=timeout, **params)
+        return self.request(
+            "GET", url=url, url_params=url_params, headers=headers, timeout=timeout, **params
+        )
 
     def post(self, url, url_params=empty.dict, headers=empty.dict, timeout=None, **params):
         """Calls the service at the specified URL using the "POST" method"""
-        return self.request("POST", url=url, headers=headers, timeout=timeout, **params)
+        return self.request(
+            "POST", url=url, url_params=url_params, headers=headers, timeout=timeout, **params
+        )
 
     def delete(self, url, url_params=empty.dict, headers=empty.dict, timeout=None, **params):
         """Calls the service at the specified URL using the "DELETE" method"""
-        return self.request("DELETE", url=url, headers=headers, timeout=timeout, **params)
+        return self.request(
+            "DELETE", url=url, url_params=url_params, headers=headers, timeout=timeout, **params
+        )
 
     def put(self, url, url_params=empty.dict, headers=empty.dict, timeout=None, **params):
         """Calls the service at the specified URL using the "PUT" method"""
-        return self.request("PUT", url=url, headers=headers, timeout=timeout, **params)
+        return self.request(
+            "PUT", url=url, url_params=url_params, headers=headers, timeout=timeout, **params
+        )
 
     def trace(self, url, url_params=empty.dict, headers=empty.dict, timeout=None, **params):
         """Calls the service at the specified URL using the "TRACE" method"""
-        return self.request("TRACE", url=url, headers=headers, timeout=timeout, **params)
+        return self.request(
+            "TRACE", url=url, url_params=url_params, headers=headers, timeout=timeout, **params
+        )
 
     def patch(self, url, url_params=empty.dict, headers=empty.dict, timeout=None, **params):
         """Calls the service at the specified URL using the "PATCH" method"""
-        return self.request("PATCH", url=url, headers=headers, timeout=timeout, **params)
+        return self.request(
+            "PATCH", url=url, url_params=url_params, headers=headers, timeout=timeout, **params
+        )
 
     def options(self, url, url_params=empty.dict, headers=empty.dict, timeout=None, **params):
         """Calls the service at the specified URL using the "OPTIONS" method"""
-        return self.request("OPTIONS", url=url, headers=headers, timeout=timeout, **params)
+        return self.request(
+            "OPTIONS", url=url, url_params=url_params, headers=headers, timeout=timeout, **params
+        )
 
     def head(self, url, url_params=empty.dict, headers=empty.dict, timeout=None, **params):
         """Calls the service at the specified URL using the "HEAD" method"""
-        return self.request("HEAD", url=url, headers=headers, timeout=timeout, **params)
+        return self.request(
+            "HEAD", url=url, url_params=url_params, headers=headers, timeout=timeout, **params
+        )
 
     def connect(self, url, url_params=empty.dict, headers=empty.dict, timeout=None, **params):
         """Calls the service at the specified URL using the "CONNECT" method"""
-        return self.request("CONNECT", url=url, headers=headers, timeout=timeout, **params)
+        return self.request(
+            "CONNECT", url=url, url_params=url_params, headers=headers, timeout=timeout, **params
+        )
 
 
 class HTTP(Service):
@@ -121,7 +139,11 @@ class HTTP(Service):
         url = "{0}/{1}".format(self.version, url.lstrip("/")) if self.version else url
         kwargs = {"json" if self.json_transport else "params": params}
         response = self.session.request(
-            method, self.endpoint + url.format(url_params), headers=headers, **kwargs
+            method,
+            self.endpoint + url.format(**url_params),
+            headers=headers,
+            timeout=self.timeout if timeout is None else timeout,
+            **kwargs
         )
 
         data = BytesIO(response.content)
