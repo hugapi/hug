@@ -1,6 +1,8 @@
 """Live objects for a trusted, local Python worker. Never a public dispatcher."""
 
+import asyncio
 import importlib
+import inspect
 import json
 import keyword
 import math
@@ -29,6 +31,45 @@ class OneTimeRequired(PermissionError):
 
 class CallFailed(RuntimeError):
     """Only include reviewed names and the exception class, never its message."""
+
+
+_ASYNC_ITERATOR = (
+    "Async iterators need an async wrapper. Collect a bounded page with "
+    "async for and return a list."
+)
+
+
+def _async_call(target):
+    # Only run the coroutine body of the approved entry point. A synchronous
+    # callable may return someone else's pending work.
+    if type(target) is types.MethodType:
+        target = target.__func__
+    if type(target) is not types.FunctionType:
+        return False
+    flags = target.__code__.co_flags
+    if flags & inspect.CO_ASYNC_GENERATOR:
+        raise CallFailed(_ASYNC_ITERATOR)
+    if not flags & inspect.CO_COROUTINE:
+        return False
+    try:
+        asyncio.get_running_loop()
+    except RuntimeError:
+        return True
+    raise CallFailed("Run this async call in a worker without an active event loop.")
+
+
+def _async_problem(value):
+    # Avoid isinstance and dynamic attribute lookup on an unknown result.
+    for base in type.__dict__["__mro__"].__get__(type(value)):
+        namespace = type.__dict__["__dict__"].__get__(base)
+        if "__anext__" in namespace:
+            return _ASYNC_ITERATOR
+        if "__await__" in namespace or (
+            base is types.GeneratorType
+            and value.gi_code.co_flags & inspect.CO_ITERABLE_COROUTINE
+        ):
+            return "Unresolved awaitable. Await it inside an async def wrapper and return the finished value."
+    return None
 
 
 class IncompleteSource(RuntimeError):
@@ -207,8 +248,9 @@ class _Step:
     label: str
     callable: str
     replay: str
-    line: str | None
+    expression: str | None
     exception: str | None = None
+    asynchronous: bool = False
 
     def summary(self):
         return {
@@ -216,7 +258,7 @@ class _Step:
             "callable": self.callable,
             "replay": self.replay,
             **({"exception": self.exception} if self.exception else {}),
-            "status": "completed" if self.line is not None else "failed",
+            "status": "completed" if self.expression is not None else "failed",
         }
 
 
@@ -457,7 +499,7 @@ class ObjectSession:
             if prefix is not False and (prefix is not True or stop is None):
                 raise ValueError("No failed operation to recover.")
             if stop is not None:
-                recoverable = any(s.line for s in self._steps[:stop])
+                recoverable = any(s.expression for s in self._steps[:stop])
                 if not prefix or not recoverable:
                     raise IncompleteSource(recoverable)
             modules = [
@@ -466,9 +508,17 @@ class ObjectSession:
                 if stop is None or first < stop
             ]
             imports = [f"import {module}" for module in modules]
+            steps = self._steps[:stop]
+            runner = "asyncio"
+            if any(step.asynchronous for step in steps):
+                if "asyncio" in self._names:
+                    runner = "_asyncio"
+                    imports.append("import asyncio as _asyncio")
+                elif "asyncio" not in modules:
+                    imports.append("import asyncio")
             lines = []
-            for step in self._steps[:stop]:
-                if step.line is None:
+            for step in steps:
+                if step.expression is None:
                     continue
                 if step.replay == "consequential":
                     lines.extend(
@@ -479,7 +529,10 @@ class ObjectSession:
                         ]
                     )
                 warning = "  # Effects unknown" if step.replay == "unknown" else ""
-                lines.append(step.line + warning)
+                expr = step.expression
+                if step.asynchronous:
+                    expr = f"{runner}.run({expr})"
+                lines.append(f"{step.label} = {expr}{warning}")
             if stop is not None:
                 failed = self._steps[stop]
                 lines.append(
@@ -617,21 +670,34 @@ class ObjectSession:
             fields = [expr for _, expr in positional]
             fields.extend(f"{k}={expr}" for k, (_, expr) in named.items())
             prefix = module or self._binding(token)[1]
-            line = f"{label} = {prefix}.{name}({', '.join(fields)})"
+            operation = f"{prefix}.{name}"
+            expression = f"{operation}({', '.join(fields)})"
             # Budget for the encoded reply, including non-ASCII escapes.
-            size = len(json.dumps(line)) + len(module or "") + 10
-            if self._source_size + size > 2 * 1024**2:
+            size = len(json.dumps(f"{label} = {expression}")) + len(module or "") + 10
+            # Reserve room for the runner before resolving or executing the entry point.
+            if self._source_size + size + len("_asyncio.run()") > 2 * 1024**2:
                 raise ValueError("Session source is too large. Export and reset first.")
             target, grant = self._resolve(key, approval, len(args), selected)
             check_shape(target, args, kwargs, reviewed=replay == "review")
-            operation = f"{prefix}.{name}"
+            asynchronous = _async_call(target)
+            if asynchronous:
+                size += len("_asyncio.run()")
             try:
                 result = target(
                     *(value for value, _ in positional),
                     **{k: value for k, (value, _) in named.items()},
                 )
-            except Exception as error:  # noqa: BLE001 - arbitrary library errors may expose inputs
+                if asynchronous:
+                    result = asyncio.run(result)
+            except (Exception, asyncio.CancelledError) as error:  # noqa: BLE001 - library messages may expose inputs
                 exception = _exception_name(error)
+                message = (
+                    f"{operation} raised {exception}. Check argument types and values."
+                )
+            else:
+                message = _async_problem(result)
+                exception = "CallFailed"
+            if message:
                 if self._uncertain is None and (
                     replay != "review"
                     or token is not None
@@ -642,9 +708,6 @@ class ObjectSession:
                 ):
                     self._uncertain = len(self._steps)
                 self._steps.append(_Step(label, operation, replay, None, exception))
-                message = (
-                    f"{operation} raised {exception}. Check argument types and values."
-                )
                 if self._uncertain is not None:
                     message += (
                         " Live objects may have changed. Inspect before continuing."
@@ -656,7 +719,9 @@ class ObjectSession:
                 if self._uncertain is None:
                     self._environment_notes = None
                 self._imports[module] = len(self._steps)
-            self._steps.append(_Step(label, operation, replay, line))
+            self._steps.append(
+                _Step(label, operation, replay, expression, asynchronous=asynchronous)
+            )
             # Pin inherited declarations before the first method selection.
             for base in type.__dict__["__mro__"].__get__(type(result)):
                 self._remember(
