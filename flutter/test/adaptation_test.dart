@@ -137,19 +137,29 @@ void main() {
     },
   );
 
-  for (final (module, symbol, kind) in [
-    ('pandas', 'Series.create', 'classmethod'),
-    ('other', 'DataFrame.create', 'classmethod'),
-    ('pandas', 'DataFrame.create', 'staticmethod'),
-  ]) {
-    testWidgets('No table inference for $module.$symbol $kind returning Self', (
-      tester,
-    ) async {
-      await open(tester, module, 'Self', symbol: symbol, kind: kind);
-      await tap(tester, 'Generated default');
-      expect(find.text('Table rows · records'), findsNothing);
-    });
+  Future<void> noTable(
+    WidgetTester tester,
+    String module,
+    String symbol,
+    String kind,
+  ) async {
+    await open(tester, module, 'Self', symbol: symbol, kind: kind);
+    await tap(tester, 'Generated default');
+    expect(find.text('Table rows · records'), findsNothing);
   }
+
+  testWidgets(
+    'No table inference for pandas.Series.create classmethod returning Self',
+    (tester) => noTable(tester, 'pandas', 'Series.create', 'classmethod'),
+  );
+  testWidgets(
+    'No table inference for other.DataFrame.create classmethod returning Self',
+    (tester) => noTable(tester, 'other', 'DataFrame.create', 'classmethod'),
+  );
+  testWidgets(
+    'No table inference for pandas.DataFrame.create staticmethod returning Self',
+    (tester) => noTable(tester, 'pandas', 'DataFrame.create', 'staticmethod'),
+  );
 
   testWidgets('Escape backs out of a review without saving or losing edits', (
     tester,

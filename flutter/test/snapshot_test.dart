@@ -177,42 +177,45 @@ void main() {
     expect(calls, ['open', 'read', 'read', 'submit']);
   });
 
-  for (final logout in [true, false]) {
-    testWidgets(
-      'discard mirrored data on ${logout ? "sign out" : "access denial"}',
-      (tester) async {
-        var reads = 0;
-        final pending = Completer<Data>();
-        await tester.pumpWidget(
-          Application(
-            request: (msg) async => switch (msg['action']) {
-              'open' => {'sign_in': '/desk'},
-              'sign_in' => {
-                'access': 'test',
-                'can_sign_out': true,
-                'root': _root,
-              },
-              'sign_out' => {'signed_out': true},
-              'read' => ++reads == 1 ? _page('Private') : pending.future,
-              _ => throw StateError('Unexpected call'),
-            },
-          ),
-        );
-        await tester.pumpAndSettle();
-        await tester.enterText(find.byType(TextField), 'test');
-        await _press(tester, 'Sign in');
-        expect(find.text('Private'), findsNWidgets(2));
-        await _press(tester, 'Refresh');
-        if (logout) await _press(tester, 'Sign out');
-        pending.complete(logout ? _page('Late') : {'denied': true});
-        await tester.pumpAndSettle();
-        expect(
-          find.textContaining(logout ? 'Signed out' : 'Access ended'),
-          findsOneWidget,
-        );
-        expect(find.byType(HugRecords, skipOffstage: false), findsNothing);
-        expect(find.text('Late'), findsNothing);
-      },
+  Future<void> discardMirror(
+    WidgetTester tester, {
+    required bool logout,
+  }) async {
+    var reads = 0;
+    final pending = Completer<Data>();
+    await tester.pumpWidget(
+      Application(
+        request: (msg) async => switch (msg['action']) {
+          'open' => {'sign_in': '/desk'},
+          'sign_in' => {'access': 'test', 'can_sign_out': true, 'root': _root},
+          'sign_out' => {'signed_out': true},
+          'read' => ++reads == 1 ? _page('Private') : pending.future,
+          _ => throw StateError('Unexpected call'),
+        },
+      ),
     );
+    await tester.pumpAndSettle();
+    await tester.enterText(find.byType(TextField), 'test');
+    await _press(tester, 'Sign in');
+    expect(find.text('Private'), findsNWidgets(2));
+    await _press(tester, 'Refresh');
+    if (logout) await _press(tester, 'Sign out');
+    pending.complete(logout ? _page('Late') : {'denied': true});
+    await tester.pumpAndSettle();
+    expect(
+      find.textContaining(logout ? 'Signed out' : 'Access ended'),
+      findsOneWidget,
+    );
+    expect(find.byType(HugRecords, skipOffstage: false), findsNothing);
+    expect(find.text('Late'), findsNothing);
   }
+
+  testWidgets(
+    'discard mirrored data on sign out',
+    (tester) => discardMirror(tester, logout: true),
+  );
+  testWidgets(
+    'discard mirrored data on access denial',
+    (tester) => discardMirror(tester, logout: false),
+  );
 }

@@ -8050,13 +8050,14 @@
     "description": "Clear mirrored rows on sign out or access denial and ignore any late result.",
     "source": [
       "flutter/lib/application.dart",
-      "flutter/lib/visual_block.dart",
-      "flutter/test/snapshot_test.dart"
+      "flutter/lib/visual_block.dart"
     ],
-    "suite": "review",
-    "tests": [],
-    "gap": "The widget title uses a conditional expression outside the supported single-variable template. Both expanded cases need exact runner evidence.",
-    "state": "Implemented but unverified"
+    "suite": "flutter",
+    "tests": [
+      "flutter/test/snapshot_test.dart::discard mirrored data on sign out",
+      "flutter/test/snapshot_test.dart::discard mirrored data on access denial"
+    ],
+    "gap": "Simulated bridge. Only sign out is followed by a late successful read."
   },
   {
     "id": "333-owned-image",
@@ -8243,15 +8244,18 @@
     "section": "One reviewed call at a time",
     "area": "Authoring",
     "category": "normative",
-    "description": "Offer explicit table conversions for a pandas DataFrame factory returning Self. Request records only after selecting the conversion and previewing.",
+    "description": "Offer explicit table conversions for a pandas DataFrame factory returning Self. Request records only after selecting the conversion and previewing. Withhold the records choice for Series, an unrelated module or a static method.",
     "source": [
       "flutter/lib/adaptation.dart"
     ],
     "suite": "flutter",
     "tests": [
-      "flutter/test/adaptation_test.dart::DataFrame factories returning Self offer explicit table shapes"
+      "flutter/test/adaptation_test.dart::DataFrame factories returning Self offer explicit table shapes",
+      "flutter/test/adaptation_test.dart::No table inference for pandas.Series.create classmethod returning Self",
+      "flutter/test/adaptation_test.dart::No table inference for other.DataFrame.create classmethod returning Self",
+      "flutter/test/adaptation_test.dart::No table inference for pandas.DataFrame.create staticmethod returning Self"
     ],
-    "gap": "Widget with simulated bridge. The three negative titles interpolate multiple variables and need separate execution."
+    "gap": "Widget with simulated bridge. No pandas code runs."
   },
   {
     "id": "327-structured-handoff",
@@ -8589,7 +8593,7 @@
     "section": "Explain every suggested control",
     "area": "Callables",
     "category": "normative",
-    "description": "Refine existing inherited constructor and method inputs from a matching local base stub. Respect a child override, skip conflicting evidence and exclude stub-only methods.",
+    "description": "Refine existing inherited constructor and method inputs from a matching local base stub. Respect a child override, skip conflicting evidence and exclude stub-only methods. Withhold inherited forms when a conditional constructor shadows the base, even for a descendant with a matching stub.",
     "source": [
       "python/hug/_object_description.py",
       "python/hug/_installed.py",
@@ -8603,9 +8607,10 @@
       "tests/test_inherited_inputs.py::InheritedInputs.test_child_in_stub_and_explicit_override",
       "tests/test_inherited_inputs.py::InheritedInputs.test_constructor_and_method_preserve_text_after_approval",
       "tests/test_inherited_inputs.py::InheritedInputs.test_no_new_selection_or_stub_only_method",
-      "tests/test_inherited_inputs.py::InheritedInputs.test_skip_ambiguous_or_conflicting_evidence"
+      "tests/test_inherited_inputs.py::InheritedInputs.test_skip_ambiguous_or_conflicting_evidence",
+      "tests/test_inherited_inputs.py::InheritedInputs.test_conditional_constructor_shadow_drops_inherited_form"
     ],
-    "gap": "Only a direct local base is exercised. Multiple inheritance and external bases remain unverified."
+    "gap": "One local inheritance chain. Multiple inheritance and external bases remain unverified."
   },
   {
     "id": "336-resize-focus",
@@ -8623,5 +8628,21 @@
       "tests/test_tui_resize_focus.py::ResizeFocusTests.test_shrink_and_recover_preserves_submit_without_blind_enter"
     ],
     "gap": "Mock curses window. Real terminal focus across these width changes remains unverified by this fixture."
+  },
+  {
+    "id": "330-failure-history",
+    "hope": "330",
+    "section": "Which side enforces a rule?",
+    "area": "Flutter",
+    "category": "normative",
+    "description": "Focus history after a failed invocation. Let keyboard users review uncertain effects and cancel export of earlier steps without retrying or losing edits.",
+    "source": [
+      "flutter/lib/object_workspace.dart"
+    ],
+    "suite": "flutter",
+    "tests": [
+      "flutter/test/object_workspace_test.dart::keyboard recovery reviews a failure without discarding or retrying the draft"
+    ],
+    "gap": "Simulated bridge at 320 × 640. No file write or replay."
   }
 ]
