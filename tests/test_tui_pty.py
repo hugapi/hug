@@ -253,6 +253,11 @@ def quote(weight: int):
                 self.send("q")
 
     def test_interrupt_in_modal_restores_terminal(self):
+        # A non-interactive shell starts background jobs with SIGINT ignored.
+        # Exec preserves that disposition. Model an interactive parent here.
+        if signal.getsignal(signal.SIGINT) == signal.SIG_IGN:
+            self.addCleanup(signal.signal, signal.SIGINT, signal.SIG_IGN)
+            signal.signal(signal.SIGINT, signal.default_int_handler)
         with self.launch("stdlib", status=130) as (process, slave):
             self.expect("Modules")
             self.assertFalse(termios.tcgetattr(slave)[3] & termios.ECHO)
