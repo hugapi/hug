@@ -131,3 +131,11 @@ clients must reopen the correction. Times include process startup through
 the first visible heading. The test uses paths with spaces and separate
 private displays. It shares the host kernel, libraries, locale, fonts,
 time zone, shell and dirname. It does not qualify another distribution.
+
+One Fedora 45 x86-64 run with glibc 2.44, GTK 3.24, CPython 3.14.10,
+core `f163fdc9` and Flutter client `8eef1442` measured 177,306,113 bytes
+before use. The terminal heading appeared in 485 and 595 ms. The two
+desktop launches took 3,969 and 4,302 ms. A separate 128,247,981-byte
+Clock without Flutter reported the missing client on `launch ui`, then
+accepted the log through `launch tui`. These are individual observations
+on one machine. Recheck the actual folder on the intended recipient.
