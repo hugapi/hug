@@ -703,10 +703,31 @@ class Screen:
                 self.index = i
                 break
 
+    def control_positions(self, label):
+        return [
+            i
+            for i, (text, action, _) in enumerate(self.rows)
+            if action and text == label
+        ]
+
     def loop(self, app):
         curses.curs_set(0)
+        rendered_width = None
         while not self.stopped:
             self.height, self.cols = self.window.getmaxyx()
+            # Wrapped text and stacked tables move controls on resize, even
+            # when a nested dialog consumed KEY_RESIZE. Match the same
+            # occurrence of the label so repeated forms keep their focus.
+            focus = None
+            index = self.index
+            if (
+                rendered_width != self.cols
+                and 0 <= index < len(self.rows)
+                and self.rows[index][1]
+            ):
+                label = self.rows[index][0]
+                focus = self.control_positions(label).index(index)
+            rendered_width = self.cols
             self.rows = []
             self.labels = []
             self.commands = []
@@ -714,6 +735,10 @@ class Screen:
             self.shortcuts = {}
             self.shortcut("F1", "Help", self.help, "?")
             app.render(self)
+            if focus is not None and self.index == index:
+                matches = self.control_positions(label)
+                if focus < len(matches):
+                    self.index = matches[focus]
             ready = self.draw(app)
             self.window.timeout(1000)
             try:
