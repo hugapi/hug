@@ -8,7 +8,7 @@ import typing
 from enum import EnumType
 from functools import partial, reduce
 from pathlib import Path
-from types import MethodDescriptorType, ModuleType
+from types import MethodDescriptorType, ModuleType, UnionType
 
 if sys.version_info >= (3, 14):
     from annotationlib import Format
@@ -208,6 +208,21 @@ def _annotation(expression, aliases, records):
     return convert(expression)
 
 
+def _compatible_default(annotation, default):
+    """Check only scalar and single nullable scalar hints. Keep Python defaults."""
+    if typing.get_origin(annotation) in (UnionType, typing.Union):
+        members = typing.get_args(annotation)
+        if len(members) == 2 and type(None) in members:
+            if default is None:
+                return True
+            annotation = next(member for member in members if member is not type(None))
+    return (
+        annotation not in (str, int, float, bool, bytes)
+        or type(default) is annotation
+        or (annotation is float and type(default) is int)
+    )
+
+
 def _records(tree, module):
     """Recognize matching declarations already present in a trusted module."""
     records = {}
@@ -382,11 +397,8 @@ def _merge(fn, sig, info):
         elif annotation is not _EMPTY:
             if key != "return":
                 default = sig.parameters[key].default
-                if (
-                    default is not _EMPTY
-                    and annotation in (str, int, float, bool, bytes)
-                    and type(default) is not annotation
-                    and not (annotation is float and type(default) is int)
+                if default is not _EMPTY and not _compatible_default(
+                    annotation, default
                 ):
                     diagnostics.append(
                         f"{key} has a default incompatible with the stub. Kept the runtime default."

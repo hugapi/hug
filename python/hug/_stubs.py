@@ -304,7 +304,7 @@ def aliases(tree: ast.Module) -> dict[str, ast.expr]:
                 names=names,
             ):
                 for name in names:
-                    if name.asname:
+                    if name.asname and name.asname != name.name:
                         result[name.asname] = ast.Name(id=name.name, ctx=ast.Load())
             case ast.Assign(targets=[ast.Name(name)], value=value):
                 result[name] = value

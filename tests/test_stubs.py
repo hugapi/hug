@@ -296,6 +296,24 @@ def book(size: Size, box: Box) -> Receipt: ...
         self.assertIs(sig.parameters["box"].annotation, obj.Box)
         self.assertIs(sig.return_annotation, obj.Receipt)
 
+    def test_nullable_defaults_and_identity_imports(self):
+        fn = self.load(
+            "def book(weight=1, flag=False, other=None, active=False): pass",
+            "from builtins import bool as bool\n"
+            "from typing import Optional as Maybe\n"
+            "def book(weight: Maybe[float]=..., flag: int | None=..., "
+            "other: Maybe[bool]=..., active: bool=...): ...",
+        ).book
+        sig, info = resolve(fn)
+        self.assertEqual(sig.parameters["weight"].annotation, float | None)
+        self.assertEqual(
+            sig.parameters["flag"], inspect.signature(fn).parameters["flag"]
+        )
+        self.assertEqual(sig.parameters["other"].annotation, bool | None)
+        self.assertIs(sig.parameters["active"].annotation, bool)
+        self.assertEqual(info["suggestions"], {"flag": "bool"})
+        self.assertIn("flag has a default incompatible", info["diagnostics"][0])
+
     def test_default_suggestions_are_not_binding_evidence(self):
         fn = self.load(
             "def book(count=4, _private=True): pass",
