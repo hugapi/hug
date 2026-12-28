@@ -8,7 +8,14 @@ from contextlib import ExitStack
 from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
-from explorer_cases import INSTALLED, MEMBERS, display, journeys, run_checks
+from explorer_cases import (
+    INSTALLED,
+    MEMBER_FOCUS,
+    MEMBERS,
+    display,
+    journeys,
+    run_checks,
+)
 from native_smoke import controls, isolate, running, wait
 
 
@@ -173,7 +180,7 @@ def check(hug, output, extended=False, installed=None, receivers=False):
                         target = f"{symbol}.{member}"
                         enter("Search symbols", target)
                         tap("button", target)
-                        focused("new." + next(iter(arguments)))
+                        focused(MEMBER_FOCUS[target])
                         for key, value in arguments.items():
                             assert text(find("text", "new." + key)) == value
                         for key, value in values.items():

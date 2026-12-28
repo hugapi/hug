@@ -8,7 +8,14 @@ from pathlib import Path
 from playwright.sync_api import expect, sync_playwright
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
-from explorer_cases import INSTALLED, MEMBERS, display, journeys, run_checks
+from explorer_cases import (
+    INSTALLED,
+    MEMBER_FOCUS,
+    MEMBERS,
+    display,
+    journeys,
+    run_checks,
+)
 from test_browser import click, frames, session
 
 
@@ -194,6 +201,11 @@ def check(hug, output, extended=False, installed=None, receivers=False):
                     target = f"{symbol}.{member}"
                     enter("Search symbols", target, True)
                     choose(target, "method|property")
+                    expect(
+                        page.get_by_role(
+                            "textbox", name=MEMBER_FOCUS[target], exact=True
+                        )
+                    ).to_be_focused()
                     for key, value in arguments.items():
                         expect(
                             page.get_by_role("textbox", name=f"new.{key}", exact=True)

@@ -224,6 +224,15 @@ RECEIVERS = [
     ),
     ("pathlib", "PurePath", {"args": '["reports","trial.csv"]'}, "reports/trial.csv"),
 ]
+# The initial editor follows the rendered order. A required method argument
+# can precede optional constructor fields, even when those fields have drafts.
+MEMBER_FOCUS = {
+    "date.isoformat": "new.year",
+    "Counter.most_common": "new.iterable",
+    "PurePath.parts": "new.args",
+    "PurePath.suffix": "new.args",
+    "PurePath.with_suffix": "suffix",
+}
 MEMBERS = {
     "date": [("isoformat", {}, "2024-02-29")],
     "Counter": [("most_common", {"n": "1"}, [["red", 2]])],
