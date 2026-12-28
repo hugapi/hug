@@ -75,6 +75,7 @@ def sandbox(launcher, projects, *, scenario="interrupt", chromium=None):
         "page_run": "rehearse_page_run_native.py",
         "numeric_focus": "rehearse_numeric_focus_native.py",
         "section_focus": "rehearse_section_focus_native.py",
+        "shared_child": "rehearse_shared_child_native.py",
         "adaptive_run": "rehearse_adaptive_run_native.py",
         "cross_run": "rehearse_cross_run.py",
         "sqlite": "rehearse_sqlite_native.py",
@@ -132,6 +133,7 @@ def sandbox(launcher, projects, *, scenario="interrupt", chromium=None):
         "page_run",
         "numeric_focus",
         "section_focus",
+        "shared_child",
         "adaptive_run",
         "cross_run",
         "collection_bind",
@@ -188,6 +190,7 @@ def sandbox(launcher, projects, *, scenario="interrupt", chromium=None):
         "adaptive_run",
         "cross_run",
         "section_focus",
+        "shared_child",
         "numeric_focus",
         "module_choices",
     }:
@@ -207,7 +210,7 @@ def sandbox(launcher, projects, *, scenario="interrupt", chromium=None):
         for name in ("rehearse", "rehearse_visual", *helpers):
             mounts.extend(["--ro-bind", HERE / f"{name}.py", f"/trial/{name}.py"])
     if scenario in {"page_run", "cross_run", "section_focus", "numeric_focus"} or (
-        scenario == "adaptive_run" and chromium is not None
+        scenario in {"adaptive_run", "shared_child"} and chromium is not None
     ):
         import greenlet
         import playwright
