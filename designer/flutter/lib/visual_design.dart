@@ -174,19 +174,25 @@ class VisualDesign {
   }
 
   List<String> get members {
-    final names = <String>{};
-    if ((draft['organization']['groups'] as Map).isNotEmpty)
-      for (final section in (source['sections'] as List? ?? [])) {
-        for (final name in section['names']) {
-          names.add('$scope:$name');
-        }
-      }
-    for (final id in (source['targets'] as List? ?? [])) {
-      if (id is String) names.add(id);
-    }
-    names.addAll(tools.keys);
+    final order = <String>{
+      ...(source['targets'] as List? ?? const []).whereType<String>(),
+      ...tools.keys,
+    };
+    final groups = draft['organization']['groups'] as Map;
     final shown = _included(draft);
-    return names.where(shown.contains).toList();
+    if (groups.isEmpty) return order.where(shown.contains).toList();
+
+    // Saved sections omit excluded tools. Rebuild in adaptive::sections
+    // order, skipping hidden tools before grouping and curating afterwards.
+    final omitted = hidden.toSet();
+    final sections = <String?, List<String>>{};
+    for (final id in order) {
+      if (!tools.containsKey(id) || omitted.contains(id)) continue;
+      (sections[groups[id]] ??= []).add(id);
+    }
+    return [
+      for (final section in sections.values) ...section.where(shown.contains),
+    ];
   }
 
   bool get curated => design['members'] != null;

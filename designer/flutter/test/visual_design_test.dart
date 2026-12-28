@@ -49,6 +49,81 @@ Data visualSource() => {
 };
 
 void main() {
+  for (final curated in [false, true]) {
+    test('Restore an implicit tool into its group with curated=$curated', () {
+      final source = jsonDecode(jsonEncode(visualSource())) as Data;
+      source['organization']['groups'] = {
+        create: 'Visitors',
+        exportKey: 'Visitors',
+        result: 'Stock',
+      };
+      if (curated) {
+        source['design']['members'] = [create, result];
+      } else {
+        source['organization']['hidden'] = [exportKey];
+      }
+      source['sections'] = [
+        {
+          'label': 'Visitors',
+          'names': ['create_activity'],
+        },
+        {
+          'label': 'Stock',
+          'names': ['activities'],
+        },
+      ];
+      final model = VisualDesign(source);
+      List<String> order() =>
+          model.preview.map((b) => b['target'] as String).toList();
+      expect(order(), [create, result]);
+      model.exclude(exportKey);
+      expect(order(), [create, exportKey, result]);
+      expect(model.blocks, isEmpty);
+      model.step(redo: false);
+      expect(order(), [create, result]);
+      model.step(redo: true);
+      expect(order(), [create, exportKey, result]);
+      expect(
+        VisualDesign({
+          ...source,
+          'organization': model.draft['organization'],
+          'design': model.design,
+        }).members,
+        order(),
+      );
+    });
+  }
+  test('Only hidden tools lose their place when ordering groups', () {
+    final source = jsonDecode(jsonEncode(visualSource())) as Data;
+    source['organization']['groups'] = {
+      create: 'Visitors',
+      exportKey: 'Visitors',
+    };
+    final model = VisualDesign(source);
+    model.exclude(create);
+    expect(model.members, [result, exportKey]);
+    model.exclude(create);
+    model.curate(true);
+    model.exclude(create);
+    expect(model.members, [exportKey, result]);
+  });
+  test('Restoring a grouped tool keeps its explicit placement before implicit tools', () {
+    final source = visualSource();
+    source['organization']['groups'] = {
+      create: 'Visitors',
+      exportKey: 'Visitors',
+    };
+    source['organization']['hidden'] = [exportKey];
+    source['design']['blocks'] = <Data>[
+      {'kind': 'tool', 'id': 'pinned', 'target': exportKey},
+    ];
+    final model = VisualDesign(source);
+    model.exclude(exportKey);
+    expect(model.preview.map((b) => b['target']), [exportKey, create, result]);
+    expect(model.preview.first['id'], 'pinned');
+    expect(model.blocks, source['design']['blocks']);
+  });
+
   test('Unassigned tools get a distinct group until the last named group is hidden', () {
     final source = visualSource();
     source['organization']['groups'] = {
