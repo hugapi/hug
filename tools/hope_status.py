@@ -64,7 +64,10 @@ def references(row):
             )
         else:
             cls, method = selector.split(".")
-            directory = "browser_tests" if suite == "browser" else "tests"
+            directory = {
+                "browser": "browser_tests",
+                "installed": "(?:tests|flutter)",
+            }.get(suite, "tests")
             ok = (
                 re.fullmatch(directory + r"/test_\w+\.py", name)
                 and method.startswith("test_")
@@ -310,6 +313,18 @@ def verify(row, inputs, wheel):
     revision = subprocess.check_output(
         ["git", "rev-parse", "HEAD"], cwd=ROOT, text=True
     ).strip()
+    changes = subprocess.check_output(
+        [
+            "git",
+            "status",
+            "--porcelain",
+            "--untracked-files=all",
+            "--",
+            *inputs["files"],
+        ],
+        cwd=ROOT,
+        text=True,
+    ).splitlines()
     artifact = {}
     try:
         if row["suite"] in ("installed", "browser"):
@@ -324,6 +339,7 @@ def verify(row, inputs, wheel):
         "inputs": inputs,
         "verifier_sha256": digest(Path(__file__).read_bytes()),
         "revision": revision,
+        "working_tree_changes": changes,
         "artifact": artifact,
         "platform": platform.platform(),
         "python": sys.version,
@@ -403,7 +419,16 @@ def evaluate(row, proposal, args, *, execute):
     if not row["tests"] and (row["suite"] != "manual" or receipt is None):
         return row["state"], None, ""
     if execute and row["tests"]:
+        previous = receipt
         receipt = verify(row, inputs, args.wheel)
+        if receipt["state"] != PASS and previous:
+            if previous.get("state") == PASS and valid_metadata(previous):
+                receipt["last_pass"] = {
+                    k: previous[k]
+                    for k in ("revision", "observed", "artifact", "inputs")
+                }
+            elif previous.get("last_pass"):
+                receipt["last_pass"] = previous["last_pass"]
         path.parent.mkdir(parents=True, exist_ok=True)
         with tempfile.NamedTemporaryFile(
             "w", dir=path.parent, delete=False, encoding="utf8"
@@ -466,8 +491,20 @@ def dashboard(report):
             if receipt
             else "No receipt"
         )
+        if receipt.get("working_tree_changes"):
+            evidence += "<br>Local changes · " + escape(
+                ", ".join(receipt["working_tree_changes"])
+            )
         if receipt.get("artifact"):
             evidence += "<br>" + escape(encode(receipt["artifact"]))
+        if receipt.get("last_pass"):
+            last = receipt["last_pass"]
+            evidence += (
+                "<br>Previous pass · "
+                + escape(last["observed"])
+                + " · "
+                + escape(last["revision"])
+            )
         if receipt.get("manual"):
             evidence += "<br>" + escape(encode(receipt["manual"]))
         state = escape(row["state"])
@@ -748,8 +785,11 @@ def main():
     for key, proposal in inventory.items():
         selected = [r for r in mappings if r["hope"] == key]
         sections = {r["section"] for r in selected}
+        displayed = [r for r in rows if r["hope"] == key]
         coverage[key] = {
             "mapped": len(selected),
+            "automated": sum(bool(r["tests"]) for r in selected),
+            "selection": dict(Counter(r["state"] for r in displayed)),
             "unmapped_sections": [s for s in proposal["sections"] if s not in sections],
         }
     report = {
@@ -770,6 +810,15 @@ def main():
         "requirements": rows,
         "unmapped": sorted(inventory.keys() - {row["hope"] for row in mappings}),
         "summary": dict(Counter(r["state"] for r in rows)),
+        "environments": {
+            "checkout": "Python 3.11+ and a trusted Git checkout",
+            "installed": "Matching installed Hug wheel with its CLI beside the interpreter. See selected test and receipt for optional dependencies.",
+            "browser": "Matching installed Hug, Python Playwright and Chromium",
+            "rust": "Cargo with locked dependencies available offline",
+            "flutter": "Flutter SDK and prepared fonts and packages in flutter/",
+            "manual": "Named observer, exact artifact and retained attachment",
+            "review": "Architectural review without automated execution",
+        },
     }
     if args.html:
         args.html.parent.mkdir(parents=True, exist_ok=True)
@@ -779,6 +828,8 @@ def main():
     else:
         for r in rows:
             print(r["id"], r["state"], r["change"], r["description"], r["reason"])
+            if r["state"] != PASS and r["gap"]:
+                print("   ", r["gap"])
         print(
             len(inventory),
             "proposals including drafts. Unmapped:",

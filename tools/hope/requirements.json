@@ -2622,6 +2622,343 @@
     "gap": "Widget interaction only."
   },
   {
+    "id": "336-interrupt",
+    "hope": "336",
+    "section": "Interaction contract",
+    "area": "Terminal",
+    "category": "normative",
+    "description": "Discard terminal references and grants on Stop without replay.",
+    "source": [
+      "python/hug/_tui_objects.py"
+    ],
+    "suite": "installed",
+    "tests": [
+      "tests/test_terminal_workspace.py::TerminalWorkspace.test_stop_discards_all_approvals_and_objects_without_replay"
+    ],
+    "gap": "Controller test with a simulated worker."
+  },
+  {
+    "id": "336-conversion",
+    "hope": "336",
+    "section": "Interaction contract",
+    "area": "Terminal",
+    "category": "normative",
+    "description": "Require an explicit choice to consume or decode terminal values.",
+    "source": [
+      "python/hug/_tui_objects.py"
+    ],
+    "suite": "installed",
+    "tests": [
+      "tests/test_terminal_workspace.py::TerminalWorkspace.test_take_and_decode_are_deliberate"
+    ],
+    "gap": "Controller fixture only."
+  },
+  {
+    "id": "319-export",
+    "hope": "319",
+    "section": "Show the consequences of a change",
+    "area": "Review",
+    "category": "normative",
+    "description": "Review generated wrappers and exported Python without running or copying inputs.",
+    "source": [
+      "python/hug/_review.py",
+      "python/hug/_review_changes.py"
+    ],
+    "suite": "installed",
+    "tests": [
+      "tests/test_review_changes.py::ApplicationReview.test_wrapper_and_source_export_review_never_runs_or_copies_inputs"
+    ],
+    "gap": ""
+  },
+  {
+    "id": "319-placement",
+    "hope": "319",
+    "section": "Review affected placements",
+    "area": "Review",
+    "category": "normative",
+    "description": "Preserve source changes in review when a presentation is stale.",
+    "source": [
+      "python/hug/_review.py",
+      "python/hug/_review_changes.py"
+    ],
+    "suite": "installed",
+    "tests": [
+      "tests/test_review_changes.py::ApplicationReview.test_stale_presentation_keeps_the_source_diff"
+    ],
+    "gap": ""
+  },
+  {
+    "id": "319-stub",
+    "hope": "319",
+    "section": "Evidence and reporting",
+    "area": "Review",
+    "category": "normative",
+    "description": "Expose a changed stub and ignore line-only movement.",
+    "source": [
+      "python/hug/_review.py",
+      "python/hug/_review_changes.py"
+    ],
+    "suite": "installed",
+    "tests": [
+      "tests/test_review_changes.py::ApplicationReview.test_stub_only_edit_and_line_move"
+    ],
+    "gap": ""
+  },
+  {
+    "id": "333-receiver",
+    "hope": "333",
+    "section": "Prove both directions",
+    "area": "Studio",
+    "category": "guidance",
+    "description": "Reopen a generated method while preserving receiver and examples.",
+    "source": [
+      "designer/tools/check_form.py",
+      "python/hug/_adapt.py"
+    ],
+    "suite": "installed",
+    "tests": [
+      "tests/test_studio_compatibility.py::StudioCompatibility.test_generated_method_reopens_without_rewriting_receiver_or_examples"
+    ],
+    "gap": "Requires a compatible Studio wheel."
+  },
+  {
+    "id": "328-constructors",
+    "hope": "328",
+    "section": "One reviewed call at a time",
+    "area": "Callables",
+    "category": "normative",
+    "description": "Keep reviewed in-memory constructors distinct from unreviewed neighbors.",
+    "source": [
+      "python/hug/_eligibility.py",
+      "python/hug/_stdlib_inputs.py"
+    ],
+    "suite": "installed",
+    "tests": [
+      "tests/test_stdlib_workflows.py::StdlibWorkflows.test_reviewed_constructors_and_neighbors"
+    ],
+    "gap": ""
+  },
+  {
+    "id": "328-ranges",
+    "hope": "328",
+    "section": "One reviewed call at a time",
+    "area": "Callables",
+    "category": "normative",
+    "description": "Reject bad ranges and oversized inputs in reviewed standard operations.",
+    "source": [
+      "python/hug/_eligibility.py",
+      "python/hug/_stdlib_inputs.py"
+    ],
+    "suite": "installed",
+    "tests": [
+      "tests/test_stdlib_workflows.py::StdlibWorkflows.test_bad_ranges_and_oversized_inputs"
+    ],
+    "gap": ""
+  },
+  {
+    "id": "328-encoding",
+    "hope": "328",
+    "section": "One reviewed call at a time",
+    "area": "Callables",
+    "category": "normative",
+    "description": "Keep standard text transforms on the selected fixed encoding.",
+    "source": [
+      "python/hug/_eligibility.py",
+      "python/hug/_stdlib_inputs.py"
+    ],
+    "suite": "installed",
+    "tests": [
+      "tests/test_stdlib_workflows.py::StdlibWorkflows.test_fixed_encoding"
+    ],
+    "gap": ""
+  },
+  {
+    "id": "330-stop",
+    "hope": "330",
+    "section": "Commands and boundaries",
+    "area": "Bridge",
+    "category": "normative",
+    "description": "Stop a pending Flutter action while preserving reply order.",
+    "source": [
+      "flutter/runtime.py"
+    ],
+    "suite": "installed",
+    "tests": [
+      "flutter/test_runtime.py::ExplorerPipe.test_stop_interrupts_the_pending_call_and_preserves_reply_order"
+    ],
+    "gap": "Simulated pipe, no graphical window."
+  },
+  {
+    "id": "330-private",
+    "hope": "330",
+    "section": "Which side enforces a rule?",
+    "area": "Bridge",
+    "category": "normative",
+    "description": "Enable the private workspace only by selection and serialize entry.",
+    "source": [
+      "python/hug/_flutter_explorer.py"
+    ],
+    "suite": "installed",
+    "tests": [
+      "flutter/test_explorer_session.py::ExplorerSessionTests.test_workspace_is_explicit_private_and_shares_the_invocation_lock"
+    ],
+    "gap": "Python bridge with a simulated worker."
+  },
+  {
+    "id": "330-interrupt",
+    "hope": "330",
+    "section": "Which side enforces a rule?",
+    "area": "Bridge",
+    "category": "normative",
+    "description": "Permit only explicit Stop while an action is active.",
+    "source": [
+      "python/hug/_flutter_explorer.py"
+    ],
+    "suite": "installed",
+    "tests": [
+      "flutter/test_explorer_session.py::ExplorerSessionTests.test_only_explicit_stop_can_interrupt_an_invocation"
+    ],
+    "gap": "Python bridge with a simulated worker."
+  },
+  {
+    "id": "329-switch",
+    "hope": "329",
+    "section": "Open the application",
+    "area": "Bridge",
+    "category": "normative",
+    "description": "Change catalog through package metadata without invoking a workspace action.",
+    "source": [
+      "python/hug/_flutter_explorer.py",
+      "python/hug/_distributions.py"
+    ],
+    "suite": "installed",
+    "tests": [
+      "flutter/test_explorer_session.py::ExplorerSessionTests.test_switch_reads_only_static_package_metadata"
+    ],
+    "gap": "Python bridge test."
+  },
+  {
+    "id": "304-live-form",
+    "hope": "304",
+    "section": "What the plan knows",
+    "area": "Callables",
+    "category": "normative",
+    "description": "Describe constructor controls without transferring grants to methods.",
+    "source": [
+      "python/hug/_object_description.py",
+      "python/hug/_objects.py"
+    ],
+    "suite": "installed",
+    "tests": [
+      "tests/test_object_description.py::FormTests.test_form_and_grant_lifetime"
+    ],
+    "gap": ""
+  },
+  {
+    "id": "304-inherited-overloads",
+    "hope": "304",
+    "section": "What the plan knows",
+    "area": "Callables",
+    "category": "normative",
+    "description": "Preserve overload alternatives and inherited method evidence.",
+    "source": [
+      "python/hug/_object_description.py",
+      "python/hug/_objects.py"
+    ],
+    "suite": "installed",
+    "tests": [
+      "tests/test_object_description.py::FormTests.test_overloads_and_inherited_methods"
+    ],
+    "gap": ""
+  },
+  {
+    "id": "328-object-revision",
+    "hope": "328",
+    "section": "Find the right code",
+    "area": "Discovery",
+    "category": "normative",
+    "description": "Reject changed catalog selections before importing.",
+    "source": [
+      "python/hug/_object_description.py",
+      "python/hug/_objects.py",
+      "python/hug/_installed.py"
+    ],
+    "suite": "installed",
+    "tests": [
+      "tests/test_object_description.py::CatalogTests.test_static_discovery_and_stale_selection_before_import"
+    ],
+    "gap": ""
+  },
+  {
+    "id": "328-object-shadow",
+    "hope": "328",
+    "section": "Find the right code",
+    "area": "Discovery",
+    "category": "normative",
+    "description": "Refuse shadowed selections before loading a module.",
+    "source": [
+      "python/hug/_object_description.py",
+      "python/hug/_objects.py",
+      "python/hug/_installed.py"
+    ],
+    "suite": "installed",
+    "tests": [
+      "tests/test_object_description.py::CatalogTests.test_shadowing_refused_before_import"
+    ],
+    "gap": ""
+  },
+  {
+    "id": "interactive-python-objects-descriptions",
+    "hope": "interactive-python-objects",
+    "section": "Review and display",
+    "area": "Objects",
+    "category": "normative",
+    "description": "Describe live methods without invoking properties, binding descriptors or evaluating annotations.",
+    "source": [
+      "python/hug/_object_description.py",
+      "python/hug/_objects.py"
+    ],
+    "suite": "installed",
+    "tests": [
+      "tests/test_object_description.py::CatalogTests.test_inert_method_descriptions"
+    ],
+    "gap": ""
+  },
+  {
+    "id": "interactive-python-objects-effect-form",
+    "hope": "interactive-python-objects",
+    "section": "Review and display",
+    "area": "Authority",
+    "category": "normative",
+    "description": "Keep one-time approval consistent between the form and execution.",
+    "source": [
+      "python/hug/_object_description.py",
+      "python/hug/_objects.py"
+    ],
+    "suite": "installed",
+    "tests": [
+      "tests/test_object_description.py::FormTests.test_effects_share_enforcement"
+    ],
+    "gap": ""
+  },
+  {
+    "id": "interactive-python-objects-selected",
+    "hope": "interactive-python-objects",
+    "section": "Review and display",
+    "area": "Authority",
+    "category": "normative",
+    "description": "Limit explicit dynamic exports to one-time approval.",
+    "source": [
+      "python/hug/_object_description.py",
+      "python/hug/_objects.py"
+    ],
+    "suite": "installed",
+    "tests": [
+      "tests/test_object_description.py::CatalogTests.test_explicit_dynamic_export_is_once_only"
+    ],
+    "gap": ""
+  },
+  {
     "id": "0-index",
     "hope": "0",
     "section": "Reading the record",

@@ -98,7 +98,12 @@ class Evidence(unittest.TestCase):
         self.assertEqual(
             self.state("--changed", "--baseline", "baseline", code=1), "Stale evidence"
         )
-        self.assertEqual(self.state("--verify", code=1), "Failed")
+        failure = self.check("--verify", code=1)["requirements"][0]
+        self.assertEqual(failure["state"], "Failed")
+        self.assertEqual(
+            failure["receipt"]["last_pass"]["revision"],
+            report["requirements"][0]["receipt"]["revision"],
+        )
         self.impl.write_text("def double(x): return x*2")
         self.test.write_text(
             SOURCE.replace(
