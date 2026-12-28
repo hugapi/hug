@@ -70,25 +70,8 @@ double hugSiteSpacing(Map<String, dynamic> style) => switch (style['spacing']) {
 };
 
 /// Apply validated site settings without overriding high-contrast colors.
-ThemeData hugSiteTheme(BuildContext context, Map<String, dynamic> style) {
-  final current = Theme.of(context);
-  final accent = style['accent'];
-  final theme = accent is String && !MediaQuery.highContrastOf(context)
-      ? HugAppearance.siteAccent(context, accent)
-      : current;
-  final text = theme.textTheme;
-  return theme.copyWith(
-    textTheme: switch (style['font']) {
-      'mono' => text.apply(fontFamily: 'monospace'),
-      'serif' => text.apply(fontFamily: 'serif'),
-      'serif-headings' => text.copyWith(
-        headlineMedium: text.headlineMedium?.copyWith(fontFamily: 'serif'),
-        headlineSmall: text.headlineSmall?.copyWith(fontFamily: 'serif'),
-      ),
-      _ => text,
-    },
-  );
-}
+ThemeData hugSiteTheme(BuildContext context, Map<String, dynamic> style) =>
+    HugAppearance.siteTheme(context, style);
 
 /// A single authored row. The live page owns any edit action separately.
 class HugRecordFields extends StatelessWidget {

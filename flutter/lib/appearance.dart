@@ -5,29 +5,38 @@ import 'controls.dart';
 
 typedef _Data = Map<String, dynamic>;
 
+/// Ordered from general to specific within one validated scope. Studio
+/// uses this same order to explain the declarations behind each property.
+List<String> matchingAppearanceRules(Iterable<String> keys, Set<String> axes) {
+  final matches = <({String key, int specificity})>[];
+  for (final key in keys) {
+    final parts = key == 'shared' ? <String>[] : key.split('+');
+    if (parts.every(axes.contains)) {
+      matches.add((key: key, specificity: parts.length));
+    }
+  }
+  matches.sort((a, b) => a.specificity.compareTo(b.specificity));
+  return [for (final match in matches) match.key];
+}
+
 /// Only validated presentation values. A narrow editor can show a wide app,
 /// and a web editor can simulate a native target without changing logic.
 Map<String, dynamic> resolveAppearance(
   List<Map<String, dynamic>> scopes,
   Set<String> axes,
 ) {
-  final output = <_Entry>[];
-  final properties = <_Entry>[];
+  final output = <String, dynamic>{};
   for (final layer in scopes) {
     final rules = layer['rules'] as Map;
-    properties.clear();
-    for (final key in rules.keys.cast<String>()) {
-      final parts = key == 'shared' ? <String>[] : key.split('+');
-      if (!parts.every(axes.contains)) continue;
-      properties.add((specificity: parts.length, style: rules[key] as _Data));
+    for (final key in matchingAppearanceRules(
+      rules.keys.cast<String>(),
+      axes,
+    )) {
+      output.addAll(rules[key] as _Data);
     }
-    properties.sort((a, b) => a.specificity.compareTo(b.specificity));
-    output.addAll(properties);
   }
-  return {for (final e in output) ...e.style};
+  return output;
 }
-
-typedef _Entry = ({int specificity, _Data style});
 
 class _Resolved extends InheritedWidget {
   const _Resolved(this.base, this.axes, this.tokens, {required super.child});
@@ -37,6 +46,24 @@ class _Resolved extends InheritedWidget {
   @override
   bool updateShouldNotify(_Resolved old) =>
       old.base != base || old.axes != axes || old.tokens != tokens;
+}
+
+// The site wraps a resolved page in a Theme. Keep its unscaled input and
+// sparse declarations available to the next placement, even on a page that
+// has no appearance layers of its own.
+class _SiteStyle extends ThemeExtension<_SiteStyle> {
+  const _SiteStyle(this.base, this.tokens);
+  final ThemeData base;
+  final _Data tokens;
+
+  ThemeData attach(ThemeData theme) =>
+      theme.copyWith(extensions: [...theme.extensions.values, this]);
+
+  @override
+  _SiteStyle copyWith() => this;
+  @override
+  _SiteStyle lerp(_SiteStyle? other, double t) =>
+      other == null || t < .5 ? this : other;
 }
 
 class HugAppearance extends StatelessWidget {
@@ -70,7 +97,9 @@ class HugAppearance extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final outer = context.dependOnInheritedWidgetOfExactType<_Resolved>();
-    final base = outer?.base ?? Theme.of(context);
+    final theme = Theme.of(context);
+    final site = theme.extension<_SiteStyle>();
+    final base = outer?.base ?? site?.base ?? theme;
     final axes =
         outer?.axes ??
         {
@@ -82,6 +111,7 @@ class HugAppearance extends StatelessWidget {
     final tokens = <String, dynamic>{
       ...?outer?.tokens,
       ...resolveAppearance((layers ?? const []).cast<_Data>(), axes),
+      ...?site?.tokens,
     };
     final resolved = _resolveTheme(context, base, tokens);
     return _Resolved(
@@ -89,7 +119,7 @@ class HugAppearance extends StatelessWidget {
       axes,
       tokens,
       child: Theme(
-        data: resolved,
+        data: site?.attach(resolved) ?? resolved,
         child: DefaultTextStyle.merge(
           style: resolved.textTheme.bodyMedium,
           child: child,
@@ -98,13 +128,21 @@ class HugAppearance extends StatelessWidget {
     );
   }
 
-  /// Rebuild from the unscaled base so the site replaces only the accent.
-  static ThemeData siteAccent(BuildContext context, String accent) {
+  /// Authored site settings take precedence over page and control rules.
+  static ThemeData siteTheme(BuildContext context, Map<String, dynamic> style) {
+    final current = Theme.of(context);
+    final tokens = <String, dynamic>{
+      if (style['accent'] is String) 'accent': style['accent'],
+      if (const {'system', 'mono', 'serif'}.contains(style['font']))
+        'font': style['font'],
+      if (style['font'] == 'serif-headings') 'serifHeadings': true,
+    };
+    if (tokens.isEmpty) return current;
     final outer = context.dependOnInheritedWidgetOfExactType<_Resolved>();
-    return _resolveTheme(context, outer?.base ?? Theme.of(context), {
-      ...?outer?.tokens,
-      'accent': accent,
-    });
+    final base =
+        outer?.base ?? current.extension<_SiteStyle>()?.base ?? current;
+    final theme = _resolveTheme(context, base, {...?outer?.tokens, ...tokens});
+    return _SiteStyle(base, tokens).attach(theme);
   }
 
   static ThemeData _resolveTheme(
@@ -140,11 +178,18 @@ class HugAppearance extends StatelessWidget {
         )?.scriptCategory ??
         ScriptCategory.englishLike;
     final geometry = theme.typography.geometryThemeFor(category);
-    final sized = factor == 1.0 ? theme : ThemeData.localize(theme, geometry);
+    // Keep TextStyle.inherit stable when a resize crosses 100% scale.
+    final sized = ThemeData.localize(theme, geometry);
     var text = sized.textTheme.apply(
       fontFamily: family,
       fontSizeFactor: factor,
     );
+    if (tokens['serifHeadings'] == true) {
+      text = text.copyWith(
+        headlineMedium: text.headlineMedium?.copyWith(fontFamily: 'serif'),
+        headlineSmall: text.headlineSmall?.copyWith(fontFamily: 'serif'),
+      );
+    }
     // Unset retains the role-specific weights in hugTheme (including bold
     // headings). An explicit normal also cancels a parent's bold setting.
     if (tokens['emphasis'] case final String emphasis) {

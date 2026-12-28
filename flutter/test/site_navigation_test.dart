@@ -2,11 +2,167 @@ import 'dart:async';
 
 import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
+import 'package:hug_flutter/appearance.dart';
 import 'package:hug_flutter/application.dart';
 import 'package:hug_flutter/controls.dart';
 import 'package:material_ui/material_ui.dart';
 
 void main() {
+  void sitePriority(bool pageLayer, String? font) {
+    testWidgets(
+      'authored site wins over keyed form overrides, page layer $pageLayer, font $font',
+      (t) async {
+        t.view.devicePixelRatio = 1;
+        t.view.physicalSize = const Size(900, 900);
+        addTearDown(t.view.reset);
+        final messages = <String>[];
+        await t.pumpWidget(
+          Application(
+            request: (message) async {
+              messages.add(message['action']);
+              return {
+                'navigation': {
+                  'route': '/',
+                  'view': 'first',
+                  'back': false,
+                  'menu': [],
+                  'theme': {'accent': '#245c90', 'font': font},
+                },
+                'root': {
+                  'kind': 'column',
+                  if (pageLayer)
+                    'appearance': [
+                      {
+                        'rules': {
+                          'shared': {
+                            'scale': 150,
+                            'density': 'compact',
+                            'accent': '#203040',
+                            'font': 'mono',
+                          },
+                        },
+                      },
+                    ],
+                  'children': [
+                    {'kind': 'heading', 'text': 'Workspace', 'level': 1},
+                    {
+                      'kind': 'form',
+                      'id': 'save',
+                      'title': 'New',
+                      'button': 'Record',
+                      'fields': [
+                        {'name': 'note', 'kind': 'str'},
+                      ],
+                      'style': {
+                        'shared': {'radius': 3},
+                        'narrow': {'accent': '#aa3300', 'font': 'serif'},
+                      },
+                    },
+                  ],
+                },
+              };
+            },
+          ),
+        );
+        await t.pumpAndSettle();
+        await t.enterText(find.byType(TextField), 'Clay');
+        for (final width in [900.0, 390.0, 900.0]) {
+          t.view.physicalSize = Size(width, 900);
+          await t.pumpAndSettle();
+          final heading = Theme.of(t.element(find.text('Workspace')));
+          final form = Theme.of(t.element(find.byType(TextField)));
+          final base = Theme.of(t.element(find.byType(Scaffold).first));
+          expect(form.colorScheme, heading.colorScheme);
+          expect(
+            form.colorScheme,
+            hugTheme(
+              base.brightness,
+              accent: const Color(0xff245c90),
+            ).colorScheme,
+          );
+          final system = base.textTheme.bodyMedium!.fontFamily;
+          final inherited = pageLayer ? 'monospace' : system;
+          expect(form.textTheme.bodyMedium!.fontFamily, switch (font) {
+            'mono' => 'monospace',
+            'system' => system,
+            _ => width < 600 ? 'serif' : inherited,
+          });
+          expect(
+            form.visualDensity,
+            pageLayer ? VisualDensity.compact : base.visualDensity,
+          );
+          expect(
+            form.textTheme.bodyMedium!.fontSize,
+            base.textTheme.bodyMedium!.fontSize! * (pageLayer ? 1.5 : 1),
+          );
+          expect(
+            (form.inputDecorationTheme.border as OutlineInputBorder)
+                .borderRadius,
+            BorderRadius.circular(3),
+          );
+          expect(
+            t.widget<TextField>(find.byType(TextField)).controller!.text,
+            'Clay',
+          );
+        }
+        expect(messages, ['open']);
+      },
+    );
+  }
+
+  for (final pageLayer in [false, true]) {
+    for (final font in ['mono', 'system', null]) {
+      sitePriority(pageLayer, font);
+    }
+  }
+
+  testWidgets(
+    'nested preview keeps the site accent and applies serif only to headings',
+    (t) async {
+      const site = {'accent': '#245c90', 'font': 'serif-headings'};
+      await t.pumpWidget(
+        MaterialApp(
+          theme: hugTheme(Brightness.dark),
+          home: HugAppearance(
+            layers: const [],
+            child: Builder(
+              builder: (context) => Theme(
+                data: hugSiteTheme(context, site),
+                child: const HugAppearance(
+                  layers: [
+                    {
+                      'rules': {
+                        'shared': {'radius': 3},
+                      },
+                    },
+                  ],
+                  child: HugAppearance(
+                    layers: [
+                      {
+                        'rules': {
+                          'shared': {'accent': '#aa3300', 'font': 'mono'},
+                        },
+                      },
+                    ],
+                    child: Text('Body'),
+                  ),
+                ),
+              ),
+            ),
+          ),
+        ),
+      );
+      final theme = Theme.of(t.element(find.text('Body')));
+      expect(theme.textTheme.headlineMedium!.fontFamily, 'serif');
+      expect(theme.textTheme.headlineSmall!.fontFamily, 'serif');
+      expect(theme.textTheme.bodyMedium!.fontFamily, 'monospace');
+      expect(
+        theme.colorScheme,
+        hugTheme(Brightness.dark, accent: const Color(0xff245c90)).colorScheme,
+      );
+    },
+  );
+
   for (final (spacing, expected) in [
     (null, 37.0),
     ('compact', 10.0),
@@ -93,7 +249,12 @@ void main() {
                   expect(preview.textTheme.headlineMedium?.fontFamily, 'serif');
                   expect(
                     preview.textTheme.bodyMedium,
-                    expected.textTheme.bodyMedium,
+                    ThemeData.localize(
+                      expected,
+                      expected.typography.geometryThemeFor(
+                        MaterialLocalizations.of(context).scriptCategory,
+                      ),
+                    ).textTheme.bodyMedium,
                   );
                   return const SizedBox.shrink();
                 },
