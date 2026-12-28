@@ -29,6 +29,25 @@ Existing files and destination links are refused. Preview and save each
 read the current declarations. Check the saved file again if dependencies
 or stubs changed between commands.
 
+## Recover a visual draft
+
+Open `hug web idna.encode` and choose **Adapt as Python**. Select
+**Decode ASCII**, then try **Expose required inputs only**. In the title
+bar, **Undo last change** restores the optional inputs and any JSON
+selections they had. **Redo last change** reapplies the change. The editor
+keeps one step, grouping consecutive edits to the same field. Making a
+new change clears redo.
+
+Choose **Preview Python** to check the source. **Edit choices** or Escape
+returns to the draft. **Undo edits** restores all choices from that preview.
+Preview again before saving. Back leaves the editor and discards the draft.
+
+**Save new file** refuses an existing filename. If someone created the
+file while you were reviewing, choose **Edit choices**, enter another name
+and preview again. Undo never changes a saved file. **Reopen saved Python**
+shows the reviewed source only while the file still matches. If you edited
+it by hand, inspect those changes in your local editor.
+
 ## Choose conversions in a terminal
 
 In an empty directory try `hug adapt idna.encode --guide`. Read the
