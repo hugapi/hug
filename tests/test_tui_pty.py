@@ -66,6 +66,25 @@ class Terminal(unittest.TestCase):
             self.pending += os.read(self.master, 65536)
         self.pending = self.pending.partition(text.encode())[2]
 
+    @unittest.skipUnless(importlib.util.find_spec("PIL"), "requires Pillow")
+    def test_postcard_proof_list_and_scrolled_result(self):
+        source = Path(__file__).resolve().parents[1] / "examples/postcards/cards.py"
+        with self.launch("cards.py:proof", files={"cards.py": source.read_text()}):
+            self.expect("Colors")
+            self.send("\t\r")
+            self.expect("Add item")
+            for index, color in enumerate(("red", "lime", "blue")):
+                self.send("\t" * index + "\r" + color + "\r")
+                self.expect(color)
+            self.send("\t" * 4 + "\r")  # Use this list.
+            self.expect("Reset Colors")
+            self.send("\t\t\r")  # Skip Reset and run Proof.
+            self.expect('"level": 29')
+            self.expect('"level": 150')
+            self.send("\x1bOF")  # End reveals the last swatch at 80 x 24.
+            self.expect('"level": 76')
+            self.send("q")
+
     def test_shipping_resize_in_editor_and_toggle(self):
         source = (
             "def calculate_shipping(weight: float, international: bool = False):\n"

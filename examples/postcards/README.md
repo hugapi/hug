@@ -65,3 +65,29 @@ answer. The terminal and Flutter checks use sessions. They give no evidence
 about screen layout, keyboard use or accessibility. See the
 [fixture guide](../../docs/fixtures.md) for evidence types, optional
 rendered HTML checks and how to rerun one reviewed adapter.
+
+## Check the rendered proof separately
+
+Try `hug tui cards.py:proof`, `hug ui cards.py:proof` or
+`hug web cards.py:proof`. Add three Colors entries and fill them with
+`red`, `lime` and `blue` in order. In the terminal, choose **Use this list**
+before selecting **Proof**. Press End to see the last swatch on a short
+screen. In a graphical form, use **Add item to Colors** three times
+before entering the values. Check the levels against the fixture.
+
+From a source checkout on Linux, set `HUG` to the absolute path of the
+installed executable. Use a Python environment with Playwright and
+Chromium for the browser check. The native driver requires system Python
+with AT-SPI, KWin Wayland and Spectacle. It starts a private display.
+Both graphical checks save a screenshot to a new directory.
+
+```sh
+python -IB flutter/check_postcards.py "$HUG" web-proof
+/usr/bin/python3 -IB flutter/check_postcards.py --native "$HUG" native-proof
+python -IB -m unittest discover -s tests -p test_tui_pty.py -k postcard
+```
+
+Use the installed Hug interpreter for the terminal test. It sends real
+keys through a pseudo-terminal and checks the result after scrolling.
+See [the regression drill](../../benchmarks/ecosystem/README.md#seven-adapter-regressions)
+for separate per-adapter JSON reports.
