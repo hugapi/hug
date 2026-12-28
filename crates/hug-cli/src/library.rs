@@ -17,6 +17,8 @@ pub struct Selection {
     pub catalog: Catalog,
 }
 
+pub(super) const NOT_FOUND: &str = "No matching public module or callable on disk. Check the interpreter or use hug library MODULE --root DIRECTORY. For built-in modules, see --builtins in hug library --help.";
+
 const MAX_BROWSE_REVIEWS: usize = 128;
 
 // A source refusal also applies to reviewed launches through other clients.
@@ -408,9 +410,7 @@ fn select_using(
         roots.extend(extra.into_iter().filter(|r| r.path != project));
     }
     let mut matches = roots.into_iter().filter_map(|r| lookup(r, target).ok());
-    let first = matches.next().ok_or(
-        "No matching public module or callable on disk. Check the interpreter or use hug library MODULE --root DIRECTORY. For built-in modules, see --builtins in hug library --help.",
-    )?;
+    let first = matches.next().ok_or(NOT_FOUND)?;
     if let Some(other) = matches.next() {
         return Err(format!(
             "Ambiguous library origin in {} and {}. Choose --library-root DIRECTORY for forms or --root DIRECTORY for hug library.",

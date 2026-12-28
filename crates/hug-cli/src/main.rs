@@ -577,7 +577,8 @@ fn dispatch() -> Result<u8, String> {
                         && types.is_empty()
                         && (target == "stdlib"
                             || selection.as_ref().is_ok_and(|s| s.kind() == "stdlib")
-                            || (selection.is_err() && flutter::standard_module(&target)?))
+                            || (selection.as_ref().is_err_and(|e| e == library::NOT_FOUND)
+                                && flutter::standard_module(&target)?))
                     {
                         let options = env::args().skip(2).filter(|s| s != "--native");
                         return flutter::launch(action == "web", options);
