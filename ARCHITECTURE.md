@@ -312,3 +312,23 @@ through resource teardown. Graceful shutdown checks socket identity
 relative to the original directory before unlinking. This assumes trusted
 ancestors and no concurrent path replacement by the same user.
 See [the exercise and operating limits](docs/proxy.md).
+
+## Private object interactions
+
+A local explorer host owns a lazy Workspace. A private socket carries
+bounded JSON between the host and one child interpreter. ObjectSession
+alone resolves handles to values. Calls are serialized. Workspace stop
+discards the child and all bindings. A timeout never queues a retry.
+The host writes a reviewed source export only after checking the preview
+digest and opening a new file exclusively in the launch folder.
+
+The shared catalog describes declarations before import. The worker
+checks the selected source and overload again at execution. A live
+binding can supply additional method evidence. Attribute evaluation
+requires an explicit call. The private renderer receives bounded snapshots.
+Public HTTP and MCP handlers still require selected operations and a public
+data projection. A live reference has no public record shape.
+
+See [working draft decisions](docs/hope-reconciliation.md) and
+[interactive use](docs/objects.md). The worker separates lifetime and
+cancellation. Only run code trusted with the current user's permissions.

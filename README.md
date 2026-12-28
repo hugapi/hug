@@ -29,6 +29,18 @@ For a guided run, start with [the first five minutes](docs/first-minutes.md).
 To build a picker, use [the explorer catalog](docs/library-api.md) from
 Python or run `hug library statistics`.
 
+## Keep the result
+
+With Pillow installed, try `hug ui PIL.Image.new`. Enter `RGB`,
+`[640, 480]` and `blue`, then choose **Open inputs in Objects**.
+Review the call, keep the image and resize a copy. Select either result
+to continue. **Export Python** gives you the calls in a file you can edit.
+
+Follow [one image through the workspace](docs/objects.md), including
+terminal controls, a table example and a fresh Python run. Check the
+[proposal verification guide](docs/hope-verification.md) for the
+evidence behind the implementation.
+
 ## Start with a library
 
 In an empty directory, try `hug inspect statistics.mean` followed by

@@ -1,5 +1,13 @@
 # Implementation status
 
+**28 December 2026 · [Local object sessions](docs/objects.md).**
+The development branch adds reviewed constructors, retained results,
+method calls, bounded previews, explicit conversions and Python export.
+Desktop, browser and terminal clients share a private worker. A reset
+discards the current objects. Unreviewed inputs, unsupported call shapes
+and ambiguous declarations can require a handwritten wrapper.
+See [proposal status](docs/hope-verification.md) for verification steps.
+
 **28 December 2026 · [Terminal explorer](docs/terminal-explorer.md).**
 Typing filters module and declaration lists immediately. Reviewed standard
 library calls run after an explicit Run action. Installed code still needs

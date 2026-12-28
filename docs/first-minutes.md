@@ -20,6 +20,9 @@ enter `81` in **x** and select **Run**. Look for `9.0`. Browsing reads
 descriptions. Run imports the module and executes Python on your computer.
 Some entries are read-only. Close the window to return to your shell.
 
+For a second exercise with an installed library, try the
+[image and object walkthrough](objects.md).
+
 ## Write the function
 
 Save this as `file.py` in `hello`. You don't need a project generator,
