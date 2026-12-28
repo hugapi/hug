@@ -6,6 +6,7 @@ void main() {
   late List<Data> requests;
   late List<Data> objects;
   Data? preview;
+  bool failed = false;
   Future<Data> request(Data message) async {
     if (message['action'] == 'open') {
       return {
@@ -15,6 +16,9 @@ void main() {
     expect(message['action'], 'workspace');
     final command = message['request'] as Data;
     requests.add(command);
+    if (failed && command['op'] == 'source' && command['prefix'] != true) {
+      return {'ok': false, 'error': 'A call failed.', 'recoverable': true};
+    }
     Data? result;
     switch (command['op']) {
       case 'describe':
@@ -51,6 +55,7 @@ void main() {
             ],
             'revision': 'r1',
             'requires_once': name == 'save',
+            'replay': name == 'save' ? 'consequential' : 'unknown',
             'has_grant': false,
           },
         };
@@ -98,6 +103,14 @@ void main() {
       'result': ?result,
       if (command['op'] == 'history')
         'history': [
+          if (failed)
+            {
+              'label': 'image1',
+              'callable': 'image0.resize',
+              'status': 'failed',
+              'exception': 'TypeError',
+              'replay': 'unknown',
+            },
           {
             'label': 'image0',
             'callable': 'PIL.Image.new',
@@ -131,6 +144,7 @@ void main() {
   Future<void> start(WidgetTester tester) async {
     requests = [];
     preview = null;
+    failed = false;
     objects = [];
     await tester.pumpWidget(Application(request: request));
     await tester.pumpAndSettle();
@@ -341,6 +355,36 @@ void main() {
       'filename': 'example.py',
       'digest': 'reviewed',
     });
+  });
+
+  testWidgets('earlier steps require separate review and a matching save', (
+    tester,
+  ) async {
+    await start(tester);
+    expect(find.textContaining('Effects unknown'), findsOneWidget);
+    await tap(tester, 'Run once');
+    failed = true;
+    await tester.tap(find.byTooltip('Manage session'));
+    await tester.pumpAndSettle();
+    await tap(tester, 'Operation history');
+    expect(find.text('failed · TypeError · Effects unknown'), findsOneWidget);
+    await tap(tester, 'Close');
+    await tap(tester, 'Export Python');
+    await tap(tester, 'Cancel');
+    expect(requests.last, {'op': 'source'});
+    expect(requests.where((request) => request['prefix'] == true), isEmpty);
+    await tap(tester, 'Export Python');
+    await tap(tester, 'Export before failure');
+    expect(requests.last, {'op': 'source', 'prefix': true});
+    expect(find.text('Python before failure'), findsOneWidget);
+    await tap(tester, 'Save Python');
+    expect(requests.last, {
+      'op': 'save',
+      'prefix': true,
+      'filename': 'before_failure.py',
+      'digest': 'reviewed',
+    });
+    expect(requests.where((request) => request['op'] == 'call'), hasLength(1));
   });
 
   testWidgets('a stale grant never retries or silently reapproves', (

@@ -405,6 +405,36 @@ class _WorkspaceState extends State<_ObjectWorkspace>
         if (result != null) _reveal(previewStart);
       }
     });
+    if (request['op'] == 'source' &&
+        request['prefix'] != true &&
+        reply['ok'] == false &&
+        reply['recoverable'] == true) {
+      final review = await showDialog<bool>(
+        context: context,
+        builder: (context) => AlertDialog(
+          title: const Text('Export earlier steps?'),
+          scrollable: true,
+          content: Text(
+            '$error\n\nOnly steps before the first failure can be included. The failed operation may have changed objects or files.',
+          ),
+          actions: [
+            TextButton(
+              autofocus: true,
+              onPressed: () => Navigator.pop(context),
+              child: const Text('Cancel'),
+            ),
+            FilledButton(
+              onPressed: () => Navigator.pop(context, true),
+              child: const Text('Export before failure'),
+            ),
+          ],
+        ),
+      );
+      if (mounted && review == true) {
+        await _send({'op': 'source', 'prefix': true});
+      }
+      return;
+    }
     if (reply['history'] case List steps) {
       await showDialog<void>(
         context: context,
@@ -425,7 +455,15 @@ class _WorkspaceState extends State<_ObjectWorkspace>
                       style: Theme.of(context).textTheme.titleMedium,
                     ),
                     Text(
-                      "${step['status']} · ${step['replay'] == 'consequential' ? 'Review effects before replay' : 'Review before replay'}",
+                      [
+                        step['status'],
+                        if (step['exception'] != null) step['exception'],
+                        switch (step['replay']) {
+                          'consequential' => 'Stop before replay',
+                          'review' => 'Review before replay',
+                          _ => 'Effects unknown',
+                        },
+                      ].join(' · '),
                     ),
                   ],
                 ),
@@ -490,16 +528,21 @@ class _WorkspaceState extends State<_ObjectWorkspace>
         SnackBar(content: Text('Saved $file in the launch folder.')),
       );
     } else if (reply['source'] case String source) {
-      String filename = 'workflow.py';
+      final prefix = request['prefix'] == true;
+      String filename = prefix ? 'before_failure.py' : 'workflow.py';
       final save = await showDialog<bool>(
         context: context,
         builder: (context) => AlertDialog(
           scrollable: true,
-          title: const Text('Python history'),
+          title: Text(prefix ? 'Python before failure' : 'Python history'),
           content: Column(
             crossAxisAlignment: CrossAxisAlignment.start,
             spacing: 12,
             children: [
+              if (prefix)
+                const Text(
+                  'The failed operation and all later steps are excluded.',
+                ),
               const Text(
                 'Review inputs before sharing. Running this code can repeat writes and other effects.',
               ),
@@ -560,6 +603,7 @@ class _WorkspaceState extends State<_ObjectWorkspace>
       if (save == true && mounted) {
         await _send({
           'op': 'save',
+          if (prefix) 'prefix': true,
           'filename': filename,
           'digest': reply['digest'],
         });
@@ -658,6 +702,14 @@ class _WorkspaceState extends State<_ObjectWorkspace>
                     ),
                   for (final ref in references)
                     Text("+ ${ref['label']} · ${ref['type']}"),
+                  if (description?['replay'] == 'unknown')
+                    const Text(
+                      'Effects unknown. Review what this operation can change before running or replaying it.',
+                    ),
+                  if (description?['replay'] == 'consequential')
+                    const Text(
+                      'Exported Python stops before this operation for review.',
+                    ),
                   if (savingImage)
                     const Text(
                       'Saving can overwrite an existing file. Check the destination before running.',
