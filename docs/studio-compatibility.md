@@ -96,25 +96,79 @@ skips. Qt and desktop-dependent behavior remains unverified. The legacy
 installer's outdated Core wheel inventory is a separate packaging issue.
 Keep the Core wheel checker and the pinned Flutter installation.
 
-### Source convergence gates
+### Shared settings and the remaining build dependency
 
-Replacing only `designer/` in `04c741f1` with the pin still fails locked
-Cargo check at four calls. Port these independently with their upstream
-tests before rebasing the editor.
+Core now exports both picker operations from `hug_source::adaptive::settings`.
+`membership_without` validates the document and omits only the edited
+scope when computing inherited exclusions. `plan_selection` returns checked
+TOML for one project or package. It preserves surrounding comments and
+line endings and refuses lossy edits. An empty include list admits no
+modules. Removing the list restores automatic selection. Studio still
+checks the current inventory, stale entries, inherited exclusions and
+the reviewed revision. Neither operation grants runtime access.
 
-1. Bring over hug-source `membership_without` for picker description and
-   planning. Exclude only the edited scope and retain inherited exclusions.
-2. Bring over `plan_selection` with its scope checks and exact text edits.
-   Test stale entries, include/exclude changes, comments, newlines, undo and
-   unrelated package settings.
-3. Bring over hug-author `review_section_media` and its section traversal.
-   Detaching a shared section must review nested media dependencies using
-   supplied sources without opening mounted files. Do not stub this call.
+A direct transplant of the pinned editor now has one compiler error in
+`designer/src/editor/management/detach.rs`. The missing
+`hug_author::review_section_media` belongs with the authoring planners.
+Core deliberately treats helper calls containing links or images as
+opaque. Recognizing them in isolation would let operations such as placing,
+copying or extracting helpers bypass review of destinations, overlapping
+routes, access, image alternatives and asset mounts. A stub would omit
+those checks on detach. Keep the parser change and author checks together.
 
-Then compare visual block and snapshot semantics, repair stale membership
-without silently broadening visibility, and run both hosts against the
-same crates. Require reviewed save, conflict, reset, keyboard navigation,
-reopen and independent app checks before switching the pin.
+### Reproduce the disposable build
+
+From this checkout with both commits available, use an empty temporary
+directory. The following applies only the matching media changes from the
+pin to a copy. It keeps Core's reserved module names and Household Clock
+test. Review the two [compatibility patches](../designer/compat) before
+applying them. Neither runs during installation.
+
+```sh
+set -eu
+trial=$(mktemp -d)
+pin=653a1b156e4b0364bf9e88d1de3aa5e716be1179
+git archive HEAD | tar -x -C "$trial"
+mv "$trial/designer" "$trial/earlier"
+git archive "$pin" designer | tar -x -C "$trial"
+git diff 22b1b93e "$pin" -- crates/hug-author/src \
+  crates/hug-author/tests/section_media.rs crates/hug-source/src/parse/layouts.rs \
+  crates/hug-source/src/parse/layouts/sections.rs > "$trial/media.diff"
+(
+  cd "$trial"
+  git apply media.diff
+  git apply earlier/compat/653a1b15-membership.patch
+  git apply earlier/compat/653a1b15-legacy.patch
+  cargo test --locked -p hug-source -p hug-author
+  cargo test --locked --manifest-path designer/Cargo.toml
+  cargo build --locked --manifest-path designer/Cargo.toml
+)
+```
+
+The membership patch repairs the 409 in the newer editor. Only for the
+before side of review, it removes missing IDs from module order, hidden
+and groups, then validates that temporary projection. Live hidden tools
+and curated membership still constrain the comparison. The actual
+candidate must validate independently. The original bytes and source
+revision remain bound to approval. No automatic reset is written.
+
+The legacy patch makes the HTML and receipt changes above. It also checks
+the browser's disabled property on individual options because Playwright
+reported enabled on a disabled option. Repeat the installed runtime suites
+with the built executable in a disposable legacy environment, including
+`designer/tests/test_adaptive_organization_runtime.py`. Run the Flutter
+checks separately with its own launcher. Do not replace the installed pin.
+
+The disposable trial passed 629 source and author tests, 316 editor Rust
+tests and 284 legacy runtime checks. This checkout passed 369 source tests,
+166 editor Rust tests and 275 runtime checks. Each runtime run skipped nine
+Qt checks. Both included Chromium keyboard, conflict and reopen checks.
+The transplanted executable passed 22 Flutter host checks and both paired
+checks. The legacy environment used Core `d179108d` and the Flutter
+environment used development Core. These runs did not install a new
+release pair or verify native accessibility. Snapshot placements and
+responsive block variants still differ. Keep those files on the pinned
+reader until both renderers and editors agree on their behavior.
 
 Run the [paired checks](../tests/test_studio_compatibility.py) from the
 repository root with the installed pair and `idna`. Require two passes.
