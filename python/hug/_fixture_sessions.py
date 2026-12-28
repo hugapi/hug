@@ -9,6 +9,31 @@ from types import SimpleNamespace
 from urllib.parse import urlsplit
 
 from . import _native, _native_fixture, _worker
+from ._fixtures import _equal, _public_path
+
+
+def _draft(form, inputs, booleans):
+    # The older native fixture accepts only scalar controls. Keep list items
+    # intact on the session wire, including order, duplicates and empty text.
+    scalar = []
+    lists = {}
+    for field in form["fields"]:
+        if field["kind"] != "strings":
+            scalar.append(field)
+            continue
+        name = field["name"]
+        values = inputs.get(name, field["default"] or [])
+        if (
+            not _public_path(name)
+            or not field["label"]
+            or type(values) is not list
+            or len(values) > field["max_items"]
+            or not all(type(item) is str for item in values)
+        ):
+            raise ValueError
+        lists[name] = values
+    values = {key: value for key, value in inputs.items() if key not in lists}
+    return _native_fixture.draft({**form, "fields": scalar}, values, booleans) | lists
 
 
 def _terminal(session, inputs, booleans):
@@ -18,7 +43,7 @@ def _terminal(session, inputs, booleans):
     (form,) = app.nodes
     key = (app.nav.get("route"), form["id"])
     # Validate supplied controls but let the terminal encode omitted defaults.
-    draft = _native_fixture.draft(form, inputs, booleans)
+    draft = _draft(form, inputs, booleans)
     app.drafts[key] = {name: draft[name] for name in inputs}
     app.submit(SimpleNamespace(), form, key, app.drafts[key])
     return app.results[key]
@@ -75,10 +100,9 @@ def probe_web():
         raise ValueError
 
 
-def _web(runtime, session, inputs, booleans):
-    post = _web_client(runtime, session)
+def _submit(post, inputs, booleans):
     form = post(action="open")["root"]
-    values = _native_fixture.draft(form, inputs, booleans)
+    values = _draft(form, inputs, booleans)
     return post(action="submit", id=form["id"], values=values)
 
 
@@ -87,10 +111,6 @@ def run(adapter, function, case, source):
         from . import _app_session as runtime
     else:
         runtime = _native_fixture.probe()
-        if adapter == "flutter":
-            return _native_fixture.run(
-                runtime, function, {**case, "native": case[adapter]}, source
-            )
 
     def check(plan):
         _, name, doc, fields = plan
@@ -114,7 +134,23 @@ def run(adapter, function, case, source):
         if adapter == "tui":
             wire = _terminal(session, case[adapter], booleans)
         else:
-            wire = _web(runtime, session, case[adapter], booleans)
+            from functools import partial
+
+            post = (
+                partial(_native_fixture.send, session)
+                if adapter == "flutter"
+                else _web_client(runtime, session)
+            )
+            wire = _submit(post, case[adapter], booleans)
+        if submission.reply is not None and isinstance(
+            case.get("expect"), (dict, list)
+        ):
+            value = submission.reply.get("value")
+            return (
+                submission.reply["status"] == "ok"
+                and _equal(value, case["expect"])
+                and wire == {"result": json.dumps(value, ensure_ascii=False, indent=2)}
+            )
         return submission.reply is not None and _native_fixture._matches(
             submission.reply, wire, case
         )

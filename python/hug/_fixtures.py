@@ -70,22 +70,37 @@ def _read(raw):
 
 def _prepare(cases, cli, path, source, name, stub=None):
     named = set()
-    description = companion = None
+    description = companion = suite = None
+    previous = []
     for index, case in enumerate(cases, 1):
         try:
             selected = isinstance(case, dict) and "example" in case
-            if selected:
+            inline = isinstance(case, dict) and "name" in case
+            if inline:
+                from ._example_suite import validate
+
+                if suite is None:
+                    suite, companion = _examples(
+                        cli, path, source, name, stub, suite=True
+                    )
+                validate(case, suite, previous)
+                previous.append(case)
+                case = cases[index - 1] = _wire(
+                    suite["fields"], case["inputs"], case["expect"], case["adapters"]
+                )
+                named.add(index)
+            elif selected:
                 if description is None:
                     description, companion = _examples(cli, path, source, name, stub)
                 case = cases[index - 1] = _expand(case, description)
                 named.add(index)
-            _validate(case, named=selected)
+            _validate(case, named=selected or inline, inline=inline)
             # This private shape is never accepted from a fixture. Explicit
             # python cases retain their original keyword-only call semantics.
-            if selected and "python" in case:
+            if (selected or inline) and "python" in case:
                 case["_parameters"] = [
                     [f["name"], f["binding"], f["required"]]
-                    for f in description["fields"]
+                    for f in (suite if inline else description)["fields"]
                 ]
         except UnsupportedFixture as error:
             raise UnsupportedFixture(f"case {index}: {error}") from None
@@ -94,7 +109,7 @@ def _prepare(cases, cli, path, source, name, stub=None):
     return named, companion
 
 
-def _examples(cli, path, source, name, stub):
+def _examples(cli, path, source, name, stub, *, suite=False):
     # Inspect exactly the bytes the children will get, before any trusted import.
     suffix = f".{name}.examples.json"
     companion = path.with_suffix(suffix)
@@ -107,6 +122,13 @@ def _examples(cli, path, source, name, stub):
         if len(contents) > 65536:
             raise ValueError("Limit the example companion to 64 KiB.")
         extra = ("case" + suffix, contents)
+    companion_bytes = extra[1] if extra is not None else None
+    if suite:
+        from ._example_suite import EMPTY, reviewed_source
+
+        source = reviewed_source(source, name, stub)
+        # Even an empty companion asks the catalog to enforce eligibility.
+        extra = extra or ("case" + suffix, EMPTY)
     try:
         result = _process(
             [cli, "inspect", f"case.py:{name}", "--json", "--examples"],
@@ -129,7 +151,7 @@ def _examples(cli, path, source, name, stub):
         raise ValueError(
             "Use valid public examples on an unregistered function. Check hug inspect TARGET --json --examples."
         ) from None
-    return description, extra[1] if extra is not None else None
+    return description, companion_bytes
 
 
 def _arguments(fields, inputs):
@@ -140,7 +162,12 @@ def _arguments(fields, inputs):
         key = field["name"]
         flag = key.replace("_", "-")
         nullable = field["control"].startswith("nullable_")
-        named = not field["required"] or field["binding"] == "keyword_only" or nullable
+        named = (
+            not field["required"]
+            or field["binding"] == "keyword_only"
+            or nullable
+            or field["control"] == "repeatable_text"
+        )
         if named:
             spellings = {flag}
             if nullable:
@@ -156,7 +183,9 @@ def _arguments(fields, inputs):
             continue
         value = inputs[key]
         text = str(value).lower() if type(value) is bool else str(value)
-        if value is None:
+        if isinstance(value, list):
+            flags.extend(f"--{flag}={item}" for item in value)
+        elif value is None:
             flags.append(f"--null-{flag}")
         elif type(value) is bool and not field["required"]:
             flags.append(f"--{flag}" if value else f"--no-{flag}")
@@ -205,7 +234,11 @@ def _expand(case, description):
         raise UnsupportedFixture(
             "Use a supported scalar signature or specify explicit wire cases."
         )
-    expanded = {"expect": expected["value"]}
+    return _wire(fields, inputs, expected["value"], adapters)
+
+
+def _wire(fields, inputs, expected, adapters):
+    expanded = {"expect": expected}
     for adapter in adapters:
         if adapter == "cli":
             expanded[adapter] = _arguments(fields, inputs)
@@ -215,7 +248,7 @@ def _expand(case, description):
                     "Use explicit form cases for nullable controls."
                 )
             expanded[adapter] = {
-                key: value if type(value) is bool else str(value)
+                key: value if type(value) in (bool, list) else str(value)
                 for key, value in inputs.items()
             }
         else:
@@ -229,7 +262,7 @@ def _public_path(name):
     )
 
 
-def _validate(case, *, named=False):
+def _validate(case, *, named=False, inline=False):
     if not named and isinstance(case, dict) and set(case).intersection(_SESSIONS):
         raise ValueError("Select sessions in a named example's adapters list.")
     if not named and isinstance(case, dict) and "mcp" in case:
@@ -245,7 +278,7 @@ def _validate(case, *, named=False):
         raise ValueError("Give http a JSON object of inputs.")
     if "python" in case and (
         not isinstance(case["python"], dict)
-        or not all(_scalar(v) for v in case["python"].values())
+        or (not inline and not all(_scalar(v) for v in case["python"].values()))
     ):
         raise ValueError("Give python an object of scalar inputs.")
     for adapter in _FORMS:
@@ -253,7 +286,8 @@ def _validate(case, *, named=False):
             continue
         values = case[adapter]
         if not isinstance(values, dict) or not all(
-            _public_path(k) and type(v) in (str, bool) for k, v in values.items()
+            _public_path(k) and (type(v) in (str, bool) or (inline and type(v) is list))
+            for k, v in values.items()
         ):
             raise ValueError(
                 f"Give {adapter} public input names and text or boolean values."
@@ -279,7 +313,7 @@ def _validate(case, *, named=False):
             raise ValueError("Use error with field and code for external inputs only.")
     elif "expect" not in case:
         raise ValueError("Provide an independent expect value.")
-    elif not http_only and not _scalar(case["expect"]):
+    elif not inline and not http_only and not _scalar(case["expect"]):
         raise ValueError("Use a separate HTTP-only case to expect an object or array.")
 
 

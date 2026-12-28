@@ -1,0 +1,177 @@
+"""Named, public JSON assertions for version 1 interface fixtures."""
+
+import ast
+import json
+import re
+
+from . import _stubs
+from ._examples import _literal
+from ._page_case import _public, _text
+
+ADAPTERS = ("python", "cli", "tui", "flutter", "flutter_web", "http", "mcp")
+EMPTY = b'{"version":1,"cases":[]}'
+
+
+def reviewed_source(source, name, stub):
+    """Fill simple missing annotations for static inspection only. Never run this copy."""
+    try:
+        tree = ast.parse(source)
+    except SyntaxError:
+        raise ValueError("Check the source syntax.") from None
+    for keyword in ast.walk(tree):
+        if isinstance(keyword, ast.keyword) and keyword.arg == "provide":
+            providers = keyword.value
+            if not isinstance(providers, ast.Dict) or any(
+                not isinstance(item, ast.Name) or item.id == name
+                for item in providers.values
+            ):
+                raise ValueError(
+                    "Choose a standalone function outside provider bindings."
+                )
+    if stub is None:
+        return source
+    try:
+        (fn,) = _stubs.overloads(tree, name)
+        declarations = ast.parse(stub)
+        (hint,) = _stubs.overloads(declarations, name)
+        if type(fn) is not type(hint) or hint.decorator_list:
+            raise ValueError
+        params = list(_stubs.parameters(fn))
+        hints = list(_stubs.parameters(hint))
+        if [p[:3] for p in params] != [p[:3] for p in hints]:
+            raise ValueError
+        if fn.args.vararg or fn.args.kwarg:
+            raise ValueError
+        aliases = _stubs.aliases(declarations)
+        changed = False
+        for arg, (*_, annotation) in zip(
+            [*fn.args.posonlyargs, *fn.args.args, *fn.args.kwonlyargs], hints
+        ):
+            if arg.annotation is None and annotation:
+                if ast.unparse(annotation) not in (
+                    "str",
+                    "float",
+                    "int",
+                    "bool",
+                    "list[str]",
+                ) or any(
+                    isinstance(node, ast.Name) and node.id in aliases
+                    for node in ast.walk(annotation)
+                ):
+                    raise ValueError
+                arg.annotation = annotation
+                changed = True
+        return ast.unparse(tree).encode() if changed else source
+    except (SyntaxError, ValueError, TypeError, RecursionError):
+        raise ValueError(
+            "Use one matching adjacent stub with simple input types."
+        ) from None
+
+
+def public_value(value, depth=0):
+    if depth > 12:
+        raise ValueError("Use at most twelve levels of JSON.")
+    if isinstance(value, dict):
+        for key, item in value.items():
+            if not _public(key) or not _text(key):
+                raise ValueError("Use public, nonsensitive object keys.")
+            public_value(item, depth + 1)
+    elif isinstance(value, list):
+        for item in value:
+            public_value(item, depth + 1)
+    else:
+        _literal(value)
+        if isinstance(value, str) and not _text(value):
+            raise ValueError("Use synthetic public text.")
+
+
+def _accepts(field, value):
+    if field["type"] == "list[str]":
+        return type(value) is list and all(type(item) is str for item in value)
+    types = {"str": (str,), "bool": (bool,), "int": (int,), "float": (int, float)}
+    return type(value) in types.get(field["type"], ())
+
+
+def validate(case, description, previous):
+    if set(case) != {"name", "inputs", "expect", "adapters"}:
+        raise ValueError("Give a name, inputs, expect and adapters.")
+    label, inputs, adapters = case["name"], case["inputs"], case["adapters"]
+    if (
+        type(label) is not str
+        or not re.fullmatch(r"[A-Za-z0-9][A-Za-z0-9_-]{0,79}", label)
+        or not _text(label)
+        or type(inputs) is not dict
+        or type(adapters) is not list
+        or not adapters
+        or not all(item in ADAPTERS for item in adapters)
+        or len(set(adapters)) != len(adapters)
+    ):
+        raise ValueError("Use a public name, named inputs and distinct suite adapters.")
+    if any(
+        label in (other.get("name"), other.get("id")) or inputs == other["inputs"]
+        for other in [*description["examples"]["cases"], *previous]
+    ):
+        raise ValueError("Choose distinct names and inputs for public examples.")
+    fields = description["fields"]
+    if (
+        description["warnings"]
+        or not description["public"]
+        or inputs.keys() - {f["name"] for f in fields}
+        or any(
+            not _public(f["name"])
+            or f["binding"] not in ("positional_or_keyword", "keyword_only")
+            or not f["control"]
+            or f["type"] not in ("str", "int", "float", "bool", "list[str]")
+            or f["choices"]
+            or (
+                not _accepts(f, inputs[f["name"]])
+                if f["name"] in inputs
+                else f["required"]
+            )
+            for f in fields
+        )
+    ):
+        raise ValueError("Match named str, int, float, bool or list[str] parameters.")
+    if "cli" in adapters and any(value == [] for value in inputs.values()):
+        raise ValueError("Choose a nonempty list for repeated CLI options.")
+    if len(json.dumps(case).encode()) > 65536:
+        raise ValueError("Limit a public case to 64 KiB.")
+    public_value(inputs)
+    public_value(case["expect"])
+
+
+def observe():
+    """Compare one deliberate in-memory HTTP submission, withholding unexpected text."""
+    import os
+    import sys
+    from pathlib import Path
+
+    from . import _worker
+    from ._fixtures import _equal, _json
+    from ._registry import bindings
+
+    with os.fdopen(os.dup(1), "wb") as receipt:
+        os.dup2(2, 1)
+        case = json.load(sys.stdin)
+        module = _worker._load(Path("case.py").resolve())
+        function, _ = _worker._select(module, "serve", sys.argv[1])[0]
+        if any(function is p for b in bindings(module) for p in b.provide.values()):
+            raise ValueError
+        status, media, body = _worker.fixture_http(function, json.dumps(case["inputs"]))
+        if status != 200 or media.split(";")[0] != "application/json":
+            raise ValueError
+        result = _json(body)
+        passed = _equal(result, case["expect"])
+        observed = {"kind": "withheld"}
+        if (
+            passed
+            or result is None
+            or type(result) in (float, bool)
+            or (type(result) is int and -(1 << 63) <= result < 1 << 63)
+        ):
+            observed = {"kind": "returns", "value": result}
+        receipt.write(json.dumps([passed, observed]).encode())
+
+
+if __name__ == "__main__":
+    observe()
