@@ -252,7 +252,13 @@ def _module(file, tree):
     return {
         "exports": changes.fingerprint([ast.dump(stmt) for stmt in exports]),
         "export_line": exports[0].lineno if exports else None,
-        "operations": changes.operations(tree.body),
+        # Plain export lists have their own diagnostic. Retain computed calls.
+        "operations": changes.operations(
+            stmt
+            for stmt in tree.body
+            if stmt not in exports
+            or any(isinstance(node, ast.Call) for node in ast.walk(stmt))
+        ),
         "site": changes.fingerprint(
             [
                 ast.dump(stmt.value)
@@ -354,7 +360,8 @@ def _show_steps(operations):
         if not step["calls"]:
             continue
         uses = ", ".join(str(steps[i]["line"]) for i in step["depends_on"])
-        suffix = f" · uses lines {uses}" if uses else ""
+        noun = "line" if len(step["depends_on"]) == 1 else "lines"
+        suffix = f" · uses {noun} {uses}" if uses else ""
         print(f"    line {step['line']} · {', '.join(step['calls'])}{suffix}")
 
 

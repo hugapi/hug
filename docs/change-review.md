@@ -46,14 +46,62 @@ with a baseline, `comparison.changes`. Read each change's evidence.
   or decorators. It can appear with identical files. Review current
   diagnostics too. No changes cannot establish runtime equivalence.
 
-For an installed library, try `hug inspect math.sqrt --types`. Where
-available, the shared explorer form supplies resolved types, alias origins,
-choices and public structure sketches for inputs and results. Library and
-stub-only selections have no local application baseline.
+For an [MCP collection](mcp.md), inspect the line for `__all__`. Newly
+discovered functions can be existing definitions added to the export list.
+Confirm the selected tools before restarting. Check HTTP registration lines
+for changed route options, providers and response fields. For storage edits,
+locate the field in the record class and plan how to read older rows.
+Locations for removed fields refer to the baseline.
+
+## Trace a saved workflow
+
+Review an [exported script](objects.md) by filename. A script with no public
+definitions can be absent from project discovery.
+
+```sh
+hug review prices.py --json > original.json
+# Edit the calculation or the result conversion.
+hug review prices.py --against original.json
+```
+
+For example, edit the rounding step in this script.
+
+```python
+from decimal import Decimal
+price = Decimal("12.56")
+rounded = price.quantize(Decimal("1"))
+print(rounded)
+```
+
+Changing the rounding precision on line 3 flags the use of `rounded` on
+line 4. Read `dependent` as a prompt to check the later operation. The
+JSON `operations.steps` array records source lines and zero-based
+`depends_on` indices into that same array. Removing a direct
+`raise SystemExit(...)` can let later calls run. Inspect their effects
+before replay. Review itself never replays the script.
+
+Use a project comparison to find potential callers of an edited function.
+Hug follows simple names and dotted calls, including direct import aliases,
+among the reviewed definitions. The analysis groups compound statements
+and follows assignments in source order. Branches, shadowing, mutation,
+dynamic dispatch and relative imports can cause misses or false matches.
+
+## Check an adapted method
+
+Save separate baselines for the library selection and the [Python
+wrapper](adapt.md). For example, before updating a dependency, run
+`hug review textwrap.TextWrapper.wrap --json > method.json`. Afterward,
+run `hug review textwrap.TextWrapper.wrap --against method.json`.
+Check the declaration source alongside its line. A typeshed line belongs
+to the stub. A missing selection can mean the environment changed.
+Review the constructor separately with `hug review textwrap.TextWrapper`.
+For a wrapper, compare its file to check initialization, method arguments
+and result conversions. Review does not resolve the wrapper's imports
+against installed versions.
 
 ## Limits
 
-The report contains public signatures, field metadata and diagnostics.
+The report contains public signatures, field metadata, call names and diagnostics.
 It fingerprints example cases, summaries, presentation and decorator
 expressions for comparison. Fingerprints can reveal guesses about values.
 Use fictional examples and protect the baseline like source. Compare with
