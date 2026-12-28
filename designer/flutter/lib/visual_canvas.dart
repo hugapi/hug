@@ -2107,7 +2107,9 @@ class _CanvasState extends State<_Canvas> {
               'Linked to ${name(source)}',
               style: Theme.of(context).textTheme.titleSmall,
             ),
-            const Text('Label, size and style edits affect only this copy.'),
+            const Text(
+              'Edit this copy here. Styles follow the original unless you override the same property for the same target.',
+            ),
             TextButton.icon(
               icon: const Icon(Icons.edit_outlined, size: 18),
               label: const Text('Edit original'),
@@ -2257,6 +2259,7 @@ class _CanvasState extends State<_Canvas> {
       key: ValueKey('$generation-${block['id']}'),
       block: block,
       ancestors: model.ancestors(block['id']),
+      originalStyle: groups.originalStyle(block),
       tab: groups.nodes.values.any(
         (node) =>
             node['kind'] == 'tabs' &&

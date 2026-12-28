@@ -3,22 +3,11 @@ import 'package:material_ui/material_ui.dart';
 import 'appearance.dart' show resolveAppearance, HugAppearance;
 import 'projection.dart';
 import 'visual_sources.dart';
+import 'visual_rules.dart';
 import 'visual_palette.dart';
 import 'visual_properties.dart' show VisualIconPicker;
 part 'visual_variants.dart';
 
-const _axes = {
-  'Renderer': {'native': 'Native', 'web': 'Web'},
-  'Width': {'narrow': 'Narrow', 'wide': 'Wide'},
-  'Appearance': {'light': 'Light', 'dark': 'Dark'},
-  'Platform': {
-    'linux': 'Linux',
-    'windows': 'Windows',
-    'macos': 'macOS',
-    'android': 'Android',
-    'ios': 'iOS',
-  },
-};
 const _labels = {
   'accent': 'Accent',
   'font': 'Font',
@@ -50,12 +39,11 @@ const _options = <String, List<Object>>{
   'interaction': ['standard', 'strong'],
 };
 
-Set<String> _parts(String target) =>
-    target == 'shared' ? {} : target.split('+').toSet();
+Set<String> _parts(String target) => targetParts(target);
 
 String _target(Set<String> parts) => parts.isEmpty
     ? 'shared'
-    : _axes.values
+    : styleAxes.values
           .expand((options) => options.keys)
           .where(parts.contains)
           .join('+');
@@ -63,7 +51,7 @@ String _target(Set<String> parts) => parts.isEmpty
 String _name(String target) => target == 'shared'
     ? 'Shared'
     : [
-        for (final axis in _axes.values)
+        for (final axis in styleAxes.values)
           for (final item in axis.entries)
             if (_parts(target).contains(item.key)) item.value,
       ].join(' + ');
@@ -88,6 +76,7 @@ class VisualStyle extends StatefulWidget {
     required this.ancestors,
     required this.scope,
     this.site,
+    this.originalStyle,
     this.block,
     this.input,
     this.tab = false,
@@ -95,7 +84,7 @@ class VisualStyle extends StatefulWidget {
     this.onBlock,
   });
   final Data rules;
-  final Data? block, input, site;
+  final Data? block, input, site, originalStyle;
   final bool tab;
   final bool initiallyExpanded;
   final ValueChanged<Data>? onBlock;
@@ -111,8 +100,10 @@ class _VisualStyleState extends State<VisualStyle> {
   String target = 'shared';
   Data get own => widget.rules[target] as Data? ?? {};
   Set<String> get parts => _parts(target);
-  bool get full =>
-      widget.rules.length >= 96 && !widget.rules.containsKey(target);
+  Data get effective => widget.originalStyle == null
+      ? widget.rules
+      : linkedRules(widget.originalStyle!['rules'], widget.rules);
+  bool get full => effective.length >= 96 && !effective.containsKey(target);
 
   @override
   void didUpdateWidget(VisualStyle oldWidget) {
@@ -142,18 +133,10 @@ class _VisualStyleState extends State<VisualStyle> {
   // Equal-size rules on compatible axes can both match the same device.
   // Offer their intersection instead of silently relying on insertion order.
   String? conflict(String property, [Data? source]) {
-    final selected = parts;
-    for (final entry in (source ?? widget.rules).entries) {
-      if (entry.key == target || !(entry.value as Data).containsKey(property))
-        continue;
-      final other = _parts(entry.key);
-      if (other.length != selected.length) continue;
-      final both = selected.union(other);
-      if (_axes.values.every(
-        (axis) => both.where(axis.containsKey).length <= 1,
-      )) {
+    for (final entry in (source ?? effective).entries) {
+      if ((entry.value as Data).containsKey(property) &&
+          tiedTargets(target, entry.key))
         return entry.key;
-      }
     }
     return null;
   }
@@ -161,32 +144,23 @@ class _VisualStyleState extends State<VisualStyle> {
   Map<String, ({Object value, String owner})> inherited() {
     // Keep source and value together through the very same cascade used by
     // the renderer. Resetting an override would reveal exactly this layer.
-    final inherited = resolveAppearance([
-      for (final layer in [
-        ...widget.ancestors,
-        {
-          'scope': widget.scope,
-          'rules': {...widget.rules}..remove(target),
-        },
-      ])
-        {
-          'scope': layer['scope'],
-          'rules': {
-            for (final rule in (layer['rules'] as Data).entries)
-              rule.key: {
-                for (final item in (rule.value as Data).entries)
-                  item.key: (
-                    value: item.value as Object,
-                    owner: "${layer['scope']} · ${_name(rule.key)}",
-                  ),
-              },
-          },
-        },
+    final inherited = traceSources([
+      ...widget.ancestors,
+      {
+        'scope': widget.scope,
+        'rules': {...widget.rules}..remove(target),
+        if (widget.originalStyle != null) 'original': widget.originalStyle,
+      },
     ], parts);
     return {
       for (final entry in _defaults.entries)
-        entry.key:
-            inherited[entry.key] ?? (value: entry.value, owner: 'Automatic'),
+        entry.key: switch (inherited[entry.key]?.current) {
+          final Declaration declaration => (
+            value: declaration.value,
+            owner: '${declaration.owner} · ${_name(declaration.rule)}',
+          ),
+          null => (value: entry.value, owner: 'Automatic'),
+        },
     };
   }
 
@@ -412,7 +386,7 @@ class _VisualStyleState extends State<VisualStyle> {
     final values = inherited();
     final scoped = widget.block != null && widget.block!['kind'] != 'reuse';
     final choices = {
-      if (widget.input == null) ...widget.rules.keys,
+      if (widget.input == null) ...effective.keys,
       if (scoped) ...variants.keys,
     };
     return ExpansionTile(
@@ -435,7 +409,7 @@ class _VisualStyleState extends State<VisualStyle> {
           tilePadding: EdgeInsets.zero,
           expandedCrossAxisAlignment: CrossAxisAlignment.stretch,
           children: [
-            for (final axis in _axes.entries)
+            for (final axis in styleAxes.entries)
               Padding(
                 padding: const EdgeInsets.only(bottom: 10),
                 child: selector(
@@ -572,7 +546,7 @@ class OutputTarget extends StatelessWidget {
       final other = _parts(key);
       if (key == target || parts.length != other.length) continue;
       final all = parts.union(other);
-      if (_axes.values.every(
+      if (styleAxes.values.every(
         (axis) => all.where(axis.containsKey).length <= 1,
       )) {
         for (final property in choice.keys) {
@@ -592,7 +566,7 @@ class OutputTarget extends StatelessWidget {
       subtitle: Text(_name(target)),
       tilePadding: EdgeInsets.zero,
       children: [
-        for (final axis in _axes.entries)
+        for (final axis in styleAxes.entries)
           Padding(
             padding: const EdgeInsets.only(bottom: 10),
             child: DropdownButtonFormField<String>(

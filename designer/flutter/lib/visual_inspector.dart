@@ -140,6 +140,7 @@ class VisualInspector extends StatelessWidget {
     this.onResultTarget,
     this.tab = false,
     this.ancestors = const [],
+    this.originalStyle,
     this.field,
     this.onEditField,
     this.onUndoField,
@@ -158,6 +159,7 @@ class VisualInspector extends StatelessWidget {
   final Data block;
   final bool tab;
   final List<Data> ancestors;
+  final Data? originalStyle;
   final String? field;
   final VoidCallback? onEditField, onUndoField;
   final bool reviewLayoutFirst, redoField, stagedField;
@@ -360,6 +362,7 @@ class VisualInspector extends StatelessWidget {
                       onBlock: onChange,
                       scope: block['id'],
                       ancestors: ancestors,
+                      originalStyle: originalStyle,
                       rules: block['style'] ?? <String, dynamic>{},
                       onChange: (value) {
                         final next = {...block};

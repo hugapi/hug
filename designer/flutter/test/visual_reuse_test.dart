@@ -5,6 +5,7 @@ import 'package:hug_studio_flutter/main.dart' show Studio;
 import 'package:hug_studio_flutter/projection.dart';
 import 'package:hug_studio_flutter/visual_design.dart';
 import 'package:hug_studio_flutter/visual_preview.dart';
+import 'package:hug_studio_flutter/visual_sources.dart';
 import 'package:material_ui/material_ui.dart';
 
 import 'visual_design_test.dart' show visualSource, create;
@@ -74,6 +75,102 @@ Future<void> show(
 
 void main() {
   test(
+    'Local accent preserves responsive rules through edits, reset and detach',
+    () {
+      final origin = group()
+        ..['style'] = {
+          'shared': {'scale': 125, 'spacing': 18, 'accent': '#225E98'},
+          'narrow': {'spacing': 8, 'accent': '#00766A'},
+        };
+      final copy = use('second')
+        ..['style'] = {
+          'shared': {'accent': '#6747A6'},
+          'narrow': {'spacing': 4},
+        };
+      final m = VisualDesign(design([origin, copy, use('third')]));
+      Data rendered(int index) =>
+          VisualGroups(m.preview).display()[index]['style'];
+      expect(rendered(1), {
+        'shared': {'scale': 125, 'spacing': 18, 'accent': '#6747A6'},
+        'narrow': {'spacing': 4, 'accent': '#00766A'},
+      });
+      expect(rendered(2), origin['style']);
+      final changed = {
+        'shared': {'scale': 150, 'spacing': 24, 'accent': '#225E98'},
+        'narrow': {'spacing': 12, 'accent': '#00766A'},
+      };
+      m.update({...origin, 'style': changed});
+      expect(rendered(1)['shared']['scale'], 150);
+      expect(rendered(1)['narrow']['spacing'], 4);
+      expect(rendered(2), changed);
+      m.update({
+        ...copy,
+        'style': {'shared': copy['style']['shared']},
+      });
+      expect(rendered(1)['narrow']['spacing'], 12);
+      final before = rendered(1);
+      final detached = m.detach('second');
+      expect(detached, isNotNull);
+      m.update(origin);
+      expect(rendered(1), before);
+      expect(rendered(2), origin['style']);
+      final saved = m.proposal()['visual']['blocks'][1];
+      expect(saved['style'], before);
+      expect(saved.containsKey('original'), isFalse);
+      expect(saved.containsKey('target'), isFalse);
+    },
+  );
+
+  test('A change to either side cannot introduce equally specific rules', () {
+    final local = use('copy')
+      ..['style'] = {
+        'web': {'spacing': 4},
+      };
+    final origin = group()
+      ..['style'] = {
+        'narrow': {'spacing': 8},
+      };
+    for (final pair in [
+      (group(), local, origin),
+      (origin, use('copy'), local),
+    ]) {
+      final m = VisualDesign(design([pair.$1, pair.$2]));
+      final before = jsonEncode(m.draft);
+      m.update(pair.$3);
+      expect(m.rejection, contains('tie'));
+      expect(jsonEncode(m.draft), before);
+    }
+  });
+
+  test('Trace keeps selector order across both owners and records equal declarations', () {
+    final trace = traceSources(
+      [
+        {
+          'scope': 'Copy',
+          'original': {
+            'scope': 'Original',
+            'rules': {
+              'shared': {'spacing': 18},
+              'narrow': {'spacing': 8},
+            },
+          },
+          'rules': {
+            'shared': {'spacing': 18},
+            'narrow': {'spacing': 12},
+          },
+        },
+      ],
+      {'narrow'},
+    )['spacing']!;
+    expect(trace.declarations.map((d) => (d.owner, d.value)), [
+      ('Copy', 12),
+      ('Original', 8),
+      ('Copy', 18),
+      ('Original', 18),
+    ]);
+  });
+
+  test(
     'Forward links inherit updates but keep their local values sparse on disk',
     () {
       final m = VisualDesign(
@@ -96,7 +193,7 @@ void main() {
       expect(first['padding'], 4);
       expect(first['max_width'], 480);
       expect(first['style'], {
-        'shared': {'emphasis': 'bold'},
+        'shared': {'scale': 120, 'emphasis': 'bold'},
       });
       expect(VisualDesign.flatten([first]).map((e) => e['id']), [
         'second',

@@ -45,15 +45,24 @@ class SourceTrace {
 Map<String, SourceTrace> traceSources(List<Data> layers, Set<String> axes) {
   final history = <String, List<Declaration>>{};
   for (final (index, layer) in layers.indexed) {
-    final rules = layer['rules'] as Data;
-    for (final rule in matchingAppearanceRules(rules.keys, axes)) {
-      for (final token in (rules[rule] as Data).entries) {
-        (history[token.key] ??= []).add((
-          index: index,
-          owner: layer['scope'] as String,
-          rule: rule,
-          value: token.value as Object,
-        ));
+    // Scope first, then selector specificity. Retain both declarations
+    // for a local override so reset can explain what will become visible.
+    final sources = [if (layer['original'] case final Data base) base, layer];
+    final keys = {
+      for (final source in sources) ...(source['rules'] as Data).keys,
+    };
+    for (final rule in matchingAppearanceRules(keys, axes)) {
+      for (final source in sources) {
+        final values = source['rules'][rule] as Data?;
+        if (values == null) continue;
+        for (final token in values.entries) {
+          (history[token.key] ??= []).add((
+            index: index,
+            owner: source['scope'] as String,
+            rule: rule,
+            value: token.value as Object,
+          ));
+        }
       }
     }
   }

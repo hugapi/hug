@@ -10,12 +10,13 @@ class Panel {
   Panel(
     this.t, {
     this.input,
+    this.originalStyle,
     this.block,
     this.rules = const {},
     this.ancestors = const [],
   });
   final WidgetTester t;
-  Data? block, input;
+  Data? block, input, originalStyle;
   Data rules;
   List<Data> ancestors;
   int writes = 0;
@@ -40,6 +41,7 @@ class Panel {
                       scope: 'Shipping',
                       block: block,
                       input: input,
+                      originalStyle: originalStyle,
                       onBlock: (next) => update(() => block = next),
                       ancestors: ancestors,
                       rules: rules,
@@ -73,6 +75,45 @@ class Panel {
 }
 
 void main() {
+  testWidgets(
+    'Copy resets reveal the original selector before less specific local styles',
+    (t) async {
+      final panel = Panel(
+        t,
+        originalStyle: {
+          'scope': 'Original',
+          'rules': {
+            'shared': {'scale': 125},
+            'narrow': {'scale': 150},
+          },
+        },
+        rules: {
+          'shared': {'scale': 110},
+        },
+      );
+      await panel.show();
+      expect(
+        find.textContaining('Inherits 125% from Original · Shared'),
+        findsOneWidget,
+      );
+      await panel.choose('Style target', 'Narrow');
+      expect(
+        find.textContaining('Inherits 150% from Original · Narrow'),
+        findsOneWidget,
+      );
+      await panel.choose('scale', '175%');
+      expect(panel.rules['narrow'], {'scale': 175});
+      await panel.tap(find.byTooltip('Reset text size'));
+      expect(panel.rules, {
+        'shared': {'scale': 110},
+      });
+      expect(
+        find.textContaining('Inherits 150% from Original · Narrow'),
+        findsOneWidget,
+      );
+    },
+  );
+
   testWidgets(
     'An inherited strong focus outline can be reset after trying error states',
     (t) async {

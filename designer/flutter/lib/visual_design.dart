@@ -1,6 +1,7 @@
 import 'dart:convert';
 
 import 'projection.dart';
+import 'visual_rules.dart';
 
 /// The target comes from the current module, never from a canvas index.
 typedef VisualInput = ({String tool, int target, String name, String control});
@@ -1217,11 +1218,23 @@ class VisualGroups {
     }
   }
 
+  Data? originalStyle(Data node) {
+    if (node['kind'] != 'reuse') return null;
+    final source = nodes[node['target']];
+    if (source == null || source['style'] == null) return null;
+    return {
+      'scope':
+          'Original ${source['label'] ?? source['id']} (layer ${source['id']})',
+      'rules': source['style'],
+    };
+  }
+
   Data resolve(Data link) => {
     ...nodes[link['target']]!,
+    if (link['style'] case final Data local)
+      'style': linkedRules(nodes[link['target']]!['style'] ?? {}, local),
     for (final key in [
       'id',
-      'style',
       'label',
       'padding',
       'flex',
@@ -1253,6 +1266,12 @@ class VisualGroups {
         }
         final node = item['kind'] == 'reuse' ? resolve(item) : item;
         if (item['kind'] == 'reuse') {
+          final problem = linkedConflict(
+            nodes[item['target']]!['style'] ?? {},
+            item['style'] ?? {},
+          );
+          if (problem != null)
+            return 'Copy ${item['label'] ?? item['id']}: $problem';
           for (final axis in ['width', 'height']) {
             if ((node['min_$axis'] ?? 0) > (node['max_$axis'] ?? 4096))
               return 'Check $axis limits on the original and its linked copy.';

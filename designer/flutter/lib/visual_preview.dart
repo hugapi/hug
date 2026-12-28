@@ -330,9 +330,12 @@ class _Pane extends StatelessWidget {
   // Resolve property and origin together with the renderer's cascade.
   void sources(BuildContext context) {
     final selected = canvas.selected?.split('/').first;
+    final groups = VisualGroups(canvas.blocks);
     final chain = selected == null
         ? null
-        : VisualDesign.path(VisualGroups(canvas.blocks).display(), selected);
+        : VisualDesign.path(groups.display(), selected);
+    final raw = groups.nodes[selected];
+    final original = raw == null ? null : groups.originalStyle(raw);
     final site = canvas.pageSite;
     final explicit = siteOverrides(site);
     final layers = VisualDesign.styleLayers(
@@ -349,6 +352,15 @@ class _Pane extends StatelessWidget {
           for (final step in chain) step.node,
       ],
     );
+    if (original != null && chain?.last.node['linked'] == true) {
+      // The renderer sees a single merged style. The explanation needs
+      // ownership of each value, including properties hidden by the copy.
+      layers.last = {
+        'scope': 'Copy ${raw!['label'] ?? raw['id']} (layer ${raw['id']})',
+        'rules': raw['style'] ?? <String, dynamic>{},
+        'original': original,
+      };
+    }
     final values = traceSources(layers, options.axes);
     final field = canvas.selected?.split('/').elementAtOrNull(1);
     final placement = chain == null
