@@ -112,15 +112,32 @@ class _ChooserState extends State<HugToolChooser> {
     if (!identical(widget.tools, oldWidget.tools)) index = _index();
   }
 
+  // A composed destination wraps each approved tool in a control node.
+  // Index their captions too, without walking values, defaults or rows.
+  Iterable<String> _captions(Tool node) sync* {
+    final group = node['group'];
+    if (group is String) yield group;
+    for (final field in node['fields'] ?? const []) {
+      final label = field['label'];
+      if (label is String) yield label;
+    }
+    for (final column in node['columns'] ?? const []) {
+      if (column is String) yield column;
+    }
+    final control = node['control'];
+    if (control is Tool) yield* _captions(control);
+    for (final child in node['children'] ?? const []) {
+      if (child is Tool) yield* _captions(child);
+    }
+  }
+
   List<String> _index() => [
     for (final t in widget.tools)
       [
         t['id'],
         t['title'],
-        t['group'],
         t['description'],
-        for (final field in t['fields'] ?? const []) field['label'],
-        ...?t['columns'] as List?,
+        ..._captions(t),
       ].whereType<String>().join(' ').toLowerCase(),
   ];
 

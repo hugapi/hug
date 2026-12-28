@@ -35,6 +35,74 @@ void main() {
       expect(seen, [1]);
     },
   );
+  testWidgets('Grouped destinations match later captions but never data', (
+    t,
+  ) async {
+    await t.pumpWidget(
+      MaterialApp(
+        home: Scaffold(
+          body: HugToolChooser(
+            selected: 0,
+            onSelect: (_) => fail('search selected a page'),
+            tools: [
+              {
+                'id': 'guest',
+                'title': 'Desk',
+                'children': [
+                  {
+                    'kind': 'column',
+                    'children': [
+                      {
+                        'kind': 'tool',
+                        'control': {
+                          'fields': [
+                            {'label': 'Visitor'},
+                          ],
+                        },
+                      },
+                      {
+                        'kind': 'tool',
+                        'control': {
+                          'group': 'Warehouse',
+                          'fields': [
+                            {'label': 'Material', 'default': 'Oak'},
+                          ],
+                        },
+                      },
+                      {
+                        'kind': 'tool',
+                        'control': {
+                          'columns': ['Recorded at'],
+                          'rows': [
+                            ['Yesterday'],
+                          ],
+                        },
+                      },
+                    ],
+                  },
+                ],
+              },
+            ],
+          ),
+        ),
+      ),
+    );
+    for (final q in [
+      'Warehouse',
+      'Material',
+      'Recorded at',
+      'Oak',
+      'Yesterday',
+    ]) {
+      await t.enterText(find.byType(TextField), q);
+      await t.pumpAndSettle();
+      expect(
+        find.text('Desk'),
+        ['Oak', 'Yesterday'].contains(q) ? findsNothing : findsOneWidget,
+        reason: q,
+      );
+    }
+  });
   testWidgets('filters lazily, retains drafts and selection through reflow', (
     tester,
   ) async {
