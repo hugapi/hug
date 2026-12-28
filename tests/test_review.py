@@ -85,3 +85,59 @@ class Review(unittest.TestCase):
     def test_async_mismatch(self):
         self.stub.write_text("async def cost(weight: float) -> float: ...\n")
         self.assertIn("Stub binding differs", self.cli("review", "cost"))
+
+    def test_library_type_evidence_from_shared_form(self):
+        from contextlib import redirect_stdout
+        from io import StringIO
+        from types import SimpleNamespace
+
+        from hug import _review
+
+        explorer = SimpleNamespace(
+            module="parcel", modules={"parcel": {"kind": "source"}}
+        )
+        form = {
+            "parameters": [
+                {
+                    "name": "mode",
+                    "control": "select",
+                    "resolved": "Literal['a', '\\n']",
+                    "choices": ["a", "\n"],
+                    "aliases": [{"name": "parcel.Mode", "source": "stub-package"}],
+                    "structures": {
+                        "parcel.Mode": {"kind": "Enum", "members": ["A", "B"]}
+                    },
+                }
+            ],
+            "return_type": {
+                "structures": {
+                    "parcel.Result": {"kind": "TypedDict", "fields": {"size": "int"}}
+                }
+            },
+            "origin": "parcel.py",
+            "source": "adjacent",
+            "signature": "(mode: Mode) -> Result",
+            "overloads": [],
+            "diagnostics": [],
+            "reason": "",
+        }
+        with patch(
+            "hug._library_cli.describe", return_value=(explorer, form)
+        ) as describe:
+            report = _review.review("parcel.encode", None)
+        describe.assert_called_once_with("parcel.encode")
+        self.assertEqual(report["items"][0]["inputs"], form["parameters"])
+        output = StringIO()
+        with redirect_stdout(output):
+            _review._show(report)
+        for phrase in (
+            "Suggested input mode · select",
+            "Resolved Literal",
+            "Choices 'a', '\\n'",
+            "Alias parcel.Mode · stub-package",
+            "Members A, B",
+            "Return type evidence",
+            "TypedDict parcel.Result",
+            "size · int",
+        ):
+            self.assertIn(phrase, output.getvalue())

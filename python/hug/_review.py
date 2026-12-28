@@ -7,11 +7,13 @@ import subprocess
 import sys
 from pathlib import Path
 
+from . import _review_changes as changes
 from . import _stubs
 
 _SCOPE = (
-    "Static review only. No application code ran. Controls and request fields are "
-    "projections. Verify runtime bindings, providers, storage and access separately."
+    "Static review only. No application code ran. Source declarations are facts. "
+    "CLI, TUI, native, browser, HTTP and MCP effects are projections. Unknowns include "
+    "runtime bindings, actual results, stored data and authorization. Test access separately."
 )
 
 
@@ -37,7 +39,7 @@ def _shape(node):
     ]
 
 
-def _local(snapshot):
+def _local(snapshot, tree):
     file, name = snapshot["target"].rsplit(":", 1)
     path = Path(file).resolve()
     stub = _stubs.find_stub(path.stem, path)
@@ -45,28 +47,30 @@ def _local(snapshot):
     hints = {}
     diagnostics = []
     source = "source"
+    stub_digest = None
     if stub:
         source = _stubs.provenance(stub)
-        tree = _stubs.parse_stub(stub)
-        signatures = _stubs.alternatives(tree, name)
-        implementation = _stubs.overloads(ast.parse(path.read_bytes()), name)
+        stub_tree = _stubs.parse_stub(stub)
+        signatures = _stubs.alternatives(stub_tree, name)
+        overloads = _stubs.overloads(stub_tree, name)
+        stub_digest = changes.fingerprint(
+            [signatures, [isinstance(fn, ast.AsyncFunctionDef) for fn in overloads]]
+        )
+        implementation = _stubs.overloads(tree, name)
         if not signatures:
             diagnostics.append("No matching declaration in the selected stub.")
         elif len(implementation) != 1 or any(
-            _shape(fn) != _shape(implementation[0])
-            for fn in _stubs.overloads(tree, name)
+            _shape(fn) != _shape(implementation[0]) for fn in overloads
         ):
             diagnostics.append(
                 "Stub binding differs from source. Check parameter names, kinds and defaults."
             )
         else:
-            declarations = [
-                list(_stubs.parameters(node)) for node in _stubs.overloads(tree, name)
-            ]
+            declarations = [list(_stubs.parameters(node)) for node in overloads]
             for index, (key, _, _, annotation) in enumerate(
                 _stubs.parameters(implementation[0])
             ):
-                if annotation is not None:
+                if key.startswith("_") or annotation is not None:
                     continue
                 types = {
                     ast.unparse(row[index][3]) if row[index][3] else None
@@ -78,7 +82,16 @@ def _local(snapshot):
                     diagnostics.append(
                         f"{key} varies by overload. Review the alternatives."
                     )
-    cases = snapshot.get("examples", {}).get("cases", [])
+        if any(
+            key.startswith("_") for fn in overloads for key, *_ in _stubs.parameters(fn)
+        ):
+            signatures = []
+            diagnostics.append("Stub signatures with private parameters withheld.")
+    examples = snapshot.pop("examples")
+    cases = examples["cases"]
+    presentation = snapshot.pop("presentation", None)
+    snapshot["doc"] = changes.fingerprint(snapshot.get("doc", ""))
+    diagnostics.extend(dict.fromkeys(snapshot["warnings"] + examples["issues"]))
     fields = []
     for field in snapshot["fields"]:
         key = field["name"]
@@ -105,12 +118,17 @@ def _local(snapshot):
                 "stub_type": annotation,
                 "type": field["type"],
                 "required": field["required"],
-                "example": any(key in case["inputs"] for case in cases)
-                if "examples" in snapshot
-                else None,
+                "example": any(key in case["inputs"] for case in cases),
             }
         )
     return {
+        **changes.declarations(tree, snapshot),
+        "snapshot": snapshot,
+        "stub": stub_digest,
+        "examples": changes.examples(examples),
+        "presentation": changes.fingerprint(presentation)
+        if presentation is not None
+        else None,
         "target": snapshot["target"],
         "line": snapshot["line"],
         "signature": snapshot["signature"],
@@ -159,6 +177,7 @@ def _library(target):
     return {
         "target": target,
         "inputs": form["parameters"],
+        **({"return_type": form["return_type"]} if form.get("return_type") else {}),
         "implementation": explorer.modules[explorer.module]["kind"],
         "origin": form["origin"],
         "source": form["source"],
@@ -169,26 +188,99 @@ def _library(target):
     }
 
 
+def _module(file, tree):
+    layout = _read("inspect", file, "--layout")
+    data = _read("inspect", file, "--data")
+    return {
+        "site": changes.fingerprint(
+            [
+                ast.dump(stmt.value)
+                for stmt in tree.body
+                if isinstance(stmt, ast.Expr)
+                and isinstance(stmt.value, ast.Call)
+                and ast.unparse(stmt.value.func) == "hug.site"
+            ]
+        ),
+        "layout": {key: layout[key] for key in ("layout", "sections")},
+        "storage": {
+            f"{field['record']}.{field['name']}": field
+            for field in data.get("storage_fields", [])
+        },
+    }
+
+
 def review(target, against):
     if target == "." or target.endswith(".py"):
-        if against:
-            raise ValueError("Select one local function to compare with a baseline.")
         data = _read("list") if target == "." else _read("inspect", target)
-        items = [_local(item) for item in data["functions"] if item["public"]]
+        targets = [item["target"] for item in data["functions"] if item["public"]]
+        files = {c["file"] for c in data["classes"]}
+        if target != "." and not files and not targets:
+            files.add(target)
     elif "." in target and ":" not in target:
         if against:
             raise ValueError("Choose a local function for a source comparison.")
-        items = [_library(target)]
+        return {"version": 1, "scope": _SCOPE, "items": [_library(target)]}
     else:
-        items = [_local(_read("inspect", target, "--examples"))]
-    report = {"version": 1, "scope": _SCOPE, "items": items}
+        targets, files = [target], set()
+
+    trees = {}
+    items = []
+    for name in targets:
+        try:
+            snapshot = _read("inspect", name, "--examples", "--presentation")
+        except ValueError as exc:
+            # Stale presentation references are most useful alongside the rename.
+            snapshot = _read("inspect", name, "--examples")
+            snapshot["warnings"].append(str(exc))
+        file = snapshot["target"].rsplit(":", 1)[0]
+        if file not in trees:
+            trees[file] = ast.parse(Path(file).read_bytes(), filename=file)
+        items.append(_local(snapshot, trees[file]))
+    for file in files - trees.keys():
+        trees[file] = ast.parse(Path(file).read_bytes(), filename=file)
+    report = {
+        "version": 2,
+        "target": target,
+        "scope": _SCOPE,
+        "items": items,
+        "modules": {file: _module(file, trees[file]) for file in sorted(trees)},
+    }
     if against:
-        report["comparison"] = _read("inspect", target, "--against", against)
+        before = json.loads(Path(against).read_bytes())
+        if isinstance(before, dict) and before.get("evidence") == "source":
+            report["comparison"] = _read("inspect", target, "--against", against)
+        else:
+            try:
+                report["comparison"] = changes.compare(_read, before, report)
+            except (KeyError, TypeError, AttributeError) as exc:
+                raise ValueError(
+                    "Invalid baseline. Save hug review TARGET --json before editing."
+                ) from exc
     return report
+
+
+def _show_types(evidence):
+    if resolved := evidence.get("resolved"):
+        print("    Resolved", resolved)
+    if choices := evidence.get("choices"):
+        print("    Choices", ", ".join(map(repr, choices)))
+    for alias in evidence.get("aliases", []):
+        print(f"    Alias {alias['name']} · {alias['source']}")
+    for name, structure in evidence.get("structures", {}).items():
+        print(f"    {structure['kind']} {name}")
+        for field, hint in structure.get("fields", {}).items():
+            print(f"      {field} · {hint}")
+        if members := structure.get("members"):
+            print("      Members", ", ".join(members))
 
 
 def _show(report):
     print(report["scope"])
+    for file, module in report.get("modules", {}).items():
+        if module["storage"]:
+            print(f"  {file} · declared storage", ", ".join(module["storage"]))
+        if module["layout"]["layout"]:
+            print(f"  {file} · proposed layout", module["layout"]["layout"])
     for item in report["items"]:
         location = f" (line {item['line']})" if "line" in item else ""
         print(f"\n{item['target']}{item['signature']}{location}")
@@ -199,6 +291,26 @@ def _show(report):
             print("   ", signature)
         for parameter in item.get("inputs", []):
             print(f"  Suggested input {parameter['name']} · {parameter['control']}")
+            _show_types(parameter)
+        if item.get("return_type"):
+            print("  Return type evidence")
+            _show_types(item["return_type"])
+        if "snapshot" in item:
+            snapshot = item["snapshot"]
+            print(
+                "  Declared result",
+                snapshot["return_type"] or "unknown",
+                "· executable examples",
+                item["examples"]["count"],
+            )
+            if snapshot.get("authored_surfaces"):
+                print("  Declared surfaces", ", ".join(snapshot["authored_surfaces"]))
+            if item["providers"]:
+                print(
+                    "  Provider declaration present. Verify allowed and denied requests."
+                )
+            if item["selection"]:
+                print("  Explicit result selection. Check actual response fields.")
         for note in item["diagnostics"]:
             print("  Review", note)
         for field in item.get("fields", []):
@@ -206,14 +318,32 @@ def _show(report):
             required = "required" if field["required"] else "optional"
             example = " · no explicit example" if field["example"] is False else ""
             print(
-                f"  {name} · CLI {field['cli']} · TUI/desktop/web "
+                f"  {name} · projected CLI {field['cli']} · TUI/native/web "
                 f"{field['control'] or 'unresolved'} · HTTP/MCP {required}{example}"
             )
     if "comparison" in report:
         changes = report["comparison"]["changes"]
-        print(f"\n{len(changes)} source changes or unresolved comparisons")
+        print(f"\n{len(changes)} changes or unresolved comparisons")
         for change in changes:
-            print(" ", change.get("field", ""), change["kind"], change["message"])
+            location = change.get("target", report["target"])
+            if change.get("line"):
+                location += f" (line {change['line']})"
+            evidence = change.get(
+                "evidence", "unknown" if change["kind"] == "unknown" else "source"
+            )
+            parts = (
+                location,
+                evidence,
+                change.get("field"),
+                change["kind"] if change["kind"] != evidence else None,
+                change["message"],
+            )
+            print(
+                " ",
+                " ".join(
+                    part if part.isprintable() else repr(part) for part in parts if part
+                ),
+            )
 
 
 def main():

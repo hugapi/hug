@@ -1,0 +1,219 @@
+"""Installed before/after reviews must never execute an application or its cases."""
+
+import json
+import subprocess
+import sys
+import sysconfig
+import tempfile
+import unittest
+from pathlib import Path
+
+HUG = Path(sysconfig.get_path("scripts")) / (
+    "hug.exe" if sys.platform == "win32" else "hug"
+)
+GUARD = 'from pathlib import Path\nPath("imported").touch()\n'
+
+
+class ApplicationReview(unittest.TestCase):
+    def setUp(self):
+        self.root = Path(self.enterContext(tempfile.TemporaryDirectory()))
+        self.app = self.root / "app.py"
+        self.before = self.root / "before.json"
+
+    def cli(self, *args, status=0):
+        result = subprocess.run(
+            [HUG, "review", *args],
+            cwd=self.root,
+            capture_output=True,
+            text=True,
+            timeout=15,
+            check=False,
+        )
+        self.assertEqual(result.returncode, status, result)
+        self.assertFalse((self.root / "imported").exists())
+        self.assertNotIn("Traceback", result.stderr)
+        return result.stderr if status else result.stdout
+
+    def save(self, target):
+        self.before.write_text(self.cli(target, "--json"), encoding="utf-8")
+
+    def changes(self, target):
+        report = json.loads(self.cli(target, "--against", self.before, "--json"))
+        return report["comparison"]["changes"]
+
+    def test_stub_only_edit_and_line_move(self):
+        self.app.write_text(GUARD + "def total(cost): return cost\n")
+        stub = self.app.with_suffix(".pyi")
+        stub.write_text("def total(cost: int) -> int: ...\n")
+        self.save("total")
+        self.app.write_text("\n" + self.app.read_text())
+        self.assertFalse(
+            [c for c in self.changes("total") if c["evidence"] != "unknown"]
+        )
+        stub.write_text("def total(cost: bool) -> bool: ...\n")
+        changes = {c["kind"]: c for c in self.changes("total")}
+        self.assertIn("stub", changes)
+        projection = changes["interfaces"]
+        self.assertEqual(projection["line"], 4)
+        self.assertEqual(projection["evidence"], "projection")
+        self.assertIn("number", projection["message"])
+        self.assertIn("checkbox", projection["message"])
+
+    def test_registration_storage_layout_and_result(self):
+        source = (
+            GUARD
+            + """
+from dataclasses import dataclass
+import hug
+@dataclass
+class Receipt:
+    total: int
+
+hug.site(navigation=[("Home", "/")])
+db = hug.store.sqlite("never.db")
+rows = db.collection("receipts", Receipt)
+
+@hug.get("/receipt", provide={"_actor": _member}, include=["total"])
+def read(*, _actor) -> Receipt: pass
+
+@hug.page("/")
+def home():
+    return hug.text("First layout")
+"""
+        )
+        self.app.write_text(source)
+        self.app.with_suffix(".pyi").write_text(
+            "def read(*, _actor: Secret) -> Receipt: ...\n"
+        )
+        self.save("app.py")
+        self.app.write_text(
+            source.replace("total: int", "total: int\n    note: str")
+            .replace("_member", "_admin")
+            .replace("/receipt", "/bill")
+            .replace('["total"]', '["total", "note"]')
+            .replace("First", "Second")
+            .replace("Home", "Index")
+        )
+        changes = {c["kind"]: c for c in self.changes("app.py")}
+        self.assertTrue(
+            {
+                "registrations",
+                "providers",
+                "selection",
+                "page",
+                "site",
+                "output_added",
+                "unknown",
+            }
+            <= changes.keys(),
+            changes,
+        )
+        self.assertEqual(changes["storage"]["field"], "Receipt.note")
+        self.assertFalse((self.root / "never.db").exists())
+        for text in (
+            self.before.read_text(),
+            self.cli("app.py", "--against", self.before),
+        ):
+            for private in (
+                "_member",
+                "_admin",
+                "_actor",
+                "never.db",
+                "First layout",
+                "/receipt",
+            ):
+                self.assertNotIn(private, text)
+            self.assertIn("authorization", text)
+
+    def test_project_membership_validation_and_stale_example(self):
+        source = (
+            GUARD
+            + '''
+from typing import Annotated
+import hug
+
+def quote(weight: Annotated[int, hug.Range(ge=1)]) -> int:
+    """
+    >>> quote(400001)
+    987654321
+    """
+    Path("imported").touch()
+    return weight
+'''
+        )
+        self.app.write_text(source)
+        extra = self.root / "other.py"
+        extra.write_text("def old(): pass\n")
+        self.save(".")
+        self.assertNotIn("987654321", self.before.read_text())
+        self.app.write_text(source.replace("ge=1)]", "ge=2)], *, rush: bool"))
+        extra.write_text("def new(): pass\n")
+        changes = {c["kind"]: c for c in self.changes(".")}
+        self.assertEqual(changes["function_added"]["target"], "other.py:new")
+        self.assertEqual(changes["function_removed"]["target"], "other.py:old")
+        self.assertIn("bounds", changes)
+        self.assertIn("examples", changes)
+        self.assertIn("--rush", changes["interfaces"]["message"])
+        self.assertIn("Example at line", self.cli(".", "--against", self.before))
+
+    def test_malformed_wrong_or_duplicate_baseline(self):
+        self.app.write_text(GUARD + "def total(n: int) -> int: return n\n")
+        self.save("app.py")
+        self.assertIn(
+            "same target", self.cli("total", "--against", self.before, status=2)
+        )
+        report = json.loads(self.before.read_text())
+        report["items"] *= 2
+        for data in (report, [], {"version": 2}, None):
+            self.before.write_text(json.dumps(data))
+            self.assertIn(
+                "error", self.cli("app.py", "--against", self.before, status=2)
+            )
+
+    def test_example_values_and_provider_edits_without_a_signature_change(self):
+        source = (
+            GUARD
+            + '''
+import hug
+@hug.post("/pay", provide={"_actor": _member})
+def pay(n: int, *, _actor) -> int: return n
+
+def total(n: int) -> int:
+    """
+    >>> total(42)
+    123456789
+    """
+    return n
+'''
+        )
+        self.app.write_text(source)
+        self.save("./app.py")
+        baseline = json.loads(self.before.read_text())
+        self.assertEqual(list(baseline["modules"]), ["app.py"])
+        self.app.write_text(source.replace("_member", "_admin"))
+        changes = self.changes("./app.py")
+        self.assertEqual(
+            [c["kind"] for c in changes if c["evidence"] != "unknown"], ["providers"]
+        )
+        self.app.write_text(source.replace("123456789", "234567890"))
+        self.assertIn("examples", {c["kind"] for c in self.changes("./app.py")})
+        self.assertNotIn("123456789", self.before.read_text())
+
+    def test_presentation_only_and_unchanged_source(self):
+        self.app.write_text(GUARD + "def total(n: int) -> int: return n\n")
+        self.save("total")
+        self.assertEqual(self.changes("total"), [])
+        (self.root / "app.hug.toml").write_text('[total]\nbutton = "Compute cost"\n')
+        self.assertEqual([c["kind"] for c in self.changes("total")], ["presentation"])
+
+    def test_stale_presentation_keeps_the_source_diff(self):
+        self.app.write_text(GUARD + "def total(n: int) -> int: return n\n")
+        (self.root / "app.hug.toml").write_text('[total.fields.n]\nlabel = "Count"\n')
+        self.save("app.py")
+        self.app.write_text(GUARD + "def total(count: int) -> int: return count\n")
+        changes = {c["kind"]: c for c in self.changes("app.py")}
+        self.assertEqual(changes["presentation"]["evidence"], "unknown")
+        self.assertEqual(changes["removed"]["field"], "n")
+        self.assertIn(
+            "unknown public field", self.cli("app.py", "--against", self.before)
+        )
