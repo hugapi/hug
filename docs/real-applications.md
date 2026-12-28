@@ -17,7 +17,7 @@ cp examples/linked_journal/file.py "$work/journal/"
 
 ## Check a supplier spreadsheet
 
-Follow the [paste and repair exercise](../examples/csv_tool/README.md)
+Follow the paste and repair exercise (`examples/csv_tool/README.md`)
 or enter `039;"Pine, Ltd."` into **Text** in each of the following forms.
 In the terminal, Tab to Text and press Enter to start editing.
 Choose semicolon input and comma output. Submit, check
@@ -30,8 +30,8 @@ hug ui convert_csv
 hug web convert_csv
 ```
 
-The [plain converter](../examples/csv_tool/file.py) uses Python’s CSV
-reader and writer. [The report](../examples/csv_tool/report.py) groups
+The plain converter (`examples/csv_tool/file.py`) uses Python’s CSV
+reader and writer. The report (`examples/csv_tool/report.py`) groups
 the paste and options in an Export dataclass. Count records while reading
 so quoted line breaks and final blank records are handled correctly.
 Change the header default as shown in the paste exercise and rerun it.
@@ -58,9 +58,9 @@ cd "$work/journal"
 hug web file.py
 ```
 
-Follow the [visit and correction steps](../examples/linked_journal/README.md).
+Follow the visit and correction steps (`examples/linked_journal/README.md`).
 Try the narrow layout, then reopen the same folder on the desktop.
-The [source](../examples/linked_journal/file.py) stores IDs so renaming an
+The source (`examples/linked_journal/file.py`) stores IDs so renaming an
 activity changes the history label. A note correction updates one event
 using its own revision. The **No note** filter is applied before paging.
 
@@ -104,18 +104,18 @@ hug run labels.py:format_currency 1234.50 EUR --locale de_DE
 ```
 
 Both trusted runs should print **1.234,50 €**. Compare the draft with
-[the edited function](../examples/price_labels/labels.py). The stall needs
+the edited function (`examples/price_labels/labels.py`). The stall needs
 three currencies and three print formats. It accepts decimal text, refuses
 fractional cents and passes a Decimal to Babel. Keeping locale explicit
 makes the result independent of the host’s language. The
-[display settings](../examples/price_labels/labels.hug.toml) label the
+display settings (`examples/price_labels/labels.hug.toml`) label the
 fields and explain the difference between printing and exchange.
 
 To recreate the first assertion, replace the draft with the edited Python
 file only. Run `hug example labels.py:price_label`, name it Stall, enter
 `"12.50"`, press Enter twice for defaults and expect `"$12.50"`.
 Review each prompt before RUN, APPROVE and SAVE. Compare with the
-[finished cases](../examples/price_labels/labels.price_label.examples.json).
+finished cases (`examples/price_labels/labels.price_label.examples.json`).
 
 Use the complete working copy for the following Linux handoff.
 
@@ -133,7 +133,7 @@ hug install tags.hug --to ../Tags
 Read all four files before launching. The recipient needs Hug and Babel.
 The archive includes editable source and examples. It installs no dependencies.
 Try EUR and de_DE with 12,50. Correct it to 12.50 and check **12,50 €**.
-Follow the [CAD extension](../examples/price_labels/README.md) in the
+Follow the CAD extension (`examples/price_labels/README.md`) in the
 unpacked directory and rerun both cases before building a new archive.
 
 ## Repeat the checks

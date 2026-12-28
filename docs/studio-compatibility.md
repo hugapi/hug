@@ -45,7 +45,7 @@ differences. Never overwrite a reviewed application with a new inference.
 
 ## What the comparison covers
 
-[check_form.py](../designer/tools/check_form.py) checks the installed
+check_form.py (`designer/tools/check_form.py`) checks the installed
 protocol, reads Core's static `inspect --presentation --json` and opens
 one explicit file and function through Studio's existing session. It
 prints Core's report on agreement and exits nonzero on disagreement.
@@ -121,7 +121,7 @@ those checks on detach. Keep the parser change and author checks together.
 From this checkout with both commits available, use an empty temporary
 directory. The following applies only the matching media changes from the
 pin to a copy. It keeps Core's reserved module names and Household Clock
-test. Review the two [compatibility patches](../designer/compat) before
+test. Review the two compatibility patches (`designer/compat`) before
 applying them. Neither runs during installation.
 
 ```sh
@@ -170,7 +170,7 @@ release pair or verify native accessibility. Snapshot placements and
 responsive block variants still differ. Keep those files on the pinned
 reader until both renderers and editors agree on their behavior.
 
-Run the [paired checks](../tests/test_studio_compatibility.py) from the
+Run the paired checks (`tests/test_studio_compatibility.py`) from the
 repository root with the installed pair and `idna`. Require two passes.
 A skip is missing evidence. Also repeat the pinned host suites in the
 [build instructions](studio-trial.md#reproduce-the-build).
