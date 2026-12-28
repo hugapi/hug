@@ -1,5 +1,11 @@
 # Implementation status
 
+**27 December 2026 · [Flutter clear on success](flutter/test_clear_live.py).**
+With core 68a87c6d, Chromium retained a stale accessible message on
+d7db95e8. Renderer 43b136fb cleared the unfocused textbox without a click,
+retained the email and issued one submit and one refresh. Flutter analysis
+and 192 application widget tests passed. Isolated installation only.
+
 **27 December 2026 · [Unique text](docs/unique.md).**
 Development wheel 68a87c6d passed 152 installed Python tests including
 12 focused uniqueness cases with network isolation. SQLite and Moto
