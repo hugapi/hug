@@ -268,3 +268,50 @@ Alias = Box
         with self.assertRaises(_installed_call._ReviewError):
             self.invoke(alias)
         self.assertNotIn("aliasfixture", sys.modules)
+
+    def test_conditional_reexport_requires_matching_declarations_and_live_owner(self):
+        fallback = self.package / "measure.py"
+        fallback.write_text("def measure(text: str): return len(text)")
+        source = """
+__all__ = ['measure']
+if bool(1):
+    from ._core import measure
+else:
+    from .measure import measure
+"""
+        for parameter in ("password: str", "text: int", "text: str, *, extra=False"):
+            with self.subTest(parameter=parameter):
+                symbol = self.describe(source, f"def measure({parameter}): pass")[
+                    "measure"
+                ]
+                self.assertEqual(symbol["kind"], "unknown")
+        core = "def measure(text: str): return len(text) + 1"
+        symbol = self.describe(source + "\nmeasure = str.upper", core)["measure"]
+        with self.assertRaises(_installed_call._ReviewError):
+            self.invoke(symbol, text="abc")
+        sys.modules.pop("aliasfixture")
+        symbol = self.describe(source, core)["measure"]
+        self.assertEqual(
+            _installed.resolve("aliasfixture.measure"), ("aliasfixture", "measure")
+        )
+        self.assertEqual(self.invoke(symbol, text="abc"), 4)
+
+    def test_conditional_cache_and_revision(self):
+        other = self.package / "other.py"
+        other.write_text("def size(text: str): return len(text)")
+        symbol = self.describe(
+            """
+from functools import lru_cache
+__all__ = ['size']
+if bool(1):
+    from ._core import size as _fast
+    size = lru_cache(maxsize=16)(_fast)
+else:
+    from .other import size
+""",
+            "def size(text: str): return len(text)",
+        )["size"]
+        self.assertEqual(self.invoke(symbol, text="abc"), 3)
+        other.write_text("def size(password: str): return len(password)")
+        with self.assertRaises(_installed_call._ReviewError):
+            self.invoke(symbol, text="abc")

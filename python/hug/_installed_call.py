@@ -30,7 +30,10 @@ def _load(module, data, symbol):
     original = symbol.get("original", symbol["name"]).partition(".")[0]
     root = Path(data["root"])
     selected = _preflight(root, module)
-    declared = _preflight(root, defining)
+    candidates = {
+        name: _preflight(root, name)
+        for name in symbol.get("conditional_origins", [defining])
+    }
     for name, path in selected.items():
         if getattr(importlib.util.find_spec(name), "origin", None) != str(path):
             raise _ReviewError(_MISMATCH)
@@ -46,10 +49,35 @@ def _load(module, data, symbol):
         obj = getattr(package, name)
         if obj is not _member(package, name):
             raise _ReviewError(_MISMATCH)
+    if symbol.get("conditional_origins"):
+        implementation = inspect.unwrap(obj)
+        defining = getattr(implementation, "__module__", None)
+        if (
+            defining not in candidates
+            or getattr(implementation, "__name__", None) != original
+        ):
+            raise _ReviewError(_MISMATCH)
+        if (
+            inspect.isbuiltin(implementation)
+            and defining not in symbol["conditional_extensions"]
+        ):
+            raise _ReviewError(_MISMATCH)
+        if obj is not implementation:
+            from functools import _lru_cache_wrapper
+
+            if type(obj) is not _lru_cache_wrapper:
+                raise _ReviewError(_MISMATCH)
+    declared = candidates[defining]
     for mod, path in (selected | declared).items():
         _verify(sys.modules.get(mod), path)
     owner = sys.modules[defining]
-    if obj is None or obj is not vars(owner).get(original):
+    if obj is None or (
+        obj is not vars(owner).get(original)
+        and not (
+            symbol.get("conditional_origins")
+            and implementation is vars(owner).get(original)
+        )
+    ):
         raise _ReviewError(_MISMATCH)
     if symbol.get("class_alias"):
         if (
@@ -103,7 +131,9 @@ def _load(module, data, symbol):
     elif isinstance(obj, type):
         if obj.__name__ != original or obj.__module__ not in (defining, module):
             raise _ReviewError(_MISMATCH)
-    elif not inspect.isbuiltin(obj):
+    elif not inspect.isbuiltin(obj) and not (
+        symbol.get("conditional_origins") and inspect.isbuiltin(implementation)
+    ):
         raise _ReviewError(
             "Choose a direct function or class with an inspectable signature."
         )
@@ -210,6 +240,21 @@ def _invoke(module, origin, call, values):
         args, kwargs = prepared
         if kwargs or len(args) != obj.nin:
             raise _ReviewError("Supply only the reviewed input operands.")
+    elif symbol.get("conditional_origins") and inspect.isbuiltin(inspect.unwrap(obj)):
+        try:
+            shape(obj)
+        except (TypeError, ValueError):
+            # Without a live signature, pass only declared keyword names.
+            # Never risk a positional value landing in a different input.
+            if [(p["name"], p["kind"]) for p in fields] != [
+                (p["name"], p["kind"]) for p in symbol["parameters"]
+            ]:
+                raise _ReviewError(_MISMATCH) from None
+            args, kwargs = _prepare(
+                [dict(p, kind="KEYWORD_ONLY") for p in fields], values
+            )
+        else:
+            args, kwargs = _bind(obj, fields, prepared)
     else:
         args, kwargs = _bind(obj, fields, prepared)
     result = obj(*args, **kwargs)

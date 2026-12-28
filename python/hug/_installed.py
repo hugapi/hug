@@ -103,7 +103,12 @@ def resolve(target):
         if any(
             s["name"] == name
             and s["kind"] in ("function", "class")
-            and "defined_in" not in s
+            and (
+                "defined_in" not in s
+                or s.get("conditional_origins")
+                or s.get("original") == name
+                and s["defined_in"] != module
+            )
             for s in describe(parent)["symbols"]
         ):
             return parent, name
@@ -559,6 +564,12 @@ def _read(item, use_stubs, revision, parents, visited, scopes, leaves):
                     _links(typed, item, exports, lazy, True)
         except (SyntaxError, ValueError, OSError, RecursionError) as exc:
             item["diagnostics"].append(str(exc))
+    alternatives = {}
+    if len(parents) < 2:
+        for name, paths in conditional.items():
+            if name not in symbols and name in (exports or ()):
+                for path in sorted(paths):
+                    links.setdefault(path.rpartition(".")[0], {})
     for target, reexports in [*links.items(), *lazy.items()]:
         deferred = lazy.get(target) is reexports
         if target in parents:
@@ -600,6 +611,8 @@ def _read(item, use_stubs, revision, parents, visited, scopes, leaves):
                     leaves[key] = origin["symbols"], origins[target]
             for member in origin["symbols"]:
                 base, dot, tail = member["name"].partition(".")
+                if not dot and f"{target}.{base}" in conditional.get(base, ()):
+                    alternatives[target, base] = (origin["kind"], member)
                 for public in reexports.get(base, [base] if "*" in reexports else []):
                     if exports is not None and public not in exports:
                         continue
@@ -691,6 +704,11 @@ def _read(item, use_stubs, revision, parents, visited, scopes, leaves):
         )
     for name, paths in conditional.items():
         if name not in symbols and (exports is None or name in exports):
+            if name in (exports or ()) and name not in blocked:
+                agreed = _agreement(name, paths, alternatives)
+                if agreed:
+                    symbols[name] = agreed
+                    continue
             choices = ", ".join(sorted(paths)[:4])
             symbols[name] = dict(
                 _stdlib._symbol(name, "unknown", "export"),
@@ -705,9 +723,50 @@ def _read(item, use_stubs, revision, parents, visited, scopes, leaves):
     return local
 
 
+def _agreement(name, paths, alternatives):
+    """Require identical direct declarations in every possible implementation."""
+    origins = []
+    first = None
+    extensions = []
+    for path in sorted(paths):
+        module, _, original = path.rpartition(".")
+        if original != name or (module, name) not in alternatives:
+            return None
+        kind, member = alternatives[module, name]
+        if (
+            member["kind"] != "function"
+            or member["reason"]
+            or member["overloads"]
+            or "defined_in" in member
+            or (kind, member["source"])
+            not in {("source", "source"), ("extension", "adjacent")}
+            or any(
+                p["kind"] not in {"POSITIONAL_OR_KEYWORD", "KEYWORD_ONLY"}
+                for p in member["parameters"]
+            )
+            or first
+            and member["signature"] != first["signature"]
+        ):
+            return None
+        origins.append(module)
+        if kind == "extension":
+            extensions.append(module)
+        else:
+            first = member
+        first = first or member
+    if first and len(origins) >= 2 and len(extensions) < len(origins):
+        return dict(
+            first,
+            conditional_origins=origins,
+            conditional_extensions=extensions,
+            defined_in=next(m for m in reversed(origins) if m not in extensions),
+        )
+
+
 def _conditional_imports(body, package, *, branch=False):
     """Describe imports common to every arm without choosing a runtime origin."""
     found = {}
+    imported = {}
     for node in body:
         if isinstance(node, ast.If):
             arms = [node.body, node.orelse]
@@ -720,11 +779,30 @@ def _conditional_imports(body, package, *, branch=False):
                 continue
             for alias in node.names:
                 name = alias.asname or alias.name
+                if origin.partition(".")[0] == package.partition(".")[0]:
+                    imported[name] = f"{origin}.{alias.name}"
                 if (
                     _public(name)
                     and origin.partition(".")[0] == package.partition(".")[0]
                 ):
                     found.setdefault(name, set()).add(f"{origin}.{alias.name}")
+            continue
+        elif branch and isinstance(node, ast.Assign) and len(node.targets) == 1:
+            # A cache may wrap the extension while the fallback decorates its
+            # definition. The worker must still verify the unwrapped identity.
+            target, call = node.targets[0], node.value
+            if (
+                isinstance(target, ast.Name)
+                and _public(target.id)
+                and isinstance(call, ast.Call)
+                and len(call.args) == 1
+                and isinstance(call.func, ast.Call)
+                and isinstance(call.func.func, ast.Name)
+                and call.func.func.id == "lru_cache"
+                and isinstance(call.args[0], ast.Name)
+                and call.args[0].id in imported
+            ):
+                found.setdefault(target.id, set()).add(imported[call.args[0].id])
             continue
         else:
             continue
