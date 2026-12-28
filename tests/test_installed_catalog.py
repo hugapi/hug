@@ -40,6 +40,29 @@ class InstalledCatalog(unittest.TestCase):
         os.utime(stub, ns=(info.st_atime_ns, info.st_mtime_ns))
         self.assertFalse(snapshot.unchanged())
 
+    def test_package_navigation_reads_only_the_opened_level(self):
+        from hug._explorer import Explorer
+        from hug._tui_explorer import Library
+
+        self.write("catalogsample/__init__.py", "raise AssertionError")
+        self.write("catalogsample/extra/__init__.py", "raise AssertionError")
+        self.write("catalogsample/extra/_hidden.py", "raise AssertionError")
+        self.write(
+            "catalogsample/extra/leaf.py", "def size(value: str): return len(value)"
+        )
+        self.write("other.py", "raise AssertionError")
+        app = Explorer("catalogsample")
+        browser = Library(app)
+        leaf = "catalogsample.extra.leaf"
+        self.assertNotIn(leaf, app.modules)
+        browser.describe("catalogsample.extra")
+        self.assertIn(leaf, browser.modules)
+        self.assertNotIn("catalogsample.extra._hidden", app.modules)
+        browser.describe(leaf)
+        self.assertIn("size", browser.symbols)
+        self.assertIn("error", app.request({"action": "describe", "module": "other"}))
+        self.assertNotIn("catalogsample", sys.modules)
+
     def test_conditional_origins_stay_read_only(self):
         self.write(
             "catalogsample/__init__.py",

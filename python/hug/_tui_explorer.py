@@ -64,6 +64,9 @@ class Library:
             self.notice = data.get("error", "")
             if not self.notice:
                 self.module = data
+                self.modules.update(
+                    (child["name"], child) for child in data.get("children", ())
+                )
                 self.symbols = {item["name"]: item for item in data["symbols"]}
 
     def open_symbol(self, item):

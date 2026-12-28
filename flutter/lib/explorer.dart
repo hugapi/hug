@@ -35,7 +35,8 @@ class _LibraryExplorerState extends State<LibraryExplorer> {
   final resultFocus = FocusNode(skipTraversal: true);
   final detail = ScrollController();
   late final catalog = (widget.inventory['modules'] as List? ?? [])
-      .cast<ExplorerData>();
+      .cast<ExplorerData>()
+      .toList();
   late final packages = {
     for (final item in catalog)
       if ((item['name'] as String).contains('.'))
@@ -50,7 +51,7 @@ class _LibraryExplorerState extends State<LibraryExplorer> {
       external ? 'Installed Python libraries' : 'Python standard library';
   ExplorerData? get selectedModule =>
       catalog.where((item) => item['name'] == module?['name']).firstOrNull;
-  late final kinds = <String, int>{
+  Map<String, int> get kinds => <String, int>{
     for (final type
         in catalog.map((item) => item['kind']).whereType<String>().toSet())
       type: catalog.where((item) => item['kind'] == type).length,
@@ -149,6 +150,12 @@ class _LibraryExplorerState extends State<LibraryExplorer> {
         return;
       }
       module = reply;
+      final children = (reply['children'] as List? ?? []).cast<ExplorerData>();
+      if (children.isNotEmpty) {
+        final known = {for (final entry in catalog) entry['name']};
+        catalog.addAll(children.where((child) => known.add(child['name'])));
+        packages.add(name);
+      }
       recent.remove(name);
       recent.insert(0, name);
       if (recent.length > 5) recent.removeLast();
@@ -554,6 +561,17 @@ class _LibraryExplorerState extends State<LibraryExplorer> {
     return items;
   }
 
+  void _browseChildren(String name) {
+    setState(() {
+      package = name;
+      kind = null;
+      modules.clear();
+      module = null;
+      _clear();
+      _focus(moduleSearch);
+    });
+  }
+
   Widget _index(bool library) {
     final controller = library ? modules : symbols;
     final query = controller.text.trim().toLowerCase();
@@ -616,6 +634,12 @@ class _LibraryExplorerState extends State<LibraryExplorer> {
         ),
         if (library && module == null && MediaQuery.sizeOf(context).width < 700)
           _starters(),
+        if (!library && external && packages.contains(module!['name']))
+          TextButton.icon(
+            icon: const Icon(Icons.folder_open),
+            label: Text("Submodules of ${module!['name']}"),
+            onPressed: busy ? null : () => _browseChildren(module!['name']),
+          ),
         if (!library)
           CheckboxListTile(
             dense: true,
@@ -722,13 +746,7 @@ class _LibraryExplorerState extends State<LibraryExplorer> {
                               icon: Icons.folder_open,
                               onPressed: busy
                                   ? null
-                                  : () => setState(() {
-                                      package = name;
-                                      kind = null;
-                                      modules.clear();
-                                      module = null;
-                                      _clear();
-                                    }),
+                                  : () => _browseChildren(name),
                             )
                           : null,
                       onTap: busy ? null : () => choose(item),

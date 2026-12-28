@@ -377,6 +377,19 @@ class Explorer:
         if message == {"action": "describe", "module": module}:
             self.current = None
             data = self.describe(module)
+            if self.external:
+                if data["origin"] != item["origin"]:
+                    raise ValueError("Package origin changed. Reopen the explorer.")
+                if data["kind"] in ("package", "namespace"):
+                    from . import _installed
+
+                    children = [
+                        child
+                        for child in _installed.inventory(module)
+                        if child["name"].rpartition(".")[0] == module
+                    ]
+                    self.modules.update((child["name"], child) for child in children)
+                    data["children"] = children
             symbols = {s["name"]: s for s in data["symbols"]}
             forms = [
                 _form(module, s, symbols, external=self.external)

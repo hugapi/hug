@@ -87,6 +87,14 @@ void main() {
               };
               return {
                 'name': message['module'],
+                if (external && message['module'] == 'pkg')
+                  'children': [
+                    {'name': 'pkg.extra', 'kind': 'package'},
+                  ],
+                if (external && message['module'] == 'pkg.extra')
+                  'children': [
+                    {'name': 'pkg.extra.leaf', 'kind': 'source'},
+                  ],
                 'symbols': [
                   if (message['module'] == 'statistics' ||
                       message['module'] == 'collections')
@@ -365,6 +373,22 @@ void main() {
     await tapLabel(tester, 'Apply');
     expect(find.text('[2]'), findsOneWidget);
     expect(calls.length, 2);
+  });
+
+  testWidgets('installed package traversal discovers one level at a time', (
+    tester,
+  ) async {
+    await open(tester, external: true);
+    for (final name in ['pkg', 'pkg.extra']) {
+      await tapLabel(tester, name);
+      await tapLabel(tester, 'Submodules of $name');
+    }
+    await tapLabel(tester, 'pkg.extra.leaf');
+    expect(calls, [
+      {'action': 'open'},
+      for (final name in ['pkg', 'pkg.extra', 'pkg.extra.leaf'])
+        {'action': 'describe', 'module': name},
+    ]);
   });
 
   testWidgets(

@@ -116,7 +116,8 @@ def check_web(hug):
         click(page, "Try pathlib.PurePath")
         expect(editor("args")).to_have_value('["reports", "trial.csv"]')
         click(page, "Check JSON for args")
-        expect(page.get_by_text(re.compile("Valid JSON syntax"))).to_be_attached()
+        # Chromium can expose the snack bar and its live announcement together.
+        expect(page.get_by_text(re.compile("Valid JSON syntax")).first).to_be_attached()
         assert actions[baseline:] == ["describe"]
         click(page, "Run")
         expect(
