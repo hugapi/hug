@@ -472,3 +472,145 @@ fn occupied_filename_projects_only_the_new_record_and_never_grants_a_write() {
     );
     assert!(!root.join("imported").exists());
 }
+
+fn unique_sketch() -> Value {
+    let mut draft = sqlite();
+    draft["fields"][0]["unique"] = json!("exact");
+    draft["fields"]
+        .as_array_mut()
+        .unwrap()
+        .push(json!({"name":"code","kind":"str","unique":"folded"}));
+    draft
+}
+
+#[test]
+fn unique_text_is_independent_reviewed_and_visible_after_reopening() {
+    let (_temp, root, project) = session();
+    let mut request = unique_sketch();
+    let review = api(&project, request.clone()).unwrap();
+    let source = review["source"].as_str().unwrap();
+    assert_eq!(source.matches("from typing import Annotated").count(), 1);
+    assert!(source.contains("    title: Annotated[str, hug.Unique()]\n"));
+    assert!(source.contains("    code: Annotated[str, hug.Unique(case_sensitive=False)]\n"));
+    assert_eq!(source.matches("hug.Unique(").count(), 2);
+    let notices = review["review"].to_string();
+    for message in [
+        "title must be unique in items",
+        "exact text",
+        "code must be unique in items",
+        "case folding",
+        "NFC",
+        "archived",
+        "Empty text",
+        "Whitespace",
+        "independently",
+        "No existing data is migrated",
+    ] {
+        assert!(notices.contains(message), "{message}");
+    }
+    let verify = |visual: &Value| {
+        let fields = &visual["modeling"]["records"][0]["fields"];
+        assert_eq!(fields[0]["unique"]["case_sensitive"], true);
+        assert_eq!(fields[4]["unique"]["case_sensitive"], false);
+        assert!(fields[1].get("unique").is_none());
+        let inputs = &visual["tools"]["activities.py:create_activity"]["fields"];
+        assert_eq!(inputs[0]["control"], "text");
+        assert_eq!(inputs[4]["required"], true);
+        let rows = &visual["results"]["activities.py:activities"];
+        assert_eq!(rows["after"], json!(["activities.py:create_activity"]));
+        assert_eq!(
+            rows["columns"],
+            json!(["title", "minutes", "cost", "finished", "code", "recorded"])
+        );
+    };
+    verify(&review["visual"]);
+    assert_eq!(fs::read_dir(&root).unwrap().count(), 0);
+    request["digest"] = review["digest"].clone();
+    request["mode"] = json!("save");
+    request["acknowledged"] = json!(true);
+    api(&project, request).unwrap();
+    assert_eq!(
+        fs::read_to_string(root.join("activities.py")).unwrap(),
+        source
+    );
+    reverse(&project);
+    reverse(&project);
+    let catalog = Project::discover(&root).unwrap().catalog(false).unwrap();
+    assert_eq!(catalog["adaptive"]["run_scope"], "activities.py");
+    verify(&catalog["adaptive"]["visual"]);
+    assert!(!root.join("activities.sqlite3").exists());
+}
+
+#[test]
+fn uniqueness_requires_explicit_storage_text_names_and_fresh_review() {
+    let (_tmp, root, project) = session();
+    let original = api(&project, sqlite()).unwrap();
+    assert!(!original["source"].as_str().unwrap().contains("typing"));
+    let mut omitted = sqlite();
+    omitted["fields"][0]["unique"] = Value::Null;
+    assert_eq!(
+        api(&project, omitted).unwrap()["source"],
+        original["source"]
+    );
+    for (pointer, value) in [
+        ("/storage", "memory"),
+        ("/fields/0/unique", "maybe"),
+        ("/record", "Annotated"),
+        ("/parameter", "Annotated"),
+        ("/fields/0/name", "Annotated"),
+        ("/writer", "Annotated"),
+        ("/timestamp", "Annotated"),
+        ("/fields/0/name", "hug"),
+    ] {
+        let mut invalid = unique_sketch();
+        *invalid.pointer_mut(pointer).unwrap() = json!(value);
+        assert!(api(&project, invalid).is_err(), "{pointer}");
+    }
+    for index in 1..=3 {
+        let mut invalid = unique_sketch();
+        invalid["fields"][index]["unique"] = json!("exact");
+        assert!(api(&project, invalid).is_err());
+    }
+    let mut changed = unique_sketch();
+    changed["digest"] = api(&project, changed.clone()).unwrap()["digest"].clone();
+    changed["mode"] = json!("save");
+    changed["acknowledged"] = json!(true);
+    changed["fields"][0]["unique"] = json!("folded");
+    assert!(api(&project, changed).is_err());
+    assert_eq!(fs::read_dir(&root).unwrap().count(), 0);
+}
+
+#[test]
+fn unique_text_checks_typing_shadows_at_review_save_and_undo() {
+    let (_tmp, root, project) = session();
+    let mut no_clock = unique_sketch();
+    for key in ["timestamp", "visual", "organization", "order", "layout"] {
+        no_clock.as_object_mut().unwrap().remove(key);
+    }
+    let mut shadow = no_clock.clone();
+    shadow["path"] = json!("typing.py");
+    assert!(api(&project, shadow).unwrap_err().contains("shadow"));
+    for name in ["typing.py", "Typing", "typing.abi3.so", "typing.pyc"] {
+        let mut save = no_clock.clone();
+        let review = api(&project, no_clock.clone()).unwrap();
+        assert!(review["source"].as_str().unwrap().starts_with(
+            "from dataclasses import dataclass\nfrom typing import Annotated\n\nimport hug"
+        ));
+        save["digest"] = review["digest"].clone();
+        save["mode"] = json!("save");
+        save["acknowledged"] = json!(true);
+        let path = root.join(name);
+        fs::write(&path, "raise RuntimeError").unwrap();
+        assert!(api(&project, no_clock.clone()).is_err(), "{name}");
+        assert!(api(&project, save).is_err());
+        fs::remove_file(path).unwrap();
+    }
+    let mut save = no_clock.clone();
+    save["digest"] = api(&project, no_clock).unwrap()["digest"].clone();
+    save["mode"] = json!("save");
+    save["acknowledged"] = json!(true);
+    api(&project, save).unwrap();
+    fs::write(root.join("typing.py"), "raise RuntimeError").unwrap();
+    assert!(api(&project, json!({"op":"adaptive_undo"})).is_err());
+    assert!(root.join("activities.py").is_file());
+}

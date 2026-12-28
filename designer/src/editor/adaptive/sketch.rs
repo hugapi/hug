@@ -22,11 +22,19 @@ enum Storage {
     Sqlite,
 }
 
+#[derive(Clone, Copy, Deserialize, PartialEq)]
+#[serde(rename_all = "snake_case")]
+enum Unique {
+    Exact,
+    Folded,
+}
+
 #[derive(Deserialize)]
 #[serde(deny_unknown_fields)]
 struct Field {
     name: String,
     kind: String,
+    unique: Option<Unique>,
 }
 
 #[derive(Deserialize)]
@@ -87,6 +95,22 @@ fn generate(
     if fields.is_empty() || fields.len() > 32 {
         return Err("Choose between one and 32 public input fields.".into());
     }
+    let has_unique = fields.iter().any(|f| f.unique.is_some());
+    if has_unique {
+        if sqlite.is_none() || fields.iter().any(|f| f.unique.is_some() && f.kind != "str") {
+            return Err(
+                "Choose a required str field in a new SQLite collection for uniqueness.".into(),
+            );
+        }
+        if [record, writer, reader, parameter]
+            .into_iter()
+            .chain(timestamp)
+            .chain(fields.iter().map(|f| f.name.as_str()))
+            .any(|n| matches!(n, "Annotated" | "hug"))
+        {
+            return Err(NAME.into());
+        }
+    }
     let mut globals = BTreeSet::new();
     for name in [record, writer, reader] {
         if !identifier(name) || !globals.insert(name) {
@@ -109,19 +133,27 @@ fn generate(
         }
         source.push_str("datetime");
     }
+    if has_unique {
+        source.push_str("\nfrom typing import Annotated");
+    }
     if sqlite.is_some() {
         source.push_str("\n\nimport hug");
     }
     source.push_str(&format!("\n\n\n@dataclass\nclass {}:\n", record));
     let mut names = BTreeSet::new();
-    for Field { name, kind } in fields {
+    for Field { name, kind, unique } in fields {
         if !identifier(name) || !names.insert(name.as_str()) {
             return Err(NAME.into());
         }
         if !matches!(kind.as_str(), "str" | "int" | "float" | "bool") {
             return Err("Choose str, int, float or bool for each input.".into());
         }
-        source.push_str(&format!("    {name}: {kind}\n"));
+        let annotation = match unique {
+            None => kind.as_str(),
+            Some(Unique::Exact) => "Annotated[str, hug.Unique()]",
+            Some(Unique::Folded) => "Annotated[str, hug.Unique(case_sensitive=False)]",
+        };
+        source.push_str(&format!("    {name}: {annotation}\n"));
     }
     if let Some(name) = timestamp {
         if !identifier(name) || names.contains(name) {
@@ -179,6 +211,7 @@ pub(super) fn generated(source: &str, symbols: &[Symbol]) -> Option<usize> {
             Some(Field {
                 name: f.name.split_once('.')?.1.to_owned(),
                 kind: f.annotation.clone()?,
+                unique: None,
             })
         })
         .collect::<Option<Vec<_>>>()?;
@@ -300,6 +333,32 @@ impl Sketch {
         {
             return Err(NAME.into());
         }
+        let has_unique = self.fields.iter().any(|field| field.unique.is_some());
+        if has_unique {
+            let model = hug_source::modeling::describe(path, &source)?;
+            let [record] = model.records.as_slice() else {
+                return Err(NAME.into());
+            };
+            for (field, input) in self.fields.iter().zip(&writer.fields) {
+                let declared = record
+                    .fields
+                    .iter()
+                    .find(|f| f.name == field.name)
+                    .ok_or(NAME)?;
+                if declared.unique.as_ref().map(|u| u.case_sensitive)
+                    != field.unique.map(|policy| policy == Unique::Exact)
+                    || (field.unique.is_some()
+                        && (declared.kind != "str"
+                            || declared.optional
+                            || !input.required
+                            || input.control != Some("text")))
+                {
+                    return Err(
+                        "Cannot verify this unique text input against the generated record.".into(),
+                    );
+                }
+            }
+        }
         let line = if database.is_some() {
             if !reader
                 .display_rows()
@@ -360,6 +419,7 @@ impl Sketch {
             transaction::SketchImports {
                 timestamp: self.timestamp.is_some(),
                 sqlite: database.is_some(),
+                typing: has_unique,
             },
             before,
             layout.into_bytes(),
@@ -372,6 +432,20 @@ impl Sketch {
         if let Some(filename) = &database {
             review.push(format!("{} appends one record to items in {filename}. SQLite resolves this path from the working directory at launch. Run from this project folder.", self.writer));
             review.push(format!("With both tools visible, {} reads the latest 20 records at app open and after each successful {} submission. No sign-in or synchronization is configured.", self.reader, self.writer));
+            if has_unique {
+                for field in &self.fields {
+                    let comparison = match field.unique {
+                        None => continue,
+                        Some(Unique::Exact) => "exact text, including case. “Bench” and “bench” are distinct",
+                        Some(Unique::Folded) => "Unicode case folding and NFC normalization. “Bench” and “bench” match. The stored spelling stays unchanged",
+                    };
+                    review.push(format!(
+                        "{} must be unique in items. Compare by {comparison}.",
+                        field.name
+                    ));
+                }
+                review.push("hug checks each marked field independently on collection writes across all rows, including archived records. Empty text counts as a value. Whitespace is significant. No existing data is migrated.".into());
+            }
             review.push("Undo is available until the database is created. Studio never deletes stored records.".into());
         } else if let Some(line) = line {
             review.push(format!("{} raises NotImplementedError on line {line}. Implement the writer before running this application.", self.writer));

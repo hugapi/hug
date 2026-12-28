@@ -213,6 +213,7 @@ pub struct Transaction {
 pub(crate) struct SketchImports {
     pub timestamp: bool,
     pub sqlite: bool,
+    pub typing: bool,
 }
 
 /// The inspected modules and their possible import names. An ordinary page
@@ -303,6 +304,7 @@ impl ModuleNames {
                 return false;
             }
             if ((stem == "dataclasses"
+                || (imports.typing && stem == "typing")
                 || (imports.timestamp && stem == "datetime")
                 || (imports.sqlite && stem == "sqlite3"))
                 && (matches!(ext, "" | "py")
@@ -459,6 +461,7 @@ impl Transaction {
             .ok_or(INVALID)?
             .to_owned();
         if stem == "dataclasses"
+            || (imports.typing && stem == "typing")
             || (imports.timestamp && stem == "datetime")
             || (imports.sqlite && stem == "sqlite3")
         {
