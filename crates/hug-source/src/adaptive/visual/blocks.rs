@@ -1,5 +1,6 @@
 //! A visual placement names a previously eligible tool or contains other
 //! placements. Never grant a new call or an additional copy of a writer.
+use super::super::appearance::{self, Rules, Style};
 use super::{AxisSize, Block};
 use std::collections::BTreeSet;
 
@@ -23,6 +24,29 @@ fn valid_size(size: &AxisSize) -> bool {
         AxisSize::Fixed(value) => (1..=4096).contains(value),
         AxisSize::Range { min, max } => (min.is_some() || max.is_some()) && bounds(*min, *max),
     }
+}
+
+// A placement overrides individual properties at the same selector. Keep
+// this union transient so resetting a property follows future source edits.
+fn linked_style(original: &Rules, local: &Rules) -> Rules {
+    let mut rules = original.clone();
+    for (target, style) in local {
+        let inherited = rules.entry(target.clone()).or_default();
+        *inherited = Style {
+            accent: style.accent.clone().or_else(|| inherited.accent.take()),
+            font: style.font.clone().or_else(|| inherited.font.take()),
+            scale: style.scale.or(inherited.scale),
+            spacing: style.spacing.or(inherited.spacing),
+            radius: style.radius.or(inherited.radius),
+            density: style.density.clone().or_else(|| inherited.density.take()),
+            emphasis: style.emphasis.clone().or_else(|| inherited.emphasis.take()),
+            interaction: style
+                .interaction
+                .clone()
+                .or_else(|| inherited.interaction.take()),
+        };
+    }
+    rules
 }
 
 pub(super) fn check(
@@ -53,7 +77,7 @@ pub(super) fn check(
         {
             return Err(format!("Use a unique, short placement ID in {scope}."));
         }
-        super::super::appearance::validate(&b.style)?;
+        appearance::validate(&b.style)?;
         let kind = b.kind.as_str();
         let container = CONTAINERS.contains(&kind);
         let invalid = |reason: &str| format!("{scope} placement {} — {reason}", b.id);
@@ -61,7 +85,7 @@ pub(super) fn check(
             if b.variants.len() > 96 || b.variants.contains_key("shared") || kind == "reuse" {
                 return Err(invalid("Set shared values directly and use up to 96 targets on the original placement."));
             }
-            super::super::appearance::check_targets(&b.variants)?;
+            appearance::check_targets(&b.variants)?;
             for (target, variant) in &b.variants {
                 for (axis, size) in [("width", &variant.width), ("height", &variant.height)] {
                     if size.as_ref().is_some_and(|s| !valid_size(s)) {
@@ -175,6 +199,14 @@ pub(super) fn check(
         else {
             return Err(format!("{scope} placement {} needs an existing display group. Restore it or detach the placement first.",usage.id));
         };
+        if !usage.style.is_empty() && !def.style.is_empty() {
+            appearance::validate(&linked_style(&def.style, &usage.style)).map_err(|reason| {
+                format!(
+                    "{scope} placement {} linked to {source} — {reason}",
+                    usage.id
+                )
+            })?;
+        }
         if !bounds(
             usage.min_width.or(def.min_width),
             usage.max_width.or(def.max_width),
@@ -263,6 +295,118 @@ mod tests {
         let usage = b.remove(0);
         b[0].children = vec![usage];
         assert!(!valid(&b));
+    }
+
+    #[test]
+    fn linked_style_stays_sparse_and_rechecks_inherited_rules() {
+        let mut design: Design = serde_json::from_value(json!({"blocks":[
+            {"id":"copy","kind":"reuse","target":"source","style":{
+                "shared":{"accent":"#abcdef"},"web":{"spacing":8}
+            }},
+            {"id":"source","kind":"group","style":{
+                "shared":{"accent":"#123456","scale":115,"spacing":20},
+                "narrow":{"scale":90}
+            }}
+        ]}))
+        .unwrap();
+        let symbols = crate::symbols_from_text(
+            std::path::Path::new("file.py"),
+            "def total(n: int): return n",
+        )
+        .unwrap();
+        let save = |design: &Design| plan(&symbols, "", "file.py", design);
+        let saved = save(&design).unwrap();
+        assert_eq!(
+            describe(&symbols, &saved, "file.py").unwrap().design,
+            design
+        );
+        let effective =
+            |design: &Design| linked_style(&design.blocks[1].style, &design.blocks[0].style);
+        assert_eq!(
+            serde_json::to_value(effective(&design)).unwrap(),
+            json!({
+                "shared":{"accent":"#abcdef","scale":115,"spacing":20},
+                "narrow":{"scale":90},"web":{"spacing":8}
+            })
+        );
+        design.blocks[0].style.remove("shared");
+        let reset = plan(&symbols, &saved, "file.py", &design).unwrap();
+        assert_eq!(
+            describe(&symbols, &reset, "file.py").unwrap().design,
+            design
+        );
+        assert_eq!(
+            effective(&design)["shared"],
+            design.blocks[1].style["shared"]
+        );
+
+        // Changing only the original can introduce a tie in a linked copy.
+        design.blocks[1].style.get_mut("narrow").unwrap().spacing = Some(12);
+        let error = save(&design).unwrap_err();
+        assert!(
+            error.contains("copy linked to source") && error.contains("narrow and web tie"),
+            "{error}"
+        );
+    }
+
+    #[test]
+    fn linked_style_counts_distinct_targets_after_merging() {
+        let mut blocks: Vec<Block> = serde_json::from_value(json!([
+            {"id":"source","kind":"group"},
+            {"id":"copy","kind":"reuse","target":"source"}
+        ]))
+        .unwrap();
+        // The three equal-specificity selector families set disjoint properties.
+        for host in ["web", "native"] {
+            for width in ["wide", "narrow"] {
+                for mode in ["dark", "light"] {
+                    for os in ["linux", "windows", "macos", "ios", "android"] {
+                        let original = &mut blocks[0].style;
+                        original.insert(
+                            format!("{host}+{width}+{mode}+{os}"),
+                            Style {
+                                scale: Some(110),
+                                ..Style::default()
+                            },
+                        );
+                        original.insert(
+                            format!("{host}+{width}+{os}"),
+                            Style {
+                                spacing: Some(10),
+                                ..Style::default()
+                            },
+                        );
+                        let local = &mut blocks[1].style;
+                        local.insert(
+                            format!("{width}+{mode}+{os}"),
+                            Style {
+                                scale: Some(120),
+                                ..Style::default()
+                            },
+                        );
+                        local.insert(
+                            format!("{host}+{mode}+{os}"),
+                            Style {
+                                radius: Some(4),
+                                ..Style::default()
+                            },
+                        );
+                    }
+                }
+            }
+        }
+        let validate =
+            |blocks: &[Block]| check(blocks, &BTreeSet::new(), "file.py", &BTreeSet::new());
+        assert!(validate(&blocks)
+            .unwrap_err()
+            .contains("96 appearance targets"));
+        for _ in 0..4 {
+            blocks[1].style.pop_first();
+        }
+        let (target, style) = blocks[0].style.first_key_value().unwrap();
+        let duplicate = (target.clone(), style.clone());
+        blocks[1].style.insert(duplicate.0, duplicate.1);
+        validate(&blocks).unwrap();
     }
 
     #[test]
