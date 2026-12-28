@@ -1171,6 +1171,15 @@ class Application:
         key = (self.nav.get("route"), node["id"])
         values = self.drafts.setdefault(key, {})
         reply = self.results.get(key, {})
+
+        def change(name, action, *args):
+            # A cancelled edit keeps the last result. Omission and explicit
+            # null are distinct drafts, even when the default is None.
+            before = values.get(name, ...)
+            action(*args)
+            if "result" in reply and values.get(name, ...) != before:
+                self.results.pop(key, None)
+
         s.heading(node["title"])
         if node.get("description"):
             s.paragraph(node["description"])
@@ -1215,7 +1224,7 @@ class Application:
                 if not raw.isdecimal() or not raw.strip("0"):
                     s.paragraph(f["label"] + " · " + condition["message"])
                     if name in values:
-                        s.button("Reset " + f["label"], values.pop, name)
+                        s.button("Reset " + f["label"], change, name, values.pop, name)
                     continue
             if f.get("reference") and name in values:
                 value = self.labels.get((key, name), value)
@@ -1242,12 +1251,12 @@ class Application:
                 advance = False
             s.line(
                 f"{f['label']}   ‹ {value} ›",
-                partial(self.edit_field, s, key, f, values),
+                partial(change, name, self.edit_field, s, key, f, values),
             )
             if f.get("nullable"):
-                s.button("Set null", values.__setitem__, name, None)
+                s.button("Set null", change, name, values.__setitem__, name, None)
             if name in values and not locked:
-                s.button("Reset " + f["label"], values.pop, name)
+                s.button("Reset " + f["label"], change, name, values.pop, name)
             if f.get("hint"):
                 s.paragraph(f["hint"])
             if error := reply.get("errors", {}).get(name):
