@@ -146,7 +146,9 @@ def _projection(field):
     if field is None:
         return "absent"
     required = "required" if field["required"] else "optional"
-    kind = field["type"] or field["stub_type"] or "unknown"
+    kind = (
+        field["type"] or (field["stub_type"] if field["control"] else None) or "unknown"
+    )
     return (
         f"CLI {field['cli']}, TUI/native/web {field['control'] or 'unknown'}, "
         f"HTTP/MCP {kind} {required}"

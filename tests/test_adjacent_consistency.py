@@ -72,6 +72,11 @@ class AdjacentConsistency(unittest.TestCase):
         static, review = self.inspect()
         self.assertEqual(review["diagnostics"], [])
         self.assertEqual(review["fields"][0]["stub_type"], "Mass")
+        self.assertEqual(review["fields"][0]["type_source"], "adjacent")
+        self.assertIn(
+            "float from adjacent",
+            self.command("inspect", "quote", "--types", machine=False),
+        )
         self.assertEqual(static["return_type"], "float")
         weight, flag = static["fields"]
         self.assertEqual(weight["type"], "float")
@@ -90,6 +95,25 @@ class AdjacentConsistency(unittest.TestCase):
         )
 
         self.assertNotIn("Runtime signature differs", self.stderr)
+
+    def test_broken_stub_preserves_inline_and_default_evidence(self):
+        self.source.write_text(
+            QUOTE.replace("weight, international", "weight: float, international")
+        )
+        self.stub.write_text("# bad hint\ndef quote( # private-canary")
+        static, review = self.inspect()
+        self.assertEqual(len(static["examples"]["cases"]), 1)
+        self.assertEqual(review["source"], "source")
+        self.assertEqual(review["stub_location"]["line"], 2)
+        self.assertEqual(
+            [f["type_source"] for f in review["fields"]], ["inline", "default"]
+        )
+        self.assertIn("Could not parse", str(review["diagnostics"]))
+        self.assertNotIn("private-canary", str(review))
+        self.command(
+            "test", "quote", "--interfaces", "--examples", "python", "--plan", status=2
+        )
+        self.assertFalse((self.root / "imported").exists())
 
     def test_live_override_is_visible_only_after_trusted_import(self):
         self.source.write_text(

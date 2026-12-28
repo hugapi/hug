@@ -49,9 +49,29 @@ def _local(snapshot, tree):
     source = "source"
     stub_digest = None
     stub_location = None
+    implementation = _stubs.overloads(tree, name)
+    inline = {
+        key
+        for fn in implementation
+        for key, _, _, annotation in _stubs.parameters(fn)
+        if annotation is not None
+    }
     if stub:
         source = _stubs.provenance(stub)
-        stub_tree = _stubs.parse_stub(stub)
+        try:
+            stub_tree = _stubs.parse_stub(stub)
+        except (SyntaxError, UnicodeError, RecursionError) as error:
+            if source != "adjacent":
+                raise
+            line = getattr(error, "lineno", None) or 1
+            stub_location = {"file": str(Path(file).with_suffix(".pyi")), "line": line}
+            diagnostics.append(
+                "Could not parse the adjacent stub. Check its syntax and UTF-8 encoding. "
+                "Showing source types only."
+            )
+            source = "source"
+            stub = None
+    if stub:
         signatures = _stubs.alternatives(stub_tree, name)
         overloads = _stubs.overloads(stub_tree, name)
         if source == "adjacent" and overloads:
@@ -62,7 +82,6 @@ def _local(snapshot, tree):
         stub_digest = changes.fingerprint(
             [signatures, [isinstance(fn, ast.AsyncFunctionDef) for fn in overloads]]
         )
-        implementation = _stubs.overloads(tree, name)
         if not signatures:
             diagnostics.append("No matching declaration in the selected stub.")
         elif len(implementation) != 1 or any(
@@ -105,6 +124,12 @@ def _local(snapshot, tree):
             continue
         annotation = hints.get(key)
         control = field["control"]
+        origin = field.get("type_source")
+        if not origin and field["type"]:
+            if key in inline or "." in key:
+                origin = "inline"
+            else:
+                origin = "default"
         if source == "adjacent":
             # Preserve the same binding and example decisions as plain inspect.
             # Unsupported declarations remain visible as hints only.
@@ -132,6 +157,7 @@ def _local(snapshot, tree):
                 "control": control,
                 "cli": "--" + key.replace("_", "-") if named else key,
                 "stub_type": annotation,
+                "type_source": origin,
                 "type": field["type"],
                 "required": field["required"],
                 "example": any(key in case["inputs"] for case in cases),
@@ -423,10 +449,12 @@ def _show(report):
         for field in item.get("fields", []):
             name = field["name"]
             required = "required" if field["required"] else "optional"
+            origin = field.get("type_source")
+            evidence = f" · {field['type']} from {origin}" if origin else ""
             example = " · no explicit example" if field["example"] is False else ""
             print(
                 f"  {name} · projected CLI {field['cli']} · TUI/native/web "
-                f"{field['control'] or 'unresolved'} · HTTP/MCP {required}{example}"
+                f"{field['control'] or 'unresolved'} · HTTP/MCP {required}{evidence}{example}"
             )
     if "comparison" in report:
         changes = report["comparison"]["changes"]
