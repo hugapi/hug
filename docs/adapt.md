@@ -137,6 +137,37 @@ Tell the recipient which versions of Hug and `idna` you used. The bundle
 contains the source and matching example. The recipient supplies the
 Python environment and dependencies.
 
+## Preserve exact inputs
+
+Try rounding a decimal to cents. Both the amount and the rounding
+increment travel as text, so neither passes through a binary float.
+
+```sh
+hug adapt decimal.Decimal.quantize --construct --preview
+hug adapt decimal.Decimal.quantize --construct
+hug run decimal_Decimal_quantize.py:quantize --new-value 1.225 --exp 0.01 \
+    --context '{"prec":6,"rounding":"ROUND_HALF_UP"}'
+```
+
+The result is `1.23`. The saved file includes ordinary Python helpers for
+the selected Explorer inputs. Read them alongside the function. They run
+without importing Hug. A JSON decimal context requires integer precision
+from 1 through 1000 and accepts an optional rounding mode. These limits
+apply to the JSON field. Review separate constructor settings such as
+`new_prec` on `decimal.Context.add` before sharing.
+
+Other supported fields include fractions such as `3/4`, ISO dates and
+times, and fixed offsets such as `UTC` or `-00:30`. Fraction text is
+limited to 1000 characters and decimal exponents to ±1000.
+For `statistics.NormalDist.overlap --construct`, pass
+`--other '{"mu":0,"sigma":1}'`. Both numbers must be finite and the
+second distribution needs a positive standard deviation.
+
+Check the header for omitted defaults. For example,
+`datetime.datetime.combine` leaves the optional zone override to Python.
+Use an ISO time with an offset to keep its zone. If a required conversion
+cannot be included, generation stops before writing the file.
+
 ## What to review in other wrappers
 
 Try `hug adapt statistics.mean`, then

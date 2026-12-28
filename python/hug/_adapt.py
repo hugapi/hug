@@ -2,12 +2,14 @@
 
 import argparse
 import ast
+import inspect
 import keyword
 import math
 import shlex
 import sys
 from pathlib import Path
 
+from . import _stdlib_inputs
 from ._explorer import Explorer
 from ._explorer_call import _hidden
 from ._signatures import _hide_default
@@ -37,7 +39,7 @@ def _receiver(form, symbols):
             and not candidate["reason"]
             and candidate["signature"]
         ):
-            return candidate
+            return dict(candidate, name=owner)
     raise ValueError("No matching constructor signature. Write a Python wrapper.")
 
 
@@ -152,7 +154,35 @@ def _input(field, control, default, notes):
     return kind, name
 
 
-def _arguments(form, notes, *, prefix=""):
+def _include_converter(rule, helpers):
+    # Only copy self-contained functions from Hug's own source. Never read
+    # executable expressions or converter names from a target or its stubs.
+    dependencies = {
+        _stdlib_inputs._decimal: (),
+        _stdlib_inputs._context: (),
+        _stdlib_inputs._fraction: (_stdlib_inputs._from_decimal,),
+        _stdlib_inputs._from_decimal: (_stdlib_inputs._decimal,),
+        _stdlib_inputs._offset: (),
+        _stdlib_inputs._zone: (_stdlib_inputs._offset,),
+        _stdlib_inputs._date: (),
+        _stdlib_inputs._time: (),
+        _stdlib_inputs._when: (),
+        _stdlib_inputs._normal: (),
+    }
+    if rule not in dependencies:
+        raise ValueError("Write a Python wrapper for this input conversion.")
+    for dependency in dependencies[rule]:
+        _include_converter(dependency, helpers)
+    if rule not in helpers:
+        try:
+            helpers[rule] = inspect.getsource(rule).rstrip()
+        except (OSError, TypeError) as error:
+            raise ValueError(
+                "Input conversion source unavailable. Write a Python wrapper."
+            ) from error
+
+
+def _arguments(module, form, notes, helpers, *, prefix=""):
     fields = form["parameters"]
     # Explorer can leave out defaulted Python-only controls. Detect gaps
     # before forwarding anything positionally, including *args.
@@ -195,7 +225,21 @@ def _arguments(form, notes, *, prefix=""):
             if mode in ("POSITIONAL_ONLY", "POSITIONAL_OR_KEYWORD"):
                 omitted_positional = True
             continue
-        kind, value = _input(dict(field, name=name), control, default, notes)
+        rule = _stdlib_inputs._rule(module, form["name"], key)
+        if rule:
+            _include_converter(rule, helpers)
+            # Fraction's default numerator is 0, but the converter takes text.
+            if optional and default is not None:
+                default = str(default)
+            raw = name
+            if control == "json":
+                notes.append(
+                    f"{name} accepts JSON. See {rule.__name__} for required fields."
+                )
+                raw = f"_json.loads({name})"
+            kind, value = "str", f"{rule.__name__}({raw})"
+        else:
+            kind, value = _input(dict(field, name=name), control, default, notes)
         if mode == "VAR_POSITIONAL":
             if omitted_positional:
                 raise ValueError("Write an explicit wrapper for variadic defaults.")
@@ -274,6 +318,7 @@ def _render(module, form, *, byte_format="hex", result=None, field=None):
         notes.append(ascii(form["reason"]))
     if form["overloads"]:
         notes.append("One overload selected. Inspect the alternatives before use.")
+    helpers = {}
     init = []
     receiver = form.get("receiver")
     if receiver:
@@ -288,15 +333,15 @@ def _render(module, form, *, byte_format="hex", result=None, field=None):
         method_names = {p["name"] for p in fields}
         while any(prefix + p["name"] in method_names for p in receiver["parameters"]):
             prefix += "new_"
-        params, init = _arguments(receiver, notes, prefix=prefix)
-        inputs, args = _arguments(dict(form, parameters=fields), notes)
+        params, init = _arguments(module, receiver, notes, helpers, prefix=prefix)
+        inputs, args = _arguments(module, dict(form, parameters=fields), notes, helpers)
         if params and inputs:
             if "*" not in params:
                 params.append("*")
             inputs = [p for p in inputs if p != "*"]
         params.extend(inputs)
     else:
-        params, args = _arguments(form, notes)
+        params, args = _arguments(module, form, notes, helpers)
     returns, projection = _result(form["returns"], notes, byte_format, result, field)
     header = [
         f"# Adapted from {target}. Review imports, effects and output before running.",
@@ -306,6 +351,10 @@ def _render(module, form, *, byte_format="hex", result=None, field=None):
     ]
     if any(": Literal[" in p for p in params):
         header.extend(["from typing import Literal", "", ""])
+    for source in helpers.values():
+        header.extend(["", "", source])
+    if helpers:
+        header.extend(["", ""])
     asynchronous = (
         form.get("async", False) or "Requires asynchronous execution" in form["reason"]
     )
