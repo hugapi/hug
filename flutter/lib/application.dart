@@ -1,10 +1,12 @@
 import 'dart:async';
 import 'dart:convert';
 
+import 'package:flutter/foundation.dart' show kIsWeb;
 import 'package:material_ui/material_ui.dart';
 
 import 'appearance.dart';
 import 'controls.dart';
+import 'example_author.dart';
 import 'explorer.dart';
 import 'file_native.dart' if (dart.library.js_interop) 'file_web.dart';
 import 'project_picker.dart';
@@ -454,6 +456,12 @@ class _PageState extends State<ApplicationPage> {
       }
       if (snapshot.data?['explorer'] case final Data inventory) {
         return LibraryExplorer(inventory: inventory, request: widget.request);
+      }
+      if (!kIsWeb && snapshot.data?['example_author'] is Data) {
+        return ExampleAuthor(
+          initial: snapshot.data!['example_author'],
+          request: widget.request,
+        );
       }
       if (snapshot.data?['project'] case final Data project) {
         return ProjectPicker(
