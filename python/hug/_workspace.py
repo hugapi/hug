@@ -149,6 +149,10 @@ def _dispatch(session, objects, message):
                 value, offset=message.get("offset", 0), limit=message.get("limit", 20)
             ),
         }
+    elif op == "history":
+        reply["history"] = session.history()
+    elif op == "suggestions":
+        reply["suggestions"] = session.suggestions(token, message.get("name"))
     elif op == "source":
         reply["source"] = session.source()
     elif op == "release":
@@ -163,7 +167,7 @@ def _dispatch(session, objects, message):
 
 
 def _serve(fd):
-    from ._objects import ObjectSession
+    from ._objects import ObjectSession, OneTimeRequired, SensitiveInput, StaleSource
 
     if sys.platform.startswith("linux"):
         import resource
@@ -187,7 +191,9 @@ def _serve(fd):
             except Exception as exc:  # noqa: BLE001 - never return arbitrary library exception text
                 from ._presentation_objects import type_name
 
-                if (
+                if type(exc) in (OneTimeRequired, SensitiveInput, StaleSource):
+                    message = str(exc)
+                elif (
                     type(exc) is RuntimeError
                     and line
                     and json.loads(line).get("op") == "source"
