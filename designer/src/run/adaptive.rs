@@ -4,7 +4,9 @@
 use super::{installation, nonce, Runner, Running, Surface, STALE, TTL};
 use hug_source::adaptive;
 use serde_json::{json, Value};
+use sha2::{Digest, Sha256};
 use std::{
+    io::{self, Read},
     path::{Path, PathBuf},
     time::Instant,
 };
@@ -18,22 +20,78 @@ pub(super) struct Approval {
     surface: Surface,
     functions: Vec<String>,
     focus: Option<super::Focus>,
-    directory: bool,
+    dependencies: Option<Imports>,
 }
 
-// A directory overview yields to authored pages, including private ones.
-// Module revisions only cover the selected module and its dependencies.
-// Explicit file launches keep their narrower discovery scope.
-fn check_directory(root: &Path) -> Result<(), String> {
-    for path in adaptive::files(root).map_err(|_| STALE)? {
-        if hug_source::has_page_declaration(&path).map_err(|_| STALE)? {
+const IMPORTS: &str =
+    "Check that direct project imports are readable, regular Python files and reopen the module.";
+const CHANGED: &str =
+    "A local import changed. Reopen the module and review the saved dependencies again.";
+
+// The CLI revision covers the selected module and its package initializers.
+// Seal direct import candidates in the same inventory already checked for
+// authored pages. Do not discover extra files for explicit file launches.
+type Imports = Vec<(PathBuf, [u8; 32])>;
+
+fn directory_imports(root: &Path, source: &Path) -> Result<Imports, String> {
+    let files = adaptive::files(root).map_err(|_| STALE)?;
+    for path in &files {
+        if hug_source::has_page_declaration(path).map_err(|_| STALE)? {
             return Err("An authored page was found. Refresh the project and review its application instead.".into());
         }
     }
-    Ok(())
+    if files.binary_search_by(|f| f.as_path().cmp(source)).is_err() {
+        return Err(STALE.into());
+    }
+    // As in adaptive::review, a namespace directory becomes the base
+    // for the regular package (or standalone file) below it.
+    let mut base = source.parent().ok_or(STALE)?;
+    while base != root && files.binary_search(&base.join("__init__.py")).is_ok() {
+        base = base.parent().ok_or(STALE)?;
+    }
+    let relative = source.strip_prefix(base).map_err(|_| STALE)?;
+    let text = super::Snapshot::read(source)?.source_bytes()?;
+    let text =
+        std::str::from_utf8(&text).map_err(|_| "Use UTF-8 Python to review project imports.")?;
+    let mut imports = Vec::new();
+    for candidate in hug_source::local_imports(text, relative)? {
+        let path = base.join(&candidate);
+        if path == source || files.binary_search(&path).is_err() {
+            continue;
+        }
+        if path.canonicalize().as_ref().ok() != Some(&path) {
+            return Err(IMPORTS.into());
+        }
+        let file = hug_core::companion::open(&path).map_err(|_| IMPORTS)?;
+        let meta = file.metadata().map_err(|_| IMPORTS)?;
+        if !meta.is_file() {
+            return Err(IMPORTS.into());
+        }
+        let mut digest = Sha256::new();
+        let size = io::copy(&mut file.take(meta.len().saturating_add(1)), &mut digest)
+            .map_err(|_| IMPORTS)?;
+        if size != meta.len() {
+            return Err(CHANGED.into());
+        }
+        imports.push((candidate, digest.finalize().into()));
+    }
+    Ok(imports)
 }
 
 impl Approval {
+    fn verify(&self) -> Result<(), String> {
+        if let Some(expected) = &self.dependencies {
+            if &directory_imports(&self.root, &self.module.path)? != expected {
+                return Err(CHANGED.into());
+            }
+        }
+        let current = adaptive::review(&self.root, &self.module.module)?;
+        if current.revision != self.module.revision || current.path != self.module.path {
+            return Err(STALE.into());
+        }
+        Ok(())
+    }
+
     fn describe(&self) -> Value {
         let mut data = json!({"file":self.file,"name":self.module.module,"kind":self.surface.kind(),"functions":self.functions,"route":"/"});
         if let Some(focus) = &self.focus {
@@ -102,9 +160,9 @@ impl Runner {
             .into_iter()
             .flat_map(|s| s.names)
             .collect();
-        if directory {
-            check_directory(root)?;
-        }
+        let dependencies = directory
+            .then(|| directory_imports(root, &module.path))
+            .transpose()?;
         let content_only = matches!(surface, Surface::FlutterNative | Surface::FlutterWeb)
             && visual.design != adaptive::visual::Design::default();
         if (functions.is_empty() && !content_only)
@@ -128,9 +186,19 @@ impl Runner {
             module,
             surface,
             functions,
-            directory,
+            dependencies,
         };
         let mut result = approval.describe();
+        let coverage = match &approval.dependencies {
+            Some(imports) => format!(
+                "hug studio rechecks direct Python import candidates in the project inventory ({} files). Transitive, dynamic and external imports can still change.",
+                imports.len()
+            ),
+            None => "For a single file, hug studio does not track changes in imported modules.".into(),
+        };
+        result["review"] = json!(format!(
+            "Opening imports saved Python, package initializers and dependencies. This can read or change files, use the network or start programs with your permissions. {coverage}"
+        ));
         result["approval"] = json!(approval.token);
         if visual_revision.is_some() {
             result["visual_revision"] = json!(approval.module.revision);
@@ -155,15 +223,9 @@ impl Runner {
         {
             return Err(STALE.into());
         }
-        if a.directory {
-            check_directory(&a.root)?;
-        }
-        let verified = adaptive::review(&a.root, &a.module.module)?;
-        if verified.revision != a.module.revision || verified.path != a.module.path {
-            return Err(STALE.into());
-        }
+        a.verify()?;
         let mut cmd = a.surface.form_command(&self.hug, &a.root)?;
-        cmd.args(["--project-review", &verified.revision]);
+        cmd.args(["--project-review", &a.module.revision]);
         if let Some(focus) = &a.focus {
             focus.append(&mut cmd);
         }
@@ -172,5 +234,92 @@ impl Runner {
         let details = run.details.clone();
         self.running = Some(run);
         Ok(details)
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use std::fs;
+
+    fn approval(root: &Path, name: &str) -> Approval {
+        let module = adaptive::review(root, name).unwrap();
+        Approval {
+            token: "reviewed".into(),
+            issued: Instant::now(),
+            file: format!("{}.py", name.replace('.', "/")),
+            root: root.into(),
+            dependencies: Some(directory_imports(root, &module.path).unwrap()),
+            module,
+            surface: Surface::FlutterWeb,
+            functions: vec!["quote".into()],
+            focus: None,
+        }
+    }
+
+    #[test]
+    fn recheck_only_direct_project_imports_before_module_launch() {
+        let dir = tempfile::tempdir().unwrap();
+        let root = dir.path().canonicalize().unwrap();
+        fs::write(
+            root.join("app.py"),
+            "from prices import rate\ndef quote(n: int): return rate * n\n",
+        )
+        .unwrap();
+        let prices = root.join("prices.py");
+        let moved = root.join("others.py");
+        let original = "raise RuntimeError('never import')\nrate = 7\n";
+        fs::write(&prices, original).unwrap();
+        let a = approval(&root, "app");
+        fs::write(root.join("unrelated.py"), "rate = 8\n").unwrap();
+        a.verify().unwrap();
+        fs::write(&prices, original.replace("7", "8")).unwrap();
+        assert_eq!(a.verify().unwrap_err(), CHANGED);
+        fs::write(&prices, original).unwrap();
+        a.verify().unwrap();
+        fs::rename(&prices, &moved).unwrap();
+        assert_eq!(a.verify().unwrap_err(), CHANGED);
+        let absent = approval(&root, "app");
+        fs::rename(&moved, &prices).unwrap();
+        assert_eq!(absent.verify().unwrap_err(), CHANGED);
+        a.verify().unwrap();
+        fs::remove_file(&prices).unwrap();
+        assert_eq!(a.verify().unwrap_err(), CHANGED);
+        let mut runner = Runner::new(Path::new("unavailable"));
+        runner.module = Some(a);
+        assert_eq!(
+            runner.module_start("app.py", "reviewed", true).unwrap_err(),
+            CHANGED
+        );
+        assert!(runner.running.is_none() && runner.module.is_none());
+        fs::write(&prices, original).unwrap();
+        assert_eq!(
+            runner.module_start("app.py", "reviewed", true).unwrap_err(),
+            STALE
+        );
+        approval(&root, "app").verify().unwrap();
+    }
+
+    #[test]
+    fn resolve_relative_imports_under_namespace_base() {
+        let dir = tempfile::tempdir().unwrap();
+        let root = dir.path().canonicalize().unwrap();
+        let pkg = root.join("tools/sales");
+        fs::create_dir_all(&pkg).unwrap();
+        fs::write(pkg.join("__init__.py"), "").unwrap();
+        fs::write(
+            pkg.join("app.py"),
+            "from .prices import rate\nimport discounts\ndef quote(n: int): return rate * n\n",
+        )
+        .unwrap();
+        fs::write(pkg.join("prices.py"), "rate = 7\n").unwrap();
+        let a = approval(&root, "tools.sales.app");
+        fs::write(root.join("discounts.py"), "rate = 6\n").unwrap();
+        a.verify().unwrap();
+        fs::write(pkg.join("prices.py"), "rate = 8\n").unwrap();
+        assert_eq!(a.verify().unwrap_err(), CHANGED);
+        fs::write(pkg.join("prices.py"), "rate = 7\n").unwrap();
+        fs::write(root.join("tools/discounts.py"), "rate = 6\n").unwrap();
+        assert_eq!(a.verify().unwrap_err(), CHANGED);
     }
 }
