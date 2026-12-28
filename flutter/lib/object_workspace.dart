@@ -5,7 +5,7 @@ class _ObjectWorkspace extends StatefulWidget {
   const _ObjectWorkspace({
     required this.target,
     required this.request,
-    required this.initial,
+    this.initial = const {},
     this.initialVariant,
   });
   final String target;
@@ -320,6 +320,9 @@ class _WorkspaceState extends State<_ObjectWorkspace>
 
   Future<void> _send(ExplorerData request, {bool initial = false}) async {
     if (busy) return;
+    if (request['op'] != 'list' && !initial) {
+      FocusManager.instance.primaryFocus?.unfocus();
+    }
     setState(() {
       busy = true;
       error = null;
@@ -614,6 +617,9 @@ class _WorkspaceState extends State<_ObjectWorkspace>
                   const Text(
                     'Only run trusted Python. Imports and calls can read or change files and use the network with your account’s access.',
                   ),
+                  if (description?['origin'] case String origin
+                      when origin.isNotEmpty)
+                    _readable('Origin · $origin'),
                   if (method != null) Text("Receiver · ${result!['type']}"),
                   _readable(
                     'Arguments · $literalArgs\nKeywords · $literalKeywords',
@@ -663,7 +669,9 @@ class _WorkspaceState extends State<_ObjectWorkspace>
         'token': result!['token'],
         'name': method,
       },
-      'revision': description!['revision'],
+      'revision':
+          (raw ? null : description!['variants']?[variant]?['revision']) ??
+          description!['revision'],
       'args': [
         ...positional,
         for (final ref in references) {r'$ref': ref['token']},
@@ -775,6 +783,7 @@ class _WorkspaceState extends State<_ObjectWorkspace>
         Text('Call Python', style: Theme.of(context).textTheme.titleLarge),
         TextField(
           controller: target,
+          readOnly: busy,
           onSubmitted: (_) => _describe(),
           onChanged: (_) => setState(() {
             description = null;
@@ -802,6 +811,23 @@ class _WorkspaceState extends State<_ObjectWorkspace>
             ),
           ),
         ),
+        if (target.text.isEmpty && result != null) ...[
+          Text(
+            "Continue with ${result!['label']}",
+            style: Theme.of(context).textTheme.titleMedium,
+          ),
+          const Text(
+            'Choose a method on the selected object, or load another callable and use the layers button beside an input to pass a session object.',
+          ),
+          Align(
+            alignment: Alignment.centerLeft,
+            child: TextButton.icon(
+              icon: const Icon(Icons.history),
+              label: const Text('View operation history'),
+              onPressed: () => _send({'op': 'history'}),
+            ),
+          ),
+        ],
         if (target.text.isEmpty && result == null)
           Align(
             alignment: Alignment.centerLeft,
@@ -825,14 +851,15 @@ class _WorkspaceState extends State<_ObjectWorkspace>
             ),
           ],
         ),
-      if (description == null)
-        FilledButton.tonal(
-          onPressed: busy || target.text.trim().isEmpty
-              ? null
-              : () => _describe(),
-          child: const Text('Load inputs'),
-        )
-      else ...[
+      if (description == null) ...[
+        if (method != null || target.text.trim().isNotEmpty)
+          FilledButton.tonal(
+            onPressed: busy || method == null && target.text.trim().isEmpty
+                ? null
+                : () => _describe(),
+            child: const Text('Load inputs'),
+          ),
+      ] else ...[
         if (description!['variants'] case List variants
             when variants.length > 1)
           DropdownButtonFormField<int>(
@@ -865,7 +892,7 @@ class _WorkspaceState extends State<_ObjectWorkspace>
           ExpansionTile(
             tilePadding: EdgeInsets.zero,
             title: Text(
-              doc.split('\n').first,
+              doc.split('\n\n').first.replaceAll('\n', ' '),
               maxLines: 2,
               overflow: TextOverflow.ellipsis,
             ),
