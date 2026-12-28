@@ -1,7 +1,6 @@
 import 'package:flutter/foundation.dart' show setEquals;
-import 'package:material_ui/material_ui.dart';
-
 import 'package:flutter/services.dart' show LogicalKeyboardKey;
+import 'package:material_ui/material_ui.dart';
 
 import 'appearance.dart';
 
@@ -99,16 +98,22 @@ class HugToolChooser extends StatefulWidget {
     required this.tools,
     required this.selected,
     required this.onSelect,
+    this.initialQuery = '',
+    this.onQueryChanged,
   });
   final List<Tool> tools;
   final int selected;
   final ValueChanged<int> onSelect;
+
+  /// An editor can retain a filter when a comparison pane is temporarily closed.
+  final String initialQuery;
+  final ValueChanged<String>? onQueryChanged;
   @override
   State<HugToolChooser> createState() => _ChooserState();
 }
 
 class _ChooserState extends State<HugToolChooser> {
-  final search = TextEditingController();
+  late final search = TextEditingController(text: widget.initialQuery);
   final focus = FocusNode();
 
   @override
@@ -120,6 +125,7 @@ class _ChooserState extends State<HugToolChooser> {
 
   void clear() {
     search.clear();
+    widget.onQueryChanged?.call('');
     focus.requestFocus();
     setState(() {});
   }
@@ -241,7 +247,10 @@ class _ChooserState extends State<HugToolChooser> {
                         ),
                       ),
               ),
-              onChanged: (_) => setState(() {}),
+              onChanged: (query) {
+                widget.onQueryChanged?.call(query);
+                setState(() {});
+              },
               onSubmitted: (text) {
                 final term = text.trim().toLowerCase();
                 if (term.isEmpty) return;
