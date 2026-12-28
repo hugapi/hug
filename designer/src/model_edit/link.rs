@@ -188,15 +188,11 @@ fn inspect<'a>(body: &'a [Stmt], text: &str) -> Option<Draft<'a>> {
                         }
                         match s.value.as_ref() {
                             Expr::Name(n) if n.id == "Annotated" && names.contains("Annotated") => {
-                                ()
                             }
                             Expr::Attribute(m)
                                 if m.attr.as_str() == "Annotated"
                                     && name(&m.value)? == "typing"
-                                    && names.contains("typing") =>
-                            {
-                                ()
-                            }
+                                    && names.contains("typing") => {}
                             _ => return None,
                         }
                         for kw in &reference.arguments.keywords {
