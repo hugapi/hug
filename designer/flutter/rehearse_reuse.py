@@ -18,6 +18,13 @@ NARROW = "Oak door"
 AFTER = "Annex entry"
 CARD = "Arrival"
 LINK = "Annex"
+DETAILS = [
+    ("Label", "Label text", "Main entrance"),
+    ("Icon", "Label (optional)", "Information desk"),
+    ("Divider", None, None),
+    ("Help", "Help text", "Ask for a map"),
+    ("Spacer", None, None),
+]
 
 
 def choose(page, partial):
@@ -72,6 +79,12 @@ def link(page, root):
     page.get_by_role("menuitem", name="Heading").dispatch_event("click")
     enter(page, "Heading text", SHARED)
     click(page, CARD + " card")
+    for kind, field, value in DETAILS:
+        click(page, "Add inside " + CARD)
+        page.get_by_role("menuitem", name=kind, exact=True).dispatch_event("click")
+        if field:
+            enter(page, field, value)
+        click(page, CARD + " card")
     click(page, "Make linked copy")
     enter(page, "Label (optional)", LINK)
     click(page, "Edit original")
@@ -92,7 +105,8 @@ def link(page, root):
     assert "linked copy" in safe(page)
     original, copy = save(page, root / "hug.layout.toml")
     assert original["kind"] == "card" and original["label"] == CARD
-    (child,) = original["children"]
+    child, *rest = original["children"]
+    assert [item["kind"] for item in rest] == [row[0].lower() for row in DETAILS]
     assert child["text"] == SHARED and child["variants"] == {"narrow": {"text": NARROW}}
     assert copy == {
         "kind": "reuse",
@@ -126,7 +140,10 @@ def detach(page, root, before):
     assert original == before[0]
     assert copy["kind"] == "card" and copy["label"] == LINK and "target" not in copy
     assert copy["id"] not in (original["id"], before[1]["id"])
-    (child,) = copy["children"]
+    child, *rest = copy["children"]
+    for new, old in zip(rest, original["children"][1:], strict=True):
+        assert new["id"] != old["id"]
+        assert {**new, "id": old["id"]} == old
     assert "variants" not in child and child["text"] == AFTER
     assert child["id"] != original["children"][0]["id"]
 
@@ -146,7 +163,11 @@ def live(browser, app, root, linked):
             headings(page, current, 2 if linked else 1)
             headings(page, absent, 0)
             headings(page, AFTER, 0 if linked else 1)
-            assert LINK in safe(page)
+            snapshot = safe(page)
+            assert LINK in snapshot
+            for _, _, value in DETAILS:
+                if value:
+                    assert snapshot.count(value) == 2, snapshot
     assert (root / "imported").is_file() and not (root / "calls").exists()
 
 

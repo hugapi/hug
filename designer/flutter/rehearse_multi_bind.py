@@ -83,6 +83,10 @@ def linked_forms(root, browser, studio, app):
     source = root / FILE
     layout = root / "hug.layout.toml"
     original = layout.read_bytes()
+    settings = root / "actions.hug.toml"
+    caption = b'[stock]\r\nbutton = "Check paper stock" # preserve\r\n'
+    with settings.open("xb") as stream:
+        stream.write(caption)
     target = root / "app.py"
     from rehearse_promotion import approve as approve_page
 
@@ -133,12 +137,15 @@ def linked_forms(root, browser, studio, app):
             expect(page.get_by_role("textbox")).to_have_count(1)
             enter(page, field, value)
             with exchange(page, "action", "submit") as sent:
-                button(page, "Price" if field == "Sheets" else "Stock").click()
+                button(
+                    page, "Price" if field == "Sheets" else "Check paper stock"
+                ).click()
             assert sent.value.json()["result"] == result
         click(page, "Home")
         expect(button(page, "Price")).to_be_enabled()
     assert target.read_bytes() == saved
     assert layout.read_bytes() == original
+    assert settings.read_bytes() == caption
 
 
 def trial(root, browser, studio, app):

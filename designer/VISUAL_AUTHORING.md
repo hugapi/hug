@@ -1342,6 +1342,48 @@ Cancel clears the ID. Reopen to choose another value.
   local example and unsupported synchronized changes. The local planning
   call is accessible text. The dialog performs no database reads or writes.
 
+### Move working forms into linked pages
+
+1. From **Blank canvas**, sketch two forms with different typed inputs.
+   Use **Bind Python → New Python module**, review the placeholders and
+   implement them in your editor. Bind each form and save the module
+   layout. Reopen the module and choose **Copy forms to page**.
+2. Check the functions listed for public submission. Studio copies
+   explicitly placed visible forms and supported content. It preserves
+   saved button captions. Check the warning about module-only settings.
+   Review permissions, field labels, order and result presentation again
+   on the proposed page. The original module remains available.
+3. Choose **Set up page → Add linked page**. Give the destination a
+   title and move one form there. **Review Python** lists the destination
+   and public actions. Cancel to revise. After saving, open each page and
+   return to the first for Undo. Saving another change replaces that undo.
+4. For a writer and reader selected together in **New page**, choose
+   columns and **Refresh table after success**. **Move connected form
+   and table** keeps them together. The destination reads on opening.
+   Changing a configured role asks before discarding affected settings.
+   A public record lookup needs access review in Python before placement.
+
+Installed isolated builds cd (269b1a5b, 986b73c8) and ce (05785008,
+d33de39e) used core 6b80b5e1. In Chromium the blank sketch produced
+two typed placeholders. The disposable editor implemented Price and
+Stock. Studio rejected swapped bindings, restored the reviewed module,
+then created Home and Supplies in a separate Python file. Linux studio
+started with those functions implemented. Both installed editors
+preserved a customized stock caption and the exact companion file
+including its comment and CRLF. The app-only launches returned
+`18 credits` and `Paper: Oak` on the respective pages. The desktop trace
+contained one import and one call to each action. See
+`rehearse_multi_bind.py` and `rehearse_multi_bind_native.py`.
+
+With the board fixture in Chromium the initial page did not read posts.
+Opening Messages read once. Post wrote once and refreshed its own table
+once. Restarting and revisiting Messages read once and showed the public
+text without the email. Renderer 9643b3fb left stale text in Chromium's
+unfocused accessibility input until clicked. The independent renderer
+36ac099d cleared it before focus and retained the email field.
+`rehearse_linked_controls.py` checks these separately. The tests use
+disposable SQLite files and leave the original Python byte-identical.
+
 ### Unique text and local journals
 
 Start in **Blank canvas → Add collection**. Choose **Keep records in
