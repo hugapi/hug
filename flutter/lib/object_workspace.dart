@@ -2,15 +2,23 @@ part of 'explorer.dart';
 
 /// One route per visit. Python owns the objects until release or host exit.
 class _ObjectWorkspace extends StatefulWidget {
-  const _ObjectWorkspace({required this.target, required this.request});
+  const _ObjectWorkspace({
+    required this.target,
+    required this.request,
+    required this.initial,
+    this.initialVariant,
+  });
   final String target;
+  final Map<String, String> initial;
+  final int? initialVariant;
   final Future<ExplorerData> Function(ExplorerData) request;
 
   @override
   State<_ObjectWorkspace> createState() => _WorkspaceState();
 }
 
-class _WorkspaceState extends State<_ObjectWorkspace> {
+class _WorkspaceState extends State<_ObjectWorkspace>
+    with _ParameterFields<_ObjectWorkspace> {
   static const examples = {
     'PIL.Image.new': '["RGB", [640, 480], "royalblue"]',
     'datetime.date': '[2024, 2, 29]',
@@ -31,9 +39,182 @@ class _WorkspaceState extends State<_ObjectWorkspace> {
   List<ExplorerData> objects = [];
   ExplorerData? result;
   String? method, error;
-  bool busy = false;
+
   bool expanded = false;
   int generation = 0;
+
+  ExplorerData? description;
+  List<ExplorerData> parameters = [];
+  bool raw = false;
+  int variant = 0;
+  bool get granted =>
+      description?['has_grant'] == true &&
+      description?['requires_once'] == false;
+
+  void _select(String value, {bool member = false}) {
+    setState(() => _draft(value, member: member));
+    _describe();
+  }
+
+  Future<void> _describe({bool initial = false}) async {
+    final name = target.text.trim();
+    final dot = name.lastIndexOf('.');
+    if (method == null && (dot <= 0 || dot == name.length - 1)) {
+      setState(
+        () => error = 'Enter a module and callable, such as PIL.Image.new.',
+      );
+      return;
+    }
+    await _send({
+      'op': 'describe',
+      if (method == null) ...{
+        'module': name.substring(0, dot),
+        'name': name.substring(dot + 1),
+      } else ...{
+        'token': result!['token'],
+        'name': method,
+      },
+    }, initial: initial);
+  }
+
+  void _loadFields(int index, {Map<String, String> draft = const {}}) {
+    _disposeFields();
+    namedObjects.clear();
+    references.clear();
+    variant = index;
+    final variants = description!['variants'] as List? ?? [];
+    final form = variants.isEmpty ? description! : variants[index];
+    parameters = (form['parameters'] as List).cast<ExplorerData>();
+    raw = parameters.isEmpty && !(form['signature'] ?? '').startsWith('()');
+    final example = jsonDecode(args.text) as List;
+    final keywords = jsonDecode(kwargs.text) as Map;
+    for (final (i, p) in parameters.indexed) {
+      final name = p['name'] as String;
+      inputs[name] = FocusNode();
+      final value = p['kind'] == 'VAR_POSITIONAL'
+          ? example.skip(i).toList()
+          : i < example.length
+          ? example[i]
+          : keywords[name];
+      final seed = draft.isNotEmpty
+          ? draft[name]
+          : value == null || (value is List && value.isEmpty)
+          ? null
+          : value is String && p['control'] != 'json'
+          ? value
+          : jsonEncode(value);
+      arguments[name] = TextEditingController(text: seed);
+    }
+  }
+
+  // Bind contiguous positional values first. A gap must preserve the Python
+  // default, so subsequent arguments must be keyword-capable.
+  (List, Map) _values() {
+    final positional = <dynamic>[];
+    final named = <String, dynamic>{};
+    bool gap = false;
+    for (final p in parameters) {
+      final String name = p['name'];
+      final text = arguments[name]!.text;
+      final object = namedObjects[name];
+      if (text.isEmpty && object == null) {
+        if (p['required'] == true) {
+          throw FormatException('Enter $name or choose a session object.');
+        }
+        if (p['kind'] == 'POSITIONAL_ONLY' ||
+            p['kind'] == 'POSITIONAL_OR_KEYWORD') {
+          gap = true;
+        }
+        continue;
+      }
+      dynamic value;
+      if (object != null) {
+        value = {r'$ref': object['token']};
+      } else {
+        try {
+          value = switch (p['control']) {
+            'integer' => int.parse(text, radix: 10),
+            'number' => double.parse(text),
+            'boolean' => text == 'true',
+            'utf8' => {r'$utf8': text},
+            'json' || 'auto' => jsonDecode(text),
+            _ => text,
+          };
+        } on FormatException {
+          if (p['control'] != 'auto') {
+            throw FormatException(
+              "Check $name. Enter a valid ${p['control']} value.",
+            );
+          }
+          value = text;
+        }
+      }
+      switch (p['kind']) {
+        case 'VAR_POSITIONAL':
+          if (value is! List || gap && value.isNotEmpty) {
+            throw FormatException(
+              'Use an array for $name and fill preceding positional fields.',
+            );
+          }
+          positional.addAll(value);
+        case 'VAR_KEYWORD':
+          if (value is! Map<String, dynamic> ||
+              value.keys.any(named.containsKey)) {
+            throw FormatException(
+              'Use an object with distinct keyword names for $name.',
+            );
+          }
+          named.addAll(value);
+        case 'KEYWORD_ONLY':
+          named[name] = value;
+        default:
+          if (!gap) {
+            positional.add(value);
+          } else if (p['kind'] == 'POSITIONAL_ONLY') {
+            throw FormatException(
+              'Fill preceding positional fields before $name.',
+            );
+          } else {
+            named[name] = value;
+          }
+      }
+    }
+    return (positional, named);
+  }
+
+  Widget _parameter(ExplorerData p) {
+    final String name = p['name'];
+    final object = namedObjects[name];
+    return Row(
+      crossAxisAlignment: CrossAxisAlignment.start,
+      children: [
+        Expanded(
+          child: object == null
+              ? _field(p)
+              : Align(
+                  alignment: Alignment.centerLeft,
+                  child: InputChip(
+                    label: Text("$name = ${object['label']}"),
+                    onDeleted: () => setState(() => namedObjects.remove(name)),
+                  ),
+                ),
+        ),
+        if (objects.isNotEmpty && !p['kind'].startsWith('VAR_'))
+          PopupMenuButton<ExplorerData>(
+            tooltip: 'Use an object for $name',
+            icon: const Icon(Icons.layers_outlined),
+            onSelected: (item) => setState(() => namedObjects[name] = item),
+            itemBuilder: (_) => [
+              for (final item in objects)
+                PopupMenuItem(
+                  value: item,
+                  child: Text("${item['label']} · ${item['type']}"),
+                ),
+            ],
+          ),
+      ],
+    );
+  }
 
   Future<void> _stop() async {
     final active = generation;
@@ -95,11 +276,16 @@ class _WorkspaceState extends State<_ObjectWorkspace> {
   void initState() {
     super.initState();
     _draft(widget.target);
-    _send({'op': 'list'});
+    if (widget.target.isEmpty) {
+      _send({'op': 'list'});
+    } else {
+      _describe(initial: true);
+    }
   }
 
   @override
   void dispose() {
+    _disposeFields();
     for (final field in [target, args, kwargs, label, filter]) {
       field.dispose();
     }
@@ -107,6 +293,10 @@ class _WorkspaceState extends State<_ObjectWorkspace> {
   }
 
   void _draft(String name, {bool member = false}) {
+    _disposeFields();
+    description = null;
+    parameters = [];
+    error = null;
     references.clear();
     namedObjects.clear();
     label.clear();
@@ -128,7 +318,7 @@ class _WorkspaceState extends State<_ObjectWorkspace> {
         : '{}';
   }
 
-  Future<void> _send(ExplorerData request) async {
+  Future<void> _send(ExplorerData request, {bool initial = false}) async {
     if (busy) return;
     setState(() {
       busy = true;
@@ -147,13 +337,32 @@ class _WorkspaceState extends State<_ObjectWorkspace> {
         return;
       }
       objects = (reply['objects'] as List).cast<ExplorerData>();
+      if (reply['description'] case ExplorerData info) {
+        description = info;
+        final index = initial ? widget.initialVariant : null;
+        final count = (info['variants'] as List?)?.length ?? 0;
+        _loadFields(
+          index != null && index >= 0 && index < count
+              ? index
+              : info['variant'] ?? 0,
+          draft: initial ? widget.initial : const {},
+        );
+      }
+      if (request['op'] == 'revoke') description?['has_grant'] = false;
       if (reply['result'] != null ||
           {'release', 'reset'}.contains(request['op'])) {
         result = reply['result'];
         if (!request.containsKey('offset')) {
           expanded = false;
           filter.clear();
-          _draft('');
+          if (request['op'] == 'call') {
+            label.clear();
+            if (request['approval'] == 'session') {
+              description?['has_grant'] = true;
+            }
+          } else {
+            _draft('');
+          }
         }
         if (result != null) _reveal(previewStart);
       }
@@ -173,7 +382,7 @@ class _WorkspaceState extends State<_ObjectWorkspace> {
                 Column(
                   crossAxisAlignment: CrossAxisAlignment.start,
                   children: [
-                    SelectableText(
+                    _readable(
                       "${step['callable']} → ${step['label']}",
                       style: Theme.of(context).textTheme.titleMedium,
                     ),
@@ -251,7 +460,7 @@ class _WorkspaceState extends State<_ObjectWorkspace> {
               const Text(
                 'Review inputs before sharing. Running this code can repeat writes and other effects.',
               ),
-              SelectableText(source.isEmpty ? 'No operations yet.' : source),
+              _readable(source.isEmpty ? 'No operations yet.' : source),
             ],
           ),
           actions: [
@@ -311,17 +520,36 @@ class _WorkspaceState extends State<_ObjectWorkspace> {
     Object? positional, named;
     late String literalArgs, literalKeywords;
     try {
-      positional = jsonDecode(args.text);
-      named = jsonDecode(kwargs.text);
+      if (raw) {
+        positional = jsonDecode(args.text);
+        named = jsonDecode(kwargs.text);
+      } else {
+        (positional, named) = _values();
+      }
       // Display the parsed literals that will cross the transport, including
       // any normalization of numbers by the browser.
-      literalArgs = jsonEncode(positional);
-      literalKeywords = jsonEncode(named);
+      Object? display(Object? value) {
+        if (value is Map && value.length == 1 && value.containsKey(r'$ref')) {
+          final item = objects
+              .where((o) => o['token'] == value[r'$ref'])
+              .firstOrNull;
+          return {'object': item?['label'] ?? 'expired'};
+        }
+        if (value is List) return value.map(display).toList();
+        if (value is Map) return value.map((k, v) => MapEntry(k, display(v)));
+        return value;
+      }
+
+      literalArgs = jsonEncode(display(positional));
+      literalKeywords = jsonEncode(display(named));
     } on JsonUnsupportedObjectError {
       setState(() => error = 'Use finite JSON numbers.');
       return;
-    } on FormatException {
-      // Keep both fields for correction.
+    } on FormatException catch (e) {
+      if (!raw) {
+        setState(() => error = e.message);
+        return;
+      }
     }
     if (positional is! List || named is! Map) {
       setState(
@@ -330,69 +558,66 @@ class _WorkspaceState extends State<_ObjectWorkspace> {
       );
       return;
     }
-    if (namedObjects.keys.any(named.containsKey)) {
+    if (raw && namedObjects.keys.any(named.containsKey)) {
       setState(
         () => error = 'A keyword has both a literal and an object. Remove one before running.',
       );
       return;
     }
     final action = method == null ? name : "${result!['label']}.$method";
-    final onceOnly = method == 'save' && result?['preview']?['kind'] == 'image';
-    final approval = await showDialog<String>(
-      context: context,
-      builder: (context) => AlertDialog(
-        scrollable: true,
-        title: Text('Run $action?'),
-        content: Column(
-          crossAxisAlignment: CrossAxisAlignment.start,
-          spacing: 10,
-          children: [
-            const Text(
-              'Only run trusted Python. Imports and calls can read or change files and use the network with your account’s access.',
-            ),
-            if (method != null) Text("Receiver · ${result!['type']}"),
-            SelectableText(
-              'Arguments · $literalArgs\nKeywords · $literalKeywords',
-            ),
-            for (final entry in namedObjects.entries)
-              Text(
-                "${entry.key} = ${entry.value['label']} · ${entry.value['type']}",
+    final onceOnly = description?['requires_once'] != false;
+    final approval = granted
+        ? 'previous'
+        : await showDialog<String>(
+            context: context,
+            builder: (context) => AlertDialog(
+              scrollable: true,
+              title: Text('Run $action?'),
+              content: Column(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                spacing: 10,
+                children: [
+                  const Text(
+                    'Only run trusted Python. Imports and calls can read or change files and use the network with your account’s access.',
+                  ),
+                  if (method != null) Text("Receiver · ${result!['type']}"),
+                  _readable(
+                    'Arguments · $literalArgs\nKeywords · $literalKeywords',
+                  ),
+                  for (final entry in namedObjects.entries)
+                    Text(
+                      "${entry.key} = ${entry.value['label']} · ${entry.value['type']}",
+                    ),
+                  for (final ref in references)
+                    Text("+ ${ref['label']} · ${ref['type']}"),
+                  if (onceOnly)
+                    const Text(
+                      'This operation requires one-time approval. Check destinations and possible effects before continuing.',
+                    )
+                  else
+                    const Text(
+                      'Session approval applies to this operation with other inputs until revoked or the session ends. Tabs using this private link share the session.',
+                    ),
+                ],
               ),
-            for (final ref in references)
-              Text("+ ${ref['label']} · ${ref['type']}"),
-            if (onceOnly)
-              const Text(
-                'Saving can overwrite an existing file. Check the destination before approving this write.',
-              )
-            else
-              const Text(
-                'Session approval applies to this operation with other inputs until revoked or the session ends. Tabs using this private link share the session.',
-              ),
-          ],
-        ),
-        actions: [
-          TextButton(
-            autofocus: true,
-            onPressed: () => Navigator.pop(context),
-            child: const Text('Cancel'),
-          ),
-          if (!onceOnly)
-            TextButton(
-              onPressed: () => Navigator.pop(context, 'previous'),
-              child: const Text('Use prior approval'),
+              actions: [
+                TextButton(
+                  autofocus: true,
+                  onPressed: () => Navigator.pop(context),
+                  child: const Text('Cancel'),
+                ),
+                if (!onceOnly)
+                  TextButton(
+                    onPressed: () => Navigator.pop(context, 'session'),
+                    child: const Text('Approve for session'),
+                  ),
+                FilledButton(
+                  onPressed: () => Navigator.pop(context, 'once'),
+                  child: const Text('Run once'),
+                ),
+              ],
             ),
-          if (!onceOnly)
-            TextButton(
-              onPressed: () => Navigator.pop(context, 'session'),
-              child: const Text('Approve for session'),
-            ),
-          FilledButton(
-            onPressed: () => Navigator.pop(context, 'once'),
-            child: const Text('Run once'),
-          ),
-        ],
-      ),
-    );
+          );
     if (!mounted || approval == null) return;
     await _send({
       if (method == null) ...{
@@ -404,14 +629,16 @@ class _WorkspaceState extends State<_ObjectWorkspace> {
         'token': result!['token'],
         'name': method,
       },
+      'revision': description!['revision'],
       'args': [
         ...positional,
         for (final ref in references) {r'$ref': ref['token']},
       ],
       'kwargs': {
         ...named,
-        for (final entry in namedObjects.entries)
-          entry.key: {r'$ref': entry.value['token']},
+        if (raw)
+          for (final entry in namedObjects.entries)
+            entry.key: {r'$ref': entry.value['token']},
       },
       if (label.text.trim().isNotEmpty) 'label': label.text.trim(),
       if (approval != 'previous') 'approval': approval,
@@ -514,7 +741,16 @@ class _WorkspaceState extends State<_ObjectWorkspace> {
         Text('Call Python', style: Theme.of(context).textTheme.titleLarge),
         TextField(
           controller: target,
-          onChanged: (_) => setState(() {}),
+          onSubmitted: (_) => _describe(),
+          onChanged: (_) => setState(() {
+            description = null;
+            _disposeFields();
+            references.clear();
+            namedObjects.clear();
+            args.text = '[]';
+            kwargs.text = '{}';
+            error = null;
+          }),
           decoration: InputDecoration(
             labelText: 'Module and callable',
             hintText: 'PIL.Image.new',
@@ -524,7 +760,7 @@ class _WorkspaceState extends State<_ObjectWorkspace> {
                 Icons.auto_stories_outlined,
                 semanticLabel: kIsWeb ? null : 'Load example',
               ),
-              onSelected: (name) => setState(() => _draft(name)),
+              onSelected: (name) => _select(name),
               itemBuilder: (_) => [
                 for (final name in examples.keys)
                   PopupMenuItem(value: name, child: Text(name)),
@@ -537,7 +773,7 @@ class _WorkspaceState extends State<_ObjectWorkspace> {
             alignment: Alignment.centerLeft,
             child: ActionChip(
               label: const Text('Try PIL.Image.new'),
-              onPressed: () => setState(() => _draft('PIL.Image.new')),
+              onPressed: () => _select('PIL.Image.new'),
             ),
           ),
       ] else
@@ -555,71 +791,166 @@ class _WorkspaceState extends State<_ObjectWorkspace> {
             ),
           ],
         ),
-      TextField(
-        controller: args,
-        maxLines: 4,
-        minLines: 1,
-        decoration: const InputDecoration(labelText: 'Arguments · JSON list'),
-      ),
-      if (method == 'save' && result?['preview']?['kind'] == 'image')
-        const Text(
-          'Enter a destination such as ["thumbnail.png"]. Saving can overwrite files in the Python process’s working directory.',
+      if (description == null)
+        FilledButton.tonal(
+          onPressed: busy || target.text.trim().isEmpty
+              ? null
+              : () => _describe(),
+          child: const Text('Load inputs'),
+        )
+      else ...[
+        if (description!['variants'] case List variants
+            when variants.length > 1)
+          DropdownButtonFormField<int>(
+            initialValue: variant,
+            isExpanded: true,
+            decoration: const InputDecoration(labelText: 'Overload'),
+            items: [
+              for (final (i, v) in variants.indexed)
+                DropdownMenuItem(
+                  value: i,
+                  child: Text(
+                    "${i + 1} · ${v['signature']}",
+                    overflow: TextOverflow.ellipsis,
+                  ),
+                ),
+            ],
+            onChanged: (i) => setState(() {
+              args.text = '[]';
+              kwargs.text = '{}';
+              _loadFields(i!);
+            }),
+          ),
+        _readable(
+          (description!['variants']?[variant]?['signature'] ??
+                  description!['signature'])
+              as String,
+          style: Theme.of(context).textTheme.titleSmall,
         ),
-      if (objects.isNotEmpty)
-        Wrap(
-          spacing: 6,
-          children: [
-            for (final (index, ref) in references.indexed)
-              InputChip(
-                label: Text("+ ${ref['label']}"),
-                onDeleted: () => setState(() => references.removeAt(index)),
-              ),
-            for (final entry in namedObjects.entries)
-              InputChip(
-                label: Text("${entry.key} = ${entry.value['label']}"),
-                onDeleted: () => setState(() => namedObjects.remove(entry.key)),
-              ),
-            PopupMenuButton<ExplorerData>(
-              tooltip: 'Append a live object',
-              onSelected: (item) => setState(() => references.add(item)),
-              itemBuilder: (_) => [
-                for (final item in objects)
-                  PopupMenuItem(
-                    value: item,
-                    child: Text("${item['label']} · ${item['type']}"),
+        if (description!['doc'] case String doc when doc.isNotEmpty)
+          ExpansionTile(
+            tilePadding: EdgeInsets.zero,
+            title: Text(
+              doc.split('\n').first,
+              maxLines: 2,
+              overflow: TextOverflow.ellipsis,
+            ),
+            expandedCrossAxisAlignment: CrossAxisAlignment.stretch,
+            children: [_readable(doc)],
+          ),
+        if (description!['reason'] case String reason) _readable(reason),
+        if (parameters.isNotEmpty)
+          SwitchListTile(
+            contentPadding: EdgeInsets.zero,
+            value: raw,
+            title: const Text('Raw JSON'),
+            subtitle: const Text(
+              'Use separate argument lists instead of the form.',
+            ),
+            onChanged: (v) => setState(() {
+              raw = v;
+              namedObjects.clear();
+              references.clear();
+            }),
+          ),
+        if (raw) ...[
+          TextField(
+            controller: args,
+            maxLines: 4,
+            minLines: 1,
+            decoration: const InputDecoration(
+              labelText: 'Arguments · JSON list',
+            ),
+          ),
+          if (method == 'save' && result?['preview']?['kind'] == 'image')
+            const Text(
+              'Enter a destination such as ["thumbnail.png"]. Saving can overwrite files in the Python process’s working directory.',
+            ),
+          if (objects.isNotEmpty)
+            Wrap(
+              spacing: 6,
+              children: [
+                for (final (index, ref) in references.indexed)
+                  InputChip(
+                    label: Text("+ ${ref['label']}"),
+                    onDeleted: () => setState(() => references.removeAt(index)),
+                  ),
+                for (final entry in namedObjects.entries)
+                  InputChip(
+                    label: Text("${entry.key} = ${entry.value['label']}"),
+                    onDeleted: () =>
+                        setState(() => namedObjects.remove(entry.key)),
+                  ),
+                PopupMenuButton<ExplorerData>(
+                  tooltip: 'Append a live object',
+                  onSelected: (item) => setState(() => references.add(item)),
+                  itemBuilder: (_) => [
+                    for (final item in objects)
+                      PopupMenuItem(
+                        value: item,
+                        child: Text("${item['label']} · ${item['type']}"),
+                      ),
+                  ],
+                  child: const Chip(
+                    avatar: Icon(Icons.add),
+                    label: Text('Append object'),
+                  ),
+                ),
+              ],
+            ),
+          TextField(
+            controller: kwargs,
+            maxLines: 4,
+            minLines: 1,
+            decoration: const InputDecoration(
+              labelText: 'Keywords · JSON object',
+            ),
+          ),
+        ] else ...[
+          for (final p in parameters.take(3)) _parameter(p),
+          if (parameters.length > 3)
+            ExpansionTile(
+              tilePadding: EdgeInsets.zero,
+              title: Text('More inputs · ${parameters.length - 3}'),
+              initiallyExpanded: parameters
+                  .skip(3)
+                  .any(
+                    (p) =>
+                        p['required'] == true ||
+                        arguments[p['name']]!.text.isNotEmpty,
+                  ),
+              children: [
+                for (final p in parameters.skip(3))
+                  Padding(
+                    padding: const EdgeInsets.only(bottom: 12),
+                    child: _parameter(p),
                   ),
               ],
-              child: const Chip(
-                avatar: Icon(Icons.add),
-                label: Text('Append object'),
-              ),
             ),
-            if (method != null)
-              TextButton(
-                onPressed: () => _send({
-                  'op': 'suggestions',
-                  'token': result!['token'],
-                  'name': method,
-                }),
-                child: const Text('Find matching objects'),
-              ),
-          ],
+        ],
+        if (method != null)
+          TextButton(
+            onPressed: () => _send({
+              'op': 'suggestions',
+              'token': result!['token'],
+              'name': method,
+            }),
+            child: const Text('Find matching objects'),
+          ),
+        TextField(
+          controller: label,
+          decoration: const InputDecoration(
+            labelText: 'Result name (optional)',
+          ),
         ),
-      TextField(
-        controller: kwargs,
-        maxLines: 4,
-        minLines: 1,
-        decoration: const InputDecoration(labelText: 'Keywords · JSON object'),
-      ),
-      TextField(
-        controller: label,
-        decoration: const InputDecoration(labelText: 'Result name (optional)'),
-      ),
-      FilledButton.icon(
-        onPressed: busy ? null : _run,
-        icon: const Icon(Icons.play_arrow),
-        label: const Text('Review and run'),
-      ),
+        FilledButton.icon(
+          onPressed: busy ? null : _run,
+          icon: const Icon(Icons.play_arrow),
+          label: Text(
+            granted ? 'Run · Approved for session' : 'Review and run',
+          ),
+        ),
+      ],
     ],
   );
 
@@ -670,7 +1001,7 @@ class _WorkspaceState extends State<_ObjectWorkspace> {
             for (final member in matches.take(expanded ? matches.length : 8))
               OutlinedButton(
                 onPressed: () {
-                  setState(() => _draft(member, member: true));
+                  _select(member, member: true);
                   _reveal(formStart);
                 },
                 child: Text(member),
@@ -720,7 +1051,7 @@ class _WorkspaceState extends State<_ObjectWorkspace> {
           Row(
             children: [
               Expanded(
-                child: SelectableText(
+                child: _readable(
                   "${item['label']} · ${item['type']}",
                   style: theme.textTheme.titleMedium,
                 ),
@@ -756,7 +1087,7 @@ class _WorkspaceState extends State<_ObjectWorkspace> {
         if (pair[1] case ExplorerData child)
           _tree(child, pair[0])
         else
-          SelectableText("${pair[0]} · ${pair[1]}"),
+          _readable("${pair[0]} · ${pair[1]}"),
       if (node['items'].length < node['count'])
         const Text('Some items are hidden or omitted.'),
     ],
@@ -766,14 +1097,8 @@ class _WorkspaceState extends State<_ObjectWorkspace> {
     crossAxisAlignment: CrossAxisAlignment.stretch,
     spacing: 10,
     children: [
-      if (preview['png'] case String png)
-        Image.memory(
-          base64Decode(png),
-          height: 180,
-          fit: BoxFit.contain,
-          semanticLabel: preview['text'],
-        ),
-      SelectableText(preview['text']),
+      if (preview['png'] case String png) _imagePreview(png, preview['text']),
+      _readable(preview['text']),
       if (preview['tree'] case ExplorerData tree)
         _tree(tree, 'Inspect fields')
       else if (preview['columns'] case List columns when columns.isNotEmpty)
@@ -786,9 +1111,7 @@ class _WorkspaceState extends State<_ObjectWorkspace> {
             rows: [
               for (final row in preview['rows'])
                 DataRow(
-                  cells: [
-                    for (final value in row) DataCell(SelectableText(value)),
-                  ],
+                  cells: [for (final value in row) DataCell(_readable(value))],
                 ),
             ],
           ),
@@ -818,8 +1141,7 @@ class _WorkspaceState extends State<_ObjectWorkspace> {
     appBar: AppBar(
       title: const Text('Objects'),
       actions: [
-        if (kIsWeb && busy)
-          TextButton(onPressed: _stop, child: const Text('Stop')),
+        if (busy) TextButton(onPressed: _stop, child: const Text('Stop')),
         IconButton(
           tooltip: 'Export Python',
           onPressed: busy ? null : () => _send({'op': 'source'}),
@@ -853,7 +1175,7 @@ class _WorkspaceState extends State<_ObjectWorkspace> {
               liveRegion: true,
               child: Padding(
                 padding: const EdgeInsets.all(12),
-                child: SelectableText(
+                child: _readable(
                   error!,
                   style: TextStyle(color: Theme.of(context).colorScheme.error),
                 ),

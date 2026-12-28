@@ -16,6 +16,28 @@ void main() {
     requests.add(command);
     Data? result;
     switch (command['op']) {
+      case 'describe':
+        final name = command['name'];
+        return {
+          'ok': true,
+          'objects': [...objects],
+          'description': <String, dynamic>{
+            'signature': name == 'crop' ? '(box=None)' : '',
+            'doc': name == 'crop' ? 'Crop this region.' : '',
+            'parameters': <Data>[
+              if (name == 'crop')
+                {
+                  'name': 'box',
+                  'kind': 'POSITIONAL_OR_KEYWORD',
+                  'control': 'json',
+                  'required': false,
+                },
+            ],
+            'revision': 'r1',
+            'requires_once': name == 'save',
+            'has_grant': false,
+          },
+        };
       case 'call':
       case 'invoke':
         if (!command.containsKey('approval')) {
@@ -29,7 +51,7 @@ void main() {
         objects.add(image);
         result = {
           ...image,
-          'members': ['resize', 'save', 'paste'],
+          'members': ['resize', 'save', 'paste', 'crop'],
           'preview': <String, dynamic>{
             'kind': 'image',
             'text': 'Image ${objects.length}',
@@ -135,18 +157,14 @@ void main() {
     (tester) async {
       await start(tester);
       await tap(tester, 'Cancel');
-      expect(requests, [
-        {'op': 'list'},
-      ]);
+      expect(requests.map((r) => r['op']), ['list', 'describe']);
       await tap(tester, 'Review and run');
-      await tap(tester, 'Use prior approval');
-      expect(requests.last.containsKey('approval'), isFalse);
-      expect(find.text('Approval required'), findsOneWidget);
-      await tap(tester, 'Review and run');
+      expect(find.text('Use prior approval'), findsNothing);
       await tap(tester, 'Run once');
       expect(requests.last, {
         'op': 'call',
         'name': 'new',
+        'revision': 'r1',
         'module': 'PIL.Image',
         'args': [
           'RGB',
@@ -162,6 +180,7 @@ void main() {
       expect(requests.last, {
         'op': 'invoke',
         'name': 'resize',
+        'revision': 'r1',
         'token': 'opaque0',
         'args': [
           [160, 120],
@@ -190,13 +209,15 @@ void main() {
       await tap(tester, 'Run once');
       final fields = find.byType(TextField);
       await tester.enterText(fields.first, 'PIL.Image.blend');
+      await tester.pumpAndSettle();
+      await tap(tester, 'Load inputs');
       await tester.enterText(fields.at(1), '[1e9999]');
       await tap(tester, 'Review and run');
       expect(find.text('Use finite JSON numbers.'), findsOneWidget);
       await tester.enterText(fields.at(1), 'invalid');
       await tap(tester, 'Review and run');
       expect(find.textContaining('Use a JSON list'), findsOneWidget);
-      expect(requests.length, 2);
+      expect(requests.length, 4);
       await tester.enterText(fields.at(1), '[]');
       await tap(tester, 'Append object');
       await tap(tester, 'image0 · PIL.Image.Image');
@@ -207,4 +228,24 @@ void main() {
       ]);
     },
   );
+
+  testWidgets('typed method, revision and one-time effect choices', (
+    tester,
+  ) async {
+    await start(tester);
+    await tap(tester, 'Run once');
+    await tap(tester, 'save');
+    await tap(tester, 'Review and run');
+    expect(find.text('Approve for session'), findsNothing);
+    await tap(tester, 'Cancel');
+    await tap(tester, 'crop');
+    expect(find.text('Crop this region.'), findsOneWidget);
+    await tester.enterText(find.byType(TextField).first, '[0,1,20,30]');
+    await tap(tester, 'Review and run');
+    await tap(tester, 'Run once');
+    expect(requests.last['args'], [
+      [0, 1, 20, 30],
+    ]);
+    expect(requests.last['revision'], 'r1');
+  });
 }

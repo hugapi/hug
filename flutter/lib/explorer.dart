@@ -27,13 +27,228 @@ class LibraryExplorer extends StatefulWidget {
   State<LibraryExplorer> createState() => _LibraryExplorerState();
 }
 
-class _LibraryExplorerState extends State<LibraryExplorer> {
+// Chromium exposes SelectableText as an empty disabled editor. Preserve
+// selection while exposing the actual content to the browser accessibility tree.
+Widget _readable(String text, {TextStyle? style, int? headingLevel}) => kIsWeb
+    ? Semantics(
+        container: true,
+        headingLevel: headingLevel,
+        child: SelectionArea(child: Text(text, style: style)),
+      )
+    : Semantics(
+        headingLevel: headingLevel,
+        child: SelectableText(text, style: style),
+      );
+
+mixin _ParameterFields<T extends StatefulWidget> on State<T> {
+  final arguments = <String, TextEditingController>{};
+  final inputs = <String, FocusNode>{};
+  bool busy = false;
+  ({String source, String text})? kept;
+  void _edited() {}
+  void _disposeFields() {
+    for (final field in arguments.values) {
+      field.dispose();
+    }
+    arguments.clear();
+    for (final node in inputs.values) {
+      node.dispose();
+    }
+    inputs.clear();
+  }
+
+  void _focus(FocusNode node) {
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      if (mounted && node.context != null && node.canRequestFocus) {
+        node.requestFocus();
+      }
+    });
+  }
+
+  // AT-SPI needs a label on the icon. Chromium already uses the tooltip
+  // as the accessible name and would announce both.
+  Widget _iconAction({
+    required String label,
+    required IconData icon,
+    required VoidCallback? onPressed,
+  }) => IconButton(
+    tooltip: label,
+    icon: Icon(icon, semanticLabel: kIsWeb ? null : label),
+    onPressed: onPressed,
+  );
+
+  // Check syntax on demand without changing the string sent to Python.
+  void _checkJson(TextEditingController field, ExplorerData parameter) {
+    String message;
+    try {
+      final value = jsonDecode(field.text);
+      message = switch (parameter['kind']) {
+        'VAR_POSITIONAL' when value is! List =>
+          'Use a JSON array, such as ["one", "two"].',
+        'VAR_KEYWORD' when value is! Map =>
+          'Use a JSON object, such as {"count": 2}.',
+        _ => 'Valid JSON syntax. Python checks the argument when you run.',
+      };
+    } on FormatException catch (error) {
+      message =
+          'Check JSON at character ${(error.offset ?? 0) + 1}. Use double quotes for strings and keys.';
+    }
+    ScaffoldMessenger.of(context)
+      ..hideCurrentSnackBar()
+      ..showSnackBar(
+        SnackBar(content: Text("${parameter['name']} · $message")),
+      );
+    _focus(inputs[parameter['name']]!);
+  }
+
+  Widget _field(ExplorerData p) {
+    final name = p['name'] as String;
+    final field = arguments[name]!;
+    final control = p['control'];
+    final type = switch (control) {
+      'integer' => 'Integer',
+      'number' => 'Number',
+      'boolean' => 'True or false',
+      'choice' => 'Choose one',
+      'json' => switch (p['kind']) {
+        'VAR_POSITIONAL' => 'JSON array of arguments, e.g. ["one", "two"]',
+        'VAR_KEYWORD' => 'JSON object of keyword arguments, e.g. {"count": 2}',
+        _ => 'JSON, e.g. [1, 2] or {"key": "value"}',
+      },
+      'auto' => 'JSON or plain text',
+      'utf8' => 'Text encoded as UTF-8 bytes',
+      _ => 'Text',
+    };
+    final fallback = p['default'] as String? ?? '';
+    final hint = [
+      type,
+      if (p['required'] == true)
+        'Required'
+      else if (fallback.isEmpty || fallback == '...')
+        'Optional · Leave blank for default'
+      else
+        'Optional · Default $fallback',
+    ].join('  ·  ');
+    final decoration = InputDecoration(
+      labelText: name,
+      helperText: hint,
+      prefixIcon: kept == null || control == 'choice' || control == 'boolean'
+          ? null
+          : _iconAction(
+              label: 'Replace $name with text from ${kept!.source}',
+              icon: Icons.input,
+              onPressed: busy
+                  ? null
+                  : () {
+                      field.text = kept!.text;
+                      _edited();
+                      _focus(inputs[name]!);
+                    },
+            ),
+      suffixIcon: control != 'json'
+          ? null
+          : _iconAction(
+              label: 'Check JSON for $name',
+              icon: Icons.data_object,
+              onPressed: busy ? null : () => _checkJson(field, p),
+            ),
+      helperMaxLines: 4,
+    );
+    if (control == 'boolean' || control == 'choice') {
+      final options = control == 'boolean'
+          ? const {'true': 'True', 'false': 'False'}
+          : {
+              for (final value in (p['choices'] as List).cast<String>())
+                if (value.isNotEmpty) value: value,
+            };
+      return DropdownButtonFormField<String>(
+        key: ObjectKey(field),
+        focusNode: inputs[name],
+        decoration: decoration,
+        initialValue: options.containsKey(field.text) ? field.text : '',
+        items: [
+          DropdownMenuItem(
+            value: '',
+            child: Text(
+              p['required'] == true ? 'Choose a value' : 'Use default',
+            ),
+          ),
+          for (final option in options.entries)
+            DropdownMenuItem(
+              value: option.key,
+              child: Text(option.value, overflow: TextOverflow.ellipsis),
+            ),
+        ],
+        isExpanded: true,
+        onChanged: busy
+            ? null
+            : (value) {
+                field.text = value!;
+                _edited();
+              },
+      );
+    }
+    final input = TextField(
+      controller: field,
+      focusNode: inputs[name],
+      readOnly: busy,
+      onChanged: (_) => _edited(),
+      decoration: decoration,
+      keyboardType: switch (control) {
+        'integer' || 'number' => TextInputType.numberWithOptions(
+          signed: true,
+          decimal: control == 'number',
+        ),
+        _ => TextInputType.multiline,
+      },
+      minLines: control == 'json' ? 2 : 1,
+      maxLines: control == 'json' || control == 'auto' || control == 'text'
+          ? 6
+          : 1,
+    );
+    if (control != 'json' && control != 'auto') return input;
+    return FocusTraversalGroup(
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          input,
+          TextButton.icon(
+            icon: const Icon(Icons.table_rows_outlined),
+            label: const Text('Edit as rows'),
+            onPressed: busy
+                ? null
+                : () async {
+                    final original = field.text;
+                    final result = await showDialog<String>(
+                      context: context,
+                      builder: (_) => _ExplorerRows(name, original, p['kind']),
+                    );
+                    if (!mounted ||
+                        arguments[name] != field ||
+                        field.text != original) {
+                      return;
+                    }
+                    if (result != null && result != original) {
+                      field.text = result;
+                      _edited();
+                    }
+                    _focus(inputs[name]!);
+                  },
+          ),
+        ],
+      ),
+    );
+  }
+}
+
+class _LibraryExplorerState extends State<LibraryExplorer>
+    with _ParameterFields<LibraryExplorer> {
   final modules = TextEditingController();
   final symbols = TextEditingController();
-  final arguments = <String, TextEditingController>{};
+
   final moduleSearch = FocusNode();
   final symbolSearch = FocusNode();
-  final inputs = <String, FocusNode>{};
+
   FocusNode? lastInput;
   final resultFocus = FocusNode(skipTraversal: true);
   final detail = ScrollController();
@@ -61,11 +276,10 @@ class _LibraryExplorerState extends State<LibraryExplorer> {
       type: catalog.where((item) => item['kind'] == type).length,
   };
   ExplorerData? module, symbol, output;
-  bool busy = false;
+
   bool runnableOnly = false;
   bool showDoc = true;
   String? error;
-  ({String source, String text})? kept;
 
   // Editable examples use the same static descriptions as manual selection.
   static const examples = [
@@ -89,14 +303,7 @@ class _LibraryExplorerState extends State<LibraryExplorer> {
   }
 
   void _clear() {
-    for (final field in arguments.values) {
-      field.dispose();
-    }
-    arguments.clear();
-    for (final node in inputs.values) {
-      node.dispose();
-    }
-    inputs.clear();
+    _disposeFields();
     lastInput = null;
     symbol = output = null;
     error = null;
@@ -112,14 +319,6 @@ class _LibraryExplorerState extends State<LibraryExplorer> {
     detail.dispose();
     _clear();
     super.dispose();
-  }
-
-  void _focus(FocusNode node) {
-    WidgetsBinding.instance.addPostFrameCallback((_) {
-      if (mounted && node.context != null && node.canRequestFocus) {
-        node.requestFocus();
-      }
-    });
   }
 
   Future<ExplorerData> _send(ExplorerData message) async {
@@ -375,18 +574,6 @@ class _LibraryExplorerState extends State<LibraryExplorer> {
     (module == null ? moduleSearch : symbolSearch).requestFocus();
   }
 
-  // AT-SPI needs a label on the icon. Chromium already uses the tooltip
-  // as the accessible name and would announce both.
-  Widget _iconAction({
-    required String label,
-    required IconData icon,
-    required VoidCallback? onPressed,
-  }) => IconButton(
-    tooltip: label,
-    icon: Icon(icon, semanticLabel: kIsWeb ? null : label),
-    onPressed: onPressed,
-  );
-
   void _workspace() {
     final target = symbol == null
         ? ''
@@ -394,7 +581,15 @@ class _LibraryExplorerState extends State<LibraryExplorer> {
     Navigator.push<void>(
       context,
       MaterialPageRoute(
-        builder: (_) => _ObjectWorkspace(target: target, request: _send),
+        builder: (_) => _ObjectWorkspace(
+          target: target,
+          request: _send,
+          initial: {
+            for (final item in arguments.entries)
+              if (item.value.text.isNotEmpty) item.key: item.value.text,
+          },
+          initialVariant: symbol?['variant'],
+        ),
       ),
     );
   }
@@ -846,19 +1041,6 @@ class _LibraryExplorerState extends State<LibraryExplorer> {
     );
   }
 
-  // Chromium exposes SelectableText as an empty disabled editor. Preserve
-  // selection while exposing the actual content to the browser accessibility tree.
-  Widget _readable(String text, {TextStyle? style, int? headingLevel}) => kIsWeb
-      ? Semantics(
-          container: true,
-          headingLevel: headingLevel,
-          child: SelectionArea(child: Text(text, style: style)),
-        )
-      : Semantics(
-          headingLevel: headingLevel,
-          child: SelectableText(text, style: style),
-        );
-
   Widget _notice(String text, bool error) {
     final colors = Theme.of(context).colorScheme;
     return Semantics(
@@ -879,172 +1061,10 @@ class _LibraryExplorerState extends State<LibraryExplorer> {
     );
   }
 
+  @override
   void _edited() {
     ScaffoldMessenger.of(context).hideCurrentSnackBar();
     if (output != null) setState(() => output = null);
-  }
-
-  // Check syntax on demand without changing the string sent to Python.
-  void _checkJson(TextEditingController field, ExplorerData parameter) {
-    String message;
-    try {
-      final value = jsonDecode(field.text);
-      message = switch (parameter['kind']) {
-        'VAR_POSITIONAL' when value is! List =>
-          'Use a JSON array, such as ["one", "two"].',
-        'VAR_KEYWORD' when value is! Map =>
-          'Use a JSON object, such as {"count": 2}.',
-        _ => 'Valid JSON syntax. Python checks the argument when you run.',
-      };
-    } on FormatException catch (error) {
-      message =
-          'Check JSON at character ${(error.offset ?? 0) + 1}. Use double quotes for strings and keys.';
-    }
-    ScaffoldMessenger.of(context)
-      ..hideCurrentSnackBar()
-      ..showSnackBar(
-        SnackBar(content: Text("${parameter['name']} · $message")),
-      );
-    _focus(inputs[parameter['name']]!);
-  }
-
-  Widget _field(ExplorerData p) {
-    final name = p['name'] as String;
-    final field = arguments[name]!;
-    final control = p['control'];
-    final type = switch (control) {
-      'integer' => 'Integer',
-      'number' => 'Number',
-      'boolean' => 'True or false',
-      'choice' => 'Choose one',
-      'json' => switch (p['kind']) {
-        'VAR_POSITIONAL' => 'JSON array of arguments, e.g. ["one", "two"]',
-        'VAR_KEYWORD' => 'JSON object of keyword arguments, e.g. {"count": 2}',
-        _ => 'JSON, e.g. [1, 2] or {"key": "value"}',
-      },
-      'auto' => 'JSON or plain text',
-      'utf8' => 'Text encoded as UTF-8 bytes',
-      _ => 'Text',
-    };
-    final fallback = p['default'] as String? ?? '';
-    final hint = [
-      type,
-      if (p['required'] == true)
-        'Required'
-      else if (fallback.isEmpty || fallback == '...')
-        'Optional · Leave blank for default'
-      else
-        'Optional · Default $fallback',
-    ].join('  ·  ');
-    final decoration = InputDecoration(
-      labelText: name,
-      helperText: hint,
-      prefixIcon: kept == null || control == 'choice' || control == 'boolean'
-          ? null
-          : _iconAction(
-              label: 'Replace $name with text from ${kept!.source}',
-              icon: Icons.input,
-              onPressed: busy
-                  ? null
-                  : () {
-                      field.text = kept!.text;
-                      _edited();
-                      _focus(inputs[name]!);
-                    },
-            ),
-      suffixIcon: control != 'json'
-          ? null
-          : _iconAction(
-              label: 'Check JSON for $name',
-              icon: Icons.data_object,
-              onPressed: busy ? null : () => _checkJson(field, p),
-            ),
-      helperMaxLines: 4,
-    );
-    if (control == 'boolean' || control == 'choice') {
-      final options = control == 'boolean'
-          ? const {'true': 'True', 'false': 'False'}
-          : {
-              for (final value in (p['choices'] as List).cast<String>())
-                if (value.isNotEmpty) value: value,
-            };
-      return DropdownButtonFormField<String>(
-        key: ObjectKey(field),
-        focusNode: inputs[name],
-        decoration: decoration,
-        initialValue: options.containsKey(field.text) ? field.text : '',
-        items: [
-          DropdownMenuItem(
-            value: '',
-            child: Text(
-              p['required'] == true ? 'Choose a value' : 'Use default',
-            ),
-          ),
-          for (final option in options.entries)
-            DropdownMenuItem(
-              value: option.key,
-              child: Text(option.value, overflow: TextOverflow.ellipsis),
-            ),
-        ],
-        isExpanded: true,
-        onChanged: busy
-            ? null
-            : (value) {
-                field.text = value!;
-                _edited();
-              },
-      );
-    }
-    final input = TextField(
-      controller: field,
-      focusNode: inputs[name],
-      readOnly: busy,
-      onChanged: (_) => _edited(),
-      decoration: decoration,
-      keyboardType: switch (control) {
-        'integer' || 'number' => TextInputType.numberWithOptions(
-          signed: true,
-          decimal: control == 'number',
-        ),
-        _ => TextInputType.multiline,
-      },
-      minLines: control == 'json' ? 2 : 1,
-      maxLines: control == 'json' || control == 'auto' || control == 'text'
-          ? 6
-          : 1,
-    );
-    if (control != 'json' && control != 'auto') return input;
-    return FocusTraversalGroup(
-      child: Column(
-        crossAxisAlignment: CrossAxisAlignment.start,
-        children: [
-          input,
-          TextButton.icon(
-            icon: const Icon(Icons.table_rows_outlined),
-            label: const Text('Edit as rows'),
-            onPressed: busy
-                ? null
-                : () async {
-                    final original = field.text;
-                    final result = await showDialog<String>(
-                      context: context,
-                      builder: (_) => _ExplorerRows(name, original, p['kind']),
-                    );
-                    if (!mounted ||
-                        arguments[name] != field ||
-                        field.text != original) {
-                      return;
-                    }
-                    if (result != null && result != original) {
-                      field.text = result;
-                      _edited();
-                    }
-                    _focus(inputs[name]!);
-                  },
-          ),
-        ],
-      ),
-    );
   }
 
   void _keep(String path, String text) {
@@ -1479,6 +1499,17 @@ class _LibraryExplorerState extends State<LibraryExplorer> {
                             ),
                       icon: const Icon(Icons.edit_note),
                       label: const Text('Adapt as Python'),
+                    ),
+                  ),
+                if (inventory['workspace'] == true &&
+                    current['kind'] != 'constant' &&
+                    !current['name'].contains('.'))
+                  Align(
+                    alignment: Alignment.centerLeft,
+                    child: TextButton.icon(
+                      onPressed: busy ? null : _workspace,
+                      icon: const Icon(Icons.layers_outlined),
+                      label: const Text('Open inputs in Objects'),
                     ),
                   ),
                 if (alternatives.length > 1)

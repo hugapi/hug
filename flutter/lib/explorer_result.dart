@@ -15,6 +15,8 @@ extension _ResultBrowser on _LibraryExplorerState {
       key: ObjectKey(reply),
       crossAxisAlignment: CrossAxisAlignment.stretch,
       children: [
+        if (reply['preview']?['png'] case String png)
+          _imagePreview(png, reply['preview']['text']),
         if (value is List || value is Map)
           _inspect('Inspect result', value, r'$', partial)
         else if (bytes is ExplorerData)
@@ -45,7 +47,7 @@ extension _ResultBrowser on _LibraryExplorerState {
         if (reply['guidance'] case String guidance)
           Padding(
             padding: const EdgeInsets.only(bottom: 8),
-            child: SelectableText(guidance),
+            child: _readable(guidance),
           ),
         ConstrainedBox(
           constraints: BoxConstraints(
@@ -242,3 +244,14 @@ extension _ResultBrowser on _LibraryExplorerState {
       ..showSnackBar(SnackBar(content: Text(message)));
   }
 }
+
+Widget _imagePreview(String png, String description) => Container(
+  decoration: BoxDecoration(border: Border.all(color: const Color(0x66888888))),
+  padding: const EdgeInsets.all(6),
+  child: Image.memory(
+    base64Decode(png),
+    height: 180,
+    fit: BoxFit.scaleDown,
+    semanticLabel: description,
+  ),
+);

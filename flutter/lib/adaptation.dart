@@ -92,7 +92,7 @@ class _AdaptationState extends State<_Adaptation> {
                 crossAxisAlignment: CrossAxisAlignment.stretch,
                 spacing: 14,
                 children: [
-                  SelectableText(
+                  _readable(
                     "${widget.module}.${form['name']}${form['signature']}",
                     style: theme.titleMedium,
                   ),
@@ -186,10 +186,34 @@ class _AdaptationState extends State<_Adaptation> {
                         'Review the full file. Saving creates one new file and leaves existing files untouched.',
                       ),
                     ] else
-                      SelectableText(
+                      _readable(
                         'Saved. Review before running.\n\nhug inspect $saved\nhug design $saved\nhug ui $saved\nhug tui $saved\nhug web $saved',
                       ),
-                    SelectableText(preview!['source']),
+                    _readable(preview!['source']),
+                    Align(
+                      alignment: Alignment.centerLeft,
+                      child: TextButton.icon(
+                        icon: const Icon(Icons.copy),
+                        label: const Text('Copy Python'),
+                        onPressed: () async {
+                          try {
+                            await Clipboard.setData(
+                              ClipboardData(text: preview!['source']),
+                            );
+                          } catch (_) {
+                            if (context.mounted) {
+                              ScaffoldMessenger.of(context).showSnackBar(
+                                const SnackBar(
+                                  content: Text(
+                                    'Clipboard unavailable. Select the source to copy it manually.',
+                                  ),
+                                ),
+                              );
+                            }
+                          }
+                        },
+                      ),
+                    ),
                     if (saved == null)
                       Wrap(
                         spacing: 12,
@@ -216,7 +240,7 @@ class _AdaptationState extends State<_Adaptation> {
                   if (error != null)
                     Semantics(
                       liveRegion: true,
-                      child: SelectableText(
+                      child: _readable(
                         error!,
                         style: TextStyle(
                           color: Theme.of(context).colorScheme.error,
