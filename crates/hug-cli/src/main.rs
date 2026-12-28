@@ -316,6 +316,14 @@ fn dispatch() -> Result<u8, String> {
         command.args(["-I", "-B", "-m", "hug._mcp"]);
         return launch(command, args);
     }
+    // A bare launch keeps project discovery when there is a project.
+    // Explicit targets, including ".", retain their usual diagnostics.
+    let explore = matches!(action.as_str(), "ui" | "web" | "tui")
+        && args.peek().is_none()
+        && matches!(source::adaptive::roots(Path::new("."))?, source::adaptive::Roots::Empty);
+    if explore && action != "tui" {
+        return flutter::launch(action == "web", std::iter::once("stdlib".to_owned()));
+    }
     if action == "tui" {
         if args
             .peek()
@@ -326,6 +334,9 @@ fn dispatch() -> Result<u8, String> {
         }
         let mut command = Command::new(interpreter()?);
         command.args(["-I", "-B", "-m", "hug.tui", PROTOCOL_TAG]);
+        if explore {
+            command.arg("stdlib");
+        }
         return launch(command, args);
     }
     let html = action == "web" && args.next_if(|s| s == "--html").is_some();
@@ -537,9 +548,9 @@ fn dispatch() -> Result<u8, String> {
             }
         }
     }
-    let target = args
-        .next()
-        .ok_or_else(|| help::command(&action).to_owned())?;
+    let target = args.next().or_else(|| {
+        (ui && env::args().len() == 2).then(|| ".".to_owned())
+    }).ok_or_else(|| help::command(&action).to_owned())?;
     if target == "--help" || target == "-h" {
         println!("{}", help::command(&action));
         return Ok(0);
@@ -1085,6 +1096,7 @@ fn dispatch() -> Result<u8, String> {
     if data {
         return data::inspect(&[s], &[], true, json);
     }
+    let s = if action == "inspect" { source::inspect_adjacent(s) } else { s };
     let label = location(&root, &s);
     let named = target != "." && !target.ends_with(".py");
     if preview_only {
