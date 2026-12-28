@@ -1,5 +1,12 @@
 # Implementation status
 
+**27 December 2026 · [Nested heading focus](flutter/test_context_live.py).**
+Isolated renderer 5b27a5ec with core wheel 68a87c6d passed nine contextual
+launches each on Linux AT-SPI and Chromium. The selected History heading
+inside Workshop received focus directly. No form submitted. Each automatic
+module read once and page forms did not read. Flutter analysis and 193
+application widget tests passed.
+
 **27 December 2026 · [Flutter clear on success](flutter/test_clear_live.py).**
 With core 68a87c6d, Chromium retained a stale accessible message on
 d7db95e8. Renderer 43b136fb cleared the unfocused textbox without a click,

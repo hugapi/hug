@@ -59,7 +59,9 @@ version = 1
 blocks = [
   { kind = "heading", text = "Warehouse", id = "welcome" },
   { kind = "tool", target = "file.py:record", id = "save" },
-  { kind = "heading", text = "History", id = "history" },
+  { kind = "card", label = "Workshop", id = "banner", children = [
+    { kind = "heading", text = "History", id = "history" },
+  ] },
   { kind = "tool", target = "file.py:recent", id = "tasks" },
 ]
 
@@ -157,7 +159,13 @@ def browser_check(root, hug, revision, chrome, follow):
                                 "group", name="3 min elapsed"
                             )
                         ).to_be_attached()
-                    elif case in ("node", "block"):
+                    elif case == "block":
+                        expect(
+                            page.get_by_role(
+                                "heading", name=LABELS[case], level=1, exact=True
+                            )
+                        ).to_be_focused()
+                    elif case == "node":
                         expect(page.locator("flt-semantics:focus")).to_contain_text(
                             LABELS[case]
                         )
@@ -208,7 +216,7 @@ def native_check(root, hug, revision, follow):
                     if "--page" not in flags:
                         wait(lambda: contains("3 min elapsed"), "clock")
                     wait(lambda case=case: contains(LABELS[case]), case)
-                    if case in ("clock", "block"):
+                    if case == "clock":
                         # Linux exposes the launch container as an unnamed focused
                         # panel. Its children carry the user-visible labels.
                         def container_focused(label=LABELS[case]):
