@@ -119,6 +119,16 @@ class AdaptTests(unittest.TestCase):
             "53476b3d",
         )
 
+    def test_overload_and_byte_projection_are_explicit(self):
+        first = self.adapt("re.findall", "--preview", "--overload", "1")
+        second = self.adapt("re.findall", "--preview", "--overload", "2")
+        self.assertNotEqual(first, second)
+        self.assertIn("overload", self.adapt("math.sqrt", "--overload", "1", status=2))
+        self.assertIn(
+            ".decode('ascii')",
+            self.adapt("base64.b64encode", "--bytes", "ascii", "--preview"),
+        )
+
     def test_untrusted_doc_and_default_stay_inert(self):
         marker = self.root / "called"
         path = self.root / "library.py"
@@ -160,7 +170,7 @@ def pick(value: str, /, option={expression}, *, side: Literal["left", "right"]="
 
     @unittest.skipUnless(importlib.util.find_spec("idna"), "optional installed idna")
     def test_installed_reexport_example_and_bundle(self):
-        self.command(self.hug, "adapt", "idna.encode")
+        self.command(self.hug, "adapt", "idna.encode", "--bytes", "ascii")
         path = self.root / "idna_encode.py"
         source = path.read_text()
         self.assertIn("from idna import encode as _call", source)

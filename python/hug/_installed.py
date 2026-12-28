@@ -156,9 +156,102 @@ def describe(module, *, use_stubs=True):
             item["diagnostics"].append(f"{target}: cannot read type evidence ({exc}).")
         return loaded[target]
 
+    _callable_values(item, scopes, load)
     _type_evidence.enrich(item, scopes, load)
     item["revision"] = revision.hexdigest()
     return item
+
+
+def _callable_values(item, scopes, load):
+    """Recognize declared instances through their class's own __call__."""
+    for symbol in item["symbols"]:
+        if (
+            symbol["kind"] != "constant"
+            or not symbol["returns"]
+            or "." in symbol["name"]
+        ):
+            continue
+        module = symbol.get("defined_in", item["name"])
+        scope = scopes.get((module, symbol["source"]))
+        if not scope:
+            continue
+        head = symbol["returns"].partition("[")[0]
+        for _ in range(4):
+            if head in scope.classes:
+                break
+            root, dot, tail = head.partition(".")
+            if root not in scope.imports:
+                break
+            target, _, head = (scope.imports[root] + dot + tail).rpartition(".")
+            scope = load(target)
+            if not scope:
+                break
+        if not scope or head not in scope.classes:
+            continue
+        cls = scope.classes[head]
+        calls = [
+            n
+            for n in cls.body
+            if isinstance(n, ast.FunctionDef) and n.name == "__call__"
+        ]
+        if not calls or any(
+            any(
+                not isinstance(d, (ast.Name, ast.Attribute))
+                or ast.unparse(d).split(".")[-1] != "overload"
+                for d in n.decorator_list
+            )
+            for n in calls
+        ):
+            continue
+        if any(
+            _hide_default(key) or key.startswith("_")
+            for fn in calls
+            for key, _, _, _ in _stubs.parameters(fn)
+        ):
+            continue
+        declared = scope.module + "." + head
+        if any(scope.qualified(base) == "numpy.ufunc" for base in cls.bases):
+            # Extension dispatchers do not have inspect.Signature. Offer
+            # only required operands, never out buffers, masks or dtype hooks.
+            arity = {}
+            for fn in cls.body:
+                if (
+                    isinstance(fn, ast.FunctionDef)
+                    and fn.name in {"nin", "nout"}
+                    and isinstance(fn.returns, ast.Subscript)
+                ):
+                    hint = fn.returns
+                    if scope.qualified(hint.value) == "typing.Literal" and isinstance(
+                        hint.slice, ast.Constant
+                    ):
+                        arity[fn.name] = hint.slice.value
+            count = arity.get("nin")
+            if type(count) is not int or not 1 <= count <= 32 or arity.get("nout") != 1:
+                continue
+            if any(len(fn.args.posonlyargs) < count + 1 for fn in calls):
+                continue
+            operands = calls[0].args.posonlyargs[1 : count + 1]
+            fields = [
+                dict(_stdlib._parameter(arg, "POSITIONAL_ONLY"), annotation="ArrayLike")
+                for arg in operands
+            ]
+            signature = (
+                "(" + ", ".join(f"{p['name']}: ArrayLike" for p in fields) + ", /)"
+            )
+            symbol.update(
+                kind="function",
+                signature=signature,
+                parameters=fields,
+                returns="",
+                reason="",
+                instance_type="numpy.ufunc",
+                operands=count,
+                doc="One result. Pass each numeric operand as a JSON number or array. Optional output buffers and dispatch settings are unavailable.",
+            )
+        else:
+            symbol.update(kind="function", reason="", instance_type=declared)
+            _stdlib._call(symbol, calls, True)
+        symbol["call_declaration"] = declared + ".__call__"
 
 
 def _record(revision, path):
@@ -250,8 +343,14 @@ def _read(item, use_stubs, revision, parents, visited, scopes):
             scopes[module, provenance] = _type_evidence.Scope(
                 tree, module, item["kind"] == "package", provenance
             )
-            _protect(tree, blocked)
+            protected = {}
+            _protect(tree, protected)
             _stdlib._merge(item, symbols, tree, provenance, exports)
+            for name, reason in protected.items():
+                # A discarded, incompatible stub cannot add inputs to the
+                # selected implementation. Runtime binding is checked again.
+                if not stub or symbols.get(name, {}).get("source") != "source":
+                    blocked[name] = reason
             if len(parents) < 2:
                 _links(tree, item, exports, links, stub)
         except (SyntaxError, ValueError, OSError, RecursionError) as exc:
@@ -296,6 +395,8 @@ def _read(item, use_stubs, revision, parents, visited, scopes):
         except (ValueError, OSError) as exc:
             item["diagnostics"].append(str(exc))
     for name, symbol in symbols.items():
+        if (parent := symbol.get("constructor")) and parent in blocked:
+            blocked[name] = blocked[parent]
         if symbol["kind"] == "constant" and _hide_default(name):
             symbol["value"] = ""
         if name in blocked:
@@ -372,6 +473,18 @@ def _protect(tree, blocked):
                     check(child, name + ".")
             return
         args = node.args
+        # A trailing implementation detail with a Python default can
+        # remain entirely absent from the public call. Never shift later
+        # positional fields over it, or expose the expression in a stub.
+        while (
+            args.args
+            and args.defaults
+            and args.vararg is None
+            and args.args[-1].arg.startswith("_")
+            and not _sensitive(args.args[-1].arg)
+        ):
+            args.args.pop()
+            args.defaults.pop()
         for param, _, _, _ in _stubs.parameters(node):
             if param.startswith("_") or _sensitive(param):
                 blocked[name] = (

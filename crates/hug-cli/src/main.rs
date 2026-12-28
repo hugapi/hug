@@ -231,7 +231,7 @@ fn dispatch() -> Result<u8, String> {
         return Ok(0);
     }
     if action == "review"
-        || (action == "inspect" && env::args().nth(3).as_deref() == Some("--types"))
+        || (action == "inspect" && env::args().skip(2).take(2).any(|s| s == "--types"))
     {
         let command = catalog(&interpreter()?, "hug._review");
         return launch(command, args);
@@ -251,12 +251,20 @@ fn dispatch() -> Result<u8, String> {
         return launch(command, args);
     }
     if matches!(action.as_str(), "serve" | "mcp")
-        && args.peek().is_some_and(|target| {
-            target.contains('.')
-                && !target.ends_with(".py")
-                && target.split('.').all(source::library::public_identifier)
-                && !Path::new(target).exists()
-        })
+        && env::args()
+            .skip(2)
+            .find(|s| {
+                !matches!(
+                    s.as_str(),
+                    "--preview" | "--expose-library" | "--trust-library"
+                )
+            })
+            .is_some_and(|target| {
+                target.contains('.')
+                    && !target.ends_with(".py")
+                    && target.split('.').all(source::library::public_identifier)
+                    && !Path::new(&target).exists()
+            })
         && !env::args()
             .skip(3)
             .any(|s| matches!(s.as_str(), "--example" | "--socket") || s.starts_with("--socket="))

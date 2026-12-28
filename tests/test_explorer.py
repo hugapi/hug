@@ -101,3 +101,32 @@ class ExplorerTests(unittest.TestCase):
             self.assertRaisesRegex(ValueError, "timed out"),
         ):
             explorer_target(["calendar"])
+
+    def test_declaration_backed_receivers(self):
+        for module, name, values, result in [
+            (
+                "string",
+                "Formatter.parse",
+                {"format_string": "Hello {who}"},
+                [["Hello ", "who", "", None]],
+            ),
+            ("encodings.rot_13", "Codec.encode", {"input": "abc"}, ["nop", 3]),
+            (
+                "calendar",
+                "TextCalendar.formatday",
+                {"day": "1", "weekday": "1", "width": "2"},
+                " 1",
+            ),
+        ]:
+            self.describe(module)
+            reply = self.run_form(module, name, values)
+            self.assertEqual(reply.get("result"), result, reply)
+
+    def test_bounded_buffers_and_opaque_objects(self):
+        import array
+
+        self.assertEqual(_present(array.array("i", [1, 2]))["result"], [1, 2])
+        self.assertTrue(_present(array.array("i", range(500)))["truncated"])
+        self.assertEqual(_present(b"abc")["bytes"]["utf8"], "abc")
+        self.assertEqual(_present(b"\xff")["bytes"]["hex"], "ff")
+        self.assertNotIn("0x", _present(object())["display"])

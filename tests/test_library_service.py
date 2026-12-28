@@ -114,3 +114,11 @@ class LibraryService(unittest.TestCase):
                     ["--trust-library"],
                 )
             )
+
+    def test_option_order(self):
+        self.assertIn("number", self.cli("inspect", "--types", "math.sqrt", status=0))
+        for command in ("mcp", "serve"):
+            self.assertEqual(
+                self.cli(command, "--preview", "statistics.mean", status=0),
+                self.cli(command, "statistics.mean", "--preview", status=0),
+            )

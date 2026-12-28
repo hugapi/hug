@@ -18,8 +18,8 @@ ordinary Python file in this folder. Neither command imports the selected
 library to inspect it or calls the function.
 
 ```sh
-hug adapt idna.encode --preview
-hug adapt idna.encode
+hug adapt idna.encode --bytes ascii --preview
+hug adapt idna.encode --bytes ascii
 hug inspect idna_encode.py:encode
 ```
 
@@ -93,12 +93,12 @@ own size, shape and domain checks before sharing.
 
 * The header records the selected signature and review notes. The first
   paragraph of the library documentation becomes the docstring. Compare
-  overloads with `hug inspect`. Only one signature is used.
+  overloads with `hug inspect`. Use `--overload N` to select a listed signature, starting at 1.
 * Scalar inputs, string literal choices and simple defaults are preserved
   where possible. Unknown required inputs can start as text. Complex
   defaults, sentinel expressions and arbitrary keyword options stay in
   the library. Review omitted parameters before relying on their defaults.
-* Byte inputs use UTF-8. Byte results normally become hexadecimal text.
+* Byte inputs use UTF-8. Byte results use hexadecimal text by default. Use `--bytes ascii` or `--bytes utf-8` only for known encodings.
   Common dates and times use ISO text and decimals keep their precision as text.
   Annotated iterators and generators yield at most the first 100 items
   in the wrapper. Iteration can have effects. The count does not bound

@@ -189,3 +189,23 @@ def secret(password: bytes = b'hidden-canary'): ...
             self.assertFalse(members[name]["parameters"])
             self.assertFalse(members[name]["overloads"])
         self.assertEqual(members["generic"]["signature"], "(key=...)")
+
+    def test_private_tail_omitted_without_leaking_expression(self):
+        self.write(
+            "catalogsample.py",
+            """
+def escape(text, _sub='hidden-canary'): pass
+def hidden(_secret='hidden-canary'): pass
+def required(x, _impl): pass
+def gap(x, _impl='hidden-canary', later=True): pass
+class Base:
+    def __init__(self, password='hidden-canary'): pass
+class Child(Base): pass
+""",
+        )
+        item = _installed.describe("catalogsample")
+        self.assertNotIn("hidden-canary", str(item))
+        forms = {s["name"]: s for s in item["symbols"]}
+        self.assertEqual(forms["escape"]["signature"], "(text)")
+        for name in ("hidden", "required", "gap", "Base", "Child"):
+            self.assertTrue(forms[name]["requires_own_interface"])

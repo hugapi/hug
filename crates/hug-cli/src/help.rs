@@ -1,7 +1,7 @@
 //! Local command help stays available outside a project and without Python.
 pub fn command(name: &str) -> &'static str {
     match name {
-        "adapt" => "Usage: hug adapt PACKAGE.FUNCTION [--preview] [--output PATH]
+        "adapt" => "Usage: hug adapt PACKAGE.FUNCTION [--preview] [--output PATH] [--overload N] [--bytes hex|ascii|utf-8]
 Review a Python wrapper for a library callable or save it in a new file.
 Check the import and its effects before running the generated application.",
         "build" => "Usage: hug build TARGET [--output FILE] [--include FILE] [--capability TEXT]
@@ -22,8 +22,10 @@ Serve one trusted function over local stdio with hug[mcp].
 For FILE.py or a directory containing tools.py select exports with __all__ or --tool.
 Use --preview to list proposed tools without importing the project.",
         "review" => "Usage: hug review [TARGET] [--against BEFORE.json] [--json]
-Read public inputs, stubs and likely interface changes without importing a project.
-Save a source baseline with hug inspect TARGET --json before editing.",
+Review declarations and projected interfaces without importing the application.
+Save hug review TARGET --json > BEFORE.json before editing. Compare the same project (.),
+FILE.py or function with --against BEFORE.json. A function also accepts a hug inspect
+TARGET --json source baseline. Verify access separately.",
         "execution" => "Usage: hug execution (experimental)
 Choose interaction and execution independently (experimental).
   hug serve greeting --socket ./worker.sock    # in a private directory

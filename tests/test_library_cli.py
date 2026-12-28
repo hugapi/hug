@@ -135,3 +135,39 @@ class LibraryCommand(unittest.TestCase):
         self.assertIn(
             "integer", self.cli("run", "calendar.isleap", "invalid", status=2)
         )
+
+    def test_typed_instance_and_private_defaults(self):
+        (self.site / "operandkit.py").write_text(
+            "class Scale:\n"
+            "    def __call__(self, x: int): return 3*x\n"
+            "triple: Scale = Scale()\n"
+            "class Other:\n"
+            "    def __call__(self, x: int): return -1\n"
+            "changed: Scale = Other()\n"
+            "def repeat(text: str, _times=2): return text * _times\n"
+        )
+        self.assertEqual(
+            self.cli("run", "operandkit.triple", "--trust-library", "4").strip(), "12"
+        )
+        self.cli("run", "operandkit.changed", "--trust-library", "4", status=2)
+        self.assertEqual(
+            self.cli("run", "operandkit.repeat", "--trust-library", "ok").strip(),
+            "okok",
+        )
+        self.cli(
+            "run",
+            "operandkit.repeat",
+            "--trust-library",
+            "ok",
+            "--_times",
+            "3",
+            status=2,
+        )
+        self.cli(
+            "run",
+            "samplekit.join",
+            "--trust-library",
+            "--kwargs",
+            '{"_actor":"spoof"}',
+            status=2,
+        )

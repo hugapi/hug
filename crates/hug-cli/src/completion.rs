@@ -349,7 +349,7 @@ fn suggestions(root: &Path, context: &[String], prefix: &str) -> BTreeSet<String
         ("docs", Some("--manual")) => add("--build --no-open"),
         ("docs", Some(".")) => add("--build --examples --explain --no-open"),
         ("mcp" | "example" | "review", None) => targets(root, &mut out, Targets::Endpoints),
-        ("adapt", Some(_)) => add("--preview --output"),
+        ("adapt", Some(_)) => add("--preview --output --overload --bytes"),
         ("mcp", Some(_)) => add("--preview --tool"),
         ("tui", _) => {
             if target.is_none() {

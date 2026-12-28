@@ -13,7 +13,7 @@ from . import _installed
 from ._explorer_call import _arguments, _present
 from ._library import _MISMATCH, _member, _preflight, _registered, _verify
 from ._registry import bindings
-from ._signatures import shape
+from ._signatures import _sensitive, shape
 
 
 class _ReviewError(ValueError):
@@ -49,7 +49,26 @@ def _load(module, data, symbol):
     implementation = inspect.unwrap(obj)
     if inspect.ismethod(implementation):
         implementation = implementation.__func__
-    if inspect.isfunction(implementation):
+    if declared := symbol.get("instance_type"):
+        cls = type(obj)
+        if f"{cls.__module__}.{cls.__qualname__}" != declared or not callable(obj):
+            raise _ReviewError(_MISMATCH)
+        if declared == "numpy.ufunc":
+            if (
+                obj.nin != symbol["operands"]
+                or obj.nout != 1
+                or obj.__name__ != original
+            ):
+                raise _ReviewError(_MISMATCH)
+        else:
+            if cls.__module__ != defining or vars(owner).get(cls.__name__) is not cls:
+                raise _ReviewError(_MISMATCH)
+            implementation = vars(cls).get("__call__")
+            if not inspect.isfunction(
+                implementation
+            ) or implementation.__globals__ is not vars(owner):
+                raise _ReviewError(_MISMATCH)
+    elif inspect.isfunction(implementation):
         if (
             implementation.__globals__ is not vars(owner)
             or implementation.__name__ != original
@@ -81,6 +100,10 @@ def _load(module, data, symbol):
 
 def _bind(fn, fields, values, prefix=""):
     args, kwargs = _arguments(fields, values, prefix)
+    if any(not _installed._public(key) or _sensitive(key) for key in kwargs):
+        raise _ReviewError(
+            "Private or sensitive keyword inputs need a reviewed wrapper."
+        )
     try:
         signature = shape(fn)
         signature.bind(*args, **kwargs)
@@ -115,7 +138,12 @@ def _invoke(module, origin, call, values):
             args, kwargs = _bind(obj, fields, values, "new.")
             obj = obj(*args, **kwargs)
         obj = getattr(obj, member)
-    args, kwargs = _bind(obj, fields, values)
+    if symbol.get("instance_type") == "numpy.ufunc":
+        args, kwargs = _arguments(fields, values)
+        if kwargs or len(args) != obj.nin:
+            raise _ReviewError("Supply only the reviewed input operands.")
+    else:
+        args, kwargs = _bind(obj, fields, values)
     result = obj(*args, **kwargs)
     if inspect.iscoroutine(result):
         return asyncio.run(result)

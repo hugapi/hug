@@ -357,8 +357,79 @@ def _differences(source, stub):
         yield "return"
 
 
+def _constructors(item, tree, found, provenance):
+    """Recover plain source constructors and single inheritance, without imports.
+
+    Empty stubs do not imply a zero-argument runtime constructor. Avoid
+    decorated classes, metaclasses and multiple inheritance, whose call
+    semantics can differ from those of the first visible base.
+    """
+    classes = {node.name: node for node in tree.body if isinstance(node, ast.ClassDef)}
+    for name, node in classes.items():
+        cls = found.get(name)
+        if not cls or cls["kind"] != "class" or cls["signature"]:
+            continue
+        if node.decorator_list or node.keywords or len(node.bases) > 1:
+            continue
+        if any(
+            isinstance(n, ast.Assign | ast.AnnAssign)
+            and any(
+                isinstance(t, ast.Name) and t.id in {"__init__", "__new__"}
+                for t in (n.targets if isinstance(n, ast.Assign) else [n.target])
+            )
+            for n in node.body
+        ):
+            continue
+        base = node.bases[0] if node.bases else None
+        if isinstance(base, ast.Subscript):
+            base = base.value
+        parent = _text(base) if base else "object"
+        if parent == "object" and provenance == "source":
+            cls.update(
+                signature=f"() -> {name}", returns=name, reason="", constructor="object"
+            )
+        elif parent in classes and classes[parent].lineno < node.lineno:
+            inherited = found.get(parent)
+            if (
+                not inherited
+                or inherited["kind"] != "class"
+                or not inherited["signature"]
+            ):
+                continue
+            cls.update(
+                parameters=[dict(p) for p in inherited["parameters"]],
+                signature=inherited["signature"].rsplit(" -> ", 1)[0] + " -> " + name,
+                returns=name,
+                reason="",
+                constructor=parent,
+            )
+            if inherited.get("variants"):
+                cls["variants"] = [
+                    dict(
+                        v,
+                        signature=v["signature"].rsplit(" -> ", 1)[0] + " -> " + name,
+                        returns=name,
+                        parameters=[dict(p) for p in v["parameters"]],
+                    )
+                    for v in inherited["variants"]
+                ]
+                cls["overloads"] = [v["signature"] for v in cls["variants"]]
+                cls["variant"] = inherited["variant"]
+        elif (
+            provenance == "source"
+            and parent == "codecs.Codec"
+            and item["name"].startswith("encodings.")
+        ):
+            # The stdlib's stateless codec base inherits object construction.
+            # Stateful encoders and decoders have different signatures.
+            cls.update(
+                signature=f"() -> {name}", returns=name, reason="", constructor=parent
+            )
+
+
 def _merge(item, symbols, tree, provenance, exports):
     found, _ = _declarations(tree.body, provenance, exports=exports)
+    _constructors(item, tree, found, provenance)
     for name, symbol in found.items():
         previous = symbols.get(name)
         if previous:

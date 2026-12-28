@@ -86,7 +86,13 @@ def _control(field):
     hint = _hint(field)
     if field.get("choices"):
         return "choice"
-    alternatives = set(hint.split(" | "))
+    if field["annotation"] == "ArrayLike":
+        return "json"
+    # Nested aliases may mention buffers or strings without making the
+    # entire argument a buffer. Keep mixed collection/scalar inputs editable.
+    alternatives = set(hint.split(" | ")) if "[" not in hint else {hint}
+    if hint.startswith(("Sequence[", "Iterable[", "Collection[")) and " | " not in hint:
+        return "auto"
     if "str" in alternatives or hint in (
         "AnyStr",
         "LiteralString",

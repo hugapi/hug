@@ -102,12 +102,30 @@ def main(action, target, *words):
                 options["variant"] = index
             else:
                 options[option] = True
+    if action == "run" and words in (["--help"], ["-h"]):
+        action = "inspect"
     if action == "inspect":
         if "--json" in options:
             print(json.dumps(form))
         else:
             print(target + form["signature"])
             print(form["origin"], "·", form["source"])
+            if form.get("defined_in"):
+                print("Defined in", form["defined_in"] + "." + form["original"])
+            for index, variant in enumerate(form.get("variants", []), 1):
+                print(f"  --overload {index}  {variant['signature']}")
+            for field in form["parameters"]:
+                name = field["name"]
+                if field["kind"] == "KEYWORD_ONLY":
+                    name = "--" + name.replace("_", "-")
+                print(
+                    " ",
+                    name,
+                    "·",
+                    field["control"],
+                    "·",
+                    "required" if field["required"] else "optional",
+                )
             for line in [form["doc"], *form["diagnostics"], form["reason"]]:
                 if line:
                     print(line)
@@ -118,6 +136,25 @@ def main(action, target, *words):
         return
     if action != "run":
         raise ValueError("Choose inspect or run.")
+    if (
+        explorer.external
+        and "--trust-library" not in options
+        and sys.stdin.isatty()
+        and sys.stderr.isatty()
+    ):
+        print(
+            f"Run {target} from {form['origin']}? Imports and calls can execute code with your account permissions.",
+            file=sys.stderr,
+        )
+        print(
+            "Type RUN to trust this call, or press Enter to cancel: ",
+            end="",
+            file=sys.stderr,
+            flush=True,
+        )
+        if sys.stdin.readline().strip() != "RUN":
+            raise ValueError("Cancelled before import.")
+        options["--trust-library"] = True
     if explorer.external and "--trust-library" not in options:
         raise ValueError(
             f"Review {form['origin']} with hug inspect {target}. Imports and calls can execute code. Add --trust-library to run this selection."

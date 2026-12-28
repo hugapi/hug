@@ -8,6 +8,7 @@ import importlib
 import importlib.util
 import json
 import math
+import re
 import sys
 from collections.abc import Iterator
 from itertools import islice
@@ -160,7 +161,27 @@ def _present(value):
                     break
                 result.append(visit(item, depth + 1))
             return result
+        # Numeric arrays need no package-specific import or eager copy.
+        # Read only small, ordinary memory buffers. Never traverse attributes
+        # or call an arbitrary conversion hook to find more data.
+        if not isinstance(obj, (str, bytes, bytearray)):
+            try:
+                with memoryview(obj) as view:
+                    if view.format in "bBhHiIlLqQfd?" and len(view.format) == 1:
+                        if (
+                            view.ndim <= 4
+                            and view.nbytes <= 16384
+                            and all(size <= 256 for size in view.shape)
+                        ):
+                            return visit(view.tolist(), depth + 1)
+                        truncated = True
+                        return f"{type(obj).__name__} · shape {view.shape}"
+            except (TypeError, ValueError, NotImplementedError, BufferError):
+                pass
         text = str(obj)
+        if not isinstance(obj, str) and text.startswith("<") and text.endswith(">"):
+            # Default object representations can include process addresses.
+            text = re.sub(r" at 0x[0-9a-fA-F]+>| memory:[0-9a-fA-F]+>", ">", text)
         if len(text) > 4096:
             truncated = True
             return text[:4096] + "…"
@@ -174,7 +195,14 @@ def _present(value):
         if isinstance(result, bool) or result is None
         else json.dumps(result, ensure_ascii=False, indent=2)
     )
-    return {"result": result, "display": display, "truncated": truncated}
+    reply = {"result": result, "display": display, "truncated": truncated}
+    if isinstance(value, (bytes, bytearray)):
+        reply["bytes"] = {"length": len(value), "hex": value[:1024].hex()}
+        try:
+            reply["bytes"]["utf8"] = value[:1024].decode("utf-8")
+        except UnicodeDecodeError:
+            pass
+    return reply
 
 
 def main():

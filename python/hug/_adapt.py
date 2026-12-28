@@ -169,9 +169,9 @@ def _arguments(form, notes):
     return params, args
 
 
-def _result(target, hint, notes):
+def _result(hint, notes, byte_format):
     if hint == "bytes":
-        conversion = '.decode("ascii")' if target == "idna.encode" else ".hex()"
+        conversion = ".hex()" if byte_format == "hex" else f".decode({byte_format!r})"
         notes.append(f"Bytes become text via {conversion}.")
         return "str", "{}" + conversion
     if hint.removeprefix("datetime.") in {
@@ -197,7 +197,7 @@ def _result(target, hint, notes):
     return hint, "{}"
 
 
-def _render(module, form):
+def _render(module, form, *, byte_format="hex"):
     symbol = form["name"]
     target = f"{module}.{symbol}"
     owner, _, name = symbol.rpartition(".")
@@ -207,7 +207,7 @@ def _render(module, form):
     if form["overloads"]:
         notes.append("One overload selected. Inspect the alternatives before use.")
     params, args = _arguments(form, notes)
-    returns, projection = _result(target, form["returns"], notes)
+    returns, projection = _result(form["returns"], notes, byte_format)
     header = [
         f"# Adapted from {target}. Review imports, effects and output before running.",
         "#",
@@ -250,10 +250,21 @@ def main():
     parser.add_argument("target", metavar="MODULE.FUNCTION")
     parser.add_argument("--preview", action="store_true")
     parser.add_argument("--output", type=Path, metavar="PATH")
+    parser.add_argument("--overload", type=int, metavar="N")
+    parser.add_argument("--bytes", choices=["hex", "ascii", "utf-8"], default="hex")
     args = parser.parse_args()
     try:
         module, form = _select(args.target)
-        source = _render(module, form)
+        if args.overload is not None:
+            variants = form.get("variants", ())
+            if not 1 <= args.overload <= len(variants):
+                raise ValueError(
+                    "Choose an overload listed by hug inspect, starting at 1."
+                )
+            form = {**form, **variants[args.overload - 1]}
+            if form["reason"]:
+                raise ValueError(form["reason"])
+        source = _render(module, form, byte_format=args.bytes)
         path = args.output or Path(args.target.replace(".", "_") + ".py")
         if path.suffix != ".py" or path.stem == module.split(".")[0]:
             raise ValueError("Choose a new .py file that does not shadow the library.")
