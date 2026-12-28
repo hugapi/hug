@@ -186,6 +186,8 @@ _TEXT_TYPES = (
     ("pydantic.networks", "HttpUrl"),
     ("pydantic.networks", "AnyUrl"),
     ("pandas", "Timestamp"),
+    ("pint.registry", "Unit"),
+    ("pint.registry", "Quantity"),
     ("pendulum.date", "Date"),
     ("pendulum.datetime", "DateTime"),
     ("pendulum.duration", "Duration"),

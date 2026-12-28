@@ -406,7 +406,10 @@ def enrich(item, scopes, load=lambda module: None):
     for symbol in item["symbols"]:
         if not symbol["signature"]:
             continue
-        scope = scopes.get((symbol.get("defined_in", item["name"]), symbol["source"]))
+        declaration = symbol.get(
+            "declaration_module", symbol.get("defined_in", item["name"])
+        )
+        scope = scopes.get((declaration, symbol["source"]))
         if scope is None:
             continue
         for variant in [symbol, *symbol.get("variants", ())]:

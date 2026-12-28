@@ -91,6 +91,37 @@ class Registry:
             self.assertEqual(len(alias["overloads"]), 2)
         self.assertEqual(self.invoke(symbols["Alias"], value="7").value, 7)
 
+    def test_public_alias_stub_describes_inherited_constructor(self):
+        (self.package / "__init__.pyi").write_text(
+            "from typing import TypeAlias\n"
+            "Count: TypeAlias = int\n"
+            "class Alias:\n    def __init__(self, x: Count): ...\n"
+        )
+        symbols = self.describe(
+            "from ._core import Box\nAlias = Box\n__all__ = ['Alias']\n",
+            "class Parent:\n    def __init__(self, x): self.x = x\n"
+            "class Other: pass\nclass Box(Parent, Other): pass\n",
+        )
+        alias = symbols["Alias"]
+        self.assertEqual(alias["defined_in"], "aliasfixture._core")
+        self.assertEqual(alias["declaration_module"], "aliasfixture")
+        self.assertEqual(alias["parameters"][0]["resolved"], "int")
+        self.assertEqual(self.invoke(alias, x="42").x, 42)
+
+    def test_alias_stub_cannot_replace_protected_or_incompatible_constructor(self):
+        (self.package / "__init__.pyi").write_text(
+            "class A:\n    def __init__(self, safe: int): ...\n"
+            "class B:\n    def __init__(self, safe: int): ...\n"
+        )
+        symbols = self.describe(
+            "class Private:\n    def __init__(self, password): pass\n"
+            "class Normal:\n    def __init__(self, x): pass\n"
+            "A = Private\nB = Normal\n"
+        )
+        self.assertTrue(symbols["A"]["requires_own_interface"])
+        self.assertEqual(symbols["B"]["parameters"][0]["name"], "x")
+        self.assertIn("ignored alias stub", str(self.data["diagnostics"]))
+
     def test_missing_runtime_evidence_remains_unavailable(self):
         (self.package / "_core.pyi").write_text("class OnlyStub: ...")
         symbols = self.describe("""

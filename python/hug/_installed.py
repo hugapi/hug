@@ -651,6 +651,28 @@ def _read(item, use_stubs, revision, parents, visited, scopes, leaves):
             if cls.lineno >= holder.lineno or (ref.id != attr and ref.id in members):
                 continue
             original = ref.id
+        # A stub for the public spelling can describe the constructor
+        # of an aliased class. It cannot supply a runtime identity.
+        public = symbols[name]
+        if (
+            not symbol.get("requires_own_interface")
+            and public["kind"] == "class"
+            and public["source"] != "source"
+            and public["signature"]
+            and not public["reason"]
+        ):
+            if symbol["signature"] and _stdlib._shape(public) != _stdlib._shape(symbol):
+                item["diagnostics"].append(
+                    f"{name}: ignored alias stub signature that differs from source."
+                )
+            elif symbol["signature"] or symbol["reason"].startswith(
+                "No explicit constructor"
+            ):
+                symbol = dict(
+                    public,
+                    declaration_module=module,
+                    doc=symbol["doc"] or public["doc"],
+                )
         symbols[name] = dict(
             symbol,
             name=name,

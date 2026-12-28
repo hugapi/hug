@@ -46,3 +46,26 @@ attribute before invoking the class. Python supplies omitted defaults.
 A stale signature that sends a value into a private or sensitive parameter
 is rejected. A successful call can still yield an opaque object in the
 result viewer.
+
+## Supply the public signature explicitly
+
+When a class inherits several implementations, a local declaration can
+describe the constructor without editing the package. For example, with
+Pint 0.26.2 on Python 3.12, save this as `types/pint/__init__.pyi` in a
+fresh folder.
+
+```python
+class Unit:
+    def __init__(self, units: str) -> None: ...
+```
+
+```sh
+HUG_STUB_PATH="$PWD/types" hug inspect pint.Unit
+HUG_STUB_PATH="$PWD/types" hug run pint.Unit --trust-library kilogram
+```
+
+The declaration describes the public alias. The runtime identity still
+comes from the package's own source and is checked before construction.
+A conflicting known call shape is diagnosed and ignored. A declaration
+cannot make a protected constructor public. Consult the author of a
+package before relying on a signature whose origin you cannot verify.
