@@ -114,8 +114,56 @@ class Library:
             self.notice = "Declaration changed. Choose a listed function."
         self.focus = True
 
+    def forget(self, s):
+        self.last = None
+        s.message = "Result forgotten. Existing inputs are unchanged."
+
     def use_last(self, s):
-        title, value = self.last
+        title, reply = self.last
+        value = reply["result"]
+        if data := reply.get("bytes"):
+            choices = {"Python display": value, "Hex": data["hex"]}
+            if "utf8" in data:
+                choices["UTF-8"] = data["utf8"]
+            selected = s.choose(
+                title, [k + " · " + json.dumps(v)[:90] for k, v in choices.items()]
+            )
+            if selected is None:
+                return
+            key, value = list(choices.items())[selected]
+            title += " · " + key
+        path = "$"
+        parents = []
+        while isinstance(value, (dict, list)):
+            entries = list(
+                value.items() if isinstance(value, dict) else enumerate(value)
+            )
+            labels = ["Use this value · " + str(len(entries)) + " items"]
+            if parents:
+                labels.append("Up one level")
+            offset = len(labels)
+            for key, item in entries:
+                summary = (
+                    f"{len(item)} items"
+                    if isinstance(item, (dict, list))
+                    else json.dumps(item, ensure_ascii=False)
+                )
+                labels.append(
+                    f"[{json.dumps(key, ensure_ascii=False)}] · {summary[:96]}"
+                )
+            selection = s.choose(f"{title} · {path}", labels)
+            if selection is None:
+                return
+            if selection == 0:
+                break
+            if parents and selection == 1:
+                path, value = parents.pop()
+                continue
+            parents.append((path, value))
+            key, value = entries[selection - offset]
+            path += f"[{json.dumps(key, ensure_ascii=False)}]"
+        if parents:
+            title += " · " + path
         fields = self.symbol["parameters"]
         index = s.choose(
             f"Insert result of {title} · review before running",
@@ -246,9 +294,7 @@ class Library:
         if "result" in self.reply:
             key = (self.module["name"], self.symbol["name"])
             self.recent = [key] + [item for item in self.recent if item != key][:11]
-            self.last = (
-                None if self.reply["truncated"] else (self.title, self.reply["result"])
-            )
+            self.last = None if self.reply["truncated"] else (self.title, self.reply)
         self.show_result = True
 
     def form(self, s):
@@ -354,6 +400,8 @@ class Library:
                 s.shortcut("m", "Methods", partial(self.methods, s))
             if self.last and self.symbol["parameters"]:
                 s.shortcut("v", "Use result", partial(self.use_last, s))
+        if self.last:
+            s.shortcut("x", "Forget result", partial(self.forget, s))
         if self.module:
             s.shortcut("i", "Module info", partial(self.about, s))
         if self.symbol:

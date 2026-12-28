@@ -60,3 +60,13 @@ must fit 16 KiB and four axes of at most 256 elements each. The product of
 the axis lengths, counting zero as one, must fit 4,096 to bound empty nested
 lists too. These limits constrain the preview. They cannot limit the work a
 library does inside a call, an iterator step or its own scalar formatter.
+
+## Reuse one value in the terminal
+
+After a complete result, open a form and press `v`. For a collection,
+choose the whole value or descend through keys and indices. **Up one
+level** returns to the parent. A byte result offers Python display, hex
+and UTF-8 when decodable. Choose a destination field and confirm before
+replacing its draft. This does not run anything. Press `x` to forget the
+stored result without changing existing fields. A new successful result
+replaces the last one. An incomplete preview clears it.

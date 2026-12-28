@@ -45,3 +45,35 @@ class TerminalExplorer(unittest.TestCase):
         self.assertEqual(view.reply, {})
         view.run(screen)
         self.assertEqual(view.reply["result"], 3)
+
+    def test_receiver_path_selection_never_replays_and_can_be_forgotten(self):
+        view = Library(Explorer("builtins.list.sort"))
+        screen = Mock()
+        screen.confirm.return_value = True
+        view.values = {"new.iterable": "[2,1]"}
+        view.run(screen)
+        # Choose the receiver from the return envelope, then the whole list.
+        screen.choose.side_effect = [2, 1, 2, 0, 0]
+        view.use_last(screen)
+        self.assertEqual(view.values["new.iterable"], "[1, 2]")
+        self.assertEqual(screen.confirm.call_count, 2)
+        self.assertIn('["receiver"]', screen.choose.call_args.args[0])
+        view.forget(screen)
+        self.assertIsNone(view.last)
+        self.assertEqual(view.values["new.iterable"], "[1, 2]")
+
+    def test_explicit_decoded_bytes_and_incomplete_result(self):
+        view = Library(Explorer("base64.b64encode"))
+        screen = Mock()
+        screen.confirm.return_value = True
+        view.values = {"s": "hello"}
+        view.run(screen)
+        screen.choose.side_effect = [None, 2, 0]
+        view.use_last(screen)
+        self.assertEqual(view.values, {"s": "hello"})
+        view.use_last(screen)
+        self.assertEqual(view.values, {"s": "aGVsbG8="})
+        view.values = {"s": "x" * 1025}
+        view.run(screen)
+        self.assertTrue(view.reply["truncated"])
+        self.assertIsNone(view.last)
