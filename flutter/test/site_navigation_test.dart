@@ -10,7 +10,7 @@ import 'package:material_ui/material_ui.dart';
 void main() {
   for (final pageLayer in [false, true]) {
     testWidgets(
-      'keyed form retains site tokens before local overrides, page layer $pageLayer',
+      'authored site wins over keyed form overrides, page layer $pageLayer',
       (t) async {
         t.view.devicePixelRatio = 1;
         t.view.physicalSize = const Size(900, 900);
@@ -72,20 +72,15 @@ void main() {
           final heading = Theme.of(t.element(find.text('Workspace')));
           final form = Theme.of(t.element(find.byType(TextField)));
           final base = Theme.of(t.element(find.byType(Scaffold).first));
-          final wide = width >= 600;
+          expect(form.colorScheme, heading.colorScheme);
           expect(
             form.colorScheme,
-            wide
-                ? heading.colorScheme
-                : hugTheme(
-                    base.brightness,
-                    accent: const Color(0xffaa3300),
-                  ).colorScheme,
+            hugTheme(
+              base.brightness,
+              accent: const Color(0xff245c90),
+            ).colorScheme,
           );
-          expect(
-            form.textTheme.bodyMedium!.fontFamily,
-            wide ? 'monospace' : base.textTheme.bodyMedium!.fontFamily,
-          );
+          expect(form.textTheme.bodyMedium!.fontFamily, 'monospace');
           expect(
             form.visualDensity,
             pageLayer ? VisualDensity.compact : base.visualDensity,
@@ -109,55 +104,52 @@ void main() {
     );
   }
 
-  testWidgets('preview preserves each unmodified site property independently', (
-    t,
-  ) async {
-    const site = {'accent': '#245c90', 'font': 'serif'};
-    await t.pumpWidget(
-      MaterialApp(
-        theme: hugTheme(Brightness.dark),
-        home: HugAppearance(
-          layers: const [],
-          child: Builder(
-            builder: (context) => Theme(
-              data: hugSiteTheme(context, site),
-              child: Column(
-                children: [
-                  for (final property in ['accent', 'font'])
-                    HugAppearance(
-                      layers: [
-                        {
-                          'rules': {
-                            'shared': {
-                              property: property == 'accent'
-                                  ? '#aa3300'
-                                  : 'mono',
-                            },
-                          },
+  testWidgets(
+    'nested preview keeps the site accent and applies serif only to headings',
+    (t) async {
+      const site = {'accent': '#245c90', 'font': 'serif-headings'};
+      await t.pumpWidget(
+        MaterialApp(
+          theme: hugTheme(Brightness.dark),
+          home: HugAppearance(
+            layers: const [],
+            child: Builder(
+              builder: (context) => Theme(
+                data: hugSiteTheme(context, site),
+                child: const HugAppearance(
+                  layers: [
+                    {
+                      'rules': {
+                        'shared': {'radius': 3},
+                      },
+                    },
+                  ],
+                  child: HugAppearance(
+                    layers: [
+                      {
+                        'rules': {
+                          'shared': {'accent': '#aa3300', 'font': 'mono'},
                         },
-                      ],
-                      child: Text(property),
-                    ),
-                ],
+                      },
+                    ],
+                    child: Text('Body'),
+                  ),
+                ),
               ),
             ),
           ),
         ),
-      ),
-    );
-    final accent = Theme.of(t.element(find.text('accent')));
-    final font = Theme.of(t.element(find.text('font')));
-    expect(accent.textTheme.bodyMedium!.fontFamily, 'serif');
-    expect(font.textTheme.bodyMedium!.fontFamily, 'monospace');
-    expect(
-      accent.colorScheme,
-      hugTheme(Brightness.dark, accent: const Color(0xffaa3300)).colorScheme,
-    );
-    expect(
-      font.colorScheme,
-      hugTheme(Brightness.dark, accent: const Color(0xff245c90)).colorScheme,
-    );
-  });
+      );
+      final theme = Theme.of(t.element(find.text('Body')));
+      expect(theme.textTheme.headlineMedium!.fontFamily, 'serif');
+      expect(theme.textTheme.headlineSmall!.fontFamily, 'serif');
+      expect(theme.textTheme.bodyMedium!.fontFamily, 'monospace');
+      expect(
+        theme.colorScheme,
+        hugTheme(Brightness.dark, accent: const Color(0xff245c90)).colorScheme,
+      );
+    },
+  );
 
   for (final (spacing, expected) in [
     (null, 37.0),

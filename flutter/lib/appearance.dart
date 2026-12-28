@@ -56,6 +56,9 @@ class _SiteStyle extends ThemeExtension<_SiteStyle> {
   final ThemeData base;
   final _Data tokens;
 
+  ThemeData attach(ThemeData theme) =>
+      theme.copyWith(extensions: [...theme.extensions.values, this]);
+
   @override
   _SiteStyle copyWith() => this;
   @override
@@ -107,8 +110,8 @@ class HugAppearance extends StatelessWidget {
         };
     final tokens = <String, dynamic>{
       ...?outer?.tokens,
-      ...?site?.tokens,
       ...resolveAppearance((layers ?? const []).cast<_Data>(), axes),
+      ...?site?.tokens,
     };
     final resolved = _resolveTheme(context, base, tokens);
     return _Resolved(
@@ -116,7 +119,7 @@ class HugAppearance extends StatelessWidget {
       axes,
       tokens,
       child: Theme(
-        data: resolved,
+        data: site?.attach(resolved) ?? resolved,
         child: DefaultTextStyle.merge(
           style: resolved.textTheme.bodyMedium,
           child: child,
@@ -125,7 +128,7 @@ class HugAppearance extends StatelessWidget {
     );
   }
 
-  /// Resolve site settings after page rules, before a keyed control's rules.
+  /// Authored site settings take precedence over page and control rules.
   static ThemeData siteTheme(BuildContext context, Map<String, dynamic> style) {
     final current = Theme.of(context);
     final tokens = <String, dynamic>{
@@ -139,9 +142,7 @@ class HugAppearance extends StatelessWidget {
     final base =
         outer?.base ?? current.extension<_SiteStyle>()?.base ?? current;
     final theme = _resolveTheme(context, base, {...?outer?.tokens, ...tokens});
-    return theme.copyWith(
-      extensions: [...theme.extensions.values, _SiteStyle(base, tokens)],
-    );
+    return _SiteStyle(base, tokens).attach(theme);
   }
 
   static ThemeData _resolveTheme(
