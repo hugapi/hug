@@ -730,13 +730,11 @@ impl Project {
                     std::str::from_utf8(bytes.as_deref().unwrap_or_default()).map_err(|_| STALE)?;
                 let layers =
                     hug_source::adaptive::appearance::cascade(text, &file, Some(&target.name))?;
+                super::page_styles::placement_styles(&mut document, text, &file, &target.name)?;
                 if document["page"]["root"]["kind"]
                     .as_str()
                     .is_some_and(|kind| kind != "opaque")
                 {
-                    let placements =
-                        super::page_styles::placement_styles(&document, text, &file, &target.name)?;
-                    document["placement_styles"] = json!(placements);
                     document["layout_revision"] =
                         json!(super::page_styles::stamp(bytes.as_deref()));
                 }

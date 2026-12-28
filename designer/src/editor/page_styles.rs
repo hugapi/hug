@@ -114,13 +114,13 @@ fn placement_keys(doc: &Value) -> BTreeSet<&str> {
 }
 
 pub(super) fn placement_styles(
-    doc: &Value,
+    doc: &mut Value,
     text: &str,
     file: &str,
     page: &str,
-) -> Result<BTreeMap<String, appearance::Rules>, String> {
+) -> Result<(), String> {
     let mut saved = appearance::placements(text, file, page)?;
-    Ok(placement_keys(doc)
+    let visible: BTreeMap<_, _> = placement_keys(doc)
         .into_iter()
         .map(|key| {
             let rules = saved
@@ -129,7 +129,12 @@ pub(super) fn placement_styles(
                 .unwrap_or_default();
             (key.to_owned(), rules)
         })
-        .collect())
+        .collect();
+    if !saved.is_empty() {
+        doc["placement_warning"] = json!("Some saved control styles on this page cannot be previewed or edited here. Check the component keys and hug.layout.toml before reusing a key.");
+    }
+    doc["placement_styles"] = json!(visible);
+    Ok(())
 }
 
 // For a replacement the planner edits one inline TOML value. Show the
@@ -478,6 +483,8 @@ def home():
             json!({"editor":{"wide":{"scale":120}},"history":{}}),
             "{doc}"
         );
+        assert!(doc["placement_warning"].is_string());
+        assert!(!doc.to_string().contains("obsolete"));
         let mut command = edit(&project);
         command["placement"] = json!("editor");
         let review = call(&project, command.clone()).unwrap();
@@ -579,5 +586,36 @@ def home():
         }
         assert!(!file.with_extension("imported").exists());
         assert!(!d.path().join("hug.layout.toml").exists());
+    }
+    #[test]
+    fn placement_warning_is_confined_to_unmatched_rules_on_the_open_page() {
+        let d = tempfile::tempdir().unwrap();
+        let root = d.path().canonicalize().unwrap();
+        let file = root.join("board.py");
+        fs::write(&file, KEYED).unwrap();
+        let layout = root.join("hug.layout.toml");
+        let project = Project::one(&file, "home").unwrap();
+        let external =
+            "[appearance.\"board.py:other/secret\"]\nversion=1\nrules={shared={scale=170}}\n";
+        fs::write(&layout, external).unwrap();
+        assert!(project
+            .open_target(0)
+            .unwrap()
+            .get("placement_warning")
+            .is_none());
+        fs::write(&layout, external.replace("other/secret", "home/editor")).unwrap();
+        assert!(project
+            .open_target(0)
+            .unwrap()
+            .get("placement_warning")
+            .is_none());
+        fs::write(&file, KEYED.replace(", key='editor'", "")).unwrap();
+        let doc = project.open_target(0).unwrap();
+        assert!(doc["placement_warning"].is_string());
+        assert!(doc["placement_styles"].get("editor").is_none());
+        assert!(!doc["placement_warning"]
+            .as_str()
+            .unwrap()
+            .contains("editor"));
     }
 }
