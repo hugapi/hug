@@ -261,17 +261,17 @@ void main() {
       final host = Host();
       await host.mount(t, width: 360);
       expect(MediaQuery.sizeOf(pane(t, 1)).width, 390);
-      await t.tap(find.byTooltip('Show preview 1'));
+      await t.tap(find.bySemanticsLabel('Show preview 1'));
       await t.pumpAndSettle();
       await menu(t, 1, 'platform', 'Windows');
       await menu(t, 1, 'renderer', 'Native');
       expect(spacing(t, 0), 14);
-      await t.tap(find.byTooltip('Show preview 2'));
+      await t.tap(find.bySemanticsLabel('Show preview 2'));
       await t.pumpAndSettle();
       expect(spacing(t, 1), 9);
       await menu(t, 2, 'platform', 'Android');
       expect(spacing(t, 1), 25);
-      await t.tap(find.byTooltip('Show preview 1'));
+      await t.tap(find.bySemanticsLabel('Show preview 1'));
       await t.pumpAndSettle();
       expect(spacing(t, 0), 14);
       for (int i = 0; i < 18; i++) {

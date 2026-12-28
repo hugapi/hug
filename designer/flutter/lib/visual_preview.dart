@@ -132,6 +132,7 @@ class _Options {
     platformName,
   };
 
+  String toolQuery = '';
   _Scene scene = _Scene.many;
   bool dark = false, large = false, actual = false;
 }
@@ -210,14 +211,18 @@ class VisualPreviewState extends State<VisualPreview> {
                   ),
                   if (narrow)
                     for (final i in [0, 1])
-                      IconButton(
-                        tooltip: 'Show preview ${i + 1}',
-                        isSelected: i == compact,
-                        onPressed: () => setState(() => compact = i),
-                        icon: Icon(
-                          i == 0
-                              ? Icons.desktop_windows_outlined
-                              : Icons.phone_android,
+                      Tooltip(
+                        message: 'Show preview ${i + 1}',
+                        excludeFromSemantics: true,
+                        child: IconButton(
+                          isSelected: i == compact,
+                          onPressed: () => setState(() => compact = i),
+                          icon: Icon(switch (panes[i].device) {
+                            _Device.desktop ||
+                            _Device.wide => Icons.desktop_windows_outlined,
+                            _Device.tablet => Icons.tablet,
+                            _ => Icons.phone_android,
+                          }, semanticLabel: 'Show preview ${i + 1}'),
                         ),
                       )
                   else if (single != null)
@@ -660,7 +665,7 @@ class _Pane extends StatelessWidget {
                                           )
                                         : _Screen(
                                             canvas,
-                                            options.scene,
+                                            options,
                                             resizing,
                                             index,
                                             zoom,
@@ -769,14 +774,15 @@ class _Screen extends StatelessWidget {
 
   _Screen(
     this.canvas,
-    this.scene,
+    this.options,
     _ResizeSession? resizing,
     this.pane,
     this.zoom,
   ) : blocks = VisualGroups(resizing?.apply(canvas.blocks) ?? canvas.blocks)
           .display();
   final VisualPreview canvas;
-  final _Scene scene;
+  final _Options options;
+  _Scene get scene => options.scene;
   final double zoom;
   final int pane;
   final List<Data> blocks;
@@ -839,6 +845,8 @@ class _Screen extends StatelessWidget {
                   width: wide ? 280 : null,
                   height: wide ? null : box.maxHeight * .36,
                   child: HugToolChooser(
+                    initialQuery: options.toolQuery,
+                    onQueryChanged: (query) => options.toolQuery = query,
                     tools: [
                       for (final i in destinations)
                         _destination(blocks[i], tools[i]),

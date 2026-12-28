@@ -443,7 +443,7 @@ void main() {
       await t.binding.setSurfaceSize(const Size(340, 640));
       await t.pumpAndSettle();
       expect(find.byType(HugRecords), findsOneWidget);
-      await t.tap(find.byTooltip('Show preview 2'));
+      await t.tap(find.bySemanticsLabel('Show preview 2'));
       await t.pumpAndSettle();
       expect(find.textContaining('A long example'), findsWidgets);
       expect(host.moves, isEmpty);
@@ -518,6 +518,15 @@ void main() {
       await t.enterText(boxes.last, 'Actual author');
       await t.pumpAndSettle();
       expect(find.text('No matching tools'), findsOneWidget);
+      await t.binding.setSurfaceSize(const Size(390, 780));
+      await t.pumpAndSettle();
+      expect(find.text('No matching tools'), findsOneWidget);
+      await t.tap(find.bySemanticsLabel('Show preview 1'));
+      await t.pumpAndSettle();
+      expect(t.widget<TextField>(boxes).controller!.text, 'Archive');
+      await t.binding.setSurfaceSize(const Size(1430, 940));
+      await t.pumpAndSettle();
+      expect(t.widget<TextField>(boxes.last).controller!.text, 'Actual author');
       expect(host.selected, 'reader');
       expect(host.moves, isEmpty);
     },
