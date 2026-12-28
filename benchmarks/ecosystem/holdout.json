@@ -1,0 +1,101 @@
+{
+  "dependencies": "requirements.txt",
+  "schema": "distribution -> callable -> [positional arguments, expected JSON value]. For parse_isodate bind a default isoparser. Compare arrays, iterators and tuples as lists, dates via ISO, textual objects via their public string form. Never accept a type placeholder.",
+  "cases": {
+    "numpy": {
+      "numpy.median": [[[1, 9, 4]], 4.0],
+      "numpy.unique": [[[2, 1, 2]], [1, 2]],
+      "numpy.cumsum": [[[2, 3, 4]], [2, 5, 9]],
+      "numpy.multiply": [[[2, 4], 3], [6, 12]]
+    },
+    "pandas": {
+      "pandas.Series": [[[4, 2]], [4, 2]],
+      "pandas.to_numeric": [[["1", "2"]], [1, 2]],
+      "pandas.DataFrame.from_records": [[[{"v": 2}]], [{"v": 2}]],
+      "pandas.notna": [[[null, "x"]], [false, true]]
+    },
+    "more-itertools": {
+      "more_itertools.last": [[[2, 5]], 5],
+      "more_itertools.flatten": [[[[1], [2, 3]]], [1, 2, 3]],
+      "more_itertools.windowed": [[[1, 2, 3], 2], [[1, 2], [2, 3]]],
+      "more_itertools.divide": [[2, [1, 2, 3]], [[1, 2], [3]]]
+    },
+    "toolz": {
+      "toolz.take": [[2, "abc"], ["a", "b"]],
+      "toolz.interpose": [[".", "ab"], ["a", ".", "b"]],
+      "toolz.assoc": [[{"a": 1}, "b", 2], {"a": 1, "b": 2}]
+    },
+    "packaging": {
+      "packaging.utils.canonicalize_version": [["1.2.0"], "1.2"],
+      "packaging.specifiers.SpecifierSet": [[">=3"], ">=3"],
+      "packaging.requirements.Requirement": [["widget>=2"], "widget>=2"]
+    },
+    "pendulum": {
+      "pendulum.time": [[12, 34], "12:34:00"],
+      "pendulum.datetime": [[2024, 2, 29], "2024-02-29T00:00:00+00:00"]
+    },
+    "python-dateutil": {
+      "dateutil.parser.isoparser.parse_isodate": [["2024-03-01"], "2024-03-01"]
+    },
+    "PyYAML": {
+      "yaml.safe_load_all": [["a: 2\n---\n[1, 3]"], [{"a": 2}, [1, 3]]],
+      "yaml.safe_dump_all": [[[{"a": 1}, {"b": 2}]], "a: 1\n---\nb: 2\n"]
+    },
+    "Babel": {
+      "babel.numbers.format_percent": [[0.25, null, "en_US"], "25%"],
+      "babel.numbers.get_currency_symbol": [["USD", "en_US"], "$"],
+      "babel.core.Locale.parse": [["de_DE"], "de_DE"]
+    },
+    "Jinja2": {
+      "jinja2.filters.do_capitalize": [["hello WORLD"], "Hello world"],
+      "jinja2.filters.do_wordcount": [["one two"], 2],
+      "jinja2.filters.do_reverse": [["abc"], "cba"]
+    },
+    "MarkupSafe": {
+      "markupsafe.escape": [["<b>"], "&lt;b&gt;"],
+      "markupsafe.soft_str": [[123], "123"],
+      "markupsafe.Markup": [["<em>ok</em>"], "<em>ok</em>"]
+    },
+    "click": {
+      "click.unstyle": [["plain"], "plain"],
+      "click.formatting.wrap_text": [["red blue", 4], "red\nblue"]
+    },
+    "wcwidth": {
+      "wcwidth.wcwidth": [["界"], 2],
+      "wcwidth.wcswidth": [["x界"], 3]
+    },
+    "Pygments": {
+      "pygments.util.html_doctype_matches": [["<!DOCTYPE html>"], true]
+    },
+    "httpx": {
+      "httpx.URL": [["https://example.org/a b"], "https://example.org/a%20b"],
+      "httpx.QueryParams": [[{"a": "red blue"}], "a=red+blue"]
+    },
+    "pydantic": {
+      "pydantic.AnyUrl": [["https://example.org"], "https://example.org/"],
+      "pydantic.ByteSize": [[1024], 1024]
+    },
+    "tomlkit": {
+      "tomlkit.integer": [["42"], 42],
+      "tomlkit.loads": [["a = [1, 2]"], {"a": [1, 2]}]
+    },
+    "rich": {
+      "rich.text.Text.from_markup": [["[bold]Hi[/bold]"], "Hi"],
+      "rich.style.Style.parse": [["bold blue"], "bold blue"]
+    },
+    "Pillow": {
+      "PIL.ImageMode.getmode": [["RGB"], "RGB"]
+    },
+    "jsonschema": {
+      "jsonschema.validate": [[{"a": 2}, {"type": "object"}], null]
+    },
+    "humanize": {
+      "humanize.apnumber": [[4], "four"],
+      "humanize.intword": [[2000000], "2.0 million"]
+    },
+    "markdown-it-py": {
+      "markdown_it.common.utils.escapeHtml": [["<a>"], "&lt;a&gt;"],
+      "markdown_it.common.utils.isSpace": [[32], true]
+    }
+  }
+}
