@@ -39,6 +39,26 @@ units. To time a job, use Start with no quantity. In Journal choose Done
 and enter the amount, including zero if appropriate. Running timers must
 finish before you check them. Cancelled entries stay out of totals.
 
+## Change units while a timer runs
+
+In a fresh copy, create **Paint** with unit **ml** and **10** minutes.
+Log **120**, then start a timer with Minutes Ago set to **15** and no
+quantity. Edit the activity to **Glaze**, unit **L**, **30** minutes.
+Create a second activity called **Paint** with unit **ml**. Reopen Home.
+The Glaze timer should already be over its original ten minutes.
+
+In Journal finish that timer with **150**, note **Cabinet** and review
+**Checked**. The timer still uses ml. Log **0.25** for Glaze and **50**
+for the new Paint. Reopen Timeline. Across the relevant hours, expect
+**270 ml** and **0.25 L** for Glaze and **50 ml** for Paint. Apply
+**Checked** and **With note** together to see only **150 ml** for Glaze.
+
+Each event links to an activity ID and keeps the unit and duration it
+started with. Home and Timeline read events first and look up linked
+activities in batches. This lets another client add a new activity and
+its first log while a refresh starts. Refresh again to see later changes.
+A refresh spanning multiple pages does not freeze the whole database.
+
 ## Upgrade a copy
 
 The previous sample at `2b0eae17` had no review field. To rehearse this
@@ -69,6 +89,7 @@ changes, stale submissions, linked rename and timer completion.
 
 ```sh
 python -IB tests/test_household_clock.py
+python -IB tests/test_household_relationships.py
 python -IB tests/test_tui_application.py
 ```
 

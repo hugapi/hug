@@ -156,11 +156,19 @@ def record(
     return "Logged" if finished else "Timer started"
 
 
-def _all(collection):
+def _linked_events():
+    # Read each event page first. Another client may just have added both
+    # an activity and its first log. Resolve each ID once per refresh.
+    settings = {}
     cursor = None
     while True:
-        page = collection.snapshots(cursor, 100)
-        yield from page.items
+        page = events.snapshots(cursor, 100)
+        missing = {item.record.activity for item in page.items} - settings.keys()
+        if missing:
+            settings.update(activities.get_many(missing))
+        for item in page.items:
+            event = item.record
+            yield event, settings[event.activity].record
         cursor = page.next_cursor
         if cursor is None:
             return
@@ -263,14 +271,11 @@ def _page(rows, cursor, limit):
 
 def timers(cursor=None, limit=20):
     now = datetime.now(UTC)
-    settings = {a.id: a.record for a in _all(activities)}
     due = {}
     rows = []
-    for item in _all(events):
-        e = item.record
+    for e, a in _linked_events():
         if e.state == "Cancelled":
             continue
-        a = settings[e.activity]
         if e.state == "Running":
             elapsed = int((now - e.started).total_seconds())
             left = e.minutes * 60 - elapsed
@@ -281,10 +286,13 @@ def timers(cursor=None, limit=20):
             )
             rows.append({"activity": a.name, "status": value})
         anchor = e.started if a.anchor == "Start" else e.finished
-        if anchor and a.repeat:
-            due[e.activity] = max(due.get(e.activity, anchor), anchor)
-    for key, t in due.items():
-        a = settings[key]
+        if (
+            anchor
+            and a.repeat
+            and (e.activity not in due or anchor > due[e.activity][0])
+        ):
+            due[e.activity] = (anchor, a)
+    for t, a in due.values():
         rows.append(
             {
                 "activity": a.name,
@@ -317,10 +325,8 @@ def timeline(
             "Week": today - timedelta(days=6),
             "Month": today.replace(day=1),
         }[period]
-    names = {a.id: a.record.name for a in _all(activities)}
     groups = {}
-    for item in _all(events):
-        e = item.record
+    for e, a in _linked_events():
         if e.state != "Done":
             continue
         if review != "All" and e.review != review:
@@ -336,7 +342,7 @@ def timeline(
             if period == "Day"
             else when.date()
         )
-        key = (bucket, names[e.activity], e.unit)
+        key = (bucket, a.name, e.unit, e.activity)
         count, total = groups.get(key, (0, Decimal(0)))
         groups[key] = (count + 1, total + Decimal(e.quantity or "0"))
     rows = [
