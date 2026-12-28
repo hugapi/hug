@@ -7,6 +7,7 @@ import 'package:material_ui/material_ui.dart';
 
 part 'explorer_result.dart';
 part 'explorer_rows.dart';
+part 'object_workspace.dart';
 
 typedef ExplorerData = Map<String, dynamic>;
 
@@ -422,6 +423,27 @@ class _LibraryExplorerState extends State<LibraryExplorer> {
                       child: Text(title, style: theme.textTheme.titleLarge),
                     ),
                   ),
+                  if (widget.inventory['workspace'] == true)
+                    TextButton.icon(
+                      icon: const Icon(Icons.layers_outlined),
+                      label: const Text('Objects'),
+                      onPressed: busy
+                          ? null
+                          : () {
+                              final target = symbol == null
+                                  ? ''
+                                  : "${module!['name']}.${symbol!['name']}";
+                              Navigator.push<void>(
+                                context,
+                                MaterialPageRoute(
+                                  builder: (_) => _ObjectWorkspace(
+                                    target: target,
+                                    request: _send,
+                                  ),
+                                ),
+                              );
+                            },
+                    ),
                   if (kept != null)
                     _iconAction(
                       label: 'Forget result from ${kept!.source}',
