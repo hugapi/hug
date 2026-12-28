@@ -512,16 +512,17 @@ class Library:
                 "Open a dotted name",
                 "Current project and saves",
                 "Review a new Python starter",
-                "Examples and documentation",
+                "Documentation",
+                "Examples · editable forms",
             ],
         )
         if choice is None:
             return
         if choice == 5:
             s.dialog(
-                "Examples and documentation",
+                "Documentation",
                 [
-                    "In the standard library, type math.sqrt and press Enter. Enter 144 for x, then press r to run.",
+                    "For an editable form, choose Examples from F5. Change the inputs and press r to run.",
                     "For project examples, choose Current project and saves, then / to find a function. Preview shows available public inputs without running code.",
                     "From your shell:",
                     "hug docs --manual",
@@ -532,11 +533,24 @@ class Library:
                 info=True,
             )
             return
-        if choice >= 3:
+        if choice in (3, 4):
             self.projects(s, choice == 4)
             return
         target = "stdlib"
-        if choice == 1:
+        draft = {}
+        if choice == 6:
+            examples = [
+                ("math.sqrt", {"x": "144"}),
+                ("datetime.date", {"year": "2024", "month": "2", "day": "29"}),
+                ("statistics.mean", {"data": "[10, 20, 30]"}),
+                ("collections.Counter", {"iterable": "aba"}),
+                ("pathlib.PurePath", {"args": '["reports", "trial.csv"]'}),
+            ]
+            index = s.choose("Open without running", [name for name, _ in examples])
+            if index is None:
+                return
+            target, draft = examples[index]
+        elif choice == 1:
             query = s.ask("Find packages · blank lists all")
             if query is None:
                 return
@@ -577,6 +591,12 @@ class Library:
         self.load_catalog(explorer, inventory)
         s.index = s.top = 0
         s.message = ""
+        if draft and self.symbol and not self.symbol["reason"]:
+            if draft.keys() <= {p["name"] for p in self.symbol["parameters"]}:
+                self.values = draft
+                s.message = "Example · edit or press r to run"
+            else:
+                s.message = "Example inputs differ on this interpreter."
 
     def projects(self, s, create):
         if not create:

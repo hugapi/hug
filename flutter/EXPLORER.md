@@ -84,18 +84,45 @@ module. **Examples** fills an editable form. **Recent functions** reopens
 a blank form for one of the last five successful calls in this catalog.
 Neither runs a function. **Documentation** includes offline launch help.
 
-**Current project and saved apps** searches the visible top-level modules
-and packages in the launch folder, including wrappers saved with Adapt.
-Refine the search if more than 30 names match. Expand a name to see a
-command you can run yourself after reviewing the code and imports. For
-another folder, start Hug there. **Recent projects** remembers up to five
-app names reviewed or saved in this window and filters them against the
-current picker when reopened. The launcher writes no history or arguments.
+Press **Ctrl+F** in Launcher to search **Current project and saved apps**.
+Typing filters the first level of the launch folder. Refine the search if
+more than 30 names match. Press **Enter** to search functions in visible
+modules and nested packages. Press **Enter** again to preview the first
+match. **Esc** returns to the results. The preview shows the signature,
+input details, documentation and public example inputs when available.
+Review the source and imports before using a suggested command. Copying
+rechecks the preview and never runs the command.
 
-**New project** previews a one-file starter. **Save starter** creates
-`hello_hug.py` exclusively in the launch folder. Reopen the launcher to
-see it in the list. Existing files are never replaced. There is no browser
-control for supplying a path, editing the starter or executing a command.
+To try saving, open **New project**, review the starter and choose
+**Save starter** in a folder without `hello_hug.py`. The starter never
+replaces an existing file. Choose **Review greet** when it appears.
+Reopen Launcher and find **hello_hug.greet** under **Recently saved
+functions**. This list also includes functions saved through Adapt and
+Objects. **Recent projects** lists apps you reviewed or saved.
+
+Both lists keep up to five names each and show only modules still visible
+to the project picker. Reopening reads the current declaration. Saved
+function names belong to the local explorer session, including tabs
+sharing its link. No history or arguments are written to disk by the
+launcher. Exported Python can include fixed inputs and defaults.
+After restarting, search the project again. For another folder,
+start Hug there.
+
+### Reopen from the terminal
+
+In the same folder, run `hug tui stdlib`, press **F5** and choose
+**Current project and saves**. Press **/**, enter `greet` and select
+**hello_hug.greet**. Use **PgDn** to read the full commands and **Esc**
+to return. Use **F5** inside the picker to refresh after editing a file.
+If you trust the starter, `hug tui hello_hug.py:greet` opens its form
+directly. Bare `hug tui` keeps the project default.
+
+After saving a function in terminal **Objects**, press **F5** there and
+**Enter** to review the newest visible save. Recent names stay in that
+terminal session. **Esc** returns to the picker, then to the live objects.
+Back in the library, choose **F5** then **Examples** to open an editable
+form such as **math.sqrt** with `144` filled in. Press **r** to run it.
+**F5** then **Documentation** shows how to open the offline manual.
 
 ## Work with live objects
 

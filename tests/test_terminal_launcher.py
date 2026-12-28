@@ -106,3 +106,36 @@ def quote(weight: int, count: int = 2):
             app.launcher(self.screen)
             self.assertIn("hug docs --manual", self.screen.dialog.call_args.args[1])
             catalog.assert_not_called()
+
+    def test_editable_examples_never_run_and_cancel_keeps_the_form(self):
+        s = self.screen
+        self.app.values = {"x": "81"}
+        s.choose.side_effect = [6, 1]
+        s.confirm.return_value = False
+        self.app.launcher(s)
+        self.assertEqual(self.app.title, "math.sqrt")
+        self.assertEqual(self.app.values, {"x": "81"})
+        s.confirm.return_value = True
+        original = Explorer.request
+        actions = []
+
+        def observe(explorer, message):
+            actions.append(message["action"])
+            return original(explorer, message)
+
+        with patch.object(Explorer, "request", observe):
+            for index, (target, field, value) in enumerate(
+                [
+                    ("math.sqrt", "x", "144"),
+                    ("datetime.date", "day", "29"),
+                    ("statistics.mean", "data", "[10, 20, 30]"),
+                    ("collections.Counter", "iterable", "aba"),
+                    ("pathlib.PurePath", "args", '["reports", "trial.csv"]'),
+                ]
+            ):
+                s.choose.side_effect = [6, index]
+                self.app.launcher(s)
+                self.assertEqual(self.app.title, target)
+                self.assertEqual(self.app.values[field], value)
+                self.assertFalse(self.app.reply)
+        self.assertEqual(set(actions), {"inventory", "describe"})
