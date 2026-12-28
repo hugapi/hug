@@ -48,7 +48,8 @@ def exercise(browser, root, start):
         token = review(page, focus)
         prompt = page.get_by_role("alertdialog").aria_snapshot()
         assert (
-            "direct Python import candidates" in prompt and "external imports" in prompt
+            "direct top-level Python import candidates" in prompt
+            and "external imports" in prompt
         ), prompt
         prices.write_text(prices.read_text().replace("rate = 2", "rate = 3"))
         with exchange(page, "op", "adaptive_run") as stale:

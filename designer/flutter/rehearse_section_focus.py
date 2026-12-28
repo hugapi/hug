@@ -165,9 +165,17 @@ def exercise(root, browser, start):
                         }[part]
                         expect(app.get_by_role(role, name=label)).to_be_focused()
                     else:
-                        expect(app.locator("flt-semantics:focus")).to_contain_text(
-                            "Save & continue"
+                        panel = app.locator("flt-semantics:focus")
+                        expect(
+                            panel.get_by_role(
+                                "textbox", name="Note (required)", exact=True
+                            )
+                        ).to_be_attached()
+                        button_in_panel = panel.get_by_role(
+                            "button", name="Save & continue", exact=True
                         )
+                        expect(button_in_panel).to_be_attached()
+                        expect(button_in_panel).not_to_be_focused()
                 finally:
                     app.close()
             finally:

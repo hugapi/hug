@@ -191,7 +191,7 @@ impl Runner {
         let mut result = approval.describe();
         let coverage = match &approval.dependencies {
             Some(imports) => format!(
-                "hug studio rechecks direct Python import candidates in the project inventory ({} files). Transitive, dynamic and external imports can still change.",
+                "hug studio rechecks direct top-level Python import candidates in the project inventory ({} files). Nested, conditional, transitive, dynamic and external imports can still change.",
                 imports.len()
             ),
             None => "For a single file, hug studio does not track changes in imported modules.".into(),
@@ -298,6 +298,18 @@ mod tests {
             STALE
         );
         approval(&root, "app").verify().unwrap();
+    }
+
+    #[test]
+    fn nested_imports_are_outside_the_top_level_check() {
+        let dir = tempfile::tempdir().unwrap();
+        let root = dir.path().canonicalize().unwrap();
+        let source = root.join("app.py");
+        fs::write(&source, "try:\n    import regional\nexcept ImportError:\n    pass\ndef quote(n: int):\n    from prices import rate\n    return rate * n\n").unwrap();
+        for name in ["prices.py", "regional.py"] {
+            fs::write(root.join(name), "raise RuntimeError('never import')\n").unwrap();
+        }
+        assert!(directory_imports(&root, &source).unwrap().is_empty());
     }
 
     #[test]

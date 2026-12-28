@@ -164,7 +164,7 @@ snapshot. If that read fails, retry the read without submitting again.
 Disconnecting can restore an inferred relationship. Check the review
 before saving.
 
-## Acceptance checklist through build cm
+## Acceptance checklist through build cn
 
 ### Code first
 
@@ -327,6 +327,9 @@ before saving.
 - [x] Focus a verified keyed form inside a shared section on two guarded
   pages. Verify separate sign-in, denial, retry and exact placement
   across Linux and Chromium. Refuse a changed helper before import.
+- [x] On a numeric public page, open a literal heading or keyed form
+  input at a freshly reviewed ID across the four Linux and Chromium
+  pairings. Refuse unknown locations and changes after approval.
 - [ ] Run each exact project, package, module, page, route, group, section,
   component, function, field, action and result context across the four
   editor and app host pairings. Verify parameters, dependencies, identity,
@@ -1348,6 +1351,42 @@ Cancel clears the ID. Reopen to choose another value.
   Guarded and multi-parameter templates remain unsupported.
 * bu passed 244 Rust, 360 widget and 13 host checks.
 
+### Run a field with a public page ID
+
+Open a public page such as `/books/{book_id}` in the module. Choose
+**Run focus → Field · note** under a keyed form, then **Run from
+component**. Enter `7` in **Public book_id**. Check the template, bound
+route, form key and field before trusting the app. The ID is visible to
+local process inspection. Use only public values. Choosing another
+target requires a new review. Computed content, private inputs and
+unverified forms have no subtarget controls. Source editing stays in
+Python for these pages.
+
+Build cn used studio `f19f720f` (wheel prefix `464ead80`) with core
+and renderer `c739b813` (wheel prefixes `bba07a58` and `9865ae1c`).
+All 416 studio widget tests, 284 studio Rust checks and 13 installed
+web host checks passed. The initial CLI could accept both flags without
+verifying the component. Studio now requires matching static placement
+evidence before approval and checks again before launch. A trial with
+the earlier cm CLI refused before trust or project import. The newer
+CLI also checks renderer support before import.
+
+* Both editors launched both app hosts at the heading or Note textbox
+  for book 7. The app showed the right ID. The computed sibling had no
+  Run control and neither form submission nor source editing occurred.
+* Chromium also opened the whole form, button and idle result. Changing
+  the key after review invalidated the approval. After cancellation,
+  opening a review required reentry. The ID stayed out of running status.
+* On fixed guarded pages, **Compare page sizes → Select layer → Show in
+  page** selected Note inside the shared helper at the correct placement
+  on both pages in Chromium. Rejected sign-in kept the form private.
+  The user could retry in that same window.
+
+```sh
+python -IB flutter/rehearse_numeric_focus.py "$studio"
+python -IB flutter/rehearse_numeric_focus_native.py "$studio" --chromium "$chromium"
+```
+
 ### Copy placements and move draft content
 
 * cb (77d98919, wheel ab691749) and cc (1b9a4648, wheel 52fa2b62)
@@ -1479,9 +1518,9 @@ Build cl used studio `d20f6f3b` (wheel prefix `4a7fea46`), core
 studio Rust tests and 13 installed web host checks passed. In Chromium,
 changing an imported sibling after reviewing an activity field blocked
 launch. A fresh review opened the field with only open and read requests.
-This check covers direct Python import candidates in the reviewed directory
-inventory. Explicit file launches have narrower coverage. Transitive,
-dynamic and external imports can still change.
+This check covers direct top-level Python import candidates in the reviewed directory
+inventory. Explicit file launches have narrower coverage. Nested, conditional,
+transitive, dynamic and external imports can still change.
 
 The private Linux desktop editor opened both app hosts at five inferred
 targets. The author field, export tool, submit action, automatic list and
