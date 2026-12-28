@@ -345,7 +345,7 @@ class ManageRuntime(unittest.TestCase):
                     operation,
                     expected,
                     "composer.success",
-                    "authorization",
+                    "authorization" if connected else "Disconnect success events.",
                 )
             with self.live(expected, "/") as url:
                 html = request(url)[0]

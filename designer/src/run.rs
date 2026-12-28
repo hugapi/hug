@@ -197,7 +197,7 @@ impl Review {
         } else if self.kind == "dev" {
             cmd.args(["dev", &format!("./{file}")]);
         } else {
-            cmd.args(["web", "--no-open"]);
+            Surface::Web.form_args(&mut cmd)?;
             let target = if self.page {
                 if let Some(route) = self.route.as_deref().filter(|path| *path != "/") {
                     cmd.args(["--page", route]);
@@ -447,7 +447,7 @@ impl Surface {
                 cmd.arg("ui");
             }
             Self::Web => {
-                cmd.args(["web", "--no-open"]);
+                cmd.args(["web", "--html", "--no-open"]);
             }
             Self::FlutterWeb | Self::FlutterNative => {
                 flutter::prefix(cmd, self == Self::FlutterNative)?
@@ -744,7 +744,7 @@ mod tests {
     fn reviewed_forms_keep_the_renderer_and_disallow_live_reload() {
         for (surface, expected) in [
             (Surface::FlutterWeb, vec!["web", "--flutter", "--no-open"]),
-            (Surface::Web, vec!["web", "--no-open"]),
+            (Surface::Web, vec!["web", "--html", "--no-open"]),
             (Surface::Native, vec!["ui"]),
         ] {
             let mut cmd = Command::new("hug");

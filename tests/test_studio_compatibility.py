@@ -1,0 +1,111 @@
+"""Installed Flutter Studio and Core, from a disposable working directory."""
+
+import json
+import os
+import runpy
+import subprocess
+import sys
+import tempfile
+import unittest
+from contextlib import contextmanager
+from importlib.util import find_spec
+from pathlib import Path
+
+CHECK = Path(__file__).resolve().parents[1] / "designer/tools/check_form.py"
+
+
+@unittest.skipUnless(find_spec("hug_studio"), "requires the Flutter Studio wheel")
+class StudioCompatibility(unittest.TestCase):
+    def setUp(self):
+        if not find_spec("hug_studio.launch"):
+            self.skipTest("requires the Flutter Studio launcher")
+        self.tools = runpy.run_path(str(CHECK))
+        directory = self.enterContext(tempfile.TemporaryDirectory())
+        self.addCleanup(os.chdir, Path.cwd())
+        os.chdir(directory)
+
+    def cli(self, *args):
+        return subprocess.check_output(
+            [self.tools["CLI"], *args],
+            env={**os.environ, "HUG_PYTHON": sys.executable},
+            timeout=20,
+            text=True,
+        )
+
+    @contextmanager
+    def open_form(self, target):
+        args = self.tools["session_args"](target)
+        with self.tools["Session"](self.tools["EDITOR"], args, native=True) as session:
+            call = self.tools["Forms"](session).request
+            yield call, call("project"), call("open", target=0)
+
+    def test_inert_projection_and_disagreement(self):
+        source = Path("shop.py")
+        source.write_text(
+            'from pathlib import Path\nPath("imported").touch()\n'
+            "from typing import Annotated, Literal\nimport hug\n"
+            "def offer(price: Annotated[int, hug.Range(ge=1)], *, "
+            'plan: Literal["A", "B"]="A", _owner: str="private-canary"):\n'
+            '    Path("called").touch()\n'
+        )
+        target = "shop.py:offer"
+        core = self.tools["check"](target)
+        with self.open_form(target) as (call, project, opened):
+            self.assertNotIn("private-canary", json.dumps([core, project, opened]))
+            self.assertEqual(project["targets"][0]["fields"], ["price", "plan"])
+            self.assertEqual(core["fields"][1]["binding"], "keyword_only")
+            self.assertEqual(core["fields"][1]["choices"], ["A", "B"])
+            with self.assertRaisesRegex(ValueError, "disagree on button"):
+                self.tools["compare"](
+                    core, project, opened | {"overrides": {"button": "Other"}}
+                )
+            opened["fields"][0]["bounds"]["limits"]["ge"] = 0
+            with self.assertRaisesRegex(ValueError, "Input descriptions"):
+                self.tools["compare"](core, project, opened)
+            draft = {
+                "target": 0,
+                "revision": opened["revision"],
+                "overrides": {"button": "Quote"},
+            }
+            plan = call("review", **draft)
+            source.write_text(source.read_text() + "# another editor\n")
+            with self.assertRaises(self.tools["StudioError"]):
+                call("save", digest=plan["digest"], **draft)
+        self.assertFalse(source.with_suffix(".hug.toml").exists())
+        self.assertFalse(Path("imported").exists())
+        self.assertFalse(Path("called").exists())
+
+    @unittest.skipUnless(find_spec("idna"), "requires the idna fixture")
+    def test_installed_declaration_to_reviewed_wrapper(self):
+        evidence = json.loads(self.cli("inspect", "idna.encode", "--json"))
+        self.assertTrue(evidence["external"])
+        self.assertEqual(evidence["returns"], "bytes")
+        preview = self.cli("adapt", "idna.encode", "--preview")
+        self.assertIn(ascii(evidence["signature"]), preview)
+        self.cli("adapt", "idna.encode")
+        source = Path("idna_encode.py")
+        self.assertEqual(source.read_text(), preview)
+        target = "idna_encode.py:encode"
+        core = self.tools["check"](target)
+        self.assertEqual(core["return_type"], "str")
+        names = [p["name"] for p in evidence["parameters"]]
+        self.assertEqual([f["name"] for f in core["fields"]], names)
+        edits = {
+            "fields": {"s": {"label": "Domain", "hint": "Include the suffix"}},
+            "button": "Convert",
+            "order": names[::-1],
+        }
+        with self.open_form(target) as (call, _, opened):
+            draft = {"target": 0, "revision": opened["revision"], "overrides": edits}
+            plan = call("review", **draft)
+            self.assertIn("Domain", plan["diff"])
+            call("save", digest=plan["digest"], **draft)
+        self.assertEqual(source.read_text(), preview)
+        reopened = self.tools["check"](target)
+        presentation = reopened["presentation"]
+        self.assertEqual(presentation["fields"]["s"]["label"]["value"], "Domain")
+        self.assertEqual(
+            presentation["fields"]["s"]["hint"]["value"], "Include the suffix"
+        )
+        self.assertEqual(presentation["order"]["value"], names[::-1])
+        self.assertEqual(presentation["button"]["value"], "Convert")
