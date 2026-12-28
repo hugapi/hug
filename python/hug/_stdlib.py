@@ -6,6 +6,7 @@ import sys
 import sysconfig
 from functools import lru_cache
 from importlib.machinery import EXTENSION_SUFFIXES
+from importlib.util import resolve_name
 from pathlib import Path
 
 from . import _stubs
@@ -277,8 +278,57 @@ def _declarations(body, source, prefix="", exports=None):
     return symbols, functions
 
 
+def _imports(tree, item, exports, is_stub, links):
+    package = item["name"]
+    if item["kind"] != "package":
+        package = package.rpartition(".")[0]
+    for node in tree.body:
+        if not isinstance(node, ast.ImportFrom):
+            continue
+        try:
+            target = resolve_name("." * node.level + (node.module or ""), package)
+        except ImportError:
+            continue
+        if target == item["name"] or target not in _catalog():
+            continue
+        for alias in node.names:
+            public = alias.asname or alias.name
+            if public.startswith("_"):
+                continue
+            # Unaliased stub imports are usually annotation dependencies.
+            if (
+                public == "*"
+                or public in (exports or ())
+                or (is_stub and alias.asname == alias.name)
+            ):
+                links.setdefault(target, {})[alias.name] = public
+
+
+def _reexports(links, exports, symbols, item, use_stubs):
+    # One hop only, even for cycles. Restrict resolution to the same inventory.
+    for index, (target, aliases) in enumerate(links.items()):
+        if index >= 32:
+            item["diagnostics"].append("Stopped after 32 re-export targets.")
+            break
+        origin = _describe(target, use_stubs, follow=False)
+        for member in origin["symbols"]:
+            base, dot, tail = member["name"].partition(".")
+            public = aliases.get(base, base if "*" in aliases else None)
+            if not public or exports is not None and public not in exports:
+                continue
+            name = public + dot + tail
+            symbols.setdefault(
+                name,
+                dict(member, name=name, defined_in=target, original=member["name"]),
+            )
+
+
 def describe(module: str, *, use_stubs: bool = True) -> dict:
     """Read only catalogued files and matching stubs. Do not resolve live objects."""
+    return _describe(module, use_stubs, follow=True)
+
+
+def _describe(module, use_stubs, follow):
     if module not in _catalog():
         raise ValueError(f"Unknown standard library module: {module}")
     item = dict(_catalog()[module], doc="", symbols=[], diagnostics=[])
@@ -288,6 +338,7 @@ def describe(module: str, *, use_stubs: bool = True) -> dict:
     source = Path(path) if path.endswith(".py") else None
     symbols = {}
     exports = None
+    links = {}
     for is_stub in (False, True):
         if is_stub and not use_stubs:
             continue
@@ -306,6 +357,8 @@ def describe(module: str, *, use_stubs: bool = True) -> dict:
             item["doc"] = item["doc"] or ast.get_docstring(tree) or ""
             if exports is None:
                 exports = _exports(tree.body)
+            if follow:
+                _imports(tree, item, exports, is_stub, links)
             found, _ = _declarations(tree.body, provenance, exports=exports)
             for name, symbol in found.items():
                 previous = symbols.get(name)
@@ -317,6 +370,7 @@ def describe(module: str, *, use_stubs: bool = True) -> dict:
                 symbols[name] = symbol
         except (SyntaxError, ValueError, OSError, RecursionError) as exc:
             item["diagnostics"].append(str(exc))
+    _reexports(links, exports, symbols, item, use_stubs)
     for name in exports or ():
         if name not in symbols and name.isidentifier() and not name.startswith("_"):
             symbol = _symbol(name, "unknown", "export")

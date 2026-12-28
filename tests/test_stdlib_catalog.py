@@ -86,3 +86,11 @@ class Example:
                 broken = _stdlib.describe("sample")
                 self.assertTrue(broken["diagnostics"])
                 self.assertTrue(broken["reason"])
+
+    def test_one_level_relative_and_star_reexports(self):
+        future = symbols("concurrent.futures")["Future.result"]
+        self.assertEqual(future["defined_in"], "concurrent.futures._base")
+        self.assertEqual(future["kind"], "method")
+        self.assertEqual(
+            symbols("collections.abc")["Mapping"]["defined_in"], "_collections_abc"
+        )
