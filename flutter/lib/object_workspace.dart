@@ -414,8 +414,8 @@ class _WorkspaceState extends State<_ObjectWorkspace>
         builder: (context) => AlertDialog(
           title: const Text('Export earlier steps?'),
           scrollable: true,
-          content: Text(
-            '$error\n\nOnly steps before the first failure can be included. The failed operation may have changed objects or files.',
+          content: const Text(
+            'Review the Python up to the first failure. The failed operation may have changed objects or files. Exporting cannot undo those changes.',
           ),
           actions: [
             TextButton(
@@ -823,9 +823,9 @@ class _WorkspaceState extends State<_ObjectWorkspace>
                 spacing: 8,
                 children: [
                   for (final field in fields)
-                    ActionChip(
-                      label: Text(field),
+                    OutlinedButton(
                       onPressed: () => attribute.text = field,
+                      child: Text(field),
                     ),
                 ],
               ),
