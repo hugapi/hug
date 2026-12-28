@@ -66,6 +66,47 @@ Future<void> _tap(WidgetTester t, Finder finder) async {
 }
 
 void main() {
+  testWidgets('Run from a linked column identifies just the chosen placement', (
+    t,
+  ) async {
+    final session = _Session();
+    await session.open(t, {
+      'kind': 'column',
+      'children': [
+        for (final name in ['Main', 'Annex'])
+          {
+            'kind': 'column',
+            'id': name,
+            'label': name,
+            'visual_block': true,
+            'initial_path': name == 'Annex',
+            'initial_target': name == 'Annex',
+            'children': [
+              {'kind': 'heading', 'text': 'Shelves', 'id': '$name/start'},
+            ],
+          },
+        _reader,
+      ],
+    });
+    final target = find.bySemanticsLabel('Annex');
+    expect(target, findsOneWidget);
+    expect(
+      t.getSemantics(target).getSemanticsData().flagsCollection.isFocused,
+      Tristate.isTrue,
+    );
+    expect(find.text('Shelves'), findsNWidgets(2));
+    expect(
+      t.getRect(target).contains(t.getCenter(find.text('Shelves').first)),
+      isFalse,
+    );
+    expect(
+      t.getRect(target).contains(t.getCenter(find.text('Shelves').last)),
+      isTrue,
+    );
+    expect(session.reads, 1);
+    expect(session.writes, 0);
+  });
+
   testWidgets(
     'nested contextual heading owns focus independently of its card',
     (t) async {

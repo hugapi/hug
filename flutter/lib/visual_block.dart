@@ -390,6 +390,12 @@ class HugVisualBlock extends StatelessWidget {
     body = _size(item, body);
     if (initialFocus && kind != 'heading') {
       body = _LaunchLocation(child: body);
+      // A copy can have the same headings as its definition. Name only
+      // the requested container, leaving all child controls independent.
+      if (const {'column', 'row', 'grid', 'stack', 'tabs'}.contains(kind) &&
+          content.isNotEmpty) {
+        body = Semantics(container: true, label: content, child: body);
+      }
     }
     if (decorate != null && item['id'] != null) body = decorate!(item, body);
     return present?.call(item, body) ?? body;
@@ -725,6 +731,23 @@ class _LaunchLocationState extends State<_LaunchLocation> {
   }
 
   @override
-  Widget build(BuildContext context) =>
-      Focus(autofocus: true, skipTraversal: true, child: widget.child);
+  Widget build(BuildContext context) => Focus(
+    autofocus: true,
+    skipTraversal: true,
+    child: Builder(
+      builder: (context) => DecoratedBox(
+        position: DecorationPosition.foreground,
+        decoration: BoxDecoration(
+          border: Focus.of(context).hasPrimaryFocus
+              ? Border.all(
+                  color: Theme.of(context).colorScheme.primary,
+                  width: 2,
+                  strokeAlign: BorderSide.strokeAlignOutside,
+                )
+              : null,
+        ),
+        child: widget.child,
+      ),
+    ),
+  );
 }
