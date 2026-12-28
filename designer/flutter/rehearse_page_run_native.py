@@ -68,6 +68,11 @@ def home(*, _actor):
 def stock(*, _actor):
     return hug.heading("Private inventory")
 """
+STOCK_LINK = b'hug.link("Check inventory", "/stock")'
+SHARED_GUARDED = GUARDED.replace(STOCK_LINK, b"guide()").replace(
+    b'@hug.page("/desk"',
+    b"def guide():\n    return hug.column(" + STOCK_LINK + b')\n\n\n@hug.page("/desk"',
+)
 CASES = {
     "heading": (None, "heading", "Fictional stock"),
     "form": ("Whole form", None, "Store part"),
@@ -144,11 +149,11 @@ def browser(target):
             expect(page.get_by_text("7", exact=True).first).to_be_attached()
             assert not blocked and actions == ["open"], (blocked, actions)
             return
-        if target == "guarded":
+        if target in {"guarded", "shared_guarded"}:
             expect(page.get_by_text("Sign in to /stock", exact=True)).to_be_attached()
             entry = page.get_by_role("textbox", name="Authorization")
             expect(entry).to_be_attached()
-            assert not Path("/projects/guarded/denials").exists()
+            assert not (Path("/projects") / target / "denials").exists()
             entry.click()
             expect(entry).to_be_focused()
             page.keyboard.type("denial-fixture", delay=25)
@@ -451,84 +456,95 @@ def desktop(launcher):
             assert child.wait(timeout=10) == 0
             check()
 
-        guarded = root / "guarded"
-        guarded.mkdir()
-        path = guarded / "access.py"
-        path.write_bytes(GUARDED)
-        os.chdir(guarded)
-        with running(launcher, "hug", "design", path.name) as child:
-            os.chdir(tmp)
+        def guarded_link(folder, fixture, button):
+            guarded = root / folder
+            guarded.mkdir()
+            path = guarded / "access.py"
+            path.write_bytes(fixture)
+            os.chdir(guarded)
+            with running(launcher, "hug", "design", path.name) as child:
+                os.chdir(tmp)
 
-            def source():
-                wait(
-                    lambda: ui.find("button", "Review separate sign-in"),
-                    "Protected link",
-                )
-                text = labels(ui)
-                assert "Identity provider · front in access.py" in text, text
-                assert "Service desk" in text and "Private inventory" not in text
-                assert not ui.find("button", "Design stock")
-                assert path.read_bytes() == GUARDED
+                def source():
+                    wait(
+                        lambda: ui.find("button", button),
+                        "Protected link",
+                    )
+                    text = labels(ui)
+                    assert "Identity provider · front in access.py" in text, text
+                    assert "Service desk" in text and "Private inventory" not in text
+                    assert not ui.find("button", "Design stock")
+                    assert path.read_bytes() == fixture
 
-            def review(surface):
-                source()
-                click("Review separate sign-in")
-                wait(lambda: ui.find("button", "Run app"), "Separate review")
-                text = labels(ui)
-                assert (
-                    "stock · /stock" in text and "Provider vault · access.py" in text
-                ), text
-                assert "No credentials or drafts are transferred." in text
-                click("Run app")
-                click(surface)
-                wait(lambda: ui.find("button", "Trust and run"), "Destination review")
-                text = labels(ui)
-                assert "Page /stock" in text and "access.py / stock" in text, text
-                assert "Provider vault in access.py" in text and "front" not in text, (
-                    text
-                )
-                assert set(guarded.iterdir()) == {path}
+                def review(surface):
+                    source()
+                    click(button)
+                    wait(lambda: ui.find("button", "Run app"), "Separate review")
+                    text = labels(ui)
+                    assert (
+                        "stock · /stock" in text
+                        and "Provider vault · access.py" in text
+                    ), text
+                    assert "No credentials or drafts are transferred." in text
+                    click("Run app")
+                    click(surface)
+                    wait(
+                        lambda: ui.find("button", "Trust and run"), "Destination review"
+                    )
+                    text = labels(ui)
+                    assert "Page /stock" in text and "access.py / stock" in text, text
+                    assert (
+                        "Provider vault in access.py" in text and "front" not in text
+                    ), text
+                    assert set(guarded.iterdir()) == {path}
 
-            try:
-                started = time.monotonic()
-                source()
-                path.write_bytes(
-                    GUARDED.replace(b'"_actor": vault', b'"_actor": front')
-                )
-                click("Review separate sign-in")
-                wait(
-                    lambda: "The protected link changed" in labels(ui), "Stale provider"
-                )
-                assert not ui.find("button", "Run app")
-                click("Back to link")
-                path.write_bytes(GUARDED)
-                review("Desktop")
-                click("Cancel")
-                click("Back to link")
-                source()
-                assert set(guarded.iterdir()) == {path}
-                review("Browser")
-                click("Trust and run")
-                wait(lambda: ui.find("button", "Stop app"), "Separate app")
-                port = web("guarded")
-                stop(port)
-                click("Back to link")
-                source()
-                assert set(guarded.iterdir()) == {
-                    path,
-                    guarded / "loaded",
-                    guarded / "denials",
-                }
-                assert (guarded / "denials").read_bytes() == b"1"
-                print(
-                    f"Desktop cancel and Browser denial: {time.monotonic() - started:.2f}s through return",
-                    flush=True,
-                )
-            except Exception:
-                print(labels(ui)[-600:], list(guarded.iterdir()), flush=True)
-                raise
-            close_window(next(ui.nodes()).get_process_id())
-            assert child.wait(timeout=10) == 0
+                try:
+                    started = time.monotonic()
+                    source()
+                    path.write_bytes(
+                        fixture.replace(b'"_actor": vault', b'"_actor": front')
+                    )
+                    click(button)
+                    wait(
+                        lambda: "The protected link changed" in labels(ui),
+                        "Stale provider",
+                    )
+                    assert not ui.find("button", "Run app")
+                    assert set(guarded.iterdir()) == {path}
+                    click("Back to link")
+                    path.write_bytes(fixture)
+                    review("Desktop")
+                    click("Cancel")
+                    click("Back to link")
+                    source()
+                    assert set(guarded.iterdir()) == {path}
+                    review("Browser")
+                    click("Trust and run")
+                    wait(lambda: ui.find("button", "Stop app"), "Separate app")
+                    port = web(folder)
+                    stop(port)
+                    click("Back to link")
+                    source()
+                    assert set(guarded.iterdir()) == {
+                        path,
+                        guarded / "loaded",
+                        guarded / "denials",
+                    }
+                    assert (guarded / "denials").read_bytes() == b"1"
+                    print(
+                        f"{folder} Desktop cancel and Browser denial: {time.monotonic() - started:.2f}s through return",
+                        flush=True,
+                    )
+                except Exception:
+                    print(labels(ui)[-600:], list(guarded.iterdir()), flush=True)
+                    raise
+                close_window(next(ui.nodes()).get_process_id())
+                assert child.wait(timeout=10) == 0
+
+        guarded_link("guarded", GUARDED, "Review separate sign-in")
+        guarded_link(
+            "shared_guarded", SHARED_GUARDED, "Review separate sign-in · /stock"
+        )
 
         # A separate project for import-free project and nested package Run.
         project = root / "picker"
