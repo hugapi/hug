@@ -181,6 +181,54 @@ def application(browser, root, launcher):
     )
 
 
+def nested(browser, root, editor, runtime):
+    fixture(root)
+    source = root / MODULE
+    with source.open("a") as f:
+        f.write(
+            '\n\ndef inspect_order(order: str = "Birch") -> str:\n    Path("submitted").touch()\n    return order\n'
+        )
+    with (root / "hug.layout.toml").open("a") as f:
+        f.write("""
+[visual."workshop.py"]
+version=1
+blocks=[
+  {id="front",kind="column",label="Visitor desk",children=[
+    {id="guest",kind="tool",target="workshop.py:log_visit"},
+    {id="inventory",kind="tool",target="workshop.py:check_stock"},
+    {id="accounts",kind="tool",target="workshop.py:reconcile"}
+  ]}
+]
+""")
+    before = {f: f.read_bytes() for f in root.iterdir()}
+    for start, args, panes in ((editor, ["design", "--web"], 2), (runtime, ["web"], 1)):
+        with visit(browser, root, [start, "hug", *args, "--no-open", MODULE]) as page:
+            page.set_viewport_size({"width": 1680, "height": 1450})
+            desk = button(page, "Visitor desk Front desk / log_visit")
+            orders = button(page, "Inspect Order Other tools / inspect_order")
+            expect(desk).to_have_count(panes)
+            expect(orders).to_have_count(panes)
+            for term in ("Material", "Warehouse", "check_stock"):
+                search(page, 0, term)
+                expect(desk).to_have_count(panes)
+                expect(orders).to_have_count(panes - 1)
+            for term in ("Ledger", "Birch"):
+                search(page, 0, term)
+                expect(page.get_by_text("No matching tools", exact=True)).to_have_count(
+                    1
+                )
+            assert not (root / "submitted").exists()
+            assert {f: f.read_bytes() for f in before} == before
+            if panes == 2:
+                assert not (root / "imports").exists()
+            else:
+                assert (root / "imports").read_text() == "i"
+    print(
+        "Nested controls indexed by caption without defaults or hidden tools.",
+        flush=True,
+    )
+
+
 if __name__ == "__main__":
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("launcher", type=Path)
@@ -195,3 +243,10 @@ if __name__ == "__main__":
         fixture(root)
         studio(browser, root, args.launcher.resolve(strict=True))
         application(browser, root, args.app_launcher.resolve(strict=True))
+        with tempfile.TemporaryDirectory() as grouped:
+            nested(
+                browser,
+                Path(grouped),
+                args.launcher.resolve(strict=True),
+                args.app_launcher.resolve(strict=True),
+            )

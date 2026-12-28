@@ -326,7 +326,23 @@ class VisualDesign {
         },
   ];
   List<Data> get visible => filtered(complete);
-  List<Data> get preview => visible.map(enrich).toList();
+  List<Data> get preview {
+    // Match adaptive::sections before curated membership is applied. Resolve
+    // again for unsaved exclusions so restoring a tool also restores its label.
+    final groups = draft['organization']['groups'] as Map;
+    final hidden = (draft['organization']['hidden'] as List).toSet();
+    final labels = {
+      for (final key in tools.keys)
+        if (!hidden.contains(key) && groups[key] != null) groups[key],
+    };
+    var other = 'Other tools';
+    while (labels.contains(other)) {
+      other += ' +';
+    }
+    return visible
+        .map((item) => _enrich(item, labels.isEmpty ? null : other))
+        .toList();
+  }
 
   VisualInput? inputAt(String? selection) {
     final path = selection?.split('/');
@@ -415,14 +431,16 @@ class VisualDesign {
             );
   }
 
-  Data enrich(Data item) {
+  Data _enrich(Data item, String? other) {
     if (item['kind'] == 'reuse') return item;
     final key = item['target'];
     if (key == null)
       return {
         ...item,
         if (item.containsKey('children'))
-          'children': children(item).map(enrich).toList(),
+          'children': children(item)
+              .map((child) => _enrich(child, other))
+              .toList(),
       };
     final tool = tools[key] as Data;
     final result = results[key];
@@ -436,7 +454,8 @@ class VisualDesign {
       'form': {
         ...tool,
         'id': key,
-        if (draft['organization']['groups'][key] case final String group)
+        if ((draft['organization']['groups'][key] ?? other)
+            case final String group)
           'group': group,
         'description': tool['description'] ?? '',
         'fields': [

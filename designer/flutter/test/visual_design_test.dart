@@ -49,6 +49,25 @@ Data visualSource() => {
 };
 
 void main() {
+  test('Unassigned tools get a distinct group until the last named group is hidden', () {
+    final source = visualSource();
+    source['organization']['groups'] = {
+      create: 'Other tools',
+      result: 'Other tools +',
+    };
+    final model = VisualDesign(source);
+    String? label() => model.preview.singleWhere(
+      (b) => b['target'] == exportKey,
+    )['form']['group'];
+    expect(label(), 'Other tools + +');
+    expect(model.dirty, isFalse);
+    model.exclude(result);
+    expect(label(), 'Other tools +');
+    model.exclude(create);
+    expect(label(), isNull);
+    model.step(redo: false);
+    expect(label(), 'Other tools +');
+  });
   test('Membership explains newly automatic calls and surviving writers by identity', () {
     final source = jsonDecode(jsonEncode(visualSource())) as Data;
     source['results'][result]['after'] = [create, exportKey, 'other.py:secret'];
