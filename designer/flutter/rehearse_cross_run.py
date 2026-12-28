@@ -16,7 +16,7 @@ from pathlib import Path
 
 HERE = Path(__file__).resolve().parent
 sys.path.insert(0, str(HERE))
-from rehearse_page_run_native import CASES, SOURCE, accessibility
+from rehearse_page_run_native import CASES, SOURCE, accessibility, focused_placement
 
 ROOT = Path("/projects")
 
@@ -51,9 +51,15 @@ def drive(chrome, launcher, group):
             code = code.replace(
                 statement, 'Path("submitted").touch()\n    ' + statement
             )
-        (root / file).write_text(code)
+        (root / file).write_text("from prices import rate\n" + code)
+        (root / "prices.py").write_text("rate = 2\n")
+        (root / "hug.layout.toml").write_bytes(
+            (HERE / "linked_style.toml").read_bytes()
+        )
         cases = [
             "module",
+            "block annex",
+            "block main",
             "field activity.author",
             "action export_activity",
             "tool export_activity",
@@ -109,6 +115,8 @@ def drive(chrome, launcher, group):
                         click(page, "Run app")
                     else:
                         layer = {
+                            "block annex": "Select Annex",
+                            "block main": "Select Main",
                             "field activity.author": "Select Field activity.author",
                             "action export_activity": "Export Activity Form",
                             "tool export_activity": "Export Activity Form",
@@ -168,6 +176,24 @@ def drive(chrome, launcher, group):
                     )
             expect(button(page, accept)).to_be_enabled()
             assert snapshot() == initial
+            if case == "module":
+                dependency = root / "prices.py"
+                dependency.write_text("rate = 3\n")
+                with exchange(page, "op", op) as stale:
+                    click(page, accept)
+                assert stale.value.status == 409 and not stale.value.json()["ok"]
+                assert snapshot() == {**initial, dependency: b"rate = 3\n"}
+                dependency.write_bytes(initial[dependency])
+                with exchange(page, "op", "runstatus") as checked:
+                    click(page, "Check status")
+                assert checked.value.json()["result"] == {"running": False}
+                click(page, "Close")
+                click(page, "Run app")
+                with exchange(page, "op", review) as fresh:
+                    click(page, "Desktop")
+                previous = approval
+                approval = fresh.value.json()["result"]["approval"]
+                assert approval != previous and snapshot() == initial
             with exchange(page, "op", op) as launched:
                 click(page, accept)
             assert launched.value.request.post_data_json["approval"] == approval
@@ -198,7 +224,6 @@ def desktop(launcher):
     from native_smoke import controls, isolate, wait
 
     gi.require_version("Atspi", "2.0")
-    from gi.repository import Atspi
 
     assert socket.if_nameindex() == [(1, "lo")]
     assert (
@@ -209,18 +234,6 @@ def desktop(launcher):
         isolate(Path(tmp), stack)
         accessibility(stack)
         app = controls("org.hugapi.hug_flutter")
-
-        def focused(label, enclosing):
-            for n in app.nodes():
-                if label not in (n.get_name() or ""):
-                    continue
-                for _ in range(7 if enclosing else 1):
-                    if n.get_state_set().contains(Atspi.StateType.FOCUSED):
-                        return True
-                    n = n.get_parent()
-                    if not n:
-                        break
-            return False
 
         with subprocess.Popen(
             ["/trial/python", "-IB", __file__, "--drive", launcher],
@@ -233,21 +246,25 @@ def desktop(launcher):
                     group, case = line.strip().split(" ", 1)
                     if group == "form":
                         wait(
-                            lambda case=case: focused(CASES[case][2], case == "form"),
+                            lambda case=case: focused_placement(app, *CASES[case][1:]),
                             case,
                         )
                     elif group == "tools" and case != "module":
-                        label = {
-                            "field activity.author": "Author",
-                            "action export_activity": "Export Activity",
-                            "tool export_activity": "Export Activity",
-                            "result activities": "Refresh",
-                            "result export_activity": "Submit to see a result.",
+                        role, label = {
+                            "block annex": ("group", "Annex"),
+                            "block main": ("group", "Main"),
+                            "field activity.author": ("text", "Activity · Author"),
+                            "action export_activity": ("button", "Export Activity"),
+                            "tool export_activity": ("panel", "Export Activity"),
+                            "result activities": ("panel", "Refresh"),
+                            "result export_activity": (
+                                "heading",
+                                "Submit to see a result.",
+                            ),
                         }[case]
                         wait(
-                            lambda case=case, label=label: focused(
-                                label,
-                                case in {"tool export_activity", "result activities"},
+                            lambda role=role, label=label: focused_placement(
+                                app, role, label
                             ),
                             case,
                         )

@@ -17,7 +17,18 @@ from pathlib import Path
 HERE = Path(__file__).resolve().parent
 sys.path.insert(0, str(HERE))
 PRIVATE = r"http://127\.0\.0\.1:([0-9]+)/#[0-9a-f]{64}"
+# Each placement gets a fresh directory and an independent sign-in.
 CASES = {
+    "desk-form": ("0.1.1", "Loan notes", None, "", "panel", "Save & continue"),
+    "returns-result": (
+        "0.2.1",
+        "Return notes",
+        "Result",
+        "result",
+        "heading",
+        "Submit to see a result.",
+    ),
+    "shelf": ("0.1", "Shelf notes", None, "", "section", "Shelf notes"),
     "desk": ("0.1.1", "Loan notes", "Field · note", "field note", "text", "Note"),
     "returns": (
         "0.2.1",
@@ -30,10 +41,11 @@ CASES = {
 }
 
 
-def browser(name):
+def browser(case):
     from playwright.sync_api import expect, sync_playwright
 
-    _, title, _, _, role, label = CASES[name]
+    _, title, _, _, role, label = CASES[case]
+    name = case.partition("-")[0]
     url = sys.stdin.read()
     assert re.fullmatch(PRIVATE, url)
     blocked = []
@@ -72,19 +84,39 @@ def browser(name):
                 snapshot = page.locator("body").aria_snapshot()
                 assert title not in snapshot and "Save & continue" not in snapshot
         expect(page.get_by_role("heading", name=title, exact=True)).to_be_attached()
-        expect(
-            page.get_by_role("textbox" if role == "text" else role, name=label)
-        ).to_be_focused()
+        if role == "panel":
+            panel = page.locator("flt-semantics:focus")
+            expect(panel.get_by_role("button", name=label, exact=True)).to_have_count(1)
+            expect(
+                panel.get_by_role("textbox", name="Note (required)", exact=True)
+            ).to_have_count(1)
+            expect(panel.get_by_role("heading", name=title, exact=True)).to_have_count(
+                0
+            )
+        elif role == "section":
+            panel = page.locator("flt-semantics:focus")
+            expect(panel.get_by_role("heading", name=label, exact=True)).to_have_count(
+                1
+            )
+            expect(
+                panel.get_by_role("heading", name="Shelf", exact=True)
+            ).to_have_count(0)
+            expect(panel.get_by_role("button", name="Save & continue")).to_have_count(1)
+        else:
+            expect(
+                page.get_by_role("textbox" if role == "text" else role, name=label)
+            ).to_be_focused()
         assert not blocked
 
 
-def studio(launcher, name):
+def studio(launcher, case):
     from playwright.sync_api import expect, sync_playwright
     from rehearse import button, visit
     from rehearse_section_focus import SOURCE, review
     from rehearse_visual import click, exchange
 
-    root = Path("/projects") / "Studio" / name
+    name = case.partition("-")[0]
+    root = Path("/projects") / "Studio" / case
     file = root / "app.py"
     with (
         sync_playwright() as driver,
@@ -97,10 +129,10 @@ def studio(launcher, name):
     ):
         page.set_viewport_size({"width": 1500, "height": 1700})
         expect(button(page, "Open page desk · app.py")).to_be_enabled()
-        if name == "returns":
+        if name != "desk":
             button(page, "Open page desk · app.py").click()
-            page.get_by_role("menuitem", name="returns · app.py", exact=True).click()
-        review(page, name, CASES[name][3].replace(" ", "/"), host="Desktop")
+            page.get_by_role("menuitem", name=f"{name} · app.py", exact=True).click()
+        review(page, name, CASES[case][3].replace(" ", "/"), host="Desktop")
         assert set(root.iterdir()) == {file}
         with exchange(page, "op", "run") as event:
             click(page, "Trust and run")
@@ -196,7 +228,36 @@ def desktop(launcher):
                     )
             wait(lambda: title in labels(app), title)
 
+            def descendants(node):
+                yield " ".join((node.get_name() or "").split())
+                for i in range(node.get_child_count()):
+                    yield from descendants(node.get_child_at_index(i))
+
             def focused():
+                if role == "panel":
+                    for node in app.nodes():
+                        if (
+                            node.get_role_name() == "panel"
+                            and node.get_state_set().contains(Atspi.StateType.FOCUSED)
+                        ):
+                            names = set(descendants(node))
+                            if (
+                                label in names
+                                and title not in names
+                                and any("Note (required)" in n for n in names)
+                            ):
+                                return True
+                    return False
+                if role == "section":
+                    for node in app.nodes():
+                        if node.get_state_set().contains(Atspi.StateType.FOCUSED):
+                            names = set(descendants(node))
+                            if {
+                                title,
+                                "Save & continue",
+                            } <= names and "Shelf" not in names:
+                                return True
+                    return False
                 target = app.find(role, label)
                 return target and target.get_state_set().contains(
                     Atspi.StateType.FOCUSED
@@ -204,22 +265,25 @@ def desktop(launcher):
 
             wait(focused, f"Focus {label}")
 
-        def exercise(host, name):
-            source = Path("/projects") / host / name / "app.py"
+        def exercise(host, case):
+            name = case.partition("-")[0]
+            source = Path("/projects") / host / case / "app.py"
             initial = source.read_bytes()
-            address, title, choice, part, role, label = CASES[name]
+            address, title, choice, part, role, label = CASES[case]
             os.chdir(source.parent)
             with running(launcher, "hug", "design", "app.py") as child:
                 os.chdir(tmp)
                 tap_page = "Open page desk · app.py"
                 wait(lambda: "Open page desk · app.py" in labels(ui), "Desk")
-                if name == "returns":
+                if name != "desk":
                     select(tap_page)
-                    select("returns · app.py")
-                tap("Run focus ·")
-                select(choice)
-                location = f"component {address} · {part}"
-                tap("Run from " + location)
+                    select(f"{name} · app.py")
+                location = f"component {address}"
+                if choice:
+                    tap("Run focus ·")
+                    select(choice)
+                    location += f" · {part}"
+                select("Run from " + location)
                 tap(host)
                 wait(lambda: ui.find("button", "Trust and run"), "Review")
                 text = labels(ui)
@@ -229,17 +293,22 @@ def desktop(launcher):
                 )
                 assert f"Page /{name}" in text and f"app.py / {name}" in text
                 assert "Sign-in required. Provider identify in app.py" in text
-                assert (
-                    f"form · save_note · in section note_form · key note · {part}"
-                    in text
-                )
+                if role == "section":
+                    assert "form_section · note_form" in text
+                elif role == "panel":
+                    assert "form · save_note · in section note_form · key note" in text
+                else:
+                    assert (
+                        f"form · save_note · in section note_form · key note · {part}"
+                        in text
+                    )
                 assert "fictional" not in text
                 assert set(source.parent.iterdir()) == {source}
                 tap("Trust and run")
                 wait(lambda: ui.find("button", "Stop app"), "Running")
                 port = None
                 if host == "Browser":
-                    port = web(name)
+                    port = web(case)
                 else:
                     native(name, title, role, label)
                 tap("Stop app")
@@ -263,9 +332,10 @@ def desktop(launcher):
             for name in CASES:
                 exercise(host, name)
 
-        for name, (address, title, _, part, role, label) in CASES.items():
+        for case, (address, title, _, part, role, label) in CASES.items():
+            name = case.partition("-")[0]
             with subprocess.Popen(
-                ["/trial/python", "-IB", __file__, "--studio", launcher, name],
+                ["/trial/python", "-IB", __file__, "--studio", launcher, case],
                 stdin=subprocess.PIPE,
                 stdout=subprocess.PIPE,
                 text=True,
@@ -278,7 +348,7 @@ def desktop(launcher):
                     assert driver.wait(timeout=12) == 0
                     wait(lambda: not list(app.nodes()), "Closed native app")
                     print(
-                        f"Chromium studio to desktop /{name} component {address} · {part} focused after denial and sign-in, no submit, stopped",
+                        f"Chromium studio to desktop /{name} component {address} · {part or role} focused after denial and sign-in, no submit, stopped",
                         flush=True,
                     )
                 finally:

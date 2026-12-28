@@ -20,6 +20,14 @@ PRIVATE = r"http://127\.0\.0\.1:([0-9]+)/#[0-9a-f]{64}"
 CASES = {
     "heading": ("component 0.0", "heading", "Reading notes"),
     "field": ("component 0.1 · field note", "text", "Note"),
+    "action": ("component 0.1 · action", "button", "Annotate"),
+    "result": ("component 0.1 · result", "heading", "Submit to see a result."),
+    "form": ("component 0.1", "panel", "Annotate"),
+}
+CHOICES = {
+    "field": "Field · note",
+    "action": "Submit button",
+    "result": "Result",
 }
 
 
@@ -51,8 +59,14 @@ def browser(case):
         page.route("**/*", local)
         page.goto(url)
         expect(page.get_by_text("7", exact=True).first).to_be_attached(timeout=12000)
-        target = page.get_by_role("textbox" if role == "text" else role, name=label)
-        expect(target).to_be_focused()
+        if role == "panel":
+            active = page.locator(":focus")
+            expect(active.get_by_role("button", name=label)).to_have_count(1)
+            expect(active.get_by_role("textbox", name="Note")).to_have_count(1)
+            expect(active.get_by_role("heading", name="Reading notes")).to_have_count(0)
+        else:
+            target = page.get_by_role("textbox" if role == "text" else role, name=label)
+            expect(target).to_be_focused()
         assert not blocked and actions == ["open"], (blocked, actions)
 
 
@@ -76,10 +90,10 @@ def studio(launcher, case):
     ):
         page.set_viewport_size({"width": 1440, "height": 1600})
         location = CASES[case][0]
-        focus = "0.0"
-        if case == "field":
-            pick(page, "Run focus ·", "Field · note")
-            focus = "0.1/field/note"
+        focus = "0.0" if case == "heading" else "0.1"
+        if case in CHOICES:
+            pick(page, "Run focus ·", CHOICES[case])
+            focus += "/field/note" if case == "field" else "/" + case
         approval = review(page, "Desktop", trigger="Run from " + location, focus=focus)
         assert set(root.iterdir()) == {file}
         with exchange(page, "op", "run") as event:
@@ -119,18 +133,18 @@ def desktop(launcher):
             ui.tap("button", label)
             time.sleep(0.30)
 
-        def choose_note():
+        def choose(label):
             tap("Run focus · Whole form")
 
             def match():
                 for node in ui.nodes():
-                    if " ".join((node.get_name() or "").split()) == "Field · note":
+                    if " ".join((node.get_name() or "").split()) == label:
                         for i in range(node.get_n_actions()):
                             if node.get_action_name(i) == "Tap":
                                 return node, i
                 return None
 
-            node, i = wait(match, "Field · note")
+            node, i = wait(match, label)
             assert node.do_action(i)
             time.sleep(0.30)
 
@@ -156,7 +170,28 @@ def desktop(launcher):
         def native(role, label):
             wait(lambda: any(n.get_name() == "7" for n in app.nodes()), "Book ID")
 
+            def contents(node):
+                yield (node.get_role_name(), node.get_name() or "")
+                for i in range(node.get_child_count()):
+                    yield from contents(node.get_child_at_index(i))
+
             def focused():
+                if role == "panel":
+                    for node in app.nodes():
+                        if (
+                            node.get_role_name() == "panel"
+                            and node.get_state_set().contains(Atspi.StateType.FOCUSED)
+                        ):
+                            names = set(contents(node))
+                            if (
+                                ("button", label) in names
+                                and any(
+                                    r == "text" and "Note" in text for r, text in names
+                                )
+                                and ("heading", "Reading notes") not in names
+                            ):
+                                return True
+                    return False
                 node = app.find(role, label)
                 return node and node.get_state_set().contains(Atspi.StateType.FOCUSED)
 
@@ -171,8 +206,8 @@ def desktop(launcher):
                 os.chdir(tmp)
                 wait(lambda: ui.find("button", "Run from component 0.0"), "Heading")
                 assert not ui.find("button", "Run from component 0.2")
-                if case == "field":
-                    choose_note()
+                if case in CHOICES:
+                    choose(CHOICES[case])
                 tap("Run from " + location)
                 field = "Public book_id"
                 wait(lambda: ui.find("text", field), field)
@@ -190,9 +225,10 @@ def desktop(launcher):
                     "/books/{book_id} · book_id = 7",
                     "Page /books/7",
                     "app.py / details",
-                    "form · annotate · key review · field note"
-                    if case == "field"
-                    else "heading",
+                    "heading"
+                    if case == "heading"
+                    else "form · annotate · key review"
+                    + (" · " + location.split(" · ")[1] if case in CHOICES else ""),
                     f"Opens the saved app at {location}. No action is submitted.",
                 ):
                     assert value in text, value

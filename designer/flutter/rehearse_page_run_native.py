@@ -82,6 +82,60 @@ CASES = {
 }
 
 
+def focused_placement(app, role, label):
+    """Require the focused node itself or an exact enclosing placement."""
+    from gi.repository import Atspi
+
+    def subtree(node):
+        yield (node.get_role_name(), " ".join((node.get_name() or "").split()))
+        for i in range(node.get_child_count()):
+            yield from subtree(node.get_child_at_index(i))
+
+    def matches(node):
+        kind, name = next(subtree(node))
+        if role in ("panel", None):
+            if kind != "panel":
+                return False
+            children = set(subtree(node))
+            if role is None:
+                return (
+                    ("button", label) in children
+                    and any(
+                        r == "text" and "Task · Code" in text for r, text in children
+                    )
+                    and not any("Fictional stock" in text for _, text in children)
+                )
+            tools = {"Export Activity", "Create Activity", "Refresh"}
+            return {
+                text for r, text in children if r == "button" and text in tools
+            } == {label}
+        if role == "group":
+            headings = [text for r, text in subtree(node) if r == "heading"]
+            return name == label and headings == ["Shelves", "Returns"]
+        if role in ("text", "textbox"):
+            return kind == "text" and label in name
+        return kind == role and label in name
+
+    # GTK marks the application shell focused too. Only the actual
+    # descendant should count, never that shell or an enclosing page.
+    def owns_focus(node):
+        return node.get_state_set().contains(Atspi.StateType.FOCUSED)
+
+    def contains_focus(node):
+        return any(
+            owns_focus(child) or contains_focus(child)
+            for child in (
+                node.get_child_at_index(i) for i in range(node.get_child_count())
+            )
+            if child is not None
+        )
+
+    return any(
+        owns_focus(node) and matches(node) and not contains_focus(node)
+        for node in app.nodes()
+    )
+
+
 def browser(target):
     from playwright.sync_api import expect, sync_playwright
 
@@ -356,22 +410,8 @@ def desktop(launcher):
             wait(lambda: ui.find("button", "Stop app"), "Running")
             starts += 1
             if host == "Desktop":
-
-                def focused():
-                    for n in app.nodes():
-                        if label not in (n.get_name() or ""):
-                            continue
-                        # Flutter exposes the whole-form focus as a container.
-                        for _ in range({"form": 6}.get(target, 1)):
-                            if n.get_state_set().contains(Atspi.StateType.FOCUSED):
-                                return True
-                            n = n.get_parent()
-                            if not n:
-                                break
-                    return False
-
                 port = None
-                wait(focused, label)
+                wait(lambda: focused_placement(app, CASES[target][1], label), label)
                 assert "Fictional stock" in labels(app)
             else:
                 port = web(target)

@@ -20,7 +20,8 @@ pub(super) struct Approval {
     surface: Surface,
     functions: Vec<String>,
     focus: Option<super::Focus>,
-    dependencies: Option<Imports>,
+    directory: bool,
+    dependencies: Imports,
 }
 
 const IMPORTS: &str =
@@ -30,10 +31,11 @@ const CHANGED: &str =
 
 // The CLI revision covers the selected module and its package initializers.
 // Seal direct import candidates in the same inventory already checked for
-// authored pages. Do not discover extra files for explicit file launches.
+// authored pages. For explicit files follow only exact import candidates,
+// without listing the folder or inspecting unrelated applications.
 type Imports = Vec<(PathBuf, [u8; 32])>;
 
-fn directory_imports(root: &Path, source: &Path) -> Result<Imports, String> {
+fn inventory(root: &Path, source: &Path) -> Result<Vec<PathBuf>, String> {
     let files = adaptive::files(root).map_err(|_| STALE)?;
     for path in &files {
         if hug_source::has_page_declaration(path).map_err(|_| STALE)? {
@@ -43,10 +45,49 @@ fn directory_imports(root: &Path, source: &Path) -> Result<Imports, String> {
     if files.binary_search_by(|f| f.as_path().cmp(source)).is_err() {
         return Err(STALE.into());
     }
+    Ok(files)
+}
+
+fn local_candidate(base: &Path, candidate: &Path) -> Result<bool, String> {
+    let mut path = base.to_path_buf();
+    let target = base.join(candidate);
+    for part in candidate.components() {
+        let std::path::Component::Normal(name) = part else {
+            return Err(IMPORTS.into());
+        };
+        path.push(name);
+        let meta = match path.symlink_metadata() {
+            Err(e) if e.kind() == io::ErrorKind::NotFound => return Ok(false),
+            result => result.map_err(|_| IMPORTS)?,
+        };
+        if meta.is_symlink() || path.canonicalize().as_ref().ok() != Some(&path) {
+            return Err(IMPORTS.into());
+        }
+        if path == target {
+            return meta.is_file().then_some(true).ok_or_else(|| IMPORTS.into());
+        }
+        if !meta.is_dir() {
+            return Ok(false);
+        }
+        if matches!(name.to_str(), Some("node_modules" | "build" | "dist"))
+            || path.join("pyvenv.cfg").try_exists().map_err(|_| IMPORTS)?
+        {
+            return Err(IMPORTS.into());
+        }
+    }
+    Err(IMPORTS.into())
+}
+
+fn direct_imports(root: &Path, source: &Path, directory: bool) -> Result<Imports, String> {
+    let files = directory.then(|| inventory(root, source)).transpose()?;
     // As in adaptive::review, a namespace directory becomes the base
     // for the regular package (or standalone file) below it.
     let mut base = source.parent().ok_or(STALE)?;
-    while base != root && files.binary_search(&base.join("__init__.py")).is_ok() {
+    while base != root
+        && files
+            .as_ref()
+            .is_some_and(|files| files.binary_search(&base.join("__init__.py")).is_ok())
+    {
         base = base.parent().ok_or(STALE)?;
     }
     let relative = source.strip_prefix(base).map_err(|_| STALE)?;
@@ -54,9 +95,14 @@ fn directory_imports(root: &Path, source: &Path) -> Result<Imports, String> {
     let text =
         std::str::from_utf8(&text).map_err(|_| "Use UTF-8 Python to review project imports.")?;
     let mut imports = Vec::new();
+    let mut remaining = 8 * 1024 * 1024;
     for candidate in hug_source::local_imports(text, relative)? {
         let path = base.join(&candidate);
-        if path == source || files.binary_search(&path).is_err() {
+        let present = match &files {
+            Some(files) => files.binary_search(&path).is_ok(),
+            None => local_candidate(base, &candidate)?,
+        };
+        if path == source || !present {
             continue;
         }
         if path.canonicalize().as_ref().ok() != Some(&path) {
@@ -66,6 +112,12 @@ fn directory_imports(root: &Path, source: &Path) -> Result<Imports, String> {
         let meta = file.metadata().map_err(|_| IMPORTS)?;
         if !meta.is_file() {
             return Err(IMPORTS.into());
+        }
+        if !directory {
+            if meta.len() > remaining.min(2 * 1024 * 1024) {
+                return Err("Direct imports exceed the single-file review limit. Open the project directory instead.".into());
+            }
+            remaining -= meta.len();
         }
         let mut digest = Sha256::new();
         let size = io::copy(&mut file.take(meta.len().saturating_add(1)), &mut digest)
@@ -80,10 +132,8 @@ fn directory_imports(root: &Path, source: &Path) -> Result<Imports, String> {
 
 impl Approval {
     fn verify(&self) -> Result<(), String> {
-        if let Some(expected) = &self.dependencies {
-            if &directory_imports(&self.root, &self.module.path)? != expected {
-                return Err(CHANGED.into());
-            }
+        if direct_imports(&self.root, &self.module.path, self.directory)? != self.dependencies {
+            return Err(CHANGED.into());
         }
         let current = adaptive::review(&self.root, &self.module.module)?;
         if current.revision != self.module.revision || current.path != self.module.path {
@@ -160,9 +210,7 @@ impl Runner {
             .into_iter()
             .flat_map(|s| s.names)
             .collect();
-        let dependencies = directory
-            .then(|| directory_imports(root, &module.path))
-            .transpose()?;
+        let dependencies = direct_imports(root, &module.path, directory)?;
         let content_only = matches!(surface, Surface::FlutterNative | Surface::FlutterWeb)
             && visual.design != adaptive::visual::Design::default();
         if (functions.is_empty() && !content_only)
@@ -186,16 +234,19 @@ impl Runner {
             module,
             surface,
             functions,
+            directory,
             dependencies,
         };
         let mut result = approval.describe();
-        let coverage = match &approval.dependencies {
-            Some(imports) => format!(
-                "hug studio rechecks direct top-level Python import candidates in the project inventory ({} files). Nested, conditional, transitive, dynamic and external imports can still change.",
-                imports.len()
-            ),
-            None => "For a single file, hug studio does not track changes in imported modules.".into(),
+        let scope = if directory {
+            "in the project inventory"
+        } else {
+            "beside the selected file"
         };
+        let coverage = format!(
+            "hug studio rechecks direct top-level Python import candidates {scope} ({} files). Nested, conditional, transitive, dynamic and external imports can still change.",
+            approval.dependencies.len()
+        );
         result["review"] = json!(format!(
             "Opening imports saved Python, package initializers and dependencies. This can read or change files, use the network or start programs with your permissions. {coverage}"
         ));
@@ -249,7 +300,8 @@ mod tests {
             issued: Instant::now(),
             file: format!("{}.py", name.replace('.', "/")),
             root: root.into(),
-            dependencies: Some(directory_imports(root, &module.path).unwrap()),
+            directory: true,
+            dependencies: direct_imports(root, &module.path, true).unwrap(),
             module,
             surface: Surface::FlutterWeb,
             functions: vec!["quote".into()],
@@ -301,6 +353,53 @@ mod tests {
     }
 
     #[test]
+    fn selected_file_tracks_only_direct_candidates() {
+        let dir = tempfile::tempdir().unwrap();
+        let root = dir.path().canonicalize().unwrap();
+        let source = root.join("app.py");
+        fs::write(
+            &source,
+            "from prices import rate\nfrom stock import items\ndef quote(n:int): return n*rate\n",
+        )
+        .unwrap();
+        let mut a = approval(&root, "app");
+        a.directory = false;
+        a.dependencies = direct_imports(&root, &source, false).unwrap();
+        fs::write(
+            root.join("unrelated.py"),
+            "import hug\n@hug.page('/')\ndef page(): pass\n",
+        )
+        .unwrap();
+        a.verify().unwrap();
+        let prices = root.join("prices.py");
+        fs::write(&prices, "raise RuntimeError('never imported')\nrate=2\n").unwrap();
+        assert_eq!(a.verify().unwrap_err(), CHANGED);
+        a.dependencies = direct_imports(&root, &source, false).unwrap();
+        fs::write(&prices, "rate=3\n").unwrap();
+        assert_eq!(a.verify().unwrap_err(), CHANGED);
+        a.dependencies = direct_imports(&root, &source, false).unwrap();
+        let stock = root.join("stock");
+        fs::create_dir(&stock).unwrap();
+        fs::write(stock.join("items.py"), "value=0").unwrap();
+        assert_eq!(a.verify().unwrap_err(), CHANGED);
+        a.dependencies = direct_imports(&root, &source, false).unwrap();
+        fs::write(stock.join("__init__.py"), "").unwrap();
+        assert_eq!(a.verify().unwrap_err(), CHANGED);
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn selected_file_refuses_linked_import_candidates() {
+        let dir = tempfile::tempdir().unwrap();
+        let root = dir.path().canonicalize().unwrap();
+        let source = root.join("app.py");
+        fs::write(&source, "import stock.items\n").unwrap();
+        fs::create_dir(root.join("other")).unwrap();
+        std::os::unix::fs::symlink(root.join("other"), root.join("stock")).unwrap();
+        assert_eq!(direct_imports(&root, &source, false).unwrap_err(), IMPORTS);
+    }
+
+    #[test]
     fn nested_imports_are_outside_the_top_level_check() {
         let dir = tempfile::tempdir().unwrap();
         let root = dir.path().canonicalize().unwrap();
@@ -309,7 +408,7 @@ mod tests {
         for name in ["prices.py", "regional.py"] {
             fs::write(root.join(name), "raise RuntimeError('never import')\n").unwrap();
         }
-        assert!(directory_imports(&root, &source).unwrap().is_empty());
+        assert!(direct_imports(&root, &source, true).unwrap().is_empty());
     }
 
     #[test]

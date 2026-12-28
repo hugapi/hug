@@ -42,6 +42,26 @@ the saved target and, when available, the exact component to focus.
 **Run from** on a field or action opens the containing app. Focusing a
 button does not submit it. An automatic table can read on open.
 
+### Run one placement
+
+On a saved module canvas, select a group in either preview and open
+**Run details**. Check the file, placement ID and any readers that can
+run automatically. Choose **Run from block** with that ID, then review
+the app launch. A linked copy has its own ID, even if it repeats the
+same headings as the original. The app outlines the focused placement.
+For a named column, row, grid, stack or tabs, the focused group also
+exposes its label to assistive technology. Use a public label.
+
+On an authored page, choose **Run from component** beside a section to
+focus that entire placement. For example, `0.1` is the second child
+of the root. If that section contains a form at `0.1.1`, choose **Run
+focus** on the form to target a particular field, button or result.
+A sign-in prompt takes precedence over focus.
+
+Use **Run app** to start normally, even if a layer is still selected.
+If a source or settings change invalidates the review, reload and check
+the current placement before starting a new run.
+
 ### Test a protected link
 
 Open the whole file. Choose **Review protected link** beside a fixed
@@ -101,7 +121,14 @@ name later return. Changes to unrelated entries leave that approval in
 place. Use **Stop app** to end an existing run. An explicit start requires
 the matching target, revision, approval and trust decision. It rechecks the
 source and companion, including the inspected direct sibling dependencies of
-pages. The check does not freeze the filesystem or inspect every dependency.
+pages. For a module canvas opened with a file name, review checks direct
+top-level Python imports under that file's directory. It looks up candidate
+paths without listing unrelated files. Adding a previously missing candidate
+also invalidates the review. The single-file check allows up to 2 MiB per
+import and 8 MiB total. Open the project directory for a larger inventory.
+
+Nested, conditional, dynamic, transitive and external imports remain outside
+this check. The check does not freeze the filesystem.
 A concurrent file replacement after the check can still change what runs.
 
 Only one process can run per editor session. For a web app, the first

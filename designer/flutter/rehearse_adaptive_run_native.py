@@ -15,6 +15,9 @@ HERE = Path(__file__).resolve().parent
 sys.path.insert(0, str(HERE))
 ROOT = Path("/projects")
 CASES = (
+    (None, "module", "module", "Activities"),
+    ("Select Annex", "block annex", "group", "Annex"),
+    ("Select Main", "block main", "group", "Main"),
     (
         "Select Field activity.author",
         "field create_activity.activity.author",
@@ -52,7 +55,9 @@ with _Path("imports").open("a") as _log:
             definition, definition + '\n    _Path("submitted").touch()'
         )
     return {
-        ROOT / "activities.py": source.encode(),
+        ROOT / "activities.py": b"from prices import rate\n" + source.encode(),
+        ROOT / "prices.py": b"rate = 2\n",
+        ROOT / "hug.layout.toml": (HERE / "linked_style.toml").read_bytes(),
         ROOT / "activities.hug.toml": (
             b'[export_activity]\nresult_label = "Exported title"\n'
             b'result_hint = "In uppercase letters"\n'
@@ -97,7 +102,17 @@ def browser(index):
         expect(
             page.get_by_role("group", name="Activities No entries yet.")
         ).to_be_attached(timeout=10000)
-        if role == "panel":
+        if role == "module":
+            for name in ("Export Activity", "Create Activity", "Refresh"):
+                expect(
+                    page.get_by_role("button", name=name, exact=True)
+                ).to_be_attached()
+        elif role == "group":
+            active = page.locator(":focus")
+            expect(active).to_have_accessible_name(label)
+            expect(active.get_by_role("heading")).to_have_count(2)
+            expect(active.get_by_role("button")).to_have_count(0)
+        elif role == "panel":
             active = page.locator(":focus")
             expect(
                 active.get_by_role("button", name=label, exact=True)
@@ -125,7 +140,7 @@ def desktop(launcher):
         & os.environ.keys()
     )
     from native_smoke import close_window, controls, isolate, running, wait
-    from rehearse_page_run_native import accessibility
+    from rehearse_page_run_native import accessibility, focused_placement
 
     with tempfile.TemporaryDirectory() as tmp, ExitStack() as stack:
         isolate(Path(tmp), stack)
@@ -149,11 +164,17 @@ def desktop(launcher):
             time.sleep(0.32)
 
         def review(location, count, host):
-            tap("Run from " + location)
+            tap("Run app" if location == "module" else "Run from " + location)
             tap(host)
             wait(lambda: ui.find("button", "Trust and run"), "Review")
             text = labels(ui)
-            assert f"Opens the saved app at {location}. No action is submitted." in text
+            if location == "module":
+                assert "Opens the saved app at " not in text
+            else:
+                assert (
+                    f"Opens the saved app at {location}. No action is submitted."
+                    in text
+                )
             assert all(
                 name in text
                 for name in (
@@ -182,28 +203,13 @@ def desktop(launcher):
             )
             return int(match[1])
 
-        def buttons(node):
-            if node.get_role_name() == "button":
-                yield node.get_name()
-            for i in range(node.get_child_count()):
-                yield from buttons(node.get_child_at_index(i))
-
         def focused(role, label):
-            for node in app.nodes():
-                if node.get_role_name() != role or not node.get_state_set().contains(
-                    Atspi.StateType.FOCUSED
-                ):
-                    continue
-                if role == "panel":
-                    # Whole tools own their controls. Reject broad focus on the app.
-                    controls = set(buttons(node))
-                    if controls.intersection(
-                        {"Export Activity", "Create Activity", "Refresh"}
-                    ) == {label}:
-                        return True
-                elif " ".join((node.get_name() or "").split()) == label:
-                    return role != "heading" or not list(buttons(node))
-            return False
+            if role == "module":
+                return all(
+                    app.find("button", name)
+                    for name in ("Create Activity", "Export Activity", "Refresh")
+                )
+            return focused_placement(app, role, label)
 
         hosts = (
             ["Desktop", "Browser"] if Path("/trial/python").is_file() else ["Desktop"]
@@ -215,11 +221,33 @@ def desktop(launcher):
                 count = 0
                 for host in hosts:
                     for index, (target, location, role, label) in enumerate(CASES):
-                        tap(target)
-                        if index == 0:
+                        if target:
+                            tap(target)
+                        if index <= 1:
                             review(location, count, host)
                             tap("Cancel")
                             unchanged(count)
+                        if role == "module":
+                            review(location, count, host)
+                            dependency = ROOT / "prices.py"
+                            dependency.write_text("rate = 3\n")
+                            tap("Trust and run")
+                            wait(
+                                lambda: ui.find("button", "Check status"),
+                                "Changed dependency blocked launch",
+                            )
+                            assert not ui.find("button", "Trust and run")
+                            assert dependency.read_text() == "rate = 3\n"
+                            dependency.write_bytes(initial[dependency])
+                            tap("Check status")
+                            wait(lambda: ui.find("button", "Browser"), "No running app")
+                            tap("Close")
+                            unchanged(count)
+                            print(
+                                host,
+                                "refused a changed import before launch.",
+                                flush=True,
+                            )
                         review(location, count, host)
                         tap("Trust and run")
                         wait(
@@ -249,7 +277,13 @@ def desktop(launcher):
                         tap("Close")
                         unchanged(count + 1)
                         count += 1
-                        print(f"{host} focused {location}, no submit.", flush=True)
+                        print(
+                            host,
+                            "opened" if role == "module" else "focused",
+                            location,
+                            "without submitting.",
+                            flush=True,
+                        )
             except Exception:
                 print(re.sub(r"#[0-9a-f]{64}", "#…", labels(ui))[-1600:], flush=True)
                 print(

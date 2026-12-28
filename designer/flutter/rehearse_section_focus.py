@@ -42,11 +42,16 @@ def desk(*, _actor):
 @hug.page("/returns", provide={"_actor": identify})
 def returns(*, _actor):
     return hug.column(hug.heading("Returns"), hug.text("Check tools"), note_form(title="Return notes"))
+
+
+@hug.page("/shelf", provide={"_actor": identify})
+def shelf(*, _actor):
+    return hug.column(hug.heading("Shelf"), note_form(title="Shelf notes"))
 """
 
 
 def review(page, name, part, host="Browser", *, compare=False):
-    address = "0.1.1" if name == "desk" else "0.2.1"
+    address = {"desk": "0.1.1", "returns": "0.2.1", "shelf": "0.1"}[name]
     label = "Run from component " + address
     if compare:
         click(page, "Compare page sizes")
@@ -78,6 +83,12 @@ def review(page, name, part, host="Browser", *, compare=False):
     ctx = data["page_context"]
     assert ctx["actor"]["name"] == "identify"
     focus = ctx["focus"]
+    if name == "shelf":
+        assert focus["kind"] == "form_section" and focus["section"] == "note_form"
+        assert not focus.get("part") and not focus.get("key")
+        assert "fictional" not in str(data)
+        expect(button(page, "Trust and run")).to_be_enabled()
+        return
     assert focus["kind"] == "form" and focus["key"] == "note"
     assert focus["target"] == "save_note" and focus["section"] == "note_form"
     assert focus.get("part") == (part.split("/")[0] or None)
@@ -90,9 +101,11 @@ def exercise(root, browser, start):
     source = root / "app.py"
     source.write_text(SOURCE)
     for name, part in [
+        ("shelf", ""),
         ("desk", "field/note"),
         ("returns", "field/note"),
         ("desk", "action"),
+        ("returns", "action"),
         ("returns", "result"),
         ("desk", ""),
     ]:
@@ -101,13 +114,15 @@ def exercise(root, browser, start):
         ) as page:
             page.set_viewport_size({"width": 1500, "height": 1700})
             expect(button(page, "Open page desk · app.py")).to_be_enabled()
-            if name == "returns":
+            if name != "desk":
                 button(page, "Open page desk · app.py").click()
                 page.get_by_role(
-                    "menuitem", name="returns · app.py", exact=True
+                    "menuitem", name=f"{name} · app.py", exact=True
                 ).click()
             outer = (
-                "Run from component 0.1" if name == "desk" else "Run from component 0.2"
+                "Run from component 0.1"
+                if name != "returns"
+                else "Run from component 0.2"
             )
             expect(button(page, outer)).to_be_enabled()
             review(page, name, part, compare=part == "field/note")
@@ -155,7 +170,11 @@ def exercise(root, browser, start):
                         app.keyboard.press("Control+a")
                         app.keyboard.press("Backspace")
                     sign_in(app, "fictional")
-                    title = "Loan notes" if name == "desk" else "Return notes"
+                    title = {
+                        "desk": "Loan notes",
+                        "returns": "Return notes",
+                        "shelf": "Shelf notes",
+                    }[name]
                     expect(app.get_by_role("heading", name=title)).to_be_attached()
                     if part:
                         role, label = {
@@ -171,6 +190,13 @@ def exercise(root, browser, start):
                                 "textbox", name="Note (required)", exact=True
                             )
                         ).to_be_attached()
+                        if name == "shelf":
+                            expect(
+                                panel.get_by_role("heading", name=title, exact=True)
+                            ).to_have_count(1)
+                            expect(
+                                panel.get_by_role("heading", name="Shelf", exact=True)
+                            ).to_have_count(0)
                         button_in_panel = panel.get_by_role(
                             "button", name="Save & continue", exact=True
                         )
@@ -184,7 +210,12 @@ def exercise(root, browser, start):
                 assert not stopped.value.json()["result"]["running"]
         assert source.read_text() == SOURCE and not (root / "called").exists()
         (root / "loaded").unlink()
-        print("Verified", name, part or "form", flush=True)
+        print(
+            "Verified",
+            name,
+            part or ("section" if name == "shelf" else "form"),
+            flush=True,
+        )
 
 
 if __name__ == "__main__":

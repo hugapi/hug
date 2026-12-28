@@ -131,7 +131,7 @@ def sandbox(launcher, projects, *, scenario="interrupt", chromium=None):
         "collection_bind",
     }:
         mounts.extend(["--ro-bind", HERE / script, f"/trial/{script}"])
-    if scenario == "decorative":
+    if scenario in {"decorative", "adaptive_run", "cross_run"}:
         mounts.extend(
             [
                 "--ro-bind",
@@ -235,7 +235,7 @@ def sandbox(launcher, projects, *, scenario="interrupt", chromium=None):
             f"/trial/{script}",
             launcher,
         ],
-        timeout=100,
+        timeout=150 if scenario in {"adaptive_run", "numeric_focus", "section_focus"} else 100,
         check=True,
     )
     # fmt: on
