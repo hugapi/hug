@@ -53,9 +53,18 @@ def _plan(source):
         label = stmt.targets[0].id
         names.add(label)
         assignments.append(stmt)
-        operation = ast.unparse(stmt.value.func)
-        args = [(f"argument {i}", node) for i, node in enumerate(stmt.value.args, 1)]
-        args.extend((k.arg, k.value) for k in stmt.value.keywords)
+        call = stmt.value
+        # Async steps record the approved call inside a synchronous runner.
+        # Keep the runner in the script, but expose the library's own inputs.
+        if (
+            ast.unparse(call.func) in ("asyncio.run", "_asyncio.run")
+            and len(call.args) == 1
+            and isinstance(call.args[0], ast.Call)
+        ):
+            call = call.args[0]
+        operation = ast.unparse(call.func)
+        args = [(f"argument {i}", node) for i, node in enumerate(call.args, 1)]
+        args.extend((k.arg, k.value) for k in call.keywords)
         for key, arg in args:
             for node, path, value in _literals(arg, key):
                 if len(inputs) >= 100 or len(path) > 256 or len(repr(value)) > 256:

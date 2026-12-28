@@ -55,6 +55,43 @@ class FunctionExport(unittest.TestCase):
             "revision": options["revision"],
         }
 
+    def test_async_inputs_keep_the_library_operation_and_replay(self):
+        self.request(
+            "call",
+            module="asyncio",
+            name="sleep",
+            args=[0],
+            kwargs={"result": "café"},
+            approval="once",
+            label="answer",
+        )
+        options = self.request("function_options")["options"]
+        self.assertEqual(
+            [(i["operation"], i["label"]) for i in options["inputs"]],
+            [
+                ("asyncio.sleep", "answer · argument 1"),
+                ("asyncio.sleep", "answer · result"),
+            ],
+        )
+        preview = self.request(
+            "function_preview",
+            name="echo",
+            parameters={"2": "word"},
+            projection="raw",
+            result="answer",
+            revision=options["revision"],
+        )
+        subprocess.run(
+            [
+                sys.executable,
+                "-I",
+                "-c",
+                preview["source"] + "assert echo() == 'café' and echo('tea') == 'tea'",
+            ],
+            check=True,
+            timeout=10,
+        )
+
     def test_save_and_replay(self):
         plan = self.plan()
         preview = self.request("function_preview", **plan)
