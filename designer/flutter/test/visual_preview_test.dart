@@ -75,7 +75,11 @@ class _Host {
   String layout = 'grid';
   late StateSetter update;
 
-  Future<void> show(WidgetTester t, {double width = 1080}) async {
+  Future<void> show(
+    WidgetTester t, {
+    double width = 1080,
+    bool compare = true,
+  }) async {
     await t.binding.setSurfaceSize(Size(width, 760));
     addTearDown(() => t.binding.setSurfaceSize(null));
     await t.pumpWidget(
@@ -98,6 +102,9 @@ class _Host {
       ),
     );
     await t.pumpAndSettle();
+    if (!compare) return;
+    await t.tap(find.text('Compare'));
+    await t.pumpAndSettle();
   }
 }
 
@@ -114,6 +121,45 @@ Future<void> _menu(WidgetTester t, String tooltip, String item) async {
 }
 
 void main() {
+  testWidgets(
+    'Single canvas fits and switches sizes without changing the design',
+    (t) async {
+      final host = _Host();
+      await host.show(t, compare: false);
+      double width(int pane) =>
+          MediaQuery.sizeOf(t.element(_select(pane, 'writer'))).width;
+      expect(find.byType(HugForm), findsOneWidget);
+      expect(find.byTooltip('Preview 1 platform'), findsNothing);
+      expect(width(0), 1064);
+      for (final (name, size) in [
+        ('Phone', 390),
+        ('Tablet', 820),
+        ('Desktop', 1064),
+      ]) {
+        await t.tap(find.text(name));
+        await t.pumpAndSettle();
+        expect(width(0), size);
+      }
+      await t.tap(find.byTooltip('Preview settings'));
+      await t.pumpAndSettle();
+      await _menu(t, 'Preview 1 platform', 'Windows');
+      await t.tap(_select(0, 'writer/activity.author'));
+      await t.pumpAndSettle();
+      await t.tap(find.text('Phone'));
+      await t.pumpAndSettle();
+      await t.tap(find.text('Compare'));
+      await t.pumpAndSettle();
+      expect(width(0), 390);
+      expect(width(1), 840);
+      await t.tap(find.text('Single canvas'));
+      await t.pumpAndSettle();
+      expect(find.byType(HugForm), findsOneWidget);
+      expect(host.selected, 'writer/activity.author');
+      expect(host.moves, isEmpty);
+      expect(host.nested, isEmpty);
+    },
+  );
+
   testWidgets(
     'Measure the active pane at logical width and select the overflow owner',
     (t) async {
@@ -464,7 +510,7 @@ void main() {
       await t.pumpAndSettle();
       await t.tap(find.bySemanticsLabel('Fit Preview 2 to width'));
       await t.pumpAndSettle();
-      await t.tap(find.text('Compare sizes'));
+      await t.tap(find.text('Compare'));
       await t.pumpAndSettle();
       expect(find.text('No entries yet.'), findsOneWidget);
       expect(find.byType(HugRecords), findsNWidgets(2));
@@ -627,7 +673,7 @@ void main() {
     await t.pumpAndSettle();
     await t.tap(named('Fit Preview 1 to width'));
     await t.pumpAndSettle();
-    await t.tap(find.text('Compare sizes'));
+    await t.tap(find.text('Compare'));
     await t.pumpAndSettle();
     expect(named('Expand Preview 2'), findsOneWidget);
     expect(host.moves, isEmpty);

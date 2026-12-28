@@ -81,6 +81,8 @@ class Host {
       ),
     );
     await t.pumpAndSettle();
+    await t.tap(find.text('Compare'));
+    await t.pumpAndSettle();
   }
 }
 

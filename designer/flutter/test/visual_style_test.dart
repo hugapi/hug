@@ -99,6 +99,10 @@ void main() {
         },
       );
       await panel.show();
+      expect(
+        find.textContaining('Shared styles apply to all platforms'),
+        findsOneWidget,
+      );
       await panel.tap(find.text('Target filters'));
       await panel.choose('Width', 'Narrow');
       for (final action in ['Cancel', 'Apply order']) {

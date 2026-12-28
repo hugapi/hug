@@ -88,7 +88,7 @@ Future<void> _inspectLayout(BuildContext context, _Pane pane) async {
         child: ListView(
           children: [
             Text(
-              '${pane.options.device.title} · ${pane.options.device.dimensions} · ${pane.options.scene.title}',
+              '${pane.sizeName} · ${pane.dimensions} · ${pane.options.scene.title}',
             ),
             Text(
               items.isEmpty

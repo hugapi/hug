@@ -41,6 +41,8 @@ void main() {
       ),
     );
     await t.pumpAndSettle();
+    await t.tap(find.text('Compare'));
+    await t.pumpAndSettle();
     expect(find.text('Postage'), findsNWidgets(2));
     expect(find.text('In dollars'), findsNWidgets(2));
     expect(
@@ -103,7 +105,7 @@ void main() {
     await t.pumpAndSettle();
     expect(find.text('Result'), findsOneWidget);
     expect(find.text('Shown after submission.'), findsOneWidget);
-    await click(t, find.byKey(const ValueKey('select:1:quote/@result')));
+    await click(t, find.byKey(const ValueKey('select:0:quote/@result')));
     expect(find.text('Run from result export_activity'), findsOneWidget);
     expect(find.textContaining('@result'), findsNothing);
     expect(t.takeException(), isNull);

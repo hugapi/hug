@@ -68,6 +68,8 @@ Future<void> open(
     ),
   );
   await t.pumpAndSettle();
+  await t.tap(find.text('Compare'));
+  await t.pumpAndSettle();
 }
 
 void main() {

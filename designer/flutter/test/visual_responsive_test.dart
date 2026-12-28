@@ -40,6 +40,8 @@ Future<void> open(
     ),
   );
   await t.pumpAndSettle();
+  await t.tap(find.text('Compare'));
+  await t.pumpAndSettle();
 }
 
 VisualPreview preview(WidgetTester t) =>
@@ -180,8 +182,8 @@ void main() {
         find.textContaining('open Style and choose Target filters'),
         findsOneWidget,
       );
-      expect(find.text('project · Shared'), findsOneWidget);
-      expect(find.text('activities.py · Shared'), findsOneWidget);
+      expect(find.text('project · All platforms'), findsOneWidget);
+      expect(find.text('activities.py · All platforms'), findsOneWidget);
       await click(t, find.widgetWithText(ListTile, 'Create activity'));
       expect(find.text('Run app'), findsOneWidget);
       for (final kind in ['tool', 'action']) {

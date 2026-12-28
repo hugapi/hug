@@ -33,7 +33,7 @@ class PreviewSizing extends InheritedWidget {
   bool updateShouldNotify(PreviewSizing oldWidget) => false;
 }
 
-/// Two views of the same visible placements. No application request, permission
+/// One canvas, with an optional synchronized second view. No application request, permission
 /// or file chooser crosses this boundary. Sizes and sample states stay local.
 class VisualPreview extends StatefulWidget {
   const VisualPreview({
@@ -125,13 +125,15 @@ class _Options {
   String renderer;
   TargetPlatform platform;
   String get platformName => platform.name.toLowerCase();
-  String get width => device.width < 600 ? 'narrow' : 'wide';
-  Set<String> get axes => {
-    renderer,
-    width,
-    dark ? 'dark' : 'light',
-    platformName,
-  };
+  bool settings = false;
+  bool fit = false;
+  double? customWidth;
+
+  void preset(_Device value, {bool fill = false}) {
+    device = value;
+    fit = fill;
+    customWidth = null;
+  }
 
   String toolQuery = '';
   _Scene scene = _Scene.many;
@@ -168,18 +170,45 @@ class VisualPreviewState extends State<VisualPreview> {
   }
 
   final panes = [
-    _Options(_Device.wide, 'web', TargetPlatform.linux),
+    _Options(_Device.wide, 'web', TargetPlatform.linux)..fit = true,
     _Options(_Device.phone, 'native', TargetPlatform.iOS),
   ];
-  int? solo;
+  // The authored page dialog opens via the explicit Compare page sizes action.
+  late int? solo = widget.pageBuilder == null ? 0 : null;
+
+  late bool compared = widget.pageBuilder != null;
+  void toggleCompare() => setState(() {
+    if (solo == null) {
+      solo = compact = _active;
+    } else {
+      _active = solo!;
+      if (!compared && (panes[0].customWidth ?? panes[0].device.width) < 600) {
+        panes[1] = _Options(_Device.wide, 'web', TargetPlatform.linux);
+      }
+      compared = true;
+      solo = null;
+    }
+  });
   // Small hosts start at a readable scale. An explicit choice survives resize.
   int compact = 1;
+
+  String caption(bool narrow) {
+    if (resizing case final session?) return session.caption;
+    if (narrow) return 'Simulated · No code runs.';
+    if (widget.onResize != null &&
+        widget.selected != null &&
+        !widget.selected!.contains('/')) {
+      return 'Simulated · Drag the corner to resize, or click it for exact values.';
+    }
+    return 'Simulated · No application code runs. Styles apply to all platforms unless overridden.';
+  }
 
   @override
   Widget build(BuildContext context) => LayoutBuilder(
     builder: (context, space) {
       final narrow = space.maxWidth < 580;
-      final single = narrow ? compact : solo;
+      final single = narrow && solo == null ? compact : solo;
+
       return Padding(
         padding: const EdgeInsets.fromLTRB(8, 0, 8, 8),
         child: Column(
@@ -193,31 +222,18 @@ class VisualPreviewState extends State<VisualPreview> {
               padding: const EdgeInsets.symmetric(horizontal: 4, vertical: 8),
               child: Row(
                 children: [
-                  Expanded(
-                    child: Text(
-                      resizing?.caption ??
-                          (widget.selected == null &&
-                                  VisualDesign.flatten(widget.blocks).any(
-                                    (b) =>
-                                        b['form']?['fields']?.isNotEmpty ==
-                                        true,
-                                  )
-                              ? 'Simulated · No application code runs. Select a field to edit it.'
-                              : widget.onResize != null &&
-                                    widget.selected != null &&
-                                    !widget.selected!.contains('/')
-                              ? 'Simulated · Drag the corner to resize across previews, or click it for exact values.'
-                              : 'Simulated · No application code runs.'),
-                    ),
-                  ),
-                  if (narrow)
+                  Expanded(child: Text(caption(narrow))),
+                  if (narrow && solo == null)
                     for (final i in [0, 1])
                       Tooltip(
                         message: 'Show preview ${i + 1}',
                         excludeFromSemantics: true,
                         child: IconButton(
                           isSelected: i == compact,
-                          onPressed: () => setState(() => compact = i),
+                          onPressed: () => setState(() {
+                            compact = i;
+                            _active = i;
+                          }),
                           icon: Icon(switch (panes[i].device) {
                             _Device.desktop ||
                             _Device.wide => Icons.desktop_windows_outlined,
@@ -225,12 +241,20 @@ class VisualPreviewState extends State<VisualPreview> {
                             _ => Icons.phone_android,
                           }, semanticLabel: 'Show preview ${i + 1}'),
                         ),
-                      )
-                  else if (single != null)
+                      ),
+                  if (narrow && solo == null)
+                    IconButton(
+                      tooltip: 'Single canvas',
+                      onPressed: toggleCompare,
+                      icon: const Icon(Icons.crop_square),
+                    )
+                  else
                     TextButton.icon(
-                      onPressed: () => setState(() => solo = null),
-                      icon: const Icon(Icons.compare),
-                      label: const Text('Compare sizes'),
+                      onPressed: toggleCompare,
+                      icon: Icon(
+                        solo == null ? Icons.crop_square : Icons.compare,
+                      ),
+                      label: Text(solo == null ? 'Single canvas' : 'Compare'),
                     ),
                 ],
               ),
@@ -251,9 +275,12 @@ class VisualPreviewState extends State<VisualPreview> {
                             resizing: resizing,
                             index: i,
                             options: panes[i],
+                            solo: solo != null,
+                            available: math.max(1.0, space.maxWidth - 16),
                             change: (apply) => setState(apply),
                             expand: single == null
                                 ? () => setState(() {
+                                    _active = i;
                                     solo = i;
                                     compact = i;
                                   })
@@ -281,6 +308,8 @@ class _Pane extends StatelessWidget {
     required this.options,
     required this.change,
     required this.expand,
+    required this.solo,
+    required this.available,
   });
   final VisualPreview canvas;
   final _ResizeSession? resizing;
@@ -288,6 +317,26 @@ class _Pane extends StatelessWidget {
   final _Options options;
   final ValueChanged<VoidCallback> change;
   final VoidCallback? expand;
+  final bool solo;
+  final double available;
+  bool get filling => solo && options.fit && options.customWidth == null;
+  double get pixels =>
+      options.customWidth ??
+      (filling ? available.floorToDouble() : options.device.width);
+  String get width => pixels < 600 ? 'narrow' : 'wide';
+  String get dimensions =>
+      '${pixels.round()} × ${options.device.height.round()}';
+  String get sizeName => options.customWidth != null
+      ? 'Custom'
+      : filling
+      ? 'Fit canvas'
+      : options.device.title;
+  Set<String> get axes => {
+    options.renderer,
+    width,
+    options.dark ? 'dark' : 'light',
+    options.platformName,
+  };
   String get label => 'Preview ${index + 1}';
 
   Widget axis<T extends Object>(
@@ -363,18 +412,18 @@ class _Pane extends StatelessWidget {
         'original': original,
       };
     }
-    final values = traceSources(layers, options.axes);
+    final values = traceSources(layers, axes);
     final field = canvas.selected?.split('/').elementAtOrNull(1);
     final result = field == null
         ? (canvas.pageControl?['result'] ?? chain?.last.node['result']) as Data?
         : null;
-    final mapping = result == null ? null : resultSources(result, options.axes);
+    final mapping = result == null ? null : resultSources(result, axes);
     final placement = chain == null
         ? <String, SourceTrace>{}
-        : placementSources(chain.last.node, options.axes);
+        : placementSources(chain.last.node, axes);
     final inputs = chain == null || field == null || field == scalarResultSlot
         ? <String, SourceTrace>{}
-        : placementSources(chain.last.node, options.axes, field: field);
+        : placementSources(chain.last.node, axes, field: field);
 
     Iterable<Widget> entries(
       Map<String, String> names,
@@ -446,7 +495,7 @@ class _Pane extends StatelessWidget {
                 '${_renderers[options.renderer]} · ${_platforms[options.platform]} · ${options.dark ? 'Dark' : 'Light'}',
               ),
               Text(
-                '${options.device.dimensions} · ${options.width == 'narrow' ? 'Narrow' : 'Wide'} · ${options.scene.title}',
+                '${dimensions} · ${width == 'narrow' ? 'Narrow' : 'Wide'} · ${options.scene.title}',
               ),
               const Text(
                 'Size, renderer and platform simulate appearance independently. They don’t change the saved app or run Python.',
@@ -517,6 +566,23 @@ class _Pane extends StatelessWidget {
   Widget build(BuildContext context) {
     final colors = Theme.of(context).colorScheme;
     final device = options.device;
+    List<Widget> targetControls() => [
+      axis(
+        'renderer',
+        _renderers,
+        options.renderer,
+        (value) => options.renderer = value,
+      ),
+      axis(
+        'platform',
+        _platforms,
+        options.platform,
+        (value) => options.platform = value,
+      ),
+    ];
+    bool isPreset(_Device preset) =>
+        options.customWidth == null &&
+        (preset == _Device.wide ? filling : device == preset);
     final zoomLabel = expand != null
         ? 'Expand $label'
         : options.actual
@@ -542,11 +608,14 @@ class _Pane extends StatelessWidget {
                       for (final size in _Device.values)
                         CheckedPopupMenuItem(
                           value: size,
-                          checked: size == device,
+                          checked:
+                              !filling &&
+                              options.customWidth == null &&
+                              size == device,
                           child: Text('${size.title} · ${size.dimensions}'),
                         ),
                     ],
-                    onSelected: (v) => change(() => options.device = v),
+                    onSelected: (v) => change(() => options.preset(v)),
                     child: Column(
                       crossAxisAlignment: CrossAxisAlignment.start,
                       children: [
@@ -554,7 +623,7 @@ class _Pane extends StatelessWidget {
                           children: [
                             Flexible(
                               child: Text(
-                                '${device.title} size',
+                                filling ? 'Fit canvas' : '$sizeName size',
                                 maxLines: 1,
                                 overflow: TextOverflow.ellipsis,
                                 style: Theme.of(context).textTheme.titleSmall,
@@ -564,7 +633,7 @@ class _Pane extends StatelessWidget {
                           ],
                         ),
                         Text(
-                          '${device.dimensions} · ${options.scene.title}',
+                          '$dimensions · ${options.scene.title}',
                           style: Theme.of(context).textTheme.bodySmall,
                         ),
                       ],
@@ -650,18 +719,68 @@ class _Pane extends StatelessWidget {
           ),
           Row(
             children: [
-              axis(
-                'renderer',
-                _renderers,
-                options.renderer,
-                (value) => options.renderer = value,
-              ),
-              axis(
-                'platform',
-                _platforms,
-                options.platform,
-                (value) => options.platform = value,
-              ),
+              if (solo) ...[
+                for (final (preset, icon, caption) in [
+                  (_Device.wide, Icons.desktop_windows_outlined, 'Desktop'),
+                  (_Device.tablet, Icons.tablet, 'Tablet'),
+                  (_Device.phone, Icons.phone_android, 'Phone'),
+                ])
+                  Expanded(
+                    child: TextButton(
+                      style: TextButton.styleFrom(
+                        minimumSize: const Size(40, 40),
+                        padding: const EdgeInsets.symmetric(horizontal: 4),
+                        backgroundColor: isPreset(preset)
+                            ? colors.secondaryContainer
+                            : null,
+                        foregroundColor: isPreset(preset)
+                            ? colors.onSecondaryContainer
+                            : null,
+                      ),
+                      onPressed: () => change(
+                        () => options.preset(
+                          preset,
+                          fill: preset == _Device.wide,
+                        ),
+                      ),
+                      child: Semantics(
+                        selected: isPreset(preset),
+                        child: Row(
+                          mainAxisSize: MainAxisSize.min,
+                          children: [
+                            Icon(
+                              icon,
+                              size: 18,
+                              semanticLabel: available < 440 ? caption : null,
+                            ),
+                            if (available >= 440) ...[
+                              const SizedBox(width: 6),
+                              Flexible(
+                                child: Text(
+                                  caption,
+                                  maxLines: 1,
+                                  overflow: TextOverflow.ellipsis,
+                                ),
+                              ),
+                            ],
+                          ],
+                        ),
+                      ),
+                    ),
+                  ),
+                IconButton(
+                  isSelected: options.settings,
+                  tooltip: 'Preview settings',
+                  icon: Icon(
+                    Icons.tune,
+                    semanticLabel: kIsWeb ? null : 'Preview settings',
+                  ),
+                  onPressed: () =>
+                      change(() => options.settings = !options.settings),
+                ),
+              ] else ...[
+                ...targetControls(),
+              ],
               if (canvas.appearanceWarning == null)
                 IconButton(
                   tooltip: '$label style sources',
@@ -674,6 +793,44 @@ class _Pane extends StatelessWidget {
                 ),
             ],
           ),
+          if (solo && options.settings) ...[
+            Row(
+              children: [
+                const Padding(
+                  padding: EdgeInsets.only(left: 10),
+                  child: Text('Preview only'),
+                ),
+                ...targetControls(),
+              ],
+            ),
+            Row(
+              children: [
+                Padding(
+                  padding: const EdgeInsets.only(left: 10),
+                  child: Text('${pixels.round()} px'),
+                ),
+                Expanded(
+                  child: Slider(
+                    min: 320,
+                    max: 1920,
+                    divisions: 160,
+                    label: '${pixels.round()} px',
+                    value: pixels.clamp(320, 1920).toDouble(),
+                    semanticFormatterCallback: (value) =>
+                        'Preview width ${value.round()} pixels',
+                    onChanged: (value) => change(
+                      () => options.customWidth = value.roundToDouble(),
+                    ),
+                  ),
+                ),
+                TextButton(
+                  onPressed: () =>
+                      change(() => options.preset(_Device.wide, fill: true)),
+                  child: const Text('Fit'),
+                ),
+              ],
+            ),
+          ],
           Expanded(
             child: ColoredBox(
               color: colors.surfaceContainer,
@@ -682,7 +839,7 @@ class _Pane extends StatelessWidget {
                   if (box.biggest.isEmpty) return const SizedBox.shrink();
                   final zoom = options.actual
                       ? 1.0
-                      : math.min(1.0, box.maxWidth / device.width);
+                      : math.min(1.0, box.maxWidth / pixels);
                   final height = math.min(device.height, box.maxHeight / zoom);
                   final media = MediaQuery.of(context);
                   final theme = hugTheme(
@@ -694,16 +851,16 @@ class _Pane extends StatelessWidget {
                       scrollDirection: Axis.horizontal,
                       primary: false,
                       child: SizedBox(
-                        width: device.width * zoom,
+                        width: pixels * zoom,
                         height: height * zoom,
                         child: FittedBox(
                           alignment: Alignment.topCenter,
                           child: SizedBox(
-                            width: device.width,
+                            width: pixels,
                             height: height,
                             child: MediaQuery(
                               data: media.copyWith(
-                                size: Size(device.width, device.height),
+                                size: Size(pixels, device.height),
                                 textScaler: TextScaler.linear(
                                   math.max(
                                     media.textScaler.scale(1),
@@ -747,8 +904,7 @@ class _Pane extends StatelessWidget {
               ),
             ),
           ),
-          if (canvas.resultFooter case final footer?)
-            footer(options.width, options.axes),
+          if (canvas.resultFooter case final footer?) footer(width, axes),
         ],
       ),
     );

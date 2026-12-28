@@ -406,12 +406,16 @@ class _VisualStyleState extends State<VisualStyle> {
     return ExpansionTile(
       initiallyExpanded: widget.initiallyExpanded,
       title: Text(widget.input == null ? 'Style' : 'Field style'),
-      subtitle: Text('${widget.scope} · ${_name(target)}'),
+      subtitle: Text(
+        target == 'shared'
+            ? '${widget.scope} · All platforms'
+            : '${widget.scope} · Override · ${_name(target)}',
+      ),
       tilePadding: EdgeInsets.zero,
       expandedCrossAxisAlignment: CrossAxisAlignment.stretch,
       children: [
         const Text(
-          'Shared settings apply to every screen. Set a target only where the design needs to differ.',
+          'Shared styles apply to all platforms. Changing the preview never changes what you edit. Use Target filters to override a style.',
         ),
         const SizedBox(height: 10),
         if (choices.isNotEmpty || target != 'shared')
