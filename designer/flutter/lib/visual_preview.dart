@@ -1142,7 +1142,7 @@ class _Screen extends StatelessWidget {
             ),
           ),
         if (filtered) ...[
-          for (final filter in filters) _filter(filter, _label(b)),
+          for (final filter in filters) previewFilter(filter, _label(b)),
           OutlinedButton(
             onPressed: null,
             child: Text(
@@ -1306,7 +1306,7 @@ bool _public(dynamic name) =>
     name is String &&
     name.split('.').every((part) => part.isNotEmpty && !part.startsWith('_'));
 
-Widget _filter(Data input, String title) {
+Widget previewFilter(Data input, String title) {
   final choices = input['choices'];
   final index = input['selected'];
   if (!_public(input['name']) ||

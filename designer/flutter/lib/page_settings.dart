@@ -61,6 +61,7 @@ extension _Settings on _EditorState {
             ),
         ],
         'set_table_options' => columns([]),
+        'set_table_filters' => tableFilters(),
         'set_row_edit' => rowSettings(),
         'connect' => tableEvents(),
         'move_component' => destinations(),

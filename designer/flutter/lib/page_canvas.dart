@@ -411,6 +411,8 @@ class _Canvas extends StatelessWidget {
           columns.isNotEmpty &&
           columns.toSet().length == columns.length) {
         action('set_table_options', 'Table settings');
+        if (_PageFilters.read(doc, layer) != null)
+          action('set_table_filters', 'Filters');
         if (canWire &&
             (node['row_edit'] != null ||
                 (columns.length >= 3 &&

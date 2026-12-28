@@ -1057,6 +1057,160 @@ void main() {
     },
   );
 
+  const station = {
+    'name': 'station',
+    'choices': ['All', 'Bench', 'Lathe'],
+    'selected': 1,
+  };
+  const shift = {
+    'name': 'shift',
+    'choices': ['Day', 'Night'],
+    'selected': 0,
+  };
+  Data filteredPage({List<Data> choices = const [station, shift]}) => {
+    ..._doc,
+    'available_filters': {'0.0': choices, '0.1': choices},
+    'page': {
+      'name': 'home',
+      'route': '/',
+      'root': {
+        'kind': 'column',
+        'children': [
+          for (final key in ['recent', 'archive'])
+            {
+              'kind': 'table',
+              'target': 'recent_posts',
+              'fields': ['title'],
+              'properties': {
+                'key': {'value': key},
+                if (key == 'archive') 'filters': {'value': 'shift'},
+              },
+              if (key == 'archive')
+                'preview_filters': [
+                  {
+                    'name': 'shift',
+                    'choices': ['Day', 'Night'],
+                    'default': 'Day',
+                  },
+                ],
+            },
+        ],
+      },
+    },
+  };
+
+  testWidgets(
+    'Keyboard orders filters on one placement, preview stays inert, then review and undo',
+    (t) async {
+      t.view.devicePixelRatio = 1;
+      t.view.physicalSize = const Size(1510, 1030);
+      addTearDown(t.view.reset);
+      final calls = <Data>[];
+      await _open(t, (data) async {
+        calls.add(data);
+        if (data['op'] == 'actors') return _project;
+        if (data['op'] == 'open') return filteredPage();
+        if (data['mode'] == 'save') return {'target': 4, 'reverse': 'inverse'};
+        return _review;
+      });
+      final button = find.text('Filters').last;
+      await t.ensureVisible(button);
+      Focus.of(t.element(button)).requestFocus();
+      await t.pumpAndSettle();
+      await t.sendKeyEvent(LogicalKeyboardKey.enter);
+      await t.pumpAndSettle();
+      expect(find.text('Placement 0.1 · archive'), findsOneWidget);
+      expect(find.text('Default · "Bench"'), findsOneWidget);
+      final option = find.text('Show station');
+      for (int i = 0; i < 18 && !Focus.of(t.element(option)).hasFocus; i++) {
+        await t.sendKeyEvent(LogicalKeyboardKey.tab);
+        await t.pumpAndSettle();
+      }
+      expect(Focus.of(t.element(option)).hasFocus, isTrue);
+      await t.sendKeyEvent(LogicalKeyboardKey.space);
+      await t.pumpAndSettle();
+      await _tap(t, find.byTooltip('Move station up'));
+      expect(find.text('1 · station'), findsOneWidget);
+      await _click(t, 'Compare page sizes');
+      expect(
+        find.bySemanticsLabel('Station · Archive Bench'),
+        findsNWidgets(2),
+      );
+      expect(find.bySemanticsLabel('Station · Recent Bench'), findsNothing);
+      await _tap(t, find.byTooltip('Close page preview'));
+      expect(calls.map((q) => q['op']), ['actors', 'open']);
+      await _click(t, 'Review Python');
+      const operation = {
+        'kind': 'set_table_filters',
+        'path': [1],
+        'filters': ['station', 'shift'],
+      };
+      expect(calls.last, {
+        'op': 'manage',
+        'target': 4,
+        'revision': 'r1',
+        'mode': 'review',
+        'operation': operation,
+      });
+      await _save(t);
+      expect(calls.firstWhere((x) => x['mode'] == 'save'), {
+        'op': 'manage',
+        'target': 4,
+        'revision': 'r1',
+        'mode': 'save',
+        'operation': operation,
+        'digest': 'checked',
+        'acknowledged': true,
+      });
+      await _click(t, 'Undo');
+      expect(calls.last, {'op': 'reverse', 'token': 'inverse'});
+    },
+  );
+
+  testWidgets(
+    'Narrow table resets only filters and keeps the draft after stale refusal',
+    (t) async {
+      await t.binding.setSurfaceSize(const Size(340, 660));
+      addTearDown(() => t.binding.setSurfaceSize(null));
+      final calls = <Data>[];
+      await _open(t, (data) async {
+        calls.add(data);
+        if (data['op'] == 'actors') return _project;
+        if (data['op'] == 'open') return filteredPage();
+        throw const FormatException('The reader changed on disk.');
+      });
+      await _tap(t, find.text('Filters').last);
+      await _click(t, 'Reset filters');
+      await _click(t, 'Review Python');
+      expect(calls.last['operation'], {
+        'kind': 'set_table_filters',
+        'path': [1],
+        'filters': [],
+      });
+      expect(find.text('The reader changed on disk.'), findsOneWidget);
+      expect(find.text('No filter controls on this table.'), findsOneWidget);
+      await _click(t, 'Show station');
+      await _click(t, 'Review Python');
+      expect(calls.last['operation']['filters'], ['station']);
+      expect(calls.where((call) => call['mode'] == 'save'), isEmpty);
+    },
+  );
+
+  testWidgets(
+    'A stale filter is not silently dropped or inferred from a sibling',
+    (t) async {
+      await _open(
+        t,
+        (data) async => data['op'] == 'actors'
+            ? _project
+            : filteredPage(choices: const [station]),
+      );
+      expect(find.text('Filters'), findsOneWidget);
+      await _click(t, 'Filters');
+      expect(find.text('Placement 0.0 · recent'), findsOneWidget);
+      expect(find.text('Show shift'), findsNothing);
+    },
+  );
   testWidgets(
     'Narrow saved page reorders columns without losing its connection',
     (t) async {

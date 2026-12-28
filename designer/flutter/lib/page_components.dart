@@ -152,6 +152,7 @@ class _Draft {
     }
     if (kind == 'set_row_edit')
       correction = _RowCorrection(doc!['page']['root'], node);
+    if (kind == 'set_table_filters') filters = _PageFilters.read(doc!, layer!)!;
     if (kind == 'set_table_options') {
       table.columns = List.of(_names(node['fields']));
       table.size = _property(node, 'page_size') ?? '20';
@@ -194,6 +195,7 @@ class _Draft {
   Data? actor, writer, reader;
   bool repeat = false;
   late final _TableEvents events;
+  late final _PageFilters filters;
   final form = _FormSettings();
   var table = _TableSettings();
   String accent = '', font = '', spacing = '';
@@ -258,6 +260,7 @@ class _Draft {
     'set_form_success' => 'After form success',
     'set_success_destination' => 'Success destination',
     'set_table_options' => 'Table settings',
+    'set_table_filters' => 'Table filters',
     'set_row_edit' => 'Row editing',
     'connect' =>
       bindings.length == 1 && events.previousNotice == null
@@ -441,6 +444,10 @@ class _Draft {
       },
       'set_form_success' => {'path': path, ...form.success},
       'set_table_options' => {'path': path, ...table.options},
+      'set_table_filters' => {
+        'path': path,
+        'filters': List<String>.of(filters.selected),
+      },
       'set_row_edit' => {'path': path, 'edit': correction!.edit},
       'connect' => events.values(path, bindings),
       'site' => {

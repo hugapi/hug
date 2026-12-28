@@ -1,6 +1,6 @@
 import 'package:flutter/foundation.dart' show kIsWeb;
 
-import 'dart:convert' show base64Decode;
+import 'dart:convert' show base64Decode, jsonEncode;
 import 'dart:ui' as ui;
 
 import 'package:flutter/services.dart' show Clipboard, ClipboardData;
@@ -9,7 +9,7 @@ import 'package:material_ui/material_ui.dart';
 import 'app_link.dart' if (dart.library.js_interop) 'app_link_web.dart';
 import 'controls.dart';
 import 'visual_block.dart' show HugHeading, HugVisualBlock;
-import 'visual_preview.dart' show VisualPreview;
+import 'visual_preview.dart' show VisualPreview, previewFilter;
 import 'visual_style.dart' show VisualStyle;
 import 'explorer.dart' show explore;
 import 'launch_actions.dart';
@@ -22,6 +22,7 @@ part 'page_comparison.dart';
 part 'page_components.dart';
 part 'page_connections.dart';
 part 'page_events.dart';
+part 'page_filters.dart';
 part 'page_form_focus.dart';
 part 'page_image.dart';
 part 'page_routes.dart';

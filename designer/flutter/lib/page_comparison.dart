@@ -49,6 +49,8 @@ class _ComparePage extends StatelessWidget {
         'text': here && edit.kind == 'text'
             ? edit.text
             : _property(node, 'text') ?? 'Dynamic text',
+      if (here && edit.kind == 'set_table_filters')
+        'preview_filters': edit.filters.preview,
       if (here && edit.kind == 'button')
         'properties': {
           ...?node['properties'] as Data?,
@@ -299,7 +301,7 @@ class _PageScreen extends StatelessWidget {
               ],
             ),
             for (final filter in _items(node['preview_filters']))
-              Text("${_humanize(filter['name'])} · ${filter['default']}"),
+              _previewFilter(filter, _humanize(key)),
             if (scene == 'empty')
               const Text('No entries yet.')
             else if (scene == 'loading')
