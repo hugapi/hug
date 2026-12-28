@@ -530,7 +530,11 @@ class _CanvasState extends State<_Canvas> {
           accept: 'Use automatic',
         ))
       return;
-    if (mounted) setState(() => model.curate(curated));
+    if (mounted)
+      setState(() {
+        model.curate(curated);
+        _checkReaderField();
+      });
   }
 
   Future<void> moveLayer(String key) async {
@@ -663,6 +667,7 @@ class _CanvasState extends State<_Canvas> {
           model.inputAt(selection) == null) {
         selection = id;
       }
+      _checkReaderField();
     });
   }
 
@@ -859,6 +864,7 @@ class _CanvasState extends State<_Canvas> {
         generation++;
         if (!VisualDesign.flatten(model.visible).any((b) => b['id'] == id))
           selection = null;
+        _checkReaderField();
       });
     } else if (!model.dirty && plan['history'] == (redo ? 'redo' : 'undo')) {
       review(history: true);
@@ -876,6 +882,107 @@ class _CanvasState extends State<_Canvas> {
       child: IconButton(onPressed: onTap, icon: Icon(icon)),
     ),
   );
+  bool _automaticReader(String target) =>
+      model.results[target]?['page_size'] != null ||
+      model.writers(target).any(model.members.contains);
+
+  // A manual reader field becomes a filter when its writer returns. The
+  // saved module supports focusing the result, not a standalone filter.
+  void _checkReaderField() {
+    if (selectedResult || selection?.contains('/') != true) return;
+    final input = model.inputAt(selection);
+    if (input != null && _automaticReader(input.tool)) selection = id;
+  }
+
+  Future<void> runDetails(List<Data> tree) async {
+    final selected = id;
+    final path = selected == null ? null : VisualDesign.path(tree, selected);
+    final members = model.members.toSet();
+    final dependencies = <String>[];
+    for (final reader in members) {
+      final after = model.writers(reader).where(members.contains).toList();
+      if (after.isEmpty) continue;
+      final explicit = model.results[reader]?['after'] != null;
+      dependencies.add(
+        [
+          if (explicit)
+            'Opening can call $reader.'
+          else
+            'Opening can read a list snapshot for $reader without calling it.',
+          'Refresh after success · ${after.join(", ")}',
+        ].join('\n'),
+      );
+    }
+    final references = [
+      for (final member in members)
+        for (final field in _items(model.tools[member]['fields']))
+          if (field['reference'] == true) '$member.${field["name"]}',
+    ];
+    await showDialog<void>(
+      context: context,
+      builder: (context) => AlertDialog(
+        scrollable: true,
+        title: const Text('Run context'),
+        content: SizedBox(
+          width: 470,
+          child: Column(
+            crossAxisAlignment: CrossAxisAlignment.start,
+            spacing: 12,
+            children: [
+              Text(
+                '${model.dirty ? "Draft" : "Saved"} preview · ${model.scope}',
+                style: Theme.of(context).textTheme.titleSmall,
+              ),
+              if (model.dirty)
+                const Text(
+                  'Run uses saved Python and settings. Choose Review changes and save, or undo your edits first. An already running app keeps its current version.',
+                ),
+              if (path != null)
+                Text(
+                  [
+                    model.scope,
+                    for (final step in path)
+                      if (step.node['kind'] == 'tool')
+                        model.tools[step.node['target']]['name']
+                      else
+                        '${step.node["kind"]} ${step.node["id"]}',
+                    if (selectedResult)
+                      'Result'
+                    else if (selection!.contains('/'))
+                      selection!.split('/').last,
+                  ].join(' › '),
+                ),
+              const Text(
+                'Run app opens the whole module. Select a layer or a field in Preview to see Run from options. These focus the selection in that same app without submitting a form.',
+              ),
+              const Text(
+                'Choose Desktop or Browser, then review before starting. Previews use sample data. Opening the app can import Python and read live data.',
+              ),
+              if (dependencies.isNotEmpty) ...[
+                Text(
+                  'Automatic reads',
+                  style: Theme.of(context).textTheme.titleSmall,
+                ),
+                for (final note in dependencies) Text(note),
+              ],
+              if (references.isNotEmpty)
+                Text(
+                  'Searching these pickers can read records · ${references.join(", ")}',
+                ),
+            ],
+          ),
+        ),
+        actions: [
+          TextButton(
+            autofocus: true,
+            onPressed: () => Navigator.pop(context),
+            child: const Text('Close'),
+          ),
+        ],
+      ),
+    );
+  }
+
   Iterable<Data> destinations() sync* {
     final block = VisualDesign.flatten(model.preview)
         .where((b) => b['id'] == id)
@@ -904,9 +1011,7 @@ class _CanvasState extends State<_Canvas> {
     if (block['result'] != null) {
       yield {'kind': 'result', 'name': name};
       // A linked table has filters but no form action to focus.
-      if (block['result']['page_size'] != null ||
-          model.writers(block['target']).any(model.members.contains))
-        return;
+      if (_automaticReader(block['target'])) return;
     }
     // Like the preview, show the manual submit action even when a reader
     // takes no inputs. An empty copy_columns list still identifies a reader.
@@ -1104,6 +1209,12 @@ class _CanvasState extends State<_Canvas> {
                   child: status(tree),
                 ),
               ),
+              if (!blank && !creating && unfinished == null)
+                TextButton.icon(
+                  icon: const Icon(Icons.info_outline, size: 17),
+                  label: Text(model.dirty ? 'Save before Run' : 'Run details'),
+                  onPressed: busy ? null : () => runDetails(tree),
+                ),
             ],
           ),
           Wrap(
@@ -1241,7 +1352,7 @@ class _CanvasState extends State<_Canvas> {
                     ],
                     focus: focus,
                     dirty: model.dirty,
-                    busy: busy,
+                    busy: busy || model.dirty,
                   ),
                 ),
               if (id case final String selected when selection == id)
@@ -1729,7 +1840,10 @@ class _CanvasState extends State<_Canvas> {
               trailing: action(
                 'Restore ${model.tools[key]?['title'] ?? key}',
                 Icons.visibility_off_outlined,
-                () => setState(() => model.exclude(key)),
+                () => setState(() {
+                  model.exclude(key);
+                  _checkReaderField();
+                }),
               ),
             ),
         ],
