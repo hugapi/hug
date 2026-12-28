@@ -787,6 +787,27 @@ class _WorkspaceState extends State<_ObjectWorkspace>
   }
 
   Future<void> _attribute(ExplorerData item) async {
+    // Pin getattr itself before approval without replacing the current form.
+    // This reads its declaration only. The property stays unevaluated.
+    if (busy) return;
+    setState(() {
+      busy = true;
+      error = null;
+    });
+    final active = ++generation;
+    final reply = await widget.request({
+      'action': 'workspace',
+      'request': {'op': 'describe', 'module': 'builtins', 'name': 'getattr'},
+    });
+    if (!mounted || active != generation) return;
+    final revision = reply['description']?['revision'];
+    setState(() => busy = false);
+    if (reply['ok'] != true || revision is! String || revision.isEmpty) {
+      setState(
+        () => error = reply['error'] ?? 'Could not prepare the field read.',
+      );
+      return;
+    }
     // Suggestions are local strings, never the result of probing a property.
     final fields = switch (item['type']) {
       'PIL.Image.Image' ||
@@ -870,6 +891,7 @@ class _WorkspaceState extends State<_ObjectWorkspace>
       'op': 'call',
       'module': 'builtins',
       'name': 'getattr',
+      'revision': revision,
       'approval': 'once',
       'args': [
         {r'$ref': item['token']},

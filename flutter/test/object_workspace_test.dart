@@ -82,7 +82,7 @@ void main() {
                   'required': false,
                 },
             ],
-            'revision': 'r1',
+            'revision': name == 'getattr' ? 'read-1' : 'r1',
             'requires_once': name == 'save',
             'replay': name == 'save' ? 'consequential' : 'unknown',
             'has_grant': false,
@@ -215,7 +215,12 @@ void main() {
       'size',
     );
     await tap(tester, 'Cancel');
-    expect(requests.length, count);
+    expect(requests.length, count + 1);
+    expect(requests.last, {
+      'op': 'describe',
+      'module': 'builtins',
+      'name': 'getattr',
+    });
     await tester.tap(find.byTooltip('Read a field'));
     await tester.pumpAndSettle();
     expect(
@@ -224,7 +229,8 @@ void main() {
     );
     await tap(tester, 'width');
     await tester.enterText(find.byType(TextField).last, 'height');
-    expect(requests.length, count);
+    expect(requests.length, count + 2);
+    expect(requests.last['op'], 'describe');
     await tap(tester, 'Read once');
     expect(requests.last['args'].last, 'height');
     expect(requests.last['approval'], 'once');
@@ -262,6 +268,7 @@ void main() {
         'op': 'call',
         'module': 'builtins',
         'name': 'getattr',
+        'revision': 'read-1',
         'args': [
           {r'$ref': 'opaque1'},
           'size',
