@@ -65,14 +65,14 @@ def cases():
         ("pop", {"key": "b"}, {"a": 1}),
         ("popitem", {}, {"b": 2}),
         ("setdefault", {"key": "a", "default": "7"}, {"a": 1, "b": 2}),
-        ("update", {"kwargs": '{"b":7}'}, {"a": 1, "b": 7}),
+        ("update", {"m": '[["b",7]]'}, {"a": 1, "b": 7}),
     ):
         inputs = {"new.iterable": '[["a",1],["b",2]]'} | fields
         yield "collections", "UserDict." + action, inputs, [], state
     yield (
         "collections",
         "ChainMap.update",
-        {"new.maps": '[{"a":1},{"b":2}]', "kwargs": '{"b":7}'},
+        {"new.maps": '[{"a":1},{"b":2}]', "m": '[["b",7]]'},
         [],
         {"b": 7, "a": 1},
     )
