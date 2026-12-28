@@ -41,9 +41,22 @@ with named scalar inputs and a clear static signature. It rejects sensitive
 fields, duplicate cases and invalid companions. The source limit is 1 MiB
 and the version 1 companion limit is 64 KiB. For existing files, the edit
 shows only the inserted bytes and their zero-based offset. Earlier cases
-keep their exact bytes. Hug rechecks the script, companion and adjacent stub before running
-and saving. For an inline signature with an adjacent stub, skip **RUN**.
-Direct Python assertions cannot verify adapter checks added by that stub.
-Save the case, then use `hug test TARGET --interfaces` with a fixture
-referencing its name. Authoring from stub-only input types is unsupported. Restart if either changes. Avoid simultaneous writers during the
-final replacement. Use [fixtures](fixtures.md) for explicit adapter checks.
+keep their exact bytes. Hug rechecks the script, companion and adjacent
+stub before running and saving. Restart if any changes. Avoid simultaneous
+writers during the final replacement.
+
+## Use a list or a signature from a stub
+
+Follow the [structured example walkthrough](example-authoring.md) for
+`list[str]` inputs, JSON results and seven-adapter replay. A matching
+adjacent `parcel.pyi` can supply simple missing input annotations. For
+example, pair `def quote(weight): ...` in Python with
+`def quote(weight: float) -> float: ...` in the stub. Keep parameter
+names, kinds and default presence identical.
+
+With an adjacent stub, enter `SUITE Domestic` to save an interface fixture.
+Choose `ALL` for all seven adapters. **RUN** previews one in-memory HTTP
+call. Use `hug test parcel.py:quote --interfaces` to replay the selected
+[fixture checks](fixtures.md). If you keep a scalar companion instead,
+skip **RUN** when a stub is present. Direct Python replay cannot verify
+the adapter checks added by the stub.
