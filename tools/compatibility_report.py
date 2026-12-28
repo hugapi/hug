@@ -539,6 +539,8 @@ def rendered(pair):
             ),
             ("native_supplement", "Native supplement"),
             ("combined_native", "Native combined"),
+            ("web_supplement", "Chromium supplement"),
+            ("combined_web", "Chromium combined"),
         ):
             if key not in item.data:
                 continue
@@ -554,7 +556,7 @@ def rendered(pair):
                     sum(r["status"] == "unmeasured" for r in rows),
                 ]
             )
-            if key != "combined_native":
+            if key not in ("combined_native", "combined_web"):
                 detail.extend(
                     [label, host, r["module"], r["symbol"], r["status"]] for r in rows
                 )

@@ -163,6 +163,18 @@ class CompatibilityReport(unittest.TestCase):
         self.assertIn("read-only", page)
         self.assertNotIn("2/3 matched", page)
 
+    def test_combined_browser_journeys_do_not_duplicate_details(self):
+        row = {"module": "extra", "symbol": "concat", "status": "passed"}
+        data = {
+            "web_supplement": {"rows": [row]},
+            "combined_web": {"rows": [row, dict(row, module="other")]},
+        }
+        page = self.build("--rendered", "trial", self.write("hosts.json", data))
+        self.assertIn("Chromium supplement", page)
+        self.assertIn("Chromium combined", page)
+        self.assertIn("2/2", page)
+        self.assertEqual(page.count(">concat</td>"), 1)
+
     def test_rendered_retries_do_not_erase_interruptions(self):
         rows = [
             {"module": "x", "symbol": "a", "status": "blocked"},
