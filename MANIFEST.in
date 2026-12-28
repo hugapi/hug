@@ -33,5 +33,6 @@ include research/authoring/*.hug.toml
 include research/board-example/post.json
 include research/usability/scores.csv
 global-exclude __pycache__ *.py[cod]
+include examples/postcards/file.pyi
 include examples/workshop_schedule/hug.layout.toml
 recursive-include python/hug/_typeshed *.pyi
