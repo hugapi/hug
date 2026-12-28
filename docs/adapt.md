@@ -1,0 +1,143 @@
+# Turn a library function into your own app
+
+Start in an empty folder with Hug and `idna` installed in the same Python
+environment. Inspect a public function and try it directly if you trust
+the package. You can stop here if its interface suits you.
+
+```sh
+hug inspect idna.encode
+hug run idna.encode --trust-library example.com
+hug tui idna.encode
+```
+
+## Keep the inputs you need
+
+To give someone a domain converter that returns text, preview a wrapper.
+Read its signature, defaults and return expression. Saving creates one
+ordinary Python file in this folder. Neither command imports the selected
+library to inspect it or calls the function.
+
+```sh
+hug adapt idna.encode --preview
+hug adapt idna.encode
+hug inspect idna_encode.py:encode
+```
+
+The default filename replaces dots with underscores and adds `.py`.
+Use `--output domains.py` to choose a new file in an existing directory.
+Existing files and destination links are refused. Preview and save each
+read the current declarations. Check the saved file again if dependencies
+or stubs changed between commands.
+
+The wrapper imports `encode` from the public `idna` package inside the
+function. For this operation it takes text and decodes the ASCII bytes
+returned by the library. To offer just one field, replace the generated
+function with this smaller version. Leaving out the other arguments uses
+the library defaults.
+
+```python
+def encode(domain: str) -> str:
+    """Convert a domain name to ASCII."""
+    from idna import encode as to_ascii
+
+    return to_ascii(domain.strip()).decode("ascii")
+```
+
+Review the package, import path, data returned and possible effects
+before launching. The generated function runs with your account's access.
+It uses ordinary Python imports in the environment where you run it.
+It does not pin the library version, grant permission to publish an
+operation or enforce the explorer's execution restrictions.
+
+```sh
+hug run idna_encode.py:encode bücher.org
+hug ui .
+hug design .
+```
+
+Expect `xn--bcher-kva.org`. Close each window before moving on.
+The last step needs [Studio](studio-trial.md). Open the project folder
+and choose the local function to customize its presentation. You can
+also keep editing the file directly.
+
+## Record an example and share
+
+Run `hug example idna_encode.py:encode`. Name the example `Domain`, enter
+`"bücher.org"` including quotes, then `"xn--bcher-kva.org"` for the
+expected result. If you kept the original generated signature, press
+Enter for each optional switch before entering the expected result.
+Use only public test data. After reviewing the script, enter `RUN` to
+try it, `APPROVE` for the expected result and `SAVE` for the companion file.
+See [example authoring](save-example.md) for the review steps.
+
+```sh
+hug test idna_encode.py:encode --example Domain
+hug build idna_encode.py:encode --output domains.hug
+hug install domains.hug --inspect
+hug install domains.hug --to Domains
+./Domains/launch run bücher.org
+```
+
+The last two commands let you rehearse receiving the app on Linux.
+Review the [source bundle](application-sharing.md) before sharing it.
+Tell the recipient which versions of Hug and `idna` you used. The bundle
+contains the source and matching example. The recipient supplies the
+Python environment and dependencies.
+
+## What to review in other wrappers
+
+Try `hug adapt statistics.mean`, then
+`hug run statistics_mean.py:mean '[10,20,30]'`. The generated function
+takes JSON text, decodes it and passes the collection to Python. Add your
+own size, shape and domain checks before sharing.
+
+* The header records the selected signature and review notes. The first
+  paragraph of the library documentation becomes the docstring. Compare
+  overloads with `hug inspect`. Only one signature is used.
+* Scalar inputs, string literal choices and simple defaults are preserved
+  where possible. Unknown required inputs can start as text. Complex
+  defaults, sentinel expressions and arbitrary keyword options stay in
+  the library. Review omitted parameters before relying on their defaults.
+* Byte inputs use UTF-8. Byte results normally become hexadecimal text.
+  Common dates and times use ISO text and decimals keep their precision as text.
+  Annotated iterators and generators yield at most the first 100 items
+  in the wrapper. Iteration can have effects. The count does not bound
+  time, memory or the size of each item.
+* An unknown result, a constructor or a structured object may need an
+  explicit return expression such as `return result.name`. Choose which
+  fields are appropriate to expose. Check async behavior, aliases and
+  custom types against the actual package.
+* For an instance method, write the object construction and lifetime
+  yourself. Missing signatures, private inputs and existing authored
+  surfaces may require a stub or a hand-written function. A generated
+  draft does not establish that Hug can run every input or render every
+  result.
+
+## When text is the wrong input
+
+For a library with no annotations, even a successful run can give the
+wrong answer. If `hug adapt more_itertools.first --preview` shows
+`iterable: str` and forwards the text unchanged, the first item of
+`'[4,5]'` is the character `[`. To accept a JSON array instead, save the
+draft and replace its function with this version.
+
+```python
+def first(iterable: str):
+    """Return the first item of a nonempty JSON array."""
+    import json
+    from more_itertools import first as first_item
+
+    items = json.loads(iterable)
+    if not isinstance(items, list) or not items:
+        raise ValueError("Enter a nonempty JSON array.")
+    return first_item(items)
+```
+
+Check `hug run more_itertools_first.py:first '[4,5]'` returns `4`.
+Try `'[]'` as well. The function should reject it.
+
+For a result that needs conversion, edit the return expression in the
+draft. With `packaging.version.parse`, use `return str(_call(version))`
+for normalized version text. With `tomlkit.parse`, use
+`return _call(string).unwrap()` for plain data. Check the fields you
+intend to share and test representative nested values.
