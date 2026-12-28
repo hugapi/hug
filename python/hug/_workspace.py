@@ -39,7 +39,7 @@ def _save(message, response):
     if not response.get("source") or response.get("digest") != message.get("digest"):
         return _error("Preview the current Python before saving.")
     if Path(filename).stem in re.findall(
-        r"^import ([a-zA-Z][a-zA-Z0-9_]*)", response["source"], re.MULTILINE
+        r"^(?:from|import) ([a-zA-Z][a-zA-Z0-9_]*)", response["source"], re.MULTILINE
     ):
         return _error("Choose a filename that does not shadow an imported module.")
     try:
@@ -112,9 +112,11 @@ class Workspace:
             )
         try:
             try:
-                saving = message.get("op") == "save"
+                saving = message.get("op") in ("save", "save_function")
                 data = _encode(
                     {"op": "source", "prefix": message.get("prefix", False)}
+                    if message.get("op") == "save"
+                    else dict(message, op="function_preview")
                     if saving
                     else message
                 )
@@ -234,6 +236,20 @@ def _dispatch(session, objects, message):
         reply["history"] = session.history()
     elif op == "suggestions":
         reply["suggestions"] = session.suggestions(token, message.get("name"))
+    elif op in ("function_options", "function_preview"):
+        from ._objects import IncompleteSource
+        from ._workflow_function import draft
+
+        try:
+            source = session.source()
+        except IncompleteSource:
+            return _error(
+                "History includes a failed call. Use Export Python to recover earlier steps."
+            )
+        try:
+            reply.update(draft(source, message))
+        except ValueError as exc:
+            return _error(str(exc))
     elif op == "source":
         from ._objects import IncompleteSource
 

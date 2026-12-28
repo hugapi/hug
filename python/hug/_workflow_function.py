@@ -1,0 +1,144 @@
+"""Turn a reviewed session script into a single editable, ordinary function."""
+
+import ast
+import hashlib
+import textwrap
+
+from ._adapt import _result
+from ._objects import _public
+
+_PROJECTIONS = ("raw", "text", "image", "records", "columns", "array", "items", "field")
+
+
+def _literals(node, path):
+    if isinstance(node, (ast.List, ast.Tuple)):
+        for i, item in enumerate(node.elts):
+            yield from _literals(item, f"{path}[{i}]")
+    elif isinstance(node, ast.Dict):
+        for key, item in zip(node.keys, node.values):
+            yield from _literals(item, f"{path}[{key.value!r}]")
+    elif isinstance(node, ast.UnaryOp) and isinstance(node.op, ast.USub):
+        if isinstance(node.operand, ast.Constant) and type(node.operand.value) in (
+            int,
+            float,
+        ):
+            yield node, path, -node.operand.value
+    elif isinstance(node, ast.Constant) and type(node.value) in (int, str, float, bool):
+        yield node, path, node.value
+
+
+def _plan(source):
+    names, assignments, inputs = set(), [], {}
+    for stmt in ast.parse(source).body:
+        if isinstance(stmt, ast.Import) and not assignments:
+            names.update(alias.name.partition(".")[0] for alias in stmt.names)
+            continue
+        if not isinstance(stmt, ast.Assign) or not isinstance(stmt.value, ast.Call):
+            raise ValueError(  # noqa: TRY004 - unsupported operation in a valid script
+                "This history needs an explicit replay stop. Review Export Python instead."
+            )
+        label = stmt.targets[0].id
+        names.add(label)
+        assignments.append(stmt)
+        args = [(f"argument {i}", node) for i, node in enumerate(stmt.value.args, 1)]
+        args.extend((k.arg, k.value) for k in stmt.value.keywords)
+        for key, arg in args:
+            for node, path, value in _literals(arg, key):
+                if len(inputs) >= 100 or len(repr(value)) > 256:
+                    continue
+                inputs[str(len(inputs) + 1)] = (node, f"{label} · {path}", value)
+    if not assignments:
+        raise ValueError("Run a call first, then choose Save as function.")
+    return names, assignments, inputs
+
+
+def draft(source, message):
+    """Only accept source freshly rendered by ObjectSession, never client Python."""
+    revision = hashlib.sha256(source.encode()).hexdigest()
+    names, assignments, inputs = _plan(source)
+    labels = [stmt.targets[0].id for stmt in assignments]
+    if message["op"] == "function_options":
+        return {
+            "options": {
+                "revision": revision,
+                "results": labels,
+                "projections": list(_PROJECTIONS),
+                "inputs": [
+                    {
+                        "id": key,
+                        "label": label,
+                        "default": repr(value),
+                        "type": type(value).__name__,
+                    }
+                    for key, (_, label, value) in inputs.items()
+                ],
+            }
+        }
+    if message.get("revision") != revision:
+        raise ValueError("History changed. Choose Save as function again.")
+    name = message.get("name")
+    if not _public(name) or name in names or name in ("str", "int", "float", "bool"):
+        raise ValueError("Choose a distinct public function name.")
+    names.add(name)
+    parameters = message.get("parameters", {})
+    if type(parameters) is not dict or len(parameters) > 32:
+        raise ValueError("Choose up to 32 function inputs.")
+    result = message.get("result")
+    projection = message.get("projection")
+    if result not in labels or projection not in _PROJECTIONS:
+        raise ValueError("Choose a recorded result and return format.")
+    field = message.get("field") if projection == "field" else None
+    if projection == "field" and not _public(field):
+        raise ValueError("Choose a public field name.")
+    notes = []
+    annotation, expression = _result("", notes, None, projection, field)
+    lines = source.split("\n")
+    params = []
+    # AST columns are UTF-8 byte offsets. Replace from the right so that every
+    # other literal retains its original location, including repeated values.
+    edits = []
+    for key in sorted(parameters.keys() & inputs.keys(), key=int):
+        param = parameters[key]
+        if not _public(param) or param in names:
+            raise ValueError(
+                "Use distinct public input names, separate from modules and results."
+            )
+        names.add(param)
+        node, _, value = inputs[key]
+        params.append(f"{param}: {type(value).__name__} = {value!r}")
+        edits.append((node.lineno - 1, node.col_offset, node.end_col_offset, param))
+    if len(params) != len(parameters):
+        raise ValueError("Choose literals from this history.")
+    for row, start, end, param in sorted(edits, reverse=True):
+        line = lines[row].encode()
+        lines[row] = (line[:start] + param.encode() + line[end:]).decode()
+    # Keep all per-operation review comments inside the function.
+    split = next(i for i, line in enumerate(lines) if not line.strip())
+    header = lines[:split]
+    if projection == "text":
+        header.append("from builtins import str as _text")
+    if projection == "items":
+        header.append("from itertools import islice as _islice")
+    signature = ", ".join(params)
+    if len(signature) > 60:
+        signature = "\n    " + ",\n    ".join(params) + ",\n"
+    returns = f" -> {annotation}" if annotation else ""
+    body = "\n".join(lines[split + 1 :]).rstrip()
+    generated = "\n".join(
+        [
+            *header,
+            "",
+            "",
+            f"def {name}({signature}){returns}:",
+            '    """Run the recorded steps in order."""',
+            textwrap.indent(body, "    "),
+            *("    # " + note for note in notes),
+            "    return " + expression.format(result),
+            "",
+        ]
+    )
+    ast.parse(generated)
+    return {
+        "source": generated,
+        "digest": hashlib.sha256(generated.encode()).hexdigest(),
+    }
