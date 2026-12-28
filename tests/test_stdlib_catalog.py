@@ -94,3 +94,30 @@ class Example:
         self.assertEqual(
             symbols("collections.abc")["Mapping"]["defined_in"], "_collections_abc"
         )
+
+    def test_stale_override_keeps_source_and_explains_disagreement(self):
+        with tempfile.TemporaryDirectory() as directory:
+            path = Path(directory) / "calendar.pyi"
+            path.write_text("def isleap(x: str, y: str) -> str: ...")
+            with patch.dict("os.environ", HUG_STUB_PATH=directory):
+                result = _stdlib.describe("calendar")
+                leap = next(s for s in result["symbols"] if s["name"] == "isleap")
+                self.assertEqual(leap["source"], "source")
+                self.assertEqual(leap["parameters"][0]["name"], "year")
+                self.assertTrue(any("isleap" in d for d in result["diagnostics"]))
+
+    def test_inventory_skips_linked_files_and_unlisted_packages(self):
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory)
+            (root / "other").mkdir()
+            (root / "other" / "__init__.py").touch()
+            (root / "uuid.py").touch()
+            (root / "calendar.py").symlink_to(root / "uuid.py")
+            with (
+                patch("sysconfig.get_path", return_value=directory),
+                patch("sysconfig.get_config_var", return_value=None),
+            ):
+                catalog = _stdlib._catalog.__wrapped__()
+            self.assertFalse(catalog["calendar"]["available"])
+            self.assertTrue(catalog["uuid"]["available"])
+            self.assertNotIn("other", catalog)
