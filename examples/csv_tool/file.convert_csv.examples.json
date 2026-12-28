@@ -1,0 +1,11 @@
+{
+  "version": 1,
+  "cases": [
+    {
+      "id": "Roster",
+      "name": "Roster",
+      "inputs": {"text": "039;\"Pine, Ltd.\"", "source": "semicolon", "target": "comma"},
+      "expectation": {"kind": "returns", "value": "039,\"Pine, Ltd.\""}
+    }
+  ]
+}

@@ -73,3 +73,21 @@ public guidance. You can also try `hug web convert_csv` with the general
 converter's comma input and tab output defaults. Its eight-row editor
 comes from `file.hug.toml`. Use the wrapper when you want
 field corrections for malformed rows.
+
+## Count records before importing
+
+Try this Bash command for a file with a header. The report keeps the
+header in the output and counts one data record. Leave off `--sheet.header`
+to count both. A quoted newline stays inside its record. Blank records count.
+
+```bash
+hug run prepare_export --sheet.text $'code;name\n001;Oak' --sheet.source semicolon --sheet.header
+```
+
+To make headers the default for a regular supplier, change
+`header: bool = False` to `header: bool = True` in report.py and rerun
+without the flag. Use `--no-sheet.header` for an occasional headerless batch.
+
+For a public regression case, review and run `hug test convert_csv --example Roster`.
+The [three application walkthroughs](../../docs/real-applications.md)
+also exercise this case through a local MCP client and six other adapters.

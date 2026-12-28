@@ -1,0 +1,6 @@
+{
+  "version": 1,
+  "cases": [
+    {"example": "Roster", "adapters": ["python", "cli", "tui", "flutter", "flutter_web", "http", "mcp"]}
+  ]
+}

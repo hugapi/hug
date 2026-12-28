@@ -55,8 +55,9 @@ class ReferenceApps(unittest.TestCase):
             self.fail(errors.read_text(errors="replace"))
 
     def test_export_keeps_quoted_records_and_existing_examples(self):
-        for name in ("file.py", "report.py", "file.hug.toml"):
-            shutil.copy(EXAMPLES / "csv_tool" / name, self.root)
+        shutil.copytree(EXAMPLES / "csv_tool", self.root, dirs_exist_ok=True)
+        self.command(HUG, "test", "convert_csv", "--example", "Roster")
+        self.command(HUG, "test", "convert_csv", "--interfaces", "--plan")
         self.assertIn("2 examples, 0 failed", self.command(HUG, "test", "convert_csv"))
         value = self.command(
             HUG,
@@ -70,6 +71,11 @@ class ReferenceApps(unittest.TestCase):
         self.assertEqual(
             json.loads(value), {"rows": 2, "csv": '001,"Oak, Inc."\r\n002,"two\nlines"'}
         )
+        for text, count in (("", 0), ("code", 0), ("code\n001\n\n", 2)):
+            result = self.command(
+                HUG, "run", "prepare_export", "--sheet.text", text, "--sheet.header"
+            )
+            self.assertEqual(json.loads(result)["rows"], count)
         self.assertIn(
             "sheet.source",
             self.command(
