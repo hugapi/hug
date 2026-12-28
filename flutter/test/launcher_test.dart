@@ -26,6 +26,13 @@ void main() {
                   ],
                 },
               };
+            case 'catalog':
+              return {
+                'workspace': true,
+                'modules': [
+                  {'name': 'math', 'kind': 'extension'},
+                ],
+              };
             case 'describe':
               return {
                 'name': 'math',
@@ -81,6 +88,19 @@ void main() {
     await tester.tap(target);
     await tester.pumpAndSettle();
   }
+
+  testWidgets('returning to the library focuses the existing search field', (
+    tester,
+  ) async {
+    await open(tester, 1280);
+    await tap(tester, 'Launcher');
+    await tap(tester, 'Python standard library');
+    final search = tester.widget<TextField>(
+      find.widgetWithText(TextField, 'Search modules'),
+    );
+    expect(search.focusNode!.hasFocus, isTrue);
+    expect(calls.last, {'action': 'catalog', 'target': 'stdlib'});
+  });
 
   testWidgets('narrow direct form keeps launcher and inert examples', (
     tester,

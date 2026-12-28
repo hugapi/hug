@@ -112,6 +112,10 @@ def check_web(hug):
         expect(page.get_by_role("group", name="Result\n30")).to_be_attached()
         assert actions == ["open", "describe", "describe", "run"]
         click(page, "Modules")
+        expect(editor("Search symbols")).to_have_count(0)
+        # The removed toolbar button used to steal focus one frame later.
+        frames(page)
+        expect(editor("Search modules")).to_be_focused()
         baseline = len(actions)
         click(page, "Try pathlib.PurePath")
         expect(editor("args")).to_have_value('["reports", "trial.csv"]')

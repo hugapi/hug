@@ -687,6 +687,8 @@ class _LibraryExplorerState extends State<LibraryExplorer>
     });
     if (data['module'] case String name when name.isNotEmpty) {
       await _describe(name);
+    } else if (error == null) {
+      _focus(moduleSearch);
     }
   }
 
@@ -818,22 +820,25 @@ class _LibraryExplorerState extends State<LibraryExplorer>
                 final split = box.maxWidth >= 700;
                 final showModules = module == null || wide;
                 final showSymbols = module != null && (symbol == null || split);
+                // Traverse a whole pane before the next. The default reading
+                // order otherwise interleaves rows across all three columns.
                 return Row(
                   crossAxisAlignment: CrossAxisAlignment.stretch,
                   children: [
                     if (showModules)
                       SizedBox(
                         width: split ? (wide ? 270 : 290) : box.maxWidth,
-                        child: _index(true),
+                        child: FocusTraversalGroup(child: _index(true)),
                       ),
                     if (showModules && split) const VerticalDivider(width: 1),
                     if (showSymbols)
                       SizedBox(
                         width: split ? 280 : box.maxWidth,
-                        child: _index(false),
+                        child: FocusTraversalGroup(child: _index(false)),
                       ),
                     if (showSymbols && split) const VerticalDivider(width: 1),
-                    if (symbol != null || split) Expanded(child: _detail()),
+                    if (symbol != null || split)
+                      Expanded(child: FocusTraversalGroup(child: _detail())),
                   ],
                 );
               },

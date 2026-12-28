@@ -478,17 +478,35 @@ void main() {
   testWidgets('first optional constructor field stays in the main form', (
     tester,
   ) async {
+    await tester.binding.setSurfaceSize(const Size(1280, 812));
+    addTearDown(() => tester.binding.setSurfaceSize(null));
     await open(tester, direct: true, workspace: true);
     await tapLabel(tester, 'Range.pick');
     expect(focused(tester, 'start'), isTrue);
     expect(find.text('new.seed'), findsOneWidget);
     expect(find.text('new.mode'), findsNothing);
     expect(find.text('More options (1)'), findsOneWidget);
-    await tester.enterText(find.byType(TextField).last, 'seed');
+    for (final (field, value) in [
+      ('start', '3'),
+      ('end', '5'),
+      ('new.seed', 'seed'),
+    ]) {
+      if (field != 'start') {
+        await tester.sendKeyEvent(LogicalKeyboardKey.tab);
+        await tester.pumpAndSettle();
+      }
+      expect(focused(tester, field), isTrue);
+      tester.testTextInput.enterText(value);
+      await tester.pumpAndSettle();
+    }
     expect(calls.length, 2);
     await runShortcut(tester);
     await tester.pumpAndSettle();
-    expect(calls.last['values'], {'start': '', 'end': '', 'new.seed': 'seed'});
+    expect(calls.last['values'], {
+      'start': '3',
+      'end': '5',
+      'new.seed': 'seed',
+    });
   });
 
   testWidgets('Modules returns focus without reusing its button for Objects', (
