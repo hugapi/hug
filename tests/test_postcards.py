@@ -116,3 +116,54 @@ class Postcards(unittest.TestCase):
                 self.assertTrue(drill["planned"](plan, "example"), plan)
                 run = check(self.folder, target)
                 self.assertTrue(drill["matches"](run, plan["report"]["revision"]), run)
+
+    @unittest.skipUnless(FULL, "requires curses, Flutter, MCP, idna and Pillow")
+    def test_owned_image_session_agrees_across_interfaces(self):
+        from hug._objects import ObjectSession
+        from hug._workflow_function import draft
+
+        session = ObjectSession()
+        original = session.call(
+            "PIL.Image", "new", ["RGB", [40, 30], "red"], {}, approval="once"
+        )
+        session.invoke(original, "resize", [[16, 12]], {}, approval="once")
+        source = session.source()
+        options = draft(source, {"op": "function_options"})["options"]
+        width = next(
+            p for p in options["inputs"] if p["label"] == "result_2 · argument 1[0]"
+        )
+        generated = draft(
+            source,
+            {
+                "op": "function_preview",
+                "revision": options["revision"],
+                "name": "sample",
+                "parameters": {width["id"]: "width"},
+                "projection": "image",
+                "result": "result_2",
+            },
+        )["source"]
+        path = self.folder / "app.py"
+        path.write_text(generated)
+        fixture = {
+            "version": 1,
+            "cases": [
+                {
+                    "name": "Small",
+                    "inputs": {"width": 7},
+                    "expect": ["RGB", [7, 12], [255, 0, 0]],
+                    "adapters": list(drill["EVIDENCE"]),
+                }
+            ],
+        }
+        (self.folder / "app.sample.hug.json").write_text(json.dumps(fixture))
+        target = "app.py:sample"
+        before = check(self.folder, target)
+        revision = before["report"]["revision"]
+        self.assertTrue(drill["matches"](before, revision), before)
+        path.write_text(generated.replace("'red'", "'blue'"))
+        changed = check(self.folder, target)
+        self.assertTrue(drill["matches"](changed, revision, broken=True), changed)
+        path.write_text(generated)
+        restored = check(self.folder, target)
+        self.assertTrue(drill["matches"](restored, revision), restored)

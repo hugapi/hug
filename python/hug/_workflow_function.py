@@ -124,6 +124,16 @@ def draft(source, message):
         signature = "\n    " + ",\n    ".join(params) + ",\n"
     returns = f" -> {annotation}" if annotation else ""
     body = "\n".join(lines[split + 1 :]).rstrip()
+    if projection == "image":
+        # Public JSON arrays compare to Python lists in a seven-adapter fixture.
+        # A grayscale pixel remains an integer. An empty image has no sample.
+        header.append("import builtins as _builtins")
+        body += (
+            f"\n_pixel = {result}.getpixel((0, 0)) if {result}.width and {result}.height else None"
+            "\nif _builtins.type(_pixel) is _builtins.tuple:"
+            "\n    _pixel = [*_pixel]"
+        )
+        expression = "[{0}.mode, [*{0}.size], _pixel]"
     generated = "\n".join(
         [
             *header,
