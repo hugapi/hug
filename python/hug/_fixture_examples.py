@@ -39,7 +39,8 @@ def prepare(path, name, cli, selection):
         origins.append(example["source"])
     if not cases:
         raise ValueError(
-            "Declare a public @hug.example or companion case with a returns expectation."
+            "Declare a public @hug.example or companion case with a returns expectation. "
+            "To replay a saved SUITE fixture, use --interfaces without --examples."
         )
     fixture = {
         "version": 1,

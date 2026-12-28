@@ -109,6 +109,32 @@ independent JSON result for all chosen adapters. To try a regression,
 change the count to `len(labels) + 1` in the function, repeat the tests,
 then restore the original and run them again.
 
+## Test a generated wrapper
+
+With Humanize installed alongside Hug, start in an empty directory.
+Generate a wrapper and read the Python file before authorizing a run.
+
+```sh
+hug adapt humanize.intcomma --output invoices.py
+hug example invoices.py:intcomma
+```
+
+Use `SUITE Demo` as the name, enter `"1234"` for value, leave ndigits
+blank and supply `"1,234"` as your expected result. Choose `ALL`.
+Review the proposed example, then use `RUN`, `APPROVE` and `SAVE`
+as separate decisions. Reopen with the same command and `OPEN Demo`.
+
+```sh
+hug test invoices.py:intcomma --interfaces --plan
+hug test invoices.py:intcomma --interfaces
+```
+
+These commands read the interface fixture. Adding `--examples all`
+selects a different source of expectations, the public decorator and
+companion catalog. A suite can test an exact Unicode result such as
+`"1.234,50\u00a0€"` for a German currency label. The nonbreaking space
+is significant.
+
 ## Choosing a format
 
 - A [scalar example](save-example.md) normally goes in the separate
@@ -119,8 +145,10 @@ then restore the original and run them again.
   by an adjacent stub selects the interface fixture automatically. These
   cases are available through `OPEN` and `--interfaces`. They do not
   populate static documentation, forms or MCP schemas.
-- Use named `str`, `int`, `float`, `bool` or `list[str]` inputs. Omit an
-  optional value with Enter. Repeated CLI flags require a nonempty list.
+- Use named `str`, `int`, `float`, `bool`, string `Literal` or `list[str]`
+  inputs. For scalar or choice fields that allow `None`, enter JSON
+  `null` to supply it. Press Enter to omit an optional argument and use
+  its Python default. Repeated CLI flags require a nonempty list.
   Use JSON results with public identifier keys and up to twelve levels
   of nesting. Booleans are distinct from numbers. File inputs, private
   fields, providers and registered endpoints are outside this workflow.
