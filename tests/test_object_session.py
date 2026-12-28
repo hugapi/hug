@@ -1,7 +1,10 @@
 import subprocess
 import sys
+import threading
 import unittest
+from concurrent.futures import ThreadPoolExecutor
 from importlib.util import find_spec
+from unittest.mock import patch
 
 from hug._objects import ObjectSession, Ref
 
@@ -134,3 +137,140 @@ class ObjectTests(unittest.TestCase):
         self.assertFalse(s.source().strip())
         with self.assertRaises(ValueError):
             s.value(alias)
+
+    def test_static_inspection_and_approved_property(self):
+        t = self.call(__name__, "Probe")
+        self.assertIn("same", self.session.members(t))
+        self.assertNotIn("computed", self.session.members(t))
+        self.assertNotIn("password", self.session.members(t))
+        self.assertNotIn("_private", self.session.members(t))
+        with self.assertRaises(ValueError):
+            self.invoke(t, "computed")
+        self.assertEqual(self.session.value(t).count, 0)
+        answer = self.call("builtins", "getattr", Ref(t), "computed")
+        self.assertEqual(self.session.value(answer), 42)
+        self.assertEqual(self.session.value(t).count, 1)
+        same = self.invoke(t, "same")
+        self.assertIs(self.session.value(t), self.session.value(same))
+        self.session.release(t)
+        self.assertEqual(self.session.value(same).count, 1)
+
+    def test_failed_mutation_blocks_inaccurate_export(self):
+        t = self.call(__name__, "Probe")
+        with self.assertRaisesRegex(RuntimeError, "may have changed") as failure:
+            self.invoke(t, "fail")
+        self.assertNotIn("private detail", str(failure.exception))
+        self.assertEqual(self.session.value(t).count, 1)
+        with self.assertRaisesRegex(RuntimeError, "Reset"):
+            self.session.source()
+        self.session.reset()
+        self.assertFalse(self.session.source().strip())
+
+    def test_approval_scope_and_replacement(self):
+        s = self.session
+        t = self.call(__name__, "Probe")
+        other = self.call(__name__, "Probe")
+        s.invoke(t, "same", [], {}, approval="session")
+        s.invoke(t, "same", [], {})
+        with self.assertRaises(PermissionError):
+            s.invoke(other, "same", [], {})
+        with self.assertRaises(PermissionError):
+            s.invoke(t, "fail", [], {})
+        with (
+            patch.object(Probe, "same", Probe.fail),
+            self.assertRaises(PermissionError),
+        ):
+            s.invoke(t, "same", [], {})
+        self.assertEqual(s.value(t).count, 0)
+        with self.assertRaises(PermissionError):
+            s.invoke(t, "same", [], {})
+        s.call("math", "sqrt", [9], {}, approval="session")
+        with (
+            patch.dict(sys.modules, {"math": None}),
+            self.assertRaises(PermissionError),
+        ):
+            s.call("math", "sqrt", [4], {})
+        s.reset()
+        with self.assertRaises(PermissionError):
+            s.call("math", "sqrt", [4], {})
+
+    def test_denials_before_execution(self):
+        with self.assertRaisesRegex(ValueError, "dependencies"):
+            self.call("missing_hug_object_dependency", "create")
+        with self.assertRaises(ValueError):
+            self.call("builtins", "dict", user={"password": "hidden"})
+        with self.assertRaises(ValueError):
+            self.call(__name__, "login", "hidden")
+        with self.assertRaises(ValueError):
+            self.session.call(
+                "builtins", "str", ["hidden"], {}, approval="once", label="x; pass"
+            )
+        with self.assertRaises(TypeError):
+            self.call("builtins", "list", Probe())
+        self.assertFalse(self.session.source().strip())
+
+    def test_limit_and_process(self):
+        s = ObjectSession(limit=1)
+        first = s.call("builtins", "list", [], {}, approval="once")
+        with (
+            patch("hug._objects.os.getpid", return_value=-1),
+            self.assertRaises(RuntimeError),
+        ):
+            s.value(first)
+        s.release(first)
+        with self.assertRaisesRegex(RuntimeError, "limit"):
+            s.call("builtins", "list", [], {}, approval="once")
+        s.reset()
+        s.call("builtins", "list", [], {}, approval="once")
+
+    def test_busy_session_does_not_queue_mutation(self):
+        t = self.call("threading", "Event")
+        event = self.session.value(t)
+        event_wait = event.wait
+        entered = threading.Event()
+        with (
+            patch.object(
+                event, "wait", side_effect=lambda: (entered.set(), event_wait(5))[1]
+            ),
+            ThreadPoolExecutor(1) as pool,
+        ):
+            pending = pool.submit(self.invoke, t, "wait")
+            try:
+                self.assertTrue(entered.wait(5))
+                with self.assertRaisesRegex(RuntimeError, "busy"):
+                    self.invoke(t, "set")
+            finally:
+                event.set()
+            self.assertTrue(self.session.value(pending.result()))
+
+
+def login(password):
+    raise AssertionError("should not execute")
+
+
+class Probe:
+    count = 0
+
+    def __dir__(self):
+        raise AssertionError("no dynamic discovery")
+
+    def __repr__(self):
+        raise AssertionError("no implicit representation")
+
+    def _private(self):
+        return None
+
+    def password(self):
+        return None
+
+    def same(self):
+        return self
+
+    @property
+    def computed(self):
+        self.count += 1
+        return 42
+
+    def fail(self):
+        self.count += 1
+        raise ValueError("private detail")

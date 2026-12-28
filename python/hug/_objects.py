@@ -5,8 +5,10 @@ import keyword
 import math
 import os
 import secrets
+import sys
 import threading
 import types
+from contextlib import contextmanager
 from dataclasses import dataclass
 
 from ._signatures import _sensitive
@@ -51,6 +53,43 @@ def _methods(value):
     return methods
 
 
+def _origin(module):
+    """Record the loaded module's origin without importing it again."""
+    path = vars(module).get("__file__") if module is not None else None
+    if type(path) is not str:
+        return None
+    try:
+        info = os.stat(path)
+    except OSError:
+        return path, None
+    return (
+        path,
+        info.st_dev,
+        info.st_ino,
+        info.st_size,
+        info.st_mtime_ns,
+        info.st_ctime_ns,
+    )
+
+
+@dataclass(eq=False)
+class _Grant:
+    owner: object
+    declaration: object
+    implementation: object
+    code: object
+    origin: tuple | None
+
+    def matches(self, other):
+        return (
+            self.owner is other.owner
+            and self.declaration is other.declaration
+            and self.implementation is other.implementation
+            and self.code is other.code
+            and self.origin == other.origin
+        )
+
+
 class ObjectSession:
     """Own result bindings until release or reset. Calls execute trusted code.
 
@@ -68,6 +107,19 @@ class ObjectSession:
         self._imports = {}
         self._lines = []
         self._names = set()
+        self._uncertain = False
+
+    @contextmanager
+    def _operation(self):
+        self._check()
+        if not self._lock.acquire(blocking=False):
+            raise RuntimeError(
+                "Session busy. Wait for the current operation to finish."
+            )
+        try:
+            yield
+        finally:
+            self._lock.release()
 
     def _check(self):
         if os.getpid() != self._pid:
@@ -82,14 +134,14 @@ class ObjectSession:
         return self._values[token]
 
     def value(self, token):
-        return self._binding(token)[0]
+        with self._operation():
+            return self._binding(token)[0]
 
     def members(self, token):
         return sorted(_methods(self.value(token)))
 
     def release(self, token):
-        self._check()
-        with self._lock:
+        with self._operation():
             self._binding(token)
             del self._values[token]
             for key in list(self._grants):
@@ -97,22 +149,24 @@ class ObjectSession:
                     del self._grants[key]
 
     def revoke(self):
-        self._check()
-        with self._lock:
+        with self._operation():
             self._grants.clear()
 
     def reset(self):
-        self._check()
-        with self._lock:
+        with self._operation():
             self._values.clear()
             self._grants.clear()
             self._imports.clear()
             self._lines.clear()
             self._names.clear()
+            self._uncertain = False
 
     def source(self):
-        self._check()
-        with self._lock:
+        with self._operation():
+            if self._uncertain:
+                raise RuntimeError(
+                    "A failed operation may have changed live objects. Reset before exporting."
+                )
             imports = [f"import {module}" for module in self._imports]
             return "\n".join(imports + [""] + self._lines) + "\n"
 
@@ -157,8 +211,7 @@ class ObjectSession:
         return self._run(token, None, name, args, kwargs, approval, label)
 
     def _run(self, token, module, name, args, kwargs, approval, label):
-        self._check()
-        with self._lock:
+        with self._operation():
             if len(self._lines) >= self._limit:
                 raise RuntimeError("Operation limit reached. Export source and reset.")
             if not _public(name):
@@ -171,7 +224,7 @@ class ObjectSession:
                 raise ValueError(
                     "Use a list of arguments and public, non-sensitive keywords."
                 )
-            key = (token or module, name)
+            key = (token, module, name)
             if approval not in ("once", "session") and not (
                 approval is None and key in self._grants
             ):
@@ -195,27 +248,92 @@ class ObjectSession:
             fields = [expr for _, expr in positional]
             fields.extend(f"{k}={expr}" for k, (_, expr) in named.items())
             if module:
-                receiver = importlib.import_module(module)
+                if (
+                    approval is None
+                    and sys.modules.get(module) is not self._grants[key].owner
+                ):
+                    del self._grants[key]
+                    raise PermissionError("Module changed. Review and approve again.")
+                try:
+                    receiver = importlib.import_module(module)
+                except ModuleNotFoundError:
+                    raise ValueError(
+                        f"Cannot import {module}. Check the package and its dependencies."
+                    ) from None
                 prefix = module
-                target = getattr(receiver, name)
-                revision = target
+                revision = vars(receiver).get(name)
+                origin = receiver
             else:
                 receiver, prefix = self._binding(token)
                 revision = _methods(receiver).get(name)
                 if revision is None:
                     raise ValueError("Select a listed public method.")
-                target = getattr(receiver, name)
-            if approval is None and self._grants[key] is not revision:
+                origin = sys.modules.get(type(receiver).__module__)
+            if approval is None and revision is not self._grants[key].declaration:
                 del self._grants[key]
                 raise PermissionError("Callable changed. Review and approve again.")
+            try:
+                target = getattr(receiver, name)
+            except AttributeError:
+                raise ValueError(
+                    f"Cannot find {prefix}.{name}. Check the selected name."
+                ) from None
             if not callable(target):
                 raise TypeError("Select a callable function, class or method.")
-            result = target(
-                *(value for value, _ in positional),
-                **{k: value for k, (value, _) in named.items()},
+            implementation = target
+            if type(target) is types.MethodType:
+                implementation = target.__func__
+            elif type(target) is type:
+                implementation = target.__init__
+            elif (
+                token
+                and type(target) is types.BuiltinFunctionType
+                and target.__self__ is receiver
+            ):
+                implementation = revision
+            code = (
+                implementation.__code__
+                if type(implementation) is types.FunctionType
+                else None
             )
+            if code is not None:
+                offset = int(type(target) is types.MethodType or type(target) is type)
+                if any(
+                    _sensitive(arg)
+                    for arg in code.co_varnames[
+                        offset : min(code.co_argcount, offset + len(args))
+                    ]
+                ):
+                    raise ValueError(
+                        "Sensitive inputs cannot be recorded in exported Python."
+                    )
+            if approval != "once":
+                if revision is None:
+                    raise PermissionError("Dynamic callables need one-time approval.")
+                grant = _Grant(
+                    receiver, revision, implementation, code, _origin(origin)
+                )
+                if approval is None and not self._grants[key].matches(grant):
+                    del self._grants[key]
+                    raise PermissionError("Callable changed. Review and approve again.")
+            try:
+                result = target(
+                    *(value for value, _ in positional),
+                    **{k: value for k, (value, _) in named.items()},
+                )
+            except Exception as error:  # noqa: BLE001 - arbitrary library errors may expose inputs
+                self._uncertain |= token is not None or any(
+                    type(v) not in (str, bytes, int, float, bool, type(None))
+                    for v, _ in [*positional, *named.values()]
+                )
+                message = f"{prefix}.{name} raised {type(error).__name__}. Check argument types and values."
+                if self._uncertain:
+                    message += (
+                        " Live objects may have changed. Inspect before continuing."
+                    )
+                raise RuntimeError(message) from None
             if approval == "session":
-                self._grants[key] = revision
+                self._grants[key] = grant
             if module:
                 self._imports[module] = None
             self._lines.append(f"{label} = {prefix}.{name}({', '.join(fields)})")
