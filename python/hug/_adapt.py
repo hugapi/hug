@@ -131,7 +131,7 @@ def _control(field, default):
     return field["control"]
 
 
-def _input(field, control, default, notes):
+def _input(field, control, default, notes, tips):
     name = field["name"]
     hint = field["annotation"].removeprefix("typing.")
     if control == "choice":
@@ -150,7 +150,20 @@ def _input(field, control, default, notes):
         kind = type(default).__name__
     kind = kind or "str"
     if hint not in (kind, f"{kind} | None", f"Optional[{kind}]"):
-        notes.append(f"Review {name} as {kind} against the library signature.")
+        alternatives = (field.get("resolved") or hint).split(" | ")
+        if (
+            kind == "str"
+            and (field["required"] or default is None)
+            and (
+                control == "auto" or {"int", "bool", "float"}.intersection(alternatives)
+            )
+        ):
+            tips.append(
+                f"{name} stays text. If you need JSON values like 3 or [1,2], "
+                f"add --json-input {name}."
+            )
+        else:
+            notes.append(f"Review {name} as {kind} against the library signature.")
     return kind, name
 
 
@@ -182,7 +195,7 @@ def _include_converter(rule, helpers):
             ) from error
 
 
-def _arguments(module, form, notes, helpers, json_inputs, *, prefix=""):
+def _arguments(module, form, notes, helpers, json_inputs, tips, *, prefix=""):
     fields = form["parameters"]
     # Explorer can leave out defaulted Python-only controls. Detect gaps
     # before forwarding anything positionally, including *args.
@@ -254,7 +267,7 @@ def _arguments(module, form, notes, helpers, json_inputs, *, prefix=""):
                 raw = f"_json.loads({name})"
             kind, value = "str", f"{rule.__name__}({raw})"
         else:
-            kind, value = _input(dict(field, name=name), control, default, notes)
+            kind, value = _input(dict(field, name=name), control, default, notes, tips)
         if mode == "VAR_POSITIONAL":
             if omitted_positional:
                 raise ValueError("Write an explicit wrapper for variadic defaults.")
@@ -328,7 +341,6 @@ def _result(hint, notes, byte_format, result, field):
         )
         return "", "[item for item in _islice({}, 100)]"
     if hint not in {"int", "float", "str", "bool", "None"}:
-        notes.append("Review the result shape and select the fields to return.")
         hint = ""
     return hint, "{}"
 
@@ -349,6 +361,7 @@ def _render(
     field=None,
     json_inputs=(),
     required_only=False,
+    tips=None,
 ):
     if len(json_inputs) != len(set(json_inputs)):
         raise ValueError("Specify each JSON input once.")
@@ -357,6 +370,8 @@ def _render(
     target = f"{module}.{symbol}"
     owner, _, name = symbol.rpartition(".")
     notes = []
+    if tips is None:
+        tips = []
     if form["reason"]:
         notes.append(ascii(form["reason"]))
     if form["overloads"]:
@@ -391,10 +406,10 @@ def _render(
         while any(prefix + p["name"] in method_names for p in receiver["parameters"]):
             prefix += "new_"
         params, init = _arguments(
-            module, receiver, notes, helpers, json_inputs, prefix=prefix
+            module, receiver, notes, helpers, json_inputs, tips, prefix=prefix
         )
         inputs, args = _arguments(
-            module, dict(form, parameters=fields), notes, helpers, json_inputs
+            module, dict(form, parameters=fields), notes, helpers, json_inputs, tips
         )
         if params and inputs:
             if "*" not in params:
@@ -402,11 +417,13 @@ def _render(
             inputs = [p for p in inputs if p != "*"]
         params.extend(inputs)
     else:
-        params, args = _arguments(module, form, notes, helpers, json_inputs)
+        params, args = _arguments(module, form, notes, helpers, json_inputs, tips)
     if json_inputs:
         raise ValueError(
             "Choose a generated parameter for --json-input. Review the signature with --preview."
         )
+    if form["overloads"] and any(" = " in param for param in params):
+        tips.append("Use --required-only to leave optional defaults to the library.")
     change = form.get("receiver_result")
     if change:
         if result or field or byte_format:
@@ -421,11 +438,29 @@ def _render(
         returns, projection = _result(
             form["returns"], notes, byte_format, result, field
         )
+        different_returns = any(
+            variant["returns"] != form["returns"]
+            for variant in form.get("variants", ())
+        )
+        if projection == "{}" and (not returns or different_returns):
+            if different_returns:
+                tips.append(
+                    "Return types vary. Check hug inspect and select with --overload N."
+                )
+            tips.extend(
+                [
+                    "The result passes through unchanged. For non-plain data, choose one option.",
+                    "--result text for str() or --field PUBLIC_NAME for one public attribute.",
+                    "--result array for tolist() or --result columns for to_dict(orient='list').",
+                    "--result items for the first 100 iterable items or --bytes hex for bytes.",
+                    "Check the result type first. Conversions may run code or expose private data.",
+                ]
+            )
     header = [
         f"# Adapted from {target}. Review imports, effects and output before running.",
         "#",
         "# Library signature " + ascii(form["signature"]),
-        *("# " + note for note in notes),
+        *("# " + note for note in notes + tips),
     ]
     if any(": Literal[" in p for p in params):
         header.extend(["from typing import Literal", "", ""])
@@ -523,6 +558,7 @@ def main():
             form = {**form, **variants[args.overload - 1]}
             if form["reason"]:
                 raise ValueError(form["reason"])
+        tips = []
         source = _render(
             module,
             form,
@@ -531,6 +567,7 @@ def main():
             field=args.field,
             json_inputs=args.json_input,
             required_only=args.required_only,
+            tips=tips,
         )
         path = args.output or Path(args.target.replace(".", "_") + ".py")
         if path.suffix != ".py" or path.stem == module.split(".")[0]:
@@ -546,6 +583,12 @@ def main():
         with path.open("x", encoding="utf-8", newline="\n") as output:
             output.write(source)
         print(f"Created {path}. Review the source before running.")
+        if tips:
+            print(
+                f"Review options for {args.target} with --preview before saving again."
+            )
+            for tip in tips:
+                print(f"  {tip}")
         selected = f"{path}:{form['name'].split('.')[-1]}"
         print(f"Inspect with hug inspect {shlex.quote(selected)}")
     except FileExistsError:

@@ -59,6 +59,59 @@ class AdaptTests(unittest.TestCase):
         self.assertEqual(path.read_bytes(), b"# my edits\n")
 
     @unittest.skipIf(os.name == "nt", "symlink privilege varies")
+    def test_fallback_guidance_is_visible_on_preview_and_save(self):
+        preview = self.adapt("builtins.reversed", "--preview")
+        saved = self.command(self.hug, "adapt", "builtins.reversed")
+        for output in (preview, saved):
+            self.assertIn("sequence stays text", output)
+            self.assertIn("--json-input sequence", output)
+            self.assertIn("--result items", output)
+            self.assertIn("100", output)
+            self.assertIn("--result text", output)
+            self.assertIn("--result array", output)
+        self.assertEqual((self.root / "builtins_reversed.py").read_text(), preview)
+        self.assertIn("return _call(sequence)", preview)
+        self.assertNotIn("_json.loads", preview)
+        self.assertNotIn("_islice", preview)
+
+        selected = self.adapt(
+            "builtins.reversed",
+            "--preview",
+            "--json-input",
+            "sequence",
+            "--result",
+            "items",
+        )
+        self.assertNotIn("stays text", selected)
+        self.assertNotIn("--result text", selected)
+        self.assertIn("_json.loads(sequence)", selected)
+        self.assertIn("_islice(_result, 100)", selected)
+        self.assertNotIn("--result", self.adapt("math.sqrt", "--preview"))
+
+    def test_text_control_and_scalar_overload_can_hide_other_shapes(self):
+        module, form = _adapt._select("math.sqrt")
+        value = dict(
+            form["parameters"][0],
+            annotation="Scalar",
+            resolved="str | int",
+            control="text",
+        )
+        form.update(parameters=[value], variants=[{"returns": "Array"}], overloads=2)
+        source = _adapt._render(module, form)
+        self.assertIn("--json-input x", source)
+        self.assertIn("--overload N", source)
+        self.assertIn("--result array", source)
+        self.assertIn("return _call(x)", source)
+        self.assertNotIn(
+            "--json-input", _adapt._render(module, form, json_inputs=["x"])
+        )
+
+    def test_each_opaque_input_has_a_separate_choice(self):
+        source = self.adapt("operator.getitem", "--json-input", "a", "--preview")
+        self.assertNotIn("--json-input a", source)
+        self.assertIn("--json-input b", source)
+        self.assertIn("return _call(_json.loads(a), b)", source)
+
     def test_dangling_link_is_not_followed(self):
         (self.root / "out.py").symlink_to("missing.py")
         self.assertIn(

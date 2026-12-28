@@ -202,7 +202,9 @@ For a library with no annotations, even a successful run can give the
 wrong answer. If `hug adapt more_itertools.first --preview` shows
 `iterable: str` and forwards the text unchanged, the first item of
 `'[4,5]'` is the character `[`. To accept a JSON array instead, save the
-draft and replace its function with this version.
+draft with `hug adapt more_itertools.first --json-input iterable`.
+That decodes JSON but accepts any shape. To require a nonempty array,
+replace its function with this version.
 
 ```python
 def first(iterable: str):
@@ -230,6 +232,30 @@ Selected in-place methods such as `hug adapt builtins.list.sort --construct`
 produce a wrapper returning both `return_value` and the changed `receiver`.
 Edit that wrapper to choose which data to share. The local Explorer limits
 its preview. A generated application returns its own full result.
+
+## Read the generation notes
+
+Preview comments and the save message flag inputs that fall back to
+text. Use the suggested `--json-input NAME` only when the library expects
+a decoded value. Keep dates written as text for a date parser, for example.
+When the result passes through unchanged, check whether the actual value
+can be returned as plain data. A type annotation or a selected overload
+may describe only one of several possible results.
+
+Try these previews with the corresponding libraries installed.
+
+```sh
+hug adapt numpy.sqrt --result text --preview
+hug adapt rich.text.Text --result text --preview
+hug adapt dateutil.parser.parse --result text --preview
+hug adapt pandas.isna --json-input obj --result array --preview
+```
+
+The first three choose display text. The last one checks each element of
+a JSON array. Remove `--preview` to save it, then try
+`hug run pandas_isna.py:isna '[1,null]'`. Expect `[false,true]`.
+Passing the whole input as a string can yield a single `false` instead.
+For a scalar input, check the result type again before using `tolist()`.
 
 ## Decode JSON and select a result
 
