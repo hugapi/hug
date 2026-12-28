@@ -4,6 +4,7 @@ import subprocess
 import sys
 import tempfile
 import unittest
+from contextlib import chdir
 from pathlib import Path
 from unittest.mock import Mock
 
@@ -190,3 +191,46 @@ class TerminalObjects(unittest.TestCase):
         view.clear(s, "revoke")
         view.run(s)
         self.assertEqual(s.confirm_library.call_count, 2)
+
+    def test_function_review_names_operations_and_recovers_from_collision(self):
+        s = self.screen
+        view = self.view("datetime", "date")
+        view.args = [2024, 2, 29]
+        view.run(s)
+        s.ask.return_value = "replace"
+        view.method_choice(s)
+        view.kwargs = {"year": 2028}
+        view.run(s)
+        s.choose.side_effect = [0, 1, 4, 0]
+        s.dialog.return_value = True
+        with tempfile.TemporaryDirectory() as folder, chdir(folder):
+            Path("app.py").write_text("existing")
+            s.ask.side_effect = ["move_date", "year", "app.py", "dates.py"]
+            view.function(s)
+            self.assertEqual(Path("app.py").read_text(), "existing")
+            self.assertTrue(Path("dates.py").is_file())
+            source = Path("dates.py").read_text()
+            self.assertIn("def move_date(year: int = 2028)", source)
+            self.assertIn("result_1.replace(year=year)", source)
+            subprocess.run(
+                [
+                    sys.executable,
+                    "-I",
+                    "-c",
+                    (
+                        "import runpy; f = runpy.run_path('dates.py')['move_date']; "
+                        "assert f() == '2028-02-29' and f(2032) == '2032-02-29'"
+                    ),
+                ],
+                check=True,
+            )
+        choices = s.choose.call_args_list[-1].args[1]
+        self.assertIn("datetime.date", choices[1])
+        self.assertIn("result_1.replace", choices[4])
+        self.assertIn("int", choices[4])
+        review = s.dialog.call_args_list[0].args[1]
+        self.assertIn("repeats all steps", review[0])
+        self.assertIn("defaults", review[1])
+        self.assertIn("    result_2 = result_1.replace(year=year)", review)
+        self.assertEqual(len(view.objects), 2)
+        self.assertIn("Saved dates.py", s.message)

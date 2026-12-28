@@ -560,7 +560,8 @@ class Objects:
         inputs = options["inputs"]
         while inputs:
             choices = [
-                f"{parameters.get(item['id'], 'Fixed')} · {item['label']} = {item['default']}"
+                f"{item['operation']} · {parameters.get(item['id'], 'Fixed')} · "
+                f"{item['label']} = {item['default']} ({item['type']})"
                 for item in inputs
             ]
             choice = s.choose(
@@ -590,17 +591,25 @@ class Objects:
         if not (preview := self.request(s, "function_preview", **plan)):
             return
         if not s.dialog(
-            "Review function · each run repeats all steps",
-            preview["source"].splitlines(),
+            "Review function",
+            [
+                "Each run repeats all steps.",
+                "The file includes fixed values and input defaults.",
+                *preview["source"].splitlines(),
+            ],
             "Choose file",
             info=True,
         ):
             return
-        filename = s.ask("New .py file in launch folder", "app.py", limit=103)
-        if filename and self.request(
-            s, "save_function", **plan, filename=filename, digest=preview["digest"]
+        filename = "app.py"
+        while filename := s.ask(
+            "New .py file in launch folder · Esc cancels", filename, limit=103
         ):
-            s.message = f"Saved {filename}. Review with hug inspect {filename}:{plan['name']} --types"
+            if self.request(
+                s, "save_function", **plan, filename=filename, digest=preview["digest"]
+            ):
+                s.message = f"Saved {filename}. Review with hug inspect {filename}:{plan['name']} --types"
+                return
 
     def render(self, s):
         def action(key, text, callback, *args):
