@@ -127,7 +127,8 @@ supply a successful result.
 
 Reuse requires a public, unregistered function with unambiguous scalar
 inputs. Hug rejects stale or ambiguous examples before executing any case.
-It supplies no credentials or live data. Omitted arguments stay omitted.
+It supplies no credentials or live data. Forms can submit displayed defaults
+for omitted inputs. Other adapters leave those arguments out.
 Forms use decimal text for numbers and keep booleans as booleans. Choose
 Python, CLI, HTTP or MCP for an explicit null input.
 
@@ -170,6 +171,10 @@ Restore 4.50 to recover seven passes.
 | `flutter_web` | The installed web host handles authenticated open and submit requests on a temporary loopback port. |
 | `http` | The in-memory HTTP router returns the expected JSON response. |
 | `mcp` | The SDK calls the selected tool over stdio and receives the expected structured result. |
+
+Before importing the project, `flutter_web` probes the loopback transport
+with an inert session. Allow a local listener on 127.0.0.1 for this probe
+and for each web check. The plan opens no listener.
 
 The three session checks compare the typed result and the returned display
 text. They run without a terminal screen, Dart, a window or a browser.

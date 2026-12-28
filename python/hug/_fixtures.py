@@ -479,10 +479,7 @@ def _ready(adapter):
     probe = {
         "tui": "from hug import tui, _app_session",
         "flutter": "from hug._native_fixture import probe; probe()",
-        "flutter_web": (
-            "from hug._native_fixture import probe; runtime = probe(); "
-            "runtime.web; (runtime.ROOT / 'build/web/index.html').stat()"
-        ),
+        "flutter_web": "from hug._fixture_sessions import probe_web; probe_web()",
         "native": "from hug._native_fixture import probe; probe()",
         "browser": "from hug._browser_fixture import probe; probe()",
         "mcp": (
@@ -621,6 +618,8 @@ def unavailable(adapter):
         message = f"Cannot start {engine}. Install hug[browser] and run python -m playwright install {engine}."
     elif adapter == "mcp":
         message = "MCP fixtures need hug[mcp] in the selected interpreter."
+    elif adapter == "flutter_web":
+        message = "Flutter web needs hug[app] with web assets and permission to listen on loopback."
     elif adapter == "tui":
         message = (
             "Terminal fixtures need a matching Hug session and Python curses support."
@@ -654,23 +653,6 @@ def run(path: Path, name: str, cli: Path, *, machine=False, metadata=None) -> in
         )
         return report.finish(status, diagnostic=f"Invalid {sidecar.name}: {error}")
 
-    if metadata:
-        from ._requirements import verify
-
-        try:
-            verify(metadata["requires_python"], metadata["dependencies"])
-        except ValueError:
-            return report.finish(
-                "missing_dependency",
-                revision,
-                "Check script requirements in the selected interpreter.",
-            )
-
-    blocked = {
-        key: issue
-        for key in _OPTIONAL
-        if key in selected and (issue := unavailable(key))
-    }
     checks = []
     if fixture["version"] == 2:
         report.record(None, "test", "skipped", "page state fixture")
@@ -688,6 +670,24 @@ def run(path: Path, name: str, cli: Path, *, machine=False, metadata=None) -> in
                 checks.append((index, key, case))
             elif key in selected or key not in (*_SESSIONS, "mcp"):
                 report.record(index, key, "skipped", "not declared")
+    if metadata:
+        from ._requirements import verify
+
+        try:
+            verify(metadata["requires_python"], metadata["dependencies"])
+        except ValueError:
+            for index, adapter, _ in checks:
+                report.record(index, adapter, "not_executed")
+            return report.finish(
+                "missing_dependency",
+                revision,
+                "Check script requirements in the selected interpreter.",
+            )
+    blocked = {
+        key: issue
+        for key in _OPTIONAL
+        if key in selected and (issue := unavailable(key))
+    }
     if blocked:
         for index, adapter, _ in checks:
             report.record(

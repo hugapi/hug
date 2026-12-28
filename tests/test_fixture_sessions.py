@@ -127,6 +127,19 @@ def quote(weight: int | None = None):
         self.assertTrue(row["passed"])
         self.assertEqual(self.events.read_text().splitlines(), ["import", "call"])
 
+    def test_script_requirements_block_json_before_adapter_startup(self):
+        self.source.write_text(
+            '# /// script\n# dependencies = ["CANARY-nonexistent-for-fixture"]\n# ///\n'
+            + self.source.read_text(encoding="utf-8"),
+            encoding="utf-8",
+        )
+        plan = self.invoke("--plan")
+        report = self.invoke(status=2)
+        self.assertEqual(report["revision"], plan["revision"])
+        self.assertEqual(report["status"], "missing_dependency")
+        self.assertEqual(report["counts"]["not_executed"], 7)
+        self.assertFalse(self.events.exists())
+
     @unittest.skipIf(FLUTTER, "requires installation without hug[app]")
     def test_dependency_blocks_whole_suite(self):
         self.configure(SHIPPING, ["python", "flutter", "flutter_web"], "Domestic")

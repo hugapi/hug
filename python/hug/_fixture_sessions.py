@@ -24,7 +24,7 @@ def _terminal(session, inputs, booleans):
     return app.results[key]
 
 
-def _web(runtime, session, inputs, booleans):
+def _web_client(runtime, session):
     # The installed web host prints its private launch URL once. Keep it
     # inside this one-shot child. Process exit closes the loopback listener.
     links = Queue()
@@ -62,6 +62,21 @@ def _web(runtime, session, inputs, booleans):
         finally:
             connection.close()
 
+    return post
+
+
+def probe_web():
+    """Exercise the installed loopback transport before any project import."""
+    runtime = _native_fixture.probe()
+    session = runtime.Session()
+    session.root = session.component(("text", "Ready"))
+    post = _web_client(runtime, session)
+    if post(action="open") != {"root": {"kind": "text", "text": "Ready"}}:
+        raise ValueError
+
+
+def _web(runtime, session, inputs, booleans):
+    post = _web_client(runtime, session)
     form = post(action="open")["root"]
     values = _native_fixture.draft(form, inputs, booleans)
     return post(action="submit", id=form["id"], values=values)
