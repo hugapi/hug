@@ -345,6 +345,39 @@ def _shape(entry):
     ]
 
 
+def _merge(item, symbols, tree, provenance, exports):
+    found, _ = _declarations(tree.body, provenance, exports=exports)
+    for name, symbol in found.items():
+        previous = symbols.get(name)
+        if previous:
+            symbol["doc"] = previous["doc"] or symbol["doc"]
+            symbol["value"] = previous["value"] or symbol["value"]
+            if previous["signature"] and not symbol["signature"]:
+                continue
+            if (
+                previous["signature"]
+                and provenance != "typeshed"
+                and _shape(previous) != _shape(symbol)
+            ):
+                item["diagnostics"].append(
+                    f"{name}: ignored {provenance} signature that differs from source."
+                )
+                continue
+        symbols[name] = symbol
+
+
+def _finish(item, symbols, exports):
+    for name in exports or ():
+        if name not in symbols and name.isidentifier() and not name.startswith("_"):
+            symbol = _symbol(name, "unknown", "export")
+            symbol["reason"] = "Re-export or dynamic value without a local declaration."
+            symbols[name] = symbol
+    item["symbols"] = sorted(symbols.values(), key=lambda s: s["name"])
+    if not symbols:
+        item["reason"] = "No static public declarations found in source or stubs."
+    return item
+
+
 def _describe(module, use_stubs, follow):
     if module not in _catalog():
         raise ValueError(f"Unknown standard library module: {module}")
@@ -384,33 +417,8 @@ def _describe(module, use_stubs, follow):
                 exports = _exports(tree.body)
             if follow:
                 _imports(tree, item, exports, is_stub, links)
-            found, _ = _declarations(tree.body, provenance, exports=exports)
-            for name, symbol in found.items():
-                previous = symbols.get(name)
-                if previous:
-                    symbol["doc"] = previous["doc"] or symbol["doc"]
-                    symbol["value"] = previous["value"] or symbol["value"]
-                    if previous["signature"] and not symbol["signature"]:
-                        continue
-                    if (
-                        previous["signature"]
-                        and provenance != "typeshed"
-                        and _shape(previous) != _shape(symbol)
-                    ):
-                        item["diagnostics"].append(
-                            f"{name}: ignored {provenance} signature that differs from source."
-                        )
-                        continue
-                symbols[name] = symbol
+            _merge(item, symbols, tree, provenance, exports)
         except (SyntaxError, ValueError, OSError, RecursionError) as exc:
             item["diagnostics"].append(str(exc))
     _reexports(links, exports, symbols, item, use_stubs)
-    for name in exports or ():
-        if name not in symbols and name.isidentifier() and not name.startswith("_"):
-            symbol = _symbol(name, "unknown", "export")
-            symbol["reason"] = "Re-export or dynamic value without a local declaration."
-            symbols[name] = symbol
-    item["symbols"] = sorted(symbols.values(), key=lambda s: s["name"])
-    if not symbols:
-        item["reason"] = "No static public declarations found in source or stubs."
-    return item
+    return _finish(item, symbols, exports)

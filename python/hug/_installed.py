@@ -1,0 +1,246 @@
+"""Describe an explicitly selected installed library without importing it."""
+
+import ast
+import hashlib
+import sys
+import sysconfig
+from importlib.machinery import EXTENSION_SUFFIXES
+from importlib.util import resolve_name
+from pathlib import Path
+
+from . import _stdlib, _stubs
+
+
+def _roots():
+    return tuple(
+        dict.fromkeys(
+            Path(sysconfig.get_path(k)).resolve() for k in ("purelib", "platlib")
+        )
+    )
+
+
+def _public(name):
+    return name.isascii() and name.isidentifier() and not name.startswith("_")
+
+
+def _validate(target):
+    parts = target.split(".")
+    if (
+        len(target) > 1024
+        or len(parts) > 32
+        or not all(map(_public, parts))
+        or parts[0] in sys.stdlib_module_names
+    ):
+        raise ValueError("Choose a public installed module or function.")
+    local = Path(parts[0])
+    if local.is_dir() or any(
+        local.with_suffix(s).exists() for s in (".py", *EXTENSION_SUFFIXES)
+    ):
+        raise ValueError(
+            f"Ambiguous library origin for {parts[0]}. Choose a local file explicitly."
+        )
+    return parts
+
+
+def _child(directory, name):
+    base = directory / name
+    if base.is_symlink():
+        raise ValueError(f"Linked library directory for {name}.")
+    init = base / "__init__.py"
+    found = []
+    for path, kind in [
+        (init, "package"),
+        (base.with_suffix(".py"), "source"),
+        *((base.with_suffix(s), "extension") for s in EXTENSION_SUFFIXES),
+    ]:
+        if path.is_symlink():
+            raise ValueError(f"Linked library file for {name}.")
+        if path.is_file():
+            found.append((kind, path))
+    if len(found) > 1:
+        raise ValueError(f"Ambiguous library origin for {name}.")
+    if found:
+        return found[0]
+    if base.is_dir():
+        return "namespace", base
+    return None
+
+
+def _walk(parts):
+    directories = _roots()
+    prefix = []
+    for part in parts:
+        found = [
+            entry for directory in directories if (entry := _child(directory, part))
+        ]
+        concrete = [entry for entry in found if entry[0] != "namespace"]
+        if len(concrete) > 1:
+            raise ValueError(f"Ambiguous library origin for {part}.")
+        if not found:
+            return
+        prefix.append(part)
+        kind, path = (concrete or found)[0]
+        yield _stdlib._entry(".".join(prefix), kind, path)
+        if kind == "package":
+            directories = [path.parent]
+        elif kind == "namespace":
+            directories = [p for _, p in found]
+        else:
+            return
+
+
+def resolve(target):
+    """Split the longest installed module prefix from a public member."""
+    entries = list(_walk(_validate(target)))
+    if not entries:
+        raise ValueError(f"Unknown installed module: {target}")
+    module = entries[-1]["name"]
+    return module, target[len(module) + 1 :]
+
+
+def _entries(module):
+    entries = list(_walk(_validate(module)))
+    if not entries or entries[-1]["name"] != module:
+        raise ValueError(f"Unknown installed module: {module}")
+    return entries
+
+
+def inventory(module):
+    """Stay inside the selected package, listing one level at a time."""
+    entries = _entries(module)
+    selected = entries[-1]
+    if selected["kind"] in ("namespace", "package"):
+        path = Path(selected["origin"])
+        directory = path if selected["kind"] == "namespace" else path.parent
+        for name, kind, file in sorted(_stdlib._children(directory)):
+            if _public(name):
+                entries.append(_stdlib._entry(module + "." + name, kind, file))
+    return entries
+
+
+def describe(module, *, use_stubs=True):
+    entries = _entries(module)
+    item = entries[-1]
+    path = Path(item["origin"])
+    root = path.parents[module.count(".") + int(item["kind"] == "package")]
+    revision = hashlib.sha256()
+    for parent in entries[:-1]:
+        if parent["kind"] == "package":
+            _record(revision, Path(parent["origin"]))
+    item.update(root=str(root), diagnostics=[])
+    _read(item, use_stubs, revision, True)
+    item["revision"] = revision.hexdigest()
+    return item
+
+
+def _record(revision, path):
+    info = path.stat()
+    revision.update(
+        repr((str(path), info.st_size, info.st_mtime_ns, info.st_ino)).encode()
+    )
+    if path.suffix in (".py", ".pyi"):
+        if info.st_size > 4 * 1024 * 1024:
+            raise ValueError("File exceeds the 4 MiB static inspection limit.")
+        data = path.read_bytes()
+        revision.update(data)
+        return data
+
+
+def _read(item, use_stubs, revision, follow):
+    module = item["name"]
+    path = Path(item["origin"])
+    item.update(doc="", symbols=[], exports=None)
+    if item["kind"] == "namespace":
+        item["reason"] = "Namespace package. Choose a child module."
+        return
+    symbols = {}
+    exports = None
+    links = {}
+    for stub in (False, True):
+        try:
+            if stub:
+                if not use_stubs:
+                    continue
+                file = _stubs.find_stub(module, path)
+                if file is None and item["kind"] == "extension":
+                    file = path.parent / module.split(".")[-1] / "__init__.pyi"
+                    if not file.is_file():
+                        continue
+                if file is None:
+                    continue
+                if file.is_symlink() or file.parent.is_symlink():
+                    raise ValueError("Linked stub file or directory.")
+                _record(revision, file)
+                tree = _stubs.parse_stub(file)
+                provenance = _stubs.provenance(file)
+            else:
+                data = _record(revision, path)
+                if data is None:
+                    continue
+                tree = ast.parse(data.decode("utf-8-sig"), filename=str(path))
+                provenance = "source"
+            item["doc"] = item["doc"] or ast.get_docstring(tree) or ""
+            if exports is None:
+                exports = _stdlib._exports(tree.body)
+            _stdlib._merge(item, symbols, tree, provenance, exports)
+            if follow:
+                _links(tree, item, exports, links, stub)
+        except (SyntaxError, ValueError, OSError, RecursionError) as exc:
+            item["diagnostics"].append(str(exc))
+    for index, (target, aliases) in enumerate(links.items()):
+        if index >= 32:
+            item["diagnostics"].append("Stopped after 32 re-export targets.")
+            break
+        try:
+            chain = list(_walk(target.split(".")))
+            if not chain or chain[-1]["name"] != target:
+                continue
+            origin = chain[-1]
+            origin["diagnostics"] = item["diagnostics"]
+            _read(origin, use_stubs, revision, False)
+            for member in origin["symbols"]:
+                base, dot, tail = member["name"].partition(".")
+                for public in aliases.get(base, [base] if "*" in aliases else []):
+                    if exports is not None and public not in exports:
+                        continue
+                    name = public + dot + tail
+                    symbols.setdefault(
+                        name,
+                        dict(
+                            member,
+                            name=name,
+                            defined_in=target,
+                            original=member["name"],
+                        ),
+                    )
+        except (ValueError, OSError) as exc:
+            item["diagnostics"].append(str(exc))
+    item["exports"] = sorted(exports) if exports is not None else None
+    _stdlib._finish(item, symbols, exports)
+
+
+def _links(tree, item, exports, links, stub):
+    module = item["name"]
+    package = module if item["kind"] == "package" else module.rpartition(".")[0]
+    for node in tree.body:
+        if not isinstance(node, ast.ImportFrom):
+            continue
+        try:
+            target = resolve_name("." * node.level + (node.module or ""), package)
+        except ImportError:
+            continue
+        if target == module or target.partition(".")[0] != module.partition(".")[0]:
+            continue
+        for alias in node.names:
+            public = alias.asname or alias.name
+            if public == "*" or (
+                _public(public)
+                and (
+                    public in (exports or ())
+                    or (
+                        exports is None
+                        and (alias.asname or (not stub and module == package))
+                    )
+                )
+            ):
+                links.setdefault(target, {}).setdefault(alias.name, []).append(public)

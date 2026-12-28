@@ -1,0 +1,107 @@
+"""Installed discovery must remain inert even for broken or untrusted packages."""
+
+import sys
+import tempfile
+import unittest
+from importlib.machinery import EXTENSION_SUFFIXES
+from pathlib import Path
+from unittest.mock import patch
+
+from hug import _installed
+
+
+class InstalledCatalog(unittest.TestCase):
+    def setUp(self):
+        temp = tempfile.TemporaryDirectory()
+        self.addCleanup(temp.cleanup)
+        self.root = Path(temp.name)
+        self.enterContext(patch.object(_installed, "_roots", return_value=(self.root,)))
+        self.enterContext(patch.dict("os.environ", HUG_STUB_PATH=""))
+
+    def write(self, name, source):
+        path = self.root / name
+        path.parent.mkdir(parents=True, exist_ok=True)
+        path.write_text(source, encoding="utf-8")
+        return path
+
+    def test_package_reexport_preserves_public_identity(self):
+        init = self.write(
+            "catalogsample/__init__.py",
+            "from ._core import encode as convert\n__all__=['convert']\nraise AssertionError\n",
+        )
+        source = "def encode(text: str | bytes, /, *, strict: bool=False) -> bytes:\n    'Convert text.'\n    raise AssertionError\n"
+        file = self.write("catalogsample/_core.py", source)
+        self.write("catalogsample/other.py", "raise AssertionError")
+        self.write("unrelated.py", "raise AssertionError")
+        self.assertEqual(
+            _installed.resolve("catalogsample.convert"), ("catalogsample", "convert")
+        )
+        self.assertEqual(
+            [m["name"] for m in _installed.inventory("catalogsample")],
+            ["catalogsample", "catalogsample.other"],
+        )
+        with patch("importlib.util.find_spec", side_effect=AssertionError):
+            item = _installed.describe("catalogsample")
+        self.assertNotIn("catalogsample", sys.modules)
+        self.assertEqual(item["origin"], str(init))
+        self.assertEqual(item["exports"], ["convert"])
+        (member,) = item["symbols"]
+        self.assertEqual(
+            (member["name"], member["defined_in"], member["original"]),
+            ("convert", "catalogsample._core", "encode"),
+        )
+        self.assertEqual(member["doc"], "Convert text.")
+        self.assertEqual(member["parameters"][0]["annotation"], "str | bytes")
+        self.assertEqual(
+            [p["kind"] for p in member["parameters"]],
+            ["POSITIONAL_ONLY", "KEYWORD_ONLY"],
+        )
+        self.assertEqual(
+            item["revision"], _installed.describe("catalogsample")["revision"]
+        )
+        file.write_text(source.replace("False", "True"))
+        self.assertNotEqual(
+            item["revision"], _installed.describe("catalogsample")["revision"]
+        )
+
+    def test_extension_never_loaded(self):
+        self.write("catalogsample" + EXTENSION_SUFFIXES[0], "invalid binary")
+        self.assertTrue(_installed.describe("catalogsample")["reason"])
+        self.write("catalogsample.pyi", "def convert(text: bytes, /) -> str: ...")
+        item = _installed.describe("catalogsample")
+        self.assertEqual(item["kind"], "extension")
+        self.assertEqual(item["symbols"][0]["source"], "adjacent")
+        self.assertEqual(
+            _installed.describe("catalogsample", use_stubs=False)["symbols"], []
+        )
+
+    def test_deny_invalid_private_and_ambiguous_modules(self):
+        self.write("catalogsample.py", "raise AssertionError")
+        self.write("catalogsample/__init__.py", "raise AssertionError")
+        for name in (
+            "catalogsample",
+            "math.sqrt",
+            "../oops",
+            "_private",
+            "missing_catalogsample",
+            "foo..bar",
+        ):
+            with self.subTest(name=name), self.assertRaises(ValueError):
+                _installed.resolve(name)
+
+    def test_stale_stub_diagnostic_and_class_method(self):
+        self.write(
+            "catalogsample.py",
+            "class Box:\n    @classmethod\n    def parse(cls, x: str): ...",
+        )
+        self.write(
+            "catalogsample.pyi",
+            "class Box:\n    @classmethod\n    def parse(cls, y: int): ...",
+        )
+        self.assertEqual(
+            _installed.resolve("catalogsample.Box.parse"),
+            ("catalogsample", "Box.parse"),
+        )
+        item = _installed.describe("catalogsample")
+        self.assertIn("differs from source", item["diagnostics"][0])
+        self.assertEqual(item["symbols"][1]["signature"], "(x: str)")
