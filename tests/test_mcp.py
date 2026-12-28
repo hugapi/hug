@@ -1,0 +1,244 @@
+"""Run against an installed wheel. The client never imports the application."""
+
+import asyncio
+import importlib.util
+import json
+import subprocess
+import sys
+import tempfile
+import unittest
+from contextlib import asynccontextmanager
+from pathlib import Path
+
+SDK = importlib.util.find_spec("mcp") is not None
+SERVER = [sys.executable, "-I", "-m", "hug._mcp"]
+
+APP = '''import atexit, os
+from pathlib import Path
+from typing import Literal
+from dataclasses import dataclass
+import hug
+
+print("import output", flush=True)
+Path("imported").touch()
+atexit.register(Path("closed").touch)
+__all__ = ["calculate_shipping", "greet"]
+
+@dataclass
+class Quote:
+    cost: float
+    note: str | None
+    _internal: str = "never export"
+
+def calculate_shipping(weight: float, international: bool = False,
+                       *, note: str | None = None, _private="local") -> Quote:
+    """Calculate delivery cost.
+
+    >>> calculate_shipping(10)
+    """
+    print("application output", flush=True)
+    os.write(1, b"descriptor output\\n")
+    with open("calls", "a") as calls:
+        print(weight, file=calls)
+    if weight < 0:
+        raise RuntimeError("never export")
+    return Quote(weight * (4.50 if international else 1.25), note)
+
+@hug.example(name="Ada").returns("Hi Ada")
+async def greet(name: str, prefix: Literal["Hi", "Hello"] = "Hi") -> str:
+    return f"{prefix} {name}"
+
+def _private():
+    raise AssertionError
+
+def helper():
+    raise AssertionError
+
+def actor(request: str):
+    Path("provider").touch()
+
+@hug.post("/save", provide={"_actor": actor})
+def save(amount: int, *, _actor):
+    raise AssertionError
+'''
+
+
+class MCP(unittest.TestCase):
+    def setUp(self):
+        self.root = Path(self.enterContext(tempfile.TemporaryDirectory()))
+        self.script = self.root / "tools.py"
+        self.script.write_text(APP)
+
+    def launch(self, *args):
+        return subprocess.run(
+            [*SERVER, *args],
+            cwd=self.root,
+            input="",
+            text=True,
+            capture_output=True,
+            timeout=15,
+            check=False,
+        )
+
+    def test_preview_without_import_or_sdk(self):
+        for target in (".", "tools.py", "calculate_shipping", "tools.py:greet"):
+            with self.subTest(target=target):
+                p = self.launch(target, "--preview")
+                self.assertEqual(p.returncode, 0, p.stderr)
+                self.assertIn("tools.py:", p.stdout)
+                self.assertNotIn("helper", p.stdout)
+                self.assertNotIn("actor", p.stdout)
+        self.assertFalse((self.root / "imported").exists())
+
+    def test_no_implicit_exports(self):
+        self.script.write_text(
+            APP.replace('__all__ = ["calculate_shipping", "greet"]', "")
+        )
+        for args in (
+            (".",),
+            ("tools.py",),
+            ("tools.py:_private",),
+            ("tools.py:dataclass",),
+        ):
+            p = self.launch(*args)
+            self.assertNotEqual(p.returncode, 0)
+            self.assertEqual(p.stdout, "")
+        self.assertFalse((self.root / "imported").exists())
+        p = self.launch(".", "--tool", "greet", "--preview")
+        self.assertEqual(p.returncode, 0, p.stderr)
+        self.assertNotIn("calculate_shipping", p.stdout)
+
+    @unittest.skipIf(SDK, "requires base-only installation")
+    def test_missing_sdk_before_import(self):
+        p = self.launch(".")
+        self.assertNotEqual(p.returncode, 0)
+        self.assertIn("hug[mcp]", p.stderr)
+        self.assertFalse((self.root / "imported").exists())
+
+    @unittest.skipUnless(SDK, "requires hug[mcp]")
+    def test_refuse_provider_and_registered_handler_even_by_name(self):
+        self.script.write_text(
+            APP.replace('__all__ = ["calculate_shipping", "greet"]', "")
+        )
+        for name in ("actor", "save"):
+            p = self.launch("tools.py:" + name)
+            self.assertNotEqual(p.returncode, 0)
+            self.assertIn(name, p.stderr)
+            self.assertEqual(p.stdout, "")
+        self.assertFalse((self.root / "provider").exists())
+
+    @asynccontextmanager
+    async def session(self, *args):
+        from mcp import ClientSession, StdioServerParameters
+        from mcp.client.stdio import stdio_client
+
+        server = StdioServerParameters(
+            command=SERVER[0], args=[*SERVER[1:], *args], cwd=self.root
+        )
+        with (self.root / "log").open("w") as log:
+            async with (
+                asyncio.timeout(20),
+                stdio_client(server, errlog=log) as streams,
+                ClientSession(*streams) as session,
+            ):
+                initialized = await session.initialize()
+                self.assertEqual(initialized.serverInfo.name, "hug")
+                yield session
+        self.assertTrue((self.root / "closed").exists())
+
+    @unittest.skipUnless(SDK, "requires hug[mcp]")
+    def test_sdk(self):
+        async def exercise():
+            async with self.session(".") as client:
+                tools = (await client.list_tools()).tools
+                self.assertEqual(
+                    [t.name for t in tools], ["calculate_shipping", "greet"]
+                )
+                shipping, greet = tools
+                self.assertEqual(shipping.description, "Calculate delivery cost.")
+                self.assertIsNone(shipping.annotations)
+                schema = shipping.inputSchema
+                self.assertEqual(schema["required"], ["weight"])
+                self.assertFalse(schema["additionalProperties"])
+                fields = schema["properties"]
+                self.assertEqual(set(fields), {"weight", "international", "note"})
+                self.assertEqual(fields["weight"]["type"], "number")
+                self.assertIs(fields["international"]["default"], False)
+                self.assertEqual(fields["note"]["type"], ["string", "null"])
+                self.assertIsNone(fields["note"]["default"])
+                self.assertEqual(greet.inputSchema["examples"], [{"name": "Ada"}])
+                self.assertEqual(
+                    greet.inputSchema["properties"]["prefix"]["enum"], ["Hi", "Hello"]
+                )
+                self.assertNotIn("_internal", str(shipping.outputSchema))
+                for name in ("actor", "save", "_private", "helper"):
+                    self.assertTrue((await client.call_tool(name, {})).isError)
+                for args in ({}, {"weight": "10"}, {"weight": 1, "_private": "attack"}):
+                    refused = await client.call_tool(shipping.name, args)
+                    self.assertTrue(refused.isError)
+                    self.assertIsNone(refused.structuredContent)
+                self.assertFalse((self.root / "calls").exists())
+                failure = await client.call_tool(shipping.name, {"weight": -1})
+                self.assertTrue(failure.isError)
+                self.assertNotIn("never export", str(failure))
+                self.assertIn("Check the outcome", failure.content[0].text)
+                for extra, expected in (
+                    ({}, 12.5),
+                    ({"international": True, "note": None}, 45),
+                ):
+                    answer = await client.call_tool(
+                        shipping.name, {"weight": 10, **extra}
+                    )
+                    self.assertFalse(answer.isError)
+                    self.assertEqual(
+                        answer.structuredContent,
+                        {"result": {"cost": expected, "note": None}},
+                    )
+                    self.assertEqual(
+                        json.loads(answer.content[0].text), answer.structuredContent
+                    )
+                answer = await client.call_tool(
+                    greet.name, greet.inputSchema["examples"][0]
+                )
+                self.assertEqual(answer.structuredContent, {"result": "Hi Ada"})
+                self.assertTrue(
+                    (
+                        await client.call_tool(
+                            greet.name, {"name": "Ada", "prefix": "Bye"}
+                        )
+                    ).isError
+                )
+
+        asyncio.run(exercise())
+        self.assertEqual(len((self.root / "calls").read_text().splitlines()), 3)
+        self.assertFalse((self.root / "provider").exists())
+        log = (self.root / "log").read_text()
+        for output in ("application output", "descriptor output", "import output"):
+            self.assertIn(output, log)
+
+    @unittest.skipUnless(
+        SDK and importlib.util.find_spec("hug._stubs"),
+        "requires MCP and stub resolution",
+    )
+    def test_adjacent_stub(self):
+        self.script.write_text(
+            'import atexit\nfrom pathlib import Path\natexit.register(Path("closed").touch)\ndef double(number): return number * 2\n'
+        )
+        self.script.with_suffix(".pyi").write_text(
+            "def double(number: int) -> int: ...\n"
+        )
+
+        async def exercise():
+            async with self.session("double") as client:
+                (tool,) = (await client.list_tools()).tools
+                self.assertEqual(
+                    tool.inputSchema["properties"]["number"]["type"], "integer"
+                )
+                value = await client.call_tool("double", {"number": 21})
+                self.assertEqual(value.structuredContent, {"result": 42})
+
+        asyncio.run(exercise())
+
+
+if __name__ == "__main__":
+    unittest.main()
