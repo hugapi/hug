@@ -1,5 +1,6 @@
 import 'dart:convert';
 
+import 'package:flutter/foundation.dart' show kIsWeb;
 import 'package:flutter/services.dart' show LogicalKeyboardKey;
 import 'package:material_ui/material_ui.dart';
 
@@ -380,6 +381,15 @@ class _LibraryExplorerState extends State<LibraryExplorer> {
     );
   }
 
+  // Chromium exposes SelectableText as an empty disabled editor. Preserve
+  // selection while exposing the actual content to the browser accessibility tree.
+  Widget _readable(String text, {TextStyle? style}) => kIsWeb
+      ? Semantics(
+          container: true,
+          child: SelectionArea(child: Text(text, style: style)),
+        )
+      : SelectableText(text, style: style);
+
   Widget _notice(String text, bool error) {
     final colors = Theme.of(context).colorScheme;
     return Semantics(
@@ -388,7 +398,7 @@ class _LibraryExplorerState extends State<LibraryExplorer> {
         width: double.infinity,
         padding: const EdgeInsets.all(16),
         color: error ? colors.errorContainer : colors.secondaryContainer,
-        child: SelectableText(
+        child: _readable(
           text,
           style: TextStyle(
             color: error
@@ -552,7 +562,7 @@ class _LibraryExplorerState extends State<LibraryExplorer> {
                   ),
                 ),
                 const SizedBox(height: 6),
-                SelectableText(
+                _readable(
                   symbol == null ? name : "$name.${current['name']}",
                   style: type.headlineSmall,
                 ),
@@ -562,18 +572,18 @@ class _LibraryExplorerState extends State<LibraryExplorer> {
                 ],
                 if ((current['value'] ?? '') != '') ...[
                   const SizedBox(height: 12),
-                  SelectableText(current['value'], style: type.titleMedium),
+                  _readable(current['value'], style: type.titleMedium),
                 ],
                 if ((current['signature'] ?? '') != '') ...[
                   const SizedBox(height: 12),
-                  SelectableText(current['signature'], style: type.titleMedium),
+                  _readable(current['signature'], style: type.titleMedium),
                 ],
                 if (alternatives.length > 1)
                   ExpansionTile(
                     key: ValueKey(('overloads', name, current['name'])),
                     tilePadding: EdgeInsets.zero,
                     title: Text('${alternatives.length} overloads'),
-                    children: [SelectableText(alternatives.join('\n\n'))],
+                    children: [_readable(alternatives.join('\n\n'))],
                   ),
                 if (doc.isNotEmpty) ...[
                   const SizedBox(height: 10),
@@ -586,10 +596,10 @@ class _LibraryExplorerState extends State<LibraryExplorer> {
                         maxLines: 2,
                         overflow: TextOverflow.ellipsis,
                       ),
-                      children: [SelectableText(doc)],
+                      children: [_readable(doc)],
                     )
                   else
-                    SelectableText(doc),
+                    _readable(doc),
                 ],
                 if (reason.isNotEmpty) ...[
                   const SizedBox(height: 16),
@@ -628,7 +638,7 @@ class _LibraryExplorerState extends State<LibraryExplorer> {
                 ],
                 if ((info?['origin'] ?? '') != '') ...[
                   const SizedBox(height: 24),
-                  SelectableText(
+                  _readable(
                     "Origin  ·  ${info!['origin']}",
                     style: type.bodySmall,
                   ),
