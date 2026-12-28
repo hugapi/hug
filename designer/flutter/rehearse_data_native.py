@@ -1,4 +1,4 @@
-"""Exercise the read-only Data model in installed Linux studio or --web.
+"""Exercise the Data model in installed Linux studio or --web.
 
 The project contains a real but disposable SQLite file. On Linux an inotify
 watch rejects even a read-only open, independently of the import sentinel.
@@ -32,6 +32,7 @@ _Path("imported").touch()
 @dataclass
 class Activity:
     title: str
+    nickname: str
     archived: bool = False
     created: datetime = field(init=False, default_factory=lambda: datetime.now(UTC))
 
@@ -154,9 +155,44 @@ def native(launcher):
                 wait(lambda: name in tree(), name)
                 clean(tree())
 
+            source = Path("/projects/file.py")
+            original = SOURCE.encode()
+            revised = original.replace(b'label="title"', b'label="nickname"')
+            assert revised != original
+
+            def approve(action, old, new, before, after):
+                check("Review picker label")
+                check(f'- "{old}"')
+                check(f'+ "{new}"')
+                assert source.read_bytes() == before
+                assert not ui.find("button", action).get_n_actions()
+                ui.tap("check box", "I reviewed who may see the new label")
+                wait(lambda: ui.find("button", action).get_n_actions(), action)
+                assert source.read_bytes() == before
+                tap(action)
+                wait(lambda: source.read_bytes() == after, "Exact label change")
+                wait(lambda: not ui.find("button", action), "Closed label review")
+
             try:
                 check("Data model")
                 inspect(tap, check)
+                tap("Event")
+                tap("Review nickname as activity label")
+                approve("Save picker label", "title", "nickname", original, revised)
+                tap("Data model")
+                tap("Event")
+                check("Linked ID · label nickname")
+                tap("Preview activity picker")
+                check("Sample nickname · example B")
+                tap("Cancel")
+                tap("Close")
+                tap("Undo")
+                approve("Undo label change", "nickname", "title", revised, original)
+                tap("Data model")
+                tap("Event")
+                check("Linked ID · label title")
+                tap("Close")
+                print("Verified consent, exact picker label edit and reviewed undo.")
             except Exception:
                 print(tree()[-2000:], flush=True)
                 raise
