@@ -124,6 +124,25 @@ def calculate_shipping(weight: int | None = 7, flag: bool | None = None):
         self.assertEqual(result.returncode, 0, result)
         self.assertEqual(result.stdout.count("browser: PASS"), 3)
 
+    def test_missing_live_null_control_never_submits_the_displayed_default(self):
+        with tempfile.TemporaryDirectory() as root:
+            marker = Path(root, "called")
+            result = self.interfaces(
+                f"""import hug
+from pathlib import Path
+@hug.example(weight=None).named("Null").returns(7)
+def calculate_shipping(weight: int | None = 7):
+    Path({str(marker)!r}).touch()
+    return weight
+
+calculate_shipping.__annotations__["weight"] = int
+""",
+                [{"example": "Null", "adapters": ["browser"]}],
+            )
+            self.assertEqual(result.returncode, 1, result)
+            self.assertIn("case 1 browser: FAIL", result.stderr)
+            self.assertFalse(marker.exists())
+
     def test_shipping_in_disposable_processes(self):
         result = self.interfaces(
             SHIPPING.read_text(encoding="utf-8"),
