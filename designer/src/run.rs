@@ -778,7 +778,9 @@ impl Runner {
                 .as_ref()
                 .is_some_and(|p| !p.in_scope(&sections))
             {
-                return Err("Open the full module to run a form inside a shared section.".into());
+                return Err(
+                    "Open the full module to run a component inside a shared section.".into(),
+                );
             }
             if context.revision != revision {
                 return Err(STALE.into());
@@ -817,7 +819,7 @@ impl Runner {
     }
 
     // A refreshed catalog is shared by all tabs. Keep a pending approval
-    // only while its target and any required shared writer stay visible. A running
+    // only while its target and any required section stay visible. A running
     // process has its own id and remains stoppable after scope changes.
     pub fn retain_review(&mut self, visible: impl Fn(usize, Option<&str>) -> bool) {
         self.module = None;

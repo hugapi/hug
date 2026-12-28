@@ -316,6 +316,9 @@ def returns(*, _actor):
         assert_eq!(doc["sections"][0]["writer"]["node"], json!([1]));
         let outer = review("0.1").unwrap();
         assert_eq!(json!(outer)["focus"]["kind"], "form_section");
+        let heading = review("0.1.0").unwrap().focus.unwrap();
+        assert_eq!(heading.required_section(), Some("notes"));
+        assert_eq!(json!(heading)["kind"], "heading");
         for (address, flags) in [
             ("0.1.1", vec![]),
             ("0.1.1/action", vec!["--focus-action"]),
@@ -333,7 +336,7 @@ def returns(*, _actor):
         }
         for bad in [
             "0.1/action",
-            "0.1.0",
+            "0.1.0/action",
             "0.1.01",
             "0.1.2/result",
             "0.1.1.1/action",

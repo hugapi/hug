@@ -132,7 +132,10 @@ enum Part {
 
 impl Placement {
     pub(super) fn required_section(&self) -> Option<&str> {
-        if self.kind == "form" {
+        if !matches!(
+            self.kind.as_str(),
+            "section" | "form_section" | "table_section"
+        ) {
             self.section.as_deref()
         } else {
             None
@@ -303,12 +306,13 @@ pub(crate) fn numeric_focus(
     addresses
 }
 
-// A shared writer lives under its helper's column at runtime. Keep that
-// expanded address out of the editable tree, which represents the call.
-fn shared_form<'a>(
+// The editable tree stops at the helper call. Runtime expands its root
+// at that same address. Only follow a definition used at this exact call.
+fn shared_child<'a>(
     doc: &'a Value,
     call: &Value,
-    path: &[usize],
+    parent: &[usize],
+    relative: &[usize],
 ) -> Result<(&'a Value, String), String> {
     let name = call["properties"]["section"]["value"]
         .as_str()
@@ -319,17 +323,57 @@ fn shared_form<'a>(
         .iter()
         .filter(|s| s["name"] == name);
     let section = definitions.next().ok_or(STALE)?;
-    let writer = &section["writer"];
-    let (index, parent) = path.split_last().ok_or(STALE)?;
-    let child = &section["root"]["children"][*index];
-    let parent = serde_json::json!(parent);
+    let usage = serde_json::json!(parent);
     if definitions.next().is_some()
-        || writer["node"] != serde_json::json!([index])
         || !section["uses"].as_array().is_some_and(|uses| {
             uses.iter()
-                .any(|u| u["page"] == doc["name"] && u["path"] == parent)
+                .any(|u| u["page"] == doc["name"] && u["path"] == usage)
         })
-        || child["target"] != writer["target"]
+    {
+        return Err(STALE.into());
+    }
+    let root = &section["root"];
+    let mut child = root;
+    for &index in relative {
+        if !matches!(child["kind"].as_str(), Some("row" | "column")) {
+            return Err(STALE.into());
+        }
+        child = child["children"].get(index).ok_or(STALE)?;
+    }
+    match call["kind"].as_str() {
+        Some("section") if section.get("reader").is_none() && section.get("writer").is_none() => {
+            if !matches!(
+                child["kind"].as_str(),
+                Some("row" | "column" | "heading" | "text" | "image" | "link")
+            ) {
+                return Err(STALE.into());
+            }
+        }
+        Some("table_section") => verify_control(doc, parent, root, &section["reader"], "table")?,
+        Some("form_section") => verify_control(doc, parent, root, &section["writer"], "form")?,
+        _ => return Err(STALE.into()),
+    }
+    Ok((child, name.to_owned()))
+}
+
+// Control sections are exactly a heading and a keyed control. Even focusing
+// the heading opens that control in the same page and provider context.
+fn verify_control(
+    doc: &Value,
+    parent: &[usize],
+    root: &Value,
+    control: &Value,
+    kind: &str,
+) -> Result<(), String> {
+    let [heading, child] = root["children"].as_array().ok_or(STALE)?.as_slice() else {
+        return Err(STALE.into());
+    };
+    if root["kind"] != "column"
+        || heading["kind"] != "heading"
+        || child["kind"] != kind
+        || control["node"] != serde_json::json!([1])
+        || !control["target"].is_string()
+        || child["target"] != control["target"]
         || !child["properties"]["key"]["value"]
             .as_str()
             .is_some_and(hug_source::valid_component_key)
@@ -337,22 +381,24 @@ fn shared_form<'a>(
         return Err(STALE.into());
     }
     if doc.get("actor").is_some() {
+        let mut path = parent.to_owned();
+        path.push(1);
         let path = serde_json::json!(path);
         if !doc["controls"].as_array().is_some_and(|controls| {
             controls.iter().any(|c| {
                 c["node"] == path
-                    && c["kind"] == "form"
+                    && c["kind"] == kind
                     && ["target", "path", "line", "receives_actor"]
                         .iter()
-                        .all(|field| c[*field] == writer[*field])
+                        .all(|field| c[*field] == control[*field])
             })
         }) {
             return Err(STALE.into());
         }
-    } else if writer["receives_actor"] != false {
+    } else if control["receives_actor"] != false {
         return Err(STALE.into());
     }
-    Ok((child, name.into()))
+    Ok(())
 }
 
 pub(super) fn placement(doc: &Value, location: &str) -> Result<Placement, String> {
@@ -373,22 +419,26 @@ pub(super) fn placement(doc: &Value, location: &str) -> Result<Placement, String
     let mut node = root;
     let mut helper = None;
     for (depth, &index) in indices.iter().enumerate() {
-        if node["kind"] == "form_section" {
-            if depth + 1 != indices.len() {
+        if matches!(
+            node["kind"].as_str(),
+            Some("section" | "form_section" | "table_section")
+        ) {
+            if doc.get("page_parameter").is_some() {
                 return Err(STALE.into());
             }
-            let (form, name) = shared_form(doc, node, &indices)?;
-            node = form;
+            let (parent, relative) = indices.split_at(depth);
+            let (child, name) = shared_child(doc, node, parent, relative)?;
+            node = child;
             helper = Some(name);
-        } else {
-            node = node["children"].get(index).ok_or(STALE)?;
+            break;
         }
+        node = node["children"].get(index).ok_or(STALE)?;
     }
     if matches!(node["kind"].as_str(), None | Some("opaque")) {
         return Err("Choose a visible component on the saved page.".into());
     }
     // Even whole-form focus requires a fully projected shared writer.
-    let part = if helper.is_some() || suffix.is_some() {
+    let part = if (helper.is_some() && node["kind"] == "form") || suffix.is_some() {
         form_part(node, suffix)?
     } else {
         None
@@ -580,4 +630,84 @@ def export_log() -> list[Activity]:
     assert!(command
         .get_args()
         .eq(["--focus-tool", "export_log", "--focus-action"]));
+}
+
+#[test]
+fn nested_display_and_guarded_table_use_exact_section_addresses() {
+    use super::{native::page_context, pages, Snapshot};
+    use serde_json::json;
+    let dir = tempfile::tempdir().unwrap();
+    let file = dir.path().canonicalize().unwrap().join("desk.py");
+    let source = r#"import hug
+raise AssertionError("no import")
+def identify(request) -> str: raise PermissionError
+def rows(*, _actor, cursor=None, limit=10): raise AssertionError("no reads")
+
+def intro(*, title: str):
+    return hug.column(hug.heading(title), hug.row(hug.text("private-canary")))
+
+def inventory(*, title: str):
+    return hug.column(hug.heading(title), hug.table(rows, key="stock", columns=["title"]))
+
+@hug.page("/desk", provide={"_actor": identify})
+def desk(*, _actor):
+    return hug.column(intro(title="One"), hug.row(inventory(title="Books")), intro(title="Two"))
+"#;
+    std::fs::write(&file, source).unwrap();
+    let snapshot = Snapshot::read(&file).unwrap();
+    let doc = pages::describe(&file, "desk", &snapshot).unwrap().unwrap();
+    let review = |address| page_context(&file, "desk", "/desk", &snapshot, Some(address), None);
+    for (address, kind, helper) in [
+        ("0.0.1", "row", "intro"),
+        ("0.0.1.0", "text", "intro"),
+        ("0.2.1.0", "text", "intro"),
+        ("0.1.0.0", "heading", "inventory"),
+        ("0.1.0.1", "table", "inventory"),
+    ] {
+        let context = review(address).unwrap();
+        let data = json!(context);
+        assert_eq!(data["actor"]["name"], "identify");
+        assert_eq!(data["focus"]["kind"], kind);
+        assert!(!data.to_string().contains("canary"));
+        let focus = context.focus.unwrap();
+        assert!(!focus.in_scope(&Default::default()));
+        assert!(focus.in_scope(&[helper.to_owned()].into()));
+        let mut cmd = Command::new("hug");
+        focus.append(&mut cmd);
+        assert!(cmd.get_args().eq(["--focus-node", address]));
+    }
+    assert_ne!(review("0.0.1.0").unwrap(), review("0.2.1.0").unwrap());
+    let table = "0.1.0.1";
+    let data = json!(review(table).unwrap());
+    assert_eq!(
+        data["focus"],
+        json!({"kind":"table","target":"rows","key":"stock","binding":null,"section":"inventory"})
+    );
+    for bad in [
+        "0.2.1.1",
+        "0.1.0.1.0",
+        "0.1.0.1/action",
+        "0.1.0.1/result",
+        "0.0.1/field/title",
+    ] {
+        assert!(review(bad).is_err(), "{bad}");
+    }
+    for pointer in [
+        "/sections/1/reader/node",
+        "/sections/1/uses/0/path",
+        "/sections/1/reader/target",
+        "/controls/0/receives_actor",
+        "/controls/0/node",
+    ] {
+        let mut incomplete = doc.clone();
+        *incomplete.pointer_mut(pointer).unwrap() = Value::Null;
+        assert!(placement(&incomplete, table).is_err(), "{pointer}");
+        assert!(placement(&incomplete, "0.1.0.0").is_err(), "{pointer}");
+    }
+    let mut numeric = doc.clone();
+    numeric["page_parameter"] = json!("number");
+    numeric["numeric_focus"] = json!([table]);
+    assert!(placement(&numeric, table).is_err());
+    std::fs::write(&file, source.replace("stock", "changed")).unwrap();
+    assert!(review(table).is_err());
 }
