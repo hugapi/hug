@@ -14,7 +14,7 @@ import sys
 import types
 
 if __package__:
-    from ._eligibility import permitted
+    from ._eligibility import permitted, validate_inputs
     from ._signatures import _sensitive
 else:
     # -I -S omits the worker directory. Load the sibling policy and sensitive-name check.
@@ -22,7 +22,7 @@ else:
 
     sys.path.insert(0, str(Path(__file__).resolve().parent))
     try:
-        from _eligibility import permitted
+        from _eligibility import permitted, validate_inputs
         from _signatures import _sensitive
     finally:
         sys.path.pop(0)
@@ -106,6 +106,7 @@ def _invoke(module, origin, form, values):
     name = form["name"]
     if not permitted(module, name):
         raise ValueError("This operation is available for browsing only.")
+    validate_inputs(module, name, values)
     spec = importlib.util.find_spec(module)
     if spec is None or spec.origin != origin:
         raise ValueError("The library origin changed. Reopen the explorer.")

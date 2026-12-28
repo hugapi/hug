@@ -198,6 +198,7 @@ _TEXT = (
     "partition removeprefix removesuffix replace rfind rindex rjust rpartition "
     "rsplit rstrip split splitlines startswith strip swapcase title upper zfill"
 )
+_SET = "copy difference intersection isdisjoint issubset issuperset symmetric_difference union"
 _DECIMAL = (
     "compare compare_signal compare_total compare_total_mag copy_abs "
     "copy_negate copy_sign exp fma is_finite is_infinite is_nan "
@@ -214,13 +215,15 @@ _PURE_PATH = (
 )
 # Avoid constructors with ambient effects even for formatting (ArgumentParser
 # uses terminal sizing and gettext). Keep local timezone and clock reads out.
-# The current bytes, bytearray, set, frozenset, list and deque method
-# controls construct only empty receivers. Class methods need no receiver.
 # In-place operations returning None lose their only result on worker exit.
 _MEMBERS = {
     ("array", "array"): "count index pop tobytes tolist tounicode",
-    ("builtins", "bytearray"): "fromhex",
-    ("builtins", "bytes"): "fromhex",
+    ("builtins", "bytearray"): _TEXT + " copy decode fromhex hex",
+    ("builtins", "bytes"): _TEXT + " decode fromhex hex",
+    ("builtins", "frozenset"): _SET,
+    ("builtins", "set"): _SET,
+    ("builtins", "list"): "copy count index pop",
+    ("collections", "deque"): "count index pop popleft",
     ("builtins", "complex"): "conjugate",
     ("builtins", "dict"): "copy fromkeys get items keys pop values",
     ("builtins", "float"): "as_integer_ratio conjugate fromhex hex is_integer",

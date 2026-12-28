@@ -65,6 +65,15 @@ seemingly valid query useless. Where the constructor cannot take your
 data, write a small Python wrapper that constructs the object explicitly
 and returns the values you need. Keep effects visible in that wrapper.
 
+## Inspect a collection
+
+Try `hug run builtins.list.pop '[1,2,3]'` to inspect the last element.
+The method runs on a newly constructed list. To see a result twice,
+supply the same receiver twice. For `collections.deque.popleft`, enter
+`["front","back"]` in `new.iterable` and leave `new.maxlen` empty.
+For `builtins.bytes.hex`, enter `é` in `new.o` to see `c3a9`. The form
+uses the iterable constructor overload and supplies UTF-8 bytes.
+
 ## Reproduce the measurements
 
 Run these commands from a checkout with the matching wheel installed.

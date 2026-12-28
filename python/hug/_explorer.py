@@ -221,6 +221,24 @@ def _form(module, symbol, symbols, *, external=False):
         if not constructor or constructor["reason"]:
             reason = "Review the constructor before using this method."
         else:
+            # A method on an empty container cannot inspect the user's data.
+            # Use the iterable overload only for reviewed collection receivers.
+            if (
+                module == "builtins"
+                and constructor["name"]
+                in {"bytes", "bytearray", "set", "frozenset", "list"}
+                or module == "collections"
+                and constructor["name"] == "deque"
+            ):
+                constructor = next(
+                    (
+                        v
+                        for v in constructor.get("variants", ())
+                        if v["parameters"]
+                        and _hint(v["parameters"][0]).startswith("Iterable[")
+                    ),
+                    constructor,
+                )
             prefix = [
                 dict(p, name="new." + p["name"]) for p in constructor["parameters"]
             ]

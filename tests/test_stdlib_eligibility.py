@@ -100,18 +100,6 @@ class EligibilityTests(unittest.TestCase):
                 self.assertFalse(_eligibility.permitted(module, name))
         self.assertTrue(_eligibility.permitted("decimal", "Decimal.canonical"))
 
-    def test_methods_need_a_usable_receiver(self):
-        for member in (
-            "list.pop",
-            "bytes.hex",
-            "bytearray.find",
-            "set.intersection",
-            "frozenset.copy",
-        ):
-            self.assertFalse(_eligibility.permitted("builtins", member))
-        self.assertFalse(_eligibility.permitted("collections", "deque.popleft"))
-        self.assertTrue(_eligibility.permitted("builtins", "bytes.fromhex"))
-
     def test_data_transforms_do_not_grant_adjacent_effects(self):
         for module, symbol in (
             ("configparser", "ConfigParser.read"),
@@ -146,6 +134,33 @@ class WorkflowTests(unittest.TestCase):
         return self.app.request(
             {"action": "run", "module": module, "symbol": symbol, "values": values}
         )
+
+    def test_methods_accept_data_bearing_receivers(self):
+        for module, name, fields, expected in [
+            ("builtins", "bytes.hex", {"new.o": "é"}, "c3a9"),
+            ("builtins", "bytearray.find", {"new.ints": "abc", "sub": "b"}, 1),
+            (
+                "builtins",
+                "set.intersection",
+                {"new.iterable": "[1,2]", "s": "[[2,3]]"},
+                [2],
+            ),
+            ("builtins", "frozenset.copy", {"new.iterable": "[2,2]"}, [2]),
+            ("builtins", "list.pop", {"new.iterable": "[1,2]"}, 2),
+            ("collections", "deque.popleft", {"new.iterable": "[1,2]"}, 1),
+        ]:
+            with self.subTest(name):
+                reply = self.invoke(module, name, **fields)
+                self.assertEqual(reply.get("result"), expected, reply)
+        self.assertFalse(_eligibility.permitted("builtins", "list.clear"))
+
+    def test_worker_checks_codec_before_binding(self):
+        reply = self.invoke(
+            "builtins",
+            "str.encode",
+            **{"new.object": "hello", "encoding": "unreviewed"},
+        )
+        self.assertIn("reviewed encoding", reply["error"])
 
     def test_supplied_csv_records_preserve_missing_fields(self):
         result = self.invoke("csv", "DictReader", f='["sku,qty","p,2","q"]')
