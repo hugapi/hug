@@ -303,6 +303,16 @@ def semantic_match(name, result, expected, truncated=False):
             else bytes.fromhex(expected)
         )
         return result == repr(raw)
+    if isinstance(result, dict) and expected.startswith("{"):
+        # Object order is not significant in JSON. Compare serialized values
+        # so bool, number and string differences remain visible.
+        reference = ast.literal_eval(expected)
+        return (
+            isinstance(reference, dict)
+            and all(isinstance(k, str) for k in reference)
+            and json.dumps(result, sort_keys=True)
+            == json.dumps(reference, sort_keys=True)
+        )
     if isinstance(result, list) and expected.startswith(("(", "[(")):
         # Parse only trusted wrapper expectations. JSON arrays lose tuple
         # identity, but preserve nesting and element types (including bool).

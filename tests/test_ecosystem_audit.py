@@ -187,6 +187,7 @@ class EcosystemAudit(unittest.TestCase):
             ("idna.encode", "b'example.com'"),
             ("msgpack.packb", repr(bytes.fromhex(expected["msgpack.packb"]))),
             ("toolz.partition_all", [[1, 2], [3]]),
+            ("toolz.frequencies", {"a": 3, "b": 1, "n": 2}),
         ]:
             reply = json.dumps(
                 {"result": output, "display": str(output), "truncated": False}
@@ -200,6 +201,7 @@ class EcosystemAudit(unittest.TestCase):
             self.assertFalse(audit.semantic_match(name, output, expected[name], True))
         for name, output in [
             ("toolz.partition_all", [[True, 2], [3]]),
+            ("toolz.frequencies", {"a": 3, "b": True, "n": 2}),
             ("toolz.partition_all", [1, 2, 3]),
             ("idna.encode", "b'example.org'"),
             ("jinja2.Template", "<Template>"),
