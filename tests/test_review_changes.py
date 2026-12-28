@@ -57,7 +57,7 @@ class ApplicationReview(unittest.TestCase):
         self.assertEqual(projection["line"], 4)
         self.assertEqual(projection["evidence"], "projection")
         self.assertIn("number", projection["message"])
-        self.assertIn("checkbox", projection["message"])
+        self.assertIn("select", projection["message"])
 
     def test_registration_storage_layout_and_result(self):
         source = (

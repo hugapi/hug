@@ -98,12 +98,22 @@ def _local(snapshot, tree):
         if key.startswith("_"):
             continue
         annotation = hints.get(key)
-        control = {
-            "float": "number",
-            "int": "number",
-            "str": "text",
-            "bool": "checkbox",
-        }.get(annotation) or field["control"]
+        control = field["control"]
+        if source == "adjacent":
+            # Preserve the same binding and example decisions as plain inspect.
+            # Unsupported declarations remain visible as hints only.
+            if annotation and field.get("type_source") != "adjacent":
+                diagnostics.append(
+                    f"{key}: adjacent annotation was not applied. "
+                    "Check the declaration, defaults and supported types."
+                )
+        else:
+            control = {
+                "float": "number",
+                "int": "number",
+                "str": "text",
+                "bool": "select" if field["required"] else "checkbox",
+            }.get(annotation) or control
         named = (
             not field["required"]
             or field["binding"] == "keyword_only"

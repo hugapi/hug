@@ -1,0 +1,96 @@
+"""Compare inspection, review and disposable adapters using identical source bytes."""
+
+import json
+import os
+import subprocess
+import sys
+import tempfile
+import unittest
+from pathlib import Path
+
+from test_fixture_sessions import ALL, SEVEN
+from test_runtime import HUG
+
+QUOTE = """import hug
+from pathlib import Path
+Path("imported").touch()
+
+@hug.example(weight=10, international=True).returns(45.0)
+def quote(weight, international=False):
+    return weight * (4.50 if international else 1.25)
+"""
+STUB = "def quote(weight: float, international: bool = ...) -> float: ..."
+
+
+class AdjacentConsistency(unittest.TestCase):
+    def setUp(self):
+        self.root = Path(self.enterContext(tempfile.TemporaryDirectory()))
+        self.source = self.root / "file.py"
+        self.stub = self.root / "file.pyi"
+        self.source.write_text(QUOTE)
+        self.stub.write_text(STUB)
+
+    def command(self, *args, status=0):
+        result = subprocess.run(
+            [HUG, *args, "--json"],
+            cwd=self.root,
+            check=False,
+            env=dict(os.environ, HUG_PYTHON=sys.executable, HUG_STUB_PATH=""),
+            capture_output=True,
+            text=True,
+            timeout=90,
+        )
+        self.assertEqual(result.returncode, status, result)
+        return json.loads(result.stdout)
+
+    def inspect(self):
+        static = self.command("inspect", "file.py:quote", "--examples")
+        review = self.command("inspect", "file.py:quote", "--types")["items"][0]
+        self.assertEqual(
+            [(f["type"], f["control"]) for f in static["fields"]],
+            [(f["type"], f["control"]) for f in review["fields"]],
+        )
+        self.assertFalse((self.root / "imported").exists())
+        return static, review
+
+    def test_valid_invalid_and_restored(self):
+        static, review = self.inspect()
+        self.assertEqual(static["warnings"], [])
+        self.assertEqual(static["fields"][0]["type_source"], "adjacent")
+        self.assertEqual(static["fields"][0]["control"], "number")
+        self.assertEqual(static["fields"][1]["control"], "checkbox")
+        self.assertEqual(static["examples"]["cases"][0]["line"], 5)
+        self.assertEqual(review["diagnostics"], [])
+        self.assertTrue(all(f["example"] for f in review["fields"]))
+        self.source.write_text(QUOTE.replace("10", "'wrong'"))
+        invalid, review = self.inspect()
+        self.assertFalse(invalid["examples"]["cases"])
+        self.assertIn("declared scalar type", str(review["diagnostics"]))
+        self.command("test", "quote", "--interfaces", "--examples", "python", status=2)
+        self.assertFalse((self.root / "imported").exists())
+        self.source.write_text(QUOTE)
+        self.assertEqual(self.inspect()[0], static)
+
+    def test_stale_or_ambiguous_stub_does_not_select_an_alternative(self):
+        for declaration in (
+            STUB.replace("weight", "mass"),
+            STUB.replace("bool", "str"),
+            "@overload\n" + STUB + "\n@overload\n" + STUB.replace("float", "str"),
+        ):
+            with self.subTest(declaration=declaration):
+                self.stub.write_text(declaration)
+                static, review = self.inspect()
+                self.assertIsNone(static["fields"][0]["control"])
+                self.assertTrue(review["diagnostics"])
+                self.assertFalse(static["examples"]["cases"])
+
+    @unittest.skipUnless(ALL, "requires Flutter, terminal and MCP adapters")
+    def test_seven_adapters_detect_changed_implementation(self):
+        args = ("test", "quote", "--interfaces", "--examples", "all")
+        report = self.command(*args)
+        self.assertEqual(report["counts"], {"passed": 7})
+        self.assertCountEqual([check["adapter"] for check in report["checks"]], SEVEN)
+        self.source.write_text(QUOTE.replace("4.50", "5.00"))
+        self.assertEqual(self.command(*args, status=1)["counts"], {"failed": 7})
+        self.source.write_text(QUOTE)
+        self.assertEqual(self.command(*args)["counts"], {"passed": 7})

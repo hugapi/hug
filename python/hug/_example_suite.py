@@ -19,7 +19,7 @@ def adapter_choices(choices):
 
 
 def reviewed_source(source, name, stub):
-    """Fill simple missing annotations for static inspection only. Never run this copy."""
+    """Check suite restrictions without rewriting the source or its line numbers."""
     try:
         tree = ast.parse(source)
     except SyntaxError:
@@ -49,25 +49,25 @@ def reviewed_source(source, name, stub):
         if fn.args.vararg or fn.args.kwarg:
             raise ValueError
         aliases = _stubs.aliases(declarations)
-        changed = False
         for arg, (*_, annotation) in zip(
             [*fn.args.posonlyargs, *fn.args.args, *fn.args.kwonlyargs], hints
         ):
-            if arg.annotation is None and annotation:
-                if ast.unparse(annotation) not in (
-                    "str",
-                    "float",
-                    "int",
-                    "bool",
-                    "list[str]",
-                ) or any(
-                    isinstance(node, ast.Name) and node.id in aliases
-                    for node in ast.walk(annotation)
-                ):
-                    raise ValueError
-                arg.annotation = annotation
-                changed = True
-        return ast.unparse(tree).encode() if changed else source
+            if arg.annotation is not None or annotation is None:
+                continue
+            if ast.unparse(annotation) not in (
+                "str",
+                "float",
+                "int",
+                "bool",
+                "list[str]",
+            ) or any(
+                isinstance(node, ast.Name) and node.id in aliases
+                for node in ast.walk(annotation)
+            ):
+                raise ValueError
+        # The inspection child receives these exact bytes and case.pyi.
+        # Its normal analysis owns controls, eligibility and example validation.
+        return source
     except (SyntaxError, ValueError, TypeError, RecursionError):
         raise ValueError(
             "Use one matching adjacent stub with simple input types."
