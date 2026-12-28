@@ -10,7 +10,7 @@ from contextlib import ExitStack
 from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
-from explorer_cases import CASES, METHOD
+from explorer_cases import CASES, CONVERSIONS, METHOD
 from native_smoke import controls, isolate, running, wait
 
 
@@ -72,7 +72,7 @@ def check(hug, output):
         capture("modules")
         try:
             for i, (module, symbol, arguments, expected) in enumerate(
-                CASES + [METHOD], 1
+                CASES + [METHOD] + CONVERSIONS, 1
             ):
                 before = time.monotonic()
                 enter("Search modules", module)
@@ -88,7 +88,10 @@ def check(hug, output):
                     enter("x", "-1")
                     tap("button", "Run")
                     wait(
-                        lambda: any("domain error" in t for t in visible()),
+                        lambda: any(
+                            t.startswith("Error: ") and "domain error" in t
+                            for t in visible()
+                        ),
                         "math domain error",
                     )
                     assert text(find("text", "x")) == "-1"
@@ -105,7 +108,7 @@ def check(hug, output):
                     lambda result=result: "Result\n" + result in visible(),
                     f"{name} result {result!r}",
                 )
-                capture(name)
+                capture(("conversion-" if i > len(CASES) + 1 else "") + name)
                 tap("button", "Modules")
                 wait(
                     lambda: (

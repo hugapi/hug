@@ -1,3 +1,5 @@
+import 'dart:async';
+
 import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:hug_flutter/application.dart';
@@ -5,8 +7,23 @@ import 'package:material_ui/material_ui.dart';
 
 void main() {
   late List<Data> calls;
+  Completer<Data>? pending;
+  bool focused(WidgetTester tester, String label) => tester
+      .widgetList<TextField>(find.byType(TextField))
+      .singleWhere((field) => field.decoration?.labelText == label)
+      .focusNode!
+      .hasFocus;
+
+  Future<void> runShortcut(WidgetTester tester) async {
+    await tester.sendKeyDownEvent(LogicalKeyboardKey.controlLeft);
+    await tester.sendKeyEvent(LogicalKeyboardKey.enter);
+    await tester.sendKeyUpEvent(LogicalKeyboardKey.controlLeft);
+    await tester.pump();
+  }
+
   Future<void> open(WidgetTester tester, {bool direct = false}) async {
     calls = [];
+    pending = null;
     await tester.pumpWidget(
       Application(
         request: (message) async {
@@ -34,6 +51,16 @@ void main() {
                 },
               };
             case 'describe':
+              const text = {
+                'name': 'string',
+                'required': true,
+                'control': 'text',
+              };
+              const bytes = {
+                'name': 'data',
+                'required': true,
+                'control': 'utf8',
+              };
               return {
                 'name': 'pkg.math',
                 'symbols': [
@@ -49,6 +76,34 @@ void main() {
                         'required': false,
                         'control': 'boolean',
                         'default': 'False',
+                      },
+                    ],
+                  },
+                  {
+                    'name': 'encode',
+                    'kind': 'function',
+                    'signature': '(string: str)',
+                    'doc':
+                        'Encode :class:`str` as ``bytes``.\n\n${'More details. ' * 20}',
+                    'parameters': [
+                      text,
+                      {
+                        'name': 'context',
+                        'annotation': '_Private',
+                        'default': '...',
+                        'control': 'auto',
+                      },
+                    ],
+                    'variant': 0,
+                    'overloads': ['(string: str)', '(data: bytes)'],
+                    'variants': [
+                      {
+                        'signature': '(string: str)',
+                        'parameters': [text],
+                      },
+                      {
+                        'signature': '(data: bytes)',
+                        'parameters': [bytes],
                       },
                     ],
                   },
@@ -84,6 +139,7 @@ void main() {
                 ],
               };
             case 'run':
+              if (pending != null) return pending!.future;
               return message['values']['x'] == '144'
                   ? {
                       'result': [12.0],
@@ -105,7 +161,7 @@ void main() {
       await open(tester);
       await tester.tap(find.text('missing'));
       await tester.pumpAndSettle();
-      expect(find.text('Requires Windows'), findsOneWidget);
+      expect(find.text('Error: Requires Windows'), findsOneWidget);
       await tester.tap(find.byTooltip('Browse pkg submodules'));
       await tester.pumpAndSettle();
       await tester.tap(find.text('pkg.math'));
@@ -132,7 +188,8 @@ void main() {
       await tester.ensureVisible(find.text('Run'));
       await tester.tap(find.text('Run'));
       await tester.pumpAndSettle();
-      expect(find.text('Negative input'), findsOneWidget);
+      expect(find.text('Error: Negative input'), findsOneWidget);
+      expect(focused(tester, 'x'), isTrue);
       expect(calls.last, {
         'action': 'run',
         'module': 'pkg.math',
@@ -162,15 +219,87 @@ void main() {
     await tester.enterText(find.byType(TextField).first, 'MATH');
     await tester.testTextInput.receiveAction(TextInputAction.done);
     await tester.pumpAndSettle();
+    expect(focused(tester, 'Search symbols'), isTrue);
     await tester.enterText(find.byType(TextField).first, 'sqrt');
     await tester.testTextInput.receiveAction(TextInputAction.done);
     await tester.pumpAndSettle();
     expect(find.text('Run'), findsOneWidget);
-    await tester.tap(find.byType(TextField).last);
+    expect(focused(tester, 'x'), isTrue);
+    expect(find.text('Number  ·  Required'), findsOneWidget);
     await tester.sendKeyEvent(LogicalKeyboardKey.escape);
     await tester.pumpAndSettle();
     expect(find.text('Run'), findsNothing);
     expect(calls.length, 2);
+  });
+
+  testWidgets('Ctrl+Enter runs once, Escape protects edits and returns focus', (
+    tester,
+  ) async {
+    await open(tester, direct: true);
+    expect(focused(tester, 'x'), isTrue);
+    await tester.enterText(find.byType(TextField).last, '-1');
+    pending = Completer<Data>();
+    await runShortcut(tester);
+    await runShortcut(tester);
+    expect(calls.length, 3);
+    expect(calls.last['values'], {'x': '-1'});
+    pending!.complete({'error': 'Negative input'});
+    await tester.pumpAndSettle();
+    expect(focused(tester, 'x'), isTrue);
+    expect(find.text('Error: Negative input'), findsOneWidget);
+    await tester.sendKeyEvent(LogicalKeyboardKey.escape);
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('Keep editing'));
+    await tester.pumpAndSettle();
+    expect(find.text('-1'), findsOneWidget);
+    expect(focused(tester, 'x'), isTrue);
+    await tester.sendKeyEvent(LogicalKeyboardKey.escape);
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('Discard'));
+    await tester.pumpAndSettle();
+    expect(focused(tester, 'Search symbols'), isTrue);
+    expect(calls.length, 3);
+  });
+
+  testWidgets('choosing an overload replaces the form without running it', (
+    tester,
+  ) async {
+    await open(tester, direct: true);
+    await tester.enterText(find.byType(TextField).first, 'encode');
+    await runShortcut(tester);
+    expect(calls.length, 2);
+    await tester.tap(find.text('encode').last);
+    await tester.pumpAndSettle();
+    expect(find.text('Encode str as bytes.'), findsOneWidget);
+    expect(find.text('context'), findsNothing);
+    await tester.ensureVisible(find.text('More options (1)'));
+    await tester.tap(find.text('More options (1)'));
+    await tester.pumpAndSettle();
+    expect(find.text('context'), findsOneWidget);
+    expect(find.textContaining('Leave blank for default'), findsOneWidget);
+    expect(find.textContaining('_Private'), findsNothing);
+    expect(find.textContaining('...'), findsNothing);
+    await tester.enterText(find.byType(TextField).last, 'draft');
+    await tester.ensureVisible(find.text('2 overloads'));
+    await tester.tap(find.text('2 overloads'));
+    await tester.pumpAndSettle();
+    await tester.ensureVisible(find.text('(data: bytes)'));
+    await tester.tap(find.text('(data: bytes)'));
+    await tester.pumpAndSettle();
+    expect(focused(tester, 'data'), isTrue);
+    expect(find.text('draft'), findsNothing);
+    expect(find.textContaining('UTF-8 bytes'), findsOneWidget);
+    expect(calls.length, 2);
+    await tester.enterText(find.byType(TextField).last, 'café');
+    await runShortcut(tester);
+    await tester.pumpAndSettle();
+    expect(calls.last, {
+      'action': 'run',
+      'module': 'pkg.math',
+      'symbol': 'encode',
+      'variant': 1,
+      'values': {'data': 'café'},
+    });
   });
 
   testWidgets(
