@@ -145,7 +145,17 @@ impl Index {
             validate_reader(f, symbol)?;
         } else {
             for field in &symbol.fields {
-                let parameter = f.parameters.find(&field.name).ok_or_else(review)?;
+                // hug-source expands a required local dataclass only after
+                // checking its constructor fields and their defaults. The
+                // dotted leaf is a control, not a second Python argument.
+                let input = match field.name.split_once('.') {
+                    Some((root, leaf)) if !leaf.contains('.') && field.item_fields.is_empty() => {
+                        root
+                    }
+                    Some(_) => return Err(review()),
+                    None => &field.name,
+                };
+                let parameter = f.parameters.find(input).ok_or_else(review)?;
                 if field.control.is_none() || !compatible_default(field, parameter.default()) {
                     return Err(format!("Review {name} in Python. Each form input needs a supported public control and compatible default."));
                 }
