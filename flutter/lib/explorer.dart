@@ -102,7 +102,8 @@ class _LibraryExplorerState extends State<LibraryExplorer> {
     });
   }
 
-  List<ExplorerData> get _symbols => (module?['symbols'] as List? ?? []).cast<ExplorerData>();
+  List<ExplorerData> get _symbols =>
+      (module?['symbols'] as List? ?? []).cast<ExplorerData>();
   List<ExplorerData> get _parameters =>
       (symbol?['parameters'] as List? ?? []).cast<ExplorerData>();
 
@@ -274,7 +275,11 @@ class _LibraryExplorerState extends State<LibraryExplorer> {
       if (busy) return;
       if (library) {
         if (item['available'] == false) {
-          setState(() => error = item['reason']);
+          setState(() {
+            _clear();
+            module = null;
+            error = item['reason'];
+          });
         } else {
           _describe(item['name']);
         }
@@ -346,7 +351,11 @@ class _LibraryExplorerState extends State<LibraryExplorer> {
                           .secondaryContainer,
                       title: Text(name),
                       subtitle: Text(
-                        unavailable ? 'Unavailable' : item['kind'] ?? '',
+                        unavailable
+                            ? 'Unavailable'
+                            : !library && (item['reason'] ?? '') != ''
+                            ? "${item['kind']} · read only"
+                            : item['kind'] ?? '',
                       ),
                       trailing: library && packages.contains(name)
                           ? IconButton(
@@ -391,14 +400,24 @@ class _LibraryExplorerState extends State<LibraryExplorer> {
     );
   }
 
+  void _edited() {
+    if (output != null) setState(() => output = null);
+  }
+
   Widget _field(ExplorerData p) {
     final name = p['name'] as String;
     final field = arguments[name]!;
     final control = p['control'];
     final hint = [
       if ((p['annotation'] ?? '') != '') p['annotation'],
-      if (p['required'] != true) 'Default ${p['default']}',
-      if (control == 'json') 'Enter JSON',
+      if (p['required'] != true)
+        (p['default'] ?? '') == '' ? 'Optional' : 'Default ${p['default']}',
+      if (control == 'json')
+        switch (p['kind']) {
+          'VAR_POSITIONAL' => 'JSON array of arguments',
+          'VAR_KEYWORD' => 'JSON object of keyword arguments',
+          _ => 'Enter JSON',
+        },
       if (control == 'auto') 'JSON or plain text',
     ].join('  ·  ');
     final decoration = InputDecoration(
@@ -421,12 +440,19 @@ class _LibraryExplorerState extends State<LibraryExplorer> {
           const DropdownMenuItem(value: 'true', child: Text('True')),
           const DropdownMenuItem(value: 'false', child: Text('False')),
         ],
-        onChanged: busy ? null : (value) => field.text = value!,
+        isExpanded: true,
+        onChanged: busy
+            ? null
+            : (value) {
+                field.text = value!;
+                _edited();
+              },
       );
     }
     return TextField(
       controller: field,
       readOnly: busy,
+      onChanged: (_) => _edited(),
       decoration: decoration,
       keyboardType: switch (control) {
         'integer' || 'number' => TextInputType.numberWithOptions(
@@ -444,10 +470,10 @@ class _LibraryExplorerState extends State<LibraryExplorer> {
 
   Widget _result(ExplorerData reply) {
     if ((reply['error'] ?? '') != '') return _notice(reply['error'], true);
-    final result = reply['result'];
-    final text = result is List || result is Map
-        ? const JsonEncoder.withIndent('  ').convert(result)
-        : reply['display'] ?? '$result';
+    // The Python rendering preserves integers beyond JavaScript precision.
+    final text =
+        reply['display'] ??
+        const JsonEncoder.withIndent('  ').convert(reply['result']);
     return _notice(
       "Result${reply['truncated'] == true ? ' (truncated)' : ''}\n$text",
       false,
@@ -496,6 +522,10 @@ class _LibraryExplorerState extends State<LibraryExplorer> {
     final info = catalog.where((item) => item['name'] == name).firstOrNull;
     final doc = current['doc'] as String? ?? '';
     final reason = current['reason'] as String? ?? '';
+    final alternatives = (current['overloads'] as List? ?? []).cast<String>();
+    final fields = _parameters;
+    final extra = fields.skip(2).where((p) => p['required'] != true).toList();
+    final compact = extra.length > 1;
     return Material(
       color: theme.colorScheme.surface,
       child: SingleChildScrollView(
@@ -530,10 +560,21 @@ class _LibraryExplorerState extends State<LibraryExplorer> {
                   const SizedBox(height: 12),
                   _result(output!),
                 ],
+                if ((current['value'] ?? '') != '') ...[
+                  const SizedBox(height: 12),
+                  SelectableText(current['value'], style: type.titleMedium),
+                ],
                 if ((current['signature'] ?? '') != '') ...[
                   const SizedBox(height: 12),
                   SelectableText(current['signature'], style: type.titleMedium),
                 ],
+                if (alternatives.length > 1)
+                  ExpansionTile(
+                    key: ValueKey(('overloads', name, current['name'])),
+                    tilePadding: EdgeInsets.zero,
+                    title: Text('${alternatives.length} overloads'),
+                    children: [SelectableText(alternatives.join('\n\n'))],
+                  ),
                 if (doc.isNotEmpty) ...[
                   const SizedBox(height: 10),
                   if (doc.length > 240)
@@ -552,12 +593,25 @@ class _LibraryExplorerState extends State<LibraryExplorer> {
                 ],
                 if (reason.isNotEmpty) ...[
                   const SizedBox(height: 16),
-                  _notice(reason, true),
+                  _notice(reason, false),
                 ] else if (symbol != null) ...[
-                  for (final parameter in _parameters) ...[
-                    const SizedBox(height: 20),
-                    _field(parameter),
-                  ],
+                  for (final parameter in fields)
+                    if (!compact || !extra.contains(parameter)) ...[
+                      const SizedBox(height: 20),
+                      _field(parameter),
+                    ],
+                  if (compact)
+                    ExpansionTile(
+                      key: ValueKey(('options', name, current['name'])),
+                      tilePadding: EdgeInsets.zero,
+                      title: Text('More options (${extra.length})'),
+                      children: [
+                        for (final parameter in extra) ...[
+                          const SizedBox(height: 20),
+                          _field(parameter),
+                        ],
+                      ],
+                    ),
                   const SizedBox(height: 20),
                   const Text(
                     'Run imports this module and executes Python on your computer. Only run code you trust.',

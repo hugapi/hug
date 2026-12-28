@@ -39,7 +39,7 @@ def wait(check, message):
     raise AssertionError(message)
 
 
-def isolate(scratch, stack):
+def isolate(scratch, stack, *, width=1024, height=768):
     # Never reuse a user's display, settings, D-Bus session or AT-SPI registry.
     os.chdir(scratch)
     bus = f"unix:path={scratch}/bus"
@@ -68,6 +68,10 @@ def isolate(scratch, stack):
         running(
             "kwin_wayland",
             "--virtual",
+            "--width",
+            str(width),
+            "--height",
+            str(height),
             "--no-lockscreen",
             "--no-global-shortcuts",
             "--socket",
