@@ -80,6 +80,8 @@ _EXPORTS = {
     "doctest": "script_from_examples",
     # Fixed RFC 2047 transforms, never the charset-selecting decoder.
     "email._encoded_words": "decode_q encode_b encode_q len_b len_q",
+    # Quoting only. Header parsers may select codecs from the supplied text.
+    "email._header_value_parser": "make_quoted_pairs make_parenthesis_pairs quote_string",
     "email._parseaddr": "quote",
     "email.message": "Message",
     "email.parser": "Parser",
@@ -124,6 +126,7 @@ _EXPORTS = {
     "graphlib": "TopologicalSorter",
     "getopt": "getopt",
     "glob": "escape",
+    "gzip": "compress decompress",
     "heapq": "merge nlargest nsmallest heappop heappushpop heapreplace",
     "hmac": "compare_digest",
     "html": "escape unescape",
@@ -163,6 +166,8 @@ _EXPORTS = {
     ),
     "os": "fsencode fsdecode fspath",
     "pathlib": "PurePath PurePosixPath PureWindowsPath",
+    # Signed little-endian integers only. Never interpret pickle opcodes.
+    "pickle": "encode_long decode_long",
     "platform": "system_alias",
     "plistlib": "dumps",
     "pprint": "PrettyPrinter pformat isreadable isrecursive saferepr",
@@ -383,6 +388,7 @@ _MEMBERS = {
     ): "allowed_domains blocked_domains is_blocked is_not_allowed",
     ("http.cookies", "BaseCookie"): "output value_decode value_encode",
     ("http.cookies", "SimpleCookie"): "value_decode value_encode",
+    ("importlib.metadata._collections", "Pair"): "parse",
     ("io", "BytesIO"): "getbuffer getvalue read read1 readline readlines tell",
     ("io", "StringIO"): "getvalue read readline readlines tell",
     ("ipaddress", "IPv4Network"): "hosts subnets supernet",
@@ -623,6 +629,9 @@ def _check_encoding(field, value, *, transforms=False):
 
 def validate_inputs(module, name, values):
     """Check raw explorer selections before binding. This grants no operation."""
+    # Earlier Python versions otherwise read the clock for the gzip header.
+    if (module, name) == ("gzip", "compress") and values.get("mtime") is None:
+        raise ValueError("mtime — supply a timestamp, or 0 for reproducible output.")
     # normalize_encoding only edits punctuation. Its argument is the data.
     if (module, name) == ("encodings", "normalize_encoding"):
         return

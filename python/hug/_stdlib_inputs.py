@@ -1,6 +1,16 @@
 """Data formats for selected explorer fields. These rules never authorize a call."""
 
 
+def _hex_bytes(text):
+    try:
+        data = bytes.fromhex(text)
+    except ValueError:
+        raise ValueError("enter hexadecimal byte pairs such as 41 ff") from None
+    if len(data) > 1024:
+        raise ValueError("enter at most 1024 bytes in hexadecimal")
+    return data
+
+
 def _decimal(text):
     from decimal import Context, Decimal, InvalidOperation
 
@@ -229,6 +239,8 @@ _fields("datetime", "timezone", "offset", _offset)
 _fields("datetime", "timezone.dst timezone.tzname timezone.utcoffset", "dt", _when)
 _fields("ipaddress", "summarize_address_range", "first last", _address)
 _fields("ipaddress", "collapse_addresses", "addresses", _networks)
+_fields("gzip", "decompress", "data", _hex_bytes)
+_fields("pickle", "decode_long", "data", _hex_bytes)
 _fields("uuid", "uuid3 uuid5", "namespace", _namespace)
 _fields("statistics", "NormalDist.overlap", "other", _normal)
 
@@ -249,6 +261,15 @@ def adapt_field(module, operation, field):
     ):
         # Typecode selects either a number or a Unicode character.
         return dict(field, control="auto")
+    if (module, operation) == ("gzip", "compress"):
+        if field["name"] == "data":
+            return dict(field, control="utf8")
+        if field["name"] == "mtime":
+            return dict(field, control="integer", required=True, default="")
+    if (module, operation) == ("pickle", "encode_long"):
+        return dict(field, control="integer")
+    if module in {"email._header_value_parser", "importlib.metadata._collections"}:
+        return dict(field, control="text")
     if module == "http" and field["name"] == "new.value":
         return dict(
             field, control="integer" if operation.startswith("HTTPStatus.") else "text"

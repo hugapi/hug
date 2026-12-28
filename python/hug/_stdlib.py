@@ -406,6 +406,7 @@ def _constructors(item, tree, found, provenance):
         # the finished enum looks up a value, never a new phrase or description.
         if (
             item["name"] == "http"
+            and item["origin"] == _catalog().get("http", {}).get("origin")
             and provenance == "source"
             and name in {"HTTPMethod", "HTTPStatus"}
             and [_text(d) for d in node.decorator_list]
@@ -594,6 +595,15 @@ def _merge(item, symbols, tree, provenance, exports):
         symbols[name] = symbol
 
 
+_INPUT_HELP = {
+    "gzip": {
+        "compress": "Supply mtime in seconds, or 0 for reproducible output.",
+        "decompress": "Paste up to 1024 gzip bytes in hexadecimal.",
+    },
+    "pickle": {"decode_long": "Enter up to 1024 hexadecimal bytes, e.g. 00 ff."},
+}
+
+
 def _finish(item, symbols, exports):
     for name in exports or ():
         if name not in symbols and name.isidentifier() and not name.startswith("_"):
@@ -657,6 +667,9 @@ def _describe(module, use_stubs, follow):
         except (SyntaxError, ValueError, OSError, RecursionError) as exc:
             item["diagnostics"].append(str(exc))
     _reexports(links, exports, symbols, item, use_stubs)
+    for name, hint in _INPUT_HELP.get(item["name"], {}).items():
+        if name in symbols:
+            symbols[name]["doc"] = hint + "\n\n" + symbols[name]["doc"]
     _finish(item, symbols, exports)
     _type_evidence.enrich(item, scopes)
     return item

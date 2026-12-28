@@ -193,3 +193,38 @@ class DataFunctions(unittest.TestCase):
         ):
             with self.subTest(module=module, name=name):
                 self.assertFalse(permitted(module, name))
+
+    def test_gzip_round_trip_requires_an_explicit_timestamp(self):
+        import gzip
+
+        self.select("gzip")
+        for mtime in ({}, {"mtime": None}):
+            self.assertIn("error", self.run_form("compress", data="café", **mtime))
+        packed = self.run_form("compress", data="café", mtime="0", compresslevel="6")
+        data = packed["bytes"]["hex"]
+        self.assertEqual(
+            bytes.fromhex(data), gzip.compress("café".encode(), 6, mtime=0)
+        )
+        self.check("decompress", repr("café".encode()), data=data)
+        self.assertIn("BadGzipFile", self.run_form("decompress", data="4142")["error"])
+        self.assertFalse(permitted("gzip", "GzipFile.read"))
+
+    def test_signed_integer_bytes_without_unpickling(self):
+        self.select("pickle")
+        self.check("encode_long", repr(b"\x00\xff"), x="-256")
+        self.check("decode_long", -256, data="00 ff")
+        self.check("decode_long", 255, data="ff00")
+        self.assertIn("hexadecimal", self.run_form("decode_long", data="0x")["error"])
+        self.assertIn("1024", self.run_form("decode_long", data="ff" * 1025)["error"])
+        self.assertFalse(permitted("pickle", "loads"))
+        self.assertFalse(permitted("pickle", "Unpickler.load"))
+
+    def test_literal_header_quoting_and_metadata(self):
+        self.select("email._header_value_parser")
+        self.check("quote_string", '"null"', value="null")
+        self.check("make_quoted_pairs", r"a\"b", value='a"b')
+        self.check("make_parenthesis_pairs", r"a\(b\)", value="a(b)")
+        self.assertFalse(permitted(self.module, "get_encoded_word"))
+        self.select("importlib.metadata._collections")
+        self.check("Pair.parse", ["left", "a=b"], text=" left = a=b ")
+        self.assertIn("error", self.run_form("Pair.parse", text="missing separator"))
