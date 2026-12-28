@@ -224,7 +224,12 @@ pub(crate) struct ModuleNames {
     // An unpublished sketch must not adopt sidecars or local shadows of
     // Python's imports between review and publication (or during undo).
     sketch: Option<(String, SketchImports)>,
-    single_source: bool,
+    single_source: Option<BTreeSet<String>>,
+}
+
+enum FileKind {
+    Directory,
+    Regular { executable: bool },
 }
 
 impl ModuleNames {
@@ -240,7 +245,7 @@ impl ModuleNames {
             files,
             stems,
             sketch: None,
-            single_source: false,
+            single_source: None,
         }
     }
 
@@ -262,29 +267,32 @@ impl ModuleNames {
 
     // seal() checks every known source and companion. Only new Python
     // names and potential import shadows require a directory scan.
-    fn permits(&self, name: &OsStr, regular: impl FnOnce() -> bool) -> bool {
-        if self.single_source {
+    fn permits(&self, name: &OsStr, kind: impl FnOnce() -> Option<FileKind>) -> bool {
+        if let Some(databases) = &self.single_source {
             let Some(filename) = name.to_str() else {
                 return false;
             };
-            // Publication creates its recovery directory after the clear check.
-            if matches!(candidate(name, false), Some(Entry::Group))
-                || matches!(filename, "." | ".." | ".git" | "__pycache__")
-            {
-                return true;
-            }
-            if !regular() {
-                return false;
-            }
-            let lower = filename.to_ascii_lowercase();
-            if lower.ends_with(".py") {
-                return self.files.contains(filename);
-            }
-            return !matches!(
-                lower.rsplit('.').next(),
-                Some("pyc" | "pyi" | "pyw" | "so" | "pyd" | "zip" | "pth")
-            );
+            // Do not guess which other files might consume a Python record.
+            // Publication itself creates a recovery directory after the clear check.
+            return match kind() {
+                Some(FileKind::Directory) => {
+                    matches!(filename, "." | ".." | ".git" | "__pycache__")
+                        || matches!(candidate(name, false), Some(Entry::Group))
+                }
+                Some(FileKind::Regular { executable }) => {
+                    self.files.contains(filename)
+                        || (!executable
+                            && (matches!(filename, ".git" | ".gitignore" | ".guibuilder.lock")
+                                || ["", "-wal", "-shm", "-journal"].iter().any(|suffix| {
+                                    filename
+                                        .strip_suffix(suffix)
+                                        .is_some_and(|db| databases.contains(db))
+                                })))
+                }
+                None => false,
+            };
         }
+        let regular = || matches!(kind(), Some(FileKind::Regular { .. }));
         if let Some((module, imports)) = &self.sketch {
             let lower = name.to_string_lossy().to_ascii_lowercase();
             let (stem, ext) = lower.split_once('.').unwrap_or((&lower, ""));
@@ -381,14 +389,23 @@ impl Transaction {
     /// A new form reference is limited to an isolated module. Check the
     /// same inventory at review, commit and both history directions.
     pub(crate) fn single_source(mut self) -> Result<Self, String> {
-        self.modules.as_mut().ok_or(STALE)?.single_source = true;
+        let [change] = self.changes.as_slice() else {
+            return Err(STALE.into());
+        };
+        let source =
+            std::str::from_utf8(change.before.as_deref().ok_or(STALE)?).map_err(|_| STALE)?;
+        let databases = crate::model_edit::link::databases(&change.path, source).ok_or(STALE)?;
+        self.modules.as_mut().ok_or(STALE)?.single_source = Some(databases);
         self.verify_current()?;
         Ok(self)
     }
 
-    pub(crate) fn isolated(root: &Path, file: &str) -> bool {
+    pub(crate) fn isolated(root: &Path, file: &str, source: &str) -> bool {
+        let Some(databases) = crate::model_edit::link::databases(Path::new(file), source) else {
+            return false;
+        };
         let mut modules = ModuleNames::new(std::iter::once(&file.to_owned()));
-        modules.single_source = true;
+        modules.single_source = Some(databases);
         Directory::open(root)
             .and_then(|dir| dir.verify_modules(&modules))
             .is_ok()
@@ -1211,9 +1228,14 @@ mod platform {
                 let entry = entry?;
                 let name = OsStr::from_bytes(entry.file_name().to_bytes());
                 if !modules.permits(name, || {
-                    statat(&self.0, name, AtFlags::SYMLINK_NOFOLLOW).is_ok_and(|info| {
-                        FileType::from_raw_mode(info.st_mode) == FileType::RegularFile
-                    })
+                    let info = statat(&self.0, name, AtFlags::SYMLINK_NOFOLLOW).ok()?;
+                    match FileType::from_raw_mode(info.st_mode) {
+                        FileType::Directory => Some(super::FileKind::Directory),
+                        FileType::RegularFile => Some(super::FileKind::Regular {
+                            executable: info.st_mode & 0o111 != 0,
+                        }),
+                        _ => None,
+                    }
                 }) {
                     return Err(io::ErrorKind::InvalidData.into());
                 }
@@ -1431,7 +1453,14 @@ mod platform {
             for entry in fs::read_dir(&self.0)? {
                 let entry = entry?;
                 if !modules.permits(&entry.file_name(), || {
-                    entry.file_type().is_ok_and(|kind| kind.is_file())
+                    let kind = entry.file_type().ok()?;
+                    if kind.is_dir() {
+                        Some(super::FileKind::Directory)
+                    } else if kind.is_file() {
+                        Some(super::FileKind::Regular { executable: false })
+                    } else {
+                        None
+                    }
                 }) {
                     return Err(io::ErrorKind::InvalidData.into());
                 }
@@ -2131,6 +2160,121 @@ mod tests {
         }
     }
 
+    const LINK: &[u8] = br#"from dataclasses import dataclass
+from typing import Annotated
+import hug
+@dataclass
+class Activity:
+    title: str
+db = hug.store.sqlite('journal.sqlite3')
+activities = db.collection('activities', Activity)
+ActivityID = Annotated[int, hug.Reference(activities, label='title')]
+@dataclass
+class Draft:
+    activity: int
+def choose(draft: Draft) -> int: return draft.activity
+"#;
+
+    fn link_tx(root: &Path) -> Transaction {
+        fs::write(root.join("quote.py"), LINK).unwrap();
+        let text = std::str::from_utf8(LINK).unwrap();
+        let updated = text.replace("activity: int", "activity: ActivityID");
+        assert!(Transaction::isolated(root, "quote.py", text));
+        Transaction::sketched_functions(
+            root,
+            edit("quote.py", Some(LINK), Some(updated.as_bytes())),
+            vec![],
+        )
+        .unwrap()
+        .single_source()
+        .unwrap()
+    }
+
+    #[test]
+    fn input_link_checks_non_module_consumers_during_save_and_history() {
+        let text = std::str::from_utf8(LINK).unwrap();
+        for extra in [
+            "seed",
+            "seed.ipynb",
+            "seed.py",
+            "seed.pyz",
+            "draft.toml",
+            "other.db",
+            "journal.sqlite3.sh",
+            "journal.sqlite3-wal.py",
+            "__pycache__",
+        ] {
+            for boundary in [None, Some(0), Some(1)] {
+                let (_dir, root) = project();
+                let mut tx = link_tx(&root);
+                for _ in 0..3 {
+                    let path = root.join(extra);
+                    let before = fs::read(root.join("quote.py")).unwrap();
+                    let add = || {
+                        fs::write(
+                            &path,
+                            b"from quote import db, Draft\ndrafts = db.collection('drafts', Draft)",
+                        )
+                        .unwrap()
+                    };
+                    if boundary.is_none() {
+                        add()
+                    }
+                    let result = tx.commit_with(|index| {
+                        if boundary == Some(index) {
+                            add()
+                        };
+                        Ok(())
+                    });
+                    assert_eq!(result.err().as_deref(), Some(STALE), "{extra} {boundary:?}");
+                    assert_eq!(fs::read(root.join("quote.py")).unwrap(), before);
+                    assert!(!Transaction::isolated(&root, "quote.py", text));
+                    assert!(pending(&root, false).unwrap().is_empty());
+                    fs::remove_file(path).unwrap();
+                    tx.commit_in_place().unwrap();
+                }
+            }
+        }
+    }
+
+    #[test]
+    fn input_link_allows_declared_sqlite_and_publication_metadata_without_reading_them() {
+        let (_dir, root) = project();
+        let mut tx = link_tx(&root);
+        for name in [".git", "__pycache__"] {
+            fs::create_dir(root.join(name)).unwrap()
+        }
+        for name in [
+            ".gitignore",
+            ".guibuilder.lock",
+            "journal.sqlite3",
+            "journal.sqlite3-journal",
+            "journal.sqlite3-shm",
+            "journal.sqlite3-wal",
+        ] {
+            fs::write(root.join(name), b"opaque").unwrap()
+        }
+        tx.commit_in_place().unwrap();
+        fs::write(root.join("journal.sqlite3"), b"changed").unwrap();
+        tx.commit_in_place().unwrap();
+        assert_eq!(fs::read(root.join("quote.py")).unwrap(), LINK);
+        assert_eq!(fs::read(root.join("journal.sqlite3")).unwrap(), b"changed");
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn input_link_refuses_linked_or_executable_database_names() {
+        use std::os::unix::fs::{symlink, PermissionsExt};
+        let (_dir, root) = project();
+        let mut tx = link_tx(&root);
+        let path = root.join("journal.sqlite3");
+        symlink("quote.py", &path).unwrap();
+        assert!(tx.verify_current().is_err());
+        fs::remove_file(&path).unwrap();
+        fs::write(&path, b"#!/usr/bin/python").unwrap();
+        fs::set_permissions(&path, fs::Permissions::from_mode(0o700)).unwrap();
+        assert!(tx.commit_in_place().is_err());
+    }
     fn managed(root: &Path) -> Transaction {
         fs::write(root.join("policy.py"), OLD).unwrap();
         Transaction::prepare(

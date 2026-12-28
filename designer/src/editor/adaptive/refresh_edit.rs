@@ -147,7 +147,7 @@ impl Project {
                 (plan.text, review.clone(), Some(ModelReview::Label(review)))
             }
             SourceEdit::Link(e) => {
-                if !Transaction::isolated(&self.root, scope)
+                if !Transaction::isolated(&self.root, scope, source)
                     || snapshot.companion_bytes().is_some()
                     || settings.is_some()
                 {

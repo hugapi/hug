@@ -8,6 +8,7 @@ use std::{collections::BTreeSet, ops::Range, path::Path};
 
 const UNSUPPORTED: &str = "Reopen the module. Use an unstored public draft with a required integer and a direct form returning that field. Review storage and other uses in Python.";
 const MAX_CHOICES: usize = 8;
+const MODULE_LIMIT: usize = 32 * 1024;
 
 #[derive(Serialize, Debug)]
 pub(crate) struct Choice {
@@ -46,7 +47,17 @@ struct Draft<'a> {
 
 // Accept only declarations we understand in their original order. This is a
 // complete grammar for the drawing operation, not an absence-of-writes guess.
-fn inspect<'a>(body: &'a [Stmt], text: &str) -> Option<Draft<'a>> {
+fn inspect<'a>(path: &Path, body: &'a [Stmt], text: &str) -> Option<(Draft<'a>, BTreeSet<String>)> {
+    let file = path.file_name()?.to_str()?;
+    if path != Path::new(file)
+        || matches!(
+            file.to_ascii_lowercase().as_str(),
+            "dataclasses.py" | "typing.py" | "hug.py" | "sqlite3.py" | "__init__.py"
+        )
+    {
+        return None;
+    }
+    let mut databases = BTreeSet::new();
     let mut names = BTreeSet::from(["str", "int", "float", "bool"]);
     let mut classes = BTreeSet::new();
     let mut stored = BTreeSet::new();
@@ -151,6 +162,18 @@ fn inspect<'a>(body: &'a [Stmt], text: &str) -> Option<Draft<'a>> {
                                 if store.attr.as_str() != "store" || name(&store.value)? != "hug" {
                                     return None;
                                 }
+                                // Only sibling SQLite files. Never resolve a path or open data.
+                                let db = plain(file)?;
+                                let (stem, ext) = db.rsplit_once('.')?;
+                                if stem.is_empty()
+                                    || !stem.bytes().all(|b| {
+                                        b.is_ascii_alphanumeric() || matches!(b, b'_' | b'-')
+                                    })
+                                    || !matches!(ext, "db" | "sqlite" | "sqlite3")
+                                {
+                                    return None;
+                                }
+                                databases.insert(db.to_owned());
                                 stores.insert(binding);
                             }
                             ("collection", [key, model])
@@ -247,7 +270,16 @@ fn inspect<'a>(body: &'a [Stmt], text: &str) -> Option<Draft<'a>> {
         }
     }
     let draft = draft?;
-    (!stored.contains(draft.record) && !draft.forms.is_empty()).then_some(draft)
+    (!stored.contains(draft.record) && !draft.forms.is_empty()).then_some((draft, databases))
+}
+
+// Carry the same declared filenames through the transaction and its inverses.
+pub(crate) fn databases(path: &Path, text: &str) -> Option<BTreeSet<String>> {
+    if text.len() > MODULE_LIMIT {
+        return None;
+    }
+    let parsed = ruff_python_parser::parse_module(text).ok()?;
+    inspect(path, &parsed.syntax().body, text).map(|(_, db)| db)
 }
 
 fn controls(path: &Path, text: &str, draft: &Draft, linked: bool) -> bool {
@@ -272,11 +304,11 @@ fn controls(path: &Path, text: &str, draft: &Draft, linked: bool) -> bool {
 }
 
 fn candidates(path: &Path, text: &str) -> Option<(Range<usize>, Vec<Choice>)> {
-    if text.len() > 32 * 1024 {
+    if text.len() > MODULE_LIMIT {
         return None;
     }
     let parsed = ruff_python_parser::parse_module(text).ok()?;
-    let draft = inspect(&parsed.syntax().body, text)?;
+    let (draft, _) = inspect(path, &parsed.syntax().body, text)?;
     let before = modeling::describe(path, text).ok()?;
     let record = before.records.iter().find(|r| r.name == draft.record)?;
     let field = record.fields.iter().find(|f| f.name == draft.field)?;
@@ -396,6 +428,33 @@ def choose(draft: Draft) -> int:
         );
         assert!(choices(path(), &edit.text).is_empty());
         assert!(plan(path(), &text, "Draft", "activity", "Unreviewed").is_err());
+    }
+
+    #[test]
+    fn selected_file_cannot_shadow_its_imports_or_open_an_external_database() {
+        for file in [
+            "dataclasses.py",
+            "Typing.py",
+            "hug.py",
+            "SQLITE3.py",
+            "__init__.py",
+            "pkg/draft.py",
+        ] {
+            let path = Path::new(file);
+            assert!(choices(path, SOURCE).is_empty(), "{file}");
+            assert!(plan(path, SOURCE, "Draft", "activity", "ActivityID").is_err());
+        }
+        for db in [
+            "../journal.db",
+            "/shared/journal.sqlite3",
+            "tools.py",
+            "seed",
+            r"nested\\draft.sqlite",
+            "other.ipynb",
+        ] {
+            let text = SOURCE.replace("draft.sqlite3", db);
+            assert!(choices(path(), &text).is_empty(), "{db}");
+        }
     }
 
     #[test]
