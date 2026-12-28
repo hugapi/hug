@@ -303,6 +303,7 @@ class ObjectSession:
         self._values = {}
         self._grants = {}
         self._imports = {}
+        self._environment_notes = None
         self._steps = []
         self._origins = {}
         self._names = set()
@@ -365,6 +366,7 @@ class ObjectSession:
             self._values.clear()
             self._grants.clear()
             self._imports.clear()
+            self._environment_notes = None
             self._steps.clear()
             self._origins.clear()
             self._names.clear()
@@ -411,10 +413,15 @@ class ObjectSession:
                 lines.append(step.line)
             if not lines:
                 return ""
+            # Capture metadata once per set of imports. Saving a reviewed
+            # program rechecks live source origins, without scanning every
+            # distribution again or replacing the observed environment.
+            if self._environment_notes is None:
+                self._environment_notes = tuple(_environment(self._imports))
             return "\n".join(
                 [
                     "# Review inputs and effects before running. Calls may change external state.",
-                    *_environment(self._imports),
+                    *self._environment_notes,
                     *imports,
                     "",
                     *lines,
@@ -565,7 +572,8 @@ class ObjectSession:
                 raise RuntimeError(message) from None
             if approval == "session":
                 self._grants[key] = grant
-            if module:
+            if module and module not in self._imports:
+                self._environment_notes = None
                 self._imports[module] = None
             self._steps.append(_Step(label, operation, consequential, line))
             # Pin inherited declarations before the first method selection.

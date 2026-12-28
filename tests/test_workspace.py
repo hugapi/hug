@@ -246,7 +246,13 @@ class WorkspaceTests(unittest.TestCase):
                 "filename": "workflow.py",
                 "digest": preview["digest"],
             }
-            for bad in ("../outside.py", "/absolute.py", ".hidden.py", "other.txt"):
+            for bad in (
+                "../outside.py",
+                "/absolute.py",
+                ".hidden.py",
+                "other.txt",
+                "datetime.py",
+            ):
                 self.assertFalse(
                     self.worker.request({**request, "filename": bad})["ok"]
                 )

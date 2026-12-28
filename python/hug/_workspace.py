@@ -38,6 +38,10 @@ def _save(message, response):
         return response
     if not response.get("source") or response.get("digest") != message.get("digest"):
         return _error("Preview the current Python before saving.")
+    if Path(filename).stem in re.findall(
+        r"^import ([a-zA-Z][a-zA-Z0-9_]*)", response["source"], re.MULTILINE
+    ):
+        return _error("Choose a filename that does not shadow an imported module.")
     try:
         with Path(filename).open("x", encoding="utf-8", newline="\n") as output:
             output.write(response["source"])

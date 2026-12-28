@@ -53,6 +53,23 @@ class ObjectTests(unittest.TestCase):
         )
         self.assertEqual(pixels, original.tobytes())
 
+    def test_export_metadata_snapshot_follows_the_import_set(self):
+        session = ObjectSession()
+        with patch(
+            "hug._objects._environment", return_value=["# Metadata"]
+        ) as metadata:
+            for value in (4, 9):
+                session.call("math", "sqrt", [value], {}, approval="once")
+                self.assertIn("# Metadata", session.source())
+            self.assertEqual(metadata.call_count, 1)
+            session.call("builtins", "abs", [-1], {}, approval="once")
+            self.assertIn("# Metadata", session.source())
+            self.assertEqual(metadata.call_count, 2)
+            session.reset()
+            session.call("math", "sqrt", [1], {}, approval="once")
+            self.assertIn("# Metadata", session.source())
+            self.assertEqual(metadata.call_count, 3)
+
     def test_denial_and_lifetime(self):
         s = ObjectSession()
         with self.assertRaises(PermissionError):
