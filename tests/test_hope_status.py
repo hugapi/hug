@@ -214,6 +214,33 @@ class Evidence(unittest.TestCase):
         with self.assertRaises(OSError):
             identify(wheel, files, cli)
 
+    def test_paired_studio_executable_changes_independently_of_core(self):
+        import hashlib
+
+        self.test.rename(self.test.with_name("test_studio_compatibility.py"))
+        self.row["tests"] = ["tests/test_studio_compatibility.py::Case.test_double"]
+        self.save()
+        self.check("--verify")
+        # Reuse a real test observation with synthetic installed identities.
+        self.row["suite"] = "installed"
+        self.save()
+        path = self.root / "target/hope/receipts/328-double.json"
+        receipt = json.loads(path.read_text())
+        receipt["inputs"] = self.check()["requirements"][0]["inputs"]
+        artifact = receipt["artifact"] = {
+            "installed_sha256": "c" * 64,
+            "cli_sha256": "d" * 64,
+        }
+        path.write_text(json.dumps(receipt))
+        self.assertEqual(self.state(), "Stale evidence")
+        editor = self.root / "hug-studio"
+        editor.write_bytes(b"paired")
+        artifact["studio_sha256"] = hashlib.sha256(editor.read_bytes()).hexdigest()
+        path.write_text(json.dumps(receipt))
+        self.assertEqual(self.state("--studio-launcher", editor), "Verified")
+        editor.write_bytes(b"replacement")
+        self.assertEqual(self.state("--studio-launcher", editor), "Stale evidence")
+
     def test_changed_test_does_not_retain_its_receipt(self):
         self.assertEqual(self.state("--verify"), "Verified")
         self.test.write_text(SOURCE.replace("(2),4", "(2),5"))

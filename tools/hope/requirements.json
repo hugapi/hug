@@ -1377,14 +1377,17 @@
     "section": "Check one promise through selected adapters",
     "area": "Adapters",
     "category": "normative",
-    "description": "Detect a changed implementation across seven stub-backed adapters.",
+    "description": "Compare explicit false against a nullable true default on seven adapters and detect a changed implementation.",
     "source": [
       "python/hug/_example_suite.py",
-      "crates/hug-source/src/parse/adjacent.rs"
+      "crates/hug-source/src/parse/adjacent.rs",
+      "python/hug/_fixtures.py",
+      "tests/test_fixture_sessions.py"
     ],
     "suite": "installed",
     "tests": [
-      "tests/test_adjacent_consistency.py::AdjacentConsistency.test_seven_adapters_detect_changed_implementation"
+      "tests/test_adjacent_consistency.py::AdjacentConsistency.test_seven_adapters_detect_changed_implementation",
+      "tests/test_adjacent_consistency.py::AdjacentConsistency.test_seven_adapters_bind_false_over_nullable_true_default"
     ],
     "gap": "Real rendering is a separate check."
   },
@@ -2027,14 +2030,17 @@
     "section": "Prove both directions",
     "area": "Studio",
     "category": "guidance",
-    "description": "Compare Studio and Core without importing the selected project.",
+    "description": "Compare Studio and Core without importing the project. Refuse a stale form preview when adjacent evidence changes before saving.",
     "source": [
       "designer/tools/check_form.py",
-      "python/hug/_type_evidence.py"
+      "python/hug/_type_evidence.py",
+      "designer/compat/653a1b15-adjacent.patch",
+      "designer/compat/prepare-pair.sh"
     ],
     "suite": "installed",
     "tests": [
-      "tests/test_studio_compatibility.py::StudioCompatibility.test_inert_projection_and_disagreement"
+      "tests/test_studio_compatibility.py::StudioCompatibility.test_inert_projection_and_disagreement",
+      "tests/test_studio_compatibility.py::StudioCompatibility.test_adjacent_form_previews_and_refuses_a_changed_contract"
     ],
     "gap": "Requires a compatible Studio wheel."
   },
@@ -3191,14 +3197,15 @@
     "section": "Evidence contract",
     "area": "Tooling",
     "category": "draft",
-    "description": "Check installed bytes and source identities before crediting a candidate.",
+    "description": "Check installed bytes, source inputs and the separately supplied Studio executable before crediting a candidate.",
     "source": [
       "tools/hope_status.py"
     ],
     "suite": "checkout",
     "tests": [
       "tests/test_hope_status.py::Evidence.test_exact_wheel_compares_installed_code_and_launcher",
-      "tests/test_hope_status.py::Evidence.test_release_snapshot_must_match_pinned_files"
+      "tests/test_hope_status.py::Evidence.test_release_snapshot_must_match_pinned_files",
+      "tests/test_hope_status.py::Evidence.test_paired_studio_executable_changes_independently_of_core"
     ],
     "gap": ""
   },
@@ -4999,6 +5006,316 @@
     "gap": "Adapter checks compare the selected example. They do not interact with rendered controls."
   },
   {
+    "id": "6-precedence",
+    "hope": "6",
+    "section": "Hug 3 decision",
+    "area": "Callables",
+    "category": "normative",
+    "description": "Keep Python and per-interface defaults on omission. Convert explicit numbers including zero and preserve an explicit null, also checking nested record defaults.",
+    "source": [
+      "python/hug/_worker.py",
+      "crates/hug-cli/src/main.rs",
+      "crates/hug-core/src/lib.rs"
+    ],
+    "suite": "installed",
+    "tests": [
+      "tests/test_float_defaults.py::FloatDefaults.test_omitted_value_retains_python_type_and_explicit_values_convert",
+      "tests/test_float_defaults.py::FloatDefaults.test_cli_override_and_record_field_keep_python_defaults"
+    ],
+    "gap": ""
+  },
+  {
+    "id": "7-selection",
+    "hope": "7",
+    "section": "Hug 3 decision",
+    "area": "Adapters",
+    "category": "normative",
+    "description": "Reject stale or undeclared adapter selections before import. Submit the explicitly selected terminal check once.",
+    "source": [
+      "python/hug/_fixture_sessions.py",
+      "python/hug/_fixture_plan.py",
+      "python/hug/_fixtures.py"
+    ],
+    "suite": "installed",
+    "tests": [
+      "tests/test_fixture_sessions.py::SessionFixtures.test_plan_and_stale_or_undeclared_review_do_not_import",
+      "tests/test_fixture_sessions.py::SessionFixtures.test_terminal_review_ignores_other_runtimes_and_submits_once"
+    ],
+    "gap": ""
+  },
+  {
+    "id": "324-stdin",
+    "hope": "324",
+    "section": "An editor should explain the same thing as the terminal",
+    "area": "Tooling",
+    "category": "normative",
+    "description": "Compare unsaved and on-disk diagnostics without imports or revealing hidden values. Check invalid input and strict exits.",
+    "source": [
+      "crates/hug-cli/src/lsp.rs",
+      "crates/hug-cli/src/static_tools.rs"
+    ],
+    "suite": "installed",
+    "tests": [
+      "tests/test_lsp.py::EditorTests.test_unsaved_and_disk_have_identical_diagnostics",
+      "tests/test_lsp.py::EditorTests.test_stdin_errors_and_strict_mode"
+    ],
+    "gap": "The standard CLI covers unsaved input. Server navigation has a separate opt-in check."
+  },
+  {
+    "id": "305-aliases",
+    "hope": "305",
+    "section": "Where inference stops",
+    "area": "Callables",
+    "category": "normative",
+    "description": "Match imported names for nullable flags and keep the Python default when applying an adjacent annotation.",
+    "source": [
+      "crates/hug-source/src/parse/adjacent.rs"
+    ],
+    "suite": "rust",
+    "tests": [
+      "crates/hug-source/tests/adjacent.rs::imported_aliases_and_nullable_flags_preserve_source_defaults"
+    ],
+    "gap": ""
+  },
+  {
+    "id": "304-live-hints",
+    "hope": "304",
+    "section": "Binding rules",
+    "area": "Callables",
+    "category": "normative",
+    "description": "Match direct and qualified aliases. Keep explicit false distinct from omission and report a live override only after trusted import without invoking the function for help.",
+    "source": [
+      "crates/hug-source/src/parse/adjacent.rs",
+      "python/hug/_stubs.py",
+      "python/hug/_signatures.py",
+      "crates/hug-cli/src/main.rs"
+    ],
+    "suite": "installed",
+    "tests": [
+      "tests/test_adjacent_consistency.py::AdjacentConsistency.test_aliases_preserve_explicit_false_and_the_python_default",
+      "tests/test_adjacent_consistency.py::AdjacentConsistency.test_live_override_is_visible_only_after_trusted_import",
+      "tests/test_adjacent_consistency.py::AdjacentConsistency.test_direct_and_qualified_aliases_share_the_same_description"
+    ],
+    "gap": ""
+  },
+  {
+    "id": "319-broken-hints",
+    "hope": "319",
+    "section": "Evidence and reporting",
+    "area": "Review",
+    "category": "normative",
+    "description": "Explain each surviving source and default type when a stub is malformed. Preserve its diagnostic without copying private text or silently planning with fallback types.",
+    "source": [
+      "crates/hug-source/src/parse/adjacent.rs",
+      "python/hug/_review.py",
+      "python/hug/_review_changes.py",
+      "python/hug/_fixtures.py",
+      "python/hug/_example_suite.py"
+    ],
+    "suite": "installed",
+    "tests": [
+      "tests/test_adjacent_consistency.py::AdjacentConsistency.test_default_inference_cannot_stand_in_for_unapplied_hints",
+      "tests/test_adjacent_consistency.py::AdjacentConsistency.test_broken_stub_preserves_inline_and_default_evidence"
+    ],
+    "gap": ""
+  },
+  {
+    "id": "329-search",
+    "hope": "329",
+    "section": "Open the application",
+    "area": "Bridge",
+    "category": "normative",
+    "description": "Search only picker-visible modules, inspect a static form and refresh it after edits. Reject excluded targets and caller-supplied commands.",
+    "source": [
+      "python/hug/_launcher.py",
+      "python/hug/_flutter_explorer.py"
+    ],
+    "suite": "installed",
+    "tests": [
+      "flutter/test_launcher.py::LauncherTests.test_project_search_to_static_form_and_refresh",
+      "flutter/test_launcher.py::LauncherTests.test_picker_exclusions_and_no_caller_commands"
+    ],
+    "gap": ""
+  },
+  {
+    "id": "329-saved",
+    "hope": "329",
+    "section": "Authority and effects",
+    "area": "Bridge",
+    "category": "normative",
+    "description": "Remember only successful local saves in the current session. Review a saved adaptation without replaying its operations.",
+    "source": [
+      "python/hug/_launcher.py",
+      "python/hug/_flutter_explorer.py",
+      "python/hug/_workspace.py"
+    ],
+    "suite": "installed",
+    "tests": [
+      "flutter/test_launcher.py::LauncherTests.test_only_successful_local_saves_remember_names",
+      "flutter/test_launcher.py::LauncherTests.test_saved_adaptation_is_reviewable_without_replaying"
+    ],
+    "gap": ""
+  },
+  {
+    "id": "328-locale",
+    "hope": "328",
+    "section": "One reviewed call at a time",
+    "area": "Callables",
+    "category": "normative",
+    "description": "Keep Unicode input intact while limiting the Linux standard library worker locale, leaving the caller environment unchanged.",
+    "source": [
+      "python/hug/_explorer.py",
+      "python/hug/_explorer_call.py"
+    ],
+    "suite": "installed",
+    "tests": [
+      "tests/test_explorer.py::ExplorerTests.test_stdlib_worker_avoids_locale_archive_and_preserves_unicode"
+    ],
+    "gap": "Linux only. No resident memory estimate."
+  },
+  {
+    "id": "317-url",
+    "hope": "317",
+    "section": "Switch views without expanding disclosure",
+    "area": "Projection",
+    "category": "normative",
+    "description": "Display local URL components and repeated query values but exclude embedded credentials, query secrets and fragments.",
+    "source": [
+      "python/hug/_presentation_objects.py",
+      "python/hug/_local_result.py"
+    ],
+    "suite": "installed",
+    "tests": [
+      "tests/test_preview_labels.py::PreviewLabels.test_web_values_never_fetch_or_reveal_credentials"
+    ],
+    "gap": "Requires httpx."
+  },
+  {
+    "id": "311-values",
+    "hope": "311",
+    "section": "A useful default for every state",
+    "area": "Presentation",
+    "category": "normative",
+    "description": "Show numeric constraints without invoking unknown formatters and use ISO calendar previews without changing the one-call value.",
+    "source": [
+      "python/hug/_presentation_objects.py",
+      "python/hug/_local_result.py"
+    ],
+    "suite": "installed",
+    "tests": [
+      "tests/test_preview_labels.py::PreviewLabels.test_numeric_constraints_do_not_format_unknown_bounds",
+      "tests/test_preview_labels.py::PreviewLabels.test_calendar_uses_iso_without_changing_one_call_format"
+    ],
+    "gap": "Requires attrs and pendulum."
+  },
+  {
+    "id": "328-abc",
+    "hope": "328",
+    "section": "Find the right code",
+    "area": "Discovery",
+    "category": "normative",
+    "description": "Browse collections.abc without stubs, show the defining module and deny invocation of Mapping before starting a worker.",
+    "source": [
+      "python/hug/_stdlib.py",
+      "python/hug/_explorer.py"
+    ],
+    "suite": "installed",
+    "tests": [
+      "tests/test_stdlib_catalog.py::CatalogTests.test_collections_abc_is_browsable_without_stubs_or_execution",
+      "tests/test_stdlib_catalog.py::CatalogTests.test_one_level_relative_and_star_reexports"
+    ],
+    "gap": ""
+  },
+  {
+    "id": "328-stdlib-compatibility",
+    "hope": "328",
+    "section": "One reviewed call at a time",
+    "area": "Callables",
+    "category": "normative",
+    "description": "Follow the installed interpreter for ISO end-of-day values and standard receiver methods. Keep unreviewed replacement operations closed.",
+    "source": [
+      "python/hug/_stdlib_inputs.py",
+      "python/hug/_eligibility.py",
+      "python/hug/_explorer_call.py"
+    ],
+    "suite": "installed",
+    "tests": [
+      "tests/test_stdlib_inputs.py::StandardInputs.test_end_of_day_follows_interpreter_iso_time",
+      "tests/test_stdlib_inputs.py::StandardInputs.test_bad_data",
+      "tests/test_stdlib_receivers.py::ReceiverTests.test_methods_on_supplied_data",
+      "tests/test_stdlib_data_functions.py::DataFunctions.test_text_analysis"
+    ],
+    "gap": "Run separately on each supported interpreter. A local pass covers only its own version."
+  },
+  {
+    "id": "329-copy",
+    "hope": "329",
+    "section": "Open the application",
+    "area": "Flutter",
+    "category": "normative",
+    "description": "Search from the keyboard and recheck the current preview before copying a command. Block stale or unavailable selections.",
+    "source": [
+      "flutter/lib/launcher.dart"
+    ],
+    "suite": "flutter",
+    "tests": [
+      "flutter/test/launcher_test.dart::search with Enter and recheck the preview before copying"
+    ],
+    "gap": "Widget checks only. Retain real window and browser interactions separately."
+  },
+  {
+    "id": "335-clock-migration",
+    "hope": "335",
+    "section": "Boundaries and migration",
+    "area": "Persistence",
+    "category": "example",
+    "description": "Add review status to an existing event only with a backup. Keep its prior values, revision and activity reference and avoid repeating the migration.",
+    "source": [
+      "examples/household_clock/app.py",
+      "python/hug/_records.py",
+      "python/hug/store.py"
+    ],
+    "suite": "installed",
+    "tests": [
+      "tests/test_household_clock.py::ClockTests.test_add_review_to_existing_events"
+    ],
+    "gap": ""
+  },
+  {
+    "id": "334-clock-correction",
+    "hope": "334",
+    "section": "Each write has a meaning",
+    "area": "Persistence",
+    "category": "example",
+    "description": "Refuse review of a running timer and stale edits. After a revision-checked correction, filter the journal by review and note while keeping the combined amount.",
+    "source": [
+      "examples/household_clock/app.py",
+      "python/hug/_records.py",
+      "python/hug/store.py"
+    ],
+    "suite": "installed",
+    "tests": [
+      "tests/test_household_clock.py::ClockTests.test_check_finished_timer_and_filter"
+    ],
+    "gap": ""
+  },
+  {
+    "id": "time-in-applications-clock-calendar",
+    "hope": "time-in-applications",
+    "section": "Keep four decisions separate",
+    "area": "Time",
+    "category": "example",
+    "description": "Order both occurrences of a repeated hour by instant, include the 23-hour day, and bound previous days, leap February and a week spanning New Year.",
+    "source": [
+      "examples/household_clock/app.py"
+    ],
+    "suite": "installed",
+    "tests": [
+      "tests/test_household_clock.py::ClockTests.test_local_calendar"
+    ],
+    "gap": "Requires local time zone switching. The test uses explicit transition rules, not a system zone database."
+  },
+  {
     "id": "0-index",
     "hope": "0",
     "section": "Reading the record",
@@ -5191,14 +5508,18 @@
     "section": "Where inference stops",
     "area": "Callables",
     "category": "normative",
-    "description": "Keep unresolved annotations distinct from inferred suggestions.",
+    "description": "Keep unresolved or incompatible hints distinct from applied types. Bound alias expansion and preserve real defaults through partial stubs.",
     "source": [
-      "crates/hug-source/src/library/inference.rs"
+      "python/hug/_stubs.py",
+      "python/hug/_signatures.py"
     ],
-    "suite": "review",
-    "tests": [],
-    "gap": "Exercise alias cycles, partial external stubs and generic substitution.",
-    "state": "Partial"
+    "suite": "installed",
+    "tests": [
+      "tests/test_stubs.py::StubTests.test_cyclic_and_expanding_aliases_preserve_the_spelling",
+      "tests/test_stubs.py::StubTests.test_package_and_partial_stub_distribution",
+      "tests/test_stubs.py::StubTests.test_nullable_defaults_and_identity_imports"
+    ],
+    "gap": "Check generic substitution separately."
   },
   {
     "id": "306-commands",

@@ -27,6 +27,11 @@ identifies the artifact exercised. Establish build provenance separately with
 the candidate checks in `packaging/candidate.md`. Rebuild after native changes.
 Keep receipts local because commands can include absolute paths.
 
+Studio compatibility tests also record the installed editor executable.
+Use `--studio-launcher PATH` to compare that file when selecting a pair.
+The same core wheel can open a form with one editor and reject it with
+another. The executable digest does not identify every Studio resource.
+
 Only pass `--verify` for a trusted checkout. The runner selects exact tests
 from reviewed mappings and uses fixed command templates. It runs all mapped
 suites unless narrowed with repeated `--suite` or `--hope`. Test code runs with

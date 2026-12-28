@@ -11,6 +11,7 @@ import re
 import shutil
 import subprocess
 import sys
+import sysconfig
 import tempfile
 from collections import Counter
 from datetime import UTC, datetime
@@ -150,6 +151,17 @@ def wheel_identity(path, files, binary):
     return digest(path.read_bytes())
 
 
+def uses_studio(row):
+    return any(
+        t.startswith("tests/test_studio_compatibility.py::") for t in row["tests"]
+    )
+
+
+def file_sha256(path):
+    with path.open("rb") as file:
+        return hashlib.file_digest(file, "sha256").hexdigest()
+
+
 def installed(row, wheel):
     dist = importlib.metadata.distribution("hug")
     files = {}
@@ -181,12 +193,17 @@ def installed(row, wheel):
         raise OSError("Use the interpreter beside the installed Hug executable")
     if row["suite"] == "browser":
         importlib.metadata.distribution("playwright")
-    return {
+    artifact = {
         "hug": dist.version,
         "wheel_sha256": wheel_identity(wheel, files, binary) if wheel else None,
         "installed_sha256": digest(encode(files).encode()),
         "cli_sha256": digest(binary.read_bytes()),
     }
+    if uses_studio(row):
+        editor = Path(sysconfig.get_path("scripts")) / ("hug-studio" + binary.suffix)
+        if editor.is_file():
+            artifact["studio_sha256"] = file_sha256(editor)
+    return artifact
 
 
 # Run one exact unittest in a separate interpreter. Child processes sometimes
@@ -698,6 +715,16 @@ def evaluate(row, proposal, args, inputs, *, execute):
         and receipt["artifact"].get("wheel_sha256") != digest(args.wheel.read_bytes())
     ):
         return STALE, receipt, "Verify this exact wheel before qualifying the candidate"
+    if (
+        row["suite"] == "installed"
+        and uses_studio(row)
+        and receipt.get("state") == PASS
+    ):
+        recorded = receipt["artifact"].get("studio_sha256")
+        if not sha256(recorded) or (
+            args.studio_launcher and recorded != file_sha256(args.studio_launcher)
+        ):
+            return STALE, receipt, "Verify the paired Studio executable"
     if not valid_results(row, receipt):
         return CONFLICT, receipt, "Inconsistent test outcomes"
     results = receipt["results"]
@@ -925,6 +952,11 @@ def main():
         "--wheel",
         type=Path,
         help="Require this exact installed Hug wheel for installed and browser checks",
+    )
+    p.add_argument(
+        "--studio-launcher",
+        type=Path,
+        help="Compare Studio compatibility checks with this installed hug-studio executable",
     )
     p.add_argument(
         "--renderer-wheel",
