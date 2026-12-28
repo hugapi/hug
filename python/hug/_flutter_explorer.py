@@ -21,7 +21,7 @@ class _Session:
                 reply = self.explorer.request(
                     {"action": "inventory"} if opening else message
                 )
-            except Exception:
+            except Exception:  # noqa: BLE001 - never replay or expose an internal failure
                 reply = {"error": "Request failed. Check the outcome before retrying."}
             finally:
                 self.lock.release()
