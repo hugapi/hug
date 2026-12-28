@@ -1,3 +1,4 @@
+import 'package:flutter/services.dart' show LogicalKeyboardKey;
 import 'package:flutter_test/flutter_test.dart';
 import 'package:hug_flutter/application.dart';
 import 'package:material_ui/material_ui.dart';
@@ -112,6 +113,23 @@ void main() {
       expect(calls.map((c) => c['action']), ['open', 'describe']);
     });
   }
+
+  testWidgets('Escape backs out of a review without saving or losing edits', (
+    tester,
+  ) async {
+    final calls = await open(tester, 'math', 'float');
+    await enter(tester, 'Filename', 'roots.py');
+    await tap(tester, 'Preview Python');
+    expect(find.text('Save new file'), findsOneWidget);
+    await tester.sendKeyEvent(LogicalKeyboardKey.escape);
+    await tester.pumpAndSettle();
+    expect(find.text('roots.py'), findsOneWidget);
+    expect(find.text('Save new file'), findsNothing);
+    await tester.sendKeyEvent(LogicalKeyboardKey.escape);
+    await tester.pumpAndSettle();
+    expect(find.text('Preview Python'), findsNothing);
+    expect(calls.map((c) => c['action']), ['open', 'describe', 'adapt']);
+  });
 
   testWidgets('Rechecking a changed save removes stale source and actions', (
     tester,

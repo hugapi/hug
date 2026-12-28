@@ -272,8 +272,29 @@ class _AdaptationState extends State<_Adaptation> {
     );
   }
 
+  void _editChoices() {
+    setState(() {
+      _remember();
+      scroll.jumpTo(0);
+      preview = null;
+      error = null;
+    });
+  }
+
   @override
-  Widget build(BuildContext context) {
+  Widget build(BuildContext context) => CallbackShortcuts(
+    bindings: {
+      if (!busy)
+        const SingleActivator(
+          LogicalKeyboardKey.escape,
+        ): preview != null && receipt == null
+            ? _editChoices
+            : () => Navigator.maybePop(context),
+    },
+    child: FocusScope(autofocus: true, child: _page(context)),
+  );
+
+  Widget _page(BuildContext context) {
     final form = widget.form;
     final fields = (form['parameters'] as List).cast<ExplorerData>();
     final saved = receipt == null
@@ -514,14 +535,7 @@ class _AdaptationState extends State<_Adaptation> {
                         spacing: 12,
                         children: [
                           TextButton(
-                            onPressed: busy
-                                ? null
-                                : () => setState(() {
-                                    _remember();
-                                    scroll.jumpTo(0);
-                                    preview = null;
-                                    error = null;
-                                  }),
+                            onPressed: busy ? null : _editChoices,
                             child: const Text('Edit choices'),
                           ),
                           FilledButton(
