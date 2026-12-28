@@ -11,6 +11,13 @@ Ideally, within a virtual environment.
 
 Changelog
 =========
+### 2.7.1 - December 27, 2026
+- `hug.types.inline_dictionary` now splits each entry at the first colon. URLs and times such as `next:https://example.com/a|at:12:30` retain their full values. Entries without a colon still raise `ValueError`.
+- `hug.input_format.json_underscore` now converts object keys inside arrays, including nested and top-level arrays. String values stay unchanged. If your code reads camelCase keys inside arrays after conversion, update those lookups to snake_case.
+- Correct documentation typos.
+
+Thanks to @itzzdev09 for #939 and #940 and @hamidzr for #938.
+
 ### 2.7.0 - December 24, 2026
 - Support Falcon 2 through 4. Test Python 3.11 through 3.14, including Windows on Python 3.12.
 - Add SQLite, Redis and MongoDB session stores. Built-in stores merge concurrent changes to distinct top-level keys before sending the cookie. Redis and MongoDB tests use test doubles.
