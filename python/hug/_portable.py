@@ -1,5 +1,7 @@
 """Sender-side assembly of a movable Linux application from trusted local inputs."""
 
+import base64
+import csv
 import hashlib
 import json
 import os
@@ -33,6 +35,45 @@ def _copy_runtime(source, destination):
     shutil.copytree(
         source, destination, symlinks=True, ignore=shutil.ignore_patterns("__pycache__")
     )
+
+
+def _relocate_scripts(runtime):
+    """Replace pip's absolute Python shebangs, including its long-path shell form."""
+    python = os.fsencode(runtime / "bin/python")
+    quoted = b'"' + python + b'"' if b" " in python else python
+    headers = (
+        b"#!" + python + b"\n",
+        b"#!/bin/sh\n'''exec' " + quoted + b' "$0" "$@"\n' + b"' '''\n",
+    )
+    relative = b"""#!/bin/sh
+'''exec' "$(dirname -- "$0")/python" "$0" "$@"
+' '''
+"""
+    # Match only installed scripts in bin. Never use an unchecked RECORD path
+    # as a write destination, or change the contents of the original wheels.
+    for record in runtime.glob("lib/python*/site-packages/*.dist-info/RECORD"):
+        with record.open(encoding="utf-8", newline="") as stream:
+            rows = list(csv.reader(stream))
+        changed = False
+        for row in rows:
+            if not row or Path(row[0]).parent != Path("../../../bin"):
+                continue
+            script = runtime / "bin" / Path(row[0]).name
+            if script.is_symlink() or not script.is_file():
+                continue
+            with script.open("rb") as stream:
+                prefix = stream.read(len(headers[1]))
+                header = next((h for h in headers if prefix.startswith(h)), None)
+                if not header:
+                    continue
+                data = relative + prefix[len(header) :] + stream.read()
+            script.write_bytes(data)
+            digest = base64.urlsafe_b64encode(hashlib.sha256(data).digest())
+            row[1:] = ["sha256=" + digest.rstrip(b"=").decode(), str(len(data))]
+            changed = True
+        if changed:
+            with record.open("w", encoding="utf-8", newline="") as stream:
+                csv.writer(stream).writerows(rows)
 
 
 def _install(runtime, wheels):
@@ -91,6 +132,7 @@ def _install(runtime, wheels):
                 ) from error
     if not (runtime / "bin/hug").is_file():
         raise ValueError("Hug wheel did not provide a launcher")
+    _relocate_scripts(runtime)
     return hashes
 
 
@@ -110,6 +152,10 @@ def build(output, source, wheels, bundle, data, launcher):
         script = output / "launch"
         script.write_text(launcher(bundle["target"], None))
         script.chmod(0o700)
+        print(
+            "Checked wheel dependencies only. Application imports were not run. "
+            "Test a disposable copy before sharing."
+        )
     except BaseException:
         shutil.rmtree(output)
         raise

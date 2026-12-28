@@ -89,6 +89,15 @@ launch and the whole runtime before use. Verify the delivery independently.
 Hashes describe inputs and cannot authenticate a folder. The builder runs
 the supplied interpreter and pip, checks wheel dependencies offline and
 does not infer application imports. Repeat --wheel for every dependency.
+An omitted app-only import can still fail on first use. On a disposable
+copy, try each feature that uses another package. For a function with a
+reviewed example, use `./launch test --example NAME`. If a module is
+missing, rebuild with its trusted wheel. If Flutter is absent, try
+`./launch tui` or rebuild with the matching Flutter wheel.
+
+The builder adjusts pip's standard Python entry scripts in runtime/bin
+to use the neighboring interpreter and updates the installed RECORD.
+Custom scripts and native libraries may still depend on fixed paths.
 Preserve licenses, notices, symlinks and executable bits. Check redistribution
 rights for the interpreter, its bundled libraries and every wheel separately.
 

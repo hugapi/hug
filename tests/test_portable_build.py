@@ -1,6 +1,11 @@
 """Portable build boundaries, without a network or a local interpreter tree."""
 
+import base64
+import csv
+import hashlib
+import os
 import platform
+import subprocess
 import sys
 import tempfile
 import unittest
@@ -61,3 +66,54 @@ class Portable(unittest.TestCase):
             self.build()
         self.assertFalse(self.output.exists())
         self.assertTrue(self.source.exists())
+
+    def test_dependency_scripts_follow_the_runtime_and_match_installed_record(self):
+        for name in ("short", "with spaces", "long" * 40):
+            with self.subTest(name=name):
+                runtime = self.root / name
+                scripts = runtime / "bin"
+                scripts.mkdir(parents=True)
+                python = scripts / "python"
+                python.symlink_to(sys.executable)
+                script = scripts / "convert"
+                command = f'"{python}"' if " " in str(python) else str(python)
+                header = (
+                    f"#!{python}\n"
+                    if name == "short"
+                    else f"""#!/bin/sh
+'''exec' {command} "$0" "$@"
+' '''
+"""
+                )
+                script.write_text(header + "import sys\nprint(sys.argv[1:])\n")
+                script.chmod(0o755)
+                other = scripts / "tool"
+                other.write_text("#!/bin/sh\nexit 1\n")
+                record = runtime / "lib/python3.12/site-packages/tool.dist-info/RECORD"
+                record.parent.mkdir(parents=True)
+                record.write_text("../../../bin/convert,,\n../../../bin/tool,,\n")
+
+                _portable._relocate_scripts(runtime)
+                data = script.read_bytes()
+                self.assertNotIn(os.fsencode(runtime), data)
+                self.assertEqual(other.read_text(), "#!/bin/sh\nexit 1\n")
+                digest = base64.urlsafe_b64encode(hashlib.sha256(data).digest())
+                with record.open(newline="") as stream:
+                    self.assertEqual(
+                        list(csv.reader(stream)),
+                        [
+                            [
+                                "../../../bin/convert",
+                                "sha256=" + digest.decode().rstrip("="),
+                                str(len(data)),
+                            ],
+                            ["../../../bin/tool", "", ""],
+                        ],
+                    )
+                moved = runtime.rename(self.root / ("Recipient " + name))
+                self.assertEqual(
+                    subprocess.check_output(
+                        [moved / "bin/convert", "a b", "$x"], text=True, timeout=5
+                    ).strip(),
+                    "['a b', '$x']",
+                )
