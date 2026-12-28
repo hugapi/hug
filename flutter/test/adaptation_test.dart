@@ -142,11 +142,15 @@ void main() {
   testWidgets('Offer a test command for a saved public assertion', (
     tester,
   ) async {
-    await open(tester, 'math', 'float', save: true);
+    final calls = await open(tester, 'math', 'float', save: true);
     await tap(tester, 'Add a public example');
-    await enter(tester, 'Example inputs', '{"x":9}');
+    await enter(tester, 'Example inputs', '{"x":9007199254740993}');
     await enter(tester, 'Expected result', '3.0');
     await tap(tester, 'Preview Python');
+    expect(calls.last['example'], {
+      'inputs_json': '{"x":9007199254740993}',
+      'expected_json': '3.0',
+    });
     expect(find.text('Copy test command'), findsNothing);
     await tap(tester, 'Save new file');
     expect(find.text('Copy test command'), findsOneWidget);
@@ -175,11 +179,13 @@ void main() {
     await tap(tester, 'Preview Python');
     final review = calls.last;
     expect(review['omit'], ['flag']);
-    expect(review['defaults'], {'x': 4.0});
+    expect(review['defaults'], {
+      'x': {'json': '4.0'},
+    });
     expect(review['function'], 'root');
     expect(review['example'], {
-      'inputs': {'x': 9},
-      'expected': 3.0,
+      'inputs_json': '{"x":9}',
+      'expected_json': '3.0',
     });
     await tap(tester, 'Edit choices');
     expect(find.text('4.0'), findsOneWidget);

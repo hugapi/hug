@@ -1,6 +1,7 @@
 """Review a single generated wrapper in the private library explorer."""
 
 import ast
+import json
 import os
 import secrets
 import stat
@@ -37,6 +38,17 @@ def _filename(name, module):
     return _adapt._identifier(stem) + ".py"
 
 
+def _decode(text, label):
+    # Chromium rounds integers outside the exact range of a JavaScript number.
+    # Parse the original field text here, before the usual public-literal checks.
+    if type(text) is str:
+        try:
+            return json.loads(text)
+        except ValueError:
+            pass
+    raise ValueError(f"Enter valid JSON for {label}.")
+
+
 def _parameters(form, omitted, defaults):
     # Keep the original signature for _arguments' positional gap checks.
     fields = []
@@ -54,6 +66,8 @@ def _parameters(form, omitted, defaults):
                     )
                 continue
             value = defaults[key]
+            if type(value) is dict and set(value) == {"json"}:
+                value = _decode(value["json"], f"Default for {key}")
             _literal(value)
             original = _adapt._default(field)
             kind = {"integer": int, "number": float, "boolean": bool, "text": str}.get(
@@ -169,6 +183,11 @@ def _preview(current, message):
             )
     if "example" in message:
         case = message["example"]
+        if type(case) is dict and set(case) == {"inputs_json", "expected_json"}:
+            case = {
+                "inputs": _decode(case["inputs_json"], "Example inputs"),
+                "expected": _decode(case["expected_json"], "Expected result"),
+            }
         if (
             type(case) is not dict
             or set(case) != {"inputs", "expected"}

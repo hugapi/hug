@@ -88,6 +88,46 @@ class AdaptationTests(unittest.TestCase):
             launch.assert_not_called()
         self.session.workspace.request.assert_not_called()
 
+    def test_json_text_preserves_public_numbers_across_review_and_save(self):
+        session = _Session(Explorer("math.isqrt"), workspace=Mock())
+        session.respond(self.describe)
+        request = dict(
+            self.preview,
+            symbol="isqrt",
+            defaults={"n": {"json": "9007199254740993"}},
+            example={
+                "inputs_json": '{"n":9223372036854775807}',
+                "expected_json": "3037000499.0",
+            },
+        )
+        draft = session.respond(request)
+        self.assertIn("n: int = 9007199254740993", draft["source"])
+        self.assertIn(
+            "@hug.example(n=9223372036854775807).returns(3037000499.0)",
+            draft["source"],
+        )
+        result = session.respond({"action": "save_adapt", "review": draft["review"]})
+        self.assertEqual(Path(result["saved"]).read_text(), draft["source"])
+        session.workspace.request.assert_not_called()
+
+    def test_raw_json_still_requires_public_scalars_and_valid_inputs(self):
+        for changes in (
+            {"defaults": {"x": {"json": "1e999"}}},
+            {"defaults": {"x": {"json": True}}},
+            {"defaults": {"x": {"json": "4", "other": 1}}},
+            {"example": {"inputs_json": '{"x":9}', "expected_json": "1e999"}},
+            {"example": {"inputs_json": '{"x":9}', "expected_json": "[]"}},
+            {"example": {"inputs_json": "{}", "expected_json": "3"}},
+            {"example": {"inputs_json": "[]", "expected_json": "3"}},
+            {"example": {"inputs_json": '{"x":9}', "expected_json": 3}},
+            {"example": {"inputs_json": "{", "expected_json": "3"}},
+        ):
+            with self.subTest(changes=changes):
+                reply = self.session.respond({**self.preview, **changes})
+                self.assertIn("error", reply)
+                self.assertNotIn("review", reply)
+        self.assertFalse(list(Path.cwd().iterdir()))
+
     def test_invalid_names_and_examples_never_write(self):
         for changes in (
             {"filename": "../app.py"},

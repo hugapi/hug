@@ -118,9 +118,13 @@ class _AdaptationState extends State<_Adaptation> {
       (values['Expected result'] ?? '').isNotEmpty;
 
   ExplorerData _review() {
-    dynamic decode(String name) {
+    // Check syntax locally, but send the original digits to Python. Browser
+    // numbers cannot represent every signed 64-bit example or default.
+    String jsonText(String name) {
+      final text = values[name]!;
       try {
-        return jsonDecode(values[name]!);
+        jsonDecode(text);
+        return text;
       } on FormatException {
         throw FormatException(
           'Enter valid JSON for $name. Use double quotes around text.',
@@ -152,12 +156,14 @@ class _AdaptationState extends State<_Adaptation> {
             if (entry.key.startsWith('Default for ') &&
                 entry.value.isNotEmpty &&
                 !omitted.contains(entry.key.substring('Default for '.length)))
-              entry.key.substring('Default for '.length): decode(entry.key),
+              entry.key.substring('Default for '.length): {
+                'json': jsonText(entry.key),
+              },
         },
       if (includeExample)
         'example': {
-          'inputs': decode('Example inputs'),
-          'expected': decode('Expected result'),
+          'inputs_json': jsonText('Example inputs'),
+          'expected_json': jsonText('Expected result'),
         },
     };
   }
