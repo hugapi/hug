@@ -155,6 +155,19 @@ class LibraryService(unittest.TestCase):
                 api_request(host, "/echo", '{"data":"[1]"}'), (200, b'"[1]"')
             )
 
+    def test_empty_diff_line_terminator(self):
+        with server(
+            self.root,
+            "difflib.unified_diff",
+            api=True,
+            api_options=["--expose-library"],
+        ) as host:
+            for options, header in [({}, "--- \n"), ({"lineterm": ""}, "--- ")]:
+                body = json.dumps({"a": ["a"], "b": ["b"], **options})
+                status, result = api_request(host, "/unified-diff", body)
+                self.assertEqual(status, 200, result)
+                self.assertEqual(json.loads(result)[0], header)
+
     def test_variadic_operand(self):
         with server(
             self.root, "math.gcd", api=True, api_options=["--expose-library"]
@@ -325,6 +338,15 @@ class LibraryService(unittest.TestCase):
                 "isoformat",
                 {"new_year": 2024, "new_month": 2, "new_day": 29},
                 "2024-02-29",
+                [],
+            )
+        )
+        asyncio.run(
+            exercise(
+                "difflib.unified_diff",
+                "unified_diff",
+                {"a": ["a"], "b": ["b"], "lineterm": ""},
+                ["--- ", "+++ ", "@@ -1 +1 @@", "-a", "+b"],
                 [],
             )
         )

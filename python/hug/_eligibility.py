@@ -605,8 +605,8 @@ def validate_inputs(module, name, values):
     if (module, name) == ("encodings", "normalize_encoding"):
         return
     for key, value in values.items():
-        if value == "":
-            continue  # Leave optional defaults to the binder.
+        if value is None:
+            continue  # Null cannot select a codec or error handler.
         field = key.removeprefix("new.")
         if field in ("encoding", "charset", "input_charset", "fallback_charset"):
             _check_encoding(

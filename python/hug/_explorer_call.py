@@ -78,18 +78,18 @@ def _arguments(fields, values, prefix="", *, operation=None):
             continue
         name = key.removeprefix(prefix)
         kind = field["kind"]
-        raw = values.get(key, "")
-        if raw == "" and not field["required"]:
+        if key not in values:
+            if field["required"]:
+                raise ValueError(f"{key} is required.")
             if kind in ("POSITIONAL_ONLY", "POSITIONAL_OR_KEYWORD"):
                 gap = True
             continue
-        if key not in values or (
-            not raw and field["control"] in ("integer", "number", "json", "boolean")
-        ):
+        raw = values[key]
+        if raw == "" and field["control"] in ("integer", "number", "json", "boolean"):
             raise ValueError(f"{key} is required.")
         try:
-            value = _convert(field, raw)
-            if operation is not None:
+            value = None if raw is None else _convert(field, raw)
+            if raw is not None and operation is not None:
                 value = convert_input(*operation, key, value)
         except ValueError as exc:
             raise ValueError(f"{key} — {exc}") from None

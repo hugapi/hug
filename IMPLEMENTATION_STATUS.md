@@ -10,6 +10,12 @@ The [public interface runner](docs/fixtures.md)
 can replay selected return assertions. The local beta upgrade has been
 rehearsed in isolation. See the milestone for the tested build scope.
 
+The [library input examples](docs/explore-python.md#omit-a-default-or-pass-an-empty-value)
+distinguish omitted inputs, empty text and explicit null. A disposable
+CPython 3.12 wheel passed 80 focused tests including CLI, loopback HTTP,
+MCP and terminal checks. All 27 shared Flutter explorer widget tests
+passed. Native and browser hosts were not launched for this change.
+
 **28 December 2026 · [Local integration trial](MILESTONE.md).**
 The [standard library explorer](docs/explore-python.md) shares the
 interpreter catalog and [offline stub reader](docs/type-stubs.md) across

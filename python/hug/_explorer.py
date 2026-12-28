@@ -426,12 +426,17 @@ class Explorer:
         if form["reason"]:
             raise ValueError(form["reason"])
         values = message["values"]
-        fields = {p["name"] for p in form["parameters"]}
+        fields = {p["name"]: p for p in form["parameters"]}
         if (
             not isinstance(values, dict)
-            or not fields.issuperset(values)
-            or any(type(v) is not str for v in values.values())
-            or sum(map(len, values.values())) > 65536
+            or any(
+                key not in fields
+                or (
+                    fields[key]["required"] if value is None else type(value) is not str
+                )
+                for key, value in values.items()
+            )
+            or sum(len(v) for v in values.values() if v is not None) > 65536
         ):
             raise ValueError("Use only the displayed fields, up to 65536 characters.")
         if self.external:
@@ -441,10 +446,10 @@ class Explorer:
                 if "typed_dict" not in field:
                     continue
                 key = field["name"]
-                raw = values.get(key, "")
-                if raw or field["required"]:
+                raw = values.get(key)
+                if raw is not None or field["required"]:
                     try:
-                        convert(raw, field["typed_dict"])
+                        convert(raw or "", field["typed_dict"])
                     except ValueError as exc:
                         return {"error": f"{key} — {exc}", "input_field": key}
         data = self.current[2]

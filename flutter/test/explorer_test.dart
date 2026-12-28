@@ -501,6 +501,23 @@ void main() {
     expect(calls.length, 3);
   });
 
+  testWidgets('Run omits blank optional inputs and keeps required text', (
+    tester,
+  ) async {
+    await open(tester, direct: true);
+    await tester.enterText(find.byType(TextField).first, 'encode');
+    await tester.tap(find.text('encode').last);
+    await tester.pumpAndSettle();
+    await tester.ensureVisible(find.text('More options (1)'));
+    await tester.tap(find.text('More options (1)'));
+    await tester.pumpAndSettle();
+    await tester.enterText(find.byType(TextField).last, 'draft');
+    await tester.enterText(find.byType(TextField).last, '');
+    await runShortcut(tester);
+    await tester.pumpAndSettle();
+    expect(calls.last['values'], {'string': ''});
+  });
+
   testWidgets('choosing an overload replaces the form without running it', (
     tester,
   ) async {

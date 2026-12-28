@@ -210,10 +210,10 @@ class CodecInputTests(unittest.TestCase):
             ("codecs", "encode", {"obj": "Hi"}),
             ("codecs", "decode", {"encoding": "rot_13"}),
             ("codecs", "encode", {"encoding": "hex_codec", "errors": "strict"}),
-            ("builtins", "bytes", {"encoding": "UTF_8", "errors": ""}),
+            ("builtins", "bytes", {"encoding": "UTF_8", "errors": None}),
             ("builtins", "str.encode", {"encoding": "latin-1", "errors": "replace"}),
             ("email.header", "Header.encode", {"new.charset": "us-ascii"}),
-            ("urllib.parse", "quote", {"encoding": ""}),
+            ("urllib.parse", "quote", {"encoding": None}),
             ("encodings", "normalize_encoding", {"encoding": "custom codec!"}),
             ("json", "loads", {"s": '{"encoding":"unknown"}'}),
         ):
@@ -225,6 +225,8 @@ class CodecInputTests(unittest.TestCase):
 
         with patch("codecs.lookup") as lookup:
             for module, name, key, value in (
+                ("codecs", "encode", "encoding", ""),
+                ("codecs", "encode", "errors", ""),
                 ("codecs", "encode", "encoding", "another_codec"),
                 ("codecs", "decode", "encoding", "encodings.hex_codec"),
                 ("builtins", "bytes.decode", "new.encoding", "custom"),

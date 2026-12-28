@@ -75,6 +75,21 @@ like a number, use a quoted JSON string in an automatic field. Leave
 optional inputs blank for Python defaults. A method constructs a new
 object on every run using the fields prefixed with `new.`.
 
+## Omit a default or pass an empty value
+
+In the terminal, native and browser forms, clearing an optional field
+restores the Python default. On the command line, omit the option for
+that default. For example, `hug run difflib.unified_diff '["a"]' '["b"]' --lineterm=`
+passes empty text and removes the trailing newline from each diff header.
+
+For an optional text input `unit: str | None = "kg"`, omission uses `"kg"`,
+`--unit=` passes `""`, `--unit=null` passes the word `null` and `--null-unit`
+passes Python `None`. HTTP and MCP accept the corresponding JSON objects
+`{}`, `{"unit": ""}`, `{"unit": "null"}` and `{"unit": null}`. Check the
+schema for nullable inputs. Null for a variadic array or object supplies
+no extra arguments. If a library declaration changes while serving,
+review it again and restart the service.
+
 ## Edit a list without retyping it
 
 Choose **Try statistics.mean** in Flutter and open **Edit as rows**.

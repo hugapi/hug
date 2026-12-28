@@ -19,6 +19,7 @@ pyo3::create_exception!(
     _IncompleteLibraryResult,
     pyo3::exceptions::PyException
 );
+pyo3::create_exception!(_native, _LibraryChanged, pyo3::exceptions::PyException);
 const BUSY_MESSAGE: &str = "The application is busy. Wait a moment, then submit again.";
 
 #[pyfunction]
@@ -204,6 +205,16 @@ impl App {
                 if error.is_instance_of::<_IncompleteLibraryResult>(py) && !web::cancelled() =>
             {
                 Ok(Outcome::IncompleteLibraryResult)
+            }
+            Err(error) if error.is_instance_of::<_LibraryChanged>(py) && !web::cancelled() => {
+                // The reviewed operation itself may have no input fields.
+                Ok(Outcome::Rejected(FieldError {
+                    field: String::new(),
+                    code: "library_changed",
+                    message:
+                        "The library declaration changed. Review it again and restart the service."
+                            .into(),
+                }))
             }
             Err(error) => match self.rejection(py, &error) {
                 Some(field) => Ok(Outcome::Rejected(field)),
@@ -855,6 +866,7 @@ fn _native(module: &Bound<'_, PyModule>) -> PyResult<()> {
     module.add("PROTOCOL", "28")?;
     module.add("MAX_ITEMS", hug_core::MAX_ITEMS)?;
     module.add("MAX_ROWS", hug_core::MAX_ROWS)?;
+    module.add("_LibraryChanged", module.py().get_type::<_LibraryChanged>())?;
     module.add(
         "_IncompleteLibraryResult",
         module.py().get_type::<_IncompleteLibraryResult>(),

@@ -29,6 +29,22 @@ class TerminalExplorer(unittest.TestCase):
         self.assertIn("No declaration", view.notice)
         screen.confirm.assert_not_called()
 
+    def test_blank_optional_text_uses_default_even_when_pasted(self):
+        view = Library(Explorer("difflib.unified_diff"))
+        screen = Mock()
+        screen.confirm.return_value = True
+        fields = view.symbol["parameters"]
+        index = next(i for i, field in enumerate(fields) if field["name"] == "lineterm")
+        view.values = {"a": '["a"]', "b": '["b"]', "lineterm": "x"}
+        screen.ask.return_value = ""
+        view.edit(screen, fields[index])
+        self.assertNotIn("lineterm", view.values)
+        view.last = ("empty", {"result": ""})
+        screen.choose.return_value = index
+        view.use_last(screen)
+        view.run(screen)
+        self.assertEqual(view.reply["result"][0], "--- \n")
+
     def test_receiver_and_recent(self):
         view = Library(Explorer("datetime.date"))
         screen = Mock()

@@ -198,8 +198,7 @@ class Library:
             s.message = "The result is not one of the listed choices."
             return
         if s.confirm(f"Replace {field['name']} with {text[:120]}?"):
-            self.values[field["name"]] = text
-            self.reply = {}
+            self.set_value(field, text)
             self.focus = True
 
     def methods(self, s):
@@ -264,12 +263,16 @@ class Library:
             value = s.ask(f"{name} · {hint}", self.values.get(name, ""))
             if value is None:
                 return
+        self.set_value(field, value)
+        s.step(1)
+
+    def set_value(self, field, value):
+        name = field["name"]
         if value or field["required"]:
             self.values[name] = value
         else:
             self.values.pop(name, None)
         self.reply = {}
-        s.step(1)
 
     def variant(self, s):
         item = self.symbol

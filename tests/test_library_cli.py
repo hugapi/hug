@@ -1,5 +1,7 @@
 """End-to-end calls in a disposable environment with real package files."""
 
+import asyncio
+import importlib.util
 import json
 import os
 import shutil
@@ -9,9 +11,10 @@ import tempfile
 import unittest
 import venv
 from pathlib import Path
+from unittest.mock import patch
 
 import hug
-from test_runtime import HUG
+from test_runtime import HUG, api_request, server
 
 
 @unittest.skipUnless(os.name == "posix", "uses a symlinked disposable installation")
@@ -139,6 +142,148 @@ class LibraryCommand(unittest.TestCase):
             self.assertEqual(result.returncode, 2)
             self.assertIn("HUG_PYTHON", result.stderr)
             self.assertNotIn("Traceback", result.stderr)
+
+    def measurement(self):
+        source = self.site / "measurekit.py"
+        source.write_text("def measure(unit: str | None = 'kg'): return [unit]\n")
+        return source
+
+    def test_empty_and_null_options_are_explicit(self):
+        diff = ("run", "difflib.unified_diff", '["a"]', '["b"]', "--json")
+        self.assertEqual(json.loads(self.cli(*diff))["result"][0], "--- \n")
+        self.assertEqual(
+            json.loads(self.cli(*diff, "--lineterm="))["result"][0], "--- "
+        )
+        self.measurement()
+        for options, expected in (
+            ([], "kg"),
+            (["--unit="], ""),
+            (["--unit=null"], "null"),
+            (["--null-unit"], None),
+        ):
+            reply = self.cli(
+                "run", "measurekit.measure", *options, "--trust-library", "--json"
+            )
+            self.assertEqual(json.loads(reply)["result"], [expected])
+        self.cli(
+            "run",
+            "measurekit.measure",
+            "--trust-library",
+            "--unit=",
+            "--null-unit",
+            status=2,
+        )
+        self.cli("run", "samplekit.greet", "--trust-library", "--null-text", status=2)
+        self.assertFalse((self.cwd / "imported").exists())
+
+    def test_literal_null_prefix_consumes_a_grant_looking_value(self):
+        (self.site / "nullkit.py").write_text(
+            "from pathlib import Path\nPath('imported').touch()\n"
+            "def show(null_unit: str = 'kg'): return null_unit\n"
+        )
+        self.cli("run", "nullkit.show", "--null-unit", "--trust-library", status=2)
+        self.assertFalse((self.cwd / "imported").exists())
+        self.assertEqual(
+            self.cli(
+                "run", "nullkit.show", "--trust-library", "--null-unit", "g"
+            ).strip(),
+            "g",
+        )
+
+    def test_changed_declaration_without_fields(self):
+        source = self.site / "zerokit.py"
+        source.write_text("def read(): return 1\n")
+        with (
+            patch.object(sys, "executable", str(self.python)),
+            server(
+                self.cwd,
+                "zerokit.read",
+                api=True,
+                api_options=["--expose-library", "--trust-library"],
+            ) as host,
+        ):
+            source.write_text("def read(): return 2\n")
+            status, result = api_request(host, "/read", "{}")
+            self.assertEqual(status, 400, result)
+            self.assertEqual(json.loads(result)["errors"][0]["code"], "library_changed")
+
+    def test_http_presence_and_changed_declaration(self):
+        source = self.measurement()
+        with (
+            patch.object(sys, "executable", str(self.python)),
+            server(
+                self.cwd,
+                "measurekit.measure",
+                api=True,
+                api_options=["--expose-library", "--trust-library"],
+            ) as host,
+        ):
+            for body, expected in [
+                ("{}", "kg"),
+                ('{"unit":""}', ""),
+                ('{"unit":null}', None),
+                ('{"unit":"null"}', "null"),
+            ]:
+                status, result = api_request(host, "/measure", body)
+                self.assertEqual(status, 200, result)
+                self.assertEqual(json.loads(result), [expected])
+            source.write_text("def measure(secret): raise AssertionError('private')\n")
+            status, result = api_request(host, "/measure", "{}")
+            self.assertEqual(status, 400, result)
+            self.assertIn(b"changed", result)
+            self.assertIn(b"Review", result)
+            self.assertNotIn(b"private", result)
+            self.assertNotIn(str(source).encode(), result)
+
+    @unittest.skipUnless(importlib.util.find_spec("mcp"), "needs hug[mcp]")
+    def test_mcp_presence_and_changed_declaration(self):
+        from mcp import ClientSession, StdioServerParameters
+        from mcp.client.stdio import stdio_client
+
+        source = self.measurement()
+        for entry in Path(hug.__file__).parent.parent.iterdir():
+            if entry.name != "hug" and (entry.is_dir() or entry.suffix == ".py"):
+                link = self.site / entry.name
+                link.symlink_to(entry, target_is_directory=entry.is_dir())
+                self.addCleanup(link.unlink)
+
+        async def exercise():
+            params = StdioServerParameters(
+                command=str(HUG),
+                args=[
+                    "mcp",
+                    "measurekit.measure",
+                    "--expose-library",
+                    "--trust-library",
+                ],
+                cwd=self.cwd,
+                env={"HUG_PYTHON": str(self.python)},
+            )
+            async with (
+                asyncio.timeout(20),
+                stdio_client(params) as streams,
+                ClientSession(*streams) as client,
+            ):
+                await client.initialize()
+                for inputs, expected in [
+                    ({}, "kg"),
+                    ({"unit": ""}, ""),
+                    ({"unit": None}, None),
+                ]:
+                    reply = await client.call_tool("measure", inputs)
+                    self.assertEqual(
+                        reply.structuredContent, {"result": [expected]}, reply
+                    )
+                source.write_text(
+                    "def measure(secret): raise AssertionError('private')\n"
+                )
+                reply = await client.call_tool("measure", {})
+                self.assertTrue(reply.isError)
+                self.assertIn("changed", reply.content[0].text)
+                self.assertIn("Review", reply.content[0].text)
+                self.assertNotIn("private", reply.content[0].text)
+
+        asyncio.run(exercise())
 
     def test_constructor_defaults_leave_room_for_method_operands(self):
         for target, inputs, expected in (

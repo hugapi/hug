@@ -83,13 +83,20 @@ def _inputs(fields, words):
         if not literal and word.startswith("--"):
             key, sep, value = word[2:].partition("=")
             key = key.replace("-", "_")
+            null = not sep and word.startswith("--null-") and key not in names
+            if null:
+                key = key.removeprefix("null_")
             if key not in names:
                 raise ValueError(
                     f"Unknown option --{key}. Review the signature with hug inspect."
                 )
             if names[key]["kind"] == "POSITIONAL_ONLY":
                 raise ValueError(f"Supply {key} positionally.")
-            if not sep:
+            if null:
+                if names[key]["required"] or names[key]["kind"].startswith("VAR_"):
+                    raise ValueError(f"{key} needs a value.")
+                value = None
+            elif not sep:
                 value = next(words, None)
                 if value is None:
                     raise ValueError(f"Supply a value for --{key}.")
@@ -153,6 +160,14 @@ def main(action, target, *words):
     if action in ("forms", "only"):
         return _catalog(target, words, action == "only")
     explorer, form = describe(target)
+    # An actual null_* parameter still consumes the next word, including
+    # a grant-looking value. The overload can be selected later in argv.
+    literal_options = {
+        "--" + field["name"].replace("_", "-")
+        for variant in (form, *form.get("variants", ()))
+        for field in variant["parameters"]
+        if field["name"].startswith("null_")
+    }
     options = {}
     remaining = iter(words)
     words = []
@@ -162,7 +177,14 @@ def main(action, target, *words):
             break
         if option not in {"--json", "--trust-library", "--overload"}:
             words.append(option)
-            if option.startswith("--") and "=" not in option:
+            if (
+                option.startswith("--")
+                and (
+                    not option.startswith("--null-")
+                    or option.replace("_", "-") in literal_options
+                )
+                and "=" not in option
+            ):
                 # A named input consumes its value even when it resembles
                 # an invocation grant. Never reinterpret that value as trust.
                 value = next(remaining, None)

@@ -12,6 +12,7 @@ from . import _native, _worker
 from ._async import AsyncBridge
 from ._errors import InputError
 from ._explorer import _hint
+from ._library import _MISMATCH
 from ._library_cli import describe
 from ._signatures import _hide_default
 
@@ -145,17 +146,24 @@ def select(target, *, trusted, overload=None):
         parameters.append(parameter)
     signature = inspect.Signature(parameters)
 
+    variadics = {
+        field["name"]
+        for field in form["parameters"]
+        if field["kind"].startswith("VAR_")
+    }
+
     def call(**arguments):
         values = {
             names[key]: value
-            if isinstance(value, str)
+            if value is None or isinstance(value, str)
             else json.dumps(value, allow_nan=False)
             for key, value in arguments.items()
-            if value is not None
+            # Null variadic containers mean no extra positional or keyword inputs.
+            if value is not None or names[key] not in variadics
         }
-        if sum(map(len, values.values())) > 65536:
+        if sum(len(v) for v in values.values() if v is not None) > 65536:
             raise InputError(
-                max(values, key=lambda key: len(values[key])),
+                max(values, key=lambda key: len(values[key] or "")),
                 "Use at most 65536 characters across all inputs.",
             )
         reply = explorer.request(
@@ -168,6 +176,8 @@ def select(target, *, trusted, overload=None):
                 **selection,
             }
         )
+        if reply.get("error") == _MISMATCH:
+            raise _native._LibraryChanged
         if "input_field" in reply:
             key = next(
                 k for k, original in names.items() if original == reply["input_field"]
