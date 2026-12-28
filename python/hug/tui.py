@@ -722,6 +722,27 @@ def flatten(node):
         yield node
 
 
+def form_inputs(fields, draft):
+    """Encode selected defaults without changing the draft or its Reset controls."""
+    inputs = dict(draft)
+    for field in fields:
+        name = field["name"]
+        if name in draft:
+            if field["kind"] == "records":
+                inputs[name] = [
+                    form_inputs(field["item_fields"], row) for row in draft[name]
+                ]
+            continue
+        # The form binder treats absent checkboxes as unchecked and requires
+        # an explicit null selection. Other missing values use Python defaults.
+        if field.get("required") is False:
+            if field.get("nullable") and field["default"] is None:
+                inputs[name] = None
+            elif field["kind"] == "bool" and field["default"] is True:
+                inputs[name] = True
+    return inputs
+
+
 class Application:
     title = "Terminal"
 
@@ -1011,7 +1032,9 @@ class Application:
             f["kind"] == "file" and values.get(f["name"]) for f in form["fields"]
         ) and not s.confirm("Send the selected file to this function?"):
             return
-        reply = self.request("submit", id=form["id"], values=dict(values))
+        reply = self.request(
+            "submit", id=form["id"], values=form_inputs(form["fields"], values)
+        )
         self.results[key] = reply
         if "result" not in reply:
             s.message = reply.get("error", "Check the outcome before retrying.")
@@ -1097,6 +1120,8 @@ class Application:
                 value = f"Selected {len(base64.b64decode(value['base64']))} bytes"
             if name in values and value is None:
                 value = "null"
+            elif value is None and f.get("nullable") and not f["required"]:
+                value = "null (default)"
             elif value == "" and name in values:
                 value = "(empty text)"
             elif f["kind"] == "bool":

@@ -9,7 +9,7 @@ import unittest
 from pathlib import Path
 from unittest.mock import Mock, call, patch
 
-from hug.tui import Application, Screen, clean
+from hug.tui import Application, Screen, clean, form_inputs
 
 
 class TerminalTests(unittest.TestCase):
@@ -44,6 +44,30 @@ class TerminalTests(unittest.TestCase):
             return {"error": "Read failed"} if "submit" in self.events else {"rows": []}
         self.assertEqual(data["values"]["note"], "007")
         return self.reply
+
+    def test_defaults_do_not_fill_required_fields_or_change_row_drafts(self):
+        note = {
+            "name": "note",
+            "kind": "str",
+            "required": False,
+            "nullable": True,
+            "default": None,
+        }
+        fields = [
+            note,
+            dict(note, name="required_note", required=True),
+            dict(note, name="label", default="standard"),
+            {"name": "active", "kind": "bool", "required": False, "default": True},
+        ]
+        draft = {"rows": [{}, {"active": False, "note": "", "label": None}]}
+        inputs = form_inputs(
+            [{"name": "rows", "kind": "records", "item_fields": fields}], draft
+        )
+        self.assertEqual(inputs["rows"][0], {"note": None, "active": True})
+        self.assertEqual(
+            inputs["rows"][1], {"active": False, "note": "", "label": None}
+        )
+        self.assertEqual(draft["rows"][0], {})
 
     def test_failed_refresh_never_replays_a_write(self):
         self.app.render(self.screen)
