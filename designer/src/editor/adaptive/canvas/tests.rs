@@ -390,6 +390,63 @@ fn one_function_opens_a_canvas_but_explicit_named_launch_stays_narrow() {
 }
 
 #[test]
+fn saved_membership_effects_follow_the_exact_inverse_and_refuse_stale_sources() {
+    for file in [true, false] {
+        let (_tmp, root) = project();
+        let session = open(&root, file);
+        let mut edit = change(&canvas(&session));
+        edit["visual"]["members"] = json!(["file.py:activities"]);
+        let review = api(&session, edit.clone()).unwrap();
+        let impact = &review["membership"];
+        assert_eq!(impact["scope"], "file.py");
+        assert_eq!(impact["before"]["curated"], false);
+        assert_eq!(
+            impact["after"],
+            json!({"curated":true,"included":["file.py:activities"]})
+        );
+        assert_eq!(
+            impact["results"],
+            json!({"file.py:activities":{"passive_after":["file.py:create_activity"]}})
+        );
+        assert!(!impact.to_string().contains("canary"));
+        edit["digest"] = review["digest"].clone();
+        api(&session, edit).unwrap();
+        let layout = root.join("hug.layout.toml");
+        let saved = fs::read(&layout).unwrap();
+        for forward in [false, true] {
+            let undo = api(&session, json!({"op":"adaptive_undo"})).unwrap();
+            let delta = &undo["membership"];
+            assert_eq!(delta["scope"], "file.py");
+            assert_eq!(delta["results"], impact["results"]);
+            assert_eq!(
+                delta["before"],
+                impact[if forward { "before" } else { "after" }]
+            );
+            assert_eq!(
+                delta["after"],
+                impact[if forward { "after" } else { "before" }]
+            );
+            api(
+                &session,
+                json!({"op":"adaptive_undo","digest":undo["digest"]}),
+            )
+            .unwrap();
+            assert_eq!(layout.exists(), forward);
+        }
+        assert_eq!(fs::read(&layout).unwrap(), saved);
+        let undo = api(&session, json!({"op":"adaptive_undo"})).unwrap();
+        fs::write(root.join("file.py"), format!("{SOURCE}# external edit\n")).unwrap();
+        assert!(api(
+            &session,
+            json!({"op":"adaptive_undo","digest":undo["digest"]})
+        )
+        .is_err());
+        assert_eq!(fs::read(&layout).unwrap(), saved);
+        assert!(!root.join("file.imported").exists());
+    }
+}
+
+#[test]
 fn hidden_then_curated_including_intentionally_empty_without_granting_run() {
     let (_tmp, root) = project();
     let session = open(&root, false);

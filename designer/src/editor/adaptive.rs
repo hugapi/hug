@@ -2,6 +2,7 @@
 //! A scope is an identity from the scan, never a client-supplied file to open.
 mod canvas;
 mod fields;
+mod membership;
 mod refresh_edit;
 pub(super) use refresh_edit::SourceEdit;
 pub use refresh_edit::{LabelEdit, LinkEdit, RefreshEdit};
@@ -417,6 +418,7 @@ pub(super) struct State {
     model_review: Option<refresh_edit::ModelReview>,
     pending_sketch: Option<(String, String)>,
     inverse: Option<Transaction>,
+    membership: Option<membership::Change>,
     reviewed: Option<String>,
     redo: bool,
 }
@@ -440,6 +442,7 @@ pub struct Edit {
 struct Review {
     token: String,
     edit: Box<Edit>,
+    membership: Option<membership::Change>,
     tx: Transaction,
 }
 
@@ -529,6 +532,7 @@ impl Project {
                 canvas::verify(&self.root, scope, revision)?;
             }
             state.inverse = Some(review.tx.commit()?);
+            state.membership = review.membership;
             state.model_review = None;
             state.reviewed = None;
             state.redo = false;
@@ -661,6 +665,7 @@ impl Project {
         } else if adaptive["editable"] != true {
             return Err("Choose a project with at least two eligible forms.".into());
         }
+        let membership = membership::compare(&symbols, scope, text, &candidate)?;
         let after = if candidate == text {
             before.clone()
         } else {
@@ -707,7 +712,15 @@ impl Project {
         let token = nonce()?;
         let mut response = json!({"adaptive":adaptive,"digest":token});
         fields::review(&tx, &mut response)?;
-        state.pending = Some(Review { token, edit, tx });
+        if let Some(change) = &membership {
+            response["membership"] = change.review(true);
+        }
+        state.pending = Some(Review {
+            token,
+            edit,
+            tx,
+            membership,
+        });
         Ok(response)
     }
 
@@ -771,6 +784,9 @@ impl Project {
         } else {
             let mut response = json!({"digest":token});
             fields::review(tx, &mut response)?;
+            if let Some(change) = &state.membership {
+                response["membership"] = change.review(state.redo);
+            }
             response
         };
         state.reviewed = Some(token);

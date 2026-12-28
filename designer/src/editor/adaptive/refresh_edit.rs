@@ -116,6 +116,7 @@ impl Project {
             }
             canvas::verify(&self.root, scope, revision)?;
             state.inverse = Some(tx.commit()?);
+            state.membership = None;
             state.model_review = model_review;
             state.redo = false;
             return Ok(json!({"saved":true}));

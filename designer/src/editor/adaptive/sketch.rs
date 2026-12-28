@@ -511,6 +511,7 @@ impl Project {
             Mode::Save => {}
         }
         state.inverse = Some(tx.commit()?);
+        state.membership = None;
         state.model_review = None;
         state.redo = false;
         drop(state);
