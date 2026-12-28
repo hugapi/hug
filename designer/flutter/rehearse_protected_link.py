@@ -1,4 +1,4 @@
-"""Check editor-only handoff to a fixed, separately authenticated page."""
+"""Check same-provider navigation and independently authenticated destinations."""
 
 import sys
 import tempfile
@@ -124,12 +124,78 @@ def trial(browser, launcher, root, source=SOURCE):
     assert module.read_text() == source
 
 
+def same_provider(browser, launcher, root):
+    from rehearse_correction import sign_in
+
+    module = root / "desk.py"
+    source = (Path(__file__).parent / "fixtures" / "guarded_navigation.py").read_bytes()
+    module.write_bytes(source)
+    command = [launcher, "hug", "design", "--web", "--no-open", module.name]
+    for design in (True, False):
+        with visit(browser, root, command) as page:
+            page.set_viewport_size({"width": 1440, "height": 1250})
+            expect(button(page, "Open page desk · desk.py")).to_be_enabled()
+            button(page, "Review protected link").first.dispatch_event("click")
+            expect(button(page, "Design history · /history")).to_be_enabled()
+            if design:
+                click(page, "Design history · /history")
+                expect(button(page, "Open page history · desk.py")).to_be_enabled()
+                assert set(root.iterdir()) == {module}
+                continue
+            for index, route in enumerate(("/desk", "/history", "/desk")):
+                if index:
+                    expect(button(page, "Design history · /history")).to_be_enabled()
+                choice = page.get_by_role(
+                    "checkbox", name="Start at " + route, exact=True
+                )
+                if index:
+                    choice.click()
+                expect(choice).to_be_checked()
+                button(page, "Run app").last.dispatch_event("click")
+                with exchange(page, "op", "runreview") as reviewed:
+                    click(page, "Browser")
+                details = reviewed.value.json()["result"]
+                assert details["sign_in"] and details["route"] == route
+                assert details["page_context"]["actor"]["name"] == "identify"
+                assert set(root.iterdir()) == {module}
+                if index != 2:
+                    click(page, "Cancel")
+            with exchange(page, "op", "run") as launched:
+                click(page, "Trust and run")
+            assert launched.value.json()["result"]["running"]
+            try:
+                with page.context.expect_page() as popup:
+                    button(page, "Open app in browser").click()
+                app = popup.value
+                try:
+                    sign_in(app, "fictional")
+                    button(app, "View history").click()
+                    button(app, "Leave page").click()
+                    expect(
+                        app.get_by_text("Repair history", exact=True)
+                    ).to_be_attached()
+                    button(app, "Back").click()
+                    expect(button(app, "Save note")).to_be_enabled()
+                    assert not (root / "other-provider").exists()
+                    assert not (root / "called").exists()
+                finally:
+                    app.close()
+            finally:
+                with exchange(page, "op", "stop") as stopped:
+                    click(page, "Stop app")
+                assert stopped.value.json()["result"] == {"running": False}
+    assert module.read_bytes() == source
+
+
 if __name__ == "__main__":
     with (
         tempfile.TemporaryDirectory() as directory,
         sync_playwright() as driver,
         driver.chromium.launch() as browser,
     ):
+        same = Path(directory) / "same"
+        same.mkdir()
+        same_provider(browser, Path(sys.argv[1]).resolve(), same)
         for name, source in (
             ("shared", SHARED),
             ("direct", SOURCE),
@@ -139,5 +205,5 @@ if __name__ == "__main__":
             root.mkdir()
             trial(browser, Path(sys.argv[1]).resolve(), root, source)
     print(
-        "Verified shared and direct stale refusal, separate review, fresh denial, authorized retry, stop and return to the source."
+        "Verified same-provider choices, managed navigation, shared and direct stale refusal, separate review, fresh denial, authorized retry, stop and return to the source."
     )

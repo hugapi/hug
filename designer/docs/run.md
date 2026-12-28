@@ -44,22 +44,28 @@ button does not submit it. An automatic table can read on open.
 
 ### Test a protected link
 
-Open the whole file so studio can inspect both pages. Choose **Review
-separate sign-in** beside a fixed link. In a [shared section](sections.md)
-the button also shows the path. Check the page, provider and module.
-If the link changed on disk, return to it and reload the source.
+Open the whole file. Choose **Review protected link** beside a fixed
+link or its [shared section](sections.md). Check the destination and
+provider. If the saved source changed, reload it and review again.
 
-1. Select **Run app** in the review and choose **Desktop** or **Browser**.
-   Check the destination again. Cancel to return without importing Python.
-2. Stop an existing run before starting a new one. **Trust and run** opens
-   a separate app. Sign in there. The original credentials and drafts stay
-   behind. Each reader and action remains responsible for authorization.
-3. Choose **Stop app**, **Close**, then **Back to link** to return to the
-   original placement.
+When both pages declare the same provider, **Design** opens the destination
+without running the project. For a live test, choose **Start at** the
+original page to follow the link after signing in, or choose the destination
+to test it directly. With a different provider, only a separate destination
+launch is available.
 
-Use `hug ui --page /review --sign-in app.py` or
-`hug web --page /review --sign-in app.py` for a separate guarded launch.
-This does not provide in-app navigation between signed-in pages.
+1. Choose **Run app** and **Desktop** or **Browser**. Check the starting
+   page and provider. **Cancel** returns without importing Python.
+2. Stop an existing run before choosing **Trust and run**. Sign in inside
+   the new app. Studio transfers no credentials or drafts.
+3. In the app, **Cancel** keeps the current form. **Leave page** discards
+   entries and opens a fresh view. **Back** also checks access again and
+   builds a fresh view. Keep authorization in each reader and writer.
+4. Choose **Stop app**, **Close**, then **Back to link** in studio.
+
+For a page with live peer notices, start a separate session. For example,
+run `hug ui --page /review --sign-in app.py` or
+`hug web --page /review --sign-in app.py`.
 
 ### Other routes
 

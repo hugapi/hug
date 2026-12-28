@@ -542,9 +542,39 @@ def desktop(launcher):
                 assert child.wait(timeout=10) == 0
 
         guarded_link("guarded", GUARDED, "Review protected link")
-        guarded_link(
-            "shared_guarded", SHARED_GUARDED, "Review protected link · /stock"
-        )
+        guarded_link("shared_guarded", SHARED_GUARDED, "Review protected link · /stock")
+
+        same = root / "same_provider"
+        same.mkdir()
+        path = same / "access.py"
+        fixture = GUARDED.replace(b'"_actor": vault', b'"_actor": front')
+        path.write_bytes(fixture)
+        os.chdir(same)
+        with running(launcher, "hug", "design", path.name) as child:
+            os.chdir(tmp)
+            wait(lambda: ui.find("button", "Review protected link"), "Origin")
+            click("Review protected link")
+            wait(lambda: "Start at /desk" in labels(ui), "Start choices")
+            for route in ("/desk", "/stock"):
+                if route == "/stock":
+                    select("Start at /stock")
+                click("Run app")
+                click("Desktop")
+                wait(lambda: ui.find("button", "Trust and run"), "Trusted run")
+                text = labels(ui)
+                assert (
+                    f"Page {route}" in text and "Provider front in access.py" in text
+                ), text
+                click("Cancel")
+            click("Design stock · /stock")
+            wait(lambda: "Private inventory" in labels(ui), "Design destination")
+            assert set(same.iterdir()) == {path} and path.read_bytes() == fixture
+            close_window(next(ui.nodes()).get_process_id())
+            assert child.wait(timeout=10) == 0
+            print(
+                "Same provider desktop launch choices, cancel and design passed",
+                flush=True,
+            )
 
         # A separate project for import-free project and nested package Run.
         project = root / "picker"

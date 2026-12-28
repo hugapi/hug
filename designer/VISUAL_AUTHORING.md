@@ -299,8 +299,8 @@ before saving.
   destination independently, cancel, deny and return to the source.
   Verify an authorized retry in the browser app without showing the
   destination content in studio.
-- [ ] Verify in-app navigation between guarded pages without disclosing
-  restricted routes. A separate app launch does not meet this check.
+- [x] Verify fixed same-provider links between guarded pages without
+  disclosing restricted destination paths. See dp below.
 - [x] Compare unsaved heading text, level, caption and site styles in two
   authored previews. Verify synthetic table scenes without reader calls.
 - [x] Bind a sketched collection to a compatible existing record reader
@@ -2538,3 +2538,36 @@ checked linked and detached inventory views with independent search,
 one read per reader, no writes and a stale schema repair. These are
 desktop and browser tests with simulated viewport changes, not phone
 hardware tests. No private installer or active environment was updated.
+
+### Protected navigation in dp
+
+The installed editor offers **Review protected link**. For matching
+providers, design the destination or choose which page to start from.
+The app rechecks identity on navigation and Back. It retains no signed-in
+draft across a transition. Public pages keep their previous behavior.
+Different providers and live peer notices require separate sessions.
+Labels remain visible, so authors must choose them accordingly.
+
+The isolated Linux build paired studio 23a53b7a (wheel be044489),
+core e763fe8d and renderer 7069d59c. The renderer used the b2e9189e
+archive with the runtime and Flutter application and site navigation
+files from 6c3968b8. The earlier build showed the history link as
+unavailable. With the new build all 202 app widget tests passed,
+including the accessible Back control regression, along with analysis,
+29 focused studio checks and 14 installed web host tests.
+
+```sh
+python -IB flutter/rehearse_protected_link.py "$studio"
+python -IB flutter/rehearse_page_run_native.py "$studio" --chromium "$chromium"
+python -IB flutter/rehearse_guarded_navigation.py "$studio"
+```
+
+Chromium and private KWin reviewed both starting pages, cancelled and
+opened the destination for design with no module import. The Chromium
+editor also launched the browser app, signed in, followed the link and
+returned without a write. Both independent apps exercised Cancel,
+Leave page, a fresh form on Back and revocation. Chromium additionally
+checked changed identity, one deliberate save, a stable address and no
+destination paths in transition payloads. No other provider was invoked.
+These tests used fictional identities, with no hardware phone trial or
+change to installed beta sessions.
