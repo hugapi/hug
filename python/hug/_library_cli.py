@@ -113,6 +113,9 @@ def _inputs(fields, words):
         for p in fields
         if p["kind"] in ("POSITIONAL_ONLY", "POSITIONAL_OR_KEYWORD", "VAR_POSITIONAL")
     ]
+    # Forms show the minimum call first. With extra operands the CLI also
+    # accepts explicit receiver values before the method, including *args.
+    fields.sort(key=lambda p: not p["name"].startswith("new."))
     required = sum(
         p["required"] and not p["name"].startswith("new.") and p["name"] not in values
         for p in fields

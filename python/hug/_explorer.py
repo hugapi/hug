@@ -243,7 +243,17 @@ def _form(module, symbol, symbols, *, external=False):
 
     def controls(params):
         fields = []
-        for field in prefix + params:
+        # A minimal form supplies both calls' required operands first. Merge
+        # the two leading runs without reordering either Python signature.
+        receiver = next(
+            (i for i, p in enumerate(prefix) if not p["required"]), len(prefix)
+        )
+        method = next(
+            (i for i, p in enumerate(params) if not p["required"]), len(params)
+        )
+        for field in (
+            prefix[:receiver] + params[:method] + prefix[receiver:] + params[method:]
+        ):
             hint = _hint(field)
             if external:
                 issue = field.get("input_issue")
