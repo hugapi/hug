@@ -78,6 +78,46 @@ class Panel {
 }
 
 void main() {
+  testWidgets(
+    'Target order moves named items, preserves excluded slots and resets only order',
+    (t) async {
+      final panel = Panel(
+        t,
+        block: {
+          'kind': 'row',
+          'id': 'rack',
+          'children': [
+            {'kind': 'heading', 'id': 'first', 'text': 'Tools'},
+            {'kind': 'heading', 'id': 'second', 'text': 'Tools'},
+          ],
+          'variants': {
+            'narrow': {
+              'layout': 'column',
+              'order': ['first', 'hidden', 'second'],
+            },
+          },
+        },
+      );
+      await panel.show();
+      await panel.tap(find.text('Target filters'));
+      await panel.choose('Width', 'Narrow');
+      for (final action in ['Cancel', 'Apply order']) {
+        await panel.tap(find.text('Arrange items'));
+        await panel.tap(find.byTooltip('Move Tools (second) earlier'));
+        await panel.tap(find.text(action));
+        expect(
+          panel.block!['variants']['narrow']['order'],
+          action == 'Cancel'
+              ? ['first', 'hidden', 'second']
+              : ['second', 'hidden', 'first'],
+        );
+      }
+      await panel.tap(find.byTooltip('Reset target Reading order'));
+      expect(panel.block!['variants'], {
+        'narrow': {'layout': 'column'},
+      });
+    },
+  );
   testWidgets('Shared layout follows the inspector spacing guidance', (
     t,
   ) async {

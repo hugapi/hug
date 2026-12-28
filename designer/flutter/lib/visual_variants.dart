@@ -114,6 +114,108 @@ extension _PlacementTarget on _VisualStyleState {
       patch(key, answer);
   }
 
+  Future<void> editOrder(List<String> previous) async {
+    final selected = widget.scope, axis = target;
+    final names = <String, String>{
+      for (final child in (block['children'] as List? ?? const []).cast<Data>())
+        child['id']: visualLayerName(child),
+    };
+    // Keep excluded siblings in their own slots for later restoration.
+    final all = {...previous, ...names.keys}.toList();
+    final ids = all.where(names.containsKey).toList();
+    final apply = await showDialog<bool>(
+      context: context,
+      builder: (dialog) => StatefulBuilder(
+        builder: (_, redraw) {
+          void move(int from, int to) => redraw(() {
+            final item = ids.removeAt(from);
+            ids.insert(to, item);
+          });
+          Widget arrow(int index, int offset) {
+            final next = index + offset, id = ids[index];
+            final text =
+                'Move ${names[id]} ($id) ${offset < 0 ? "earlier" : "later"}';
+            return IconButton(
+              tooltip: text,
+              icon: Icon(
+                offset < 0 ? Icons.arrow_upward : Icons.arrow_downward,
+                semanticLabel: kIsWeb ? null : text,
+              ),
+              onPressed: next < 0 || next >= ids.length
+                  ? null
+                  : () => move(index, next),
+            );
+          }
+
+          return AlertDialog(
+            title: Text('Reading order · ${_name(axis)}'),
+            content: SizedBox(
+              width: 440,
+              height: 380,
+              child: ReorderableListView.builder(
+                buildDefaultDragHandles: false,
+                header: const Text(
+                  'Drag or use the arrows. This target keeps its own order. New items follow in shared order.',
+                ),
+                itemCount: ids.length,
+                onReorderItem: move,
+                itemBuilder: (_, index) {
+                  final id = ids[index], label = names[id]!;
+                  return Row(
+                    key: ValueKey(id),
+                    children: [
+                      ReorderableDragStartListener(
+                        index: index,
+                        child: const Padding(
+                          padding: EdgeInsets.all(8),
+                          child: Icon(Icons.drag_handle),
+                        ),
+                      ),
+                      Expanded(
+                        child: Column(
+                          crossAxisAlignment: CrossAxisAlignment.start,
+                          children: [
+                            Text(
+                              label,
+                              maxLines: 2,
+                              overflow: TextOverflow.ellipsis,
+                            ),
+                            Text(
+                              id,
+                              style: Theme.of(dialog).textTheme.bodySmall,
+                            ),
+                          ],
+                        ),
+                      ),
+                      arrow(index, -1),
+                      arrow(index, 1),
+                    ],
+                  );
+                },
+              ),
+            ),
+            actions: [
+              TextButton(
+                onPressed: () => Navigator.pop(dialog, false),
+                child: const Text('Cancel'),
+              ),
+              FilledButton(
+                onPressed: () => Navigator.pop(dialog, true),
+                child: const Text('Apply order'),
+              ),
+            ],
+          );
+        },
+      ),
+    );
+    if (!mounted || apply != true || axis != target || selected != widget.scope)
+      return;
+    var next = 0;
+    patch('order', [
+      for (final id in all) names.containsKey(id) ? ids[next++] : id,
+    ]);
+  }
+
   Widget placement() {
     final kind = block['kind'];
     final input = widget.input;
@@ -130,7 +232,12 @@ extension _PlacementTarget on _VisualStyleState {
               'rows': 'Text rows',
           }
         : {
-            if (arrangements.containsKey(kind)) 'layout': 'Arrangement',
+            if (arrangements.containsKey(kind)) ...{
+              'layout': 'Arrangement',
+              if ((block['children'] as List? ?? const []).length > 1 ||
+                  local.containsKey('order'))
+                'order': 'Reading order',
+            },
             if (!widget.tab &&
                 (block['manual_visibility'] == true ||
                     const {
@@ -259,6 +366,17 @@ extension _PlacementTarget on _VisualStyleState {
                       token: value,
                       choose: (v) => patch(key, v),
                     )
+                  else if (key == 'order')
+                    OutlinedButton.icon(
+                      onPressed:
+                          (block['children'] as List? ?? const []).length < 2
+                          ? null
+                          : () => editOrder(
+                              (value as List? ?? const []).cast<String>(),
+                            ),
+                      icon: const Icon(Icons.swap_vert),
+                      label: const Text('Arrange items'),
+                    )
                   else if (key == 'layout') ...[
                     DropdownButton<String>(
                       key: const ValueKey('variant:layout'),
@@ -329,6 +447,10 @@ extension _PlacementTarget on _VisualStyleState {
                   Text(
                     '${here ? 'Override · ' : ''}Inherits ${size
                         ? axisSummary(base!)
+                        : key == 'order'
+                        ? base is List
+                              ? base.join(' → ')
+                              : 'child order'
                         : key == 'layout'
                         ? arrangements[base]
                         : base ?? 'automatic'} from $origin',

@@ -546,6 +546,18 @@ class VisualDesign {
     return children(b);
   }
 
+  // Orders address immediate siblings by placement ID. A copied subtree
+  // must follow its own children, not those in the original definition.
+  static void remapOrder(Data node, Map<String, String> names) {
+    final variants = node['variants'] as Data?;
+    if (variants == null || names.isEmpty) return;
+    for (final rule in variants.values.cast<Data>()) {
+      if (rule['order'] case final List order) {
+        rule['order'] = [for (final id in order) names[id] ?? id];
+      }
+    }
+  }
+
   void arrange(List<Data> list) {
     final explicit = blocks.map((b) => b['id']).toSet();
     // Drop only an unchanged automatic suffix, after accounting for nested placements.
@@ -565,6 +577,26 @@ class VisualDesign {
       remaining.remove(b['target']);
     }
     final next = list.take(keep).toList();
+    // A shared removal or reparenting must retire the old reference in
+    // the same undo step. Exclusion never removes a child from this tree.
+    for (final node in flatten(next)) {
+      final variants = node['variants'] as Data?;
+      if (variants == null || !variants.values.any((v) => v['order'] != null))
+        continue;
+      final ids = children(node).map((child) => child['id']).toSet();
+      for (final rule in variants.values.cast<Data>()) {
+        if (rule['order'] case final List order) {
+          final keep = order.where(ids.contains).toList();
+          if (keep.isEmpty) {
+            rule.remove('order');
+          } else {
+            rule['order'] = keep;
+          }
+        }
+      }
+      variants.removeWhere((key, value) => (value as Data).isEmpty);
+      if (variants.isEmpty) node.remove('variants');
+    }
     rejection = VisualGroups(next).check();
     if (rejection == null) design['blocks'] = next;
   }
@@ -644,6 +676,7 @@ class VisualDesign {
     }
     // Links internal to the duplicated subtree follow its own original.
     for (final node in flatten([copy])) {
+      remapOrder(node, remap);
       if (node['kind'] == 'reuse')
         node['target'] = remap[node['target']] ?? node['target'];
     }
@@ -660,6 +693,9 @@ class VisualDesign {
     final detached = _clone(groups.resolve(link), groups.nodes.values.toList());
     final peers = owner(list, id)!;
     peers[peers.indexWhere((node) => node['id'] == id)] = detached;
+    for (final node in flatten(list)) {
+      remapOrder(node, {id: detached['id']});
+    }
     edit(() => arrange(list));
     return rejection == null ? detached['id'] : null;
   }

@@ -49,6 +49,45 @@ Data visualSource() => {
 };
 
 void main() {
+  test('Order follows copies and reparenting without mutating the source', () {
+    final source = visualSource();
+    source['design']['blocks'] = [
+      {
+        'kind': 'column',
+        'id': 'shelf',
+        'children': [
+          {'id': 'a', 'kind': 'text', 'text': 'First'},
+          {'id': 'b', 'kind': 'text', 'text': 'Last'},
+        ],
+        'variants': {
+          'narrow': {
+            'layout': 'row',
+            'order': ['b', 'a'],
+          },
+        },
+      },
+    ];
+    final model = VisualDesign(source);
+    final copy = model.insert(
+      'column',
+      after: 'shelf',
+      copy: model.blocks.first,
+    );
+    final group = model.blocks.singleWhere((n) => n['id'] == copy);
+    expect(
+      group['variants']['narrow']['order'],
+      VisualDesign.children(group).reversed.map((n) => n['id']).toList(),
+    );
+    dynamic current() => model.blocks.first['variants']['narrow'];
+    expect(current()['order'], ['b', 'a']);
+    model.move('a', 0, parent: copy);
+    expect(current()['order'], ['b']);
+    model.move('b', 1, parent: copy);
+    expect(current(), {'layout': 'row'});
+    model.step(redo: false);
+    model.step(redo: false);
+    expect(current()['order'], ['b', 'a']);
+  });
   for (final curated in [false, true]) {
     test('Restore an implicit tool into its group with curated=$curated', () {
       final source = jsonDecode(jsonEncode(visualSource())) as Data;

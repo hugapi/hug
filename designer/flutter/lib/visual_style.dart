@@ -1,3 +1,4 @@
+import 'package:flutter/foundation.dart' show kIsWeb;
 import 'package:material_ui/material_ui.dart';
 
 import 'appearance.dart' show resolveAppearance, HugAppearance;
@@ -6,6 +7,7 @@ import 'reset_button.dart';
 import 'visual_sources.dart';
 import 'visual_rules.dart';
 import 'visual_palette.dart';
+import 'visual_preview.dart' show visualLayerName;
 import 'visual_properties.dart' show VisualIconPicker;
 part 'visual_variants.dart';
 

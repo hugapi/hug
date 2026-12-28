@@ -129,6 +129,7 @@ const styleNames = {
 const arrangements = {'row': 'Row', 'column': 'Column', 'grid': 'Grid'};
 const placementNames = {
   'layout': 'Arrangement',
+  'order': 'Reading order',
   'width': 'Width',
   'height': 'Height',
   'padding': 'Padding',
@@ -199,6 +200,10 @@ Map<String, SourceTrace> placementSources(
     for (final key in names.keys)
       if (key == 'layout' && arrangements.containsKey(node['kind']))
         key: node['kind']
+      else if (key == 'order' &&
+          arrangements.containsKey(node['kind']) &&
+          variants?.values.any((v) => v['order'] != null) == true)
+        key: [for (final child in node['children'] ?? []) child['id']]
       else if (key == 'width' || key == 'height') ...{
         if (node['min_$key'] != null || node['max_$key'] != null)
           key: sharedAxis(node, key),
@@ -219,6 +224,7 @@ String sourceValue(String key, Object value) => switch (key) {
   'scale' => '$value%',
   'spacing' || 'radius' || 'padding' || 'gap' => '$value px',
   'kind' || 'companion' => resultKinds[value] ?? 'Check mapping',
+  'order' when value is List => value.join(' → '),
   'fields' when value is List => value.join(', '),
   'decimals' when value is Map =>
     value.isEmpty

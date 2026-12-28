@@ -366,6 +366,7 @@ VisualDesign bindSketch(
     }
   }
   for (final layer in added) {
+    VisualDesign.remapOrder(layer, renamed);
     if (layer['kind'] == 'reuse' && renamed.containsKey(layer['target'])) {
       layer['target'] = renamed[layer['target']];
     }
