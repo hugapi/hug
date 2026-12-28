@@ -92,6 +92,11 @@ def measure(symbols, expected, forms, enabled):
 def audit(explorer):
     inventory = _stdlib.inventory()
     names = {row["name"] for row in inventory}
+    listed = names
+    if explorer:
+        listed = {
+            m["name"] for m in explorer.request({"action": "inventory"})["modules"]
+        }
     modules = []
     totals = defaultdict(Counter)
     errors = []
@@ -105,6 +110,9 @@ def audit(explorer):
             after = _stdlib.describe(module)
             detail["reason"] = after["reason"]
             detail["diagnostics"] = after["diagnostics"]
+            detail["unresolved_exports"] = [
+                s["name"] for s in after["symbols"] if s["kind"] == "unknown"
+            ]
             forms = set()
             enabled = set()
             if explorer and row["available"]:
@@ -139,6 +147,12 @@ def audit(explorer):
         "inventory": {
             "top_level": len(sys.stdlib_module_names),
             "missing": sorted(sys.stdlib_module_names - names),
+            "missing_from_explorer": sorted(names - listed) if explorer else None,
+            "available_listed": sum(
+                m["available"] and m["name"] in listed for m in modules
+            )
+            if explorer
+            else None,
             "total": len(inventory),
             "available": sum(m["available"] for m in modules),
             "by_kind": Counter(m["kind"] for m in modules),
@@ -237,6 +251,7 @@ def main():
         bool(
             report["errors"]
             or any(not case["passed"] for case in report["execution"])
+            or report["inventory"]["missing_from_explorer"]
             or report["inventory"]["missing"]
             or report["inventory"]["unclassified"]
         )
