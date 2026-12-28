@@ -1,0 +1,509 @@
+[
+  {
+    "id": "301-preserve",
+    "hope": "301",
+    "section": "A review practice for humans and coding agents",
+    "area": "Authoring",
+    "category": "guidance",
+    "description": "Example repair preserves unrelated source bytes.",
+    "source": [
+      "crates/hug-source/src/example_edits.rs"
+    ],
+    "suite": "rust",
+    "tests": [
+      "crates/hug-source/tests/example_preservation.rs::replace_and_repair_leave_every_byte_outside_the_selected_object"
+    ],
+    "gap": ""
+  },
+  {
+    "id": "302-reload",
+    "hope": "302",
+    "section": "Reload and failure behavior",
+    "area": "Execution",
+    "category": "normative",
+    "description": "Equal-length edits take effect despite cached bytecode.",
+    "source": [
+      "python/hug/_worker.py"
+    ],
+    "suite": "installed",
+    "tests": [
+      "tests/test_runtime.py::RuntimeTests.test_old_bytecode_never_masks_same_size_edit"
+    ],
+    "gap": ""
+  },
+  {
+    "id": "303-determinism",
+    "hope": "303",
+    "section": "Find the function I named",
+    "area": "Discovery",
+    "category": "normative",
+    "description": "Resolve names deterministically and reject ambiguity.",
+    "source": [
+      "crates/hug-source/src/lib.rs"
+    ],
+    "suite": "rust",
+    "tests": [
+      "crates/hug-source/tests/discovery.rs::resolution_is_sorted_fresh_and_never_guesses"
+    ],
+    "gap": ""
+  },
+  {
+    "id": "303-inert",
+    "hope": "303",
+    "section": "Loading is an explicit boundary",
+    "area": "Discovery",
+    "category": "normative",
+    "description": "Discover public functions without side effects.",
+    "source": [
+      "crates/hug-source/src/lib.rs",
+      "crates/hug-source/src/parse.rs"
+    ],
+    "suite": "rust",
+    "tests": [
+      "crates/hug-source/tests/discovery.rs::public_top_level_functions_only_without_side_effects"
+    ],
+    "gap": ""
+  },
+  {
+    "id": "304-defaults",
+    "hope": "304",
+    "section": "What the plan knows",
+    "area": "Callables",
+    "category": "normative",
+    "description": "Preserve uncertainty about defaults and omit private arguments.",
+    "source": [
+      "crates/hug-source/src/parse.rs",
+      "crates/hug-source/src/lib.rs"
+    ],
+    "suite": "rust",
+    "tests": [
+      "crates/hug-source/tests/discovery.rs::static_inspection_keeps_unknown_defaults_and_private_arguments_out"
+    ],
+    "gap": ""
+  },
+  {
+    "id": "305-nullable",
+    "hope": "305",
+    "section": "Where inference stops",
+    "area": "Callables",
+    "category": "normative",
+    "description": "Do not infer hidden choices from dynamic nullable annotations.",
+    "source": [
+      "crates/hug-source/src/parse.rs",
+      "crates/hug-source/src/parse/aliases.rs"
+    ],
+    "suite": "rust",
+    "tests": [
+      "crates/hug-source/tests/discovery.rs::nullable_wrappers_do_not_unhide_choices_or_guess_dynamic_types"
+    ],
+    "gap": ""
+  },
+  {
+    "id": "306-guidance",
+    "hope": "306",
+    "section": "Make the next action discoverable",
+    "area": "CLI",
+    "category": "normative",
+    "description": "Offer runnable example commands in readable inspection.",
+    "source": [
+      "crates/hug-cli/src/main.rs",
+      "python/hug/_examples.py"
+    ],
+    "suite": "installed",
+    "tests": [
+      "tests/test_example_guidance.py::ExampleGuidance.test_readable_inspection_offers_only_runnable_commands"
+    ],
+    "gap": ""
+  },
+  {
+    "id": "311-keyboard",
+    "hope": "311",
+    "section": "Acceptance checks",
+    "area": "Browser",
+    "category": "normative",
+    "description": "Keyboard editing of HTML preview controls stays local.",
+    "source": [
+      "crates/hug-render/src/preview.rs"
+    ],
+    "suite": "browser",
+    "tests": [
+      "browser_tests/test_inert_preview.py::InertPreview.test_keyboard_edits_only_change_the_local_controls"
+    ],
+    "gap": "Check native focus separately."
+  },
+  {
+    "id": "317-exports",
+    "hope": "317",
+    "section": "Module discovery",
+    "area": "Discovery",
+    "category": "normative",
+    "description": "Ambiguous exports must not widen discovery.",
+    "source": [
+      "crates/hug-source/src/lib.rs",
+      "crates/hug-source/src/parse/exports.rs"
+    ],
+    "suite": "rust",
+    "tests": [
+      "crates/hug-source/tests/discovery.rs::ambiguous_exports_do_not_widen_to_all_functions"
+    ],
+    "gap": ""
+  },
+  {
+    "id": "317-inert",
+    "hope": "317",
+    "section": "Field selection",
+    "area": "Projection",
+    "category": "normative",
+    "description": "Public projection never calls getters or repr.",
+    "source": [
+      "python/hug/_projection.py"
+    ],
+    "suite": "installed",
+    "tests": [
+      "tests/test_projection.py::ProjectionTests.test_no_getters_or_repr_even_for_declared_fields"
+    ],
+    "gap": ""
+  },
+  {
+    "id": "317-include",
+    "hope": "317",
+    "section": "Field selection",
+    "area": "Projection",
+    "category": "normative",
+    "description": "Narrow fields explicitly and reject invalid selections.",
+    "source": [
+      "python/hug/_projection.py"
+    ],
+    "suite": "installed",
+    "tests": [
+      "tests/test_projection.py::ProjectionTests.test_include_narrows_declared_records_and_freezes_the_selection",
+      "tests/test_projection.py::ProjectionTests.test_include_rejects_unknown_private_or_unsupported_selections"
+    ],
+    "gap": ""
+  },
+  {
+    "id": "317-recursive",
+    "hope": "317",
+    "section": "Field selection",
+    "area": "Projection",
+    "category": "normative",
+    "description": "Recursively filter private fields and reject cycles.",
+    "source": [
+      "python/hug/_projection.py"
+    ],
+    "suite": "installed",
+    "tests": [
+      "tests/test_projection.py::ProjectionTests.test_unannotated_result_recursively_filters_and_does_not_mutate",
+      "tests/test_projection.py::ProjectionTests.test_recursive_shape_shared_children_and_cycles"
+    ],
+    "gap": ""
+  },
+  {
+    "id": "317-aliases",
+    "hope": "317",
+    "section": "Field selection",
+    "area": "Projection",
+    "category": "normative",
+    "description": "Public aliases cannot publish private slots.",
+    "source": [
+      "python/hug/_projection.py"
+    ],
+    "suite": "installed",
+    "tests": [
+      "tests/test_projection.py::ProjectionTests.test_subclass_cannot_publish_a_private_slot_through_a_public_alias"
+    ],
+    "gap": ""
+  },
+  {
+    "id": "318-repair",
+    "hope": "318",
+    "section": "Catch the error where the developer can fix it",
+    "area": "Diagnostics",
+    "category": "normative",
+    "description": "Locate record mistakes and clear corrected diagnostics.",
+    "source": [
+      "crates/hug-source/src/parse/checks.rs"
+    ],
+    "suite": "rust",
+    "tests": [
+      "crates/hug-source/tests/record_diagnostics.rs::mistakes_point_to_their_declaration_and_disappear_after_correction"
+    ],
+    "gap": ""
+  },
+  {
+    "id": "319-public-fields",
+    "hope": "319",
+    "section": "Evidence and reporting",
+    "area": "Review",
+    "category": "normative",
+    "description": "Review nested public fields with dotted paths consistent with runtime.",
+    "source": [
+      "crates/hug-cli/src/diff.rs",
+      "python/hug/_projection.py"
+    ],
+    "suite": "installed",
+    "tests": [
+      "tests/test_diff.py::DiffTests.test_nested_public_fields_match_runtime_and_dotted_diff_paths"
+    ],
+    "gap": ""
+  },
+  {
+    "id": "320-adapters",
+    "hope": "320",
+    "section": "Check one promise through selected adapters",
+    "area": "Adapters",
+    "category": "normative",
+    "description": "Detect and restore a changed expectation across seven adapters.",
+    "source": [
+      "python/hug/_example_suite.py"
+    ],
+    "suite": "installed",
+    "tests": [
+      "tests/test_example_suite.py::ExampleSuite.test_seven_interface_regression_and_restoration"
+    ],
+    "gap": "Rendered interaction remains separate."
+  },
+  {
+    "id": "321-receipt",
+    "hope": "321",
+    "section": "One installation, native startup",
+    "area": "Packaging",
+    "category": "normative",
+    "description": "Reject a changed candidate distribution before exercising it.",
+    "source": [
+      "tools/check_candidate.py"
+    ],
+    "suite": "checkout",
+    "tests": [
+      "tests/test_candidate.py::Candidate.test_changed_distribution_fails_before_execution"
+    ],
+    "gap": "Rehearse a real installation separately."
+  },
+  {
+    "id": "327-expectation",
+    "hope": "327",
+    "section": "Test an expectation independently",
+    "area": "Examples",
+    "category": "normative",
+    "description": "Distinguish an explicit None expectation from an input-only case.",
+    "source": [
+      "crates/hug-source/src/examples.rs"
+    ],
+    "suite": "rust",
+    "tests": [
+      "crates/hug-source/tests/examples.rs::shipping_examples_preserve_order_and_distinguish_input_only_from_returning_none"
+    ],
+    "gap": ""
+  },
+  {
+    "id": "327-observe",
+    "hope": "327",
+    "section": "Author and review in hug studio",
+    "area": "Examples",
+    "category": "normative",
+    "description": "Capture requires deliberate execution and saving.",
+    "source": [
+      "python/hug/_example_suite.py"
+    ],
+    "suite": "installed",
+    "tests": [
+      "tests/test_example_suite.py::ExampleSuite.test_no_automatic_save_or_execution"
+    ],
+    "gap": ""
+  },
+  {
+    "id": "328-review",
+    "hope": "328",
+    "section": "Find the right code",
+    "area": "Discovery",
+    "category": "normative",
+    "description": "Bind review to name, origin, signature and package revision.",
+    "source": [
+      "crates/hug-source/src/library.rs",
+      "crates/hug-source/src/library/review.rs"
+    ],
+    "suite": "rust",
+    "tests": [
+      "crates/hug-source/tests/library_freshness.rs::review_binds_the_public_selection_origin_signature_and_package_revision"
+    ],
+    "gap": ""
+  },
+  {
+    "id": "328-reexport",
+    "hope": "328",
+    "section": "Find the right code",
+    "area": "Discovery",
+    "category": "normative",
+    "description": "Reject competing or unbounded star re-exports.",
+    "source": [
+      "crates/hug-source/src/library.rs",
+      "crates/hug-source/src/library/declarations.rs"
+    ],
+    "suite": "rust",
+    "tests": [
+      "crates/hug-source/tests/library_exports.rs::competing_or_unbounded_star_imports_never_select_a_provider"
+    ],
+    "gap": ""
+  },
+  {
+    "id": "328-suggest",
+    "hope": "328",
+    "section": "Explain every suggested control",
+    "area": "Callables",
+    "category": "normative",
+    "description": "Suggested controls never become declarations.",
+    "source": [
+      "crates/hug-source/src/library/inference.rs"
+    ],
+    "suite": "rust",
+    "tests": [
+      "crates/hug-source/tests/library_inference.rs::direct_observations_suggest_controls_without_annotating_the_function"
+    ],
+    "gap": ""
+  },
+  {
+    "id": "328-adapt",
+    "hope": "328",
+    "section": "One reviewed call at a time",
+    "area": "Authoring",
+    "category": "normative",
+    "description": "Preview the proposed wrapper exactly and preserve existing files.",
+    "source": [
+      "python/hug/_adapt.py"
+    ],
+    "suite": "installed",
+    "tests": [
+      "tests/test_adapt.py::AdaptTests.test_preview_is_exact_and_saves_never_replace"
+    ],
+    "gap": ""
+  },
+  {
+    "id": "328-service",
+    "hope": "328",
+    "section": "One reviewed call at a time",
+    "area": "Authority",
+    "category": "normative",
+    "description": "Review alone cannot expose a library operation.",
+    "source": [
+      "python/hug/_library_service.py"
+    ],
+    "suite": "installed",
+    "tests": [
+      "tests/test_library_service.py::LibraryService.test_review_is_not_a_grant"
+    ],
+    "gap": ""
+  },
+  {
+    "id": "329-routes",
+    "hope": "329",
+    "section": "Authority and effects",
+    "area": "Authority",
+    "category": "normative",
+    "description": "Automatic forms add no API routes.",
+    "source": [
+      "python/hug/_adaptive.py"
+    ],
+    "suite": "installed",
+    "tests": [
+      "tests/test_adaptive_authority.py::AdaptiveAuthority.test_only_supported_forms_and_no_new_api_routes"
+    ],
+    "gap": ""
+  },
+  {
+    "id": "330-search",
+    "hope": "330",
+    "section": "Which side enforces a rule?",
+    "area": "Flutter",
+    "category": "normative",
+    "description": "Searching in Flutter opens a declaration without invoking it.",
+    "source": [
+      "flutter/lib/explorer.dart"
+    ],
+    "suite": "flutter",
+    "tests": [
+      "flutter/test/explorer_test.dart::root search opens a reviewed declaration without a call"
+    ],
+    "gap": "Widget check only. Verify native launch separately."
+  },
+  {
+    "id": "331-preserve-text",
+    "hope": "331",
+    "section": "Earn the next concept",
+    "area": "Callables",
+    "category": "guidance",
+    "description": "Preserve raw text for text operands.",
+    "source": [
+      "python/hug/_library_service.py"
+    ],
+    "suite": "installed",
+    "tests": [
+      "tests/test_library_service.py::LibraryService.test_ordinary_text_stays_text"
+    ],
+    "gap": "Exercise unannotated local greeting separately."
+  },
+  {
+    "id": "332-rules",
+    "hope": "332",
+    "section": "When to check",
+    "area": "Validation",
+    "category": "normative",
+    "description": "Run predicates only at the operation boundary.",
+    "source": [
+      "python/hug/_invariants.py"
+    ],
+    "suite": "installed",
+    "tests": [
+      "tests/test_invariants.py::Invariants.test_predicate_runs_only_at_the_operation_boundary"
+    ],
+    "gap": ""
+  },
+  {
+    "id": "333-preserve",
+    "hope": "333",
+    "section": "Save decisions, preserve ownership",
+    "area": "Authoring",
+    "category": "guidance",
+    "description": "Example edits preserve the surrounding document.",
+    "source": [
+      "crates/hug-source/src/example_edits.rs"
+    ],
+    "suite": "rust",
+    "tests": [
+      "crates/hug-source/tests/example_preservation.rs::replace_and_repair_leave_every_byte_outside_the_selected_object"
+    ],
+    "gap": "Verify Studio undo and reopen separately."
+  },
+  {
+    "id": "336-keys",
+    "hope": "336",
+    "section": "Interaction contract",
+    "area": "Terminal",
+    "category": "normative",
+    "description": "Search text wins over shortcuts in a pseudo-terminal.",
+    "source": [
+      "python/hug/_tui_explorer.py",
+      "python/hug/tui.py"
+    ],
+    "suite": "installed",
+    "tests": [
+      "tests/test_tui_pty.py::Terminal.test_list_letters_are_search_text_even_when_they_are_shortcuts"
+    ],
+    "gap": "POSIX only."
+  },
+  {
+    "id": "336-approval",
+    "hope": "336",
+    "section": "Trust and packaging",
+    "area": "Terminal",
+    "category": "normative",
+    "description": "Remember and revoke external call approval in the terminal.",
+    "source": [
+      "python/hug/_tui_explorer.py"
+    ],
+    "suite": "installed",
+    "tests": [
+      "tests/test_tui_pty.py::Terminal.test_remember_external_call_and_revoke"
+    ],
+    "gap": "POSIX only."
+  }
+]

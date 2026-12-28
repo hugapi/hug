@@ -1,0 +1,901 @@
+{
+  "0": {
+    "title": "Index of Hug Official Proposals for Enhancement (HOPEs)",
+    "status": "Accepted",
+    "type": "Informational",
+    "revision": "3f176a0e14584ae7a685a4b2f5ccaa265b9ffac1",
+    "path": "all/HOPE-0--HOPE-index.md",
+    "sha256": "63c730a51f6f99c84bfff032be0d710aec368cacb999373913c653d30c97c32e",
+    "sections": [
+      "Hug 3 foundations and interfaces",
+      "Hug 3 language conventions and development tools",
+      "Earlier decisions, guidance and process",
+      "Reading the record"
+    ]
+  },
+  "1": {
+    "title": "HOPE Purpose and Guidelines",
+    "status": "Accepted",
+    "type": "Process",
+    "revision": "3f176a0e14584ae7a685a4b2f5ccaa265b9ffac1",
+    "path": "all/HOPE-1--HOPE-Purpose-and-Guidelines.md",
+    "sha256": "2dd53f658a19273934278122ebe8e97d7edceb88afaaba077685a295d4785901",
+    "sections": [
+      "Recording decisions",
+      "What is a HOPE?",
+      "HOPE Audience",
+      "HOPE Types",
+      "HOPE Workflow",
+      "Submitting a HOPE",
+      "HOPE review process",
+      "Proposing changes to a HOPE",
+      "HOPE format"
+    ]
+  },
+  "10": {
+    "title": "Prefixes and Suffixes",
+    "status": "Accepted",
+    "type": "Standards Track",
+    "revision": "3f176a0e14584ae7a685a4b2f5ccaa265b9ffac1",
+    "path": "all/HOPE-10-Prefixes-and-Suffixes.md",
+    "sha256": "44eb86412fcabac5c3c813f2eb74485ac7a3502dde78c204299eb2287454fcc1",
+    "sections": [
+      "Hug 3 decision",
+      "Abstract",
+      "Problem Statement",
+      "Proposed Solution"
+    ]
+  },
+  "11": {
+    "title": "Code of Conduct",
+    "status": "Accepted",
+    "type": "Process",
+    "revision": "3f176a0e14584ae7a685a4b2f5ccaa265b9ffac1",
+    "path": "all/HOPE-11-Code-of-Conduct.md",
+    "sha256": "965d2f8300bbb46e5626e22dc1b628eb5ede654a060c24718c036327efa51c83",
+    "sections": [
+      "Abstract",
+      "Our Pledge",
+      "Our Standards",
+      "Our Responsibilities",
+      "Scope",
+      "Enforcement",
+      "Attribution"
+    ]
+  },
+  "2": {
+    "title": "Interface Separation",
+    "status": "Accepted",
+    "type": "Standards Track",
+    "revision": "3f176a0e14584ae7a685a4b2f5ccaa265b9ffac1",
+    "path": "all/HOPE-2--Interface-Separation.md",
+    "sha256": "43bae6edc6e0ee153a8db8d80220a34f58b5966c738930e91a33dbe63b13fac9",
+    "sections": [
+      "Hug 3 decision",
+      "Abstract",
+      "Problem Statement",
+      "Proposed Solution",
+      "Structure",
+      "Transition Plan"
+    ]
+  },
+  "20": {
+    "title": "The Zen of Hug",
+    "status": "Accepted",
+    "type": "Informational",
+    "revision": "3f176a0e14584ae7a685a4b2f5ccaa265b9ffac1",
+    "path": "all/HOPE-20--The-Zen-of-Hug.md",
+    "sha256": "303712757c33af26fbc9be95c08858765a74eac97b0a895c0eeb27fe0fbfa629",
+    "sections": [
+      "Hug 3 decision",
+      "Introduction",
+      "The Zen of Hug",
+      "Easter Egg"
+    ]
+  },
+  "257": {
+    "title": "Documentation Guide for Hug Code",
+    "status": "Accepted",
+    "type": "Process",
+    "revision": "3f176a0e14584ae7a685a4b2f5ccaa265b9ffac1",
+    "path": "all/HOPE-257-Documentation-Guide-for-Hug-Code.md",
+    "sha256": "d9c7efd5fb414535b977c810f39832014586a77dd18fe9a54b5f65f1a2bf0377",
+    "sections": [
+      "Hug 3 decision",
+      "Introduction",
+      "PEP 257 Docstring conventions",
+      "Minimal Documentation",
+      "Documentation Markup",
+      "Generating Browsable Documentation"
+    ]
+  },
+  "3": {
+    "title": "Dependency Injection",
+    "status": "Accepted",
+    "type": "Standards Track",
+    "revision": "3f176a0e14584ae7a685a4b2f5ccaa265b9ffac1",
+    "path": "all/HOPE-3--Dependency-Injection.md",
+    "sha256": "040d6a4a791b0e2c11cdc1bd23e733f2f5c353016e875a1b59dcedbbb1b16319",
+    "sections": [
+      "Hug 3 decision",
+      "Abstract",
+      "Proposed Dependency Injection System",
+      "Rejected Ideas:"
+    ]
+  },
+  "300": {
+    "title": "Hug 3.0.0 Roadmap",
+    "status": "Accepted",
+    "type": "Informational",
+    "revision": "3f176a0e14584ae7a685a4b2f5ccaa265b9ffac1",
+    "path": "all/HOPE-300--Hug-3-Roadmap.md",
+    "sha256": "b4198508f79596959c1fe90d0721918e48db87e5ff57b69ad010e4650f115a74",
+    "sections": [
+      "Renderer decision",
+      "Foundational commitments",
+      "A fresh start",
+      "The first five minutes",
+      "First prototype",
+      "After the prototype",
+      "When you want a permanent app",
+      "What to build, in order",
+      "How we decide whether 3.0 is easier and faster",
+      "Native and web parity",
+      "[First-Class Data Modeling and Relationships](HOPE-335--First-Class-Data-Modeling-and-Relationships.md)",
+      "[First-Class Terminal Applications](HOPE-336--First-Class-Terminal-Applications.md)"
+    ]
+  },
+  "301": {
+    "title": "Human-Reviewable Software",
+    "status": "Accepted",
+    "type": "Informational",
+    "revision": "3f176a0e14584ae7a685a4b2f5ccaa265b9ffac1",
+    "path": "all/HOPE-301--Human-Reviewable-Software.md",
+    "sha256": "b1842b2a2a035ada01aebc45dbd4b6e257e297127b5c3d4c964d87243f126562",
+    "sections": [
+      "The cost of understanding software",
+      "An approval policy you can review",
+      "Where the code belongs",
+      "Make the machinery inspectable",
+      "A review practice for humans and coding agents",
+      "Measure comprehension",
+      "Review a rule change"
+    ]
+  },
+  "302": {
+    "title": "Native Tooling and Python Execution",
+    "status": "Accepted",
+    "type": "Standards Track",
+    "revision": "3f176a0e14584ae7a685a4b2f5ccaa265b9ffac1",
+    "path": "all/HOPE-302--Native-Tooling-and-Python-Execution.md",
+    "sha256": "bbe872e3cc9ce5e076934f20251f4590c499f5d437139d4c257d8040fe031f59",
+    "sections": [
+      "Build Hug in Rust from the first commit",
+      "One workspace, two entry points",
+      "Follow one command",
+      "Work paid once and work paid on every call",
+      "Reload and failure behavior",
+      "Distribution is part of the design"
+    ]
+  },
+  "303": {
+    "title": "Function Discovery",
+    "status": "Accepted",
+    "type": "Standards Track",
+    "revision": "3f176a0e14584ae7a685a4b2f5ccaa265b9ffac1",
+    "path": "all/HOPE-303--Function-Discovery.md",
+    "sha256": "997bad5cf0bcd2f0808dd4f3fb3e331f7843c0ba68beb8bee12b0314239f0455",
+    "sections": [
+      "Find the function I named",
+      "What counts as a target?",
+      "Loading is an explicit boundary",
+      "Cost and correctness"
+    ]
+  },
+  "304": {
+    "title": "Function Description",
+    "status": "Accepted",
+    "type": "Standards Track",
+    "revision": "3f176a0e14584ae7a685a4b2f5ccaa265b9ffac1",
+    "path": "all/HOPE-304--Function-Description.md",
+    "sha256": "f259576af980a7eb3476919333f8a3d86a27b86a89759dc2b07f60fcd1046014",
+    "sections": [
+      "Describe once, bind at the boundary",
+      "Two ways in",
+      "What the plan knows",
+      "Binding rules",
+      "A correction after binding",
+      "One fixture for every adapter",
+      "Output plans",
+      "Describe a placement"
+    ]
+  },
+  "305": {
+    "title": "Python Type Mapping",
+    "status": "Accepted",
+    "type": "Standards Track",
+    "revision": "3f176a0e14584ae7a685a4b2f5ccaa265b9ffac1",
+    "path": "all/HOPE-305--Python-Type-Mapping.md",
+    "sha256": "3134b1c23af79c25aaa3d6915460380930ba1007f27394f984d8da85ee655f70",
+    "sections": [
+      "Let Python describe the controls",
+      "A second edit using only the standard library",
+      "Where inference stops",
+      "Validation and presentation metadata",
+      "A record through its lifecycle",
+      "[First-Class Data Modeling and Relationships](HOPE-335--First-Class-Data-Modeling-and-Relationships.md)",
+      "Collection uniqueness"
+    ]
+  },
+  "306": {
+    "title": "Local Tools",
+    "status": "Accepted",
+    "type": "Standards Track",
+    "revision": "3f176a0e14584ae7a685a4b2f5ccaa265b9ffac1",
+    "path": "all/HOPE-306--Local-Tools.md",
+    "sha256": "a0a5ab16da9186f13ecc63c633a1460b3d59ecf9d19fc438ccd756aff93bd7d3",
+    "sections": [
+      "Make the next action discoverable",
+      "Working with plain Python",
+      "Explain an inferred control",
+      "Register imported functions without wrappers",
+      "Working with registered apps",
+      "Review and verification commands",
+      "Command behavior",
+      "Acceptance tests",
+      "[First-Class Terminal Applications](HOPE-336--First-Class-Terminal-Applications.md)"
+    ]
+  },
+  "307": {
+    "title": "Browser UI",
+    "status": "Accepted",
+    "type": "Standards Track",
+    "revision": "3f176a0e14584ae7a685a4b2f5ccaa265b9ffac1",
+    "path": "all/HOPE-307--Browser-UI.md",
+    "sha256": "0f4a67e8268f80b2d555a9a1fc50b74aa274cb2424c8fbe01320fcd0f27c518e",
+    "sections": [
+      "Renderer decision",
+      "Give a function a usable screen",
+      "Choosing a permanent URL",
+      "What the visitor sees",
+      "Correcting a domain input",
+      "Choose a local file",
+      "Reuse on a page",
+      "One identity for a registered form",
+      "Boundaries and checks",
+      "Native and web parity"
+    ]
+  },
+  "308": {
+    "title": "Websites",
+    "status": "Accepted",
+    "type": "Standards Track",
+    "revision": "3f176a0e14584ae7a685a4b2f5ccaa265b9ffac1",
+    "path": "all/HOPE-308--Websites.md",
+    "sha256": "24074fd86d197f1da9ebe74762b6ae174d9601a679fe640e2350c11ebb0cbb27",
+    "sections": [
+      "Renderer decision",
+      "First page",
+      "Grow into a site",
+      "Embedding a tool",
+      "A page per resource",
+      "Routing and rendering contract",
+      "Acceptance walk",
+      "Local pictures and page links",
+      "Review website styling"
+    ]
+  },
+  "309": {
+    "title": "Composable Interfaces",
+    "status": "Accepted",
+    "type": "Standards Track",
+    "revision": "3f176a0e14584ae7a685a4b2f5ccaa265b9ffac1",
+    "path": "all/HOPE-309--Composable-Interfaces.md",
+    "sha256": "22b49143e765c6781d2ffd20708e7e1791b6bd8cda1b7efd8878c0777273bef3",
+    "sections": [
+      "A page can use a tool without taking it apart",
+      "Smallest useful vocabulary",
+      "Identity and dispatch",
+      "Public tables and pagination",
+      "Let the reader offer a choice",
+      "Prove reuse",
+      "Binding a resource on the server",
+      "Links inside a page",
+      "One read shared by multiple pages",
+      "Compose before creating a page",
+      "[First-Class Terminal Applications](HOPE-336--First-Class-Terminal-Applications.md)"
+    ]
+  },
+  "310": {
+    "title": "Reactive Interfaces",
+    "status": "Accepted",
+    "type": "Standards Track",
+    "revision": "3f176a0e14584ae7a685a4b2f5ccaa265b9ffac1",
+    "path": "all/HOPE-310--Reactive-Interfaces.md",
+    "sha256": "b132469da8ece5533f3a53a70bd6f4b68ce1ec76fb0e884932fc7a089c9274bb",
+    "sections": [
+      "Refresh what changed",
+      "One submission",
+      "Refresh, invalidate or submit",
+      "Delivery",
+      "Updates from elsewhere",
+      "Failure tests",
+      "Refusal before a change",
+      "Trace a visual connection",
+      "Two clients and a paused view",
+      "[Portable Persistence and Synchronization](HOPE-334--Portable-Persistence-and-Synchronization.md)",
+      "[First-Class Data Modeling and Relationships](HOPE-335--First-Class-Data-Modeling-and-Relationships.md)",
+      "[First-Class Terminal Applications](HOPE-336--First-Class-Terminal-Applications.md)"
+    ]
+  },
+  "311": {
+    "title": "Semantic Design System",
+    "status": "Accepted",
+    "type": "Standards Track",
+    "revision": "3f176a0e14584ae7a685a4b2f5ccaa265b9ffac1",
+    "path": "all/HOPE-311--Semantic-Design-System.md",
+    "sha256": "08d18845432cf59a884fe216df6955beb0571527b1adf785a9bf209d24e291c0",
+    "sections": [
+      "A useful default for every state",
+      "A field stays together",
+      "Application identity and navigation",
+      "Acceptance checks",
+      "Style the same screen at several sizes",
+      "[First-Class Terminal Applications](HOPE-336--First-Class-Terminal-Applications.md)"
+    ]
+  },
+  "312": {
+    "title": "Application Storage",
+    "status": "Accepted",
+    "type": "Standards Track",
+    "revision": "3f176a0e14584ae7a685a4b2f5ccaa265b9ffac1",
+    "path": "all/HOPE-312--Application-Storage.md",
+    "sha256": "5ddaff0831151184115828b50f6a47f0075633b318c4843cff2bd35c6eb72939",
+    "sections": [
+      "A small persistence experiment",
+      "Two operations to prove first",
+      "When an append-only log needs corrections",
+      "What belongs to the application",
+      "RedisStore ideas for later",
+      "Adapter tests",
+      "Changes an existing collection can survive",
+      "One value or separate records",
+      "[Portable Persistence and Synchronization](HOPE-334--Portable-Persistence-and-Synchronization.md)",
+      "[First-Class Data Modeling and Relationships](HOPE-335--First-Class-Data-Modeling-and-Relationships.md)",
+      "Collection uniqueness"
+    ]
+  },
+  "313": {
+    "title": "Visual Interface Authoring",
+    "status": "Accepted",
+    "type": "Standards Track",
+    "revision": "3f176a0e14584ae7a685a4b2f5ccaa265b9ffac1",
+    "path": "all/HOPE-313--Visual-Interface-Authoring.md",
+    "sha256": "9ab1a0d35bb97f52ed1c27b6106f3161fe5cd843366da52e56f65ac1281f29b2",
+    "sections": [
+      "Renderer decision",
+      "Let people see and change inferred decisions",
+      "Build and manage an application",
+      "First session",
+      "A possible saved representation",
+      "Edit an explicitly selected page",
+      "Review each capability",
+      "Native and web parity",
+      "Working examples",
+      "First edit before composition",
+      "Design the running scope",
+      "[First-Class Terminal Applications](HOPE-336--First-Class-Terminal-Applications.md)"
+    ]
+  },
+  "314": {
+    "title": "Project Documentation",
+    "status": "Accepted",
+    "type": "Standards Track",
+    "revision": "3f176a0e14584ae7a685a4b2f5ccaa265b9ffac1",
+    "path": "all/HOPE-314--Project-Documentation.md",
+    "sha256": "cc2a875ff927317a85a9fc47569d2a21719c42c06c0b38bb436ef5752ffe6ee8",
+    "sections": [
+      "Finding the guide and the function together",
+      "A project can start with one file",
+      "Explain the limits of the evidence",
+      "Configuration should explain itself",
+      "Preview and export",
+      "The installed manual",
+      "Acceptance tests",
+      "What Portray taught us"
+    ]
+  },
+  "315": {
+    "title": "Performance",
+    "status": "Accepted",
+    "type": "Standards Track",
+    "revision": "3f176a0e14584ae7a685a4b2f5ccaa265b9ffac1",
+    "path": "all/HOPE-315--Performance.md",
+    "sha256": "82e933e4aa0a7293ef635b4f9a3e0a1150458a9f5585efaf327716666ceae47a",
+    "sections": [
+      "Define the ambition",
+      "First scorecard",
+      "Throughput that includes Python",
+      "Comparisons worth publishing",
+      "Build performance into the first pull request"
+    ]
+  },
+  "316": {
+    "title": "The Fifteen-Minute Application",
+    "status": "Accepted",
+    "type": "Informational",
+    "revision": "3f176a0e14584ae7a685a4b2f5ccaa265b9ffac1",
+    "path": "all/HOPE-316--The-Fifteen-Minute-Application.md",
+    "sha256": "8ed1756ea88c7beb7cef285467e076ab228bc251e0180f41cc15d9619a1cbb37",
+    "sections": [
+      "Can someone build it and change it tomorrow?",
+      "Make the first post useful on its own",
+      "Reference design",
+      "Acceptance script",
+      "A later edit with consequences",
+      "Review before timing",
+      "Timing and comparison"
+    ]
+  },
+  "317": {
+    "title": "Public Data Contracts",
+    "status": "Accepted",
+    "type": "Standards Track",
+    "revision": "3f176a0e14584ae7a685a4b2f5ccaa265b9ffac1",
+    "path": "all/HOPE-317--Public-Data-Contracts.md",
+    "sha256": "3cbd04b7a1831342d1f457eb4801f80b2c792c8f66b97bf0d2d2750b7e9ba07d",
+    "sections": [
+      "Use Python's vocabulary first",
+      "Module discovery",
+      "Field selection",
+      "Corrections respect the same boundary",
+      "Review an expansion",
+      "Acceptance cases",
+      "Switch views without expanding disclosure",
+      "[Portable Persistence and Synchronization](HOPE-334--Portable-Persistence-and-Synchronization.md)",
+      "[First-Class Data Modeling and Relationships](HOPE-335--First-Class-Data-Modeling-and-Relationships.md)"
+    ]
+  },
+  "318": {
+    "title": "Application Diagnostics",
+    "status": "Accepted",
+    "type": "Standards Track",
+    "revision": "3f176a0e14584ae7a685a4b2f5ccaa265b9ffac1",
+    "path": "all/HOPE-318--Application-Diagnostics.md",
+    "sha256": "811ffa5191a2224454e49bc6bb35d8aa3f938100f8b29f557651158adbe4050c",
+    "sections": [
+      "Catch the error where the developer can fix it",
+      "Check at the earliest reliable point"
+    ]
+  },
+  "319": {
+    "title": "Reviewable Interface Changes",
+    "status": "Accepted",
+    "type": "Standards Track",
+    "revision": "3f176a0e14584ae7a685a4b2f5ccaa265b9ffac1",
+    "path": "all/HOPE-319--Reviewable-Interface-Changes.md",
+    "sha256": "12c7302d8362a82c05636722a8aaadf42ca71b8ebe348446fafabc134550ae59",
+    "sections": [
+      "Show the consequences of a change",
+      "Evidence and reporting",
+      "An actor declaration is review evidence",
+      "Review affected placements"
+    ]
+  },
+  "320": {
+    "title": "Cross-Interface Testing",
+    "status": "Accepted",
+    "type": "Standards Track",
+    "revision": "3f176a0e14584ae7a685a4b2f5ccaa265b9ffac1",
+    "path": "all/HOPE-320--Cross-Interface-Testing.md",
+    "sha256": "435cccace1375ba334d440829b4a63fab5ca54195c5281763872131cf27c2615",
+    "sections": [
+      "Renderer decision",
+      "Start with one answer",
+      "Check one promise through selected adapters",
+      "Generate cases only for a selected rule",
+      "Exercise both starting points",
+      "[Portable Persistence and Synchronization](HOPE-334--Portable-Persistence-and-Synchronization.md)",
+      "[First-Class Data Modeling and Relationships](HOPE-335--First-Class-Data-Modeling-and-Relationships.md)",
+      "Collection uniqueness",
+      "[First-Class Terminal Applications](HOPE-336--First-Class-Terminal-Applications.md)"
+    ]
+  },
+  "321": {
+    "title": "Native Packaging and Distribution",
+    "status": "Accepted",
+    "type": "Standards Track",
+    "revision": "3f176a0e14584ae7a685a4b2f5ccaa265b9ffac1",
+    "path": "all/HOPE-321--Native-Packaging-and-Distribution.md",
+    "sha256": "c46046c9ab452190b4958f87a91ec69f18d5e664ac1f3de4e927c99fdb4d2136",
+    "sections": [
+      "[Flutter application platform](HOPE-330--Flutter-Application-Rendering.md)",
+      "One installation, native startup",
+      "[First-Class Terminal Applications](HOPE-336--First-Class-Terminal-Applications.md)"
+    ]
+  },
+  "322": {
+    "title": "Portable Single-File Applications",
+    "status": "Accepted",
+    "type": "Standards Track",
+    "revision": "3f176a0e14584ae7a685a4b2f5ccaa265b9ffac1",
+    "path": "all/HOPE-322--Portable-Single-File-Applications.md",
+    "sha256": "948c4e33c9bac277c54170f815857c82639942e4bc74ec528b5377856764dadb",
+    "sections": [
+      "Share a function in one file"
+    ]
+  },
+  "323": {
+    "title": "Observability and Performance Attribution",
+    "status": "Accepted",
+    "type": "Standards Track",
+    "revision": "3f176a0e14584ae7a685a4b2f5ccaa265b9ffac1",
+    "path": "all/HOPE-323--Observability-and-Performance-Attribution.md",
+    "sha256": "e5cf3fe0d485b4541b5bd1c29d559f215259e55f863e4d7af99eebb4ca5c2d4c",
+    "sections": [
+      "Explain where time went",
+      "Test capacity under failure"
+    ]
+  },
+  "324": {
+    "title": "Editor Integration",
+    "status": "Accepted",
+    "type": "Standards Track",
+    "revision": "3f176a0e14584ae7a685a4b2f5ccaa265b9ffac1",
+    "path": "all/HOPE-324--Editor-Integration.md",
+    "sha256": "0207c76a40b9fe8ccc8fb34b1379edc755957c06dbc53977dee188cacae00cfa",
+    "sections": [
+      "An editor should explain the same thing as the terminal"
+    ]
+  },
+  "325": {
+    "title": "Application Authoring",
+    "status": "Accepted",
+    "type": "Standards Track",
+    "revision": "3f176a0e14584ae7a685a4b2f5ccaa265b9ffac1",
+    "path": "all/HOPE-325--Application-Authoring.md",
+    "sha256": "c4485a3b84082adbf8fd91b4b3afaa5846984c8e0865a96c45444586e9cc57c2",
+    "sections": [
+      "Renderer decision",
+      "From functions to a working page",
+      "From a canvas to business logic",
+      "Shared responsibilities",
+      "Copy, move or share",
+      "What requires a decision",
+      "Evidence for delivery",
+      "Native and web parity",
+      "Review the smallest change",
+      "Run what was designed"
+    ]
+  },
+  "326": {
+    "title": "Native and Web Interfaces",
+    "status": "Accepted",
+    "type": "Standards Track",
+    "revision": "3f176a0e14584ae7a685a4b2f5ccaa265b9ffac1",
+    "path": "all/HOPE-326--Native-and-Web-Interfaces.md",
+    "sha256": "127d6edf3aa09cec0684eca4f8d059f15d270e8099cae9b8f7eb620c00fb44d5",
+    "sections": [
+      "One application, two first-class interfaces",
+      "Shared behavior",
+      "Evidence before release",
+      "Choose the output independently",
+      "[First-Class Terminal Applications](HOPE-336--First-Class-Terminal-Applications.md)"
+    ]
+  },
+  "327": {
+    "title": "First-Class Examples",
+    "status": "Accepted",
+    "type": "Standards Track",
+    "revision": "3f176a0e14584ae7a685a4b2f5ccaa265b9ffac1",
+    "path": "all/HOPE-327--First-Class-Examples.md",
+    "sha256": "b03377c145cb0b0f044a889b36f7198a796ec8794bdc04a188a765014e98629e",
+    "sections": [
+      "Write the example where the decision lives",
+      "One case and a general rule answer different questions",
+      "One description, different uses",
+      "Test an expectation independently",
+      "Author and review in hug studio",
+      "Acceptance",
+      "Compare synthetic states"
+    ]
+  },
+  "328": {
+    "title": "Using Existing Python Libraries",
+    "status": "Accepted",
+    "type": "Standards Track",
+    "revision": "3f176a0e14584ae7a685a4b2f5ccaa265b9ffac1",
+    "path": "all/HOPE-328--Using-Existing-Python-Libraries.md",
+    "sha256": "4c89c4400cc300333826e162b99dfebc822af4fa55d67adf99b75818807fc589",
+    "sections": [
+      "Start with software that already works",
+      "Find the right code",
+      "Explain every suggested control",
+      "One reviewed call at a time",
+      "Evidence before release"
+    ]
+  },
+  "329": {
+    "title": "Adaptive Application Discovery and Layout",
+    "status": "Accepted",
+    "type": "Standards Track",
+    "revision": "3f176a0e14584ae7a685a4b2f5ccaa265b9ffac1",
+    "path": "all/HOPE-329--Adaptive-Application-Discovery-and-Layout.md",
+    "sha256": "56665fab725218c43fdce9d0e5f8a81a2f2bd7b4f34a53e22a809e80260b51ca",
+    "sections": [
+      "Renderer decision",
+      "Open the application",
+      "One description, four hosts",
+      "Authority and effects",
+      "Edit the same application",
+      "Private beta acceptance",
+      "Choose automatic or curated membership",
+      "[First-Class Terminal Applications](HOPE-336--First-Class-Terminal-Applications.md)"
+    ]
+  },
+  "330": {
+    "title": "Flutter Application Rendering",
+    "status": "Accepted",
+    "type": "Standards Track",
+    "revision": "3f176a0e14584ae7a685a4b2f5ccaa265b9ffac1",
+    "path": "all/HOPE-330--Flutter-Application-Rendering.md",
+    "sha256": "94b9e1182a93d3102691ab25bc6cad5049d6831bd6e5b5faf9001bacfd746144",
+    "sections": [
+      "One application across device sizes",
+      "Commands and boundaries",
+      "One permanent application toolkit",
+      "Which side enforces a rule?",
+      "Evidence",
+      "Resolve target-specific presentation",
+      "[Portable Persistence and Synchronization](HOPE-334--Portable-Persistence-and-Synchronization.md)",
+      "[First-Class Data Modeling and Relationships](HOPE-335--First-Class-Data-Modeling-and-Relationships.md)",
+      "[First-Class Terminal Applications](HOPE-336--First-Class-Terminal-Applications.md)"
+    ]
+  },
+  "331": {
+    "title": "Progressive Complexity",
+    "status": "Accepted",
+    "type": "Informational",
+    "revision": "3f176a0e14584ae7a685a4b2f5ccaa265b9ffac1",
+    "path": "all/HOPE-331--Progressive-Complexity.md",
+    "sha256": "91d5d299c95abeb5a97539b844fdb03fcc2342486c4fd2b5d034cf0407341679",
+    "sections": [
+      "Earn the next concept",
+      "Independent next steps",
+      "Review the next change",
+      "Stop after a visual change",
+      "[Portable Persistence and Synchronization](HOPE-334--Portable-Persistence-and-Synchronization.md)",
+      "[First-Class Data Modeling and Relationships](HOPE-335--First-Class-Data-Modeling-and-Relationships.md)",
+      "[First-Class Terminal Applications](HOPE-336--First-Class-Terminal-Applications.md)"
+    ]
+  },
+  "332": {
+    "title": "First-Class Invariants",
+    "status": "Accepted",
+    "type": "Standards Track",
+    "revision": "3f176a0e14584ae7a685a4b2f5ccaa265b9ffac1",
+    "path": "all/HOPE-332--First-Class-Invariants.md",
+    "sha256": "e6784e291c158d19f1b71f787d8a807c3e925519252ef01acee9907af27ce6ce",
+    "sections": [
+      "One rule across many cases",
+      "Declare once, inspect everywhere",
+      "When to check",
+      "Acceptance exercises",
+      "Evidence and counterexamples",
+      "Workshop acceptance",
+      "[Portable Persistence and Synchronization](HOPE-334--Portable-Persistence-and-Synchronization.md)",
+      "[First-Class Data Modeling and Relationships](HOPE-335--First-Class-Data-Modeling-and-Relationships.md)",
+      "Unique text at commit",
+      "[First-Class Terminal Applications](HOPE-336--First-Class-Terminal-Applications.md)"
+    ]
+  },
+  "333": {
+    "title": "Visual Application Authoring",
+    "status": "Accepted",
+    "type": "Informational",
+    "revision": "3f176a0e14584ae7a685a4b2f5ccaa265b9ffac1",
+    "path": "all/HOPE-333--Visual-Application-Authoring.md",
+    "sha256": "707d95d20591cc196c927f7b10ac34d32edab0a2b5e2b4b5e7023bc790dec854",
+    "sections": [
+      "Start anywhere, keep going in either direction",
+      "One application, two starting points",
+      "Design and Run follow the selection",
+      "Choose what belongs",
+      "Compose freely",
+      "Design results as carefully as inputs",
+      "Compare outputs and override only the difference",
+      "Save decisions, preserve ownership",
+      "Prove both directions",
+      "Workshop review",
+      "[Portable Persistence and Synchronization](HOPE-334--Portable-Persistence-and-Synchronization.md)",
+      "[First-Class Data Modeling and Relationships](HOPE-335--First-Class-Data-Modeling-and-Relationships.md)",
+      "Collection uniqueness",
+      "[First-Class Terminal Applications](HOPE-336--First-Class-Terminal-Applications.md)"
+    ]
+  },
+  "334": {
+    "title": "Portable Persistence and Synchronization",
+    "status": "Accepted",
+    "type": "Informational",
+    "revision": "3f176a0e14584ae7a685a4b2f5ccaa265b9ffac1",
+    "path": "all/HOPE-334--Portable-Persistence-and-Synchronization.md",
+    "sha256": "404d2e4f8f0d0ecebf07c89e9feff7e987357d7cd91ba6d04a0223c9ac4b2c1b",
+    "sections": [
+      "Start with a journal",
+      "Each write has a meaning",
+      "Authority, review and replacement",
+      "Shared acceptance",
+      "[First-Class Data Modeling and Relationships](HOPE-335--First-Class-Data-Modeling-and-Relationships.md)",
+      "Collection uniqueness",
+      "[First-Class Terminal Applications](HOPE-336--First-Class-Terminal-Applications.md)"
+    ]
+  },
+  "335": {
+    "title": "First-Class Data Modeling and Relationships",
+    "status": "Accepted",
+    "type": "Informational",
+    "revision": "3f176a0e14584ae7a685a4b2f5ccaa265b9ffac1",
+    "path": "all/HOPE-335--First-Class-Data-Modeling-and-Relationships.md",
+    "sha256": "b828c088cb262286a4dd338e7f89749fd230a813d1c8f235376a40252ffc88b4",
+    "sections": [
+      "Start with a dataclass",
+      "Selection and authority",
+      "Alternatives and acceptance",
+      "Identity and cardinality",
+      "Disconnected creation",
+      "Boundaries and migration",
+      "Joint acceptance",
+      "Collection uniqueness",
+      "[First-Class Terminal Applications](HOPE-336--First-Class-Terminal-Applications.md)"
+    ]
+  },
+  "336": {
+    "title": "First-Class Terminal Applications",
+    "status": "Accepted",
+    "type": "Standards Track",
+    "revision": "3f176a0e14584ae7a685a4b2f5ccaa265b9ffac1",
+    "path": "all/HOPE-336--First-Class-Terminal-Applications.md",
+    "sha256": "8d48f2cf0cd6806be53c777d2b7bdd93217ddd1d8428ba84b1d3288be4b28b75",
+    "sections": [
+      "The smallest useful change",
+      "Interaction contract",
+      "Trust and packaging",
+      "Studio",
+      "Acceptance through Household Clock"
+    ]
+  },
+  "4": {
+    "title": "Interface Implementation Guidelines",
+    "status": "Accepted",
+    "type": "Informational",
+    "revision": "3f176a0e14584ae7a685a4b2f5ccaa265b9ffac1",
+    "path": "all/HOPE-4--Interface-Implementation-Guidelines.md",
+    "sha256": "6715cabc036c11ea65f45f122277e8adeac0dabd6ba7738210f43ee2250397bc",
+    "sections": [
+      "Hug 3 decision",
+      "Introduction",
+      "What are Hug Interfaces?",
+      "Interface Implementations -> Interface Category Defaults"
+    ]
+  },
+  "5": {
+    "title": "Type Annotation",
+    "status": "Accepted",
+    "type": "Standards Track",
+    "revision": "3f176a0e14584ae7a685a4b2f5ccaa265b9ffac1",
+    "path": "all/HOPE-5--Type-Annotation.md",
+    "sha256": "6d3f31e98bf369dee736603492786cabc029b45af72e21ba582f8184ce1525d5",
+    "sections": [
+      "Hug 3 decision",
+      "Introduction",
+      "Strict Python Compatibility",
+      "Annotations Used for Validation",
+      "Annotations Used for Documentation",
+      "Internal Annotation Use"
+    ]
+  },
+  "6": {
+    "title": "Per Interface Defaults",
+    "status": "Accepted",
+    "type": "Standards Track",
+    "revision": "3f176a0e14584ae7a685a4b2f5ccaa265b9ffac1",
+    "path": "all/HOPE-6--Per-Interface-Defaults.md",
+    "sha256": "0dd4f0c4ea633787b17c53081c1223f0d3b5ff819fadc6a8b91a6eb7835fff1b",
+    "sections": [
+      "Hug 3 decision",
+      "Introduction",
+      "Implementation",
+      "Rejected Proposals"
+    ]
+  },
+  "7": {
+    "title": "Automatic Testing",
+    "status": "Accepted",
+    "type": "Standards Track",
+    "revision": "3f176a0e14584ae7a685a4b2f5ccaa265b9ffac1",
+    "path": "all/HOPE-7--Automatic-Testing.md",
+    "sha256": "6700f3d72a2e6ad46076da59299eab9ff02e28e92ac0f469f969bc06176a4291",
+    "sections": [
+      "Hug 3 decision",
+      "Abstract",
+      "Problem Statement",
+      "Expanding Example Support",
+      "Automatic Endpoint Test Behaviour",
+      "Automatic Tests over Entire APIs"
+    ]
+  },
+  "8": {
+    "title": "Style Guide for Hug Code",
+    "status": "Accepted",
+    "type": "Process",
+    "revision": "3f176a0e14584ae7a685a4b2f5ccaa265b9ffac1",
+    "path": "all/HOPE-8--Style-Guide-for-Hug-Code.md",
+    "sha256": "0df36dc12a593acedc465284c9ef29605a048cf79b7d6751b35aac1e1a273417",
+    "sections": [
+      "Hug 3 decision",
+      "Introduction",
+      "PEP 8 Foundation",
+      "Line Length",
+      "Descriptive Variable names",
+      "Adding new modules",
+      "Automated Code Cleaners",
+      "Automated Code Linting"
+    ]
+  },
+  "9": {
+    "title": "Built-in Retries and Timeouts",
+    "status": "Accepted",
+    "type": "Standards Track",
+    "revision": "3f176a0e14584ae7a685a4b2f5ccaa265b9ffac1",
+    "path": "all/HOPE-9--Built-in-Retries-and-Timeouts.md",
+    "sha256": "351d65f53c38c99391cc3610a193b2dfbb9f02385de7469ac53c49d003f3e873",
+    "sections": [
+      "Hug 3 decision",
+      "Abstract",
+      "Proposed API"
+    ]
+  },
+  "shared-private-applications": {
+    "title": "Shared Private Applications",
+    "status": "Draft",
+    "type": "Standards Track",
+    "revision": "3f176a0e14584ae7a685a4b2f5ccaa265b9ffac1",
+    "path": "drafts/HOPE-9999--Shared-Private-Applications.md",
+    "sha256": "717b7a9c86ea89de9c5d1aafe68d3d2c969967b7afcb086e4afb59dbb95b6b18",
+    "sections": [
+      "Motivation",
+      "Boundaries",
+      "Progression and evidence"
+    ]
+  },
+  "time-in-applications": {
+    "title": "Time in Applications",
+    "status": "Draft",
+    "type": "Standards Track",
+    "revision": "3f176a0e14584ae7a685a4b2f5ccaa265b9ffac1",
+    "path": "drafts/HOPE-9999--Time-in-Applications.md",
+    "sha256": "b7eb9596e037cc2fc68273c64a39c5290b37ed891a54cd3c7790d80101312e74",
+    "sections": [
+      "Keep four decisions separate"
+    ]
+  },
+  "independent-execution-and-interaction": {
+    "title": "Independent Execution and Interaction",
+    "status": "Draft",
+    "type": "Standards Track",
+    "revision": "3b10d5da785d55a56312d24a0edc32c9f85c9bb9",
+    "path": "all/HOPE-9999--Independent-Execution-and-Interaction.md",
+    "sha256": "30833c566bcf53aefdb92d3f4d6e5c850acf22dcb507ba2a554311e7053f9228",
+    "sections": [
+      "Change where the calculation runs",
+      "Five decisions to review",
+      "One operation, two kinds of evidence",
+      "Pin the decision through submission",
+      "What happened to my request?",
+      "Deploy, invoke and publish separately",
+      "Where state lives",
+      "Alternatives and scope",
+      "Evidence for review"
+    ]
+  }
+}

@@ -1,0 +1,147 @@
+"""Exercise the conformance command against a disposable, deliberately broken app."""
+
+import json
+import os
+import shutil
+import subprocess
+import sys
+import tempfile
+import unittest
+from pathlib import Path
+
+ROOT = Path(__file__).resolve().parents[1]
+SCRIPT = ROOT / "tools/hope_status.py"
+SOURCE = """import pathlib
+import unittest
+
+class Case(unittest.TestCase):
+    def test_double(self):
+        scope = {}
+        exec(pathlib.Path("double.py").read_text(),scope)
+        self.assertEqual(scope["double"](2),4)
+
+    def test_unrelated(self):
+        pass
+"""
+
+
+@unittest.skipUnless(SCRIPT.exists(), "checkout tests only")
+class Evidence(unittest.TestCase):
+    def setUp(self):
+        self.root = Path(self.enterContext(tempfile.TemporaryDirectory()))
+        self.data = self.root / "tools/hope"
+        self.data.mkdir(parents=True)
+        shutil.copy(SCRIPT, self.data.parent)
+        (self.root / "tests").mkdir()
+        self.impl = self.root / "double.py"
+        self.test = self.root / "tests/test_double.py"
+        self.impl.write_text("def double(x): return x*2")
+        self.test.write_text(SOURCE)
+        inv = json.loads((SCRIPT.parent / "hope/inventory.json").read_text())
+        self.proposal = inv["328"]
+        self.row = {
+            "id": "328-double",
+            "hope": "328",
+            "section": self.proposal["sections"][0],
+            "description": "Double <script>",
+            "area": "Fixture",
+            "suite": "checkout",
+            "source": ["double.py"],
+            "tests": ["tests/test_double.py::Case.test_double"],
+            "gap": "",
+        }
+        self.save()
+        for cmd in (
+            ["init", "-q"],
+            ["add", "."],
+            [
+                "-c",
+                "user.name=Fixture",
+                "-c",
+                "user.email=fixture@example.invalid",
+                "-c",
+                "commit.gpgsign=false",
+                "commit",
+                "-qm",
+                "fixture",
+            ],
+        ):
+            subprocess.run(["git", *cmd], cwd=self.root, check=True)
+
+    def save(self):
+        (self.data / "inventory.json").write_text(json.dumps({"328": self.proposal}))
+        (self.data / "requirements.json").write_text(json.dumps([self.row]))
+
+    def check(self, *args, code=0):
+        result = subprocess.run(
+            [sys.executable, "-I", "tools/hope_status.py", "--json", *args],
+            check=False,
+            cwd=self.root,
+            capture_output=True,
+            text=True,
+            env=dict(
+                os.environ, PATH="" if "--verify" not in args else os.environ["PATH"]
+            ),
+        )
+        self.assertEqual(result.returncode, code, result.stderr)
+        return json.loads(result.stdout)
+
+    def state(self, *args, **kwargs):
+        return self.check(*args, **kwargs)["requirements"][0]["state"]
+
+    def test_failure_skip_missing_and_restoration(self):
+        self.assertEqual(self.state(), "Missing evidence")
+        report = self.check("--verify")
+        self.assertEqual(report["summary"], {"Verified": 1})
+        (self.root / "baseline").write_text(json.dumps(report))
+        self.impl.write_text("def double(x): return x+1")
+        self.assertEqual(
+            self.state("--changed", "--baseline", "baseline", code=1), "Stale evidence"
+        )
+        self.assertEqual(self.state("--verify", code=1), "Failed")
+        self.impl.write_text("def double(x): return x*2")
+        self.test.write_text(
+            SOURCE.replace(
+                "def test_double", "@unittest.skip('fixture')\n    def test_double"
+            )
+        )
+        self.assertEqual(self.state("--verify", code=1), "Skipped")
+        self.test.write_text(SOURCE.replace("test_double", "test_other"))
+        self.assertEqual(self.state("--verify", code=1), "Missing test")
+        self.test.write_text(SOURCE)
+        self.assertEqual(self.state("--verify"), "Verified")
+        self.assertFalse(self.check("--unverified")["requirements"])
+
+    def test_proposal_and_environment(self):
+        self.assertEqual(self.state("--verify"), "Verified")
+        self.proposal["sha256"] = "a" * 64
+        self.save()
+        self.assertEqual(self.state(), "Stale evidence")
+        self.assertEqual(
+            self.state("--verify", "--proposals", ".", code=1), "Stale evidence"
+        )
+        self.row.update(suite="flutter", tests=["flutter/test/fixture.dart::double"])
+        self.save()
+        file = self.root / "flutter/test/fixture.dart"
+        file.parent.mkdir(parents=True)
+        file.write_text("test('double', () {});")
+        self.assertEqual(self.state("--verify", code=1), "Environment unavailable")
+
+    def test_receipt_consistency_and_nonexecuting_report(self):
+        self.check("--verify")
+        file = self.root / "target/hope/receipts/328-double.json"
+        receipt = json.loads(file.read_text())
+        receipt["results"][0]["state"] = "Skipped"
+        file.write_text(json.dumps(receipt))
+        self.assertEqual(self.state(code=1), "Contradictory evidence")
+        self.test.write_text("open('executed','w').close()\n" + SOURCE)
+        self.assertEqual(self.check("--html"), self.check())
+        self.assertFalse((self.root / "executed").exists())
+        self.assertIn(
+            "Double &lt;script&gt;", (self.root / "target/hope/index.html").read_text()
+        )
+
+    def test_bad_reference(self):
+        self.row["section"] = "not a heading"
+        self.save()
+        self.assertEqual(self.state(code=1), "Invalid reference")
