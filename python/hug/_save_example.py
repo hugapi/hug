@@ -327,9 +327,11 @@ def _steps(target, ui):
             label, inputs, expected = draft["name"], draft["inputs"], draft["expect"]
             suite = (
                 requested
-                or stub is not None
                 or isinstance(expected, (list, dict))
-                or any(f["type"] == "list[str]" for f in report["fields"])
+                or any(
+                    f.get("type_source") == "adjacent" or f["type"] == "list[str]"
+                    for f in report["fields"]
+                )
             )
             if ui and index is not None and suite != requested:
                 yield (

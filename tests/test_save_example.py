@@ -169,12 +169,14 @@ class SaveExample(unittest.TestCase):
             "def quote(weight: int, *, rush: bool = ...) -> float: ...\n"
         )
         report = self.author(DRAFT + "RUN" + SAVE, 2)
-        self.assertIn("stub", report)
+        self.assertIn("Direct Python replay cannot verify the stub", report)
         self.assertNotIn("PASS", report)
         self.assertFalse((self.root / "imported").exists())
         self.assertFalse(self.path.exists())
         self.author(DRAFT + SAVE)
         self.assertTrue(self.path.exists())
+        self.assertFalse(self.source.with_suffix(".quote.hug.json").exists())
+        self.assertFalse((self.root / "imported").exists())
 
     @unittest.skipUnless(os.name == "posix", "POSIX modes")
     def test_keep_companion_permissions(self):
