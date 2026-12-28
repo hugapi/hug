@@ -746,7 +746,10 @@ def select(target, *, reviewed=None):
     if appearance and appearance.get("version") != 1:
         raise Unsupported("Update the paired renderer to open these appearance rules.")
     if whole and capability == "page":
-        return path, None, (), {"appearance": appearance}
+        presentation = {"appearance": appearance}
+        if reviewed and review.get("numeric_pages"):
+            presentation["numeric_pages"] = review["numeric_pages"]
+        return path, None, (), presentation
     if capability != "forms" and not selected_text and not selected_file:
         raise Unsupported(
             "Choose ordinary public functions or a file with an explicit root page."
@@ -1651,17 +1654,22 @@ def _visual_nodes(session, forms, presentation, functions=()):
     return pages
 
 
+def _page_path(root, address):
+    path = [root]
+    for part in address.split(".")[1:]:
+        children = (path[-1] or {}).get("children", ())
+        if int(part) >= len(children):
+            raise Unsupported("The page location changed. Reopen the page.")
+        path.append(children[int(part)])
+    return path
+
+
 def _initial(root, focus):
     """Mark the path to exactly one live placement. Do not visit other pages."""
     if not focus:
         return
-    path = [root]
     if focus.focus_node is not None:
-        for part in focus.focus_node.split(".")[1:]:
-            children = path[-1].get("children", ())
-            if int(part) >= len(children):
-                raise Unsupported("The page location changed. Reopen the page.")
-            path.append(children[int(part)])
+        path = _page_path(root, focus.focus_node)
     else:
 
         def find(node):
@@ -1710,6 +1718,8 @@ def _initial(root, focus):
         item["initial_action"] = True
     elif focus.focus_result and item.get("kind") == "form":
         item["initial_result"] = True
+    elif focus.focus_result and focus.focus_node is not None:
+        raise Unsupported("Choose a form on the reviewed page to focus its result.")
     else:
         item["initial_target"] = True
 
@@ -1722,6 +1732,104 @@ def _style(root, appearance, page=None):
         root["appearance"] = layers
 
 
+def _page_argument(presentation, route, raw, focus):
+    parameter, _, number = raw.partition("=")
+    matches = [
+        item
+        for item in presentation.get("numeric_pages", ())
+        if item["route"] == route and item["parameter"] == parameter
+    ]
+    if (
+        len(matches) != 1
+        or not re.fullmatch(r"0|[1-9][0-9]{0,9}", number)
+        or int(number) > 2147483647
+    ):
+        raise Unsupported(
+            "Review a public page with one final integer ID from 0 to 2147483647."
+        )
+    page = matches[0]
+    expected = None
+    if focus:
+        if focus.focus_node is None:
+            raise Unsupported("Choose a location on the reviewed numeric page.")
+        path = _page_path(page.get("focus"), focus.focus_node)
+        node = path[-1]
+        if not node:
+            raise Unsupported("Choose a statically described location on this page.")
+        control = (
+            focus.focus_field is not None or focus.focus_action or focus.focus_result
+        )
+        if control and (
+            node["kind"] != "form"
+            or (
+                focus.focus_field is not None
+                and focus.focus_field not in node["fields"]
+            )
+        ):
+            raise Unsupported("Choose a reviewed form or one of its public inputs.")
+        expected = (
+            focus.focus_node,
+            [part["kind"] for part in path],
+            ".".join(part["key"] for part in path if part.get("key")),
+            node.get("fields"),
+        )
+    return page["name"], parameter, int(number), expected
+
+
+def _numeric_root(session, module, binding, argument, entries, aw):
+    """Bind one reviewed value to the factory, never to editable form inputs."""
+    name, parameter, value, expected = argument
+    fn = binding.function
+    if (
+        binding.provide
+        or not inspect.isfunction(fn)
+        or inspect.iscoroutinefunction(fn)
+        or vars(module).get(name) is not fn
+        or fn.__globals__ is not vars(module)
+        or fn.__name__ != name
+        or fn.__qualname__ != name
+        or hasattr(fn, "__signature__")
+        or hasattr(fn, "__wrapped__")
+    ):
+        raise Unsupported(
+            "The registered page changed. Review its public definition again."
+        )
+    params = _worker.shape(fn).parameters
+    slot = params.get(parameter)
+    if (
+        len(params) != 1
+        or slot is None
+        or slot.kind != inspect.Parameter.POSITIONAL_OR_KEYWORD
+        or slot.default is not inspect.Parameter.empty
+        or not (
+            slot.annotation is int
+            or (
+                type(slot.annotation) is str
+                and slot.annotation == "int"
+                and vars(module).get("int", int) is int
+            )
+        )
+    ):
+        raise Unsupported("The page ID must be one required public integer.")
+    build = _pages.describe(
+        fn, aw, _worker._handler, desktop=True, destinations=entries, row_edits=True
+    )
+    session.root = session.component(build(**{parameter: value}))
+    if expected:
+        address, kinds, key, fields = expected
+        path = _page_path(session.root, address)
+        item = path[-1]
+        if [part["kind"] for part in path] != kinds or (
+            fields is not None
+            and (
+                item.get("id") != key
+                or [f["name"] for f in item.get("fields", ())] != fields
+            )
+        ):
+            raise Unsupported("The live location changed. Review the page again.")
+    _style(session.root, session.appearance, name)
+
+
 def prepare(session, module, path, names, aw, text_review, presentation=None):
     session.appearance = (presentation or {}).get("appearance", {})
     if names is None:
@@ -1729,7 +1837,12 @@ def prepare(session, module, path, names, aw, text_review, presentation=None):
         sign_in = (presentation or {}).get("sign_in", False)
         entries = tuple(bindings(module))
         pages = [b for b in entries if b.kind == "page" and b.name == route]
-        if len(pages) != 1 or pages[0].template or "{" in route:
+        argument = (presentation or {}).get("page_argument")
+        if (
+            len(pages) != 1
+            or pages[0].template
+            or ("{" in route) != (argument is not None)
+        ):
             raise Unsupported("Select an existing fixed component route with --page.")
         _worker.prepare_site(module)
         session.images = _native.desktop_images(
@@ -1737,6 +1850,8 @@ def prepare(session, module, path, names, aw, text_review, presentation=None):
             [entry.name for entry in entries if entry.kind != "cli"],
         )
         binding = pages[0]
+        if argument is not None:
+            return _numeric_root(session, module, binding, argument, entries, aw)
         params = _worker.shape(binding.function).parameters
         if binding.provide or sign_in:
             if (
@@ -2353,6 +2468,9 @@ def main():
         help="Prompt inside the client for one protected page.",
     )
     parser.add_argument("--page", help="Select a fixed local page route.")
+    parser.add_argument(
+        "--page-param", action="append", default=[], help=argparse.SUPPRESS
+    )
     parser.add_argument("--project-browser", action="store_true")
     parser.add_argument("--package", help="Start in a public project package.")
     parser.add_argument("--project-review", help=argparse.SUPPRESS)
@@ -2378,11 +2496,26 @@ def main():
         "--type", action="append", dest="types", default=[], metavar="NAME=int"
     )
     args = parser.parse_args()
+    if args.page_param and (
+        len(args.page_param) != 1
+        or not args.project_review
+        or not args.page
+        or args.sign_in
+    ):
+        parser.error("Review one public page before supplying its ID.")
+    if args.page and "{" in args.page and not args.page_param:
+        parser.error("Supply --page-param for a reviewed numeric page.")
     focus = None
-    if (
-        args.focus_field is not None or args.focus_action or args.focus_result
-    ) and not args.focus_tool:
-        parser.error("Choose --focus-tool with a field, action or result.")
+    if args.focus_field is not None or args.focus_action or args.focus_result:
+        if args.focus_node is not None:
+            if not args.project_review:
+                parser.error(
+                    "Review the page with --project-review before focusing a form control."
+                )
+        elif not args.focus_tool:
+            parser.error(
+                "Choose --focus-tool or a reviewed --focus-node with a field, action or result."
+            )
     if args.focus_tool is not None or args.focus_block is not None:
         if not args.project_review or not (args.focus_tool or args.focus_block):
             parser.error("Choose a reviewed module for this launch location.")
@@ -2518,6 +2651,10 @@ def main():
                     ):
                         raise Unsupported(
                             "Select a page application and a fixed route such as /review."
+                        )
+                    if args.page_param:
+                        presentation["page_argument"] = _page_argument(
+                            presentation, args.page, args.page_param[0], focus
                         )
                     presentation.update(sign_in=args.sign_in, page=args.page)
                 for directory in path.parents:
