@@ -487,6 +487,89 @@ pub(crate) fn preview_page(
     Ok(value)
 }
 
+// A page copy keeps local bindings intact. A component copy has to
+// recreate them, so only a single self-contained writer edge can move
+// with each table. The author planner checks membership and remaps it.
+#[derive(Default)]
+struct CopyReview<'a> {
+    success: BTreeSet<&'a str>,
+    notes: Vec<String>,
+}
+
+impl<'a> CopyReview<'a> {
+    fn inspect(
+        &mut self,
+        root: &'a hug_source::LayoutNode,
+        text: &str,
+        sections: &BTreeSet<String>,
+        component: bool,
+        destinations: &mut BTreeSet<&'a str>,
+    ) -> Result<(), String> {
+        let mut pending = vec![root];
+        while let Some(node) = pending.pop() {
+            let props = &node.properties;
+            match node.kind.as_str() {
+                "link" => {
+                    destinations.insert(props.get("path").ok_or(CHECK)?.value.as_str());
+                }
+                "section" | "table_section" | "form_section" => {
+                    if !sections.contains(&props.get("section").ok_or(CHECK)?.value) {
+                        return Err("Open the full module to copy a shared section.".into());
+                    }
+                    if node.kind != "section" {
+                        return Err("Review shared readers and writers in Python before copying this layout.".into());
+                    }
+                }
+                "table" => {
+                    if props.contains_key("notify_peers") {
+                        return Err(
+                            "Review the audience before copying shared notices in Python.".into(),
+                        );
+                    }
+                    if component {
+                        for key in ["refresh_on", "invalidate_on"] {
+                            if let Some(edge) = props.get(key) {
+                                // The normalized event hides a one-item tuple.
+                                if text
+                                    .get(edge.span.start..edge.span.end)
+                                    .ok_or(CHECK)?
+                                    .contains(',')
+                                {
+                                    return Err("Copy tables with grouped events in Python.".into());
+                                }
+                            }
+                        }
+                    } else {
+                        self.notes.push("Opening the new page makes an additional read for this table. Check access to the shared reader.".into());
+                        if let Some(interval) = props.get("refresh_every") {
+                            self.notes.push(format!(
+                                "The new page also polls every {} seconds.",
+                                interval.value
+                            ));
+                        }
+                    }
+                }
+                "form" => {
+                    if let Some(route) = props.get("navigate_on_success") {
+                        destinations.insert(&route.value);
+                        self.success.insert(&route.value);
+                    }
+                }
+                _ => (),
+            }
+            if component
+                && (node.library_target.is_some()
+                    || node.row_edit.is_some()
+                    || matches!(node.kind.as_str(), "opaque" | "actor_text"))
+            {
+                return Err("Review library bindings, row edits and dynamic content in Python before copying.".into());
+            }
+            pending.extend(&node.children);
+        }
+        Ok(())
+    }
+}
+
 impl Project {
     // The source projection checks the helper body and public binding.
     // Launch scope still controls which helpers can be chosen for a new use.
@@ -673,6 +756,7 @@ impl Project {
         // The planner sees the entire module. A restricted launch may
         // choose only destinations offered in this editor session.
         let mut destinations = BTreeSet::new();
+        let mut copy = CopyReview::default();
         match &op {
             Operation::SetLink { destination, .. }
             | Operation::SetSuccessDestination {
@@ -688,14 +772,13 @@ impl Project {
                         source = source.children.get(index).ok_or(CHECK)?;
                     }
                 }
-                let mut pending = vec![source];
-                while let Some(node) = pending.pop() {
-                    if node.kind == "link" {
-                        destinations
-                            .insert(node.properties.get("path").ok_or(CHECK)?.value.as_str());
-                    }
-                    pending.extend(&node.children);
-                }
+                copy.inspect(
+                    source,
+                    &files[path],
+                    &self.visible_sections(&selected)?,
+                    matches!(op, Operation::CopyComponent { .. }),
+                    &mut destinations,
+                )?;
             }
             Operation::Insert { component, .. } => link_destinations(component, &mut destinations),
             Operation::Attach { intent, .. } => {
@@ -709,6 +792,14 @@ impl Project {
             let routes = super::site_routes(&files, path)?;
             for route in routes {
                 if visible.contains(&route.name) {
+                    if copy.success.contains(route.route.as_str()) {
+                        if guarded.is_some() || route.guarded || route.name == *page {
+                            return Err(
+                                "Success navigation requires two distinct public pages.".into()
+                            );
+                        }
+                        copy.notes.push(format!("After a successful submission Flutter opens {}. Check destination reads. A failed visit never retries the write.", route.route));
+                    }
                     destinations.remove(route.route.as_str());
                 }
             }
@@ -736,7 +827,7 @@ impl Project {
                 | Operation::RepairFormSection { .. }
         );
         let mut focus = Some(page.as_str());
-        let proposal = match &op {
+        let mut proposal = match &op {
             Operation::Site { site } => {
                 if !super::site_routes(&files, path)?.iter().any(|r| r.name == *page) {
                     return Err("Choose a verified composed page before editing the site.".into());
@@ -906,13 +997,6 @@ impl Project {
                 insert(&files, path, page, parent, *index, component, actor.as_ref())
             }
             Operation::CopyComponent { path: indices, parent, index } => {
-                let visible = self.visible_sections(&selected)?;
-                if catalog.sections.iter().any(|section| {
-                    !visible.contains(&section.name) && section.uses.iter().any(|u|
-                      u.page==*page && u.path.starts_with(indices))
-                }) {
-                    return Err("Open the full module to copy a shared section.".into());
-                }
                 let actor = provider(&files, path, page)?;
                 hug_author::copy_component(&files, path, page, indices, parent, *index, actor.as_ref())
             }
@@ -1026,6 +1110,7 @@ impl Project {
             }
         }
         .map_err(|e| e.join(" "))?;
+        proposal.review.extend(copy.notes);
         if !proposal.files.contains_key(path)
             || (proposal.files.len() != 1 && !matches!(op, Operation::RepairFields { .. }))
         {
@@ -1205,4 +1290,141 @@ pub(super) fn diffs(response: &mut Value, tx: &Transaction) -> Result<(), String
         response["files"] = Value::Array(files);
     }
     Ok(())
+}
+
+#[cfg(test)]
+mod copy_tests {
+    use super::*;
+    use std::fs;
+
+    const BOARD: &str = r#"import hug
+
+def save(text: str): pass
+def recent(): return []
+
+@hug.page("/")
+def home():
+    writer = hug.form(save)
+    feed = hug.table(recent, columns=["text"], refresh_on=writer.success, refresh_every=30)
+    return hug.row(hug.column(feed, writer))
+"#;
+
+    fn copy() -> Value {
+        json!({"kind":"copy_component","path":[0],"parent":[],"index":1})
+    }
+
+    fn duplicate() -> Value {
+        json!({"kind":"duplicate","name":"second","route":"/two"})
+    }
+
+    fn review(source: &str, restricted: bool, operation: Value) -> Result<Value, String> {
+        let dir = tempfile::tempdir().unwrap();
+        let file = dir.path().canonicalize().unwrap().join("app.py");
+        fs::write(&file, source).unwrap();
+        let project = if restricted {
+            Project::one(&file, "home").unwrap()
+        } else {
+            Project::file(&file).unwrap()
+        };
+        let id = project
+            .targets
+            .lock()
+            .unwrap()
+            .iter()
+            .position(|t| t.name == "home")
+            .unwrap();
+        let opened = project.open_target(id).unwrap();
+        let rev = opened["revision"].as_str().unwrap();
+        let op = serde_json::from_value(operation).unwrap();
+        let result = project.manage(id, rev, op, Mode::Review, None, false);
+        assert_eq!(fs::read_to_string(file).unwrap(), source);
+        result
+    }
+
+    #[test]
+    fn copy_remaps_only_internal_events_and_reports_additional_reads() {
+        for key in ["refresh_on", "invalidate_on"] {
+            let board = BOARD.replace("refresh_on", key);
+            let response = review(&board, false, copy()).unwrap();
+            let diff = response["diff"].as_str().unwrap();
+            assert!(diff.contains("hug.column(feed_copy, writer_copy, key=\"column_copy\")"));
+            assert!(diff.contains(&format!("{key}=writer_copy.success")));
+            assert!(!diff
+                .lines()
+                .any(|line| line.starts_with('-') && line.contains("writer.success")));
+            for result in [response, review(&board, false, duplicate()).unwrap()] {
+                let notes = result["review"].to_string();
+                assert!(
+                    notes.contains("additional read") && notes.contains("30 seconds"),
+                    "{notes}"
+                );
+            }
+            let mut table_only = copy();
+            table_only["path"] = json!([0, 0]);
+            assert!(review(&board, false, table_only).is_err());
+        }
+    }
+
+    #[test]
+    fn refuse_tuple_even_when_normalized_to_one_writer() {
+        let source = BOARD.replace("writer.success", "(writer.success,)");
+        assert!(review(&source, false, copy())
+            .unwrap_err()
+            .contains("grouped events"));
+    }
+
+    #[test]
+    fn success_destination_requires_visible_public_page_in_both_copy_modes() {
+        let source = BOARD.replace("form(save)", "form(save, navigate_on_success='/done')")
+            + "\n@hug.page('/done')\ndef done():\n    return hug.text('Done')\n";
+        for op in [copy(), duplicate()] {
+            assert!(review(&source, true, op.clone())
+                .unwrap_err()
+                .contains("full file"));
+            let result = review(&source, false, op).unwrap();
+            assert!(result["review"].to_string().contains("Flutter opens /done"));
+        }
+    }
+
+    #[test]
+    fn copy_rejects_row_corrections_and_guarded_success_navigation() {
+        let source = BOARD
+            .replace("save(text: str)", "save(code: int, revision: int, text: str)")
+            .replace(r#"columns=["text"]"#,
+                "columns=['code','revision','text'], edit=writer.from_row(identity='code', revision='revision', fields={'text':'text'})");
+        assert!(review(&source, false, copy())
+            .unwrap_err()
+            .contains("row edits"));
+
+        let source = BOARD.replace("form(save)", "form(save, navigate_on_success='/done')")
+            + r#"
+def identify(request) -> str: raise PermissionError
+
+@hug.page('/done', provide={'_actor': identify})
+def done(*, _actor):
+    return hug.text('Protected')
+"#;
+        for op in [copy(), duplicate()] {
+            assert!(review(&source, false, op).is_err());
+        }
+    }
+
+    #[test]
+    fn shared_helpers_cannot_be_copied_across_restricted_scope() {
+        for body in [
+            "hug.heading('Intro')",
+            "hug.column(hug.heading('Entry', level=2), hug.form(save, key='entry'))",
+        ] {
+            let source = format!("import hug\ndef save(text: str): pass\ndef intro():\n    return {body}\n\n@hug.page('/')\ndef home():\n    return hug.column(intro(), hug.text('Other'))\n");
+            for op in [copy(), duplicate()] {
+                assert!(review(&source, true, op.clone())
+                    .unwrap_err()
+                    .contains("full module"));
+                assert_eq!(
+                    review(&source, false, op).is_ok(),
+                    !body.contains("hug.form")
+                );
+            }
+        }
+    }
 }
