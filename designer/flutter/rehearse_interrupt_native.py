@@ -64,6 +64,8 @@ def sandbox(launcher, projects, *, scenario="interrupt", chromium=None):
         "page_compare": "rehearse_page_compare_native.py",
         "page_styles": "rehearse_page_styles_native.py",
         "page_run": "rehearse_page_run_native.py",
+        "adaptive_run": "rehearse_adaptive_run_native.py",
+        "cross_run": "rehearse_cross_run.py",
         "sqlite": "rehearse_sqlite_native.py",
         "projection": "rehearse_projection_native.py",
         "select": "rehearse_select_native.py",
@@ -104,6 +106,8 @@ def sandbox(launcher, projects, *, scenario="interrupt", chromium=None):
         "page_compare",
         "page_styles",
         "page_run",
+        "adaptive_run",
+        "cross_run",
         "collection_bind",
     }:
         mounts.extend(["--ro-bind", HERE / script, f"/trial/{script}"])
@@ -132,7 +136,18 @@ def sandbox(launcher, projects, *, scenario="interrupt", chromium=None):
             path = launcher.with_name(name)
             assert path.exists() and not path.is_symlink()
             mounts.extend(["--ro-bind", path, path])
-    if scenario == "page_run":
+    if scenario in {"adaptive_run", "cross_run"}:
+        mounts.extend(
+            [
+                "--ro-bind",
+                HERE / "rehearse_page_run_native.py",
+                "/trial/rehearse_page_run_native.py",
+            ]
+        )
+    if scenario == "cross_run":
+        for name in ("rehearse", "rehearse_visual", "rehearse_numeric_page"):
+            mounts.extend(["--ro-bind", HERE / f"{name}.py", f"/trial/{name}.py"])
+    if scenario in {"page_run", "cross_run"}:
         import greenlet
         import playwright
 
