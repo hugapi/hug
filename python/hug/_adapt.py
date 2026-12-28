@@ -321,6 +321,11 @@ def _result(hint, notes, byte_format, result, field):
             f"Reading .{field} may run a descriptor or other lookup code. Review its effects and data."
         )
         return "", "{}." + field
+    if result == "raw":
+        notes.append(
+            "Keep the original result. Choose a data projection before exposing it."
+        )
+        return "", "{}"
     if result == "text":
         notes.append(
             "str() can run custom __str__ code and expose private data. Review the full output."
@@ -386,6 +391,23 @@ def _render(
     required_only=False,
     tips=None,
 ):
+    if not (
+        result
+        or field
+        or byte_format
+        or json_inputs
+        or required_only
+        or form.get("receiver_result")
+    ):
+        from ._adapt_defaults import defaults
+
+        proposed = defaults(module, form)
+        if proposed:
+            source = _render(module, form, tips=tips, **proposed)
+            note = "Proposed type conversion. Review before use or choose --result raw to keep the original value."
+            if tips is not None:
+                tips.append(note)
+            return "# " + note + "\n" + source
     if len(json_inputs) != len(set(json_inputs)):
         raise ValueError("Specify each JSON input once.")
     json_inputs = set(json_inputs)
@@ -571,7 +593,7 @@ def main():
     conversions = parser.add_mutually_exclusive_group()
     conversions.add_argument(
         "--result",
-        choices=["text", "array", "columns", "items"],
+        choices=["text", "array", "columns", "items", "raw"],
         help="explicit result conversion",
     )
     conversions.add_argument(

@@ -2,8 +2,8 @@
 pub fn command(name: &str) -> &'static str {
     match name {
         "adapt" => "Usage: hug adapt PACKAGE.FUNCTION [--preview | --design] [--guide] [--output PATH] [--overload N]
-       [--construct] [--required-only] [--json-input NAME] [--bytes hex|ascii|utf-8 | --field NAME | --result text|array|columns|items]
-Use --design to open the saved wrapper in Studio.
+       [--construct] [--required-only] [--json-input NAME] [--bytes hex|ascii|utf-8 | --field NAME | --result raw|text|array|columns|items]
+Use --design to open the saved wrapper in Studio. Review proposed conversions or choose --result raw.
 Use --guide in a terminal to review the Python, choose conversions and approve a new file.
 Use --required-only to leave optional arguments to Python.
 Repeat --json-input to decode additional parameters. Inspect generated conversions with --preview.

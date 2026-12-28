@@ -1,0 +1,71 @@
+"""Private projections and statically proposed adaptations have separate boundaries."""
+
+import json
+import unittest
+from dataclasses import dataclass, field
+from decimal import Decimal
+from importlib.util import find_spec
+
+from hug._adapt import _render
+from hug._explorer import Explorer
+from hug._explorer_call import _present
+from hug._local_result import local_result
+from hug._presentation_objects import present
+
+
+class ResultAdapters(unittest.TestCase):
+    def test_private_fields_and_exact_decimal(self):
+        @dataclass(slots=True)
+        class Parcel:
+            destination: str
+            details: str = field(repr=False)
+
+        view = present(Parcel("Lima", "private"))
+        self.assertEqual(view["rows"], [["destination", "Lima"]])
+        self.assertNotIn("private", json.dumps(view))
+        self.assertEqual(present(Decimal("0.100"))["text"], "0.100")
+        self.assertFalse(Explorer().local_results)
+
+    @unittest.skipUnless(find_spec("PIL"), "requires Pillow")
+    def test_local_image_never_changes_public_projection(self):
+        from PIL import Image
+
+        value = Image.new("RGB", (2, 3), "blue")
+        before = _present(value)
+        result = local_result(value)
+        self.assertIn("png", result["preview"])
+        self.assertEqual(result["result"], ["RGB", [2, 3], [0, 0, 255]])
+        self.assertEqual(_present(value), before)
+        self.assertTrue(before["truncated"])
+        self.assertNotIn("preview", before)
+
+    @unittest.skipUnless(find_spec("pandas"), "requires pandas")
+    def test_private_columns_are_not_automatic_exports(self):
+        from pandas import DataFrame
+
+        value = DataFrame([{"label": "Visible", "authorization": "hidden"}])
+        self.assertNotIn("hidden", json.dumps(present(value)))
+        self.assertTrue(local_result(value)["truncated"])
+        self.assertTrue(_present(value)["truncated"])
+
+    def test_defaults_are_scoped_and_overridable(self):
+        form = {
+            "name": "parse",
+            "returns": "Version",
+            "kind": "function",
+            "reason": "",
+            "signature": "() -> Version",
+            "parameters": [],
+            "overloads": 0,
+            "doc": "",
+        }
+        source = _render("packaging.version", form)
+        self.assertIn("--result raw", source)
+        self.assertIn("return _text(_result)", source)
+        self.assertIn(
+            "return _result", _render("packaging.version", form, result="raw")
+        )
+        self.assertIn("return _call()", _render("unrelated", form))
+        self.assertIn(
+            "return _result.major", _render("packaging.version", form, field="major")
+        )
