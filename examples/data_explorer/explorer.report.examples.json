@@ -9,7 +9,8 @@
         "columns": "Revenue"
       },
       "expectation": {
-        "kind": "input"
+        "kind": "returns",
+        "value": "3 lines · $388 sales · Preview only\n25 units · $129.33 average per line\nstudio (str)   | item (str)     | sales (int)\nCedar          | Mug            | 154\nLinden         | Bowl           | 138\nLinden         | Mug            | 96\n\nPython\nfrom explorer import select\nrows, sales = select('All', 6, 'sales', 'Revenue')\nprint(rows, sales)"
       }
     },
     {

@@ -66,6 +66,35 @@ class Terminal(unittest.TestCase):
             self.pending += os.read(self.master, 65536)
         self.pending = self.pending.partition(text.encode())[2]
 
+    def test_market_table_and_filtered_export(self):
+        market = Path(__file__).resolve().parents[1] / "examples/data_explorer"
+        files = {
+            name: (market / name).read_text()
+            for name in ("explorer.py", "explorer.hug.toml", "sales.csv")
+        }
+        with self.launch("explorer.py:report", files=files):
+            self.expect("Item contains")
+            self.send("\t\t\rmug\r")
+            self.expect("Reset Item")
+            self.send("\t" * 4 + "\r\x15-2\r")
+            self.expect("Reset Change")
+            self.send("\r\r")
+            self.expect("$212 sales")
+            self.send("\x1bOF")
+            self.expect("Cedar")
+            self.expect("132")
+            self.expect("Linden")
+            self.expect("80")
+            self.assertEqual(
+                Path(self.project, "selection.csv").read_text().splitlines(),
+                [
+                    "studio,item,units,price,sales",
+                    "Cedar,Mug,11,12,132",
+                    "Linden,Mug,8,10,80",
+                ],
+            )
+            self.send("q")
+
     def test_postcard_adjacent_quote(self):
         shop = Path(__file__).resolve().parents[1] / "examples/postcards"
         files = {name: (shop / name).read_text() for name in ("file.py", "file.pyi")}

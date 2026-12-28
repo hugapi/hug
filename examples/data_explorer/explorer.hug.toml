@@ -2,10 +2,23 @@
 title = "Ceramics market"
 button = "Build report"
 result_label = "Selected sales and Python"
-wrap_result = false
+order = ["studio", "item", "minimum", "order", "reverse", "columns", "adjustment", "export"]
+
+[report.fields.item]
+label = "Item contains"
 
 [report.fields.minimum]
 label = "Minimum units sold"
+
+[report.fields.order]
+label = "Sort by"
+
+[report.fields.reverse]
+label = "Reverse order"
+
+[report.fields.adjustment]
+label = "Change per unit ($)"
+hint = "Try -2 for a discount. Set 0 to restore original prices."
 
 [report.fields.export]
 label = "Save selection.csv beside the app"

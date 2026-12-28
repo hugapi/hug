@@ -70,6 +70,75 @@ class References(unittest.TestCase):
         source.unlink()
         self.assertIn("Restore sales.csv", self.launch(*options, success=False))
 
+    def test_market_scenario_and_recovery(self):
+        self.transfer("data_explorer", "explorer.py:report", "--include", "sales.csv")
+        self.launch("test", "--example", "Market")
+        source = self.app / "sales.csv"
+        original = source.read_bytes()
+        path = self.app / "selection.csv"
+        for args, message in (
+            (("--minimum", "1.5"), "minimum"),
+            (("--columns", "Hidden"), "columns"),
+            (("--item", "Teapot"), "Clear the item"),
+            (("--adjustment", "-13"), "Reduce the discount"),
+        ):
+            with self.subTest(args=args):
+                self.assertIn(
+                    message, self.launch("run", *args, "--export", success=False)
+                )
+                self.assertFalse(path.exists())
+
+        options = ("run", "--item", "mUg", "--reverse", "--columns", "Revenue")
+        result = self.launch(*options, "--adjustment", "-2")
+        self.assertIn("19 units · $106.00 average per line", result)
+        self.replay(
+            result, "assert sales == 212 and [r['sales'] for r in rows] == [80, 132]"
+        )
+        self.assertFalse(path.exists())
+        self.launch(*options, "--adjustment", "-2", "--export")
+        saved = path.read_bytes()
+        self.assertEqual(
+            saved.splitlines(),
+            [b"studio,item,sales", b"Linden,Mug,80", b"Cedar,Mug,132"],
+        )
+        self.assertIn(
+            "Move selection.csv", self.launch(*options, "--export", success=False)
+        )
+        self.assertEqual(path.read_bytes(), saved)
+        self.assertEqual(source.read_bytes(), original)
+        self.assertIn("$250 sales", self.launch(*options))
+        result = self.launch(
+            "run", "--studio", "Cedar", "--order", "price", "--columns", "Prices"
+        )
+        self.replay(
+            result, "assert [r['price'] for r in rows] == [21, 14] and sales == 196"
+        )
+
+    def test_market_rejects_bad_ledger_before_export_and_bounds_preview(self):
+        self.transfer("data_explorer", "explorer.py:report", "--include", "sales.csv")
+        source = self.app / "sales.csv"
+        path = self.app / "selection.csv"
+        original = source.read_bytes()
+        for broken in (
+            b"studio,item,units,units\n",
+            original + b"Cedar,Cup,-1,5\n",
+            original + b"Cedar,Cup,2,5,extra\n",
+            original + b"Cedar,Cup,1\n",
+            original + b'Cedar,"Cup,1,5\n',
+            original + b"\xff",
+        ):
+            source.write_bytes(broken)
+            self.assertIn("sales.csv", self.launch("run", "--export", success=False))
+            self.assertFalse(path.exists())
+        source.write_bytes(original + b'Cedar,"Cup, blue",10,7\n' * 16)
+        result = self.launch("run", "--export")
+        self.assertIn("First 20 shown", result)
+        self.assertIn("22 lines · $1719 sales", result)
+        with path.open(newline="") as stream:
+            rows = list(csv.DictReader(stream))
+        self.assertEqual(len(rows), 22)
+        self.assertEqual(sum(row["item"] == "Cup, blue" for row in rows), 16)
+
     @unittest.skipUnless(importlib.util.find_spec("PIL"), "requires Pillow")
     def test_landscape(self):
         self.transfer("image_workshop", "workshop.py:compare")
