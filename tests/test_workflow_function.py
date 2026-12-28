@@ -41,6 +41,10 @@ class FunctionExport(unittest.TestCase):
             approval="once",
         )
         options = self.request("function_options")["options"]
+        self.assertEqual(
+            [i["operation"] for i in options["inputs"]],
+            ["collections.Counter"] * 3 + ["counts.most_common"],
+        )
         self.assertEqual(options["results"], ["counts", "top"])
         self.assertEqual(options["inputs"][1]["label"], "counts · argument 1[1]")
         return {
@@ -129,6 +133,20 @@ class FunctionExport(unittest.TestCase):
         self.assertEqual(saved.stat().st_mode & 0o777, 0o600)
         self.assertIn("return top", saved.read_text())
         self.assertIn("hug inspect app.py:popular", screen.message)
+
+    def test_attribute_selection_is_not_a_public_parameter(self):
+        date = self.request(
+            "call", module="datetime", name="date", args=[2024, 2, 29], approval="once"
+        )
+        self.request(
+            "call",
+            module="builtins",
+            name="getattr",
+            args=[{"$ref": date["result"]["token"]}, "year"],
+            approval="once",
+        )
+        refusal = self.request("function_options", False)
+        self.assertIn("explicit replay stop", refusal["error"])
 
     def test_date_projection(self):
         self.request(

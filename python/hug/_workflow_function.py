@@ -40,13 +40,19 @@ def _plan(source):
         label = stmt.targets[0].id
         names.add(label)
         assignments.append(stmt)
+        operation = ast.unparse(stmt.value.func)
         args = [(f"argument {i}", node) for i, node in enumerate(stmt.value.args, 1)]
         args.extend((k.arg, k.value) for k in stmt.value.keywords)
         for key, arg in args:
             for node, path, value in _literals(arg, key):
-                if len(inputs) >= 100 or len(repr(value)) > 256:
+                if len(inputs) >= 100 or len(path) > 256 or len(repr(value)) > 256:
                     continue
-                inputs[str(len(inputs) + 1)] = (node, f"{label} · {path}", value)
+                inputs[str(len(inputs) + 1)] = (
+                    node,
+                    f"{label} · {path}",
+                    value,
+                    operation,
+                )
     if not assignments:
         raise ValueError("Run a call first, then choose Save as function.")
     return names, assignments, inputs
@@ -68,9 +74,10 @@ def draft(source, message):
                         "id": key,
                         "label": label,
                         "default": repr(value),
+                        "operation": operation,
                         "type": type(value).__name__,
                     }
-                    for key, (_, label, value) in inputs.items()
+                    for key, (_, label, value, operation) in inputs.items()
                 ],
             }
         }
@@ -104,7 +111,7 @@ def draft(source, message):
                 "Use distinct public input names, separate from modules and results."
             )
         names.add(param)
-        node, _, value = inputs[key]
+        node, _, value, _ = inputs[key]
         params.append(f"{param}: {type(value).__name__} = {value!r}")
         edits.append((node.lineno - 1, node.col_offset, node.end_col_offset, param))
     if len(params) != len(parameters):

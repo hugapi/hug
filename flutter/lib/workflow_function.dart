@@ -143,7 +143,22 @@ class _WorkflowFunctionState extends State<_WorkflowFunction> {
                 (v) => filename = v,
                 hint: 'Create a new .py file in the launch folder.',
               ),
-              _readable(preview!['source']),
+              DecoratedBox(
+                decoration: BoxDecoration(
+                  color: Theme.of(context).colorScheme.surfaceContainerLowest,
+                  borderRadius: BorderRadius.circular(10),
+                ),
+                child: Padding(
+                  padding: const EdgeInsets.all(12),
+                  child: _readable(
+                    preview!['source'],
+                    style: const TextStyle(
+                      fontFamily: 'monospace',
+                      height: 1.45,
+                    ),
+                  ),
+                ),
+              ),
             ] else ...[
               const Text(
                 'Keep all steps in order. Nothing runs while you edit or save.',
@@ -173,7 +188,14 @@ class _WorkflowFunctionState extends State<_WorkflowFunction> {
                 const Text(
                   'Name a value to make it an input with the recorded default. Leave it blank to keep it fixed. Up to 32 inputs from the first 100 short values.',
                 ),
-                for (final item in inputs)
+                for (final (i, item) in inputs.indexed) ...[
+                  if (item['operation'] != null &&
+                      (i == 0 ||
+                          inputs[i - 1]['operation'] != item['operation']))
+                    Text(
+                      item['operation'],
+                      style: Theme.of(context).textTheme.titleSmall,
+                    ),
                   input(
                     item['label'],
                     parameters[item['id']] ?? '',
@@ -187,6 +209,7 @@ class _WorkflowFunctionState extends State<_WorkflowFunction> {
                     id: item['id'],
                     hint: "${item['type']} · ${item['default']}",
                   ),
+                ],
               ],
             ],
             if (busy) const LinearProgressIndicator(),
