@@ -552,6 +552,9 @@ class ObjectSession:
     def _resolve(self, key, approval, arity, selected):
         token, module, name = key
         if module:
+            from ._object_description import check_import
+
+            check_import(module, selected["origin"])
             if (
                 approval is None
                 and sys.modules.get(module) is not self._grants[key].owner
@@ -570,6 +573,13 @@ class ObjectSession:
                     selected["origin"]
                 ):
                     raise StaleSource()
+            # Package initialization can change a dependency or stub that
+            # contributed to the form between static review and execution.
+            try:
+                if not selected["snapshot"].unchanged():
+                    raise StaleSource()
+            except (OSError, ValueError):
+                raise StaleSource() from None
             prefix = module
             revision = types.ModuleType.__dict__["__dict__"].__get__(receiver).get(name)
             if revision is None and approval != "once":

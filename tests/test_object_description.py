@@ -194,6 +194,29 @@ class Child(Parent):
         self.assertNotIn(self.module, sys.modules)
         self.assertEqual(s.history(), [])
 
+    def test_recheck_evidence_across_import(self):
+        stub = self.file.with_suffix(".pyi")
+        stub.write_text("def create(value: int = ...) -> int: ...")
+        self.file.write_text(f"""
+from pathlib import Path
+Path({str(stub)!r}).write_text("def create(value: str = ...) -> str: ...")
+def create(value=2):
+    Path({str(self.marker)!r}).touch()
+    return value
+""")
+        form = describe(self.session, {"module": self.module, "name": "create"})
+        with self.assertRaises(StaleSource):
+            self.session.call(
+                self.module,
+                "create",
+                [],
+                {},
+                approval="once",
+                revision=form["revision"],
+            )
+        self.assertIn(self.module, sys.modules)
+        self.assertFalse(self.marker.exists())
+
     def test_shadowing_refused_before_import(self):
         other = Path(self.enterContext(tempfile.TemporaryDirectory()))
         (other / self.file.name).write_text(self.file.read_text())

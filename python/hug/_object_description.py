@@ -28,10 +28,14 @@ class SelectionError(ValueError):
         )
 
 
-def _catalog(module, name):
+def _catalog(module, name, snapshot):
     external = module.partition(".")[0] not in sys.stdlib_module_names
     try:
-        data = (_installed if external else _stdlib).describe(module)
+        data = (
+            _installed.describe(module, _revision=snapshot)
+            if external
+            else _stdlib.describe(module)
+        )
     except ValueError as exc:
         if str(exc).startswith("Unknown installed module:"):
             raise ModuleNotFoundError(
@@ -48,7 +52,7 @@ def _catalog(module, name):
     raise SelectionError()
 
 
-def _check_import(module, origin):
+def check_import(module, origin):
     """After approval, check the import route without loading parent packages."""
     path = None
     prefix = ""
@@ -61,6 +65,14 @@ def _check_import(module, origin):
             else:
                 expected = _installed._entries(prefix)[-1]["origin"]
         if expected in ("built-in", "frozen"):
+            if prefix in sys.modules:
+                loaded = sys.modules[prefix]
+                if not issubclass(type(loaded), types.ModuleType):
+                    raise StaleSource()
+                namespace = types.ModuleType.__dict__["__dict__"].__get__(loaded)
+                spec = namespace.get("__spec__")
+                if getattr(spec, "origin", None) != expected:
+                    raise StaleSource()
             finder = BuiltinImporter if expected == "built-in" else FrozenImporter
             spec = finder.find_spec(prefix)
             if spec is None:
@@ -170,11 +182,10 @@ def selection(session, key, *, running=False):
     token, module, name = key
     value = None
     dynamic = False
+    snapshot = _installed._Revision() if running and module else None
     if module is not None:
-        data, symbol = _catalog(module, name)
+        data, symbol = _catalog(module, name, snapshot)
         origin = data["origin"]
-        if running:
-            _check_import(module, origin)
         dynamic = symbol["kind"] == "unknown"
         path = data.get("file", origin)
         stamp = None if path in ("built-in", "frozen") else os.stat(path).st_mtime_ns
@@ -195,7 +206,7 @@ def selection(session, key, *, running=False):
         del session._grants[key]
         grant = None
     return dict(
-        **({} if running else _form(module or "", symbol)),
+        **({"snapshot": snapshot} if running else _form(module or "", symbol)),
         origin=origin,
         revision=revision,
         requires_once=once,
