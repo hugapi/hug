@@ -48,6 +48,9 @@ pub(super) fn tool(symbol: &Symbol, target: usize, settings: &str) -> Result<Val
         .map(|f| f.name.clone())
         .collect::<Vec<_>>();
     let props = describe_presentation(&names, &symbol.name, &saved, "saved");
+    let automatic_props = (!settings.is_empty())
+        .then(|| describe_presentation(&names, &symbol.name, &Presentation::default(), "inferred"));
+    let defaults = automatic_props.as_ref().unwrap_or(&props);
     let fields = symbol
         .adaptive_fields()
         .map(|field| (field.name.as_str(), field))
@@ -60,16 +63,34 @@ pub(super) fn tool(symbol: &Symbol, target: usize, settings: &str) -> Result<Val
             return Err(STALE.into());
         }
         let caption = &props["fields"][name];
-        let label = if name.contains('.') && caption["label"]["source"] == "inferred" {
-            json!(name.split('.').map(title).collect::<Vec<_>>().join(" · "))
+        // Keep the explicit declaration even when it matches today's fallback.
+        // Only presentation properties belong here, never Python input defaults.
+        let mut automatic = json!({});
+        if name.contains('.') {
+            automatic["label"] = json!(name.split('.').map(title).collect::<Vec<_>>().join(" · "));
         } else {
-            caption["label"]["value"].clone()
+            automatic["label"] = defaults["fields"][name]["label"]["value"].clone();
+        }
+        if let Some(rows) = field.rows {
+            automatic["rows"] = json!(rows);
+        }
+        let mut declared = json!({});
+        for key in ["label", "hint", "rows"] {
+            if caption[key]["source"] == "saved" {
+                declared[key] = caption[key]["value"].clone();
+            }
+        }
+        let label = if name.contains('.') && caption["label"]["source"] == "inferred" {
+            &automatic["label"]
+        } else {
+            &caption["label"]["value"]
         };
         let control = field.control.ok_or(STALE)?;
         let mut input = json!({
             "name":name,"reference":field.reference, "control":control, "type":field.annotation, "required":field.required,
             "nullable":field.nullable(), "choices":field.choices, "label":label,
-            "hint":caption["hint"]["value"], "rows":caption["rows"]["value"].as_u64().or(field.rows.map(u64::from))
+            "hint":caption["hint"]["value"], "rows":caption["rows"]["value"].as_u64().or(field.rows.map(u64::from)),
+            "automatic":automatic, "saved":declared,
         });
         if field.inferred_from_default {
             input["inferred_from_default"] = json!(true);

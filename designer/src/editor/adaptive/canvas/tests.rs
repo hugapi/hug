@@ -97,6 +97,49 @@ fn save(project: &Project, request: &Value) -> Value {
 }
 
 #[test]
+fn shared_field_sources_keep_explicit_equal_values_and_omit_defaults() {
+    let (_temp, root) = project();
+    fs::write(
+        root.join("file.hug.toml"),
+        format!("{COMPANION}rows = 4\n[export_activity.fields.title]\nlabel = 'Title'\n"),
+    )
+    .unwrap();
+    let displayed = canvas(&open(&root, false));
+    let fields = &displayed["tools"]["file.py:create_activity"]["fields"];
+    assert_eq!(fields[0]["automatic"], json!({"label":"Activity · Title"}));
+    assert_eq!(
+        fields[0]["saved"],
+        json!({"label":"What happened?", "hint":"Use a short title", "rows":4})
+    );
+    assert_eq!(fields[0]["rows"], 4);
+    assert_eq!(fields[1]["automatic"], json!({"label":"Activity · Author"}));
+    assert_eq!(fields[1]["saved"], json!({}));
+    assert_eq!(fields[1]["label"], "Activity · Author");
+    assert!(fields[1]["hint"].is_null());
+    let title = &displayed["tools"]["file.py:export_activity"]["fields"][0];
+    assert_eq!(title["automatic"], json!({"label":"Title"}));
+    assert_eq!(title["saved"], title["automatic"]);
+    assert!(!displayed.to_string().contains("default-canary"));
+    assert!(!root.join("file.imported").exists());
+}
+
+#[test]
+fn shared_field_sources_follow_python_textarea_rows() {
+    let (_temp, root) = project();
+    fs::write(
+        root.join("file.py"),
+        "import hug\nfrom typing import Annotated\ndef record(notes: Annotated[str, hug.TextArea(rows=6)]): pass\n",
+    )
+    .unwrap();
+    fs::write(root.join("file.hug.toml"), "").unwrap();
+    let displayed = canvas(&open(&root, false));
+    let notes = &displayed["tools"]["file.py:record"]["fields"][0];
+    assert_eq!(notes["automatic"], json!({"label":"Notes", "rows":6}));
+    assert_eq!(notes["saved"], json!({}));
+    assert_eq!(notes["rows"], 6);
+}
+
+#[test]
 fn public_tools_are_inert_and_keep_order_separate_from_parent_settings() {
     let (_temp, root) = project();
     fs::write(root.join("hug.layout.toml"),"[project]\nlayout = 'stack'\n[modules.'file.py']\nlayout = 'grid'\norder=['file.py:export_activity']\n").unwrap();
