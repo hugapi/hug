@@ -673,4 +673,177 @@ void main() {
       expect(calls.length, 3);
     },
   );
+  Future<void> present(WidgetTester tester, Data reply) async {
+    await open(tester, direct: true);
+    await tester.enterText(find.byType(TextField).last, '144');
+    pending = Completer<Data>();
+    await runShortcut(tester);
+    pending!.complete(reply);
+    await tester.pumpAndSettle();
+  }
+
+  Future<void> press(WidgetTester tester, LogicalKeyboardKey key) async {
+    await tester.sendKeyEvent(key);
+    await tester.pumpAndSettle();
+  }
+
+  Future<void> tapText(WidgetTester tester, String text) async {
+    final item = find.text(text);
+    await tester.ensureVisible(item);
+    await tester.pumpAndSettle();
+    await tester.tap(item);
+    await tester.pumpAndSettle();
+  }
+
+  testWidgets(
+    'keyboard inspection keeps one value and its escaped path locally',
+    (tester) async {
+      await present(tester, {
+        'result': {
+          'a.b"': ['hello'],
+        },
+      });
+      await tester.sendKeyDownEvent(LogicalKeyboardKey.controlLeft);
+      await tester.sendKeyEvent(LogicalKeyboardKey.keyI);
+      await tester.sendKeyUpEvent(LogicalKeyboardKey.controlLeft);
+      await tester.pumpAndSettle();
+      await press(tester, LogicalKeyboardKey.enter);
+      expect(find.text('a.b" · 1 item'), findsOneWidget);
+      await press(tester, LogicalKeyboardKey.tab);
+      await press(tester, LogicalKeyboardKey.enter);
+      expect(find.text('[0]  ·  "hello"'), findsOneWidget);
+      await press(tester, LogicalKeyboardKey.tab);
+      await press(tester, LogicalKeyboardKey.tab);
+      await press(tester, LogicalKeyboardKey.enter);
+      const path = r'$["a.b\""][0]';
+      expect(find.text(path), findsOneWidget);
+      await press(tester, LogicalKeyboardKey.escape);
+      expect(find.text(path), findsNothing);
+      await tapText(tester, '[0]  ·  "hello"');
+      await tapText(tester, 'Keep value');
+      await tester.tap(
+        find.byTooltip('Replace x with text from pkg.math.sqrt · $path'),
+      );
+      await tester.pumpAndSettle();
+      expect(find.text('hello'), findsOneWidget);
+      expect(calls.length, 3);
+    },
+  );
+
+  testWidgets(
+    'preview permits explicit copy but never reuse, even inside arrays',
+    (tester) async {
+      final copied = <String>[];
+      tester.binding.defaultBinaryMessenger.setMockMethodCallHandler(
+        SystemChannels.platform,
+        (call) async {
+          if (call.method == 'Clipboard.setData') {
+            copied.add(call.arguments['text']);
+          }
+          return null;
+        },
+      );
+      await present(tester, {
+        'result': [
+          [1, 2],
+          [3, 4],
+        ],
+        'truncated': true,
+      });
+      expect(find.text('Keep result text'), findsNothing);
+      await tapText(tester, 'Inspect result · 2 items');
+      expect(find.text('Displayed rows × columns · 2 × 2'), findsOneWidget);
+      await tapText(tester, '[1] · 2 items');
+      await tapText(tester, r'View $[1]');
+      expect(find.text('Keep value'), findsNothing);
+      expect(copied, isEmpty);
+      await tapText(tester, 'Copy path');
+      await tapText(tester, r'View $[1]');
+      await tapText(tester, 'Copy preview value');
+      expect(copied, [r'$[1]', '[3,4]']);
+      expect(calls.length, 3);
+    },
+  );
+
+  testWidgets('narrow date text preserves precision and offset', (
+    tester,
+  ) async {
+    await tester.binding.setSurfaceSize(const Size(375, 720));
+    addTearDown(() => tester.binding.setSurfaceSize(null));
+    await present(tester, {'result': '2026-02-28T09:08:07.120000-07:00'});
+    await tapText(tester, 'Inspect date text');
+    expect(find.text('Time  ·  "09:08:07.120000"'), findsOneWidget);
+    await tapText(tester, 'Offset  ·  "-07:00"');
+    expect(find.text('text.Offset'), findsOneWidget);
+    await tapText(tester, 'Close');
+    expect(calls.length, 3);
+  });
+
+  testWidgets(
+    'bytes use only supplied metadata and handle denied clipboard access',
+    (tester) async {
+      tester.binding.defaultBinaryMessenger.setMockMethodCallHandler(
+        SystemChannels.platform,
+        (call) async {
+          if (call.method == 'Clipboard.setData') {
+            throw PlatformException(code: 'denied');
+          }
+          return null;
+        },
+      );
+      await present(tester, {
+        'result': r"b'\xff'",
+        'bytes': {'length': 1, 'hex': 'ff'},
+      });
+      await tapText(tester, 'Inspect bytes · 1 byte');
+      expect(
+        find.text('No UTF-8 text for the displayed bytes.'),
+        findsOneWidget,
+      );
+      await tapText(tester, 'Hex  ·  "ff"');
+      await tapText(tester, 'Copy value');
+      expect(find.textContaining('Clipboard unavailable'), findsOneWidget);
+      expect(calls.length, 3);
+    },
+  );
+
+  testWidgets('UTF-8 is distinct from byte representation', (tester) async {
+    await present(tester, {
+      'result': "b'hi'",
+      'bytes': {'length': 2, 'hex': '6869', 'utf8': 'hi'},
+    });
+    await tapText(tester, 'Inspect bytes · 2 bytes');
+    await tapText(tester, 'UTF-8  ·  "hi"');
+    await tapText(tester, 'Keep value');
+    await tester.tap(
+      find.byTooltip('Replace x with text from pkg.math.sqrt · bytes.utf8'),
+    );
+    await tester.pumpAndSettle();
+    expect(find.text('hi'), findsOneWidget);
+    expect(calls.length, 3);
+  });
+
+  testWidgets('rounded numbers cannot be kept through a nested parent', (
+    tester,
+  ) async {
+    const display = '[[12345678901234567890123]]';
+    await present(tester, {
+      'result': [
+        [1.2345678901234568e22],
+      ],
+      'display': display,
+    });
+    await tapText(tester, 'Inspect result · 1 item');
+    await tapText(tester, '[0] · 1 item');
+    await tapText(tester, r'View $[0]');
+    expect(find.textContaining('exact Python number'), findsOneWidget);
+    expect(find.text('Copy value'), findsNothing);
+    expect(find.text('Keep value'), findsNothing);
+    await tapText(tester, 'Close');
+    await tapText(tester, 'Keep result text');
+    await tester.tap(find.byTooltip('Replace x with text from pkg.math.sqrt'));
+    await tester.pumpAndSettle();
+    expect(find.text(display), findsOneWidget);
+    expect(calls.length, 3);
+  });
 }

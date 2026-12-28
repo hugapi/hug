@@ -1,8 +1,11 @@
 import 'dart:convert';
 
 import 'package:flutter/foundation.dart' show kIsWeb;
-import 'package:flutter/services.dart' show LogicalKeyboardKey;
+import 'package:flutter/services.dart'
+    show Clipboard, ClipboardData, LogicalKeyboardKey;
 import 'package:material_ui/material_ui.dart';
+
+part 'explorer_result.dart';
 
 typedef ExplorerData = Map<String, dynamic>;
 
@@ -28,6 +31,7 @@ class _LibraryExplorerState extends State<LibraryExplorer> {
   final symbolSearch = FocusNode();
   final inputs = <String, FocusNode>{};
   FocusNode? lastInput;
+  final resultFocus = FocusNode(skipTraversal: true);
   final detail = ScrollController();
   late final catalog = (widget.inventory['modules'] as List? ?? [])
       .cast<ExplorerData>();
@@ -96,6 +100,7 @@ class _LibraryExplorerState extends State<LibraryExplorer> {
     symbolSearch.dispose();
     modules.dispose();
     symbols.dispose();
+    resultFocus.dispose();
     detail.dispose();
     _clear();
     super.dispose();
@@ -294,6 +299,9 @@ class _LibraryExplorerState extends State<LibraryExplorer> {
         runs.remove(target);
         runs.insert(0, target);
         if (runs.length > 5) runs.removeLast();
+        // Chromium released the editor before submission. Restore a focus
+        // inside the explorer so its keyboard shortcuts work after success.
+        if (kIsWeb) _focus(resultFocus);
       }
     });
     if (detail.hasClients) detail.jumpTo(0);
@@ -372,6 +380,9 @@ class _LibraryExplorerState extends State<LibraryExplorer> {
         if (symbol == null || MediaQuery.sizeOf(context).width >= 700)
           const SingleActivator(LogicalKeyboardKey.keyF, control: true):
               _search,
+        if (output != null && (output!['error'] ?? '') == '')
+          const SingleActivator(LogicalKeyboardKey.keyI, control: true): () =>
+              resultFocus.traversalDescendants.firstOrNull?.requestFocus(),
         if (back) const SingleActivator(LogicalKeyboardKey.escape): _back,
       },
       child: Column(
@@ -638,8 +649,8 @@ class _LibraryExplorerState extends State<LibraryExplorer> {
             container: true,
             child: Text(
               library
-                  ? '${items.length} modules'
-                  : "${module!['name']}  ·  ${items.length} symbols",
+                  ? "${items.length} module${items.length == 1 ? '' : 's'}"
+                  : "${module!['name']}  ·  ${items.length} symbol${items.length == 1 ? '' : 's'}",
               style: Theme.of(context).textTheme.labelLarge,
             ),
           ),
@@ -867,70 +878,20 @@ class _LibraryExplorerState extends State<LibraryExplorer> {
     );
   }
 
-  Widget _result(ExplorerData reply) {
-    if ((reply['error'] ?? '') != '') return _notice(reply['error'], true);
-    // The Python rendering preserves integers beyond JavaScript precision.
-    final text =
-        reply['display'] ??
-        const JsonEncoder.withIndent('  ').convert(reply['result']);
-    final display = _notice(
-      "Result${reply['truncated'] == true ? ' (truncated)' : ''}\n$text",
-      false,
-    );
-    final result = reply['result'];
-
-    return Column(
-      crossAxisAlignment: CrossAxisAlignment.stretch,
-      children: [
-        if (result is List || result is Map) _inspect('Inspect result', result),
-        display,
-        if (reply['truncated'] != true && text.isNotEmpty)
-          Align(
-            alignment: Alignment.centerLeft,
-            child: TextButton.icon(
-              icon: const Icon(Icons.bookmark_add_outlined),
-              label: Text(
-                kept == null ? 'Keep result text' : 'Replace kept text',
-              ),
-              onPressed: () => setState(() {
-                kept = (
-                  source: "${module!['name']}.${symbol!['name']}",
-                  text: text,
-                );
-              }),
-            ),
+  void _keep(String path, String text) {
+    final target = "${module!['name']}.${symbol!['name']}";
+    setState(() {
+      kept = (source: path == r'$' ? target : '$target · $path', text: text);
+    });
+    ScaffoldMessenger.of(context)
+      ..hideCurrentSnackBar()
+      ..showSnackBar(
+        const SnackBar(
+          content: Text(
+            'Kept in this window. Use the arrow in an input to replace its text.',
           ),
-      ],
-    );
-  }
-
-  Widget _inspect(String label, Object? value) {
-    if (value is List || value is Map) {
-      final entries = value is List ? value.asMap() : value as Map;
-      return ExpansionTile(
-        tilePadding: EdgeInsets.zero,
-        childrenPadding: const EdgeInsets.only(left: 12),
-        expandedCrossAxisAlignment: CrossAxisAlignment.stretch,
-        title: Text(
-          '$label · ${entries.length} ${value is List ? "items" : "keys"}',
         ),
-        children: [
-          for (final entry in entries.entries)
-            _inspect(
-              value is List ? '[${entry.key}]' : entry.key.toString(),
-              entry.value,
-            ),
-        ],
       );
-    }
-    // JavaScript may round large numbers. Keep Python's original display authoritative.
-    final text = kIsWeb && value is num && value.abs() >= 9007199254740992
-        ? 'See exact number below'
-        : jsonEncode(value);
-    return Padding(
-      padding: const EdgeInsets.symmetric(vertical: 6),
-      child: _readable('$label  ·  $text'),
-    );
   }
 
   String _summary(String doc) => doc
@@ -1256,7 +1217,12 @@ class _LibraryExplorerState extends State<LibraryExplorer> {
                   _related(current),
                 if (output != null) ...[
                   const SizedBox(height: 12),
-                  _result(output!),
+                  FocusTraversalGroup(
+                    child: Focus(
+                      focusNode: resultFocus,
+                      child: _result(output!),
+                    ),
+                  ),
                 ],
                 if ((current['value'] ?? '') != '') ...[
                   const SizedBox(height: 12),
