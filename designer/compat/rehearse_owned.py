@@ -199,6 +199,20 @@ def trial(browser, root, app, evidence):
         for label in ("Print width", "Print height"):
             expect(page.get_by_role("textbox", name=label)).to_be_disabled()
         capture(page, "reopened")
+
+        # Another editor writes an unfinished function. Leave those bytes alone,
+        # retain the last readable form and reload after the owner repairs it.
+        partial = saved[source] + b"\ndef crop_card(\n"
+        source.write_bytes(partial)
+        button(page, "Refresh from disk").click()
+        page.get_by_text("Could not refresh the project", exact=False).wait_for()
+        expect(button(page, "Resize card")).to_be_disabled()
+        assert "Check Python syntax" in capture(page, "partial")
+        assert source.read_bytes() == partial
+        source.write_bytes(saved[source])
+        button(page, "Refresh from disk").click()
+        expect(button(page, "Examples")).to_be_enabled()
+        assert "Could not refresh" not in capture(page, "repaired")
         button(page, "Examples").click()
         button(page, "Load").click()
         button(page, "Review test").wait_for()
