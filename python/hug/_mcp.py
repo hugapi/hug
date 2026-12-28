@@ -137,7 +137,7 @@ def _invoke(types, plan, arguments):
         return error("Tool failed. Check the outcome before trying again.")
 
 
-def _serve(path, selected):
+def _serve(path, selected, *, library=None):
     try:
         import anyio
         from mcp import types
@@ -158,7 +158,7 @@ def _serve(path, selected):
         os.dup2(empty.fileno(), 0)
         os.dup2(2, 1)
         try:
-            module = _worker._load(path)
+            module = _worker._load(path) if library is None else None
         except (Exception, SystemExit) as exc:  # noqa: BLE001 - import exceptions may include application data
             raise ValueError(
                 f"Cannot import {path.name} ({type(exc).__name__}). Check the project interpreter and imports."
@@ -166,13 +166,23 @@ def _serve(path, selected):
         server = Server("hug", version=_native.version())
         plans = {}
         tools = []
-        for node in selected:
-            plan, schema, result = _plan(module, node, bridge)
-            plans[node.name] = plan
+        if library is not None:
+            from ._library_service import plan as library_plan
+
+            plan = library_plan(library, bridge)
+            operation = json.loads(
+                _native.openapi_operation(plan, "post", "/", "{}", None)
+            )
+            schema = operation["requestBody"]["content"]["application/json"]["schema"]
+            entries = [(library[0].__name__, (plan, schema, {}))]
+        else:
+            entries = [(node.name, _plan(module, node, bridge)) for node in selected]
+        for name, (plan, schema, result) in entries:
+            plans[name] = plan
             tools.append(
                 types.Tool(
-                    name=node.name,
-                    description=plan[2] or node.name.replace("_", " ").capitalize(),
+                    name=name,
+                    description=plan[2] or name.replace("_", " ").capitalize(),
                     inputSchema=schema,
                     outputSchema={
                         "type": "object",

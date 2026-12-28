@@ -100,7 +100,14 @@ def _control(field):
         return "utf8"
     if hint in ("int", "SupportsIndex", "_SupportsIndex"):
         return "integer"
-    if hint in ("float", "SupportsFloat", "_SupportsFloatOrIndex", "_Float"):
+    if alternatives <= {
+        "int",
+        "float",
+        "SupportsFloat",
+        "SupportsIndex",
+        "_SupportsFloatOrIndex",
+        "_Float",
+    }:
         return "number"
     if hint == "bool" or (not hint and field["default"] in ("True", "False")):
         return "boolean"

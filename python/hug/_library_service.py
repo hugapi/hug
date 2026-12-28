@@ -1,0 +1,136 @@
+"""An explicit grant for one reviewed library form on a local transport."""
+
+import argparse
+import inspect
+import json
+import sys
+from pathlib import Path
+from typing import Literal
+
+from . import _native, _worker
+from ._async import AsyncBridge
+from ._library_cli import describe
+from ._signatures import _hide_default
+
+
+def _parameter(field):
+    name = field["name"]
+    if not name.isidentifier() or name.startswith("_") or _hide_default(name):
+        raise ValueError("For private inputs or a receiver, write a reviewed wrapper.")
+    kind = field["control"]
+    annotation = {"integer": int, "number": float, "boolean": bool}.get(kind, str)
+    if kind == "choice":
+        annotation = Literal[tuple(field["choices"])]
+    # Omitted library defaults stay in Python, including non-literal defaults.
+    default = inspect.Parameter.empty
+    if not field["required"]:
+        default = None
+        annotation = annotation | None
+    return inspect.Parameter(
+        name, inspect.Parameter.KEYWORD_ONLY, annotation=annotation, default=default
+    )
+
+
+def select(target, *, trusted):
+    root = Path(target.partition(".")[0])
+    if root.is_dir() or root.with_suffix(".py").exists():
+        raise ValueError(
+            "A local module shadows this library. Choose a local file explicitly or change directories."
+        )
+    explorer, form = describe(target)
+    if form["reason"] or form["kind"] not in {
+        "function",
+        "staticmethod",
+        "classmethod",
+    }:
+        raise ValueError(
+            form["reason"] or "Select one function or use a reviewed wrapper."
+        )
+    if explorer.external and not trusted:
+        raise ValueError(
+            "Review the installed package and add --trust-library. Each request can execute code with your account permissions."
+        )
+    signature = inspect.Signature([_parameter(field) for field in form["parameters"]])
+
+    def call(**arguments):
+        values = {
+            key: value if isinstance(value, str) else json.dumps(value, allow_nan=False)
+            for key, value in arguments.items()
+            if value is not None
+        }
+        reply = explorer.request(
+            {
+                "action": "run",
+                "module": explorer.module,
+                "symbol": explorer.symbol,
+                "values": values,
+                "trust": trusted,
+            }
+        )
+        if "error" in reply:
+            raise ValueError(
+                "The library call failed. Check inputs and review the selected origin."
+            )
+        if reply["truncated"]:
+            raise ValueError(
+                "Result exceeds the local preview limit. Reduce the input or use a wrapper."
+            )
+        return reply["result"]
+
+    call.__name__ = explorer.symbol.rsplit(".", 1)[-1]
+    encoded = [
+        f["name"] for f in form["parameters"] if f["control"] in {"auto", "json"}
+    ]
+    call.__doc__ = f"Call {target}."
+    if encoded:
+        call.__doc__ += (
+            " Supply collections as JSON text for " + ", ".join(encoded) + "."
+        )
+    return call, signature, form
+
+
+def plan(selection, bridge):
+    call, signature, _ = selection
+    with _worker.planning():
+        return _worker._handler(call, signature, "serve", None, bridge)
+
+
+def main():
+    parser = argparse.ArgumentParser(prog="hug")
+    parser.add_argument("transport", choices=["serve", "mcp"])
+    parser.add_argument("target")
+    parser.add_argument("--expose-library", action="store_true")
+    parser.add_argument("--trust-library", action="store_true")
+    parser.add_argument("--preview", action="store_true")
+    args = parser.parse_args()
+    if not args.expose_library and not args.preview:
+        parser.error(
+            "Review the target with --preview, then grant --expose-library for this function only."
+        )
+    try:
+        selection = select(args.target, trusted=args.trust_library or args.preview)
+        call, signature, form = selection
+        if args.preview:
+            print(f"{call.__name__}{signature}\n{form['origin']}\n{call.__doc__}")
+            print(
+                "This selection allows repeated local calls. Imports and calls can execute code. Use --expose-library"
+                + (" and --trust-library." if form["external"] else ".")
+            )
+            return 0
+        if args.transport == "mcp":
+            from ._mcp import _serve
+
+            _serve(None, [], library=selection)
+            return 0
+        with AsyncBridge() as bridge:
+            return _native.execute(
+                "serve", plan(selection, bridge), [], False, None, []
+            )
+    except (ValueError, TypeError, OSError, _native.PlanError) as exc:
+        parser.error(str(exc))
+    except KeyboardInterrupt:
+        return 0
+
+
+if __name__ == "__main__":
+    sys.exit(main())

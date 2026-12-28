@@ -31,6 +31,12 @@ the proposed edit. Saving writes a companion JSON file.
 
 ## hug mcp
 
+Use `hug mcp statistics.mean --preview` before configuring an MCP client.
+Launch `hug mcp statistics.mean --expose-library` for one `mean` tool with
+a `data` field containing JSON text. An installed package needs a separate
+trust decision, for example `hug mcp idna.encode --expose-library --trust-library`.
+This authorizes repeated calls by that client. Inspect the import origin first.
+
 Run `hug mcp calculate_shipping --preview` before connecting a client.
 With the MCP extra installed, `hug mcp calculate_shipping` serves just
 that tool on local standard input and output. See [client setup](mcp.md).
@@ -587,6 +593,16 @@ only the bytes on submit. Choose again after each attempt. A string input
 never opens a file.
 
 ## hug serve
+
+Run `hug serve statistics.mean --preview` to review the selected library
+function and origin. Use `hug serve statistics.mean --expose-library` to
+offer just `POST /mean` on loopback. Send `{"data":"[10,20,30]"}` for
+a result of `20`. Collections use JSON text for these library forms.
+Check the printed address and `/openapi.json` for the exact input schema.
+
+An installed package also requires `--trust-library`. Each request can
+run package code with your permissions. Choose a wrapper with explicit
+access checks when data or operations need protection. Stop with Ctrl+C.
 
 `hug serve TARGET` starts a local JSON API. Run `hug serve calculate_shipping`.
 At the printed origin, send `POST /calculate-shipping` with content type

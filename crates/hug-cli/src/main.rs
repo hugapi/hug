@@ -250,6 +250,21 @@ fn dispatch() -> Result<u8, String> {
         command.args(["-I", "-B", "-m", "hug._save_example"]);
         return launch(command, args);
     }
+    if matches!(action.as_str(), "serve" | "mcp")
+        && args.peek().is_some_and(|target| {
+            target.contains('.')
+                && !target.ends_with(".py")
+                && target.split('.').all(source::library::public_identifier)
+                && !Path::new(target).exists()
+        })
+        && !env::args()
+            .skip(3)
+            .any(|s| matches!(s.as_str(), "--example" | "--socket") || s.starts_with("--socket="))
+    {
+        let mut command = catalog(&interpreter()?, "hug._library_service");
+        command.arg(&action);
+        return launch(command, args);
+    }
     if action == "mcp" {
         let mut command = Command::new(interpreter()?);
         command.args(["-I", "-B", "-m", "hug._mcp"]);

@@ -5,15 +5,19 @@ pub fn command(name: &str) -> &'static str {
 Review a Python wrapper for a library callable or save it in a new file.
 Check the import and its effects before running the generated application.",
         "build" => "Usage: hug build TARGET [--output FILE] [--include FILE] [--capability TEXT]
+Use --standalone with --wheel FILE for each trusted offline wheel, including Hug.
 Package a Python source file or named function and explicit supporting files.
 Inspect the complete bundle before sharing. No application code runs.",
         "install" => "Usage: hug install FILE.hug [--inspect | --to NEW_DIRECTORY]
+For standalone archives, review --inspect before adding --accept-wheels with --to.
 Print a source bundle or unpack it in a new directory without launching it.
 Review the complete source and dependencies before running the launcher.",
         "example" => "Usage: hug example TARGET
 Enter public JSON scalar inputs and an expected return value.
 Optionally run trusted code. Review and approve the companion edit before saving.",
         "mcp" => "Usage: hug mcp TARGET [--tool NAME] [--preview]
+Use hug mcp MODULE.FUNCTION --preview to review a library tool, then add --expose-library
+instead of --preview. Installed packages also require --trust-library.
 Serve one trusted function over local stdio with hug[mcp].
 For FILE.py or a directory containing tools.py select exports with __all__ or --tool.
 Use --preview to list proposed tools without importing the project.",
@@ -152,6 +156,8 @@ Exit 0 on success, 1 on failure and 2 for missing examples or usage errors."
         }
         "serve" => {
             "Usage: hug serve TARGET [--example NAME_OR_ID]
+       hug serve MODULE.FUNCTION [--preview | --expose-library [--trust-library]]
+Review a single library function with --preview before allowing repeated local requests.
 Serve a trusted function locally. POST a JSON object to the printed path.
 Read GET /openapi.json for its input schema. Stop with Ctrl+C.
 --example publishes one reviewed set of public request inputs in that schema.

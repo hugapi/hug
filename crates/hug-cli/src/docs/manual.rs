@@ -103,6 +103,7 @@ const GUIDES: &[(&str, &str)] = sources![
     "docs/terminal-explorer.md",
     "docs/terminal.md",
     "docs/troubleshooting.md",
+    "docs/type-intelligence.md",
     "docs/type-stubs.md",
     "docs/unique.md",
     "docs/workshop-backup.md",
