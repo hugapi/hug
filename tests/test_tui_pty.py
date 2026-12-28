@@ -79,6 +79,21 @@ class Terminal(unittest.TestCase):
             self.expect("45.0")
             self.send("q")
 
+    def test_project_navigation_and_write(self):
+        sample = Path(__file__).resolve().parents[1] / "examples/household_clock/app.py"
+        for target in (".", "app.py"):
+            with self.subTest(target=target), self.launch(target, sample.read_text()):
+                self.expect("Household Clock")
+                self.send("4")
+                self.expect("Create Activity")
+                self.send("\t\rPaint\r\t\rml\r\t\t\t\r")
+                self.expect("Activity saved")
+                self.send("1")
+                self.expect("Household Clock")
+                self.send("4\x1bOF")
+                self.expect("Paint")
+                self.send("q")
+
     def test_interrupt_in_modal_restores_terminal(self):
         with self.launch("stdlib", status=130) as (process, slave):
             self.expect("Modules")
@@ -99,6 +114,17 @@ class Terminal(unittest.TestCase):
             self.send("bb")
             self.expect("Python standard library")
             self.send("q")
+
+    def test_package_and_read_only_declaration(self):
+        with self.launch("stdlib"):
+            self.expect("Modules")
+            self.send("furllib\r\r")
+            self.expect("urllib.parse")
+            self.send("fparse\r\ri")
+            self.expect("parse.py")
+            self.send("\rbbf\x15os\r\rfsystem\r\r")
+            self.expect("Browse only")
+            self.send("rbq")
 
     def test_calls(self):
         for target, fields, expected in [
