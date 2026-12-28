@@ -502,16 +502,20 @@ class _Pane extends StatelessWidget {
                     ),
                   ),
                 ),
-                IconButton(
-                  tooltip: zoomLabel,
-                  onPressed:
-                      expand ??
-                      () => change(() => options.actual = !options.actual),
-                  icon: Icon(
-                    expand == null && options.actual
-                        ? Icons.zoom_out
-                        : Icons.zoom_in,
-                    semanticLabel: kIsWeb ? null : zoomLabel,
+                // Announce the action once, even if hover spans a label change.
+                Tooltip(
+                  message: zoomLabel,
+                  excludeFromSemantics: true,
+                  child: IconButton(
+                    onPressed:
+                        expand ??
+                        () => change(() => options.actual = !options.actual),
+                    icon: Icon(
+                      expand == null && options.actual
+                          ? Icons.zoom_out
+                          : Icons.zoom_in,
+                      semanticLabel: zoomLabel,
+                    ),
                   ),
                 ),
                 PopupMenuButton<_Scene>(

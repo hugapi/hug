@@ -13,6 +13,7 @@ from playwright.sync_api import expect, sync_playwright
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 from rehearse import button, visit
+from rehearse_decorative_native import LAYOUT
 from rehearse_visual import MODULE, fixture, safe
 
 STATES = {
@@ -132,6 +133,35 @@ def trial(page):
     assert not operations, operations
 
 
+def decorations(page):
+    page.set_viewport_size({"width": 1680, "height": 1500})
+    zoom = button(page, "Expand Preview 1")
+    expect(zoom).to_have_count(1)
+    for label in (
+        "Workshop",
+        "Supply list",
+        "Bring tools",
+        "Star icon",
+        "End of notes",
+        "Before details",
+        "Library",
+    ):
+        expect(button(page, "Select " + label)).to_have_count(2)
+    zoom.click()
+    star = button(page, "Select Star icon")
+    expect(star).to_have_count(1)
+    button(page, "Preview 1 at actual size").click()
+    expect(button(page, "Fit Preview 1 to width")).to_have_count(1)
+    star.click()
+    expect(button(page, "Run from block symbol")).to_be_enabled()
+    button(page, "Fit Preview 1 to width").click()
+    button(page, "Compare sizes").click()
+    expect(star).to_have_count(2)
+    button(page, "Select Before details").last.click()
+    expect(button(page, "Run from block space")).to_be_enabled()
+    expect(button(page, "Review changes")).to_be_disabled()
+
+
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("launcher", type=Path)
@@ -156,6 +186,25 @@ def main():
                 trial(page)
             assert set(root.iterdir()) == {root / MODULE}
             assert (root / MODULE).read_bytes() == original
+            layout = root / "hug.layout.toml"
+            layout.write_bytes(LAYOUT)
+            with visit(
+                browser,
+                root,
+                [
+                    args.launcher.resolve(),
+                    "hug",
+                    "design",
+                    "--web",
+                    "--no-open",
+                    MODULE,
+                ],
+            ) as page:
+                decorations(page)
+            assert set(root.iterdir()) == {root / MODULE, layout}
+            assert (
+                root / MODULE
+            ).read_bytes() == original and layout.read_bytes() == LAYOUT
         finally:
             browser.close()
     print(

@@ -70,20 +70,26 @@ def exercise(ui, wait):
     wait(lambda: ui.find("button", "Select Star icon"), "Original symbol")
     assert not ui.find("button", "Review changes").get_n_actions()
     tap("symbol · Shared", "panel")
-    # Vertical actions name the direction in which the content moves.
-    panel = ui.find("button", "Accent")
-    while panel:
-        actions = [panel.get_action_name(i) for i in range(panel.get_n_actions())]
-        if "ScrollUp" in actions:
-            break
-        panel = panel.get_parent()
-    for _ in range(3):
-        if ui.find("panel", "Try outlines"):
-            break
-        assert panel and panel.do_action(actions.index("ScrollUp"))
-        time.sleep(0.5)
 
+    # Vertical actions name the direction in which the content moves.
+    def reveal(role, name, anchor):
+        for _ in range(4):
+            if ui.find(role, name):
+                return
+            panel = ui.find(*anchor)
+            while panel:
+                actions = [
+                    panel.get_action_name(i) for i in range(panel.get_n_actions())
+                ]
+                if "ScrollUp" in actions:
+                    break
+                panel = panel.get_parent()
+            assert panel and panel.do_action(actions.index("ScrollUp")), name
+            time.sleep(0.5)
+
+    reveal("panel", "Try outlines", ("button", "Accent"))
     tap("Try outlines", "panel")
+    reveal("button", "Show example error", ("panel", "Try outlines"))
     tap("Show example error")
     assert "Example error" in text()
     assert "Style sample only" in text()

@@ -429,12 +429,12 @@ void main() {
         Theme.of(t.element(_select(0, 'reader'))).brightness,
         Brightness.light,
       );
-      await t.tap(find.byTooltip('Expand Preview 2'));
+      await t.tap(find.bySemanticsLabel('Expand Preview 2'));
       await t.pumpAndSettle();
       expect(find.byType(HugRecords), findsOneWidget);
-      await t.tap(find.byTooltip('Preview 2 at actual size'));
+      await t.tap(find.bySemanticsLabel('Preview 2 at actual size'));
       await t.pumpAndSettle();
-      await t.tap(find.byTooltip('Fit Preview 2 to width'));
+      await t.tap(find.bySemanticsLabel('Fit Preview 2 to width'));
       await t.pumpAndSettle();
       await t.tap(find.text('Compare sizes'));
       await t.pumpAndSettle();
@@ -578,7 +578,7 @@ void main() {
     expect(host.moves, isEmpty);
   });
 
-  testWidgets('Native zoom names follow the pane and current scale', (t) async {
+  testWidgets('Zoom names follow the pane and current scale', (t) async {
     final host = _Host();
     await host.show(t);
     Finder named(String label) =>
