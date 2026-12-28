@@ -67,6 +67,7 @@ class StudioCompatibility(unittest.TestCase):
                 "revision": opened["revision"],
                 "overrides": {"button": "Quote"},
             }
+            call("preview", **draft)
             plan = call("review", **draft)
             source.write_text(source.read_text() + "# another editor\n")
             with self.assertRaises(self.tools["StudioError"]):
@@ -151,3 +152,69 @@ class StudioCompatibility(unittest.TestCase):
         examples = self.tools["check"](target)["examples"]["cases"]
         self.assertEqual(examples[0]["expectation"], case["expectation"])
         self.assertEqual(source.read_text(), preview)
+
+    def test_generated_method_reopens_without_rewriting_receiver_or_examples(self):
+        args = ("adapt", "pathlib.PurePath.joinpath", "--construct", "--result", "text")
+        preview = self.cli(*args, "--preview")
+        self.cli(*args)
+        source = Path("pathlib_PurePath_joinpath.py")
+        self.assertEqual(source.read_text(), preview)
+        original = source.read_bytes()
+        target = f"{source}:joinpath"
+        core = self.tools["check"](target)
+        self.assertEqual(
+            [(f["name"], f["binding"], f["control"]) for f in core["fields"]],
+            [
+                ("new_args", "positional_or_keyword", "text"),
+                ("other", "keyword_only", "text"),
+            ],
+        )
+        edits = {
+            "title": "Workshop paths",
+            "fields": {"other": {"label": "Parts", "hint": "JSON array of names"}},
+            "order": ["other", "new_args"],
+            "result_label": "Joined path",
+            "wrap_result": False,
+        }
+        with self.open_form(target) as (call, _, opened):
+            draft = {"target": 0, "revision": opened["revision"], "overrides": edits}
+            call("preview", **draft)
+            review = call("review", **draft)
+            self.assertIn("Joined path", review["diff"])
+            self.assertEqual(list(Path().iterdir()), [source])
+            call("save", digest=review["digest"], **draft)
+
+        settings = source.with_suffix(".hug.toml")
+        saved = settings.read_bytes()
+        case = {
+            "name": "Receipt",
+            "inputs": {"new_args": '["workshop"]', "other": '["receipt.txt"]'},
+            "expectation": {
+                "kind": "returns",
+                "value": str(Path("workshop", "receipt.txt")),
+            },
+        }
+        with self.open_form(target) as (call, _, opened):
+            self.assertEqual(opened["overrides"], edits)
+            change = {
+                "target": 0,
+                "revision": opened["revision"],
+                "example_revision": opened.get("example_revision"),
+                "edit": {"kind": "create", "id": "receipt", "case": case},
+            }
+            plan = call("examplechange", **change)
+            self.assertIn("Receipt", plan["diff"])
+            self.assertEqual(settings.read_bytes(), saved)
+            call("examplechange", **change, digest=plan["digest"], acknowledged=True)
+
+        reopened = self.tools["check"](target)
+        self.assertEqual(reopened["presentation"]["title"]["value"], edits["title"])
+        (example,) = reopened["examples"]["cases"]
+        for key in ("inputs", "expectation"):
+            self.assertEqual(example[key], case[key])
+        self.assertEqual(settings.read_bytes(), saved)
+        self.assertEqual(source.read_bytes(), original)
+        result = self.cli(
+            "run", target, "--new-args", '["workshop"]', "--other", '["receipt.txt"]'
+        )
+        self.assertEqual(result.strip(), case["expectation"]["value"])
