@@ -135,11 +135,17 @@ class _Step:
         }
 
 
-@dataclass(frozen=True)
 class Ref:
-    """An explicit dependency on a result in this process and session."""
+    """An opaque local dependency, deliberately outside public record types."""
 
-    token: str
+    __slots__ = ("_token",)
+
+    def __init__(self, token):
+        self._token = token
+
+    @property
+    def token(self):
+        return self._token
 
 
 def _public(name):
