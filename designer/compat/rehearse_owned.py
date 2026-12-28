@@ -225,7 +225,9 @@ def trial(browser, root, app, evidence):
         assert not calls.exists()
         capture(page, "app")
         button(page, "Resize card").click()
-        page.get_by_text("RGB 160x96 [65, 105, 225]", exact=False).wait_for()
+        page.get_by_role("group").get_by_text(
+            "RGB 160x96 [65, 105, 225]", exact=False
+        ).wait_for()
         assert "Mode, dimensions and pixel" in capture(page, "result")
         button(page, "Load example").click()
         button(page, "Portrait card").click()
@@ -235,7 +237,7 @@ def trial(browser, root, app, evidence):
         capture(page, "prefilled")
         assert calls.read_text().splitlines() == ["160"]
         button(page, "Resize card").click()
-        page.get_by_text(PORTRAIT, exact=False).wait_for()
+        page.get_by_role("group").get_by_text(PORTRAIT, exact=False).wait_for()
         capture(page, "portrait")
         assert calls.read_text().splitlines() == ["160", "37"]
     assert (root / "imported").exists()
