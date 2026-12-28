@@ -88,6 +88,16 @@ class LaunchCompletion(unittest.TestCase):
             "MODULE --project --root DIRECTORY", self.cli("library", "--help").stdout
         )
 
+    def test_wrapper_conversions_are_alternatives(self):
+        args = ("adapt", "kit.convert")
+        self.assertIn("--field", self.complete(*args, "--"))
+        self.assertEqual(self.complete(*args, "--result", ""), ["text"])
+        self.assertEqual(self.complete(*args, "--bytes", ""), ["ascii", "hex", "utf-8"])
+        self.assertEqual(
+            self.complete(*args, "--field", "label", "--construct", "--"),
+            ["--output", "--overload", "--preview"],
+        )
+
     def test_example_editor_completion(self):
         self.assertEqual(self.complete("example", "quote", "--"), ["--tui"])
         self.assertEqual(self.complete("example", "quote", "--tui", "--"), [])

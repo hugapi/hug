@@ -64,6 +64,17 @@ const BASH: &str = r#"_hug_complete() {
                         *) context+=(target) ;;
                     esac
                 done ;;
+            adapt|example)
+                context+=(target)
+                for (( i=3; i<COMP_CWORD; i++ )); do
+                    case ${COMP_WORDS[i]} in
+                        --field|--output|--bytes|--result|--overload)
+                            context+=("${COMP_WORDS[i]}")
+                            if (( i+1 < COMP_CWORD )); then context+=(value); i=$((i+1)); fi ;;
+                        --preview|--construct|--tui) context+=("${COMP_WORDS[i]}") ;;
+                        *) return 0 ;;
+                    esac
+                done ;;
             library)
                 context+=("${COMP_WORDS[2]}")
                 local i=3
@@ -90,6 +101,10 @@ const BASH: &str = r#"_hug_complete() {
                     if (( COMP_CWORD > 4 )); then
                         case ${COMP_WORDS[4]} in
                             --plan) context+=(--plan) ;;
+                            --examples)
+                                context+=(--examples)
+                                if (( COMP_CWORD > 5 )); then context+=(selection); fi
+                                if (( COMP_CWORD > 6 )); then return 0; fi ;;
                             --case)
                                 context+=(--case)
                                 if (( COMP_CWORD > 5 )); then context+=(1); fi
@@ -360,7 +375,27 @@ fn suggestions(root: &Path, context: &[String], prefix: &str) -> BTreeSet<String
         ("docs", Some(".")) => add("--build --examples --explain --no-open"),
         ("example", Some(_)) if context.len() == 2 => add("--tui"),
         ("mcp" | "example" | "review", None) => targets(root, &mut out, Targets::Endpoints),
-        ("adapt", Some(_)) => add("--preview --output --overload --bytes"),
+        ("adapt", Some(_)) => {
+            let args = &context[2..];
+            match args.last().map(String::as_str) {
+                Some("--bytes") => add("ascii hex utf-8"),
+                Some("--result") => add("text"),
+                Some("--output" | "--overload" | "--field") => {}
+                _ => {
+                    for flag in ["--preview", "--construct", "--output", "--overload"] {
+                        if !args.iter().any(|value| value == flag) {
+                            add(flag);
+                        }
+                    }
+                    if !args
+                        .iter()
+                        .any(|arg| matches!(arg.as_str(), "--bytes" | "--result" | "--field"))
+                    {
+                        add("--bytes --result --field");
+                    }
+                }
+            }
+        }
         ("mcp", Some(_)) => add("--preview --tool"),
         ("tui", _) => {
             if target.is_none() {

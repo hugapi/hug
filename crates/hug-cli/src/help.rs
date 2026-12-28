@@ -1,7 +1,10 @@
 //! Local command help stays available outside a project and without Python.
 pub fn command(name: &str) -> &'static str {
     match name {
-        "adapt" => "Usage: hug adapt PACKAGE.FUNCTION [--preview] [--output PATH] [--overload N] [--bytes hex|ascii|utf-8]
+        "adapt" => "Usage: hug adapt PACKAGE.FUNCTION [--preview] [--output PATH] [--overload N]
+       [--construct] [--bytes hex|ascii|utf-8 | --field NAME | --result text]
+Use --construct to build a fresh receiver for a method or property.
+Reading an attribute or converting to text may execute library code at runtime.
 Review a Python wrapper for a library callable or save it in a new file.
 Check the import and its effects before running the generated application.",
         "build" => "Usage: hug build TARGET [--output FILE] [--include FILE] [--capability TEXT]
