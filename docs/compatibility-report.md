@@ -24,6 +24,35 @@ use **First match**, then Enter to expand. **Clear** restores all rows.
 Tables always show the full denominators. With scripting disabled, use
 the section links and expand records manually.
 
+## Add rendered package widgets
+
+Optionally insert `--widgets Candidate "$trial/candidate"` before the
+output path. Repeat with distinct labels for additional builds. Omit the
+option for older runs. Each directory must contain both `external-native/`
+and `external-web/` from [the Flutter driver](../flutter/check_external_matrix.py).
+Each host needs `build.json` and one `TARGET.json` per frozen call, including
+refusals and errors. The reader checks host, manifest digest, filenames,
+package, target and arguments. Both clients must report the same Hug
+binary digest, Python version, projection digest and per-call expectations.
+
+Select **Rendered package widgets** to search actual direct journeys by
+target, host, status or outcome such as `incomplete preview yes`. A trust
+prompt records a nonempty driver warning. Cancel checks that edits
+survived dismissal without a visible reply. Confirmation records the
+subsequent **Import and run** action. These observations alone cannot
+prove that no code ran. A failed journey can still have reached a prompt.
+
+Result views, exact matches and semantic matches each use all frozen
+calls. Incomplete previews use only result views marked `truncated` in
+the numerator and all result views in the denominator. A missing score
+on a non-result stays unscored. The driver compares displayed values
+against the reviewed projections. Session probes, reviewed wrappers and
+standard-library journeys retain their own tables and denominators.
+
+Widget records include outcome flags and receipt hashes. Raw warnings,
+origins, screenshots, displays and diagnostics stay in the trial directory.
+The report does not read or verify screenshots.
+
 ## What the file establishes
 
 - Each matrix needs the exact manifest digest and one row per package

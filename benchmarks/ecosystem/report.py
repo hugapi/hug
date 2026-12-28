@@ -130,7 +130,7 @@ def matrix_counts(data):
     return metrics
 
 
-def packages(manifest, runs, probes, before):
+def package_targets(manifest):
     targets = {
         name: (pkg, args)
         for pkg, calls in manifest.items()
@@ -138,6 +138,11 @@ def packages(manifest, runs, probes, before):
     }
     if len(targets) != sum(map(len, manifest.values())):
         raise ValueError("Duplicate manifest target")
+    return targets
+
+
+def packages(manifest, runs, probes, before):
+    targets = package_targets(manifest)
     details = {name: {} for name in targets}
     result = [
         (
@@ -360,6 +365,121 @@ def journeys(runs, rendered):
     return table("Reviewed cases", columns) + "".join(records)
 
 
+WIDGET_STATUSES = ("result", "unavailable", "launch_refusal", "error", "driver_error")
+
+
+def widget_flags(row, title):
+    warning = row.get("warning", "")
+    if not isinstance(warning, str):
+        raise TypeError(f"Invalid widget warning for {title} · {row['target']}")
+    flags = {
+        "trust prompt": bool(warning.strip()),
+        "cancel preserved inputs": row["cancel_preserved"],
+        "confirmed": row["confirmed"],
+    }
+    if row["status"] == "result":
+        flags.update(
+            {
+                "incomplete preview": row["truncated"],
+                "exact match": row["result_match"],
+                "semantic match": row["semantic_match"],
+            }
+        )
+    if row["status"] not in WIDGET_STATUSES or not all(
+        isinstance(value, bool) for value in flags.values()
+    ):
+        raise ValueError(f"Invalid widget outcome for {title} · {row['target']}")
+    return flags
+
+
+def widgets(runs, manifest, sources):
+    columns, records = {}, []
+    targets = package_targets(manifest)
+    for label, directory in runs:
+        expectations = {}
+        for host in ("native", "web"):
+            title = f"{label} · {host}"
+            if title in columns:
+                raise ValueError(f"Repeated widget label {label}")
+            folder = Path(directory) / ("external-" + host)
+            raw = (folder / "build.json").read_bytes()
+            build = json.loads(raw)
+            if (
+                build["host"] != host
+                or build["manifest"] != sources["Frozen targets"]["sha256"]
+            ):
+                raise ValueError(f"Wrong host or manifest for {title}")
+            identity = {k: build[k] for k in ("hug", "python", "projections")}
+            if host == "native":
+                native = identity
+            elif identity != native:
+                raise ValueError(f"Widget builds differ for {label}")
+            sources["widgets · " + title] = {
+                "sha256": digest(raw),
+                "host": host,
+                "manifest": build["manifest"],
+                **identity,
+                **({"chromium": build["chromium"]} if host == "web" else {}),
+            }
+            files = {p.stem: p for p in folder.glob("*.json") if p.name != "build.json"}
+            if files.keys() != targets.keys():
+                changed = sorted(files.keys() ^ targets.keys())
+                raise ValueError(f"Widget files differ for {title}: {changed}")
+            counts = Counter()
+            for name, (pkg, args) in targets.items():
+                raw = files[name].read_bytes()
+                row = json.loads(raw)
+                if not isinstance(row, dict):
+                    raise TypeError(f"Invalid widget receipt for {title} · {name}")
+                if (
+                    row["host"] != host
+                    or row["target"] != name
+                    or row["package"] != pkg
+                    or json.dumps(row["values"], sort_keys=True)
+                    != json.dumps(args, sort_keys=True)
+                    or expectations.setdefault(name, row["expected"]) != row["expected"]
+                ):
+                    raise ValueError(f"Widget receipt differs for {title} · {name}")
+                status = row["status"]
+                flags = widget_flags(row, title)
+                counts[status] += 1
+                counts.update(flags)
+                summary = " · ".join(
+                    key + (" yes" if value else " no") for key, value in flags.items()
+                )
+                records.append(
+                    record(
+                        "widgets",
+                        f"{pkg} · {name}",
+                        f"{title} · {status} · {summary}",
+                        {"status": status, **flags, "sha256": digest(raw)},
+                    )
+                )
+            columns[title] = {
+                key: ratio(counts[key], len(targets))
+                for key in (
+                    *WIDGET_STATUSES,
+                    "trust prompt",
+                    "cancel preserved inputs",
+                    "confirmed",
+                    "exact match",
+                    "semantic match",
+                )
+            }
+            columns[title]["incomplete previews among results"] = ratio(
+                counts["incomplete preview"], counts["result"]
+            )
+    return (
+        "<p>Direct installed targets in Flutter windows and Chromium. Each column "
+        "counts frozen calls separately from session probes and reviewed wrappers. "
+        "A trust prompt, preserved inputs after Cancel and confirmation are separate "
+        "observations. A result view can contain an incomplete preview. Exact and "
+        "semantic scores use all calls, including those without results.</p>"
+        + table("Package widgets", columns)
+        + "".join(records)
+    )
+
+
 def generate(args):
     sources = {}
 
@@ -445,12 +565,18 @@ def generate(args):
             "<p>Separate native window and web browser runs. Dotted module names count separately. See provenance for corrected expectations.</p>"
             + journeys(clients, True),
         ),
-        "sources": (
-            "Provenance",
-            "<p>SHA-256 of each supplied file and available environment metadata. Labels are supplied by the operator. A missing build identifier cannot be inferred from the label.</p>"
-            + evidence(sources),
-        ),
     }
+    widget_runs = getattr(args, "widgets", [])
+    if widget_runs:
+        sections["widgets"] = (
+            "Rendered package widgets",
+            widgets(widget_runs, manifest, sources),
+        )
+    sections["sources"] = (
+        "Provenance",
+        "<p>SHA-256 of each supplied file and available environment metadata. Labels are supplied by the operator. A missing build identifier cannot be inferred from the label.</p>"
+        + evidence(sources),
+    )
     links = "".join(
         f'<a href="#{key}">{title}</a>' for key, (title, _) in sections.items()
     )
@@ -494,6 +620,14 @@ def main():
             default=[],
             required=kind != "transport",
         )
+    parser.add_argument(
+        "--widgets",
+        action="append",
+        nargs=2,
+        metavar=("LABEL", "DIRECTORY"),
+        default=[],
+        help="Read paired external-native and external-web receipts",
+    )
     parser.add_argument("output", type=Path)
     args = parser.parse_args()
     try:
