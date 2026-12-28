@@ -356,21 +356,21 @@ class _Draft {
       'path': _filename(_required(filename, 'a file name')),
       'name': _required(name, 'a page function'),
       'route': _required(route, 'a route'),
-      'root':
-          sketchRoot ??
-          {
-            'kind': 'column',
-            'children': [
-              {
-                'kind': 'heading',
-                'level': 1,
-                'text': _required(heading, 'a page heading'),
-              },
-              if (text.trim().isNotEmpty) _component('text'),
-              if (writer != null) _component('form'),
-              if (reader != null) _component('table'),
-            ],
-          },
+      'root': sketchRoot != null
+          ? links.first(sketchRoot!)
+          : {
+              'kind': 'column',
+              'children': [
+                {
+                  'kind': 'heading',
+                  'level': 1,
+                  'text': _required(heading, 'a page heading'),
+                },
+                if (text.trim().isNotEmpty) _component('text'),
+                if (writer != null) _component('form'),
+                if (reader != null) _component('table'),
+              ],
+            },
     },
     if (actor != null) 'actor': _source(actor!),
     ...links.changes(this),

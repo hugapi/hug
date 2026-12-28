@@ -38,7 +38,9 @@ def design(root, browser, studio, *, linked=False):
         if linked:
             click(page, "Add linked page")
             enter(page, "Destination title", "Repairs")
-            enter(page, "Page text", "Bring a lamp.")
+            moved = page.get_by_role("checkbox", name="Item 2 · text")
+            moved.dispatch_event("click")
+            expect(moved).to_be_checked()
             click(page, "Add linked page")
             enter(page, "Destination title", "Hours")
             enter(page, "Destination route", "/times")
@@ -54,12 +56,16 @@ def design(root, browser, studio, *, linked=False):
             "kind": "column",
             "children": [
                 {"kind": "heading", "text": TITLE, "level": 1},
-                {"kind": "text", "text": DETAIL},
+                *([] if linked else [{"kind": "text", "text": DETAIL}]),
             ],
         }, intent
         diff = first.value.json()["result"]["diff"]
         if linked:
             assert len(first.value.json()["result"]["pages"]) == 3
+            assert first.value.request.post_data_json["siblings"][1]["root"][
+                "children"
+            ][-1] == {"kind": "text", "text": DETAIL}
+            assert diff.count(DETAIL) == 1
             assert first.value.request.post_data_json["navigation"] == [
                 ["Home", "/"],
                 ["Hours", "/times"],

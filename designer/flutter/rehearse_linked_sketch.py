@@ -29,6 +29,7 @@ def main():
                 [args.app_launcher.resolve(), "hug", "web", "--no-open", "app.py"],
             ) as page:
                 expect(page.get_by_text(TITLE, exact=True)).to_be_attached()
+                expect(page.get_by_text("Bring a lamp.", exact=True)).to_have_count(0)
                 for label, body, width in [
                     ("Hours", "Fridays at six", 1280),
                     ("Repairs", "Bring a lamp.", 390),

@@ -76,6 +76,17 @@ void main() {
       expect(calls, hasLength(1));
       await fill('Destination title', 'Tool care');
       await fill('Page text', 'Wash and dry.');
+      await click('Item 2 · row');
+      expect(
+        find.textContaining('Keep one item on the first page'),
+        findsOneWidget,
+      );
+      await click('Item 2 · row');
+      expect(
+        find.textContaining('Keep one item on the first page'),
+        findsNothing,
+      );
+      await click('Item 2 · row');
       await click('Add linked page');
       await fill('Destination title', 'Hours');
       await fill('Destination route', '/times');
@@ -96,7 +107,12 @@ void main() {
         ['Hours', '/times'],
         ['Tool care', '/tool-care'],
       ]);
-      expect(proposal['intent']['root'], _sketch);
+      final nodes = _sketch['children'] as List;
+      expect(proposal['intent']['root'], {
+        'kind': 'column',
+        'children': [nodes.first],
+      });
+      expect(proposal['siblings'][1]['root']['children'][2], nodes.last);
       expect(proposal['siblings'][0]['name'], 'times');
       expect(proposal['siblings'][1]['name'], 'show_tool_care');
       expect(

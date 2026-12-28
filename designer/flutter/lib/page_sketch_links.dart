@@ -16,7 +16,7 @@ class _Destination {
 
   String get path => route.isEmpty ? '/${slug.replaceAll('_', '-')}' : route;
   String get function => name.isEmpty ? 'show_$slug' : name;
-  Data page(String file) => {
+  Data page(String file, List<Data> placed) => {
     'kind': 'create_page',
     'path': file,
     'name': function,
@@ -30,6 +30,7 @@ class _Destination {
           'text': _required(label, 'a destination label'),
         },
         if (body.trim().isNotEmpty) {'kind': 'text', 'text': body},
+        ...placed,
       ],
     },
   };
@@ -40,6 +41,22 @@ class _NavigationSketch {
   int serial = 0;
   final destinations = <_Destination>[];
   _Destination? selected;
+  // Destinations keep their identity through title and order changes.
+  final placement = <int, _Destination>{};
+  List<Data> content(Data root, _Destination? page) => [
+    for (final entry in _items(root['children']).indexed)
+      if (placement[entry.$1] == page) entry.$2,
+  ];
+  Data first(Data root) {
+    if (placement.isEmpty) return root;
+    final children = content(root, null);
+    if (children.isEmpty)
+      throw const FormatException(
+        'Keep at least one canvas item on the first page.',
+      );
+    return {...root, 'children': children};
+  }
+
   Data changes(_Draft draft) {
     if (destinations.isEmpty) return {};
     if (draft.actor != null || draft.sketchRoot == null) {
@@ -48,7 +65,10 @@ class _NavigationSketch {
       );
     }
     return {
-      'siblings': [for (final page in destinations) page.page(draft.filename)],
+      'siblings': [
+        for (final page in destinations)
+          page.page(draft.filename, content(draft.sketchRoot!, page)),
+      ],
       'navigation': [
         [_required(home, 'a label for the first page'), draft.route],
         for (final page in destinations) [page.label, page.path],
@@ -61,6 +81,7 @@ extension _SketchLinks on _EditorState {
   List<Widget> links() {
     final nav = d.links;
     final pages = nav.destinations;
+    final homeItems = nav.content(d.sketchRoot!, null);
     final current = nav.selected;
     final route = current?.path ?? d.route;
     String label(_Destination p) =>
@@ -101,13 +122,19 @@ extension _SketchLinks on _EditorState {
           ),
         ),
         if (current == null)
-          for (final layer in _layers(d.sketchRoot!)) _sketchLayer(layer)
+          for (final layer in _layers({
+            ...d.sketchRoot!,
+            'children': homeItems,
+          }))
+            _sketchLayer(layer)
         else ...[
           Text(
             label(current),
             style: Theme.of(context).textTheme.headlineSmall,
           ),
           if (current.body.isNotEmpty) Text(current.body),
+          for (final node in nav.content(d.sketchRoot!, current))
+            for (final layer in _layers(node)) _sketchLayer(layer),
           const Divider(),
           input(
             'Destination title',
@@ -122,6 +149,45 @@ extension _SketchLinks on _EditorState {
             key: (current, 'text'),
             multiline: true,
           ),
+          if (_items(d.sketchRoot!['children']).length > 1) ...[
+            _heading('Move canvas items here'),
+            const Text(
+              'Check an item to move it with its children. Uncheck it to return it to the first page.',
+            ),
+            for (final (index, node) in _items(
+              d.sketchRoot!['children'],
+            ).indexed)
+              CheckboxListTile(
+                contentPadding: EdgeInsets.zero,
+                controlAffinity: ListTileControlAffinity.leading,
+                title: Text('Item ${index + 1} · ${node["kind"]}'),
+                subtitle: Text(
+                  [
+                    if (node['text'] is String)
+                      node['text'] as String
+                    else
+                      '${_items(node["children"]).length} children',
+                    if (nav.placement[index] case final _Destination owner)
+                      'On ${label(owner)}'
+                    else if (homeItems.length == 1)
+                      'Keep one item on the first page',
+                  ].join(' · '),
+                  maxLines: 3,
+                  overflow: TextOverflow.ellipsis,
+                ),
+                value: nav.placement[index] == current,
+                onChanged:
+                    !nav.placement.containsKey(index) && homeItems.length == 1
+                    ? null
+                    : (next) => update(() {
+                        if (next == true) {
+                          nav.placement[index] = current;
+                        } else {
+                          nav.placement.remove(index);
+                        }
+                      }),
+              ),
+          ],
           input(
             'Destination route',
             current.route,
@@ -153,17 +219,18 @@ extension _SketchLinks on _EditorState {
                 ),
               TextButton(
                 onPressed: () async {
-                  if ((current.label +
-                          current.body +
-                          current.name +
-                          current.route)
-                      .isNotEmpty) {
+                  if (nav.placement.containsValue(current) ||
+                      (current.label +
+                              current.body +
+                              current.name +
+                              current.route)
+                          .isNotEmpty) {
                     final remove = await showDialog<bool>(
                       context: context,
                       builder: (context) => AlertDialog(
                         title: Text('Remove ${label(current)}?'),
                         content: const Text(
-                          'This discards the draft page and its navigation link.',
+                          'This discards the draft page and its navigation link. Moved canvas items return to the first page.',
                         ),
                         actions: [
                           TextButton(
@@ -181,6 +248,7 @@ extension _SketchLinks on _EditorState {
                     if (remove != true || !mounted) return;
                   }
                   update(() {
+                    nav.placement.removeWhere((_, owner) => owner == current);
                     pages.remove(current);
                     nav.selected = null;
                   });
