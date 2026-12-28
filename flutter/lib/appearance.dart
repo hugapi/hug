@@ -149,7 +149,8 @@ class HugAppearance extends StatelessWidget {
         )?.scriptCategory ??
         ScriptCategory.englishLike;
     final geometry = theme.typography.geometryThemeFor(category);
-    final sized = factor == 1.0 ? theme : ThemeData.localize(theme, geometry);
+    // Keep TextStyle.inherit stable when a resize crosses 100% scale.
+    final sized = ThemeData.localize(theme, geometry);
     var text = sized.textTheme.apply(
       fontFamily: family,
       fontSizeFactor: factor,

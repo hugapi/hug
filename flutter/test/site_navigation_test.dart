@@ -93,7 +93,12 @@ void main() {
                   expect(preview.textTheme.headlineMedium?.fontFamily, 'serif');
                   expect(
                     preview.textTheme.bodyMedium,
-                    expected.textTheme.bodyMedium,
+                    ThemeData.localize(
+                      expected,
+                      expected.typography.geometryThemeFor(
+                        MaterialLocalizations.of(context).scriptCategory,
+                      ),
+                    ).textTheme.bodyMedium,
                   );
                   return const SizedBox.shrink();
                 },
