@@ -3,6 +3,7 @@
 import json
 import runpy
 import unittest
+from collections import Counter
 from pathlib import Path
 from unittest.mock import patch
 
@@ -53,6 +54,25 @@ class AuditTests(unittest.TestCase):
                 sum(groups[label + ".reasons"].values()),
                 totals["callables"] - totals["enabled_forms"],
             )
+            unsupported = groups[label + ".unsupported"]
+            self.assertEqual(
+                sum(unsupported.values()), totals["callables"] - partition["enabled"]
+            )
+            profiles = groups[label + ".unreviewed"]
+            self.assertEqual(
+                sum(profiles.values()),
+                unsupported["explorer_restriction: " + benchmark["UNREVIEWED"]],
+            )
+            for prefix, expected in (
+                ("unsupported.family.", unsupported),
+                ("unreviewed.family.", profiles),
+                ("unreviewed.shape.", profiles),
+            ):
+                combined = Counter()
+                for key, group in groups.items():
+                    if key.startswith(label + "." + prefix):
+                        combined.update(group)
+                self.assertEqual(combined, expected)
             for prefix in ("kind.", "shape."):
                 self.assertEqual(
                     sum(
@@ -64,6 +84,59 @@ class AuditTests(unittest.TestCase):
                 )
         self.assertIsNone(report["rendering"])
         json.dumps(report)
+
+    def test_review_profiles_do_not_invent_denial_reasons(self):
+        symbol = {
+            "name": "f",
+            "kind": "function",
+            "parameters": [],
+            "signature": "()",
+            "reason": "",
+            "overloads": [],
+        }
+        method = dict(symbol, name="C.f", kind="method")
+        previews = [dict(s, reason=benchmark["UNREVIEWED"]) for s in (method, symbol)]
+        other = dict(symbol, name="g")
+        previews.append(dict(other, reason="Different restriction"))
+        groups, reasons = benchmark["breakdown"](
+            [method, symbol, other], previews, {"C.f", "f", "g"}, set()
+        )
+        self.assertEqual(groups["all"], {"explorer_restriction": 3})
+        self.assertEqual(
+            reasons, {benchmark["UNREVIEWED"]: 2, "Different restriction": 1}
+        )
+        self.assertEqual(
+            groups["unreviewed"], {"method.no_constructor_preview": 1, "zero_input": 1}
+        )
+        self.assertEqual(
+            groups["unsupported"]["explorer_restriction: Different restriction"], 1
+        )
+
+    def test_default_constructor_and_required_field_precedence(self):
+        profile = benchmark["review_profile"]
+        method = {"name": "C.f", "kind": "method"}
+        for signature, forms, enabled, expected in (
+            ("", set(), set(), "no_constructor_signature"),
+            ("(x)", set(), set(), "incomplete_constructor_controls"),
+            ("(x)", {"C"}, set(), "disabled_constructor"),
+            ("(x)", {"C"}, {"C"}, "enabled_constructor"),
+        ):
+            previews = {"C": {"kind": "class", "signature": signature}}
+            self.assertEqual(
+                profile(method, previews, forms, enabled), "method." + expected
+            )
+        for annotations, expected in (
+            ([], "no_required_inputs"),
+            (["int", "str"], "required_scalar_annotations"),
+            (["Any", "int"], "required_other_annotations"),
+            (["Any", ""], "required_annotation_missing"),
+        ):
+            fields = [{"annotation": a, "required": True} for a in annotations]
+            fields.append({"annotation": "", "required": False})
+            self.assertEqual(
+                profile({"kind": "function", "parameters": fields}, {}, set(), set()),
+                expected,
+            )
 
     def test_failed_description_remains_visible(self):
         rows = [r for r in _stdlib.inventory() if r["name"] == "calendar"]

@@ -124,6 +124,37 @@ def shape(symbol):
     return "ordinary"
 
 
+UNREVIEWED = "Browse only. This operation has not been reviewed for local execution."
+
+
+def review_profile(symbol, previews, forms, enabled):
+    """Infer review work from default previews, never authority or effects."""
+    if symbol["kind"] == "method":
+        owner = symbol["name"].rpartition(".")[0]
+        constructor = previews.get(owner)
+        if not constructor or constructor["kind"] != "class":
+            return "method.no_constructor_preview"
+        if not constructor["signature"]:
+            return "method.no_constructor_signature"
+        if owner not in forms:
+            return "method.incomplete_constructor_controls"
+        if owner not in enabled:
+            return "method.disabled_constructor"
+        return "method.enabled_constructor"
+
+    fields = symbol["parameters"]
+    required = [p["annotation"] for p in fields if p["required"]]
+    if not fields:
+        return "zero_input"
+    if not required:
+        return "no_required_inputs"
+    if not all(required):
+        return "required_annotation_missing"
+    if all(a in SCALARS for a in required):
+        return "required_scalar_annotations"
+    return "required_other_annotations"
+
+
 def breakdown(symbols, previews, forms, enabled):
     """Partition callable paths by first unmet requirement in the default form."""
     counts = defaultdict(Counter)
@@ -152,7 +183,13 @@ def breakdown(symbols, previews, forms, enabled):
         if symbol["overloads"]:
             counts["overloaded"][status] += 1
         if status != "enabled":
-            reasons[(form or symbol)["reason"] or status] += 1
+            reason = (form or symbol)["reason"] or status
+            reasons[reason] += 1
+            counts["unsupported"][status + ": " + reason] += 1
+            if status == "explorer_restriction" and reason == UNREVIEWED:
+                profile = review_profile(symbol, by_name, forms, enabled)
+                counts["unreviewed"][profile] += 1
+                counts["unreviewed.shape." + shape(symbol)][profile] += 1
     return counts, reasons
 
 
@@ -210,6 +247,12 @@ def audit(explorer):
                     for key, group in groups.items():
                         categories[label + "." + key].update(group)
                     categories[label + ".reasons"].update(reasons)
+                    family = module.partition(".")[0]
+                    for key in ("unsupported", "unreviewed"):
+                        if key in groups:
+                            categories[f"{label}.{key}.family.{family}"].update(
+                                groups[key]
+                            )
                     if counts["enabled_forms"]:
                         counts["enabled_modules"] = 1
                 detail[label] = counts
@@ -248,6 +291,8 @@ def audit(explorer):
             "typed": "Resolved signatures with at least one parameter or return annotation, including Any. Class result excluded.",
             "complex": "Annotated spellings outside str, int, float, bytes, bool and None. No alias expansion.",
             "forms": "Suggested signatures retaining all required inputs with controls for every displayed field. Source-only uses the same form builder. Optional object parameters can use defaults. enabled_forms also requires no read-only reason. Includes zero-input actions. No rendering or runtime guarantee.",
+            "unsupported": "One first unmet status and observed preview reason per disabled callable, falling back to declaration reason when no preview exists and status for empty reasons.",
+            "unreviewed": "Inferred profiles only for explicit unreviewed explorer restrictions. Methods grouped by matching class preview, others by required annotation spellings. Family is the first module component. No inference of safety or execution support.",
             "availability": "Located built-in, frozen module or file. Does not assert importability. Excludes arbitrary sys.path entries, zip archives, linked files and dynamic submodules.",
         },
         "forms_measured": explorer is not None,
