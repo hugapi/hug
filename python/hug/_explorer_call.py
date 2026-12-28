@@ -4,24 +4,26 @@ This module runs by file path under -I -S. Keep imports standard-library only.
 The process limits bound resource use. They are not an authorization boundary.
 """
 
+import dataclasses
 import importlib
 import importlib.util
 import json
 import math
 import re
 import sys
-from collections.abc import Iterator
-from itertools import islice
+import types
 
 if __package__:
     from ._eligibility import permitted
+    from ._signatures import _sensitive
 else:
-    # -I -S omits the worker directory. Load only the sibling policy.
+    # -I -S omits the worker directory. Load the sibling policy and sensitive-name check.
     from pathlib import Path
 
     sys.path.insert(0, str(Path(__file__).resolve().parent))
     try:
         from _eligibility import permitted
+        from _signatures import _sensitive
     finally:
         sys.path.pop(0)
 
@@ -124,9 +126,153 @@ def _invoke(module, origin, form, values):
     return fn(*args, **kwargs)
 
 
+def _declared(cls, name):
+    # Bypass both instance and metaclass hooks, including a shadowed __dict__.
+    for base in type.__dict__["__mro__"].__get__(cls):
+        namespace = type.__dict__["__dict__"].__get__(base)
+        if name in namespace:
+            return namespace[name]
+    return None
+
+
+def _hidden(name):
+    return (
+        name.startswith("_")
+        or _sensitive(name)
+        or re.search(
+            r"authorization|cookie|private[_-]?key|api-key", name, re.IGNORECASE
+        )
+    )
+
+
+def _stored(obj, name):
+    """Read only Python slots and stored values, never properties or defaults."""
+    slot = _declared(type(obj), name)
+    if type(slot) is types.MemberDescriptorType and slot.__name__ == name:
+        return slot.__get__(obj)
+    if slot is not None and _declared(type(slot), "__get__") is not None:
+        raise AttributeError(name)
+    storage = _declared(type(obj), "__dict__")
+    if type(storage) is types.GetSetDescriptorType and storage.__name__ == "__dict__":
+        values = storage.__get__(obj)
+        if type(values) is dict and name in values:
+            return values[name]
+    raise AttributeError(name)
+
+
+def _loaded_type(cls, module, name):
+    loaded = sys.modules.get(module)
+    return type(loaded) is types.ModuleType and vars(loaded).get(name) is cls
+
+
+# Keep scalar text formats used by existing callers. Match exact identities
+# already in memory, never import providers or opt in arbitrary subclasses.
+_TEXT_TYPES = (
+    ("datetime", "date"),
+    ("datetime", "time"),
+    ("datetime", "datetime"),
+    ("datetime", "timedelta"),
+    ("fractions", "Fraction"),
+    ("uuid", "UUID"),
+    ("pathlib", "PurePosixPath"),
+    ("pathlib", "PureWindowsPath"),
+    ("packaging.version", "Version"),
+    ("babel.core", "Locale"),
+    ("pandas", "Timestamp"),
+    ("pendulum.date", "Date"),
+    ("pendulum.datetime", "DateTime"),
+    ("pendulum.duration", "Duration"),
+)
+
+
+def _visible_field(field):
+    if type(field) is dataclasses.Field:
+        return field.repr is True
+    # Only read Pydantic v2 metadata already loaded by the selected operation.
+    # Never run a serializer, computed field or exclusion callback.
+    if not _loaded_type(type(field), "pydantic.fields", "FieldInfo"):
+        return False
+    return (
+        field.repr is True
+        and field.exclude is not True
+        and getattr(field, "exclude_if", None) is None
+        and all(
+            alias is None
+            or (type(alias) is str and len(alias) <= 256 and not _hidden(alias))
+            for alias in (field.alias, field.serialization_alias)
+        )
+    )
+
+
 def _present(value):
     budget = 256
+    remaining = 16384
     truncated = False
+
+    def clip(text, limit=4096):
+        nonlocal remaining, truncated
+        size = min(remaining, limit)
+        remaining -= min(size, str.__len__(text))
+        if str.__len__(text) > size:
+            truncated = True
+            return str.__getitem__(text, slice(size)) + "…"
+        return str.__getitem__(text, slice(size))
+
+    def mapping(items, depth, model=None):
+        nonlocal truncated
+        result = {}
+        for index, (key, item) in enumerate(items):
+            if index >= 50 or budget <= 0 or remaining <= 0:
+                truncated = True
+                break
+            if type(key) is str:
+                label = clip(key, 256)
+                if len(key) > 1024 or _hidden(key):
+                    truncated = True
+                    continue
+            elif model is None and (
+                key is None
+                or type(key) is bool
+                or type(key) is float
+                or (type(key) is int and key.bit_length() <= 800)
+            ):
+                label = clip(str(key), 256)
+            else:
+                truncated = True
+                continue
+            if label in result:
+                truncated = True
+                continue
+            if model is not None:
+                try:
+                    if (
+                        type(item) is dataclasses.Field
+                        and item._field_type is not dataclasses._FIELD
+                    ):
+                        continue
+                    if not _visible_field(item):
+                        truncated = True
+                        continue
+                    item = _stored(model, key)
+                except (AttributeError, TypeError):
+                    truncated = True
+                    continue
+            result[label] = visit(item, depth + 1)
+        return result
+
+    def sequence(items, depth):
+        nonlocal truncated
+        result = []
+        while True:
+            try:
+                item = next(items)
+            except StopIteration:
+                break
+            if budget <= 0 or remaining <= 0 or len(result) == 50:
+                truncated = True
+                break
+            result.append(visit(item, depth + 1))
+        return result
 
     def visit(obj, depth=0):
         nonlocal budget, truncated
@@ -134,37 +280,67 @@ def _present(value):
         if depth > 6 or budget < 0:
             truncated = True
             return "…"
-        if obj is None or isinstance(obj, (bool, int)):
+        cls = type(obj)
+        if obj is None or cls is bool:
             return obj
-        if isinstance(obj, float) and math.isfinite(obj):
-            return obj
-        if isinstance(obj, dict):
-            result = {}
-            for key, item in obj.items():
-                if budget <= 0 or len(result) >= 50:
-                    truncated = True
-                    break
-                label = str(key)
-                if len(label) > 256:
-                    label = label[:256] + "…"
-                    truncated = True
-                if label in result:
-                    truncated = True
-                    continue
-                result[label] = visit(item, depth + 1)
-            return result
-        if isinstance(obj, (list, tuple, set, frozenset, Iterator)):
-            result = []
-            for item in islice(obj, 51):
-                if budget <= 0 or len(result) == 50:
-                    truncated = True
-                    break
-                result.append(visit(item, depth + 1))
-            return result
-        # Numeric arrays need no package-specific import or eager copy.
-        # Read only small, ordinary memory buffers. Never traverse attributes
-        # or call an arbitrary conversion hook to find more data.
-        if not isinstance(obj, (str, bytes, bytearray)):
+        if issubclass(cls, int):
+            if int.bit_length(obj) > 2048:
+                truncated = True
+                return "<large integer>"
+            return int.__int__(obj)
+        if issubclass(cls, float):
+            number = float.__float__(obj)
+            return number if math.isfinite(number) else str(number)
+        if (
+            issubclass(cls, str)
+            and _declared(cls, "__str__") is str.__str__
+            and _declared(cls, "__repr__") is str.__repr__
+        ):
+            return clip(obj)
+        if cls is bytes or cls is bytearray:
+            if len(obj) > 1024:
+                truncated = True
+                return clip(str(obj[:1024]) + "…")
+            return clip(str(obj))
+        if issubclass(cls, (str, bytes, bytearray)):
+            truncated = True
+            return "<opaque text or bytes>"
+        params = _declared(cls, "__dataclass_params__")
+        if type(params) is dataclasses._DataclassParams and params.repr is False:
+            truncated = True
+            return "<hidden record>"
+        if issubclass(cls, dict):
+            return mapping(dict.items(obj), depth)
+        if issubclass(cls, tuple):
+            names = _declared(cls, "_fields")
+            if type(names) is tuple and (
+                len(names) > 50
+                or any(type(n) is not str or len(n) > 256 or _hidden(n) for n in names)
+            ):
+                truncated = True
+                return "<restricted tuple>"
+            return sequence(tuple.__iter__(obj), depth)
+        for container in (list, set, frozenset):
+            if issubclass(cls, container):
+                return sequence(container.__iter__(obj), depth)
+        for marker in ("__pydantic_fields__", "__dataclass_fields__"):
+            fields = _declared(cls, marker)
+            if type(fields) is dict:
+                return mapping(fields.items(), depth, obj)
+        advance = _declared(cls, "__next__")
+        if _declared(cls, "__iter__") is not None and (
+            type(advance) is types.FunctionType
+            or type(advance) is types.WrapperDescriptorType
+        ):
+            return sequence(obj, depth)
+
+        name = str.__getitem__(type.__dict__["__name__"].__get__(cls), slice(128))
+        # Never request a Python-defined buffer. Even a zero-byte view can
+        # represent millions of empty lists, so bound every prefix product.
+        if (
+            sys.version_info < (3, 12)
+            or type(_declared(cls, "__buffer__")) is types.WrapperDescriptorType
+        ):
             try:
                 with memoryview(obj) as view:
                     if view.format in "bBhHiIlLqQfd?" and len(view.format) == 1:
@@ -172,20 +348,27 @@ def _present(value):
                             view.ndim <= 4
                             and view.nbytes <= 16384
                             and all(size <= 256 for size in view.shape)
+                            and math.prod(max(1, size) for size in view.shape) <= 4096
                         ):
-                            return visit(view.tolist(), depth + 1)
+                            return visit(view.tolist(), depth)
                         truncated = True
-                        return f"{type(obj).__name__} · shape {view.shape}"
+                        return clip(f"{name} · shape {view.shape}")
             except (TypeError, ValueError, NotImplementedError, BufferError):
                 pass
-        text = str(obj)
-        if not isinstance(obj, str) and text.startswith("<") and text.endswith(">"):
-            # Default object representations can include process addresses.
-            text = re.sub(r" at 0x[0-9a-fA-F]+>| memory:[0-9a-fA-F]+>", ">", text)
-        if len(text) > 4096:
-            truncated = True
-            return text[:4096] + "…"
-        return text
+        if _loaded_type(cls, "decimal", "Decimal"):
+            # CPython stores large coefficients out of line and includes
+            # their allocation in the decimal's own size.
+            if obj.__sizeof__() > 4096:
+                truncated = True
+                return "<large decimal>"
+            return clip(str(obj))
+        if cls is complex or any(_loaded_type(cls, *pair) for pair in _TEXT_TYPES):
+            return clip(str(obj))
+        if __name__ == "__main__":
+            # The isolated stdlib worker permits only reviewed operations.
+            return clip(re.sub(r" at 0x[0-9a-fA-F]+>", ">", str(obj)))
+        truncated = True
+        return clip(f"<{name}>")
 
     result = visit(value)
     display = (
@@ -196,7 +379,7 @@ def _present(value):
         else json.dumps(result, ensure_ascii=False, indent=2)
     )
     reply = {"result": result, "display": display, "truncated": truncated}
-    if isinstance(value, (bytes, bytearray)):
+    if type(value) is bytes or type(value) is bytearray:
         reply["bytes"] = {"length": len(value), "hex": value[:1024].hex()}
         try:
             reply["bytes"]["utf8"] = value[:1024].decode("utf-8")
