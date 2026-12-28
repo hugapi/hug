@@ -37,6 +37,14 @@ class ExplorerSessionTests(unittest.TestCase):
             self.assertIn("error", session.respond(message))
         self.assertIn("error", session.respond(dict(message, approval="once")))
         workspace.request.assert_not_called()
+        for op in ("call", "invoke"):
+            for revision in (None, "", False):
+                unbound = dict(call, op=op, approval="once", revision=revision)
+                response = session.respond(dict(message, request=unbound))
+                self.assertFalse(response["ok"])
+                self.assertIn("Load the current inputs", response["error"])
+        workspace.request.assert_not_called()
+        call["revision"] = "reviewed"
         self.assertEqual(session.respond(message)["error"], "Approve first")
         workspace.request.assert_called_once_with(call)
         explorer.request.assert_called_once_with({"action": "inventory"})

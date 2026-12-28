@@ -95,6 +95,16 @@ class _Session:
                         or not isinstance(request, dict)
                     ):
                         return {"error": "Open a local object workspace first."}
+                    # Graphical calls always start from a described selection.
+                    # The owning worker rechecks the exact callable or overload.
+                    if request.get("op") in ("call", "invoke") and (
+                        not isinstance(request.get("revision"), str)
+                        or not request["revision"]
+                    ):
+                        return {
+                            "ok": False,
+                            "error": "Load the current inputs and review the call again.",
+                        }
                     reply = self.workspace.request(request)
                     if request.get("op") == "save_function" and "saved" in reply:
                         self.launcher.remember(reply["saved"], request.get("name"))
