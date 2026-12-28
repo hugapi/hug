@@ -45,10 +45,20 @@ def returns(*, _actor):
 """
 
 
-def review(page, name, part, host="Browser"):
+def review(page, name, part, host="Browser", *, compare=False):
     address = "0.1.1" if name == "desk" else "0.2.1"
     label = "Run from component " + address
-    if part:
+    if compare:
+        click(page, "Compare page sizes")
+        label_part = part.replace("/", " ")
+        pick(
+            page,
+            "Select layer",
+            f"{label_part} · note_form › form save_note · {address}",
+        )
+        click(page, "Show in page")
+        label += " · " + label_part
+    elif part:
         pick(
             page,
             "Run focus ·",
@@ -100,7 +110,7 @@ def exercise(root, browser, start):
                 "Run from component 0.1" if name == "desk" else "Run from component 0.2"
             )
             expect(button(page, outer)).to_be_enabled()
-            review(page, name, part)
+            review(page, name, part, compare=part == "field/note")
             assert set(root.iterdir()) == {source}
             if name == "desk" and part == "field/note":
                 source.write_text(SOURCE.replace('key="note"', 'key="changed"'))

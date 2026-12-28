@@ -34,8 +34,8 @@ def details(book_id: int):
 """
 
 
-def review(page, surface, *, malformed=False):
-    click(page, "Run app")
+def review(page, surface, *, malformed=False, trigger="Run app", focus=None):
+    click(page, trigger)
     field = page.get_by_role("textbox", name=FIELD)
     field.click()
     expect(field).to_be_focused()
@@ -60,13 +60,27 @@ def review(page, surface, *, malformed=False):
     assert data["route"] == BOUND and data["page_template"] == TEMPLATE
     assert data["page_parameter"] == "book_id" and data["page_param"] == "7"
     assert data["sign_in"] is False
+    assert data.get("focus_node") == focus
+    if focus is not None:
+        info = data["page_context"]["focus"]
+        if focus == "0.0":
+            assert info["kind"] == "heading"
+        else:
+            assert (
+                info["kind"] == "form"
+                and info["key"] == "review"
+                and info["target"] == "annotate"
+            )
+            _, _, suffix = focus.partition("/")
+            assert info.get("part") == (suffix.split("/")[0] or None)
+            assert info.get("field") == ("note" if suffix == "field/note" else None)
     expect(button(page, "Trust and run")).to_be_enabled()
     prompt = page.get_by_role("alertdialog").aria_snapshot()
     assert TEMPLATE in prompt and "book_id = 7" in prompt and BOUND in prompt
     return data["approval"]
 
 
-def inspect(page, running, root):
+def inspect(page, running, root, *, title="Book details", target=None):
     origin = urlsplit(running["url"])
     assert origin.scheme == "http" and origin.hostname == "127.0.0.1"
     assert origin.port and origin.netloc != urlsplit(page.url).netloc
@@ -91,10 +105,16 @@ def inspect(page, running, root):
         try:
             app.wait_for_load_state()
             assert urlsplit(app.url).netloc == origin.netloc
-            expect(
-                app.get_by_role("heading", name="Book details", exact=True)
-            ).to_be_attached(timeout=14000)
+            expect(app.get_by_role("heading", name=title, exact=True)).to_be_attached(
+                timeout=14000
+            )
             expect(app.get_by_text("7", exact=True).first).to_be_attached()
+            if target:
+                role, label = target
+                if role:
+                    expect(app.get_by_role(role, name=label)).to_be_focused()
+                else:
+                    expect(app.locator("flt-semantics:focus")).to_contain_text(label)
             assert (root / "loaded").is_file() and not blocked
         finally:
             app.close()
