@@ -6,7 +6,7 @@ import sys
 from pathlib import Path
 
 from ._fixture_files import FileFixtureError
-from ._fixtures import _ADAPTERS, _check, _ready, prepared
+from ._fixtures import _ADAPTERS, AdapterFailure, _check, _ready, prepared
 from ._requirements import verify
 from ._worker import _handshake
 
@@ -41,8 +41,8 @@ def run(path, name, cli, number, adapter, revision, metadata):
                 file=sys.stderr,
             )
             return 2
-    if adapter in ("native", "browser") and not _ready(adapter):
-        extra = "app" if adapter == "native" else "browser"
+    if adapter in ("native", "browser", "mcp") and not _ready(adapter):
+        extra = "app" if adapter == "native" else adapter
         print(
             f"Check the installed hug[{extra}] runtime before retrying.",
             file=sys.stderr,
@@ -50,7 +50,7 @@ def run(path, name, cli, number, adapter, revision, metadata):
         return 2
     try:
         passed = _check(cli, source, name, adapter, case, presentation)
-    except (OSError, ValueError, subprocess.TimeoutExpired):
+    except (AdapterFailure, OSError, ValueError, subprocess.TimeoutExpired):
         passed = False
     print(
         json.dumps({"version": 1, "case": index, "adapter": adapter, "passed": passed})
