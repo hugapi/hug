@@ -13,7 +13,8 @@ use ruff_python_ast::Stmt;
 use ruff_text_size::Ranged;
 use std::path::Path;
 
-const GROUP: &str = "Select a nested, unkeyed row or column of literal headings and text.";
+const GROUP: &str =
+    "Select a nested, unkeyed row or column of literal headings, text, links or images.";
 const VERIFY: &str =
     "Cannot verify the new helper and its single use. Check the layout and module exports.";
 
@@ -38,6 +39,7 @@ fn display(node: &LayoutNode) -> bool {
                 && !node.children.is_empty()
                 && node.children.iter().all(display)
         }
+        "link" | "image" => true,
         "heading" | "text" => node.properties.contains_key("text"),
         _ => false,
     }
@@ -135,13 +137,15 @@ fn propose(
     if !same(&expected, &revised.root, None) {
         return Err(VERIFY.into());
     }
+    let mut review = vec![format!(
+        "Replace the display group at {page}{node:?} with {call}. \
+             The new helper is discoverable by its public name. \
+             Check that its contents may be shared. No route is added."
+    )];
+    crate::links::review_display(files, path, &section.root, &mut review)?;
     Ok(Proposal {
         files: Workspace::from([(path.into(), updated)]),
         pages: catalog.pages,
-        review: vec![format!(
-            "Replace the display group at {page}{node:?} with {call}. \
-             The new helper is discoverable by its public name. \
-             Check that its contents may be shared. No route is added."
-        )],
+        review,
     })
 }

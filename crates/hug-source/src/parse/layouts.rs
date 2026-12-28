@@ -1317,13 +1317,36 @@ def account(*, _actor):
     }
 
     #[test]
-    fn links_do_not_extend_the_reusable_section_vocabulary() {
-        let text = "import hug\ndef menu(): return hug.column(hug.link('Home', '/'))\n@hug.page('/')\ndef home(): return hug.column(menu(), hug.link('Home', '/'))";
-        let catalog = section_catalog(Path::new("app.py"), text, &BTreeMap::new()).unwrap();
-        assert!(catalog.sections.is_empty());
-        let entries = &catalog.pages[0].root.children;
-        assert_eq!(entries[0].kind, "opaque");
-        assert_eq!(entries[1].kind, "link");
+    fn reusable_media_keeps_literal_intent_and_rejects_dynamic_children() {
+        let text = r#"import hug
+def menu(*, title: str):
+    return hug.column(hug.heading(title), hug.row(hug.image('/assets/map.png', alt='Map'), hug.link('Home', '/')))
+@hug.page('/')
+def home(): return hug.column(menu(title='Visit'), hug.link('Home', '/'))"#;
+        let inspect =
+            |source: &str| section_catalog(Path::new("app.py"), source, &BTreeMap::new()).unwrap();
+        let catalog = inspect(text);
+        let menu = &catalog.sections[0];
+        let row = &menu.root.children[1];
+        assert_eq!(row.children[0].properties["alt"].value, "Map");
+        assert_eq!(row.children[1].properties["path"].value, "/");
+        assert_eq!(menu.uses.len(), 1);
+        assert_eq!(catalog.pages[0].root.children[0].kind, "section");
+        assert_eq!(
+            inspect(&text.replace("alt='Map'", "alt=''")).sections.len(),
+            1
+        );
+        for (literal, unsupported) in [
+            ("alt='Map'", "alt=title"),
+            (", alt='Map'", ""),
+            ("'/assets/map.png'", "image_path()"),
+            ("'Home', '/'", "'Home', destination()"),
+            ("'Home', '/'", "'Home', 'https://example.org'"),
+        ] {
+            let changed = inspect(&text.replacen(literal, unsupported, 1));
+            assert!(changed.sections.is_empty(), "{unsupported}");
+            assert_eq!(changed.pages[0].root.children[0].kind, "opaque");
+        }
     }
 
     #[test]

@@ -262,6 +262,7 @@ fn propose(
     {
         return Err(VERIFY.into());
     }
+    crate::links::review_display(files, path, &result.helper.root, &mut review)?;
     review.insert(
         0,
         format!("{message} Check the original locations and any uses outside the supplied Python files."),
