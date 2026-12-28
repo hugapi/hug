@@ -1,5 +1,5 @@
 //! Rebuild the saved placements before copying a reader into a public page.
-//! Automatic siblings, passive snapshots and target-specific projections stay local.
+//! Automatic siblings and target-specific projections stay local.
 use super::{connected, Component, Intent, Snapshot, Transaction, Workspace, STALE};
 use crate::editor::adaptive::canvas;
 use hug_source::adaptive::{
@@ -15,38 +15,48 @@ pub struct Promotion {
     revision: String,
 }
 
-const PLAIN: &str = "Copy one visible plain form and its unfiltered list reader with an explicit hug.refresh connection. Reset presentation overrides first.";
+const PLAIN: &str = "Copy one visible plain form and its unfiltered list reader with a single verified writer. Reset presentation overrides first.";
 const CHANGED: &str =
     "The page no longer matches the saved canvas. Reopen the module before copying.";
 
-// Only literal groups can be nested. Neither a tool nor a styled container
-// can disappear inside a copied section.
-fn matches_block(block: &Block, node: &Component) -> bool {
-    let plain = Block {
-        id: block.id.clone(),
-        kind: block.kind.clone(),
-        target: block.target.clone(),
-        text: block.text.clone(),
-        children: block.children.clone(),
-        ..Block::default()
-    };
-    if *block != plain {
-        return false;
+// Match the tree before checking the pair. Flattening first would allow a
+// request to move, reorder or omit children of the saved layout.
+fn match_tree<'a>(
+    blocks: &[Block],
+    nodes: &'a [Component],
+    tools: &mut Vec<&'a Component>,
+) -> Result<(), String> {
+    if blocks.len() != nodes.len() {
+        return Err(CHANGED.into());
     }
-    match (block.kind.as_str(), node) {
-        ("heading", Component::Heading { text, level: 1 }) | ("text", Component::Text { text }) => {
-            block.text.as_ref() == Some(text)
+    for (block, node) in blocks.iter().zip(nodes) {
+        let plain = Block {
+            id: block.id.clone(),
+            kind: block.kind.clone(),
+            target: block.target.clone(),
+            text: block.text.clone(),
+            children: block.children.clone(),
+            ..Block::default()
+        };
+        if *block != plain {
+            return Err(PLAIN.into());
         }
-        ("column", Component::Column { children }) | ("row", Component::Row { children }) => {
-            children.len() == block.children.len()
-                && block
-                    .children
-                    .iter()
-                    .zip(children)
-                    .all(|(b, n)| matches_block(b, n))
+        match (block.kind.as_str(), node) {
+            ("heading", Component::Heading { text, level: 1 })
+            | ("text", Component::Text { text })
+                if block.text.as_ref() == Some(text) => {}
+            ("column", Component::Column { children }) | ("row", Component::Row { children }) => {
+                match_tree(&block.children, children, tools)?
+            }
+            ("tool", Component::Form { target, .. } | Component::Table { target, .. })
+                if block.target.as_ref() == Some(&format!("{}:{}", target.path, target.name)) =>
+            {
+                tools.push(node)
+            }
+            _ => return Err(CHANGED.into()),
         }
-        _ => false,
     }
+    Ok(())
 }
 
 impl Promotion {
@@ -86,31 +96,19 @@ impl Promotion {
         else {
             return Err(PLAIN.into());
         };
-        if children.len() != design.blocks.len() {
-            return Err(CHANGED.into());
-        }
+        let mut tools = Vec::new();
+        match_tree(&design.blocks, children, &mut tools)?;
+        let shown = |name: &String| visible.iter().any(|s| s.names.contains(name));
         let mut writer = None;
         let mut reader = None;
-        for (block, node) in design.blocks.iter().zip(children) {
-            if block.kind != "tool" {
-                if !matches_block(block, node) {
-                    return Err(CHANGED.into());
-                }
-                continue;
-            }
+        for node in tools {
             let target = match node {
                 Component::Form { target, .. } | Component::Table { target, .. } => target,
                 _ => return Err(CHANGED.into()),
             };
             let id = format!("{scope}:{}", target.name);
-            let plain = Block {
-                id: block.id.clone(),
-                kind: "tool".into(),
-                target: Some(id.clone()),
-                ..Block::default()
-            };
-            if block != &plain
-                || !visible.iter().any(|s| s.names.contains(&target.name))
+            if target.path != *scope
+                || !shown(&target.name)
                 || design.results.contains_key(&id)
                 || design.result_sources.contains_key(&id)
                 || design.prefills.contains_key(&id)
@@ -164,7 +162,6 @@ impl Promotion {
                     let rows = symbol.display_rows().ok_or(PLAIN)?;
                     if !symbol.fields.is_empty()
                         || rows.page_size.is_some()
-                        || rows.after.len() != 1
                         || description
                             .results
                             .get(&id)
@@ -172,7 +169,19 @@ impl Promotion {
                     {
                         return Err(PLAIN.into());
                     }
-                    reader = Some((&rows.after[0], binding));
+                    let linked = match rows.after.as_slice() {
+                        [name] => name,
+                        [] => {
+                            let mut candidates = rows.passive_after.iter().filter(|n| shown(n));
+                            let name = candidates.next().ok_or(PLAIN)?;
+                            if candidates.next().is_some() {
+                                return Err(PLAIN.into());
+                            }
+                            name
+                        }
+                        _ => return Err(PLAIN.into()),
+                    };
+                    reader = Some((linked, binding));
                 }
                 _ => return Err(PLAIN.into()),
             }
@@ -256,6 +265,123 @@ focus_on_success = "title"
              "columns":["title","count"],"page_size":20,"refresh_on":"save_form"}
           ]}}});
         (folder, project, request)
+    }
+
+    const NESTED: &str = r#"[visual."parts.py"]
+version = 1
+blocks = [
+  {kind="heading", id="heading", text="Workshop"},
+  {kind="row", id="pair", children=[
+    {kind="column", id="left", children=[{kind="tool", id="entry", target="parts.py:save"}]},
+    {kind="tool", id="list", target="parts.py:recent"},
+  ]},
+]
+"#;
+
+    fn nested(source: &str, layout: &str) -> (tempfile::TempDir, Project, Value) {
+        let (folder, project, mut request) = fixture(source, layout);
+        let children = &mut request["intent"]["root"]["children"];
+        let mut form = children[1].clone();
+        form["clear_on_success"] = json!([]);
+        form["focus_on_success"] = Value::Null;
+        *children = json!([children[0], {"kind":"row","children":[
+            {"kind":"column","children":[form]},children[2]
+        ]}]);
+        (folder, project, request)
+    }
+
+    fn passive() -> String {
+        SOURCE
+            .replace("hug.refresh(recent, after=save)", "")
+            .replace(
+                "def save(title: str) -> str:\n    return title",
+                "_items: list[Entry] = []\n\ndef save(entry: Entry):\n    _items.append(entry)",
+            )
+            .replace("raise RuntimeError('unexpected read')", "return _items")
+    }
+
+    #[test]
+    fn nested_pair_opens_only_after_review_and_discloses_the_change_to_a_call() {
+        for (source, snapshot) in [(passive(), true), (SOURCE.into(), false)] {
+            let (_folder, project, mut request) = nested(&source, NESTED);
+            let app = project.root.join("app.py");
+            let preview = api(&project, request.clone()).unwrap();
+            let row = &preview["page"]["root"]["children"][1];
+            assert_eq!(row["kind"], "row");
+            assert_eq!(row["children"][0]["children"][0]["target"], "save");
+            assert_eq!(row["children"][1]["target"], "recent");
+            request["mode"] = json!("review");
+            let review = api(&project, request.clone()).unwrap();
+            let notes = review["review"].to_string();
+            assert_eq!(notes.contains("passive snapshot"), snapshot);
+            assert_eq!(notes.contains("beginning of the returned list"), snapshot);
+            assert!(notes.contains("Opening / automatically calls parts.py:recent"));
+            assert!(notes.contains("Read again after save_form succeeds."));
+            assert!(!app.exists());
+            request["mode"] = json!("save");
+            request["digest"] = review["digest"].clone();
+            assert!(api(&project, request.clone()).is_err());
+            request["acknowledged"] = json!(true);
+            let layout = project.root.join("hug.layout.toml");
+            fs::write(&layout, NESTED.replace("pair", "changed")).unwrap();
+            assert!(api(&project, request.clone()).is_err());
+            assert!(!app.exists());
+            fs::write(&layout, NESTED).unwrap();
+            api(&project, request).unwrap();
+            let reopened = Project::file(&app).unwrap().open_target(0).unwrap();
+            let table = &reopened["page"]["root"]["children"][1]["children"][1];
+            assert_eq!(
+                table["properties"]["refresh_on"]["value"],
+                "save_form.success"
+            );
+            assert_eq!(
+                fs::read_to_string(project.root.join("parts.py")).unwrap(),
+                source
+            );
+            assert!(!project.root.join("parts.imported").exists());
+        }
+    }
+
+    #[test]
+    fn passive_requires_one_visible_match_and_preserves_exact_tree_and_columns() {
+        let source = passive();
+        for bad in [
+            source.replace("return _items", "return list(_items)"),
+            source.replace("= []", "= list()"),
+            source.replace("def other(title: str)", "def other(entry: Entry)"),
+            source.replace("def save(entry: Entry)", "def save(entry: str)"),
+        ] {
+            let (_folder, project, request) = nested(&bad, NESTED);
+            assert!(api(&project, request).is_err(), "{bad}");
+        }
+        let two = source.replace("def other(title: str)", "def other(entry: Entry)");
+        let curated = NESTED.replace(
+            "blocks =",
+            "members=['parts.py:save','parts.py:recent']\nblocks =",
+        );
+        let (_folder, project, request) = nested(&two, &curated);
+        api(&project, request.clone()).unwrap();
+        for (key, value) in [
+            ("/intent/root/children/1/kind", json!("column")),
+            ("/intent/root/children/1/children/0/kind", json!("row")),
+            (
+                "/intent/root/children/1/children/1/columns",
+                json!(["count", "title"]),
+            ),
+            ("/intent/root/children/1/children/1/refresh_on", Value::Null),
+        ] {
+            let mut bad = request.clone();
+            *bad.pointer_mut(key).unwrap() = value;
+            assert!(api(&project, bad).is_err(), "{key}");
+        }
+        for bad in [
+            curated.replace("parts.py:save','", "parts.py:other','"),
+            curated.replace("id=\"pair\"", "id=\"pair\", padding=5"),
+            format!("{curated}[visual.'parts.py'.results.'parts.py:recent'.wide]\nkind='cards'\n"),
+        ] {
+            let (_folder, project, request) = nested(&source, &bad);
+            assert!(api(&project, request).is_err(), "{bad}");
+        }
     }
 
     #[test]

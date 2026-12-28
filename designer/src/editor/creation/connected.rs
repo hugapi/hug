@@ -139,6 +139,13 @@ pub(super) fn review_placements<'a>(
                             "Choose only declared public scalar columns for the table.".into()
                         );
                     }
+                    if promoted
+                        && symbol.display_rows().is_some_and(|rows| {
+                            rows.after.is_empty() && !rows.passive_after.is_empty()
+                        })
+                    {
+                        review.push(format!("The module can show a passive snapshot without calling {location}. The new public page calls that function on opening and after a successful submission. Check its effects. The table starts at the beginning of the returned list instead of showing the last entries first."));
+                    }
                     let mut note = format!("Opening {route} automatically calls {location} for this public table. Anyone can see {}.", columns.join(", "));
                     if let Some(binding) = refresh_on {
                         note.push_str(&format!(" Read again after {binding} succeeds."));
