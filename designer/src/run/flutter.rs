@@ -214,7 +214,9 @@ mod tests {
         let mut cmd = Command::new("hug");
         prefix(&mut cmd, false).unwrap();
         let tree = serde_json::json!({"kind":"column","children":[{},{"kind":"heading"}]});
-        let location = super::super::focus::placement(&tree, "0.1").unwrap();
+        let location =
+            super::super::focus::placement(&serde_json::json!({"page":{"root":tree}}), "0.1")
+                .unwrap();
         page.append(&mut cmd, "/review", true, Some(&location), None);
         assert!(cmd.get_args().eq([
             "web",

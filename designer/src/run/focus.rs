@@ -131,6 +131,10 @@ enum Part {
 }
 
 impl Placement {
+    pub(super) fn in_scope(&self, sections: &std::collections::BTreeSet<String>) -> bool {
+        self.kind != "form" || self.section.as_ref().is_none_or(|s| sections.contains(s))
+    }
+
     pub(super) fn append(&self, cmd: &mut Command) {
         cmd.args(["--focus-node", &self.address]);
         match &self.part {
@@ -185,7 +189,7 @@ fn supported_input(input: &Value) -> bool {
     }
 }
 
-fn form_part(node: &Value, suffix: &str) -> Result<Part, String> {
+fn form_part(node: &Value, suffix: Option<&str>) -> Result<Option<Part>, String> {
     const CHOOSE: &str =
         "Reopen the page and choose a visible input, action or result on a supported form.";
     let inputs = node["preview_inputs"].as_array().ok_or(CHOOSE)?;
@@ -202,23 +206,100 @@ fn form_part(node: &Value, suffix: &str) -> Result<Part, String> {
         return Err(CHOOSE.into());
     }
     match suffix {
-        "action" => Ok(Part::Action),
-        "result" => Ok(Part::Result),
-        _ => {
+        None => Ok(None),
+        Some("action") => Ok(Some(Part::Action)),
+        Some("result") => Ok(Some(Part::Result)),
+        Some(suffix) => {
             let field = suffix
                 .strip_prefix("field/")
                 .filter(|s| names.iter().any(|name| name == *s))
                 .ok_or(CHOOSE)?;
-            Ok(Part::Field(field.into()))
+            Ok(Some(Part::Field(field.into())))
         }
     }
 }
 
-pub(super) fn placement(root: &Value, location: &str) -> Result<Placement, String> {
+// A shared writer lives under its helper's column at runtime. Keep that
+// expanded address out of the editable tree, which represents the call.
+fn shared_form<'a>(
+    doc: &'a Value,
+    call: &Value,
+    path: &[usize],
+) -> Result<(&'a Value, String), String> {
+    let name = call["properties"]["section"]["value"]
+        .as_str()
+        .ok_or(STALE)?;
+    let mut definitions = doc["sections"]
+        .as_array()
+        .ok_or(STALE)?
+        .iter()
+        .filter(|s| s["name"] == name);
+    let section = definitions.next().ok_or(STALE)?;
+    let writer = &section["writer"];
+    let (index, parent) = path.split_last().ok_or(STALE)?;
+    let child = &section["root"]["children"][*index];
+    let parent = serde_json::json!(parent);
+    if definitions.next().is_some()
+        || writer["node"] != serde_json::json!([index])
+        || !section["uses"].as_array().is_some_and(|uses| {
+            uses.iter()
+                .any(|u| u["page"] == doc["name"] && u["path"] == parent)
+        })
+        || child["target"] != writer["target"]
+        || !child["properties"]["key"]["value"]
+            .as_str()
+            .is_some_and(hug_source::valid_component_key)
+    {
+        return Err(STALE.into());
+    }
+    if doc.get("actor").is_some() {
+        let path = serde_json::json!(path);
+        if !doc["controls"].as_array().is_some_and(|controls| {
+            controls.iter().any(|c| {
+                c["node"] == path
+                    && c["kind"] == "form"
+                    && ["target", "path", "line", "receives_actor"]
+                        .iter()
+                        .all(|field| c[*field] == writer[*field])
+            })
+        }) {
+            return Err(STALE.into());
+        }
+    } else if writer["receives_actor"] != false {
+        return Err(STALE.into());
+    }
+    Ok((child, name.into()))
+}
+
+pub(super) fn placement(doc: &Value, location: &str) -> Result<Placement, String> {
+    let root = &doc["page"]["root"];
     let (address, suffix) = location
         .split_once('/')
         .map_or((location, None), |(a, s)| (a, Some(s)));
-    let node = page(root, address)?;
+    let indices = page_indices(address)?;
+    let mut node = root;
+    let mut helper = None;
+    for (depth, &index) in indices.iter().enumerate() {
+        if node["kind"] == "form_section" {
+            if depth + 1 != indices.len() {
+                return Err(STALE.into());
+            }
+            let (form, name) = shared_form(doc, node, &indices)?;
+            node = form;
+            helper = Some(name);
+        } else {
+            node = node["children"].get(index).ok_or(STALE)?;
+        }
+    }
+    if matches!(node["kind"].as_str(), None | Some("opaque")) {
+        return Err("Choose a visible component on the saved page.".into());
+    }
+    // Even whole-form focus requires a fully projected shared writer.
+    let part = if helper.is_some() || suffix.is_some() {
+        form_part(node, suffix)?
+    } else {
+        None
+    };
     // Never echo defaults, examples, page content or provider values.
     let text = |value: &Value| value.as_str().map(str::to_owned);
     Ok(Placement {
@@ -227,15 +308,13 @@ pub(super) fn placement(root: &Value, location: &str) -> Result<Placement, Strin
         target: text(&node["target"]),
         binding: text(&node["binding"]),
         key: text(&node["properties"]["key"]["value"]),
-        section: text(&node["properties"]["section"]["value"]),
-        part: suffix.map(|s| form_part(node, s)).transpose()?,
+        section: helper.or_else(|| text(&node["properties"]["section"]["value"])),
+        part,
     })
 }
 
-fn page<'a>(
-    mut root: &'a serde_json::Value,
-    address: &str,
-) -> Result<&'a serde_json::Value, String> {
+fn page_indices(address: &str) -> Result<Vec<usize>, String> {
+    let mut indices = Vec::new();
     let mut parts = address.split('.');
     if parts.next() != Some("0") {
         return Err(STALE.into());
@@ -249,16 +328,17 @@ fn page<'a>(
         if index.to_string() != part {
             return Err(STALE.into());
         }
-        root = root["children"].get(index).ok_or(STALE)?;
+        indices.push(index);
     }
-    if matches!(root["kind"].as_str(), None | Some("opaque")) {
-        return Err("Choose a visible component on the saved page.".into());
-    }
-    Ok(root)
+    Ok(indices)
 }
+
 #[test]
 fn page_focus_requires_a_known_canonical_position() {
     let tree = serde_json::json!({"kind":"column","children":[{"kind":"form"},{"kind":"opaque"}]});
+    let page = |root: &Value, location: &str| {
+        placement(&serde_json::json!({"page":{"root":root}}), location)
+    };
     for path in ["0", "0.0"] {
         assert!(page(&tree, path).is_ok());
     }
@@ -276,6 +356,8 @@ fn page_focus_requires_a_known_canonical_position() {
 #[test]
 fn refuse_individual_targets_on_incomplete_or_indirect_forms() {
     use serde_json::json;
+    let placement =
+        |root: &Value, location: &str| placement(&json!({"page":{"root":root}}), location);
     let mut form = json!({"kind":"form", "target":"store", "fields":["note"], "preview_inputs":[{"name":"note", "control":"text"}]});
     for patch in [
         json!({"kind":"form_section"}),

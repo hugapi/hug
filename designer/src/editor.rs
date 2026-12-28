@@ -550,6 +550,11 @@ impl Project {
                     &revision,
                     surface,
                     crate::run::Local {
+                        sections: focus_node
+                            .as_ref()
+                            .map(|_| self.visible_sections(&t))
+                            .transpose()?
+                            .unwrap_or_default(),
                         page_param,
                         focus_node,
                         root: self.scope.recursive().then_some(self.root.as_path()),

@@ -82,7 +82,7 @@ pub(super) fn page_context(
     hug_author::routes::check_page(bound, &claims).map_err(|_| PAGE)?;
     let root = &opened["page"]["root"];
     let focus = address
-        .map(|location| super::focus::placement(root, location))
+        .map(|location| super::focus::placement(&opened, location))
         .transpose()?;
     Ok(PageContext {
         revision: opened["revision"].as_str().ok_or(STALE)?.to_owned(),
@@ -247,6 +247,128 @@ def home(*, _actor):
         assert!(review().is_err());
         fs::write(&file, source.replace("{'_actor': member}", "unknown")).unwrap();
         assert!(review().is_err());
+    }
+
+    #[test]
+    fn keyed_section_writer_focus_is_relative_to_one_verified_call() {
+        use serde_json::json;
+        let dir = tempfile::tempdir().unwrap();
+        let file = dir.path().canonicalize().unwrap().join("desk.py");
+        let app = r#"import hug
+raise RuntimeError('never import')
+def identify(request) -> str: raise PermissionError
+def send(note: str, *, _actor: str) -> str: return note
+
+def notes(*, title: str):
+    return hug.column(hug.heading(title), hug.form(send, key="message"))
+
+@hug.page("/desk", provide={"_actor": identify})
+def desk(*, _actor):
+    return hug.column(notes(title="Report"))
+
+@hug.page("/returns", provide={"_actor": identify})
+def returns(*, _actor):
+    return hug.column(hug.text("private-canary"), notes(title="Notify"), key="returning")
+"#;
+        fs::write(&file, app).unwrap();
+        let review = |address: &str| {
+            page_context(
+                &file,
+                "returns",
+                "/returns",
+                &Snapshot::read(&file).unwrap(),
+                Some(address),
+                None,
+            )
+        };
+        let field = review("0.1.1/field/note").unwrap();
+        let data = json!(field);
+        assert_eq!(data["actor"]["name"], "identify");
+        assert_eq!(
+            data["focus"],
+            json!({"kind":"form","target":"send","binding":null,"key":"message","section":"notes","part":"field","field":"note"})
+        );
+        assert!(!data.to_string().contains("canary"));
+        let snapshot = Snapshot::read(&file).unwrap();
+        let other = page_context(
+            &file,
+            "desk",
+            "/desk",
+            &snapshot,
+            Some("0.0.1/field/note"),
+            None,
+        )
+        .unwrap();
+        assert_ne!(other.focus, field.focus);
+        assert!(page_context(
+            &file,
+            "desk",
+            "/desk",
+            &snapshot,
+            Some("0.1.1/field/note"),
+            None
+        )
+        .is_err());
+        let doc = pages::describe(&file, "returns", &snapshot)
+            .unwrap()
+            .unwrap();
+        assert_eq!(doc["page"]["root"]["children"][1]["kind"], "form_section");
+        assert_eq!(doc["sections"][0]["writer"]["node"], json!([1]));
+        let outer = review("0.1").unwrap();
+        assert_eq!(json!(outer)["focus"]["kind"], "form_section");
+        for (address, flags) in [
+            ("0.1.1", vec![]),
+            ("0.1.1/action", vec!["--focus-action"]),
+            ("0.1.1/result", vec!["--focus-result"]),
+            ("0.1.1/field/note", vec!["--focus-field", "note"]),
+        ] {
+            let focus = review(address).unwrap().focus.unwrap();
+            assert!(!focus.in_scope(&Default::default()));
+            assert!(focus.in_scope(&["notes".to_owned()].into()));
+            let mut cmd = Command::new("hug");
+            focus.append(&mut cmd);
+            assert!(cmd
+                .get_args()
+                .eq(["--focus-node", "0.1.1"].into_iter().chain(flags)));
+        }
+        for bad in [
+            "0.1/action",
+            "0.1.0",
+            "0.1.01",
+            "0.1.2/result",
+            "0.1.1.1/action",
+            "0.1.1/field/_actor",
+            "0.1.1/field/missing",
+            "0.0.1",
+        ] {
+            assert!(review(bad).is_err(), "{bad}");
+        }
+        fs::write(&file, app.replace("message", "changed")).unwrap();
+        assert_ne!(field, review("0.1.1/field/note").unwrap());
+        assert!(page_context(
+            &file,
+            "returns",
+            "/returns",
+            &snapshot,
+            Some("0.1.1/field/note"),
+            None
+        )
+        .is_err());
+        for bad in [
+            app.replace(", key=\"message\"", ""),
+            app.replace("note: str", "other: str"),
+            app.replace("hug.heading(title)", "unknown(title)"),
+            app.replace("provide={\"_actor\": identify}", "provide=unknown"),
+        ] {
+            fs::write(&file, bad).unwrap();
+            assert!(review("0.1.1/field/note").is_err());
+        }
+        let public = app
+            .replace(", *, _actor: str", "")
+            .replace(", provide={\"_actor\": identify}", "")
+            .replace("(*, _actor)", "()");
+        fs::write(&file, public).unwrap();
+        assert!(review("0.1.1/field/note").unwrap().actor.is_none());
     }
 
     #[test]

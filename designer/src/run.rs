@@ -139,6 +139,7 @@ struct Review {
 
 #[derive(Default)]
 pub(crate) struct Local<'a> {
+    pub sections: std::collections::BTreeSet<String>,
     pub root: Option<&'a Path>,
     pub focus_node: Option<String>,
     pub page_param: Option<String>,
@@ -642,6 +643,7 @@ impl Runner {
     ) -> Result<Value, String> {
         let standalone = local.is_some();
         let Local {
+            sections,
             focus_node,
             root,
             page_param,
@@ -765,6 +767,13 @@ impl Runner {
                 focus_node.as_deref(),
                 page_param.as_deref(),
             )?;
+            if context
+                .focus
+                .as_ref()
+                .is_some_and(|p| !p.in_scope(&sections))
+            {
+                return Err("Open the full module to run a form inside a shared section.".into());
+            }
             if context.revision != revision {
                 return Err(STALE.into());
             }

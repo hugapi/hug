@@ -430,6 +430,9 @@ fn include_site(
                         let line = files.get(&control.path).and_then(|t| t.get(..control.definition.start))
                             .map(|prefix| 1 + prefix.bytes().filter(|c| *c == b'\n').count());
                         item[role] = json!({"target":control.target,"path":control.path,"line":line,"receives_actor":control.receives_actor});
+                        if role == "writer" {
+                            item[role]["node"] = json!(control.node);
+                        }
                     }
                     if let Some(help) = s.designer_help() {
                         item["help"] = json!(help);
