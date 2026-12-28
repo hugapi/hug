@@ -277,7 +277,7 @@ def _steps(target, ui):
             )
 
     code, catalog, stub, existing = snapshot()
-    if stub is not None and ui is None:
+    if stub is not None and not ui:
         print("Adjacent stub found. Use SUITE name to verify adapter contracts.")
     if code is None:
         raise Refused("Source disappeared. Start again.")
@@ -288,6 +288,8 @@ def _steps(target, ui):
         staged = root / companion.name
         projected = _example_suite.reviewed_source(code, name, stub)
         script.write_bytes(projected)
+        if stub is not None:
+            script.with_suffix(".pyi").write_bytes(stub)
         report = _validate(root, local, staged, _EMPTY if catalog is None else catalog)
         script.write_bytes(code)
         if _inspect(root, local)["fields"] != selected["fields"] or report["warnings"]:
@@ -325,7 +327,7 @@ def _steps(target, ui):
             label, inputs, expected = draft["name"], draft["inputs"], draft["expect"]
             suite = (
                 requested
-                or projected != code
+                or stub is not None
                 or isinstance(expected, (list, dict))
                 or any(f["type"] == "list[str]" for f in report["fields"])
             )

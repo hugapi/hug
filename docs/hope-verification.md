@@ -24,7 +24,7 @@ Receipts default to `target/hope/receipts`. They identify the checkout revision,
 actual file hashes, selected tests, interpreter, platform and observation time.
 An installed check also records digests of the installed code and CLI. A digest
 identifies the artifact exercised. Establish build provenance separately with
-the [candidate checks](../packaging/candidate.md). Rebuild after native changes.
+the candidate checks in `packaging/candidate.md`. Rebuild after native changes.
 Keep receipts local because commands can include absolute paths.
 
 Only pass `--verify` for a trusted checkout. The runner selects exact tests
@@ -51,7 +51,7 @@ A report is not a release gate.
    The terminal revision directly descends from 5604e05. The independent
    execution draft lives on a separate line of development.
    `python tools/hope_index.py ../HOPE 3f176a0 3b10d5d > proposed.json`
-2. Add a stable ID in [requirements.json](../tools/hope/requirements.json).
+2. Add a stable ID in `tools/hope/requirements.json`.
    Use the proposal key and exact section heading, a narrow observable promise,
    category, area, relevant source files, suite, specific test IDs and remaining
    limitations. Keep the ID through revisions. Split independent promises.
