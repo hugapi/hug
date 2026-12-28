@@ -25,7 +25,6 @@ class ShippingLabel:
 class SessionProjection(unittest.TestCase):
     def test_live_references_have_no_public_result_shape(self):
         from hug._objects import Ref
-
         from hug._projection import ProjectionError, compile_result
 
         marker = "fictional-reference"
@@ -140,3 +139,100 @@ class PublicTransports(unittest.TestCase):
 
         asyncio.run(exercise())
         self.check_calls()
+
+
+@unittest.skipUnless(
+    find_spec("hug") and find_spec("hug._objects"),
+    "requires installed Hug object sessions",
+)
+class OwnerBoundaries(unittest.TestCase):
+    def test_only_durable_keys_survive_reset_and_reopen(self):
+        from hug import store
+        from hug._objects import ObjectSession, Ref
+        from test_store_links import Project, tables
+
+        folder = self.enterContext(tempfile.TemporaryDirectory())
+        path = Path(folder) / "workshop.sqlite3"
+        projects, entries, entry = tables(store.sqlite(path))
+        key = projects.add(Project("Maple", "Sam"))
+        session = ObjectSession()
+        token = session.call("builtins", "int", [key], {}, approval="once")
+        self.assertEqual(session.value(token), key)
+        for value in (token, Ref(token)):
+            with self.assertRaises(ValueError) as failure:
+                entries.add(entry(value, "Sam"))
+            self.assertNotIn(token, str(failure.exception))
+        self.assertEqual(entries.count(), 0)
+        child = entries.add(entry(key, "Sam"))
+        previous = entries.get(child)
+        session.reset()
+        with self.assertRaises(ValueError):
+            session.value(token)
+        reopened, restored, _ = tables(store.sqlite(path))
+        self.assertEqual(reopened.get(key).record.title, "Maple")
+        self.assertEqual(restored.get(child).revision, previous.revision)
+        self.assertEqual(restored.get(child).record.project, key)
+
+    def test_worker_death_neither_retries_nor_restores_a_grant(self):
+        from hug._workspace import Workspace
+
+        worker = Workspace()
+        self.addCleanup(worker.close)
+        call = {
+            "op": "call",
+            "module": "datetime",
+            "name": "date",
+            "args": [2028, 2, 29],
+        }
+        first = worker.request(call | {"approval": "session"})
+        self.assertTrue(first["ok"], first)
+        token = first["result"]["token"]
+        process, _ = worker._worker
+        process.kill()
+        process.wait(timeout=5)
+        failed = worker.request(call)
+        self.assertFalse(failed["ok"])
+        self.assertIn("Nothing was retried", failed["error"])
+        self.assertEqual(worker.request({"op": "list"})["objects"], [])
+        self.assertFalse(worker.request({"op": "inspect", "token": token})["ok"])
+        self.assertFalse(worker.request(call)["ok"])
+        second = worker.request(call | {"approval": "once"})
+        self.assertTrue(second["ok"], second)
+        self.assertNotEqual(second["result"]["token"], token)
+
+    def test_export_alias_after_release_runs_without_hug(self):
+        import subprocess
+
+        from hug._objects import ObjectSession, Ref
+
+        session = ObjectSession()
+        original = session.call(
+            "collections",
+            "Counter",
+            [["red", "blue"]],
+            {},
+            approval="once",
+            label="counts",
+        )
+        alias = session.call(
+            "operator",
+            "getitem",
+            [[Ref(original)], 0],
+            {},
+            approval="once",
+            label="alias",
+        )
+        session.invoke(
+            original, "update", [["red"]], {}, approval="once", label="changed"
+        )
+        session.release(original)
+        session.invoke(alias, "most_common", [1], {}, approval="once", label="top")
+        source = session.source()
+        session.reset()
+        check = """
+assert alias is counts and changed is None
+assert top == [('red', 2)] and alias['blue'] == 1
+"""
+        subprocess.run(
+            [sys.executable, "-IS", "-c", source + check], check=True, timeout=5
+        )

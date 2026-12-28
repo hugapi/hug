@@ -3154,7 +3154,8 @@
     ],
     "suite": "checkout",
     "tests": [
-      "tests/test_hope_status.py::Evidence.test_manual_evidence_requires_retained_observation"
+      "tests/test_hope_status.py::Evidence.test_manual_evidence_requires_retained_observation",
+      "tests/test_hope_status.py::Evidence.test_render_receipt_is_not_a_manual_verdict"
     ],
     "gap": ""
   },
@@ -3507,6 +3508,800 @@
     "gap": ""
   },
   {
+    "id": "executable-hope-verification-integrity",
+    "hope": "executable-hope-verification",
+    "section": "Evidence contract",
+    "area": "Tooling",
+    "category": "draft",
+    "description": "Reject incomplete, inconsistent or malformed receipts while preserving the rest of the report.",
+    "source": [
+      "tools/hope_status.py"
+    ],
+    "suite": "checkout",
+    "tests": [
+      "tests/test_hope_status.py::Evidence.test_invalid_receipt_cannot_hide_report_or_imply_pass"
+    ],
+    "gap": ""
+  },
+  {
+    "id": "executable-hope-verification-scope",
+    "hope": "executable-hope-verification",
+    "section": "Evidence contract",
+    "area": "Tooling",
+    "category": "draft",
+    "description": "Detect changed promises before first verification and distinguish partial mapping from passing checks.",
+    "source": [
+      "tools/hope_status.py"
+    ],
+    "suite": "checkout",
+    "tests": [
+      "tests/test_hope_status.py::Evidence.test_unevaluated_mapping_and_partial_coverage_are_visible"
+    ],
+    "gap": ""
+  },
+  {
+    "id": "300-shipping",
+    "hope": "300",
+    "section": "The first five minutes",
+    "area": "Applications",
+    "category": "example",
+    "description": "Copy the documented ordinary shipping function and obtain the expected quote from its generated HTTP endpoint.",
+    "source": [
+      "docs/1.-first-steps.md",
+      "docs/troubleshooting.md",
+      "python/hug/_worker.py"
+    ],
+    "suite": "installed",
+    "tests": [
+      "tests/test_first_steps.py::FirstSteps.test_post_a_shipping_quote_with_only_python"
+    ],
+    "gap": "The browser and desktop onboarding journey is separate."
+  },
+  {
+    "id": "301-repair",
+    "hope": "301",
+    "section": "Make the machinery inspectable",
+    "area": "Authoring",
+    "category": "guidance",
+    "description": "Repair only a selected imported field, preserving comments and adjacent source. Refuse ambiguous renames.",
+    "source": [
+      "crates/hug-author/src/repair.rs"
+    ],
+    "suite": "rust",
+    "tests": [
+      "crates/hug-author/tests/repair.rs::imported_field_repair_preserves_other_literals_comments_and_line_endings",
+      "crates/hug-author/tests/repair.rs::no_guessing_between_unchanged_missing_ambiguous_or_unresolved_names"
+    ],
+    "gap": ""
+  },
+  {
+    "id": "302-protocol",
+    "hope": "302",
+    "section": "One workspace, two entry points",
+    "area": "Execution",
+    "category": "normative",
+    "description": "Stop incompatible CLI, Python and native extension pairs before importing application code.",
+    "source": [
+      "python/hug/_worker.py",
+      "crates/hug-cli/src/main.rs"
+    ],
+    "suite": "installed",
+    "tests": [
+      "tests/test_packaging.py::InstalledPackageTests.test_incompatible_worker_stops_before_import"
+    ],
+    "gap": ""
+  },
+  {
+    "id": "302-shutdown",
+    "hope": "302",
+    "section": "Reload and failure behavior",
+    "area": "Execution",
+    "category": "normative",
+    "description": "Interrupt an active worker or blocked import and reclaim the listener and child process.",
+    "source": [
+      "crates/hug-cli/src/main.rs",
+      "crates/hug-launch/src/lib.rs",
+      "python/hug/_worker.py"
+    ],
+    "suite": "installed",
+    "tests": [
+      "tests/test_worker_exit.py::WorkerExit.test_ctrl_c_reaps_active_worker_and_releases_listener",
+      "tests/test_worker_exit.py::WorkerExit.test_ctrl_c_reaps_worker_during_blocked_import_before_readiness"
+    ],
+    "gap": "POSIX process and signal behavior."
+  },
+  {
+    "id": "303-roots",
+    "hope": "303",
+    "section": "Loading is an explicit boundary",
+    "area": "Discovery",
+    "category": "normative",
+    "description": "Reject targets outside a reviewed project and invalidate the selection when a linked package would shadow its source.",
+    "source": [
+      "crates/hug-source/src/adaptive.rs"
+    ],
+    "suite": "rust",
+    "tests": [
+      "crates/hug-source/tests/adaptive_review.rs::reject_outside_roots_private_names_environment_and_ambiguous_packages",
+      "crates/hug-source/tests/adaptive_review.rs::decline_a_linked_package_that_would_shadow_the_selected_source"
+    ],
+    "gap": ""
+  },
+  {
+    "id": "304-receiver-order",
+    "hope": "304",
+    "section": "Binding rules",
+    "area": "Binding",
+    "category": "normative",
+    "description": "Keep required method operands ahead of optional constructor inputs, preserving both calls and explicit constructor options.",
+    "source": [
+      "python/hug/_explorer.py",
+      "python/hug/_library_cli.py",
+      "python/hug/_installed_call.py",
+      "python/hug/_library_service.py"
+    ],
+    "suite": "installed",
+    "tests": [
+      "tests/test_library_binding.py::LibraryBinding.test_minimum_call_agrees_across_form_cli_and_service",
+      "tests/test_library_binding.py::LibraryBinding.test_required_receiver_and_method_inputs_retain_their_own_order"
+    ],
+    "gap": ""
+  },
+  {
+    "id": "304-raw-selection",
+    "hope": "304",
+    "section": "What the plan knows",
+    "area": "Binding",
+    "category": "normative",
+    "description": "Review raw bare parameters before applying adjacent type evidence to a named form. Keep the merged controls without importing.",
+    "source": [
+      "crates/hug-cli/src/main.rs",
+      "crates/hug-source/src/parse.rs"
+    ],
+    "suite": "installed",
+    "tests": [
+      "tests/test_adjacent_consistency.py::AdjacentConsistency.test_named_form_reviews_raw_names_and_keeps_typed_controls"
+    ],
+    "gap": ""
+  },
+  {
+    "id": "306-correction",
+    "hope": "306",
+    "section": "Command behavior",
+    "area": "CLI",
+    "category": "normative",
+    "description": "Offer the supported flags and preserve a plain greeting through invalid argument correction.",
+    "source": [
+      "docs/first-minutes.md",
+      "tools/check_first_minutes.py",
+      "crates/hug-cli/src/main.rs",
+      "python/hug/_worker.py"
+    ],
+    "suite": "installed",
+    "tests": [
+      "tests/test_first_minutes.py::FirstMinutes.test_greeting_and_recovery"
+    ],
+    "gap": ""
+  },
+  {
+    "id": "306-completion",
+    "hope": "306",
+    "section": "Make the next action discoverable",
+    "area": "CLI",
+    "category": "normative",
+    "description": "Restrict completion to eligible targets for the selected launch mode without importing a library.",
+    "source": [
+      "crates/hug-cli/src/completion.rs"
+    ],
+    "suite": "installed",
+    "tests": [
+      "tests/test_completion.py::LaunchCompletion.test_interpreter_inventory_never_suggests_library_import",
+      "tests/test_completion.py::LaunchCompletion.test_targets_respect_launch_mode_and_export_rules"
+    ],
+    "gap": ""
+  },
+  {
+    "id": "307-posted-text",
+    "hope": "307",
+    "section": "Give a function a usable screen",
+    "area": "Browser",
+    "category": "normative",
+    "description": "Distinguish explicit text from omission on a selected web form and reject a rebound target.",
+    "source": [
+      "python/hug/_worker.py",
+      "crates/hug-cli/src/main.rs"
+    ],
+    "suite": "installed",
+    "tests": [
+      "tests/test_web_command.py::WebCommand.test_explicit_text_submission_is_distinct_from_omission",
+      "tests/test_web_command.py::WebCommand.test_named_text_selection_rejects_rebound_functions"
+    ],
+    "gap": "Loopback requests only."
+  },
+  {
+    "id": "308-assets",
+    "hope": "308",
+    "section": "Local pictures and page links",
+    "area": "Browser",
+    "category": "normative",
+    "description": "Publish only the named asset directory and refuse hidden, parent, linked and special files.",
+    "source": [
+      "python/hug/_worker.py",
+      "python/hug/_registry.py"
+    ],
+    "suite": "installed",
+    "tests": [
+      "tests/test_assets.py::AssetTests.test_only_the_named_directory_is_public_and_edits_are_immediate",
+      "tests/test_assets.py::AssetTests.test_missing_directories_hidden_files_and_parent_paths",
+      "tests/test_assets.py::AssetTests.test_filesystem_links_and_special_files_never_serve"
+    ],
+    "gap": ""
+  },
+  {
+    "id": "308-routes",
+    "hope": "308",
+    "section": "Routing and rendering contract",
+    "area": "Browser",
+    "category": "normative",
+    "description": "Opening a website only exposes registered pages and explicit assets, preserving a guarded root.",
+    "source": [
+      "python/hug/_worker.py",
+      "python/hug/_pages.py"
+    ],
+    "suite": "installed",
+    "tests": [
+      "tests/test_web_application.py::WebApplication.test_only_registered_pages_and_explicit_assets",
+      "tests/test_web_application.py::WebApplication.test_guarded_root_does_not_become_public"
+    ],
+    "gap": ""
+  },
+  {
+    "id": "309-guard",
+    "hope": "309",
+    "section": "Identity and dispatch",
+    "area": "Composition",
+    "category": "normative",
+    "description": "Recheck page access before dispatching an imported writer after permission is revoked.",
+    "source": [
+      "python/hug/_pages.py",
+      "python/hug/_page_guard.py",
+      "python/hug/_providers.py"
+    ],
+    "suite": "installed",
+    "tests": [
+      "tests/test_authored_app.py::AuthoredAppTests.test_page_checks_access_again_before_calling_imported_functions"
+    ],
+    "gap": ""
+  },
+  {
+    "id": "312-corrections",
+    "hope": "312",
+    "section": "When an append-only log needs corrections",
+    "area": "Storage",
+    "category": "normative",
+    "description": "Accept one correction per reviewed revision and roll back a refused transition.",
+    "source": [
+      "python/hug/store.py"
+    ],
+    "suite": "installed",
+    "tests": [
+      "tests/test_store_edits.py::Corrections.test_race_one_revision_and_recover",
+      "tests/test_store_edits.py::Corrections.test_transition_checks_once_under_lock_and_aborts_on_failure"
+    ],
+    "gap": ""
+  },
+  {
+    "id": "312-migration",
+    "hope": "312",
+    "section": "Changes an existing collection can survive",
+    "area": "Storage",
+    "category": "normative",
+    "description": "Preserve data and replay through an additive upgrade. Roll back unexpected collateral writes.",
+    "source": [
+      "python/hug/store.py"
+    ],
+    "suite": "installed",
+    "tests": [
+      "tests/test_store_migration.py::MigrationTests.test_additive_change_reopen_replay_and_old_client",
+      "tests/test_store_migration.py::MigrationTests.test_trigger_ignores_or_collateral_changes_roll_back"
+    ],
+    "gap": ""
+  },
+  {
+    "id": "313-move",
+    "hope": "313",
+    "section": "Review each capability",
+    "area": "Authoring",
+    "category": "normative",
+    "description": "Refuse a proposed control move that loses an access dependency or silently changes the binding.",
+    "source": [
+      "crates/hug-author/src/propose.rs",
+      "crates/hug-author/src/actors.rs"
+    ],
+    "suite": "rust",
+    "tests": [
+      "crates/hug-author/tests/review.rs::access_dependencies_cannot_be_dropped_by_moving_controls",
+      "crates/hug-author/tests/review.rs::binding_and_control_references_cannot_silently_change_identity"
+    ],
+    "gap": ""
+  },
+  {
+    "id": "314-bundled",
+    "hope": "314",
+    "section": "The installed manual",
+    "area": "Documentation",
+    "category": "normative",
+    "description": "Build the same searchable offline site and artwork from the installed manual and from checkout sources.",
+    "source": [
+      "crates/hug-cli/src/docs/manual.rs",
+      "docs/hope-verification.md",
+      "docs/hope-reconciliation.md",
+      "README.md"
+    ],
+    "suite": "installed",
+    "tests": [
+      "tests/test_manual.py::Manual.test_same_searchable_site_without_checkout"
+    ],
+    "gap": "Rebuild the wheel after changes to any bundled guide or asset."
+  },
+  {
+    "id": "315-oracle",
+    "hope": "315",
+    "section": "Throughput that includes Python",
+    "area": "Performance",
+    "category": "guidance",
+    "description": "Count only complete correct public pages and verify the rejection workload against the expected query error.",
+    "source": [
+      "benchmarks/board.py"
+    ],
+    "suite": "checkout",
+    "tests": [
+      "tests/test_board_benchmark.py::BoardBenchmark.test_only_complete_correct_public_pages_count",
+      "tests/test_board_benchmark.py::BoardBenchmark.test_rejection_requires_the_expected_query_error"
+    ],
+    "gap": "Checks workload correctness. Does not measure throughput or qualify a reference machine."
+  },
+  {
+    "id": "318-source",
+    "hope": "318",
+    "section": "Catch the error where the developer can fix it",
+    "area": "Diagnostics",
+    "category": "normative",
+    "description": "Locate a broken imported action at its options and signature without echoing private field names or arbitrary literals.",
+    "source": [
+      "crates/hug-cli/src/main.rs",
+      "crates/hug-source/src/parse/layouts.rs"
+    ],
+    "suite": "installed",
+    "tests": [
+      "tests/test_checks.py::CheckTests.test_imported_action_rename_points_to_both_options_and_public_signature",
+      "tests/test_checks.py::CheckTests.test_form_literal_does_not_echo_private_names_or_arbitrary_text"
+    ],
+    "gap": ""
+  },
+  {
+    "id": "321-platform",
+    "hope": "321",
+    "section": "One installation, native startup",
+    "area": "Packaging",
+    "category": "normative",
+    "description": "Check both native headers against the advertised platform and refuse misleading internal wheel tags.",
+    "source": [
+      "tools/check_wheel.py"
+    ],
+    "suite": "checkout",
+    "tests": [
+      "tests/test_packaging_tags.py::NativeWheelTags.test_match_architecture_in_both_files",
+      "tests/test_packaging_tags.py::NativeWheelTags.test_reject_misleading_internal_tag"
+    ],
+    "gap": ""
+  },
+  {
+    "id": "321-renderer",
+    "hope": "321",
+    "section": "[Flutter application platform](HOPE-330--Flutter-Application-Rendering.md)",
+    "area": "Packaging",
+    "category": "normative",
+    "description": "Reject incomplete or linked Flutter assets, remote rendering dependencies and mismatched clients.",
+    "source": [
+      "tools/build_flutter_wheel.py",
+      "tests/test_packaging_tags.py"
+    ],
+    "suite": "checkout",
+    "tests": [
+      "tests/test_flutter_wheel.py::FlutterWheel.test_incomplete_or_linked_assets_are_refused",
+      "tests/test_flutter_wheel.py::FlutterWheel.test_refuse_remote_renderer_and_mismatched_client"
+    ],
+    "gap": "Synthetic payloads only."
+  },
+  {
+    "id": "322-environment",
+    "hope": "322",
+    "section": "Share a function in one file",
+    "area": "Packaging",
+    "category": "normative",
+    "description": "Inspect inline requirements offline and stop before import when the selected interpreter lacks a dependency.",
+    "source": [
+      "python/hug/_requirements.py",
+      "crates/hug-source/src/parse/script.rs"
+    ],
+    "suite": "installed",
+    "tests": [
+      "tests/test_scripts.py::ScriptCli.test_offline_inspection",
+      "tests/test_scripts.py::ScriptCli.test_environment_before_import"
+    ],
+    "gap": "Requires the packaging library."
+  },
+  {
+    "id": "323-admission",
+    "hope": "323",
+    "section": "Test capacity under failure",
+    "area": "Performance",
+    "category": "normative",
+    "description": "Refuse excess work and keep running writes accounted for through disconnect and recovery.",
+    "source": [
+      "python/hug/_worker.py",
+      "python/hug/_async.py"
+    ],
+    "suite": "installed",
+    "tests": [
+      "tests/test_capacity.py::CapacityTests.test_full_worker_refuses_callbacks_but_serves_assets_and_recovers",
+      "tests/test_capacity.py::CapacityTests.test_disconnect_does_not_free_a_running_slot_or_replay_a_write"
+    ],
+    "gap": ""
+  },
+  {
+    "id": "323-outcomes",
+    "hope": "323",
+    "section": "Explain where time went",
+    "area": "Performance",
+    "category": "normative",
+    "description": "Distinguish component binding from action outcomes and count reads even if a page hides their error.",
+    "source": [
+      "python/hug/_worker.py",
+      "python/hug/_pages.py"
+    ],
+    "suite": "installed",
+    "tests": [
+      "tests/test_profile_outcomes.py::ProfileOutcomes.test_component_binding_and_action_outcomes_are_distinct",
+      "tests/test_profile_outcomes.py::ProfileOutcomes.test_table_stages_count_reads_even_when_the_page_hides_the_error"
+    ],
+    "gap": ""
+  },
+  {
+    "id": "324-navigation",
+    "hope": "324",
+    "section": "An editor should explain the same thing as the terminal",
+    "area": "Editor",
+    "category": "normative",
+    "description": "Follow alias renames and UTF-16 positions in unsaved buffers and invalidate ambiguous module links.",
+    "source": [
+      "crates/hug-cli/src/lsp.rs",
+      "crates/hug-source/src/parse/layouts.rs",
+      "tests/test_lsp.py"
+    ],
+    "suite": "installed",
+    "tests": [
+      "tests/test_lsp_workspace.py::WorkspaceTests.test_alias_rename_and_utf16_across_two_unsaved_versions",
+      "tests/test_lsp_workspace.py::WorkspaceTests.test_ambiguous_open_module_invalidates_links_until_closed"
+    ],
+    "gap": "Requires an installed CLI built with experimental-lsp and HUG_TEST_LSP=1. Ordinary wheels skip this optional host."
+  },
+  {
+    "id": "325-copy",
+    "hope": "325",
+    "section": "Copy, move or share",
+    "area": "Authoring",
+    "category": "normative",
+    "description": "Copy linked controls with fresh bindings while refusing a stale placement or mismatched provider.",
+    "source": [
+      "crates/hug-author/src/copy_component.rs"
+    ],
+    "suite": "rust",
+    "tests": [
+      "crates/hug-author/tests/copy_component.rs::linked_group_uses_fresh_bindings_and_remaps_only_references",
+      "crates/hug-author/tests/copy_component.rs::reject_missing_or_wrong_provider_and_stale_or_opaque_placements"
+    ],
+    "gap": ""
+  },
+  {
+    "id": "326-entry",
+    "hope": "326",
+    "section": "Shared behavior",
+    "area": "Applications",
+    "category": "normative",
+    "description": "Importing helpers does not publish them. Only the chosen application module supplies routes and lifespans.",
+    "source": [
+      "python/hug/_registry.py",
+      "python/hug/_worker.py"
+    ],
+    "suite": "installed",
+    "tests": [
+      "tests/test_authored_app.py::AuthoredAppTests.test_imports_alone_register_nothing",
+      "tests/test_authored_app.py::AuthoredAppTests.test_only_entry_module_routes_and_lifespans_run"
+    ],
+    "gap": "Checks server registration, not native rendering."
+  },
+  {
+    "id": "327-rename",
+    "hope": "327",
+    "section": "Author and review in hug studio",
+    "area": "Examples",
+    "category": "normative",
+    "description": "Rename example inputs only through an explicit compatible mapping, preserving case metadata and preventing overwrites.",
+    "source": [
+      "crates/hug-source/src/example_edits.rs"
+    ],
+    "suite": "rust",
+    "tests": [
+      "crates/hug-source/tests/example_edits.rs::rename_only_missing_inputs_and_keep_cases_and_metadata_intact",
+      "crates/hug-source/tests/example_edits.rs::require_explicit_complete_type_compatible_mapping_with_no_overwrites"
+    ],
+    "gap": ""
+  },
+  {
+    "id": "328-adapt-results",
+    "hope": "328",
+    "section": "One reviewed call at a time",
+    "area": "Adaptation",
+    "category": "normative",
+    "description": "Honor reviewed Pillow fill omission and empty images, and make DataFrame record conversion an explicit choice.",
+    "source": [
+      "python/hug/_adapt.py"
+    ],
+    "suite": "installed",
+    "tests": [
+      "tests/test_object_adapters.py::ResultAdapters.test_reviewed_image_wrapper_preserves_omitted_fill",
+      "tests/test_object_adapters.py::ResultAdapters.test_explicit_records_projection"
+    ],
+    "gap": "Requires Pillow and pandas. No arbitrary attribute traversal."
+  },
+  {
+    "id": "331-extend",
+    "hope": "331",
+    "section": "Independent next steps",
+    "area": "Applications",
+    "category": "example",
+    "description": "Add explicit validation or an optional prefix while retaining ordinary successful greeting calls.",
+    "source": [
+      "docs/first-minutes.md",
+      "python/hug/_worker.py"
+    ],
+    "suite": "installed",
+    "tests": [
+      "tests/test_first_minutes.py::FirstMinutes.test_optional_validation",
+      "tests/test_first_minutes.py::FirstMinutes.test_extend_without_breaking_previous_calls"
+    ],
+    "gap": ""
+  },
+  {
+    "id": "334-replay",
+    "hope": "334",
+    "section": "Each write has a meaning",
+    "area": "Storage",
+    "category": "normative",
+    "description": "Bind replay to the unchanged operation and avoid repeating a write when the following read fails.",
+    "source": [
+      "python/hug/store.py"
+    ],
+    "suite": "installed",
+    "tests": [
+      "tests/test_store_edits.py::Corrections.test_operation_replay_requires_exact_unchanged_record",
+      "tests/test_store_edits.py::Corrections.test_rolled_back_commit_and_failed_reader_do_not_repeat_the_write"
+    ],
+    "gap": "Local SQLite boundary only."
+  },
+  {
+    "id": "335-relationship",
+    "hope": "335",
+    "section": "Identity and cardinality",
+    "area": "Storage",
+    "category": "normative",
+    "description": "A concurrent parent deletion and child creation cannot both commit and leave a dangling link.",
+    "source": [
+      "python/hug/store.py"
+    ],
+    "suite": "installed",
+    "tests": [
+      "tests/test_store_links.py::Links.test_racing_parent_delete_and_add_allow_one_commit"
+    ],
+    "gap": "SQLite provider only."
+  },
+  {
+    "id": "335-promotion",
+    "hope": "335",
+    "section": "Boundaries and migration",
+    "area": "Storage",
+    "category": "normative",
+    "description": "Require explicit link promotion and recheck orphaned or changed owners without rewriting existing records.",
+    "source": [
+      "python/hug/store.py"
+    ],
+    "suite": "installed",
+    "tests": [
+      "tests/test_store_links.py::Links.test_link_requires_exact_promotion_and_preserves_rows_and_replay",
+      "tests/test_store_links.py::Links.test_link_rechecks_orphans_and_owner_changes_without_repairing_rows"
+    ],
+    "gap": ""
+  },
+  {
+    "id": "335-unique",
+    "hope": "335",
+    "section": "Collection uniqueness",
+    "area": "Storage",
+    "category": "normative",
+    "description": "Enforce unique values during concurrent writes and rescan existing rows during migration.",
+    "source": [
+      "python/hug/store.py"
+    ],
+    "suite": "installed",
+    "tests": [
+      "tests/test_unique.py::Direct.test_concurrent",
+      "tests/test_unique.py::Direct.test_migration_rescans_and_preserves"
+    ],
+    "gap": "SQLite provider only."
+  },
+  {
+    "id": "336-correct",
+    "hope": "336",
+    "section": "Interaction contract",
+    "area": "Terminal",
+    "category": "normative",
+    "description": "Retain an invalid typed argument for correction and identify its field.",
+    "source": [
+      "python/hug/_tui_objects.py"
+    ],
+    "suite": "installed",
+    "tests": [
+      "tests/test_terminal_workspace.py::TerminalWorkspace.test_wrong_field_type_preserves_draft"
+    ],
+    "gap": ""
+  },
+  {
+    "id": "time-in-applications-local",
+    "hope": "time-in-applications",
+    "section": "Keep four decisions separate",
+    "area": "Time",
+    "category": "draft",
+    "description": "Require a choice at repeated local times and reject gaps including non-hour transitions and skipped dates.",
+    "source": [
+      "python/hug/schedule.py"
+    ],
+    "suite": "installed",
+    "tests": [
+      "tests/test_schedule.py::Schedule.test_local_time_requires_a_single_instant",
+      "tests/test_schedule.py::Schedule.test_non_hour_transition_and_skipped_civil_date"
+    ],
+    "gap": "Needs system time zone data."
+  },
+  {
+    "id": "time-in-applications-range",
+    "hope": "time-in-applications",
+    "section": "Keep four decisions separate",
+    "area": "Time",
+    "category": "draft",
+    "description": "Apply half-open local date ranges and order repeated wall times by instant.",
+    "source": [
+      "python/hug/schedule.py",
+      "python/hug/store.py"
+    ],
+    "suite": "installed",
+    "tests": [
+      "tests/test_schedule.py::Schedule.test_inclusive_days_and_exclusive_upper_bound",
+      "tests/test_store_edits.py::Corrections.test_repeated_wall_time_matches_instants"
+    ],
+    "gap": "Needs system time zone data."
+  },
+  {
+    "id": "shared-private-applications-access",
+    "hope": "shared-private-applications",
+    "section": "Boundaries",
+    "area": "Authority",
+    "category": "draft",
+    "description": "Reject forged actor inputs and recheck membership while a writer waits for access.",
+    "source": [
+      "examples/issues/issues.py",
+      "python/hug/_providers.py"
+    ],
+    "suite": "installed",
+    "tests": [
+      "tests/test_issues.py::IssueTests.test_authentication_and_private_input_denials_do_not_write",
+      "tests/test_issues.py::IssueTests.test_revoke_while_identified_writer_waits_for_account_access"
+    ],
+    "gap": "Fictional issue tracker. Does not qualify remote deployment."
+  },
+  {
+    "id": "independent-execution-and-interaction-generation",
+    "hope": "independent-execution-and-interaction",
+    "section": "Pin the decision through submission",
+    "area": "Execution",
+    "category": "draft",
+    "description": "Refuse a changed source, unknown generation or rebound function before invoking it.",
+    "source": [
+      "python/hug/_execution.py",
+      "python/hug/_worker.py"
+    ],
+    "suite": "installed",
+    "tests": [
+      "tests/test_execution.py::Execution.test_refuse_unknown_generation_or_changed_source_without_import",
+      "tests/test_execution.py::Execution.test_rebound_function_cannot_replace_reviewed_definition"
+    ],
+    "gap": ""
+  },
+  {
+    "id": "independent-execution-and-interaction-disconnect",
+    "hope": "independent-execution-and-interaction",
+    "section": "What happened to my request?",
+    "area": "Execution",
+    "category": "draft",
+    "description": "After a lost write reply, reconnect with inspection only and confirm exactly one persisted entry.",
+    "source": [
+      "python/hug/_execution.py",
+      "python/hug/store.py",
+      "examples/workshop/journal/file.py"
+    ],
+    "suite": "installed",
+    "tests": [
+      "tests/test_execution_store.py::ExecutionStore.test_lost_reply_does_not_replay_insert_on_reconnect"
+    ],
+    "gap": "Local Unix socket and SQLite only."
+  },
+  {
+    "id": "mcp-interfaces-drift",
+    "hope": "mcp-interfaces",
+    "section": "Tool boundary",
+    "area": "Authority",
+    "category": "draft",
+    "description": "Invalidate a selected MCP example when its function or adjacent stub changes before submission.",
+    "source": [
+      "python/hug/_fixture_mcp.py",
+      "python/hug/_fixture_plan.py"
+    ],
+    "suite": "installed",
+    "tests": [
+      "tests/test_fixture_mcp.py::MCPFixture.test_plan_and_stale_review_never_import",
+      "tests/test_fixture_mcp.py::MCPFixture.test_stub_bytes_are_reviewed"
+    ],
+    "gap": ""
+  },
+  {
+    "id": "mcp-interfaces-failure",
+    "hope": "mcp-interfaces",
+    "section": "Tool boundary",
+    "area": "Execution",
+    "category": "draft",
+    "description": "Do not retry an MCP tool error, disclose its private failure, or substitute a direct call after startup failure.",
+    "source": [
+      "python/hug/_fixture_mcp.py",
+      "python/hug/_mcp.py"
+    ],
+    "suite": "installed",
+    "tests": [
+      "tests/test_fixture_mcp.py::MCPFixture.test_tool_error_is_never_retried_or_disclosed",
+      "tests/test_fixture_mcp.py::MCPFixture.test_server_startup_failure_does_not_fall_back_to_a_direct_call"
+    ],
+    "gap": "Requires the MCP SDK."
+  },
+  {
+    "id": "standalone-application-distribution-installer",
+    "hope": "standalone-application-distribution",
+    "section": "Distribution contract",
+    "area": "Packaging",
+    "category": "draft",
+    "description": "Require explicit wheel consent, reject damaged archives and roll back failed offline installation.",
+    "source": [
+      "python/hug/_standalone.py",
+      "python/hug/_bundle.py"
+    ],
+    "suite": "installed",
+    "tests": [
+      "tests/test_standalone.py::Standalone.test_inventory_and_consent",
+      "tests/test_standalone.py::Standalone.test_archive_rejects_unexpected_paths_and_corruption",
+      "tests/test_standalone.py::Standalone.test_failed_wheel_rolls_back"
+    ],
+    "gap": "Installer evidence only. Does not establish a relocatable runtime."
+  },
+  {
     "id": "0-index",
     "hope": "0",
     "section": "Reading the record",
@@ -3662,14 +4457,16 @@
     "section": "Reload and failure behavior",
     "area": "Execution",
     "category": "normative",
-    "description": "Recovery from worker failure must preserve visible execution boundaries.",
+    "description": "After an unexpected object worker exit, report that no retry occurred and reject old approvals and handles.",
     "source": [
-      "python/hug/_worker.py"
+      "python/hug/_workspace.py",
+      "python/hug/_objects.py"
     ],
-    "suite": "review",
-    "tests": [],
-    "gap": "Verify stale object references and unknown completion after worker loss.",
-    "state": "Partial"
+    "suite": "installed",
+    "tests": [
+      "tests/test_hope_projection.py::OwnerBoundaries.test_worker_death_neither_retries_nor_restores_a_grant"
+    ],
+    "gap": "Exercises a killed idle owner. A write already in flight can still have effects."
   },
   {
     "id": "304-agreement",
@@ -3768,14 +4565,17 @@
     "section": "What belongs to the application",
     "area": "Storage",
     "category": "normative",
-    "description": "Persist only explicitly owned application data.",
+    "description": "Resetting an object session leaves a durable SQLite relationship and its reviewed revision intact on reopen.",
     "source": [
-      "python/hug/store.py"
+      "python/hug/store.py",
+      "python/hug/_objects.py",
+      "tests/test_store_links.py"
     ],
-    "suite": "review",
-    "tests": [],
-    "gap": "Check that workspace reset cannot delete or alter durable records.",
-    "state": "Partial"
+    "suite": "installed",
+    "tests": [
+      "tests/test_hope_projection.py::OwnerBoundaries.test_only_durable_keys_survive_reset_and_reopen"
+    ],
+    "gap": "A local session does not imply permission to edit the database."
   },
   {
     "id": "313-undo",
@@ -3849,14 +4649,20 @@
     "section": "Check one promise through selected adapters",
     "area": "Adapters",
     "category": "normative",
-    "description": "Exercise the selected promise through actual rendered interaction.",
+    "description": "Run the same reviewed object workflow in a native window and a browser, then compare the result.",
     "source": [
-      "docs/terminal-acceptance.md"
+      "docs/terminal-acceptance.md",
+      "flutter/lib/object_workspace.dart",
+      "python/hug/_workspace.py"
     ],
     "suite": "manual",
     "tests": [],
-    "gap": "Record real clicks and keystrokes separately from adapter submissions.",
-    "state": "Manual verification required"
+    "gap": "Keep a session transcript and distinct host captures. Adapter submissions do not qualify.",
+    "state": "Manual verification required",
+    "renders": [
+      "native",
+      "web"
+    ]
   },
   {
     "id": "321-install",
@@ -3926,12 +4732,19 @@
     "category": "normative",
     "description": "Exercise the same application in desktop and web Flutter.",
     "source": [
-      "flutter/runtime.py"
+      "flutter/runtime.py",
+      "flutter/lib/application.dart",
+      "flutter/lib/controls.dart",
+      "flutter/lib/pipe.dart"
     ],
     "suite": "manual",
     "tests": [],
     "gap": "Run a real desktop journey and a distinct Chromium journey with screenshots.",
-    "state": "Manual verification required"
+    "state": "Manual verification required",
+    "renders": [
+      "native",
+      "web"
+    ]
   },
   {
     "id": "331-greeting",
@@ -3999,14 +4812,17 @@
     "section": "Selection and authority",
     "area": "Storage",
     "category": "guidance",
-    "description": "Treat record identity and authorization separately from embedded values.",
+    "description": "Reject a live object reference and its token as foreign keys even when the referenced integer names an existing project.",
     "source": [
-      "docs/linked-journal.md"
+      "python/hug/store.py",
+      "python/hug/_objects.py",
+      "tests/test_store_links.py"
     ],
-    "suite": "review",
-    "tests": [],
-    "gap": "Reject object tokens as persistent foreign keys.",
-    "state": "Partial"
+    "suite": "installed",
+    "tests": [
+      "tests/test_hope_projection.py::OwnerBoundaries.test_only_durable_keys_survive_reset_and_reopen"
+    ],
+    "gap": "Applies to typed integer links. An application can still store ordinary strings."
   },
   {
     "id": "336-household",
@@ -4016,12 +4832,16 @@
     "category": "normative",
     "description": "Qualify the Household Clock interaction from a keyboard.",
     "source": [
-      "docs/terminal-acceptance.md"
+      "docs/terminal-acceptance.md",
+      "python/hug/tui.py"
     ],
     "suite": "manual",
     "tests": [],
     "gap": "Follow the full checklist including interruption and restoration.",
-    "state": "Manual verification required"
+    "state": "Manual verification required",
+    "renders": [
+      "terminal"
+    ]
   },
   {
     "id": "shared-private-applications-membership",
@@ -4050,7 +4870,7 @@
     ],
     "suite": "review",
     "tests": [],
-    "gap": "Check ambiguous local times separately from presentation.",
+    "gap": "Exercise a resumed view through a clock change with an unsaved draft. A stored reminder is not evidence of notification delivery.",
     "state": "Draft"
   },
   {
@@ -4065,7 +4885,7 @@
     ],
     "suite": "review",
     "tests": [],
-    "gap": "Reject remote handle transport and replay on reconnect.",
+    "gap": "Recheck destination changes with a retained receiver. Keep emulated and actual provider evidence separate.",
     "state": "Draft"
   },
   {
@@ -4075,10 +4895,13 @@
     "area": "Execution",
     "category": "draft",
     "description": "Retain identity, mutation and aliases inside one owner.",
-    "source": [],
+    "source": [
+      "python/hug/_objects.py",
+      "python/hug/_workspace.py"
+    ],
     "suite": "review",
     "tests": [],
-    "gap": "Exercise release, restart, reset, interrupted mutation and stale references.",
+    "gap": "Still need a cross-host race of release, reset and a mutation already in progress. Keep unknown completion visible.",
     "state": "Draft"
   },
   {
@@ -4088,10 +4911,12 @@
     "area": "Presentation",
     "category": "draft",
     "description": "Present bounded previews without implicit hooks.",
-    "source": [],
+    "source": [
+      "python/hug/_presentation_objects.py"
+    ],
     "suite": "review",
     "tests": [],
-    "gap": "Exercise real images, tables, generators and unknown objects.",
+    "gap": "Measure peak memory on large or lazy values and confirm truncation is apparent to keyboard and screen reader users.",
     "state": "Draft"
   },
   {
@@ -4100,12 +4925,15 @@
     "section": "Record data dependencies",
     "area": "Authoring",
     "category": "draft",
-    "description": "Export ordered, reviewed ordinary Python.",
-    "source": [],
-    "suite": "review",
-    "tests": [],
-    "gap": "Compare aliasing and mutation in a fresh interpreter without Hug.",
-    "state": "Draft"
+    "description": "After releasing the original binding, replay a Counter alias and one mutation in isolated Python without Hug.",
+    "source": [
+      "python/hug/_objects.py"
+    ],
+    "suite": "installed",
+    "tests": [
+      "tests/test_hope_projection.py::OwnerBoundaries.test_export_alias_after_release_runs_without_hug"
+    ],
+    "gap": "Standard-library imports only."
   },
   {
     "id": "mcp-interfaces-selection",
@@ -4119,7 +4947,7 @@
     ],
     "suite": "review",
     "tests": [],
-    "gap": "Exercise an actual client, denied selection, drift and post-call failure.",
+    "gap": "Revoke actor access between listing and invocation on the same connection. A local tool selection is not a membership grant.",
     "state": "Draft"
   },
   {
@@ -4129,10 +4957,13 @@
     "area": "Packaging",
     "category": "draft",
     "description": "Deliver an offline runtime without author environment dependencies.",
-    "source": [],
+    "source": [
+      "python/hug/_portable.py",
+      "python/hug/_standalone.py"
+    ],
     "suite": "review",
     "tests": [],
-    "gap": "Move to an independent recipient, launch and reopen.",
+    "gap": "Verify offline use, missing native prerequisites and recovery on a second independent recipient. Keep installer and self-contained folder evidence separate.",
     "state": "Draft"
   },
   {
@@ -4141,13 +4972,13 @@
     "section": "Evidence contract",
     "area": "Tooling",
     "category": "draft",
-    "description": "Distinguish skipped, missing, stale, failing and restored evidence.",
+    "description": "Audit that the chosen assertions and retained observations support the actual proposal claims.",
     "source": [
       "tools/hope_status.py"
     ],
     "suite": "review",
     "tests": [],
-    "gap": "Run disposable verifier regressions after any runner change.",
+    "gap": "Human assessment of relevance remains necessary even when a runner succeeds.",
     "state": "Draft"
   }
 ]
