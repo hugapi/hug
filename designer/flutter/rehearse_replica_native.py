@@ -116,7 +116,7 @@ def journal(app, tmp, ids, capture):
         assert child.wait(timeout=10) == 0
 
 
-def inspect(launcher, tmp):
+def inspect(launcher, tmp, queued):
     from native_smoke import close_window, controls, running, wait
 
     before = {p: p.read_bytes() for p in ROOT.iterdir() if p.is_file()}
@@ -152,6 +152,13 @@ def inspect(launcher, tmp):
                     "ari.db",
                     "sky.db",
                     "authority.db",
+                    *queued["states"],
+                    *queued["entries"],
+                    *(
+                        str(key)
+                        for row in queued["entries"].values()
+                        for key in row[:2]
+                    ),
                 ):
                     assert private not in shown, "Leaked fixture data"
 
@@ -161,6 +168,15 @@ def inspect(launcher, tmp):
             check("activity → Activity")
             check("person → Person")
             check("Linked offline copy")
+            tap("Inspect activity impact")
+            check("Event.activity → Activity")
+            check("Activity.title")
+            check("Activity.archived")
+            check("pending parent")
+            check("capture → .add")
+            tap("Back to model")
+            check("Record · Event")
+            check("person → Person")
             tap("Close")
             tap("Data and sync")
             check("Linked SQLite replica")
@@ -171,7 +187,7 @@ def inspect(launcher, tmp):
         assert not select.select([watch], [], [], 0)[0], "Opened replica or authority"
     assert before == {p: p.read_bytes() for p in ROOT.iterdir() if p.is_file()}
     print(
-        "Studio inspected both links and the pending queue declaration without opening SQLite."
+        "Studio inspected both links, activity impact and offline dependency guidance without opening SQLite."
     )
 
 
@@ -209,7 +225,7 @@ def desktop(launcher):
             str(event): [ids["ari"][0], ids["sky"][1], "Check kiln", 1],
         }
         if (ROOT / ".check-studio").exists():
-            inspect(launcher, tmp)
+            inspect(launcher, tmp, queued)
         journal(app, tmp, ids, False)
         assert snapshot(app) == queued
         assert (ROOT / "authority.db").read_bytes() == authority
