@@ -60,6 +60,30 @@ class CompatibilityReport(unittest.TestCase):
             },
         }
 
+    def test_generated_matches_count_a_target_only_once(self):
+        case = {"match": True, "cli": True, "reviewed": True}
+        row = {
+            "package": "p",
+            "target": "p.f",
+            "inputs": [3],
+            "default": case,
+            "selected": case,
+            "manual": case,
+        }
+
+        def generate():
+            return report.generated_outcomes(
+                {"p": {"p.f": [3]}}, {"Trial": {"rows": [row]}}
+            )
+
+        self.assertIn("Either generated version</th><td>1 / 1", generate())
+        row["selected"] = dict(case, reviewed=False)
+        with self.assertRaisesRegex(ValueError, "source review"):
+            generate()
+        row["inputs"] = [4]
+        with self.assertRaisesRegex(ValueError, "inputs differ"):
+            generate()
+
     def save(self, name, value):
         path = self.folder / name
         path.write_text(json.dumps(value))

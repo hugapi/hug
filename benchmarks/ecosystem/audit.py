@@ -75,6 +75,8 @@ def static(directory, name):
     catalog, browse_error = command(directory, "library", name, "--only", "--json")
     types, types_error = command(directory, "inspect", name, "--types", "--json")
     plain, plain_error = command(directory, "inspect", name, "--json")
+    shared, forms_error = command(directory, "library", name, "--forms", "--json")
+    shared_catalog = json.loads(shared) if shared else {}
     description = json.loads(plain) if plain else {}
     entry = (
         next(
@@ -97,6 +99,17 @@ def static(directory, name):
     fields = entry.get("fields", [])
     if description.get("target") != name:
         description = {}
+    symbols = shared_catalog.get("symbols", [])
+    same_form = bool(
+        description
+        and len(symbols) == 1
+        and shared_catalog.get("target") == name
+        and {
+            **symbols[0],
+            **{k: v for k, v in shared_catalog.items() if k != "symbols"},
+        }
+        == description
+    )
     parameters = description.get("parameters", [])
     form = (
         bool(description.get("signature"))
@@ -119,6 +132,9 @@ def static(directory, name):
     )
     return {
         "inspect": bool(description),
+        "shared_catalog_match": same_form,
+        "shared_catalog_error": forms_error,
+        "reviewed_origin": description.get("origin"),
         "varargs_at": next(
             (i for i, p in enumerate(parameters) if p.get("kind") == "VAR_POSITIONAL"),
             None,
@@ -450,6 +466,10 @@ def summarize(rows):
     counts = {k: sum(row[k] is True for row in rows) for k in keys}
     counts["signature"] = sum(bool(row["signatures"]) for row in rows)
     counts["discovery"] = sum(row["library"] or row["inspect"] for row in rows)
+    if "shared_catalog_match" in rows[0]:
+        counts["shared_catalog_match"] = sum(
+            row["shared_catalog_match"] is True for row in rows
+        )
     if "semantic_match" in rows[0]:
         counts["semantic_match"] = sum(row["semantic_match"] is True for row in rows)
     if "transports" in rows[0]:

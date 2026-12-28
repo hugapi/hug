@@ -141,6 +141,59 @@ def package_targets(manifest):
     return targets
 
 
+def generated_outcomes(manifest, runs):
+    targets = package_targets(manifest)
+    scores = {}
+    details = []
+    for label, data in runs.items():
+        rows = index(data["rows"], "target")
+        if rows.keys() != targets.keys():
+            raise ValueError(f"{label} generated targets differ from manifest")
+        totals = Counter()
+        for name, row in rows.items():
+            if (row["package"], row["inputs"]) != targets[name]:
+                raise ValueError(f"{label} generated inputs differ for {name}")
+            outcomes = []
+            matched = False
+            for mode in ("default", "selected", "manual"):
+                case = row[mode]
+                if case is None:
+                    continue
+                totals[mode] += 1
+                if (
+                    mode != "manual"
+                    and case["cli"] is not None
+                    and case["reviewed"] is not True
+                ):
+                    raise ValueError(f"{label} missing source review for {name}")
+                if case["match"] is True and case["cli"] is not True:
+                    raise ValueError(f"{label} missing CLI result for {name}")
+                success = case["match"] is True
+                totals[mode + "_match"] += success
+                matched |= mode != "manual" and success
+                result = (
+                    "match" if success else "different" if case["cli"] else "no result"
+                )
+                outcomes.append(f"{mode} {result}")
+            totals["combined"] += matched
+            details.append(
+                record("generated", f"{label} · {name}", ", ".join(outcomes), row)
+            )
+        scores[label] = {
+            "Default": ratio(totals["default_match"], len(rows)),
+            "Selected flags": ratio(totals["selected_match"], totals["selected"]),
+            "Either generated version": ratio(totals["combined"], len(rows)),
+            "Hand-written control": ratio(totals["manual_match"], len(rows)),
+        }
+    return (
+        "<p>CLI outputs matching frozen expectations. Selected flags were tried on a subset. "
+        "Either version counts each target once. Only reviewed files ran. A match does not "
+        "establish the internal Python types or the behavior of returned objects.</p>"
+        + table("Matching output", scores)
+        + "".join(details)
+    )
+
+
 def packages(manifest, runs, probes, before):
     targets = package_targets(manifest)
     details = {name: {} for name in targets}
@@ -150,7 +203,9 @@ def packages(manifest, runs, probes, before):
             "Each column stands alone. — means unmeasured. Direct CLI success requires a result, "
             "terminal means a PTY displayed one. Result match compares display text. "
             "Conversion match uses only calls with non-string arguments. Trust denial is expected. "
-            "Generated means Python was emitted, never executed by that probe.</p>"
+            "Generated means Python was emitted, never executed by that probe. "
+            "Library measures the legacy file catalog. Shared catalog match compares the entire "
+            "library --forms declaration and origin to inspect, including read-only entries.</p>"
         )
     ]
     if before is not None:
@@ -511,13 +566,13 @@ def generate(args):
 
     def load(kind):
         runs = {}
-        for label, path in getattr(args, kind):
+        for label, path in getattr(args, kind, []):
             key = kind + " · " + label
             if key in sources or label in ("arguments", "Initial exit codes"):
                 raise ValueError(f"Repeated label {key}")
             data = read(key, path)
             if (
-                kind in ("matrix", "transport")
+                kind in ("matrix", "transport", "generated")
                 and data["manifest_sha256"] != sources["Frozen targets"]["sha256"]
             ):
                 raise ValueError(f"Wrong manifest for {key}")
@@ -566,6 +621,11 @@ def generate(args):
             + journeys(clients, True),
         ),
     }
+    if drafts := load("generated"):
+        sections["generated"] = (
+            "Generated applications",
+            generated_outcomes(manifest, drafts),
+        )
     widget_runs = getattr(args, "widgets", [])
     if widget_runs:
         sections["widgets"] = (
@@ -611,14 +671,14 @@ def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--manifest", required=True)
     parser.add_argument("--before")
-    for kind in ("matrix", "transport", "stdlib", "rendered"):
+    for kind in ("matrix", "transport", "stdlib", "rendered", "generated"):
         parser.add_argument(
             "--" + kind,
             action="append",
             nargs=2,
             metavar=("LABEL", "JSON"),
             default=[],
-            required=kind != "transport",
+            required=kind not in ("transport", "generated"),
         )
     parser.add_argument(
         "--widgets",

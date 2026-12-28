@@ -83,3 +83,18 @@ for diagnosis. Use reviewed, non-sensitive fixtures only. The HTML escapes
 receipt text and limits scripts and styles to the embedded code by hash,
 but includes arguments, diagnostics and environment metadata. Treat it
 as local evidence and review it before sharing.
+
+## Compare executable drafts
+
+Add `--generated Candidate "$trial/candidate/generated.json"` for a
+receipt produced by `benchmarks/ecosystem/generated.py`. The generated
+applications table counts matching CLI outputs for default drafts,
+separately reviewed flags and independent hand-written controls.
+The combined column counts a target once even when both drafts worked.
+No hit is credited merely because a file compiled. Recheck the generated
+source after a package or generator change before updating review hashes.
+
+Recent matrix receipts also record whether `hug library TARGET --forms
+--json` and `hug inspect TARGET --json` give the same public declaration,
+including the reviewed file origin, signature alternatives and controls.
+The historical file catalog is measured separately.

@@ -89,6 +89,7 @@ class EcosystemAudit(unittest.TestCase):
                 (None, "missing"),
                 (json.dumps(review), None),
                 (None, "missing"),
+                (None, "missing"),
             ],
         ):
             row = audit.static(".", "lib.foo")
@@ -111,10 +112,22 @@ class EcosystemAudit(unittest.TestCase):
                 (None, "missing"),
                 (None, "missing"),
                 (json.dumps(form), None),
+                (
+                    json.dumps(
+                        {
+                            "target": "lib.foo",
+                            "symbols": [
+                                {k: v for k, v in form.items() if k != "target"}
+                            ],
+                        }
+                    ),
+                    None,
+                ),
             ],
         ):
             row = audit.static(".", "lib.foo")
         self.assertTrue(row["form"])
+        self.assertTrue(row["shared_catalog_match"])
         self.assertFalse(row["enabled"])
 
     def test_trust_is_separate_from_conversion_and_representation(self):
