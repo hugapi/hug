@@ -89,5 +89,5 @@ To make headers the default for a regular supplier, change
 without the flag. Use `--no-sheet.header` for an occasional headerless batch.
 
 For a public regression case, review and run `hug test convert_csv --example Roster`.
-The [three application walkthroughs](../../docs/real-applications.md)
+The three application walkthroughs in the repository’s `docs/real-applications.md`
 also exercise this case through a local MCP client and six other adapters.
