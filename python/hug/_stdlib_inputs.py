@@ -1,5 +1,10 @@
 """Data formats for selected explorer fields. These rules never authorize a call."""
 
+if __package__:
+    from ._eligibility import _MULTIBYTE
+else:  # Standalone -I -S worker
+    from _eligibility import _MULTIBYTE
+
 
 def _hex_bytes(text):
     try:
@@ -239,6 +244,8 @@ _fields("datetime", "timezone", "offset", _offset)
 _fields("datetime", "timezone.dst timezone.tzname timezone.utcoffset", "dt", _when)
 _fields("ipaddress", "summarize_address_range", "first last", _address)
 _fields("ipaddress", "collapse_addresses", "addresses", _networks)
+for _module in _MULTIBYTE:
+    _fields(_module, "Codec.decode", "input", _hex_bytes)
 _fields("gzip", "decompress", "data", _hex_bytes)
 _fields("pickle", "decode_long", "data", _hex_bytes)
 _fields("uuid", "uuid3 uuid5", "namespace", _namespace)

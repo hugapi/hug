@@ -10,6 +10,7 @@ from importlib.util import resolve_name
 from pathlib import Path
 
 from . import _stubs, _type_evidence
+from ._eligibility import _MULTIBYTE
 
 
 def _entry(name, kind, origin, reason=""):
@@ -552,6 +553,46 @@ def _inherited_methods(tree, found, source):
                     return
 
 
+@lru_cache(maxsize=1)
+def _codec_contract():
+    # The base contract includes both the converted value and consumed length.
+    # The private _MultibyteCodec stub incorrectly omits the latter.
+    tree = _stubs.parse_stub(_stubs._TYPESHED / "codecs.pyi")
+    return _declarations(tree.body, "typeshed", exports={"Codec"})[0]
+
+
+def _bound_codec(module, symbols):
+    """Recognize only the fixed binding in the interpreter's codec source."""
+    provider = _MULTIBYTE[module]
+    encoding = module.split(".")[1]
+    if (
+        not _catalog().get(provider, {}).get("available")
+        or symbols.get("Codec", {}).get("constructor") != "codecs.Codec"
+        or symbols.get("codec", {}).get("value") != f"{provider}.getcodec({encoding!r})"
+    ):
+        return
+    for method in ("encode", "decode"):
+        name = f"Codec.{method}"
+        binding = symbols.get(name, {})
+        if binding.get("value") != f"codec.{method}":
+            continue
+        contract = _codec_contract().get(name)
+        if not contract or contract["kind"] != "method":
+            continue
+        hint = (
+            "Enter up to 1024 hexadecimal bytes, e.g. 41."
+            if method == "decode"
+            else "Enter Unicode text."
+        )
+        symbols[name] = dict(
+            contract,
+            parameters=[dict(p) for p in contract["parameters"]],
+            declaration_module="codecs",
+            value=binding["value"],
+            doc=f"{hint} Return the {encoding} conversion and input length consumed.",
+        )
+
+
 def _merge(item, symbols, tree, provenance, exports):
     found, _ = _declarations(tree.body, provenance, exports=exports)
     _constructors(item, tree, found, provenance)
@@ -663,6 +704,8 @@ def _describe(module, use_stubs, follow):
             scopes[module, provenance] = _type_evidence.Scope(
                 tree, module, item["kind"] == "package", provenance
             )
+            if provenance == "typeshed" and module in _MULTIBYTE:
+                _bound_codec(module, symbols)
             _merge(item, symbols, tree, provenance, exports)
         except (SyntaxError, ValueError, OSError, RecursionError) as exc:
             item["diagnostics"].append(str(exc))

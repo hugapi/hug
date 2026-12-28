@@ -443,6 +443,29 @@ _MEMBERS = {
     ("zipfile", "ZipInfo"): "is_dir",
 }
 
+# Each module binds a distinct, fixed CPython character mapping. Never accept
+# a caller-supplied mapping name, registry lookup or stream constructor.
+_MULTIBYTE = {
+    f"encodings.{name}": f"_codecs_{provider}"
+    for provider, names in {
+        "cn": "gb2312 gbk gb18030 hz",
+        "hk": "big5hkscs",
+        "jp": (
+            "cp932 euc_jp euc_jis_2004 euc_jisx0213 "
+            "shift_jis shift_jis_2004 shift_jisx0213"
+        ),
+        "kr": "cp949 euc_kr johab",
+        "tw": "big5 cp950",
+        "iso2022": (
+            "iso2022_jp iso2022_jp_1 iso2022_jp_2 iso2022_jp_2004 "
+            "iso2022_jp_3 iso2022_jp_ext iso2022_kr"
+        ),
+    }.items()
+    for name in names.split()
+}
+for _module in _MULTIBYTE:
+    _MEMBERS[_module, "Codec"] = "encode decode"
+
 # Reading a descriptor can run code. Review it independently of methods,
 # even for a type whose constructor is already available.
 _IP_FLAGS = (

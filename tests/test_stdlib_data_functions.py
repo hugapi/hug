@@ -228,3 +228,58 @@ class DataFunctions(unittest.TestCase):
         self.select("importlib.metadata._collections")
         self.check("Pair.parse", ["left", "a=b"], text=" left = a=b ")
         self.assertIn("error", self.run_form("Pair.parse", text="missing separator"))
+
+    def test_fixed_multibyte_round_trips(self):
+        # Each fixture uses a non-ASCII character and its literal wire bytes.
+        # Exercise regional differences, supplementary planes and shift states.
+        for encoding, text, wire in (
+            ("big5", "臺", "bb4f"),
+            ("big5hkscs", "黄", "8bf6"),
+            ("cp932", "髙", "eee0"),
+            ("cp949", "갂", "8141"),
+            ("cp950", "€", "a3e1"),
+            ("euc_jis_2004", "俱", "aea1"),
+            ("euc_jisx0213", "𠀋", "aea2"),
+            ("euc_jp", "日", "c6fc"),
+            ("euc_kr", "갂", "a4d4a4a1a4bfa4a2"),
+            ("gb18030", "🐍", "9439ca37"),
+            ("gb2312", "你", "c4e3"),
+            ("gbk", "丂", "8140"),
+            ("hz", "汉", "7e7b3a3a7e7d"),
+            ("iso2022_jp", "日", "1b2442467c1b2842"),
+            ("iso2022_jp_1", "丂", "1b24284430211b2842"),
+            ("iso2022_jp_2", "黃", "1b2428437c5c1b2842"),
+            ("iso2022_jp_2004", "俱", "1b2428512e211b2842"),
+            ("iso2022_jp_3", "𠀋", "1b24284f2e221b2842"),
+            ("iso2022_jp_ext", "ｱ", "1b2849311b2842"),
+            ("iso2022_kr", "한", "1b2429430e47510f"),
+            ("johab", "글", "8b69"),
+            ("shift_jis", "本", "967b"),
+            ("shift_jis_2004", "俱", "879f"),
+            ("shift_jisx0213", "𠀋", "87a0"),
+        ):
+            self.select("encodings." + encoding)
+            data = bytes.fromhex(wire)
+            self.check("Codec.encode", [repr(data), len(text)], input=text)
+            self.check("Codec.decode", [text, len(data)], input=wire)
+
+    def test_multibyte_failures_and_boundaries(self):
+        self.select("encodings.shift_jis")
+        for symbol, values, reason in (
+            ("Codec.decode", {"input": "92"}, "UnicodeDecodeError"),
+            ("Codec.decode", {"input": "123"}, "hexadecimal"),
+            ("Codec.decode", {"input": "00" * 1025}, "1024"),
+            ("Codec.encode", {"input": "🐍"}, "UnicodeEncodeError"),
+            (
+                "Codec.encode",
+                {"input": "犬", "errors": "plugin"},
+                "reviewed error handler",
+            ),
+            ("Codec.encode", {"input": "犬", "encoding": "other"}, "displayed fields"),
+        ):
+            with self.subTest(symbol=symbol, reason=reason):
+                self.assertIn(reason, self.run_form(symbol, **values)["error"])
+        self.check("Codec.decode", ["�", 1], input="92", errors="replace")
+        for name in ("getregentry", "StreamReader.decode", "IncrementalEncoder.encode"):
+            self.assertFalse(permitted(self.module, name))
+        self.assertFalse(permitted("encodings.unreviewed", "Codec.encode"))

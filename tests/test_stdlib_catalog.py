@@ -141,3 +141,22 @@ class Example:
             self.assertFalse(catalog["calendar"]["available"])
             self.assertTrue(catalog["uuid"]["available"])
             self.assertNotIn("other", catalog)
+
+    def test_fixed_codec_requires_matching_source_and_protocol(self):
+        module = "encodings.shift_jis"
+        raw = {
+            s["name"]: s for s in _stdlib.describe(module, use_stubs=False)["symbols"]
+        }
+        self.assertEqual(raw["Codec.encode"]["kind"], "constant")
+        resolved = symbols(module)
+        self.assertEqual(resolved["Codec.encode"]["kind"], "method")
+        self.assertEqual(resolved["Codec.encode"]["declaration_module"], "codecs")
+        self.assertEqual(resolved["Codec.decode"]["returns"], "tuple[str, int]")
+        for key, changes in [
+            ("codec", {"value": "_codecs_jp.getcodec('cp932')"}),
+            ("Codec", {"constructor": "unknown"}),
+            ("Codec.encode", {"value": "different.encode"}),
+        ]:
+            altered = {**raw, key: {**raw[key], **changes}}
+            _stdlib._bound_codec(module, altered)
+            self.assertEqual(altered["Codec.encode"]["kind"], "constant")
