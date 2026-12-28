@@ -213,6 +213,25 @@ Alias = Box
         with self.assertRaisesRegex(_installed_call._ReviewError, "Private"):
             self.invoke(alias, value="1")
 
+    def test_stale_public_positions_must_match_even_for_equal_values(self):
+        def call(first=None, second=None, *rest): ...
+
+        fields = [
+            dict(name=name, kind="POSITIONAL_OR_KEYWORD", control="text", required=True)
+            for name in ("second", "first")
+        ]
+        with self.assertRaisesRegex(_installed_call._ReviewError, "order"):
+            _installed_call._bind(call, fields, dict(first="a", second="a"))
+        rest = dict(name="rest", kind="VAR_POSITIONAL", control="json", required=True)
+        with self.assertRaisesRegex(_installed_call._ReviewError, "order"):
+            _installed_call._bind(call, [rest], dict(rest="[1]"))
+        self.assertEqual(
+            _installed_call._bind(
+                call, [*reversed(fields), rest], dict(first="a", second="b", rest="[1]")
+            ),
+            (["a", "b", 1], {}),
+        )
+
     def test_review_covers_nonexported_dependency(self):
         alias = self.describe(
             """

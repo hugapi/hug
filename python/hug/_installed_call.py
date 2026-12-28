@@ -141,6 +141,15 @@ def _bind(fn, fields, values, prefix=""):
     # positional value into an earlier, undisclosed implementation input.
     if any(name.startswith("_") or _sensitive(name) for name in bound.arguments):
         raise _ReviewError("Private or sensitive inputs need a reviewed wrapper.")
+    # Compare the destination of each supplied positional argument, including
+    # the first unpacked variadic element. A matching set of names is not
+    # enough when an implementation has inserted or reordered parameters.
+    positional = (
+        inspect.Parameter.POSITIONAL_ONLY,
+        inspect.Parameter.POSITIONAL_OR_KEYWORD,
+    )
+    live = [p.name for p in signature.parameters.values() if p.kind in positional]
+    reviewed = []
     for field in fields:
         key = field["name"]
         if key.startswith("new.") != bool(prefix):
@@ -151,6 +160,12 @@ def _bind(fn, fields, values, prefix=""):
             raise _ReviewError(
                 "The live signature differs from the reviewed declaration. Review the source or adapt it."
             )
+        if param.kind in positional:
+            reviewed.append(name)
+    if live[: len(args)] != reviewed[: len(args)]:
+        raise _ReviewError(
+            "Positional arguments differ from the reviewed order. Review the source or adapt it."
+        )
     return args, kwargs
 
 
