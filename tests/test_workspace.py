@@ -1,16 +1,19 @@
 """Exercise the actual installed object worker and fresh Python replay."""
 
 import base64
+import contextlib
 import io
 import json
 import subprocess
 import sys
+import tempfile
 import threading
 import time
 import unittest
 from collections import namedtuple
 from dataclasses import dataclass
 from importlib.util import find_spec
+from pathlib import Path
 
 from hug._presentation_objects import present
 from hug._workspace import Workspace
@@ -163,6 +166,59 @@ class WorkspaceTests(unittest.TestCase):
             ]
         )
         self.assertEqual(output, pixels.tobytes())
+
+    def test_iterator_and_bytes_require_explicit_conversion(self):
+        token = self.send(
+            "call", module="builtins", name="iter", args=[[1, 2, 3]], approval="once"
+        )["result"]["token"]
+        self.assertFalse(self.worker.request({"op": "take", "token": token})["ok"])
+        self.assertFalse(
+            self.worker.request(
+                {"op": "take", "token": token, "limit": 51, "approval": "once"}
+            )["ok"]
+        )
+        for expected in ([["0", "1"], ["1", "2"]], [["0", "3"]]):
+            page = self.send("take", token=token, limit=2, approval="once")["result"]
+            self.assertEqual(page["preview"]["rows"], expected)
+        data = self.send(
+            "call", module="builtins", name="bytes", args=[[65, 66]], approval="once"
+        )["result"]
+        for encoding, expected in (("ascii", "AB"), ("utf-8", "AB"), ("hex", "4142")):
+            value = self.send(
+                "decode", token=data["token"], encoding=encoding, approval="once"
+            )["result"]
+            self.assertEqual(value["preview"]["text"], expected)
+        source = self.send("source")["source"]
+        self.assertIn("itertools.islice", source)
+        subprocess.run([sys.executable, "-I", "-c", source], check=True)
+
+    def test_source_save_is_exclusive_and_revision_bound(self):
+        with tempfile.TemporaryDirectory() as root, contextlib.chdir(root):
+            self.send(
+                "call",
+                module="datetime",
+                name="date",
+                args=[2024, 2, 29],
+                approval="once",
+            )
+            preview = self.send("source")
+            request = {
+                "op": "save",
+                "filename": "workflow.py",
+                "digest": preview["digest"],
+            }
+            for bad in ("../outside.py", "/absolute.py", ".hidden.py", "other.txt"):
+                self.assertFalse(
+                    self.worker.request({**request, "filename": bad})["ok"]
+                )
+            self.assertTrue(self.worker.request(request)["ok"])
+            self.assertEqual(Path("workflow.py").read_text(), preview["source"])
+            self.assertFalse(self.worker.request(request)["ok"])
+            self.send("call", module="math", name="sqrt", args=[4], approval="once")
+            self.assertFalse(
+                self.worker.request({**request, "filename": "stale.py"})["ok"]
+            )
+            self.assertFalse(Path("stale.py").exists())
 
     def test_scope_and_grants(self):
         request = {

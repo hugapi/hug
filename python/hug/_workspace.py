@@ -4,12 +4,15 @@ This is a resource and lifetime boundary for explicitly trusted code. It is
 not a sandbox. Never route public HTTP or MCP calls to this worker.
 """
 
+import hashlib
 import json
 import os
+import re
 import socket
 import subprocess
 import sys
 import threading
+from pathlib import Path
 
 _MAX_REQUEST = 256 * 1024
 _MAX_REPLY = 4 * 1024 * 1024
@@ -21,6 +24,28 @@ def _error(message):
 
 def _encode(message):
     return json.dumps(message, allow_nan=False, separators=(",", ":")).encode() + b"\n"
+
+
+def _save(message, response):
+    # Keep the launch folder in the host. Trusted Python calls can change
+    # the child's working directory and must not redirect an export.
+    filename = message.get("filename")
+    if type(filename) is not str or not re.fullmatch(
+        r"[A-Za-z][A-Za-z0-9_]{0,99}\.py", filename
+    ):
+        return _error("Choose a simple Python filename such as workflow.py.")
+    if not response.get("ok"):
+        return response
+    if not response.get("source") or response.get("digest") != message.get("digest"):
+        return _error("Preview the current Python before saving.")
+    try:
+        with Path(filename).open("x", encoding="utf-8", newline="\n") as output:
+            output.write(response["source"])
+    except FileExistsError:
+        return _error("File already exists. Choose a new filename.")
+    except OSError:
+        return _error("Could not finish writing the file. Check the launch folder.")
+    return {"ok": True, "saved": filename, "objects": response["objects"]}
 
 
 class Workspace:
@@ -83,7 +108,8 @@ class Workspace:
             )
         try:
             try:
-                data = _encode(message)
+                saving = message.get("op") == "save"
+                data = _encode({"op": "source"} if saving else message)
             except (TypeError, ValueError, RecursionError):
                 return _error("Enter finite JSON arguments.")
             if len(data) > _MAX_REQUEST:
@@ -97,7 +123,8 @@ class Workspace:
                     reply = reader.readline(_MAX_REPLY + 1)
                 if not reply.endswith(b"\n"):
                     raise EOFError
-                return json.loads(reply)
+                response = json.loads(reply)
+                return _save(message, response) if saving else response
             finally:
                 timer.cancel()
         except (EOFError, OSError, ValueError, RecursionError):
@@ -127,6 +154,44 @@ def _dispatch(session, objects, message):
     op = message.get("op")
     token = message.get("token")
     reply = {"ok": True}
+    if op in ("take", "decode"):
+        from ._objects import Ref
+
+        if message.get("approval") != "once":
+            return _error("Review and approve this conversion once.")
+        value = session.value(token)
+        if op == "take":
+            count = message.get("limit", 20)
+            if type(count) is not int or not 1 <= count <= 50:
+                return _error("Choose between 1 and 50 items.")
+            if present(value)["kind"] != "iterator":
+                return _error("Select an iterator.")
+            page = session.call(
+                "itertools", "islice", [Ref(token), count], {}, approval="once"
+            )
+            try:
+                token = session.call(
+                    "builtins",
+                    "list",
+                    [Ref(page)],
+                    {},
+                    approval="once",
+                    label=message.get("label"),
+                )
+            finally:
+                session.release(page)
+        else:
+            encoding = message.get("encoding", "utf-8")
+            if type(value) is not bytes or encoding not in ("ascii", "utf-8", "hex"):
+                return _error("Select bytes and choose UTF-8, ASCII or hex.")
+            token = session.invoke(
+                token,
+                "hex" if encoding == "hex" else "decode",
+                [] if encoding == "hex" else [encoding],
+                {},
+                approval="once",
+                label=message.get("label"),
+            )
     if op in ("call", "invoke"):
         subject = message.get("module") if op == "call" else token
         method = session.call if op == "call" else session.invoke
@@ -138,9 +203,10 @@ def _dispatch(session, objects, message):
             approval=message.get("approval"),
             label=message.get("label"),
         )
+    if op in ("call", "invoke", "decode", "take"):
         value, label = session._binding(token)
         objects[token] = {"token": token, "label": label, "type": qualified_type(value)}
-    if op in ("call", "invoke", "inspect"):
+    if op in ("call", "invoke", "inspect", "take", "decode"):
         value = session.value(token)
         reply["result"] = {
             **objects[token],
@@ -155,6 +221,7 @@ def _dispatch(session, objects, message):
         reply["suggestions"] = session.suggestions(token, message.get("name"))
     elif op == "source":
         reply["source"] = session.source()
+        reply["digest"] = hashlib.sha256(reply["source"].encode()).hexdigest()
     elif op == "release":
         session.release(token)
         del objects[token]

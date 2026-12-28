@@ -195,6 +195,8 @@ def _preview(value, start, limit):
             "kind": "path",
             "text": _clip(str(value), 1024),
             "columns": ["Part"],
+            "count": len(value.parts),
+            "offset": start,
             "rows": [[_clip(p)] for p in value.parts[start:end]],
         }
     if cls is _loaded("PIL.Image", "Image"):
@@ -251,6 +253,8 @@ def _preview(value, start, limit):
             "kind": "array",
             "text": f"Shape {value.shape} · {value.dtype.kind}",
             "columns": ["Index", "Value"],
+            "count": value.size,
+            "offset": start,
             "rows": [
                 [str(i), _cell(c)]
                 for i, c in enumerate(value.flat[start:end].tolist(), start)
