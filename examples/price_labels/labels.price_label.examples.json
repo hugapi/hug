@@ -1,0 +1,29 @@
+{
+  "version": 1,
+  "cases": [
+    {
+      "id": "Stall",
+      "name": "Stall",
+      "inputs": {
+        "amount": "12.50"
+      },
+      "expectation": {
+        "kind": "returns",
+        "value": "$12.50"
+      }
+    },
+    {
+      "id": "Berlin",
+      "name": "Berlin",
+      "inputs": {
+        "amount": "1234.50",
+        "currency": "EUR",
+        "locale": "de_DE"
+      },
+      "expectation": {
+        "kind": "returns",
+        "value": "1.234,50\u00a0\u20ac"
+      }
+    }
+  ]
+}

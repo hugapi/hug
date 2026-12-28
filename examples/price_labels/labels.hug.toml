@@ -1,0 +1,15 @@
+[price_label]
+title = "Market price labels"
+button = "Format price"
+result_label = "Copy to your label"
+
+[price_label.fields.amount]
+label = "Price"
+hint = "Use a decimal point, for example 12.50. No commas or currency signs."
+
+[price_label.fields.currency]
+label = "Currency on the tag"
+
+[price_label.fields.locale]
+label = "Number format"
+hint = "Choose how to print the price. This does not convert currencies."

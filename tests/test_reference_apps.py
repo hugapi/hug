@@ -1,5 +1,6 @@
 """Walk the reference applications from disposable copies of the examples."""
 
+import importlib.util
 import json
 import os
 import re
@@ -144,6 +145,48 @@ class ReferenceApps(unittest.TestCase):
             python(f"print(file.events.get({first}).record.location)"), "Studio"
         )
         self.assertTrue((self.root / "before.db").is_file())
+
+    @unittest.skipUnless(sys.platform == "linux", "Linux source bundle")
+    @unittest.skipUnless(importlib.util.find_spec("babel"), "requires Babel")
+    def test_market_labels_share_recover_and_extend(self):
+        source = EXAMPLES / "price_labels"
+        self.command(
+            HUG,
+            "build",
+            source / "labels.py:price_label",
+            "--include",
+            "README.md",
+            "--output",
+            "tags.hug",
+        )
+        info = json.loads(self.command(HUG, "install", "tags.hug", "--inspect"))
+        self.assertEqual(
+            set(info["files"]),
+            {
+                "labels.py",
+                "README.md",
+                "labels.hug.toml",
+                "labels.price_label.examples.json",
+            },
+        )
+        self.command(HUG, "install", "tags.hug", "--to", "Tags")
+        launch = self.root / "Tags/launch"
+        for bad in ("1,23", "12.345", "-1", "NaN", "1e99"):
+            self.assertIn("optional cents", self.command(launch, "run", bad, code=2))
+        self.assertEqual(self.command(launch, "run", " 12.5 "), "$12.50")
+        self.assertEqual(
+            self.command(
+                launch, "run", "1234.50", "--currency", "EUR", "--locale", "de_DE"
+            ),
+            "1.234,50\xa0€",
+        )
+        script = launch.with_name("labels.py")
+        script.write_text(script.read_text().replace('"GBP"', '"GBP", "CAD"'))
+        self.assertEqual(
+            self.command(launch, "run", "12.50", "--currency", "CAD"), "CA$12.50"
+        )
+        for case in ("Stall", "Berlin"):
+            self.command(HUG, "test", "Tags/labels.py:price_label", "--example", case)
 
     @unittest.skipUnless(sys.platform == "linux", "Linux source bundle")
     def test_install_shipping_recover_and_reopen(self):
