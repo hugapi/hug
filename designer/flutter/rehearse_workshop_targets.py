@@ -145,12 +145,19 @@ def app(page):
     assert abs((gap[599] - gap[600]) - (32 - 18)) <= 1, gap
     assert abs(gap[390] - gap[599]) <= 1, gap
     assert abs(gap[1300] - gap[600]) <= 1, gap
+    record = button(page, "Record")
+    page.get_by_role("textbox", name="Task · Notes").click()
+    for _ in range(12):
+        page.keyboard.press("Tab")
+        if record.evaluate("node => node === document.activeElement"):
+            break
+    expect(record).to_be_focused()
     assert not actions, actions
     with (
         exchange(page, "action", "submit") as sent,
         exchange(page, "action", "read") as refresh,
     ):
-        button(page, "Record").click()
+        page.keyboard.press("Space")
     submitted = sent.value.request.post_data_json["values"]
     assert (
         submitted["task.title"],

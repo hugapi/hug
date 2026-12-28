@@ -159,6 +159,18 @@ def desktop(launcher):
             os.chdir(tmp)
             wait(lambda: ui.find("text", WIDE), "Title")
             window = wait(find_window, "App window")
+            x.XSetInputFocus(connection, window, 1, 0)
+            x.XSync(connection, 0)
+            xtest = c.CDLL("libXtst.so.6")
+
+            def press(name):
+                code = x.XKeysymToKeycode(connection, x.XStringToKeysym(name.encode()))
+                assert code
+                for down in (1, 0):
+                    assert xtest.XTestFakeKeyEvent(connection, code, down, 0)
+                x.XSync(connection, 0)
+                time.sleep(0.15)
+
             ui.enter(WIDE, "Replace belt")
             ui.enter("Task · Notes", "Spare in drawer B")
             from gi.repository import Atspi
@@ -187,7 +199,18 @@ def desktop(launcher):
             assert "Recent No entries yet." in all_labels()
             button("Task · Station")
             button("Lathe")
-            button("Record")
+            for attempt in range(15):
+                if (
+                    ui.find("button", "Record")
+                    .get_state_set()
+                    .contains(Atspi.StateType.FOCUSED)
+                ):
+                    break
+                press("Tab")
+            else:
+                raise AssertionError("Tab never reached Record")
+            assert "Recent No entries yet." in all_labels()
+            press("space")
             wait(lambda: "Title, Replace belt" in all_labels(), "Saved row")
             labels = all_labels()
             for label in (

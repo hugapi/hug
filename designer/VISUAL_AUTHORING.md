@@ -349,7 +349,7 @@ before saving.
 - [x] Verify inactive archive pickers, destructive warnings and schema
   changes in both installed editors. Verify cancellation and the stored
   identity and revision in independent apps. See dj below.
-- [ ] Verify typography, color, spacing, shape, interaction states,
+- [x] Verify typography, color, spacing, shape, interaction states,
   contrast and keyboard traversal. Check the same workshop record and picker on
   both hosts with target-specific spacing, label and visibility changes,
   no invented IDs or lookups, destructive warnings and a schema change.
@@ -2571,3 +2571,23 @@ checked changed identity, one deliberate save, a stable address and no
 destination paths in transition payloads. No other provider was invoked.
 These tests used fictional identities, with no hardware phone trial or
 change to installed beta sessions.
+
+### Responsive keyboard and contrast checks
+
+The dp installed trial repeated both workshop target scripts listed in
+dj. After adjusting width four times, Tab reached Record and Space saved
+one entry on Linux and Chromium. Chromium counted one submission followed
+by one read. Linux displayed one row. The earlier dj archive trial covers
+the picker, destructive confirmation and schema change separately.
+
+The additional widget test in b29775da exposed a Flutter assertion in
+both light and dark modes. A custom accent at default scale used different
+text inheritance from a 125% narrow rule. Localizing both before scaling
+keeps the same text geometry during animated transitions. The test changes
+width from 900 to 390 and back with a focused draft, checks the monospace
+font and text size, traverses the choice by keyboard, submits once and
+keeps the entry after a field error. The text contrast guideline passed
+at both widths and after the error. The interaction tests separately
+check focus, hover, press, disabled controls and system high contrast.
+All 204 Flutter app tests and analysis passed in the paired build tree.
+The scale correction is source-tested and follows the dp wheels.
