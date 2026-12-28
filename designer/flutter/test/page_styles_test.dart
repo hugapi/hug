@@ -130,6 +130,58 @@ Future<void> approve(WidgetTester t) async {
 
 void main() {
   testWidgets(
+    'Page inspector identifies site precedence without copying site values into page settings',
+    (t) async {
+      final host = _Host()
+        ..extra = {
+          'site': {
+            'spacing': 'compact',
+            'accent': '#245c90',
+            'font': 'serif-headings',
+          },
+        }
+        ..rules = {
+          'shared': {'spacing': 37},
+        };
+      await host.open(t);
+      await click(t, 'Page styles');
+      expect(
+        find.textContaining('hug.site sets Spacing to 10 px'),
+        findsOneWidget,
+      );
+      expect(
+        find.textContaining('hug.site sets Accent to #245c90'),
+        findsOneWidget,
+      );
+      expect(
+        find.textContaining('hug.site sets headings to serif'),
+        findsOneWidget,
+      );
+      await tap(t, find.byTooltip('Reset spacing'));
+      expect(
+        find.text('Inherits 24 px from desk/app.py · Shared'),
+        findsOneWidget,
+      );
+      expect(
+        find.textContaining('hug.site sets Spacing to 10 px'),
+        findsOneWidget,
+      );
+      await click(t, 'Compare page sizes');
+      await tap(t, find.byTooltip('Preview 2 style sources'));
+      expect(find.text('Spacing · 10 px'), findsOneWidget);
+      expect(
+        find.text('Inherits 24 px from desk/app.py · shared'),
+        findsOneWidget,
+      );
+      await click(t, 'Close');
+      await tap(t, find.byTooltip('Close page preview'));
+      await click(t, 'Review styles');
+      expect(host.calls.last['rules'], isEmpty);
+      expect(host.writes, 0);
+    },
+  );
+
+  testWidgets(
     'Protected page draft compares only the page layer and reviews each save and inverse',
     (t) async {
       final host = _Host();

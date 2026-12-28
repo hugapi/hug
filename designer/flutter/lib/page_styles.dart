@@ -40,7 +40,7 @@ class _PageStyles {
     ),
     if (doc['site'] != null)
       const Text(
-        'Explicit hug.site settings can override these choices. Compare page sizes to check the result.',
+        'Appearance and navigation controls hug.site for this module. Removing a page override keeps those site settings.',
       ),
     Wrap(
       spacing: 8,
@@ -61,6 +61,7 @@ class _PageStyles {
     ),
     VisualStyle(
       initiallyExpanded: true,
+      site: doc['site'],
       scope: scope,
       rules: rules,
       ancestors: ancestors,

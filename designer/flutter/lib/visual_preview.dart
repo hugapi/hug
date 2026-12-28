@@ -328,12 +328,7 @@ class _Pane extends StatelessWidget {
         ? null
         : VisualDesign.path(VisualGroups(canvas.blocks).display(), selected);
     final site = canvas.pageSite;
-    final explicit = <String, dynamic>{
-      if (site?['accent'] != null) 'accent': site!['accent'],
-      if (site?['font'] == 'mono' || site?['font'] == 'serif')
-        'font': site!['font'],
-      if (site?['spacing'] != null) 'spacing': hugSiteSpacing(site!).toInt(),
-    };
+    final explicit = siteOverrides(site);
     final layers = <Data>[
       ...canvas.layers,
       if (explicit.isNotEmpty)

@@ -87,6 +87,7 @@ class VisualStyle extends StatefulWidget {
     required this.onChange,
     required this.ancestors,
     required this.scope,
+    this.site,
     this.block,
     this.input,
     this.tab = false,
@@ -94,7 +95,7 @@ class VisualStyle extends StatefulWidget {
     this.onBlock,
   });
   final Data rules;
-  final Data? block, input;
+  final Data? block, input, site;
   final bool tab;
   final bool initiallyExpanded;
   final ValueChanged<Data>? onBlock;
@@ -319,6 +320,7 @@ class _VisualStyleState extends State<VisualStyle> {
     final current = own[key] ?? inherited.value;
     final label = _labels[key]!;
     final tie = conflict(key);
+    final siteValue = siteOverrides(widget.site)[key];
     final inheritedText =
         '${_value(key, inherited.value)} from ${inherited.owner}';
     return Column(
@@ -383,6 +385,15 @@ class _VisualStyleState extends State<VisualStyle> {
               : 'Inherits $inheritedText',
           style: Theme.of(context).textTheme.bodySmall,
         ),
+        if (siteValue != null)
+          Text(
+            'hug.site sets $label to ${sourceValue(key, siteValue)} across this module.'
+            '${key == 'accent' ? ' High contrast can override this color.' : ''}',
+          ),
+        if (key == 'font' && widget.site?['font'] == 'serif-headings')
+          const Text(
+            'hug.site sets headings to serif. This choice still applies to body text.',
+          ),
         if (tie != null) ...[
           Text(
             '${_name(tie)} already sets ${label.toLowerCase()}. Both targets can match the same screen.',

@@ -1627,6 +1627,54 @@ void main() {
   );
 
   testWidgets(
+    'Default site spacing inherits module spacing in draft and review',
+    (t) async {
+      t.view.devicePixelRatio = 1;
+      t.view.physicalSize = const Size(1510, 1030);
+      addTearDown(t.view.reset);
+      final calls = <Data>[];
+      await _open(t, (data) async {
+        calls.add(data);
+        if (data['op'] == 'actors') return _project;
+        if (data['op'] == 'open')
+          return {
+            ..._doc,
+            'appearance': <Data>[
+              {
+                'scope': 'app.py',
+                'rules': {
+                  'shared': {'spacing': 37},
+                },
+              },
+            ],
+            'site': {'spacing': 'compact'},
+          };
+        return _review;
+      });
+      await _click(t, 'Appearance and navigation');
+      for (final (name, px) in [
+        ('Default', 37),
+        ('Comfortable', 18),
+        ('Default', 37),
+      ]) {
+        await _pick(t, 'Spacing', name);
+        await _click(t, 'Compare page sizes');
+        await _tap(t, find.byTooltip('Preview 2 style sources'));
+        expect(find.text('Spacing · $px px'), findsOneWidget);
+        expect(
+          find.text('hug.site · shared'),
+          px == 18 ? findsOneWidget : findsNothing,
+        );
+        await _click(t, 'Close');
+        await _tap(t, find.byTooltip('Close page preview'));
+      }
+      expect(calls.length, 2);
+      await _click(t, 'Review Python');
+      expect(calls.last['operation']['site']['spacing'], isNull);
+    },
+  );
+
+  testWidgets(
     'Site changes preserve unedited links and disclose protected destinations',
     (t) async {
       final calls = <Data>[];

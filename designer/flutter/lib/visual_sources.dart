@@ -1,5 +1,15 @@
 import 'appearance.dart' show resolveAppearance;
+import 'controls.dart' show hugSiteSpacing;
 import 'projection.dart';
+
+/// Only site tokens that actually supersede the page's Flutter cascade.
+/// A serif-headings choice leaves body typography in the cascade.
+Data siteOverrides(Data? site) => {
+  if (site?['accent'] != null) 'accent': site!['accent'],
+  if (site?['font'] == 'mono' || site?['font'] == 'serif')
+    'font': site!['font'],
+  if (site?['spacing'] != null) 'spacing': hugSiteSpacing(site!).toInt(),
+};
 
 Object sharedAxis(Data block, String axis) {
   final min = block['min_$axis'], max = block['max_$axis'];

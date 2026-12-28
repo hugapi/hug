@@ -250,6 +250,14 @@ class _Draft {
   String get imageAlt => decorative
       ? ''
       : _required(alt, 'a text alternative or mark the image as decorative');
+  // Omitted site settings inherit the page appearance. In particular,
+  // Default must not resolve to an explicit Comfortable (18 px) in preview.
+  Data get siteAppearance => {
+    'accent': accent.isEmpty ? null : accent,
+    'font': font.isEmpty ? null : font,
+    'spacing': spacing.isEmpty ? null : spacing,
+  };
+
   bool resetSite = false, resetCss = false;
   Map<String, String> navigation = {};
   _Place? move;
@@ -491,9 +499,7 @@ class _Draft {
                   for (final e in navigation.entries)
                     [_required(e.value, 'a navigation label'), e.key],
                 ],
-                'accent': accent.isEmpty ? null : accent,
-                'font': font.isEmpty ? null : font,
-                'spacing': spacing.isEmpty ? null : spacing,
+                ...siteAppearance,
               },
       },
       'extract_section' => {

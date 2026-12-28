@@ -13,9 +13,7 @@ class _ComparePage extends StatelessWidget {
       return doc['site'] ?? <String, dynamic>{};
     if (edit.resetSite) return {};
     return {
-      'accent': edit.accent.isEmpty ? null : edit.accent,
-      'font': edit.font,
-      'spacing': edit.spacing,
+      ...edit.siteAppearance,
       'navigation': [
         for (final entry in edit.navigation.entries) [entry.value, entry.key],
       ],
