@@ -248,6 +248,8 @@ _TEXT = (
     "partition removeprefix removesuffix replace rfind rindex rjust rpartition "
     "rsplit rstrip split splitlines startswith strip swapcase title upper zfill"
 )
+_NETWORK_COMPARISONS = "address_exclude compare_networks overlaps subnet_of supernet_of"
+_NETWORK_METHODS = "hosts subnets supernet " + _NETWORK_COMPARISONS
 _SET = "copy difference intersection isdisjoint issubset issuperset symmetric_difference union"
 _DECIMAL = (
     "compare compare_signal compare_total compare_total_mag copy_abs "
@@ -391,8 +393,8 @@ _MEMBERS = {
     ("importlib.metadata._collections", "Pair"): "parse",
     ("io", "BytesIO"): "getbuffer getvalue read read1 readline readlines tell",
     ("io", "StringIO"): "getvalue read readline readlines tell",
-    ("ipaddress", "IPv4Network"): "hosts subnets supernet",
-    ("ipaddress", "IPv6Network"): "hosts subnets supernet",
+    ("ipaddress", "IPv4Network"): _NETWORK_METHODS,
+    ("ipaddress", "IPv6Network"): _NETWORK_METHODS,
     ("itertools", "chain"): "from_iterable",
     ("json.decoder", "JSONDecoder"): "decode raw_decode",
     ("json.encoder", "JSONEncoder"): "encode iterencode",
@@ -494,6 +496,11 @@ _IP_FLAGS = (
     "is_unspecified packed"
 )
 _INTERFACE = "hostmask ip with_hostmask with_netmask with_prefixlen"
+_NETWORK_DETAILS = (
+    "broadcast_address hostmask num_addresses prefixlen with_hostmask with_netmask "
+    "with_prefixlen is_global is_link_local is_loopback is_multicast is_private "
+    "is_reserved is_unspecified"
+)
 _DATE_PARTS = "year month day"
 _TIME_PARTS = "hour minute second microsecond fold tzinfo"
 _PROPERTIES = {
@@ -522,8 +529,8 @@ _PROPERTIES = {
     + " ipv4_mapped is_site_local scope_id sixtofour teredo",
     ("ipaddress", "IPv4Interface"): _INTERFACE,
     ("ipaddress", "IPv6Interface"): _INTERFACE + " is_loopback is_unspecified",
-    ("ipaddress", "IPv4Network"): "is_global",
-    ("ipaddress", "IPv6Network"): "is_site_local",
+    ("ipaddress", "IPv4Network"): _NETWORK_DETAILS,
+    ("ipaddress", "IPv6Network"): _NETWORK_DETAILS + " is_site_local",
     ("pathlib", "PurePath"): "anchor drive name parent parts root stem suffix suffixes",
     ("statistics", "NormalDist"): "mean median mode stdev variance",
     ("struct", "Struct"): "format size",

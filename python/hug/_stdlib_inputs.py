@@ -1,9 +1,9 @@
 """Data formats for selected explorer fields. These rules never authorize a call."""
 
 if __package__:
-    from ._eligibility import _HEX_CODECS
+    from ._eligibility import _HEX_CODECS, _NETWORK_COMPARISONS
 else:  # Standalone -I -S worker
-    from _eligibility import _HEX_CODECS
+    from _eligibility import _HEX_CODECS, _NETWORK_COMPARISONS
 
 
 def _hex_bytes(text):
@@ -134,17 +134,21 @@ def _address(text):
     return ip_address(text)
 
 
-def _networks(items):
+def _network(text):
     from ipaddress import ip_network
 
+    if type(text) is not str or len(text) > 64 or "%" in text:
+        raise ValueError("enter an address or aligned CIDR network without a scope ID")
+    return ip_network(text)
+
+
+def _networks(items):
     if type(items) is not list or not 1 <= len(items) <= 256:
         raise ValueError('enter 1–256 addresses or networks, e.g. ["192.0.2.0/24"]')
     networks = []
     for index, item in enumerate(items):
         try:
-            if type(item) is not str or len(item) > 64 or "%" in item:
-                raise ValueError
-            network = ip_network(item)
+            network = _network(item)
         except ValueError:
             raise ValueError(
                 f"item {index + 1} needs an address or aligned CIDR network"
@@ -255,6 +259,8 @@ _fields("builtins", "bytes.translate bytearray.translate", "table", _translation
 _fields("datetime", "timezone.dst timezone.tzname timezone.utcoffset", "dt", _when)
 _fields("ipaddress", "summarize_address_range", "first last", _address)
 _fields("ipaddress", "collapse_addresses", "addresses", _networks)
+for _owner in ("IPv4Network.", "IPv6Network."):
+    _fields("ipaddress", _NETWORK_COMPARISONS, "other", _network, _owner)
 for _module in _HEX_CODECS:
     _fields(_module, "Codec.decode", "input", _hex_bytes)
 _fields("gzip", "decompress", "data", _hex_bytes)

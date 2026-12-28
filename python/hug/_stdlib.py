@@ -10,7 +10,7 @@ from importlib.util import resolve_name
 from pathlib import Path
 
 from . import _stubs, _type_evidence
-from ._eligibility import _HEX_CODECS, _MULTIBYTE
+from ._eligibility import _HEX_CODECS, _MULTIBYTE, _NETWORK_COMPARISONS
 
 
 def _entry(name, kind, origin, reason=""):
@@ -480,7 +480,7 @@ def _constructors(item, tree, found, provenance):
             )
 
 
-def _inherited_methods(tree, found, source):
+def _inherited_methods(tree, found, source, existing):
     """Collect public methods along unambiguous local base chains."""
     classes = {node.name: node for node in tree.body if isinstance(node, ast.ClassDef)}
 
@@ -497,9 +497,31 @@ def _inherited_methods(tree, found, source):
             continue
         hidden = set()
         for _ in range(16):
-            if not plain(cls) or len(cls.bases) != 1:
+            if not plain(cls):
                 break
-            base = cls.bases[0]
+            body = cls.body
+            if len(cls.bases) == 1:
+                base = cls.bases[0]
+            elif (
+                source == "typeshed"
+                and len(cls.bases) == 2
+                and isinstance(cls.bases[0], ast.Name)
+                and (mixin := classes.get(cls.bases[0].id))
+                and mixin.lineno < cls.lineno
+                and plain(mixin)
+                and not mixin.bases
+                and isinstance(cls.bases[1], ast.Subscript)
+            ):
+                # A parentless mixin before a local generic base, as in
+                # IPv4Network. Its names shadow the second base. Preserve
+                # concrete overrides omitted by the stub (IPv6Network.hosts).
+                body = [*body, *mixin.body]
+                hidden.update(
+                    n.partition(".")[2] for n in existing if n.startswith(name + ".")
+                )
+                base = cls.bases[1].value
+            else:
+                break
             if not isinstance(base, ast.Name) or base.id not in classes:
                 break
             parent = classes[base.id]
@@ -507,7 +529,7 @@ def _inherited_methods(tree, found, source):
                 break
             # A conditional definition or assignment may shadow a method even
             # when not represented by a public declaration in this catalog.
-            for node in cls.body:
+            for node in body:
                 if isinstance(
                     node, (ast.FunctionDef, ast.AsyncFunctionDef, ast.ClassDef)
                 ):
@@ -592,7 +614,7 @@ def _merge(item, symbols, tree, provenance, exports):
     found, _ = _declarations(tree.body, provenance, exports=exports)
     _constructors(item, tree, found, provenance)
     if provenance in {"source", "typeshed"}:
-        _inherited_methods(tree, found, provenance)
+        _inherited_methods(tree, found, provenance, symbols)
     for name, symbol in found.items():
         previous = symbols.get(name)
         if previous:
@@ -642,6 +664,11 @@ _INPUT_HELP = {
     **{
         module: {"Codec.decode": "Enter up to 1024 hexadecimal bytes, e.g. 41."}
         for module in _HEX_CODECS
+    },
+    "ipaddress": {
+        f"{owner}.{operation}": "Enter an aligned CIDR network of the same IP version for other."
+        for owner in ("IPv4Network", "IPv6Network")
+        for operation in _NETWORK_COMPARISONS.split()
     },
     "gzip": {
         "compress": "Supply mtime in seconds, or 0 for reproducible output.",

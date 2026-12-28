@@ -95,3 +95,77 @@ class StdlibDepth(unittest.TestCase):
                 self.assertEqual(reply.get("result"), expected, reply)
         self.assertFalse(permitted("builtins", "memoryview.release"))
         self.assertFalse(permitted("collections", "ChainMap.clear"))
+
+    def test_mixin_shadows_the_generic_base(self):
+        import ast
+
+        from hug import _stdlib
+
+        tree = ast.parse("""
+class _Mixin:
+    overlaps = None
+class _Base:
+    def overlaps(self, other): ...
+    def hosts(self): ...
+    def subnets(self): ...
+class Example(_Mixin, _Base[int]): ...
+class Ambiguous(External, _Base[int]): ...
+""")
+        found = _stdlib._declarations(tree.body, "typeshed")[0]
+        _stdlib._inherited_methods(tree, found, "typeshed", {"Example.hosts": {}})
+        self.assertEqual(found["Example.subnets"]["method_owner"], "_Base")
+        self.assertNotIn("Example.overlaps", found)
+        self.assertNotIn("Example.hosts", found)
+        self.assertNotIn("Ambiguous.subnets", found)
+        self.assertFalse(permitted("ipaddress", "Example.subnets"))
+
+    def test_inherited_network_operations(self):
+        for cls, network, first, last, child, sibling in (
+            (
+                "IPv4Network",
+                "192.0.2.0/30",
+                "192.0.2.1",
+                "192.0.2.3",
+                "192.0.2.0/31",
+                "192.0.2.2/31",
+            ),
+            (
+                "IPv6Network",
+                "2001:db8::/126",
+                "2001:db8::1",
+                "2001:db8::3",
+                "2001:db8::/127",
+                "2001:db8::2/127",
+            ),
+        ):
+            for method, args, expected in [
+                ("address_exclude", {"other": child}, [sibling]),
+                ("compare_networks", {"other": child}, -1),
+                ("overlaps", {"other": sibling}, True),
+                ("supernet_of", {"other": child}, True),
+                ("subnet_of", {"other": child}, False),
+                ("subnets", {}, [child, sibling]),
+                ("num_addresses", {}, 4),
+                ("broadcast_address", {}, last),
+                ("with_prefixlen", {}, network),
+            ]:
+                with self.subTest(cls=cls, method=method):
+                    reply = self.invoke(
+                        "ipaddress",
+                        cls + "." + method,
+                        **{"new.address": network, **args},
+                    )
+                    self.assertEqual(reply.get("result"), expected, reply)
+            hosts = self.invoke("ipaddress", cls + ".hosts", **{"new.address": network})
+            self.assertEqual(hosts["result"][0], first)
+            self.assertEqual(last in hosts["result"], cls == "IPv6Network")
+            for invalid in ("localhost", "::1%link", "192.0.2.1/24"):
+                reply = self.invoke(
+                    "ipaddress",
+                    cls + ".overlaps",
+                    **{"new.address": network, "other": invalid},
+                )
+                self.assertIn("other", reply["error"])
+        large = self.invoke("ipaddress", "IPv6Network.hosts", **{"new.address": "::/0"})
+        self.assertTrue(large["truncated"])
+        self.assertEqual(len(large["result"]), 50)
