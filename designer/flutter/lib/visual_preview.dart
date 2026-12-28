@@ -342,12 +342,12 @@ class _Pane extends StatelessWidget {
     final layers = VisualDesign.styleLayers(
       [
         ...canvas.layers,
+        if (canvas.pageControl case final layer?) layer,
         if (explicit.isNotEmpty)
           {
             'scope': 'hug.site',
             'rules': {'shared': explicit},
           },
-        if (canvas.pageControl case final layer?) layer,
       ],
       [
         if (chain != null)

@@ -10,7 +10,6 @@ import 'app_link.dart' if (dart.library.js_interop) 'app_link_web.dart';
 import 'controls.dart';
 import 'visual_block.dart' show HugHeading, HugVisualBlock;
 import 'visual_preview.dart' show VisualPreview, previewFilter;
-import 'visual_sources.dart' show siteOverrides;
 import 'visual_style.dart' show VisualStyle;
 import 'explorer.dart' show explore;
 import 'launch_actions.dart';

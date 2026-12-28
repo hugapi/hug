@@ -101,18 +101,11 @@ class _PageStyles {
     ),
     VisualStyle(
       initiallyExpanded: true,
-      site: placement == null ? doc['site'] : null,
+      site: doc['site'],
       scope: scope,
       rules: rules,
       controlOnly: placement != null,
-      ancestors: [
-        ...ancestors,
-        if (placement != null && doc['site'] != null)
-          {
-            'scope': 'hug.site',
-            'rules': {'shared': siteOverrides(doc['site'])..remove('spacing')},
-          },
-      ],
+      ancestors: ancestors,
       onChange: change,
     ),
   ];

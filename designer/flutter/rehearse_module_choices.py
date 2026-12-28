@@ -93,12 +93,54 @@ def trial(browser, launcher):
         )
 
 
+def package_trial(browser, launcher):
+    with tempfile.TemporaryDirectory() as directory:
+        root = Path(directory)
+        original = fixture(root, False)
+        settings = root / LAYOUT
+        command = [launcher, "hug", "design", "--web", "--no-open", "."]
+        for restore in (False, True):
+            with visit(browser, root, command) as page:
+                page.set_viewport_size({"width": 1240, "height": 1160})
+                click(page, "Packages and modules (1)")
+                with exchange(page, "op", "adaptive_scope"):
+                    click(page, "pkg")
+                expect(
+                    page.get_by_role("heading", name="pkg", exact=True)
+                ).to_be_attached()
+                edit(page)
+                if restore:
+                    click(page, "Reset module choices")
+                else:
+                    page.get_by_role("checkbox", name=EXTRA).dispatch_event("click")
+                save(
+                    page,
+                    {
+                        "included_modules": None,
+                        "excluded_modules": [] if restore else [EXTRA],
+                    },
+                )
+                config = tomllib.loads(settings.read_text())
+                assert "excluded_modules" not in config["project"]
+                if restore:
+                    assert settings.read_bytes() == original[Path(LAYOUT)]
+                else:
+                    assert config["packages"]["pkg"]["excluded_modules"] == [EXTRA]
+                assert snapshot(root) == {
+                    **original,
+                    Path(LAYOUT): settings.read_bytes(),
+                }
+        print("Package-specific exclusion and byte-exact automatic reset passed.")
+
+
 if __name__ == "__main__":
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("launcher", type=Path)
     with sync_playwright() as pw:
         browser = pw.chromium.launch()
         try:
-            trial(browser, parser.parse_args().launcher.resolve())
+            launcher = parser.parse_args().launcher.resolve()
+            package_trial(browser, launcher)
+            trial(browser, launcher)
         finally:
             browser.close()

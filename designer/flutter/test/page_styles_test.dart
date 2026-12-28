@@ -148,6 +148,7 @@ void main() {
           ..extra = {
             'actor': null,
             'readonly': null,
+            'site': {'accent': '#175A62'},
             'placement_styles': {'entry': <String, dynamic>{}},
             'page': {
               'name': 'home',
@@ -175,6 +176,7 @@ void main() {
         );
         await tap(t, find.byKey(const ValueKey('style:scale')));
         expect(find.byKey(const ValueKey('style:spacing')), findsNothing);
+        expect(find.textContaining('hug.site sets Accent'), findsOneWidget);
         await tap(t, find.text('150%').last);
         await click(t, 'Compare page sizes');
         await tap(t, find.byTooltip('Preview 2 style sources'));
