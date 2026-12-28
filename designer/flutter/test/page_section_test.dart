@@ -77,6 +77,8 @@ Future<List<Data>> open(
   WidgetTester t, {
   String kind = 'section',
   bool partial = false,
+  bool detach = false,
+  bool guarded = false,
 }) async {
   final sent = <Data>[];
   Future<Data> request(Data message) async {
@@ -84,7 +86,12 @@ Future<List<Data>> open(
       case 'actors':
         return project;
       case 'open':
-        return doc(kind, partial);
+        return {
+          ...doc(kind, partial),
+          'edit_display': true,
+          if (guarded)
+            'actor': {'name': 'identify', 'path': 'app.py', 'line': 2},
+        };
       case 'manage':
         sent.add(message);
         if (message['mode'] == 'review')
@@ -113,12 +120,48 @@ Future<List<Data>> open(
   );
   await tap(t, 'Open');
   expect(find.text('Tools'), findsOneWidget);
-  await tap(t, 'Edit shared section');
+  if (guarded || kind != 'section' || partial) {
+    expect(find.text('Detach section'), findsNothing);
+  }
+  await tap(t, detach ? 'Detach section' : 'Edit shared section');
   expect(sent, isEmpty);
   return sent;
 }
 
 void main() {
+  testWidgets(
+    'Detach previews the resolved placement and leaves the helper alone',
+    (t) async {
+      final sent = await open(t, detach: true);
+      expect(find.text('Only gallery at 0.1 will change.'), findsOneWidget);
+      expect(find.text('Tools'), findsOneWidget);
+      expect(find.text('Shared instructions'), findsOneWidget);
+      expect(find.text('loans · 0.0.1'), findsOneWidget);
+      expect(find.text('gallery · 0.1'), findsNothing);
+      await tap(t, 'Review Python');
+      expect(sent.single, {
+        'op': 'manage',
+        'target': 3,
+        'revision': 'saved',
+        'mode': 'review',
+        'operation': {
+          'kind': 'detach_section',
+          'path': [1],
+        },
+      });
+      await tap(t, 'Back');
+      await tap(t, 'Review Python');
+      await tap(t, 'I reviewed the Python, access and effects.');
+      await tap(t, 'Save changes');
+      expect(sent.last['digest'], 'verified');
+      expect(find.textContaining('Stale source.'), findsOneWidget);
+    },
+  );
+  testWidgets('Guarded sections retain their existing edit scope', (t) async {
+    final sent = await open(t, guarded: true);
+    expect(sent, isEmpty);
+  });
+
   for (final kind in ['section', 'form_section', 'table_section']) {
     testWidgets(
       'Follow a $kind across visible pages and reject stale placements',

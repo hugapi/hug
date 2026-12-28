@@ -183,7 +183,8 @@ class _Draft {
         navigation[entry[1]] = entry[0];
       }
     }
-    if (kind == 'edit_section') sectionEdit = _SectionEdit(doc!, layer!);
+    if (kind == 'edit_section' || kind == 'detach_section')
+      sectionEdit = _SectionEdit(doc!, layer!);
     if (kind == 'insert_section')
       position = gap ?? _items(node['children']).length;
   }
@@ -263,6 +264,7 @@ class _Draft {
     'insert_section' => 'Insert shared section',
     'edit_section' => 'Edit shared section',
     'extract_section' => 'Create shared section',
+    'detach_section' => 'Detach section',
     'text' => 'Edit text',
     'button' => 'Edit button caption',
     'level' => 'Change heading level',
@@ -462,7 +464,7 @@ class _Draft {
                     : 'Choose where to copy this component.',
               )
             : {'path': path, 'parent': move!.parent, 'index': move!.index},
-      'remove_component' => {'path': path},
+      'remove_component' || 'detach_section' => {'path': path},
       'set_link' => {
         'path': path,
         'label': _required(linkLabel, 'a link label'),

@@ -94,6 +94,41 @@ class _SectionEdit {
 }
 
 extension _SectionSettings on _EditorState {
+  List<Widget> detachSettings() {
+    final edit = d.sectionEdit;
+    final definition = edit.section;
+    final placement = _address(edit.layer.path);
+    final page = d.doc!['name'];
+    final root = _projectSection(edit.layer.node, definition['root']);
+    final others = [
+      for (final use in _items(definition['uses']))
+        if (use['page'] != page ||
+            _address((use['path'] as List).cast<int>()) != placement)
+          '${use["page"]} · ${_address((use["path"] as List).cast<int>())}',
+    ];
+    return [
+      Text('Only $page at $placement will change.'),
+      Text(
+        'Replace this call to ${definition["name"]} with its current content. '
+        'You can edit it here independently. Changes to the helper will no longer reach this placement.',
+      ),
+      _heading('Independent content'),
+      _Canvas({
+        'page': {'root': root},
+      })._layer((node: root, path: <int>[])),
+      _heading('Shared definition'),
+      Text(
+        '${definition["name"]} · line ${definition["line"]} stays in Python.',
+      ),
+      if (others.isEmpty)
+        const Text('No other visible placements.')
+      else ...[
+        const Text('Still linked'),
+        for (final other in others) Text(other),
+      ],
+    ];
+  }
+
   List<Widget> sectionSettings() {
     final edit = d.sectionEdit;
     final section = edit.section;

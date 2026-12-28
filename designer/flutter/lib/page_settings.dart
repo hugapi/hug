@@ -79,6 +79,7 @@ extension _Settings on _EditorState {
         ],
         'insert_section' => shared(),
         'edit_section' => sectionSettings(),
+        'detach_section' => detachSettings(),
         _ => throw StateError('Unknown page operation'),
       },
     ];

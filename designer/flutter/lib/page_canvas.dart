@@ -365,6 +365,16 @@ class _Canvas extends StatelessWidget {
             _items(section['parameters'])
                 .any((p) => _property(node, 'arg.${p["name"]}') != null))) {
       action('edit_section', 'Edit shared section');
+      if (display &&
+          doc['actor'] == null &&
+          kind == 'section' &&
+          layer.path.isNotEmpty &&
+          section['partial'] != true &&
+          section['reader'] == null &&
+          section['writer'] == null &&
+          section['root'] is Data) {
+        action('detach_section', 'Detach section');
+      }
     }
     if (editable && kind != 'opaque') {
       if (display &&
