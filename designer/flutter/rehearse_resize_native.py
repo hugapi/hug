@@ -147,6 +147,11 @@ def desktop(launcher):
                 time.sleep(0.4)
                 choice("Row")
                 choice("Column")
+                ui.tap("button", "Arrange items")
+                for _ in range(2):
+                    ui.tap("button", "Move Dispatch (right) earlier")
+                    time.sleep(0.45)
+                ui.tap("button", "Apply order")
                 before = layout.read_bytes()
                 ui.tap("button", "Review changes")
                 wait(lambda: ui.find("button", "Save changes"), "Review arrangement")
@@ -154,7 +159,7 @@ def desktop(launcher):
                 ui.tap("button", "Save changes")
                 wait(lambda: layout.read_bytes() != before, "Save arrangement")
                 expected["visual"]["activities.py"]["blocks"][0]["variants"] = {
-                    "narrow": {"layout": "column"}
+                    "narrow": {"layout": "column", "order": ["right", "left", "space"]}
                 }
                 assert tomllib.loads(layout.read_text()) == expected
             except Exception:
@@ -181,6 +186,18 @@ def desktop(launcher):
                 ui.tap("button", "Reading order & overflow")
                 first = measure("left")[0]
                 last = measure("right")[0]
+                sequence = [
+                    n.get_name()
+                    for n in ui.nodes()
+                    if n.get_role_name() == "button"
+                    and any(
+                        f"· {key} ·" in (n.get_name() or "")
+                        for key in ("left", "right")
+                    )
+                ]
+                assert len(sequence) == 2 and ("· right ·" in sequence[0]) == (
+                    pane == 2
+                ), sequence
                 if pane == 2:
                     assert first == last, (first, last)
                 else:

@@ -40,9 +40,24 @@ hug and the Flutter app renderer. Older builds can reject this layout.
    choose **Reset target Arrangement**. Other properties such as gap
    and padding stay in place.
 
-A **Grid** can also be chosen for the same items. Reading order follows
-the shared children. A row's wrapping switch only affects a row.
-Membership, access, submission and refresh rules stay the same.
+A **Grid** can also be chosen for the same items. A row's wrapping
+switch only affects a row.
+
+### Put recent entries first on phones
+
+Select the container, open **Style**, expand **Target filters** and
+choose **Narrow** under **Width**. Choose **Arrange items**, then drag
+the result above the form or use its up arrow. The IDs beside the names
+help distinguish duplicate labels. Choose **Apply order** and compare
+the two previews before reviewing and saving.
+
+The wide view still starts with the form. The narrow view presents the
+result first, including in keyboard and screen reader order. Changing
+the width keeps an in-progress draft. Reordering never changes who can
+submit the form or which results it refreshes.
+
+Use **Layers** to change the shared order. **Reset target Reading order**
+returns to the inherited order without resetting the layout or spacing.
 
 ## Follow the layout through a package
 

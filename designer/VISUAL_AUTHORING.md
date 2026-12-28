@@ -347,8 +347,8 @@ before saving.
 - [x] Arrange the same children as a row, column or grid per target.
   Keep drafts and focus while resizing. Check reading order and run
   the saved layout independently. See dt below.
-- [ ] Support target-specific sibling order while keeping keyboard and
-  assistive technology order consistent and retaining live state.
+- [x] Support target-specific sibling order while keeping keyboard and
+  assistive technology order consistent and retaining live state. See du below.
 - [ ] Place a second view of a snapshot in a different container with
   independent presentation and the same authorized read.
 - [ ] Promote a composed writer and reader together, preserving supported
@@ -2724,3 +2724,29 @@ The three packages must agree on this option. No installed beta change.
   Exact reset preserves the other variant properties and original bytes.
   Flutter analysis, 455 studio and 207 app widget tests, 14 installed web
   host checks, 66 hug-source library tests and source Clippy passed.
+
+### Reading order per target (du)
+
+Isolated studio ad12d841 (wheel 57501f5c), core 800b26da and renderer
+69b99b8c include shared changes 3979d7d0 and 82413096. See
+[phone-first results](docs/adaptive.md#put-recent-entries-first-on-phones).
+No beta or installer change.
+
+- In Chromium, `flutter/rehearse_activity_row.py STUDIO --result-first --app-launcher APP`
+  cancelled a move, then put the reader first on Narrow. The proposed
+  diff matched the file. Reopening, resetting the arrangement and order
+  separately and undoing each reset preserved the two placement IDs.
+  The independently installed app showed the form first at 1350, the
+  result first at 390, and the form first at 1350 again, in both geometry
+  and the accessibility tree. Both draft inputs survived. The only
+  requests after opening were one submit and one read. Python stayed
+  byte-identical, with no imports during design.
+- On Linux, `flutter/rehearse_resize_native.py STUDIO` moved Dispatch
+  ahead of a spacer and Intake, only on Narrow. Both native previews
+  reopened in their expected order with the earlier width edits intact.
+  The separate Linux app showed the original wide heading order. The
+  native trial did not measure live narrow app bounds.
+- 457 studio widgets, 209 app widgets, 293 studio Rust tests and 14
+  installed web host checks passed. The app widget tests include focus
+  and Tab traversal through a reordered layout. The paired core run
+  covered 68 source tests and six guarded runtime cases.

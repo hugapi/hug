@@ -58,13 +58,14 @@ def geometry(form, result, *, wide, where):
     )
 
 
-def previews(page):
+def previews(page, *, result_first=False):
     panes(page)
     forms = button(page, "Select Create Activity")
     results = button(page, "Select Activities result")
     expect(forms).to_have_count(2)
     geometry(forms.first, results.first, wide=True, where="Wide studio")
-    geometry(forms.last, results.last, wide=False, where="Narrow studio")
+    pair = (results.last, forms.last) if result_first else (forms.last, results.last)
+    geometry(*pair, wide=False, where="Narrow studio")
 
 
 def wide_row(page):
@@ -75,7 +76,15 @@ def wide_row(page):
     expect(button(page, "Style target Wide")).to_be_attached()
 
 
-def design(page, root, *, arrangement=False):
+def narrow_target(page):
+    expect(button(page, "Style target Wide")).to_be_attached()
+    if not button(page, "Width Wide").count():
+        click(page, "Target filters")
+    pick(page, "Width Wide", "Narrow")
+    expect(button(page, "Style target Narrow")).to_be_attached()
+
+
+def design(page, root, *, arrangement=False, result_first=False):
     canvas(page)
     click(page, "Exclude Export Activity")
     expect(button(page, "Restore Export Activity")).to_be_attached()
@@ -114,7 +123,18 @@ def design(page, root, *, arrangement=False):
         click(page, "Preview 1 style sources")
         expect(page.get_by_text("Arrangement · Row", exact=True)).to_be_attached()
         click(page, "Close")
-    previews(page)
+        if result_first:
+            narrow_target(page)
+            for action in ("Cancel", "Apply order"):
+                click(page, "Arrange items")
+                page.get_by_role(
+                    "button", name=re.compile(r"^Move .* earlier$")
+                ).last.dispatch_event("click")
+                click(page, action)
+                if action == "Cancel":
+                    previews(page)
+            expect(button(page, "Reset target Reading order")).to_be_enabled()
+    previews(page, result_first=result_first)
     with exchange(page, "op", "adaptive_layout") as review:
         click(page, "Review changes")
     sent = review.value.request.post_data_json
@@ -145,16 +165,17 @@ def design(page, root, *, arrangement=False):
     assert (title["kind"], title["text"]) == ("heading", HEADING)
     assert (detail["kind"], detail["text"]) == ("text", HELP)
     if arrangement:
-        assert row["kind"] == "column" and row["variants"] == {
-            "wide": {"layout": "row"}
-        }
+        variants = {"wide": {"layout": "row"}}
+        if result_first:
+            variants["narrow"] = {"order": [c["id"] for c in reversed(row["children"])]}
+        assert row["kind"] == "column" and row["variants"] == variants
     else:
         assert row["kind"] == "row" and row.get("wrap", True)
     assert [tool["target"] for tool in row["children"]] == [WRITER, READER]
     return data
 
 
-def application_layout(page, width, stamp):
+def application_layout(page, width, stamp, *, result_first=False):
     page.set_viewport_size({"width": width, "height": 1170})
     wide = width == WIDE
     form = page.get_by_role("group").filter(
@@ -179,9 +200,11 @@ def application_layout(page, width, stamp):
             f"Activities Title, {TITLE} Author, {AUTHOR}"
         )
         assert stamp in result.aria_snapshot()
-    geometry(form, result, wide=wide, where=f"App {width}")
+    reverse = result_first and not wide
+    pair = (result, form) if reverse else (form, result)
+    geometry(*pair, wide=wide, where=f"App {width}")
     screen = safe(page)
-    assert screen.index("Create Activity") < screen.index("Activities")
+    assert (screen.index("Activities") < screen.index("Create Activity")) == reverse
     for key, value in DRAFT.items():
         entry = form.get_by_role("textbox", name=f"{key} (required)")
         # Flutter web only attaches the actual input while it has focus.
@@ -189,7 +212,7 @@ def application_layout(page, width, stamp):
         expect(entry).to_have_value(value)
 
 
-def run(page, root):
+def run(page, root, *, result_first=False):
     page.set_viewport_size({"width": WIDE, "height": 1170})
     submit = button(page, "Create Activity")
     expect(submit).to_be_enabled()
@@ -233,21 +256,21 @@ def run(page, root):
     for key, value in DRAFT.items():
         enter(page, f"{key} (required)", value)
     for width in (WIDE, NARROW, WIDE):
-        application_layout(page, width, stamp)
+        application_layout(page, width, stamp, result_first=result_first)
         assert (
             actions == ["submit", "read"] and (root / "calls").read_text() == "saved\n"
         )
 
 
-def trial(browser, root, studio, app, *, arrangement=False):
+def trial(browser, root, studio, app, *, arrangement=False, result_first=False):
     original = fixture(root)
     layout = root / "hug.layout.toml"
     command = [studio, "hug", "design", "--web", "--no-open"]
     with visit(browser, root, [*command, "."]) as page:
-        saved = design(page, root, arrangement=arrangement)
+        saved = design(page, root, arrangement=arrangement, result_first=result_first)
     with visit(browser, root, [*command, MODULE]) as page:
         canvas(page)
-        previews(page)
+        previews(page, result_first=result_first)
         if arrangement:
             wide_row(page)
             click(page, "Reset target Arrangement")
@@ -260,13 +283,21 @@ def trial(browser, root, studio, app, *, arrangement=False):
             )
             click(page, "Undo")
             expect(button(page, "Review changes")).to_be_disabled()
-            previews(page)
+            previews(page, result_first=result_first)
+            if result_first:
+                choose(page, "Style column")
+                pick(page, "Style target Shared", "Narrow")
+                click(page, "Reset target Reading order")
+                previews(page)
+                click(page, "Undo")
+                expect(button(page, "Review changes")).to_be_disabled()
+                previews(page, result_first=True)
     assert set(root.iterdir()) == {root / MODULE, layout}
     assert (root / MODULE).read_bytes() == original
     with visit(
         browser, root, [app, "hug", "web", "--flutter", "--no-open", MODULE]
     ) as page:
-        run(page, root)
+        run(page, root, result_first=result_first)
     assert layout.read_bytes() == saved
     assert (root / MODULE).read_bytes() == original
 
@@ -276,6 +307,7 @@ def main():
     parser.add_argument("studio", type=Path)
     parser.add_argument("--app-launcher", required=True, type=Path)
     parser.add_argument("--arrangement", action="store_true")
+    parser.add_argument("--result-first", action="store_true")
     args = parser.parse_args()
     with tempfile.TemporaryDirectory() as folder, sync_playwright() as pw:
         browser = pw.chromium.launch()
@@ -285,7 +317,8 @@ def main():
                 Path(folder),
                 args.studio.resolve(),
                 args.app_launcher.resolve(),
-                arrangement=args.arrangement,
+                arrangement=args.arrangement or args.result_first,
+                result_first=args.result_first,
             )
         finally:
             browser.close()
