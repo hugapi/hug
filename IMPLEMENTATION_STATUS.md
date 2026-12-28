@@ -1,5 +1,14 @@
 # Implementation status
 
+**27 December 2026 · [Local terminal apps](docs/terminal.md).**
+The experimental Linux curses host shares application sessions with
+Flutter. A display-free terminal exercised a named function and a public
+page. A draft survived a resize, one submit cleared its field and the
+reader ran once more. Installed tests cover pre-import nonterminal refusal,
+cancellation, invalid input and failed-read recovery. This is a separate
+development installation. Target-specific graphic layouts remain with
+the graphical clients.
+
 **27 December 2026 · [Reviewed numeric focus](flutter/NAVIGATION.md#focus-a-reviewed-numeric-page-location).**
 Isolated core bba07a58 and renderer 9865ae1c passed 13 contextual launches
 each on Linux and Chromium, including heading, dotted input, submit button

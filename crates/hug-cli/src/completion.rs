@@ -36,7 +36,7 @@ const BASH: &str = r#"_hug_complete() {
         context+=("$destination")
     elif (( COMP_CWORD > 2 )); then
         case ${COMP_WORDS[1]} in
-            ui|web|design)
+            ui|web|tui|design)
                 # Only flags and the target kind are needed. Keep page paths local.
                 for (( i=2; i<COMP_CWORD; i++ )); do
                     case ${COMP_WORDS[i]} in
@@ -330,6 +330,16 @@ fn suggestions(root: &Path, context: &[String], prefix: &str) -> BTreeSet<String
         }
         ("docs", Some("--manual")) => add("--build --no-open"),
         ("docs", Some(".")) => add("--build --examples --explain --no-open"),
+        ("tui", _) => {
+            if target.is_none() {
+                add("--page .");
+                targets(root, &mut out, Targets::FormsAndPages);
+            } else if let [_, flag, route] = context {
+                if flag == "--page" && route.starts_with('/') {
+                    targets(root, &mut out, Targets::FormsAndPages);
+                }
+            }
+        }
         ("ui" | "web" | "design", _) => {
             let ui = command != "design";
             let browser = command == "web";

@@ -49,6 +49,7 @@ Usage: hug <command> [options] <name | file.py:name | module.name>
   docs       Read --manual, print Markdown for a function or preview a project
   test       Run doctests or explicit disposable cases (TARGET --interfaces)
   run        Run a command with positional arguments and named options
+  tui        Open an interactive terminal form or page app
   ui         Open a native desktop form or page app
   web        Open a local browser form or page app (--preview for sample data, --no-open for URL only)
 
@@ -185,6 +186,18 @@ const EMPTY_PROJECT: &str = "No public functions found. To create a function or 
 fn dispatch() -> Result<u8, String> {
     let mut args = env::args().skip(1).peekable();
     let action = args.next().unwrap_or_default();
+    if action == "tui" {
+        if args
+            .peek()
+            .is_some_and(|s| matches!(s.as_str(), "-h" | "--help"))
+        {
+            println!("{}", help::command("tui"));
+            return Ok(0);
+        }
+        let mut command = Command::new(interpreter()?);
+        command.args(["-I", "-B", "-m", "hug.tui", PROTOCOL_TAG]);
+        return launch(command, args);
+    }
     let html = action == "web" && args.next_if(|s| s == "--html").is_some();
     if !html
         && matches!(action.as_str(), "ui" | "web")

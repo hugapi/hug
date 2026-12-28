@@ -2478,7 +2478,7 @@ def _library_form(function, aw):
     return session
 
 
-def main():
+def main(*, terminal=None):
     browser = "--web" in sys.argv[1:]
     parser = argparse.ArgumentParser(
         prog="hug web --flutter" if browser else "hug ui --flutter",
@@ -2619,7 +2619,10 @@ def main():
     if args.no_open and not args.web:
         parser.error("Use hug web --flutter --no-open.")
     _worker._handshake("3.0.0-alpha.2+protocol.28")
-    if not args.web:
+    if terminal is not None:
+        if remote or library or args.web or args.browse_library is not None:
+            raise Unsupported("Choose a local Python function or page.")
+    elif not args.web:
         if not (os.getenv("WAYLAND_DISPLAY") or os.getenv("DISPLAY")):
             flags = (" --page /PATH" if args.page else "") + (
                 " --sign-in" if args.sign_in else ""
@@ -2725,7 +2728,8 @@ def main():
                     _style(session.root, presentation.get("appearance", {}))
                     _initial(session.root, focus)
                     return session
-                print(f"Flutter · running trusted {path.name}", file=sys.stderr)
+                host = "Terminal" if terminal else "Flutter"
+                print(f"{host} · running trusted {path.name}", file=sys.stderr)
                 try:
                     module = _worker._load(path)
                 except Exception as exc:  # noqa: BLE001 - no application text
@@ -2779,6 +2783,8 @@ def main():
                 )
             else:
                 session = activate(selection)
+            if terminal is not None:
+                return terminal(session)
             return web(session, args.no_open) if args.web else desktop(session)
 
     return _worker._async_worker(execute)
