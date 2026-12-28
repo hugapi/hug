@@ -51,6 +51,46 @@ class Projection(unittest.TestCase):
         with self.assertRaises(runtime.Unsupported):
             runtime._visual_nodes(None, [], model)
 
+    def test_reuse_overrides_only_matching_style_properties(self):
+        style = {
+            "shared": {"accent": "#123456", "scale": 125, "spacing": 20},
+            "narrow": {"spacing": 8, "accent": "#654321"},
+        }
+        original = {"kind": "card", "id": "info", "style": style}
+        link = {"kind": "reuse", "id": "copy", "target": "info"}
+        local = {"shared": {"accent": "#abcdef"}, "wide": {"spacing": 32}}
+        model = {
+            "scope": "a.py",
+            "layout": "grid",
+            "visual": {"design": {"blocks": [original, link]}},
+        }
+        link["style"] = local
+        definition, copy = runtime._visual_nodes(None, [], model)
+        self.assertEqual(
+            copy["style"],
+            {
+                "shared": {"accent": "#abcdef", "scale": 125, "spacing": 20},
+                "narrow": {"spacing": 8, "accent": "#654321"},
+                "wide": {"spacing": 32},
+            },
+        )
+        self.assertEqual(definition["style"]["shared"]["accent"], "#123456")
+        self.assertNotIn("wide", style)
+        self.assertEqual(local["shared"], {"accent": "#abcdef"})
+
+        # Inherited edits propagate without replacing the local accent.
+        style["shared"]["scale"] = 150
+        self.assertEqual(
+            runtime._visual_nodes(None, [], model)[1]["style"]["shared"],
+            {"accent": "#abcdef", "scale": 150, "spacing": 20},
+        )
+        del local["shared"]
+        self.assertEqual(
+            runtime._visual_nodes(None, [], model)[1]["style"], style | local
+        )
+        del link["style"]
+        self.assertEqual(runtime._visual_nodes(None, [], model)[1]["style"], style)
+
     def test_unknown_child_fails_closed(self):
         model = {
             "scope": "a.py",
