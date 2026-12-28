@@ -9,7 +9,7 @@ import sys
 import types
 from importlib.machinery import BuiltinImporter, FrozenImporter, PathFinder
 
-from . import _explorer, _installed, _stdlib
+from . import _eligibility, _explorer, _installed, _stdlib
 from ._object_inputs import sensitive_name
 from ._object_suggestions import python_method
 from ._objects import (
@@ -216,6 +216,24 @@ def _current(grant, revision, module, name):
     return grant.code is None or grant.implementation.__code__ is grant.code
 
 
+def _reviewed(module, name, value):
+    # Use the reviewed stdlib inventory for display only. It grants no
+    # authority here. A subclass may override a reviewed implementation.
+    if module is not None:
+        return _eligibility.permitted(module, name)
+    cls = type(value)
+    owner = type.__dict__["__module__"].__get__(cls)
+    if type(owner) is not str:
+        return False
+    namespace = sys.modules.get(owner)
+    if not issubclass(type(namespace), types.ModuleType):
+        return False
+    kind = type.__dict__["__name__"].__get__(cls)
+    return types.ModuleType.__dict__["__dict__"].__get__(namespace).get(
+        kind
+    ) is cls and _eligibility.permitted(owner, f"{kind}.{name}")
+
+
 def selection(session, key, *, running=False):
     token, module, name = key
     value = None
@@ -252,6 +270,11 @@ def selection(session, key, *, running=False):
         origin=origin,
         revision=revision,
         requires_once=once,
+        replay="consequential"
+        if once
+        else "review"
+        if _reviewed(module, name, value)
+        else "unknown",
         has_grant=grant is not None and not once,
     )
 

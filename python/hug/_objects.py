@@ -63,6 +63,11 @@ _EFFECTS = frozenset(
         "savefig",
         "saveall",
         "savetxt",
+        "savez",
+        "savez_compressed",
+        "extract",
+        "extractall",
+        "unpack_archive",
         "dump",
         "write",
         "writelines",
@@ -91,6 +96,18 @@ _EFFECTS = frozenset(
         "request",
         "connect",
         "unlink",
+        "link",
+        "link_to",
+        "symlink",
+        "symlink_to",
+        "hardlink_to",
+        "lchmod",
+        "lchown",
+        "utime",
+        "mkfifo",
+        "mknod",
+        "removedirs",
+        "renames",
         "remove",
         "rename",
         "mkdir",
@@ -111,6 +128,15 @@ _EFFECTS = frozenset(
         "publish",
         "upload",
         "to_csv",
+        "to_clipboard",
+        "to_hdf",
+        "to_stata",
+        "to_xml",
+        "to_orc",
+        "to_latex",
+        "to_markdown",
+        "to_string",
+        "to_gbq",
         "to_excel",
         "to_pickle",
         "to_parquet",
@@ -154,6 +180,15 @@ def _consequential(module, name, receiver):
         module == root or module.startswith(root + ".") for root in network
     ):
         return True
+    if module == "tempfile" and name in (
+        "mkdtemp",
+        "mkstemp",
+        "TemporaryDirectory",
+        "TemporaryFile",
+        "NamedTemporaryFile",
+        "SpooledTemporaryFile",
+    ):
+        return True
     if module in ("subprocess", "shutil", "webbrowser"):
         return True
     if module == "os" and name in ("replace", "kill", "chdir", "putenv"):
@@ -171,7 +206,7 @@ def _consequential(module, name, receiver):
 class _Step:
     label: str
     callable: str
-    consequential: bool
+    replay: str
     line: str | None
     exception: str | None = None
 
@@ -179,7 +214,7 @@ class _Step:
         return {
             "label": self.label,
             "callable": self.callable,
-            "replay": "consequential" if self.consequential else "review",
+            "replay": self.replay,
             **({"exception": self.exception} if self.exception else {}),
             "status": "completed" if self.line is not None else "failed",
         }
@@ -435,7 +470,7 @@ class ObjectSession:
             for step in self._steps[:stop]:
                 if step.line is None:
                     continue
-                if step.consequential:
+                if step.replay == "consequential":
                     lines.extend(
                         [
                             "# Review the destination and effects. Remove this stop to repeat the next call.",
@@ -443,7 +478,8 @@ class ObjectSession:
                             f"raise _builtins.SystemExit('Stopped before {step.callable}')",
                         ]
                     )
-                lines.append(step.line)
+                warning = "  # Effects unknown" if step.replay == "unknown" else ""
+                lines.append(step.line + warning)
             if stop is not None:
                 failed = self._steps[stop]
                 lines.append(
@@ -552,7 +588,7 @@ class ObjectSession:
                 raise OneTimeRequired()
             if approval is None and not selected["has_grant"]:
                 raise PermissionError("Callable changed. Review and approve again.")
-            consequential = selected["requires_once"]
+            replay = selected["replay"]
             if module and module.split(".")[0] in self._names:
                 raise ValueError("Module conflicts with an earlier result label.")
             roots = {m.split(".")[0] for m in [*self._imports, module or ""]}
@@ -596,7 +632,7 @@ class ObjectSession:
             except Exception as error:  # noqa: BLE001 - arbitrary library errors may expose inputs
                 exception = _exception_name(error)
                 if self._uncertain is None and (
-                    consequential
+                    replay != "review"
                     or token is not None
                     or any(
                         type(v) not in (str, bytes, int, float, bool, type(None))
@@ -604,9 +640,7 @@ class ObjectSession:
                     )
                 ):
                     self._uncertain = len(self._steps)
-                self._steps.append(
-                    _Step(label, operation, consequential, None, exception)
-                )
+                self._steps.append(_Step(label, operation, replay, None, exception))
                 message = (
                     f"{operation} raised {exception}. Check argument types and values."
                 )
@@ -621,7 +655,7 @@ class ObjectSession:
                 if self._uncertain is None:
                     self._environment_notes = None
                 self._imports[module] = len(self._steps)
-            self._steps.append(_Step(label, operation, consequential, line))
+            self._steps.append(_Step(label, operation, replay, line))
             # Pin inherited declarations before the first method selection.
             for base in type.__dict__["__mro__"].__get__(type(result)):
                 self._remember(

@@ -130,6 +130,26 @@ class FormTests(unittest.TestCase):
         with self.assertRaises(OneTimeRequired):
             self.session.invoke(connection, "close", [], {}, approval="session")
 
+    def test_reviewed_and_unknown_are_distinct_from_execution_grants(self):
+        s = self.session
+        self.assertEqual(self.form(module="datetime", name="date")["replay"], "review")
+        target = {"module": "pathlib", "name": "Path"}
+        form = self.form(**target)
+        self.assertEqual(form["replay"], "unknown")
+        self.assertFalse(form["requires_once"])
+        path = s.call("pathlib", "Path", ["sample"], {}, approval="session")
+        self.assertTrue(self.form(**target)["has_grant"])
+        self.assertEqual(
+            self.form(token=path, name="symlink_to")["replay"], "consequential"
+        )
+        day = s.call("datetime", "date", [2024, 2, 29], {}, approval="once")
+        self.assertEqual(self.form(token=day, name="weekday")["replay"], "review")
+        s.invoke(day, "weekday", [], {}, approval="once")
+        self.assertEqual(
+            [item["replay"] for item in s.history()], ["unknown", "review", "review"]
+        )
+        self.assertEqual(s.source().count("# Effects unknown"), 1)
+
     def test_replaced_grant_not_advertised(self):
         s = self.session
         s.call("math", "sqrt", [4], {}, approval="session")

@@ -8,7 +8,13 @@ from importlib.util import find_spec
 from pathlib import Path
 from unittest.mock import patch
 
-from hug._objects import ObjectSession, OneTimeRequired, SensitiveInput, StaleSource
+from hug._objects import (
+    ObjectSession,
+    OneTimeRequired,
+    SensitiveInput,
+    StaleSource,
+    _consequential,
+)
 from object_catalog import fixtures
 
 
@@ -113,7 +119,7 @@ class ReviewTests(unittest.TestCase):
                     {
                         "label": "output",
                         "callable": "pathlib.Path",
-                        "replay": "review",
+                        "replay": "unknown",
                         "status": "completed",
                     },
                     {
@@ -140,6 +146,42 @@ class ReviewTests(unittest.TestCase):
                 check=True,
             )
             self.assertEqual(path.read_text(), "new")
+
+    def test_known_writers(self):
+        for module, names in (
+            ("tempfile", "mkdtemp mkstemp NamedTemporaryFile"),
+            ("os", "symlink link"),
+            ("numpy", "savez savez_compressed"),
+            (
+                None,
+                "extractall symlink_to hardlink_to to_xml to_stata to_hdf to_clipboard",
+            ),
+        ):
+            for name in names.split():
+                with self.subTest(name=name):
+                    self.assertTrue(_consequential(module, name, None))
+
+    def test_symlink_requires_one_time_and_stops_in_recovered_script(self):
+        s = self.session
+        with tempfile.TemporaryDirectory() as folder:
+            link = Path(folder, "link")
+            token = s.call("pathlib", "Path", [str(link)], {}, approval="session")
+            for approval in ("session", None):
+                with self.assertRaises(OneTimeRequired):
+                    s.invoke(token, "symlink_to", ["target"], {}, approval=approval)
+            self.assertFalse(link.is_symlink())
+            s.invoke(token, "symlink_to", ["target"], {}, approval="once")
+            self.assertTrue(link.is_symlink())
+            with self.assertRaisesRegex(RuntimeError, "FileExistsError"):
+                s.invoke(token, "symlink_to", ["target"], {}, approval="once")
+            link.unlink()
+            self.assertEqual(s.history()[1]["replay"], "consequential")
+            source = s.source(prefix=True)
+            run = subprocess.run(
+                [sys.executable, "-I", "-c", source], capture_output=True, check=False
+            )
+            self.assertIn(b"Stopped before result_1.symlink_to", run.stderr)
+            self.assertFalse(link.is_symlink())
 
     def test_failed_step_history_does_not_expose_values(self):
         s = self.session
