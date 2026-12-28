@@ -21,7 +21,7 @@ def declarations(tree, snapshot):
             continue
         if node.name != snapshot["name"] or node.lineno != snapshot["line"]:
             continue
-        result["operations"] = operations(node.body)
+        result["operations"] = operations(node.body, module=tree.body)
         for call in node.decorator_list:
             if not isinstance(call, ast.Call):
                 continue
@@ -132,11 +132,11 @@ def compare(read, before, after):
     previous, current = _index(before), _index(after)
     changes = []
 
-    def add(kind, message, *, evidence="source", field=None):
+    def add(kind, message, *, evidence="source", field=None, at=None):
         changes.append(
             {
                 "target": target,
-                "line": line,
+                "line": line if at is None else at,
                 "kind": kind,
                 "field": field,
                 "evidence": evidence,
@@ -206,38 +206,211 @@ def compare(read, before, after):
                     "Stored field declaration changed. Check existing records and migration.",
                     field=name,
                 )
+    _callers(previous, current, changes, after["modules"])
     return {"changes": changes, "review": any(c["review"] for c in changes)}
 
 
-def operations(statements):
-    """Summarize Python call sites without serializing arguments or private names."""
+def _callers(previous, current, changes, modules):
+    """Match current call spellings to reviewed functions, without resolving imports."""
+    from collections import defaultdict, deque
+
+    symbols = {}
+    for target in previous.keys() | current.keys():
+        file, name = target.rsplit(":", 1)
+        module = ".".join(Path(file).with_suffix("").parts).removesuffix(".__init__")
+        symbols[f"{module}.{name}"] = target
+    callers = defaultdict(set)
+    for target, item in {**modules, **current}.items():
+        file = target.rsplit(":", 1)[0]
+        for step in (item.get("operations") or {}).get("steps", []):
+            for name in step["calls"]:
+                callee = symbols.get(name) if "." in name else f"{file}:{name}"
+                if callee and callee != target:
+                    callers[callee].add((target, step["line"]))
+
+    pending = deque(
+        dict.fromkeys(
+            change["target"]
+            for change in changes
+            if change["evidence"] == "source"
+            and change["kind"] not in ("examples", "site")
+        )
+    )
+    seen = set(pending)
+    while pending:
+        callee = pending.popleft()
+        for target, line in sorted(callers[callee]):
+            changes.append(
+                {
+                    "target": target,
+                    "line": line,
+                    "kind": "caller",
+                    "field": None,
+                    "evidence": "projection",
+                    "review": True,
+                    "message": f"Possible caller of {callee}. Check arguments and handling of the result.",
+                }
+            )
+            if target not in seen:
+                pending.append(target)
+                seen.add(target)
+
+
+def _call_name(expr, imports):
+    """Recognize dotted references without copying receivers, subscripts or literals."""
+    if isinstance(expr, ast.Name):
+        return imports.get(expr.id, expr.id)
+    if isinstance(expr, ast.Attribute):
+        base = _call_name(expr.value, imports)
+        return f"{base}.{expr.attr}" if base else f".{expr.attr}"
+    return ""
+
+
+def _imports(statement):
+    for alias in statement.names:
+        if isinstance(statement, ast.ImportFrom):
+            yield (
+                alias.asname or alias.name,
+                "." * statement.level + (statement.module or "") + "." + alias.name,
+            )
+        elif alias.asname:
+            yield alias.asname, alias.name
+        else:
+            root = alias.name.partition(".")[0]
+            yield root, root
+
+
+def operations(statements, *, module=()):
+    """Track simple statement dependencies by index, never by argument value."""
+    imports = {}
+    for stmt in module:
+        if isinstance(stmt, (ast.Import, ast.ImportFrom)):
+            imports.update(_imports(stmt))
+    bindings = {}
+    steps = []
     calls = []
-    imports = []
+    declarations = []
     returns = []
     for statement in statements:
         if isinstance(statement, (ast.FunctionDef, ast.AsyncFunctionDef, ast.ClassDef)):
             continue
+        if isinstance(statement, ast.Expr) and isinstance(
+            statement.value, ast.Constant
+        ):
+            continue
+        needs = set()
+        names = []
+        writes = set()
+        kind = "operations"
+        if isinstance(statement, (ast.Import, ast.ImportFrom)):
+            kind = "library_import"
+            aliases = dict(_imports(statement))
+            writes.update(aliases)
+            imports.update(aliases)
+        elif isinstance(statement, ast.Return):
+            kind = "conversion"
         for node in ast.walk(statement):
             if isinstance(node, ast.Call):
                 calls.append(node)
+                name = _call_name(node.func, imports)
+                if name and not any(part.startswith("_") for part in name.split(".")):
+                    names.append(name)
+                elif isinstance(
+                    node.func, ast.Attribute
+                ) and not node.func.attr.startswith("_"):
+                    names.append("." + node.func.attr)
             elif isinstance(node, (ast.Import, ast.ImportFrom)):
-                imports.append(ast.dump(node))
+                declarations.append(ast.dump(node))
             elif isinstance(node, ast.Return):
                 returns.append(ast.dump(node))
-    if not calls:
+            elif isinstance(node, ast.Name):
+                if isinstance(node.ctx, ast.Store):
+                    writes.add(node.id)
+                elif node.id in bindings:
+                    needs.add(bindings[node.id])
+        for name in writes:
+            bindings[name] = len(steps)
+            if kind != "library_import":
+                imports.pop(name, None)
+        steps.append(
+            {
+                "line": statement.lineno,
+                "kind": kind,
+                "digest": fingerprint(ast.dump(statement)),
+                "calls": names,
+                "depends_on": sorted(needs),
+            }
+        )
+    if not calls and not returns and not declarations:
         return None
     return {
-        "line": min(call.lineno for call in calls),
+        "line": min(call.lineno for call in calls) if calls else steps[0]["line"],
         "count": len(calls),
-        "imports": fingerprint(imports),
+        "imports": fingerprint(declarations),
         "calls": fingerprint([ast.dump(call) for call in calls]),
         "result": fingerprint(returns),
+        "steps": steps,
     }
+
+
+def _step_changes(old, new, add):
+    from difflib import SequenceMatcher
+
+    previous = [step["digest"] for step in old]
+    current = [step["digest"] for step in new]
+    affected = set()
+    edited = set()
+    matches = {}
+    for tag, a, b, start, end in SequenceMatcher(None, previous, current).get_opcodes():
+        if tag == "equal":
+            matches.update(zip(range(a, b), range(start, end)))
+            continue
+        if b - a > end - start:
+            for step in old[a + end - start : b]:
+                if type(step["line"]) is not int:
+                    raise TypeError("Invalid baseline line.")
+                add(
+                    "operations",
+                    "Statement removed at the baseline line. Check later uses and effects.",
+                    at=step["line"],
+                )
+        edited.update(range(start, end))
+    for previous_index, index in matches.items():
+        before = old[previous_index]
+        if [matches.get(i) for i in before["depends_on"]] != new[index][
+            "depends_on"
+        ] or before["calls"] != new[index]["calls"]:
+            affected.add(index)
+    for index, step in enumerate(new):
+        if index in edited:
+            affected.add(index)
+            kind = step["kind"]
+            message = {
+                "library_import": "Library imports changed. Check the installed origin and version.",
+                "conversion": "Return expression changed. Check the result shape across interfaces.",
+                "operations": "Statement changed. Review inputs, order and effects before replay.",
+            }[kind]
+            if step["calls"]:
+                message += " Check " + ", ".join(step["calls"]) + "."
+            add(kind, message, at=step["line"])
+        elif index in affected or affected.intersection(step["depends_on"]):
+            affected.add(index)
+            uses = ", ".join(step["calls"]) or "this statement"
+            add(
+                "dependent",
+                f"Check {uses} for changes to earlier results.",
+                evidence="projection",
+                at=step["line"],
+            )
 
 
 def operation_changes(old, new, add):
     if old is None and new is None:
         return
+    if all(item is None or "steps" in item for item in (old, new)):
+        _step_changes((old or {}).get("steps", []), (new or {}).get("steps", []), add)
+        return
+    # Older version 2 baselines have only aggregate fingerprints.
     for key, kind, message in (
         (
             "imports",

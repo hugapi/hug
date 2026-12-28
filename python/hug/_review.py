@@ -324,13 +324,24 @@ def _show_types(evidence):
         print("    " + line)
 
 
+def _show_steps(operations):
+    steps = (operations or {}).get("steps", [])
+    for step in steps:
+        if not step["calls"]:
+            continue
+        uses = ", ".join(str(steps[i]["line"]) for i in step["depends_on"])
+        suffix = f" · uses lines {uses}" if uses else ""
+        print(f"    line {step['line']} · {', '.join(step['calls'])}{suffix}")
+
+
 def _show(report):
     print(report["scope"])
     for file, module in report.get("modules", {}).items():
-        if operations := module.get("operations"):
+        if (operations := module.get("operations")) and operations["count"]:
             print(
                 f"  {file} (line {operations['line']}) · {operations['count']} module-level calls. Review effects before running."
             )
+            _show_steps(operations)
         if module["storage"]:
             print(f"  {file} · declared storage", ", ".join(module["storage"]))
         if module["layout"]["layout"]:
@@ -358,6 +369,7 @@ def _show(report):
             print("  Return type evidence")
             _show_types(item["return_type"])
         if "snapshot" in item:
+            _show_steps(item.get("operations"))
             snapshot = item["snapshot"]
             print(
                 "  Declared result",

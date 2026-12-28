@@ -281,3 +281,96 @@ def total(n: int) -> int:
             stub.write_text(source.replace("quote", "estimate"))
             self.assertEqual(self.changes(target)[0]["evidence"], "unknown")
             self.assertIn("Cannot resolve", self.cli(target, "--against", self.before))
+
+    def test_saved_workflow_links_only_consumers_and_survives_line_moves(self):
+        source = GUARD + (
+            "from decimal import Decimal as D\n"
+            'amount = D("7654321.09")\n'
+            'rounded = amount.quantize(D("0.1"))\n'
+            "alias = rounded\n"
+            "print(str(alias))\n"
+            "print(D(99))\n"
+        )
+        self.app.write_text(source)
+        self.save("app.py")
+        self.app.write_text("\n" + source)
+        self.assertEqual(self.changes("app.py"), [])
+        self.app.write_text(source.replace("7654321.09", "1234567.89"))
+        changes = self.changes("app.py")
+        self.assertEqual(
+            [(c["line"], c["kind"]) for c in changes],
+            [(4, "operations"), (5, "dependent"), (6, "dependent"), (7, "dependent")],
+        )
+        self.assertIn("decimal.Decimal", changes[0]["message"])
+        self.assertIn("quantize", changes[1]["message"])
+        self.assertTrue(all(c["evidence"] == "projection" for c in changes[1:]))
+        for text in (
+            self.before.read_text(),
+            self.cli("app.py", "--against", self.before),
+        ):
+            self.assertNotIn("7654321", text)
+            self.assertNotIn("1234567", text)
+        self.app.write_text(source.replace("alias = rounded\n", ""))
+        removed, affected = self.changes("app.py")
+        self.assertIn("baseline", removed["message"])
+        self.assertEqual((affected["kind"], affected["line"]), ("dependent", 6))
+
+    def test_project_callers_for_call_free_result_conversion(self):
+        self.app.write_text(GUARD + "def total(n: int): return n\n")
+        (self.root / "orders.py").write_text(
+            "from app import total as cost\n"
+            "def quote(n: int): return cost(n)\n"
+            "def report(n: int): return str(quote(n))\n"
+            "def unrelated(n: int): return n\n"
+        )
+        self.save(".")
+        self.app.write_text(self.app.read_text().replace("return n", "return [n]"))
+        changes = self.changes(".")
+        self.assertEqual(
+            [
+                (c["target"], c["kind"], c["line"])
+                for c in changes
+                if c["evidence"] != "unknown"
+            ],
+            [
+                ("app.py:total", "conversion", 3),
+                ("orders.py:quote", "caller", 2),
+                ("orders.py:report", "caller", 3),
+            ],
+        )
+
+    def test_generated_adapter_receiver_and_result_projection(self):
+        wrapper = subprocess.run(
+            [HUG, "adapt", "textwrap.TextWrapper.wrap", "--construct", "--preview"],
+            cwd=self.root,
+            capture_output=True,
+            text=True,
+            timeout=15,
+            check=True,
+        ).stdout
+        source = GUARD + wrapper
+        self.app.write_text(source)
+        self.save("app.py")
+        self.app.write_text(
+            source.replace("_receiver = _call(", "_receiver = _call(87654321,")
+        )
+        changes = [
+            c
+            for c in self.changes("app.py")
+            if c["kind"] in {"operations", "dependent"}
+        ]
+        self.assertIn("textwrap.TextWrapper", changes[0]["message"])
+        self.assertIn(".wrap", changes[1]["message"])
+        self.assertNotIn("87654321", self.cli("app.py", "--against", self.before))
+        self.app.write_text(
+            source.replace(
+                "return _receiver.wrap(text)", "return str(_receiver.wrap(text))"
+            )
+        )
+        conversion = next(
+            c for c in self.changes("app.py") if c["kind"] == "conversion"
+        )
+        self.assertIn("str", conversion["message"])
+        self.assertIn(
+            "return str", self.app.read_text().splitlines()[conversion["line"] - 1]
+        )
