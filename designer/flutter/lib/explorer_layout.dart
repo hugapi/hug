@@ -174,6 +174,10 @@ class _Arrangement extends StatefulWidget {
 
 class _ArrangementState extends State<_Arrangement> {
   late final String scope = widget.plan['scope'];
+  late final picker = widget.plan['module_selection'] is Data
+      ? _PickerChoices(widget.plan['module_selection'])
+      : null;
+  late final selectionOnly = picker != null && widget.plan['editable'] != true;
   late final bool module = scope.endsWith('.py');
   late final tools = _items(widget.plan['entries'])
       .where((e) => e['eligible'] == true)
@@ -227,8 +231,9 @@ class _ArrangementState extends State<_Arrangement> {
     return {
       'op': 'adaptive_layout',
       if (scope != 'project') 'scope': scope,
-      'layout': reset ? initial : layout,
-      'order': reset ? <int>[] : order,
+      if (picker?.change(reset) case final choice?) 'module_selection': choice,
+      'layout': reset && !selectionOnly ? initial : layout,
+      'order': reset && !selectionOnly ? <int>[] : order,
       if (module && (reset ? clear : changed))
         'organization': {
           'hidden': reset ? <String>[] : (same ? oldHidden : hidden).toList(),
@@ -301,6 +306,7 @@ class _ArrangementState extends State<_Arrangement> {
                 if (fields != null) ..._strings(result['review']),
                 if (membership != null) ...membership.notes,
                 if (fields == null && predicted != null) _reason(predicted),
+                if (change.containsKey('module_selection')) 'Module choices apply to the running picker and its search. Direct launches remain available.',
                 if (!widget.history) 'Only presentation will change. Python and access controls stay the same.',
               ].join('\n\n'),
               diff: diff,
@@ -423,28 +429,30 @@ class _ArrangementState extends State<_Arrangement> {
                         spacing: 12,
                         children: [
                           Text(_reason(widget.plan)),
-                          DropdownButtonFormField<String>(
-                            isExpanded: true,
-                            decoration: const InputDecoration(
-                              labelText: 'Layout',
+                          if (picker != null) picker!.panel(setState),
+                          if (!selectionOnly)
+                            DropdownButtonFormField<String>(
+                              isExpanded: true,
+                              decoration: const InputDecoration(
+                                labelText: 'Layout',
+                              ),
+                              initialValue: layout,
+                              items: [
+                                if (scope != 'project')
+                                  const DropdownMenuItem(
+                                    value: 'inherit',
+                                    child: Text('Inherit parent layout'),
+                                  ),
+                                for (final option in _layouts.entries)
+                                  DropdownMenuItem(
+                                    value: option.key,
+                                    child: Text(option.value),
+                                  ),
+                              ],
+                              onChanged: (value) {
+                                if (value != null) layout = value;
+                              },
                             ),
-                            initialValue: layout,
-                            items: [
-                              if (scope != 'project')
-                                const DropdownMenuItem(
-                                  value: 'inherit',
-                                  child: Text('Inherit parent layout'),
-                                ),
-                              for (final option in _layouts.entries)
-                                DropdownMenuItem(
-                                  value: option.key,
-                                  child: Text(option.value),
-                                ),
-                            ],
-                            onChanged: (value) {
-                              if (value != null) layout = value;
-                            },
-                          ),
                           if (module)
                             const Text(
                               'Use matching labels to group forms. Keep one visible. Hiding a form does not restrict access.',
@@ -456,7 +464,7 @@ class _ArrangementState extends State<_Arrangement> {
                             ),
                         ],
                       ),
-                      itemCount: tools.length,
+                      itemCount: selectionOnly ? 0 : tools.length,
                       itemBuilder: (_, i) => item(i),
                       onReorderItem: move,
                     ),

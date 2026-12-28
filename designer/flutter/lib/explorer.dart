@@ -19,6 +19,7 @@ import 'visual_record.dart';
 import 'visual_style.dart';
 import 'visual_palette.dart';
 
+part 'explorer_modules.dart';
 part 'visual_canvas.dart';
 part 'visual_move.dart';
 part 'visual_bind_picker.dart';
@@ -696,7 +697,8 @@ class _ProjectState extends State<_Project> {
                         spacing: 10,
                         runSpacing: 6,
                         children: [
-                          if (plan?['editable'] == true)
+                          if (plan?['editable'] == true ||
+                              plan?['module_selection'] != null)
                             OutlinedButton.icon(
                               onPressed: arrange,
                               icon: const Icon(

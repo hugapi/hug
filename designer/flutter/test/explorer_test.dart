@@ -421,6 +421,60 @@ void main() {
     expect(find.textContaining('other.py'), findsNothing);
   });
 
+  testWidgets('Picker choices review exclusions, curated empty and restore', (
+    t,
+  ) async {
+    size(t);
+    final changes = <Data>[];
+    final initial = {
+      ...plan(),
+      'editable': false,
+      'module_selection': <String, dynamic>{
+        'available': ['a/tasks.py', 'b/tasks.py', 'c/tasks.py'],
+        'inherited_exclusions': ['b/tasks.py'],
+        'excluded_modules': <String>[],
+      },
+    };
+    await start(t, {...catalog(), 'adaptive': initial}, (action) async {
+      if (action['op'] == 'open') return model(action['target']);
+      if (action['op'] == 'rescan') return catalog();
+      expect(action['op'], 'adaptive_layout');
+      changes.add(action);
+      if (action['digest'] == null)
+        return {'digest': 'once', 'diff': 'diff hug.layout.toml'};
+      return {'saved': true};
+    });
+    await click(t, 'Edit layout');
+    await click(t, 'Modules in this interface');
+    expect(find.text('2 of 3 · Automatic'), findsOneWidget);
+    expect(
+      t
+          .widget<CheckboxListTile>(
+            find.widgetWithText(CheckboxListTile, 'b/tasks.py'),
+          )
+          .onChanged,
+      isNull,
+    );
+    await click(t, 'a/tasks.py');
+    await click(t, 'Review layout');
+    expect(changes.single['module_selection'], {
+      'included_modules': null,
+      'excluded_modules': ['a/tasks.py'],
+    });
+    await tap(t, find.text('Cancel').last);
+    await click(t, 'Only selected modules');
+    expect(find.text('1 of 3 · Curated'), findsOneWidget);
+    await click(t, 'c/tasks.py');
+    expect(find.text('No modules will appear here.'), findsOneWidget);
+    await click(t, 'Review layout');
+    expect(changes.last['module_selection'], {
+      'included_modules': [],
+      'excluded_modules': [],
+    });
+    await click(t, 'Save layout');
+    expect(changes.last, {...changes[1], 'digest': 'once'});
+  });
+
   testWidgets('Moving two items pins only that prefix, with review and undo', (
     t,
   ) async {

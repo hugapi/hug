@@ -13,6 +13,7 @@ struct Level {
     kind: &'static str,
     children: Vec<(String, &'static str, bool)>,
     revisions: Vec<Revision>,
+    layout: Option<Vec<u8>>,
 }
 
 fn level(root: &Path, package: &str) -> Result<Level, String> {
@@ -35,6 +36,7 @@ fn level(root: &Path, package: &str) -> Result<Level, String> {
             .map(|m| (m.name, m.kind, m.stub))
             .collect(),
         revisions: catalog.revisions,
+        layout: crate::transaction::read_layout(root)?,
     })
 }
 
@@ -146,6 +148,14 @@ mod tests {
         assert_eq!(level(&root, "").unwrap().kind, "project");
         assert_eq!(level(&root, "pkg").unwrap().kind, "package");
         let before = level(&root, "pkg.nested").unwrap();
+        fs::write(
+            root.join("hug.layout.toml"),
+            "[project]\nincluded_modules = []\n",
+        )
+        .unwrap();
+        assert!(before != level(&root, "pkg.nested").unwrap());
+        fs::remove_file(root.join("hug.layout.toml")).unwrap();
+        assert!(before == level(&root, "pkg.nested").unwrap());
         for invalid in [
             "pkg.nested.one",
             "../pkg",
