@@ -30,7 +30,8 @@ def check(hug, output):
 
         def capture(name):
             path = output / (name + ".png")
-            time.sleep(0.15)
+            # The accessibility tree can lead the first composited frame.
+            time.sleep(0.8 if name == "modules" else 0.3)
             subprocess.run(
                 ["spectacle", "-b", "-n", "-f", "-o", path],
                 timeout=10,

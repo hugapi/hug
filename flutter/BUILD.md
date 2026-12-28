@@ -1,5 +1,7 @@
 # Building the Flutter clients
 
+See the [standard library explorer](EXPLORER.md) for installed desktop and browser journeys.
+
 This checkout uses Flutter 3.50.1 with Dart 3.14.0. The native runner needs
 Clang, CMake, Ninja, pkg-config and the GTK 3 development files. The browser
 build uses CanvasKit. Neither client embeds a browser.
