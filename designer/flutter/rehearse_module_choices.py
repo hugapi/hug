@@ -93,6 +93,13 @@ def trial(browser, launcher):
         )
 
 
+def select_package(page):
+    click(page, "Packages and modules (1)")
+    with exchange(page, "op", "adaptive_scope"):
+        click(page, "pkg")
+    expect(page.get_by_role("heading", name="pkg", exact=True)).to_be_attached()
+
+
 def package_trial(browser, launcher):
     with tempfile.TemporaryDirectory() as directory:
         root = Path(directory)
@@ -102,12 +109,7 @@ def package_trial(browser, launcher):
         for restore in (False, True):
             with visit(browser, root, command) as page:
                 page.set_viewport_size({"width": 1240, "height": 1160})
-                click(page, "Packages and modules (1)")
-                with exchange(page, "op", "adaptive_scope"):
-                    click(page, "pkg")
-                expect(
-                    page.get_by_role("heading", name="pkg", exact=True)
-                ).to_be_attached()
+                select_package(page)
                 edit(page)
                 if restore:
                     click(page, "Reset module choices")
@@ -126,11 +128,16 @@ def package_trial(browser, launcher):
                     assert settings.read_bytes() == original[Path(LAYOUT)]
                 else:
                     assert config["packages"]["pkg"]["excluded_modules"] == [EXTRA]
-                assert snapshot(root) == {
-                    **original,
-                    Path(LAYOUT): settings.read_bytes(),
-                }
-        print("Package-specific exclusion and byte-exact automatic reset passed.")
+                expected = {**original, Path(LAYOUT): settings.read_bytes()}
+                if restore:
+                    assert snapshot(root) == approved_files(expected, 1)
+                else:
+                    assert snapshot(root) == expected
+                    launch(page, "pkg", root, expected, restricted=True)
+                    assert snapshot(root) == approved_files(expected, 1)
+        print(
+            "Package picker exclusion, reviewed activation and byte-exact automatic reset passed."
+        )
 
 
 if __name__ == "__main__":
