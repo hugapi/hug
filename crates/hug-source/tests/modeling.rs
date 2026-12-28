@@ -392,3 +392,53 @@ fn uncertain_replica_or_model_bindings_omit_the_whole_projection() {
         files.remove(collision);
     }
 }
+
+#[test]
+fn unique_text_is_declaration_evidence_only() {
+    let source = r#"import hug
+from typing import Annotated
+from dataclasses import dataclass
+raise RuntimeError("never import")
+ActivityName = Annotated[str,
+    hug.Unique(case_sensitive=False)]
+@dataclass
+class Activity:
+    name: ActivityName
+    nickname: Annotated[str, hug.Unique()] | None
+    other: Annotated[str, hug.Unique(case_sensitive=True)]
+    note: Annotated[str, hug.Unique(case_sensitive=secret())]
+    number: Annotated[int, hug.Unique()]
+    _private: ActivityName
+"#;
+    for text in [source.to_owned(), source.replace('\n', "\r\n")] {
+        let description = model(&text);
+        let fields = &description["records"][0]["fields"];
+        assert_eq!(fields[0]["kind"], "str");
+        assert_eq!(
+            fields[0]["unique"],
+            json!({"line":6,"alias":"ActivityName","case_sensitive":false})
+        );
+        assert_eq!(
+            fields[1]["unique"],
+            json!({"line":10,"case_sensitive":true})
+        );
+        assert_eq!(fields[1]["optional"], true);
+        assert_eq!(
+            fields[2]["unique"],
+            json!({"line":11,"case_sensitive":true})
+        );
+        assert_eq!(fields[3]["kind"], "opaque");
+        assert_eq!(fields[4]["kind"], "opaque");
+        assert_eq!(fields.as_array().unwrap().len(), 5);
+        assert!(!description.to_string().contains("secret"));
+    }
+    for extra in ["hug = fake", "Annotated = fake", "str = fake"] {
+        let text = format!("{source}\n{extra}\n");
+        assert!(!model(&text).to_string().contains("case_sensitive"));
+    }
+    assert!(
+        model(&format!("{source}\nActivityName = str"))["records"][0]["fields"][0]
+            .get("unique")
+            .is_none()
+    );
+}
