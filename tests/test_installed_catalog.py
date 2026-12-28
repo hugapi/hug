@@ -105,3 +105,48 @@ class InstalledCatalog(unittest.TestCase):
         item = _installed.describe("catalogsample")
         self.assertIn("differs from source", item["diagnostics"][0])
         self.assertEqual(item["symbols"][1]["signature"], "(x: str)")
+
+    def test_namespace_and_separate_stub_distribution(self):
+        self.write("catalogsample/tools.py", "def convert(x): ...")
+        self.write("catalogsample-stubs/tools.pyi", "def convert(x: str) -> int: ...")
+        item = _installed.describe("catalogsample.tools")
+        self.assertEqual(item["symbols"][0]["source"], "stub-package")
+        self.assertEqual(item["symbols"][0]["signature"], "(x: str) -> int")
+
+    def test_package_function_can_share_child_name(self):
+        self.write("catalogsample/__init__.py", "def date(year): ...")
+        self.write("catalogsample/date.py", "def other(): ...")
+        self.assertEqual(
+            _installed.resolve("catalogsample.date"), ("catalogsample", "date")
+        )
+        self.assertEqual(
+            _installed.resolve("catalogsample.date.other"),
+            ("catalogsample.date", "other"),
+        )
+
+    def test_cross_package_star_and_renamed_class(self):
+        self.write("catalogsample/__init__.py", "from sampletools import *")
+        self.write(
+            "sampletools/__init__.py",
+            "from ._impl import Box as Public\n__all__=['Public']",
+        )
+        self.write(
+            "sampletools/_impl.py",
+            "class Box:\n    @staticmethod\n    def parse(n: int): ...",
+        )
+        item = _installed.describe("catalogsample")
+        method = next(s for s in item["symbols"] if s["name"] == "Public.parse")
+        self.assertEqual(
+            (method["defined_in"], method["original"]),
+            ("sampletools._impl", "Box.parse"),
+        )
+
+    def test_only_known_runtime_conditions(self):
+        self.write(
+            "catalogsample.py",
+            "import sys\nif sys.version_info >= (3, 11):\n    def real(): ...\nif TYPE_CHECKING:\n    def pretend(): ...\nif probe():\n    def dynamic(): ...",
+        )
+        self.assertEqual(
+            [s["name"] for s in _installed.describe("catalogsample")["symbols"]],
+            ["real"],
+        )

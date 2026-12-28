@@ -95,6 +95,17 @@ def resolve(target):
     if not entries:
         raise ValueError(f"Unknown installed module: {target}")
     module = entries[-1]["name"]
+    # A package may define a function named like a child file (pendulum.date).
+    # A longer target still explicitly addresses a member of that child.
+    if module == target and len(entries) > 1 and entries[-2]["kind"] == "package":
+        parent, _, name = module.rpartition(".")
+        if any(
+            s["name"] == name
+            and s["kind"] in ("function", "class")
+            and "defined_in" not in s
+            for s in describe(parent)["symbols"]
+        ):
+            return parent, name
     return module, target[len(module) + 1 :]
 
 
@@ -128,7 +139,7 @@ def describe(module, *, use_stubs=True):
         if parent["kind"] == "package":
             _record(revision, Path(parent["origin"]))
     item.update(root=str(root), diagnostics=[])
-    _read(item, use_stubs, revision, True)
+    _read(item, use_stubs, revision, (), set())
     item["revision"] = revision.hexdigest()
     return item
 
@@ -146,7 +157,7 @@ def _record(revision, path):
         return data
 
 
-def _read(item, use_stubs, revision, follow):
+def _read(item, use_stubs, revision, parents, visited):
     module = item["name"]
     path = Path(item["origin"])
     item.update(doc="", symbols=[], exports=None)
@@ -178,26 +189,36 @@ def _read(item, use_stubs, revision, follow):
                 if data is None:
                     continue
                 tree = ast.parse(data.decode("utf-8-sig"), filename=str(path))
+                tree.body = list(_active(tree.body))
                 provenance = "source"
             item["doc"] = item["doc"] or ast.get_docstring(tree) or ""
             if exports is None:
                 exports = _stdlib._exports(tree.body)
             _stdlib._merge(item, symbols, tree, provenance, exports)
-            if follow:
+            if len(parents) < 2:
                 _links(tree, item, exports, links, stub)
         except (SyntaxError, ValueError, OSError, RecursionError) as exc:
             item["diagnostics"].append(str(exc))
-    for index, (target, aliases) in enumerate(links.items()):
-        if index >= 32:
-            item["diagnostics"].append("Stopped after 32 re-export targets.")
+    for target, aliases in links.items():
+        if target in parents:
+            continue
+        if len(visited) >= 64:
+            item["diagnostics"].append("Stopped after 64 re-export targets.")
             break
         try:
+            visited.add((module, target))
             chain = list(_walk(target.split(".")))
             if not chain or chain[-1]["name"] != target:
                 continue
             origin = chain[-1]
             origin["diagnostics"] = item["diagnostics"]
-            _read(origin, use_stubs, revision, False)
+            for parent in chain[:-1]:
+                if parent["kind"] == "package" and parent["name"] not in (
+                    *parents,
+                    module,
+                ):
+                    _record(revision, Path(parent["origin"]))
+            _read(origin, use_stubs, revision, (*parents, module), visited)
             for member in origin["symbols"]:
                 base, dot, tail = member["name"].partition(".")
                 for public in aliases.get(base, [base] if "*" in aliases else []):
@@ -209,8 +230,8 @@ def _read(item, use_stubs, revision, follow):
                         dict(
                             member,
                             name=name,
-                            defined_in=target,
-                            original=member["name"],
+                            defined_in=member.get("defined_in", target),
+                            original=member.get("original", member["name"]),
                         ),
                     )
         except (ValueError, OSError) as exc:
@@ -229,9 +250,15 @@ def _links(tree, item, exports, links, stub):
             target = resolve_name("." * node.level + (node.module or ""), package)
         except ImportError:
             continue
-        if target == module or target.partition(".")[0] != module.partition(".")[0]:
+        if target == module or target.partition(".")[0] in sys.stdlib_module_names:
             continue
         for alias in node.names:
+            if (
+                target.partition(".")[0] != module.partition(".")[0]
+                and alias.name != "*"
+                and (alias.asname or alias.name) not in (exports or ())
+            ):
+                continue
             public = alias.asname or alias.name
             if public == "*" or (
                 _public(public)
@@ -244,3 +271,23 @@ def _links(tree, item, exports, links, stub):
                 )
             ):
                 links.setdefault(target, {}).setdefault(alias.name, []).append(public)
+
+
+def _active(body):
+    """Use the stub predicate evaluator only for interpreter conditions."""
+    for node in body:
+        if isinstance(node, ast.If) and not any(
+            isinstance(n, ast.Name)
+            and n.id == "TYPE_CHECKING"
+            or isinstance(n, ast.Attribute)
+            and n.attr == "TYPE_CHECKING"
+            for n in ast.walk(node.test)
+        ):
+            try:
+                branch = node.body if _stubs._condition(node.test) else node.orelse
+            except (LookupError, ValueError, TypeError, OverflowError):
+                pass
+            else:
+                yield from _active(branch)
+                continue
+        yield node
