@@ -1,6 +1,8 @@
 # Give someone a shipping calculator
 
-Use a trusted Linux installation of the same Hug development wheel on both
+For an offline recipient without Hug, use the [standalone option](#offline-linux-recipient).
+For a smaller, editable source bundle, use a trusted Linux installation
+of the same Hug development wheel on both
 computers. This path was designed for a Python 3.12 virtual environment
 with `python` and `hug` together in its bin directory. The recipient needs a
 browser and that environment, even after the first launch. The bundle
@@ -58,7 +60,7 @@ Flutter installation. If the environment moves, install into another new
 directory. Existing files and directories are never replaced. Keep earlier
 versions and any application data until you have reviewed an upgrade.
 
-## What crosses the boundary
+## What crosses the source bundle boundary
 
 * The versioned JSON format `hug-source-1` holds the target, declared
   capabilities and a map of file names to text. It accepts at most 64 files
@@ -83,3 +85,83 @@ versions and any application data until you have reviewed an upgrade.
 * The format has no directories, native binaries, database files, links,
   installation hooks or sender-defined launcher. Use standard Python
   packaging for larger projects. A changed bundle needs a fresh review.
+
+## Offline Linux recipient
+
+This option carries Hug and the wheels you choose. The receiving computer
+needs a compatible Linux system, a trusted CPython 3.11+ available as
+`python3` with `venv` and `ensurepip`, GNU `/usr/bin/env -S`, a POSIX shell,
+`dirname` and a writable directory where programs can run. Keep that Python
+installation and the installed folder in place. Use a browser for the default
+HTML view. No existing Hug, separate pip installation, compiler, Flutter
+client, activation step or network connection is needed for this example.
+The application itself can have additional system or network requirements.
+
+### Prepare the transfer
+
+Start in the shipping example directory with one trusted, compatible Hug
+development wheel in the directory named by `WHEELS`. Check its provenance
+and redistribution terms first.
+
+```sh
+hug build calculate_shipping --standalone --wheel "$WHEELS"/hug-*.whl
+hug install calculate_shipping.hug --inspect
+sha256sum calculate_shipping.hug calculate_shipping.hug-installer
+```
+
+Send the two files and communicate their expected hashes through a trusted
+independent channel. Preserve the executable permission on the installer.
+The small installer is a separate Python zipapp containing only Hug's
+installer modules and entry point. It can be verified and reused across
+applications built with the same code. **Running an unknown installer even
+with `--inspect` gives it your account access.** Use an independently trusted
+copy or an existing trusted Hug with this feature. Never execute the
+`.hug` archive itself.
+
+### Receive and run
+
+Check both hashes before using the installer. Stop if either differs.
+Inspect the source, target, claimed capabilities, settings, examples, stubs
+and wheel names and hashes. Compare the wheels with trusted copies or ask
+a trusted reviewer. A digest identifies bytes and cannot establish authorship.
+
+```sh
+sha256sum calculate_shipping.hug calculate_shipping.hug-installer
+./calculate_shipping.hug-installer install calculate_shipping.hug --inspect
+```
+
+Only after accepting the complete wheel set, install into a new folder.
+Launching is a separate decision.
+
+```sh
+./calculate_shipping.hug-installer install calculate_shipping.hug --accept-wheels --to Shipping
+./Shipping/launch run 10
+./Shipping/launch
+```
+
+Expect `12.5` from the first launch. Stop the browser server with Ctrl+C.
+If you already have trusted Hug, replace `./calculate_shipping.hug-installer`
+with `hug` in both install commands. Without `--accept-wheels`, installation
+stops before creating the directory. Request a source bundle if you want
+to manage the environment yourself.
+
+### Decide which dependencies to carry
+
+Repeat `--wheel PATH` for each additional dependency, including transitive
+dependencies and approved external stub wheels. For example, an app that
+imports `idna` can add `--wheel "$WHEELS"/idna-3.22-py3-none-any.whl`.
+Use `--include requirements.txt` to carry a human-readable declaration.
+Hug never passes those instructions to pip. Adjacent stubs and the override
+checks described above still apply. A stub wheel can change validation.
+Test the exact combination on a clean recipient before sharing.
+
+The standalone file is a stored ZIP up to 128 MiB containing the ordinary
+`hug-source-1.json` document and up to 64 wheels, one per project.
+Inspection reads the document and hashes the wheel bytes without importing
+or installing them. Accepting wheels creates a private `.runtime` and uses
+pip with `--no-index --no-deps` on just those local files. Trust wheels as
+executable software. There is no sandbox, dependency resolution or guarantee
+that every import will work. Incompatible wheels can fail at install time
+and missing dependencies can fail at launch. Check the recipient's Python,
+CPU, system libraries and wheel tags. The Linux rehearsal used x86-64
+CPython 3.12 and 3.15 on the same host. Other platforms remain unverified.

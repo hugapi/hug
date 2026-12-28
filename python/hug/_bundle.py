@@ -9,9 +9,10 @@ import shlex
 import shutil
 import stat
 import sys
+import zipfile
 from pathlib import Path
 
-from ._stubs import find_stub, provenance
+from . import _standalone
 
 _LIMIT = 2 * 1024 * 1024
 _FORMAT = "hug-source-1"
@@ -22,16 +23,27 @@ _FILE = re.compile(
 )
 
 
-def _read(path):
+def _bytes(path, *, archive=False):
     with os.fdopen(
         os.open(path, os.O_RDONLY | os.O_NOFOLLOW | os.O_NONBLOCK), "rb"
     ) as f:
         if not stat.S_ISREG(os.fstat(f.fileno()).st_mode):
             raise ValueError(f"Expected a regular file at {path}")
-        data = f.read(_LIMIT + 1)
+        prefix = f.read(4)
+        standalone = archive and prefix == b"PK\x03\x04"
+        limit = _standalone._MAX if standalone else _LIMIT
+        data = prefix + f.read(limit + 1 - len(prefix))
+    if standalone:
+        if len(data) > limit:
+            raise ValueError("Keep standalone archives within 128 MiB")
+        return _standalone.unpack(data, _LIMIT)
     if len(data) > _LIMIT:
         raise ValueError("Keep the bundle and each input within 2 MiB")
-    return data.decode("utf-8")
+    return data, {}
+
+
+def _read(path):
+    return _bytes(path)[0].decode("utf-8")
 
 
 def _check_name(name):
@@ -70,6 +82,10 @@ def _resolve(target):
 
 
 def _build(args):
+    from ._stubs import find_stub, provenance
+
+    if args.wheel and not args.standalone:
+        raise ValueError("Use --standalone with --wheel")
     path, function = _resolve(args.target)
     source = _read(path)
     functions = _functions(source, path)
@@ -114,10 +130,13 @@ def _build(args):
     _validate(bundle)
     data = _encode(bundle)
     output = args.output or Path(f"{function or path.stem}.hug")
-    with os.fdopen(
-        os.open(output, os.O_CREAT | os.O_EXCL | os.O_WRONLY, 0o600), "wb"
-    ) as stream:
-        stream.write(data)
+    if args.standalone:
+        _standalone.build(output, data, args.wheel)
+    else:
+        with os.fdopen(
+            os.open(output, os.O_CREAT | os.O_EXCL | os.O_WRONLY, 0o600), "wb"
+        ) as stream:
+            stream.write(data)
     print(f"Built {output} with {', '.join(files)}")
     print(
         f"Review before sharing with hug install {shlex.quote(str(output))} --inspect"
@@ -161,9 +180,9 @@ def _validate(bundle):
     return match[2] or match[1]
 
 
-def _launcher(target):
-    python = shlex.quote(sys.executable)
-    hug = shlex.quote(str(Path(sys.executable).with_name("hug")))
+def _launcher(target, executable):
+    python = shlex.quote(str(executable))
+    hug = shlex.quote(str(executable.with_name("hug")))
     return f"""#!/bin/sh
 set -eu
 unset CDPATH
@@ -183,7 +202,8 @@ esac
 
 
 def _install(args):
-    bundle = json.loads(_read(args.file), object_pairs_hook=_unique)
+    raw, wheels = _bytes(args.file, archive=True)
+    bundle = json.loads(raw.decode("utf-8"), object_pairs_hook=_unique)
     name = _validate(bundle)
     data = _encode(bundle)
     print(
@@ -191,32 +211,58 @@ def _install(args):
         file=sys.stderr,
     )
     if args.inspect:
-        print(data.decode(), end="")
+        if wheels:
+            print(
+                json.dumps(
+                    {
+                        "source": bundle,
+                        "wheels_sha256": _standalone.inventory(wheels),
+                        "launch": "launch [web|run|ui]",
+                    },
+                    indent=2,
+                )
+            )
+        else:
+            print(data.decode(), end="")
         return
+    if args.installer and not wheels:
+        raise ValueError("Use an installed Hug environment for ordinary source bundles")
+    if wheels and not args.accept_wheels:
+        raise ValueError(
+            "Review with --inspect and trust all wheels before using --accept-wheels"
+        )
+    if not wheels and args.accept_wheels:
+        raise ValueError("Only standalone bundles contain wheels")
     destination = args.to or Path(name)
     destination.mkdir(mode=0o700)
     try:
+        executable = (
+            _standalone.install(destination, wheels) if wheels else Path(sys.executable)
+        )
         for filename, source in bundle["files"].items():
             with (destination / filename).open("xb") as stream:
                 stream.write(source.encode())
         launcher = destination / "launch"
         with launcher.open("x") as stream:
-            stream.write(_launcher(bundle["target"]))
+            stream.write(_launcher(bundle["target"], executable))
         launcher.chmod(0o700)
-    except OSError:
+    except (OSError, ValueError):
         shutil.rmtree(destination)
         raise
-    print(
-        f"Installed in {destination}. No dependencies installed or application code run."
-    )
+    if wheels:
+        print(
+            f"Installed in {destination} with {len(wheels)} wheels. No application source run."
+        )
+    else:
+        print(
+            f"Installed in {destination}. No dependencies installed or application code run."
+        )
     print(
         f"After reviewing and trusting the files, run {shlex.quote(str(launcher.absolute()))}"
     )
 
 
-def main():
-    parser = argparse.ArgumentParser(prog="hug", allow_abbrev=False)
-    commands = parser.add_subparsers(required=True)
+def _build_options(commands):
     build = commands.add_parser(
         "build",
         allow_abbrev=False,
@@ -238,7 +284,26 @@ def main():
         default=[],
         help="describe application access or effects, repeat as needed",
     )
+    build.add_argument(
+        "--standalone",
+        action="store_true",
+        help="include offline Linux wheels and create a separate installer",
+    )
+    build.add_argument(
+        "--wheel",
+        type=Path,
+        action="append",
+        default=[],
+        help="trusted Hug wheel or dependency, repeat for each",
+    )
     build.set_defaults(action=_build)
+
+
+def main(*, installer=False):
+    parser = argparse.ArgumentParser(prog="hug", allow_abbrev=False)
+    commands = parser.add_subparsers(required=True)
+    if not installer:
+        _build_options(commands)
     install = commands.add_parser(
         "install",
         allow_abbrev=False,
@@ -247,20 +312,36 @@ def main():
     install.add_argument("file", metavar="FILE", type=Path)
     options = install.add_mutually_exclusive_group()
     options.add_argument(
-        "--inspect", action="store_true", help="print every file without installing"
+        "--inspect",
+        action="store_true",
+        help="print source and wheel hashes without installing",
     )
     options.add_argument(
         "--to", type=Path, help="new installation directory (default ./NAME)"
     )
-    install.set_defaults(action=_install)
+    install.add_argument(
+        "--accept-wheels",
+        action="store_true",
+        help="install all reviewed wheels in a private environment",
+    )
+    install.set_defaults(action=_install, installer=installer)
     args = parser.parse_args()
+    if getattr(args, "inspect", False) and args.accept_wheels:
+        parser.error("Inspect before accepting wheels")
     if sys.platform != "linux":
         parser.error("Source bundles currently require Linux")
     try:
         args.action(args)
     except FileExistsError as error:
         parser.error(f"{error.filename!a} already exists. Choose a new path")
-    except (ValueError, OSError, SyntaxError, RecursionError) as error:
+    except (
+        ValueError,
+        OSError,
+        SyntaxError,
+        RecursionError,
+        zipfile.BadZipFile,
+        NotImplementedError,
+    ) as error:
         parser.error(str(error))
 
 
