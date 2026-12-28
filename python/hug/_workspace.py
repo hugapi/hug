@@ -113,7 +113,11 @@ class Workspace:
         try:
             try:
                 saving = message.get("op") == "save"
-                data = _encode({"op": "source"} if saving else message)
+                data = _encode(
+                    {"op": "source", "prefix": message.get("prefix", False)}
+                    if saving
+                    else message
+                )
             except (TypeError, ValueError, RecursionError):
                 return _error("Enter finite JSON arguments.")
             if len(data) > _MAX_REQUEST:
@@ -231,7 +235,12 @@ def _dispatch(session, objects, message):
     elif op == "suggestions":
         reply["suggestions"] = session.suggestions(token, message.get("name"))
     elif op == "source":
-        reply["source"] = session.source()
+        from ._objects import IncompleteSource
+
+        try:
+            reply["source"] = session.source(prefix=message.get("prefix", False))
+        except IncompleteSource as exc:
+            return dict(_error(str(exc)), recoverable=exc.recoverable)
         reply["digest"] = hashlib.sha256(reply["source"].encode()).hexdigest()
     elif op == "release":
         session.release(token)
@@ -246,7 +255,13 @@ def _dispatch(session, objects, message):
 
 def _serve(fd):
     from ._object_description import SelectionError
-    from ._objects import ObjectSession, OneTimeRequired, SensitiveInput, StaleSource
+    from ._objects import (
+        CallFailed,
+        ObjectSession,
+        OneTimeRequired,
+        SensitiveInput,
+        StaleSource,
+    )
 
     if sys.platform.startswith("linux"):
         import resource
@@ -271,18 +286,13 @@ def _serve(fd):
                 from ._presentation_objects import type_name
 
                 if type(exc) in (
+                    CallFailed,
                     OneTimeRequired,
                     SensitiveInput,
                     StaleSource,
                     SelectionError,
                 ):
                     message = str(exc)
-                elif (
-                    type(exc) is RuntimeError
-                    and line
-                    and json.loads(line).get("op") == "source"
-                ):
-                    message = "A failed operation may have changed live objects. Reset before exporting."
                 elif type(exc) is PermissionError:
                     message = (
                         "Review the selected callable and approve it before running."

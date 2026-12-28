@@ -265,6 +265,66 @@ class WorkspaceTests(unittest.TestCase):
             )
             self.assertFalse(Path("stale.py").exists())
 
+    def test_recover_only_completed_prefix_after_partial_mutation(self):
+        with tempfile.TemporaryDirectory() as root, contextlib.chdir(root):
+            row = self.send(
+                "call", module="builtins", name="dict", label="row", approval="session"
+            )["result"]["token"]
+            update = {"op": "invoke", "token": row, "name": "update"}
+            self.send(**update, args=[{"before": 1}], approval="session")
+            error = self.worker.request(
+                dict(update, args=[[["changed", 2], ["private detail"]]])
+            )
+            self.assertFalse(error["ok"])
+            self.assertIn("ValueError", error["error"])
+            self.assertIn(
+                "changed", str(self.send("inspect", token=row)["result"]["preview"])
+            )
+            history = self.send("history")["history"]
+            self.assertEqual(history[-1]["exception"], "ValueError")
+            refused = self.worker.request({"op": "source"})
+            self.assertFalse(refused["ok"])
+            self.assertTrue(refused["recoverable"])
+            preview = self.send("source", prefix=True)
+            self.send(**update, args=[{"later": 3}])
+            self.send("call", module="math", name="sqrt", args=[4], approval="once")
+            self.send("release", token=row)
+            self.assertFalse(self.worker.request({"op": "source"})["ok"])
+            recovered = self.send("source", prefix=True)
+            source = recovered["source"]
+            self.assertIn("# Omitted step 3 (row.update raised ValueError)", source)
+            self.assertNotIn("private detail", str((source, error, history)))
+            self.assertNotIn("import math", source)
+            save = {
+                "op": "save",
+                "filename": "prefix.py",
+                "digest": recovered["digest"],
+            }
+            for bad in (
+                save,
+                dict(save, prefix="true"),
+                dict(save, prefix=True, digest=preview["digest"]),
+            ):
+                self.assertFalse(self.worker.request(bad)["ok"])
+                self.assertFalse(Path("prefix.py").exists())
+            self.send(**save, prefix=True)
+            self.assertEqual(Path("prefix.py").read_text(), source)
+            subprocess.run(
+                [sys.executable, "-I", "-c", source + "assert row == {'before': 1}"],
+                check=True,
+            )
+            self.send("stop")
+            self.assertFalse(self.worker.request(dict(save, prefix=True))["ok"])
+            self.assertFalse(
+                self.worker.request({"op": "source", "prefix": True})["ok"]
+            )
+            self.assertEqual(self.send("source")["source"], "")
+            self.assertFalse(
+                self.worker.request(
+                    {"op": "call", "module": "builtins", "name": "dict"}
+                )["ok"]
+            )
+
     def test_scope_and_grants(self):
         request = {
             "op": "call",

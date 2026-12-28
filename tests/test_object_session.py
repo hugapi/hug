@@ -191,8 +191,22 @@ class ObjectTests(unittest.TestCase):
         self.assertEqual(self.session.value(t).count, 1)
         with self.assertRaisesRegex(RuntimeError, "Reset"):
             self.session.source()
+        prefix = self.session.source(prefix=True)
+        self.assertIn("result_1.fail raised ValueError", prefix)
+        self.assertNotIn("private detail", prefix)
         self.session.reset()
+        with self.assertRaises(ValueError):
+            self.session.source(prefix=True)
         self.assertFalse(self.session.source().strip())
+
+    def test_exception_name_cannot_inject_code_into_prefix(self):
+        t = self.call(__name__, "Probe")
+        with self.assertRaisesRegex(RuntimeError, "raised Exception"):
+            self.invoke(t, "malformed")
+        prefix = self.session.source(prefix=True)
+        self.assertNotIn("injected", prefix)
+        self.assertNotIn("injected", str(self.session.history()))
+        compile(prefix, "<prefix>", "exec")
 
     def test_approval_scope_and_replacement(self):
         s = self.session
@@ -349,6 +363,9 @@ class Probe:
     def computed(self):
         self.count += 1
         return 42
+
+    def malformed(self):
+        raise type("Bad\nraise Exception('injected')", (Exception,), {})()
 
     def fail(self):
         self.count += 1

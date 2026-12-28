@@ -27,6 +27,28 @@ class OneTimeRequired(PermissionError):
         super().__init__("This operation may have effects. Approve once for each call.")
 
 
+class CallFailed(RuntimeError):
+    """Only include reviewed names and the exception class, never its message."""
+
+
+class IncompleteSource(RuntimeError):
+    def __init__(self, recoverable):
+        self.recoverable = recoverable
+        super().__init__(
+            "A failed operation may have changed live objects. "
+            + (
+                "Reset to start over or export only the steps before failure."
+                if recoverable
+                else "Reset before exporting. No earlier completed steps."
+            )
+        )
+
+
+def _exception_name(error):
+    name = type.__dict__["__name__"].__get__(type(error))
+    return name if _public(name) else "Exception"
+
+
 class StaleSource(PermissionError):
     def __init__(self):
         super().__init__(
@@ -151,12 +173,14 @@ class _Step:
     callable: str
     consequential: bool
     line: str | None
+    exception: str | None = None
 
     def summary(self):
         return {
             "label": self.label,
             "callable": self.callable,
             "replay": "consequential" if self.consequential else "review",
+            **({"exception": self.exception} if self.exception else {}),
             "status": "completed" if self.line is not None else "failed",
         }
 
@@ -308,7 +332,7 @@ class ObjectSession:
         self._origins = {}
         self._names = set()
         self._source_size = 0
-        self._uncertain = False
+        self._uncertain = None
 
     @contextmanager
     def _operation(self):
@@ -371,7 +395,7 @@ class ObjectSession:
             self._origins.clear()
             self._names.clear()
             self._source_size = 0
-            self._uncertain = False
+            self._uncertain = None
 
     def history(self):
         with self._operation():
@@ -390,16 +414,25 @@ class ObjectSession:
         if module is not None and name not in self._origins:
             self._origins[name] = (module, _origin(module))
 
-    def source(self):
+    def source(self, *, prefix=False):
+        """Return a whole script, or explicitly stop before the first uncertain call."""
         with self._operation():
             self._check_sources()
-            if self._uncertain:
-                raise RuntimeError(
-                    "A failed operation may have changed live objects. Reset before exporting."
-                )
-            imports = [f"import {module}" for module in self._imports]
+            stop = self._uncertain
+            if prefix is not False and (prefix is not True or stop is None):
+                raise ValueError("No failed operation to recover.")
+            if stop is not None:
+                recoverable = any(s.line for s in self._steps[:stop])
+                if not prefix or not recoverable:
+                    raise IncompleteSource(recoverable)
+            modules = [
+                module
+                for module, first in self._imports.items()
+                if stop is None or first < stop
+            ]
+            imports = [f"import {module}" for module in modules]
             lines = []
-            for step in self._steps:
+            for step in self._steps[:stop]:
                 if step.line is None:
                     continue
                 if step.consequential:
@@ -411,13 +444,19 @@ class ObjectSession:
                         ]
                     )
                 lines.append(step.line)
+            if stop is not None:
+                failed = self._steps[stop]
+                lines.append(
+                    f"# Omitted step {stop + 1} ({failed.callable} raised {failed.exception}) "
+                    f"and all later steps ({len(self._steps) - stop - 1})."
+                )
             if not lines:
                 return ""
             # Capture metadata once per set of imports. Saving a reviewed
             # program rechecks live source origins, without scanning every
             # distribution again or replacing the observed environment.
             if self._environment_notes is None:
-                self._environment_notes = tuple(_environment(self._imports))
+                self._environment_notes = tuple(_environment(modules))
             return "\n".join(
                 [
                     "# Review inputs and effects before running. Calls may change external state.",
@@ -555,26 +594,33 @@ class ObjectSession:
                     **{k: value for k, (value, _) in named.items()},
                 )
             except Exception as error:  # noqa: BLE001 - arbitrary library errors may expose inputs
-                self._steps.append(_Step(label, operation, consequential, None))
-                self._uncertain |= (
+                exception = _exception_name(error)
+                if self._uncertain is None and (
                     consequential
                     or token is not None
                     or any(
                         type(v) not in (str, bytes, int, float, bool, type(None))
                         for v, _ in [*positional, *named.values()]
                     )
+                ):
+                    self._uncertain = len(self._steps)
+                self._steps.append(
+                    _Step(label, operation, consequential, None, exception)
                 )
-                message = f"{prefix}.{name} raised {type(error).__name__}. Check argument types and values."
-                if self._uncertain:
+                message = (
+                    f"{operation} raised {exception}. Check argument types and values."
+                )
+                if self._uncertain is not None:
                     message += (
                         " Live objects may have changed. Inspect before continuing."
                     )
-                raise RuntimeError(message) from None
+                raise CallFailed(message) from None
             if approval == "session":
                 self._grants[key] = grant
             if module and module not in self._imports:
-                self._environment_notes = None
-                self._imports[module] = None
+                if self._uncertain is None:
+                    self._environment_notes = None
+                self._imports[module] = len(self._steps)
             self._steps.append(_Step(label, operation, consequential, line))
             # Pin inherited declarations before the first method selection.
             for base in type.__dict__["__mro__"].__get__(type(result)):
