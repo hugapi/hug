@@ -50,6 +50,10 @@ class Objects:
         nested.back = True
         if self.objects:
             nested.message = "Esc keeps objects · u Save function"
+        elif self.parameters():
+            nested.message = "[f] Edit inputs · [a] JSON arguments"
+        else:
+            nested.message = "[a] Arguments · [k] Keywords"
         nested.loop(self)
         screen.message = "F5 new call · w reuses live objects" if self.objects else ""
 

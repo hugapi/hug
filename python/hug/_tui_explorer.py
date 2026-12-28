@@ -384,7 +384,7 @@ class Library:
         s.message = (
             "[w] Objects · reuse live results"
             if self.objects and self.objects.objects
-            else "Catalog opened."
+            else ""
         )
 
     def projects(self, s, create):
@@ -596,6 +596,9 @@ class Library:
                 s.shortcut("r", "Run", partial(self.run, s))
                 if self.symbol["kind"] in {"function", "class"}:
                     s.shortcut("w", "Objects", partial(self.open_objects, s))
+                    # The fourth shortcut no longer fits below 41 columns.
+                    if self.focus and not self.reply and not s.message and s.cols < 41:
+                        s.message = "Tab to move · [w] Objects for reuse"
             if self.symbol.get("variants"):
                 s.shortcut("o", "Overloads", partial(self.variant, s))
         s.shortcut("F5", "Libraries", partial(self.launcher, s))
@@ -623,7 +626,7 @@ class Library:
         if self.module:
             s.button("Module info  [F2]  " + self.module["origin"], self.about, s)
         if not self.module and not self.query:
-            s.button("Installed packages, projects and help  [F5]", self.launcher, s)
+            s.button("[F5] Installed packages, projects and help", self.launcher, s)
         if self.notice:
             s.paragraph(self.notice)
         name = self.module["name"] if self.module else ""

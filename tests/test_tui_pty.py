@@ -223,6 +223,19 @@ class Terminal(unittest.TestCase):
             self.expect("Filter names")
             process.send_signal(signal.SIGINT)
 
+    def test_short_object_hints_survive_a_long_docstring(self):
+        with self.launch("stdlib") as (process, slave):
+            self.expect("Type to search")
+            termios.tcsetwinsize(slave, (12, 38))
+            process.send_signal(signal.SIGWINCH)
+            self.send("html.escape\r")
+            self.expect("[w] Objects for reuse")
+            self.send("w")
+            self.expect("[f] Edit inputs")
+            self.send("f")
+            self.expect("Edit a parameter")
+            self.send("\x1bqq")
+
     def test_reuse_live_result_across_calls_and_review_on_a_small_screen(self):
         with self.launch("stdlib") as (process, slave):
             self.expect("Type to search")
