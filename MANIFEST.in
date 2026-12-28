@@ -13,6 +13,7 @@ include benchmarks/board.py benchmarks/compare.py benchmarks/http.py benchmarks/
 include benchmarks/editor.py benchmarks/editor_siblings.py
 # Drivers and browser helpers imported by research/adaptive-web.py and numeric-entry.py.
 include benchmarks/adaptive_discovery.py benchmarks/library.py
+recursive-include benchmarks/ecosystem *.py *.md *.txt *.json *.json.gz
 include benchmarks/stdlib.py benchmarks/stdlib.md
 include browser_tests/test_library_browser.py browser_tests/test_shipping.py
 include browser_tests/test_accessibility.py browser_tests/test_unstyled.py

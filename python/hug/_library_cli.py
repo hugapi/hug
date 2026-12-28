@@ -1,0 +1,152 @@
+"""Inspect or explicitly run one library selection through the shared forms."""
+
+import json
+import sys
+
+from ._explorer import Explorer
+
+
+def describe(target):
+    explorer = Explorer(target)
+    module = explorer.module
+    data = explorer.request({"action": "describe", "module": module})
+    if "error" in data:
+        raise ValueError(data["error"])
+    form = next((s for s in data["symbols"] if s["name"] == explorer.symbol), None)
+    if not form:
+        raise ValueError(
+            data.get("reason")
+            or f"No static declaration for {target}. Browse {module} or write an explicit wrapper."
+        )
+    return explorer, dict(
+        form,
+        target=target,
+        module=module,
+        origin=data["origin"],
+        external=explorer.external,
+        revision=data.get("revision"),
+        diagnostics=data.get("diagnostics", []),
+    )
+
+
+def _inputs(fields, words):
+    names = {p["name"]: p for p in fields}
+    positional = iter(
+        p
+        for p in fields
+        if p["kind"] in ("POSITIONAL_ONLY", "POSITIONAL_OR_KEYWORD", "VAR_POSITIONAL")
+    )
+    values = {}
+    variadic = None
+    tail = []
+    literal = False
+    words = iter(words)
+    for word in words:
+        if not literal and word == "--":
+            literal = True
+            continue
+        if not literal and word.startswith("--"):
+            key, sep, value = word[2:].partition("=")
+            key = key.replace("-", "_")
+            if key not in names:
+                raise ValueError(
+                    f"Unknown option --{key}. Review the signature with hug inspect."
+                )
+            if names[key]["kind"] == "POSITIONAL_ONLY":
+                raise ValueError(f"Supply {key} positionally.")
+            if not sep:
+                value = next(words, None)
+                if value is None:
+                    raise ValueError(f"Supply a value for --{key}.")
+        else:
+            field = variadic or next(positional, None)
+            if field is None:
+                raise ValueError(
+                    "Too many positional inputs. Supply keyword-only inputs with --name VALUE."
+                )
+            key, value = field["name"], word
+            if field["kind"] == "VAR_POSITIONAL":
+                variadic = field
+                try:
+                    tail.append(json.loads(word))
+                except json.JSONDecodeError:
+                    tail.append(word)
+                continue
+        if key in values:
+            raise ValueError(f"Supply {key} only once.")
+        values[key] = value
+    if variadic:
+        key = variadic["name"]
+        if key in values:
+            raise ValueError(f"Supply {key} only once.")
+        values[key] = json.dumps(tail)
+    return values
+
+
+def main(action, target, *words):
+    explorer, form = describe(target)
+    options = {}
+    words = list(words)
+    for option in ("--json", "--trust-library", "--overload"):
+        stop = words.index("--") if "--" in words else len(words)
+        if option in words[:stop]:
+            i = words.index(option)
+            words.pop(i)
+            if option == "--overload":
+                if i == len(words) or not words[i].isdecimal():
+                    raise ValueError("Choose an overload by number, starting at 1.")
+                index = int(words.pop(i)) - 1
+                if not 0 <= index < len(form.get("variants", [])):
+                    raise ValueError("Choose a listed overload.")
+                form.update(form["variants"][index])
+                options["variant"] = index
+            else:
+                options[option] = True
+    if action == "inspect":
+        if "--json" in options:
+            print(json.dumps(form))
+        else:
+            print(target + form["signature"])
+            print(form["origin"], "·", form["source"])
+            for line in [form["doc"], *form["diagnostics"], form["reason"]]:
+                if line:
+                    print(line)
+            if explorer.external:
+                print(
+                    "Review the origin before using --trust-library. Imports and calls can execute code."
+                )
+        return
+    if action != "run":
+        raise ValueError("Choose inspect or run.")
+    if explorer.external and "--trust-library" not in options:
+        raise ValueError(
+            f"Review {form['origin']} with hug inspect {target}. Imports and calls can execute code. Add --trust-library to run this selection."
+        )
+    if form["reason"]:
+        raise ValueError(form["reason"])
+    message = {
+        "action": "run",
+        "module": explorer.module,
+        "symbol": explorer.symbol,
+        "trust": "--trust-library" in options,
+        "values": _inputs(form["parameters"], words),
+    }
+    if "variant" in options:
+        message["variant"] = options["variant"]
+    reply = explorer.request(message)
+    if "error" in reply:
+        raise ValueError(reply["error"])
+    if "--json" in options:
+        print(json.dumps(reply))
+    else:
+        print(reply["display"])
+        if reply["truncated"]:
+            print("Showing a bounded preview.", file=sys.stderr)
+
+
+if __name__ == "__main__":
+    try:
+        main(*sys.argv[1:])
+    except (OSError, ValueError, RecursionError) as exc:
+        print(f"hug: {exc}", file=sys.stderr)
+        sys.exit(2)

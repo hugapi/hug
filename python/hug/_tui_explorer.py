@@ -25,6 +25,7 @@ class Library:
         inventory = explorer.request({"action": "inventory"})
         if error := inventory.get("error"):
             raise ValueError(error)
+        self.external = inventory.get("external", False)
         self.modules = {m["name"]: m for m in inventory["modules"]}
         self.history = []
         self.module = self.symbol = None
@@ -42,7 +43,11 @@ class Library:
     def title(self):
         if self.symbol:
             return self.module["name"] + "." + self.symbol["name"]
-        return self.module["name"] if self.module else "Python standard library"
+        return (
+            self.module["name"]
+            if self.module
+            else ("Installed package" if self.external else "Python standard library")
+        )
 
     def describe(self, name):
         self.module = self.modules[name]
@@ -104,7 +109,14 @@ class Library:
     def edit(self, s, field):
         name = field["name"]
         control = field["control"]
-        if control == "boolean":
+        if control == "choice":
+            choices = field["choices"]
+            options = choices if field["required"] else [*choices, "Use default"]
+            selected = s.choose(name, options)
+            if selected is None:
+                return
+            value = choices[selected] if selected < len(choices) else ""
+        elif control == "boolean":
             current = self.values.get(name, field["default"].lower())
             value = "false" if current == "true" else "true"
         else:
@@ -137,12 +149,14 @@ class Library:
 
     def run(self, s):
         if not s.confirm(
-            f"Run {self.title}? Imports Python code and can affect this computer."
+            (f"Trust {self.module['origin']}? " if self.external else "")
+            + f"Run {self.title}? Imports Python code and can affect this computer."
         ):
             return
         self.reply = self.explorer.request(
             {
                 "action": "run",
+                **({"trust": True} if self.external else {}),
                 "module": self.module["name"],
                 "symbol": self.symbol["name"],
                 "values": self.values.copy(),

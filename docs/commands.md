@@ -43,6 +43,13 @@ editing. Then run `hug review calculate_shipping --against before.json`.
 Compare the implementation with [type stubs](type-stubs.md) using
 `hug inspect calculate_shipping --types`. Runtime access still needs review.
 
+## hug adapt
+
+Use `hug adapt statistics.mean --preview` to review an editable Python
+wrapper. Save with `hug adapt statistics.mean --output averages.py`.
+Choose a new filename and review the original library before executing it.
+The wrapper imports that library when you run the application.
+
 ## hug build
 
 Use `hug build calculate_shipping` to package the defining file.
@@ -274,6 +281,19 @@ Strict review exits 1 for expanded exposure or incomplete comparisons.
 Inspect all changes even on success. See [runtime review rules](runtime-diff.md).
 
 ## hug run
+
+For a public library selection, first check `hug inspect statistics.mean`.
+Try `hug run statistics.mean '[10,20,30]'` for the average. Hug checks local
+modules first. Library arguments accept positional values and named options
+such as `--digits 2`. Use JSON for collections, `--overload 2` for the second
+listed signature, and `--json` for a bounded result with a truncation flag.
+
+For an installed package, check the origin with `hug inspect idna.encode`
+before running `hug run idna.encode --trust-library example.org`.
+Imports and calls can execute code with your account's permissions.
+The trust decision applies to one command. The process limits do not
+isolate effects on files or services. Use a reviewed wrapper when a
+function needs Python objects, private inputs or access rules.
 
 `hug run TARGET [ARG ...]` executes the function. Pass `-h` or `--help`
 alone after the target to see its arguments without calling it. Mixing

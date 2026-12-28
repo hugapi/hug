@@ -1,6 +1,9 @@
 //! Local command help stays available outside a project and without Python.
 pub fn command(name: &str) -> &'static str {
     match name {
+        "adapt" => "Usage: hug adapt PACKAGE.FUNCTION [--preview] [--output PATH]
+Review a Python wrapper for a library callable or save it in a new file.
+Check the import and its effects before running the generated application.",
         "build" => "Usage: hug build TARGET [--output FILE] [--include FILE] [--capability TEXT]
 Package a Python source file or named function and explicit supporting files.
 Inspect the complete bundle before sharing. No application code runs.",
@@ -65,7 +68,9 @@ the function. --builtin selects public functions in embedded math.",
        hug run FILE.py COMMAND [ARG ...]
 Run a trusted local Python function or registered command once.
 Try hug run calculate_shipping 10 --international
-For library functions, try hug library MODULE.FUNCTION --only without importing code.
+Inspect a library first with hug inspect MODULE.FUNCTION or hug library MODULE.FUNCTION --only.
+Try hug run statistics.mean '[10,20,30]'. Use --overload N (starting at 1) or --json.
+Installed packages require --trust-library. Both importing and calling can execute code.
 Use hug run TARGET --help for the live options. This imports the module."
         }
         "inspect" => {
@@ -132,7 +137,9 @@ timings on stderr. --export saves aggregate route snapshots to a new local file.
 No reload. Stop with Ctrl+C for remaining samples."
         }
         "test" => {
-            "Usage: hug test TARGET [--interfaces [--plan [--json]] | --example NAME_OR_ID [--json [--show-result]]]
+            "Usage: hug test TARGET [--interfaces [--json | --plan [--json]] | --example NAME_OR_ID [--json [--show-result]]]
+Use --interfaces --json for a redacted report across declared adapters.
+Adapters include python, cli, tui, flutter, flutter_web, http, mcp, browser and native.
 Use --interfaces --plan to review checks and reset behavior as JSON without importing the app.
 Use --interfaces --case N --adapter NAME --review REVISION --json to run just that check.
 Use --example to verify one trusted example without printing its values.

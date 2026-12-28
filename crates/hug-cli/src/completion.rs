@@ -83,6 +83,21 @@ const BASH: &str = r#"_hug_complete() {
                         *) return 0 ;;
                     esac
                 done ;;
+            test)
+                context+=("${COMP_WORDS[2]}")
+                if [[ ${COMP_WORDS[3]-} == --interfaces ]] && (( COMP_CWORD > 3 )); then
+                    context+=(--interfaces)
+                    if (( COMP_CWORD > 4 )); then
+                        case ${COMP_WORDS[4]} in
+                            --plan) context+=(--plan) ;;
+                            --case)
+                                context+=(--case)
+                                if (( COMP_CWORD > 5 )); then context+=(1); fi
+                                if (( COMP_CWORD > 6 )) && [[ ${COMP_WORDS[6]} == --adapter ]]; then context+=(--adapter); fi ;;
+                            *) return 0 ;;
+                        esac
+                    fi
+                fi ;;
             *) context+=("${COMP_WORDS[2]}") ;;
         esac
     fi
@@ -316,7 +331,10 @@ fn suggestions(root: &Path, context: &[String], prefix: &str) -> BTreeSet<String
         }
         ("test", Some(_)) if context.get(2).is_some_and(|arg| arg == "--interfaces") => {
             match &context[3..] {
-                [] => add("--case --plan"),
+                [] => add("--case --plan --json"),
+                [flag, _, adapter] if flag == "--case" && adapter == "--adapter" => {
+                    add("python cli tui flutter flutter_web http mcp browser native")
+                }
                 [flag, _] if flag == "--case" => add("--adapter"),
                 [flag] if flag == "--plan" => add("--json"),
                 _ => {}
@@ -331,6 +349,7 @@ fn suggestions(root: &Path, context: &[String], prefix: &str) -> BTreeSet<String
         ("docs", Some("--manual")) => add("--build --no-open"),
         ("docs", Some(".")) => add("--build --examples --explain --no-open"),
         ("mcp" | "example" | "review", None) => targets(root, &mut out, Targets::Endpoints),
+        ("adapt", Some(_)) => add("--preview --output"),
         ("mcp", Some(_)) => add("--preview --tool"),
         ("tui", _) => {
             if target.is_none() {

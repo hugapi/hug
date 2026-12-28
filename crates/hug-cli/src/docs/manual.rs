@@ -21,6 +21,7 @@ const GUIDES: &[(&str, &str)] = sources![
     "docs/2.-message-board.md",
     "docs/accessibility.md",
     "docs/actions.md",
+    "docs/adapt.md",
     "docs/application-authoring.md",
     "docs/application-sharing.md",
     "docs/author-suggestions.md",

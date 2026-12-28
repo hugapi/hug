@@ -1,6 +1,8 @@
-"""Local standard-library browser shared by terminal and Flutter hosts."""
+"""Local Python library browser shared by terminal and Flutter hosts."""
 
+import ast
 import json
+import os
 import subprocess
 import sys
 from pathlib import Path
@@ -16,11 +18,7 @@ def explorer_target(args):
     if target == "stdlib":
         return target
     root = target.split(".")[0]
-    if (
-        root not in sys.stdlib_module_names
-        or target.endswith(".py")
-        or not all(s.isidentifier() for s in target.split("."))
-    ):
+    if target.endswith(".py") or not all(s.isidentifier() for s in target.split(".")):
         return None
     if "." not in target:
         # A successful local selection has priority over e.g. a module named
@@ -46,6 +44,15 @@ def explorer_target(args):
                 + target
                 + " first."
             )
+    if root not in sys.stdlib_module_names:
+        if Path(root + ".py").exists() or Path(root).is_dir():
+            return None
+        from . import _installed
+
+        try:
+            _installed.resolve(target)
+        except ValueError:
+            return None
     if Path(root + ".py").exists() or Path(root).is_dir():
         raise ValueError(
             f"Ambiguous library origin for {root}. Use FILE.py:FUNCTION for local code or browse stdlib."
@@ -53,13 +60,32 @@ def explorer_target(args):
     return target
 
 
+def _hint(field):
+    hint = field.get("resolved") or field["annotation"]
+    hint = hint.removeprefix("typing.").removesuffix(" | None")
+    if hint.startswith("Optional["):
+        hint = hint[9:-1]
+    return hint
+
+
+def _choices(hint):
+    if not hint.startswith("Literal["):
+        return None
+    try:
+        values = ast.literal_eval("(" + hint[8:-1] + ",)")
+    except (SyntaxError, ValueError, RecursionError):
+        return None
+    if values and all(isinstance(v, str) and v for v in values):
+        return list(values)
+    return None
+
+
 def _control(field):
     if field["kind"] in ("VAR_POSITIONAL", "VAR_KEYWORD"):
         return "json"
-    hint = field["annotation"].removeprefix("typing.")
-    hint = hint.removesuffix(" | None")
-    if hint.startswith("Optional["):
-        hint = hint[9:-1]
+    hint = _hint(field)
+    if field.get("choices"):
+        return "choice"
     alternatives = set(hint.split(" | "))
     if "str" in alternatives or hint in (
         "AnyStr",
@@ -78,12 +104,24 @@ def _control(field):
         return "number"
     if hint == "bool" or (not hint and field["default"] in ("True", "False")):
         return "boolean"
-    if hint.startswith(("list[", "dict[", "tuple[", "set[", "Mapping[")):
+    if hint.startswith(
+        (
+            "list[",
+            "dict[",
+            "tuple[",
+            "set[",
+            "Mapping[",
+            "List[",
+            "Dict[",
+            "Tuple[",
+            "Set[",
+        )
+    ):
         return "json"
     return "auto"
 
 
-def _form(module, symbol, symbols):
+def _form(module, symbol, symbols, *, external=False):
     from ._explorer_call import permitted
 
     name = symbol["name"]
@@ -91,7 +129,8 @@ def _form(module, symbol, symbols):
     prefix = []
     fields = symbol["parameters"]
     if (
-        symbol["kind"] == "property"
+        not external
+        and symbol["kind"] == "property"
         and module == "pathlib"
         and name
         in {
@@ -103,7 +142,10 @@ def _form(module, symbol, symbols):
         }
     ):
         reason = ""
-    if not reason and not permitted(module, name):
+    if external and reason == "Requires asynchronous execution.":
+        symbol = {**symbol, "async": True}
+        reason = ""
+    if not reason and not external and not permitted(module, name):
         reason = (
             "Browse only. This operation has not been reviewed for local execution."
         )
@@ -119,7 +161,9 @@ def _form(module, symbol, symbols):
     def controls(params):
         fields = []
         for field in prefix + params:
-            hint = field["annotation"].removeprefix("typing.")
+            hint = _hint(field)
+            if choices := _choices(hint):
+                field = dict(field, choices=choices)
             if hint.startswith(("Callable[", "type[")) or hint == "None":
                 if field["required"]:
                     return {
@@ -145,12 +189,25 @@ class Explorer:
     """One catalog per launch. Only the currently displayed module can run."""
 
     def __init__(self, target="stdlib"):
-        from ._stdlib import inventory
-
-        self.modules = {item["name"]: item for item in inventory()}
         self.module = self.symbol = ""
         self.current = None
-        if target != "stdlib":
+        self.external = (
+            target != "stdlib"
+            and target.partition(".")[0] not in sys.stdlib_module_names
+        )
+        if self.external:
+            from . import _installed
+
+            self.module, self.symbol = _installed.resolve(target)
+            entries = _installed.inventory(self.module)
+            self.describe = _installed.describe
+        else:
+            from . import _stdlib
+
+            entries = _stdlib.inventory()
+            self.describe = _stdlib.describe
+        self.modules = {item["name"]: item for item in entries}
+        if target != "stdlib" and not self.external:
             module = target
             while module and module not in self.modules:
                 module = module.rpartition(".")[0]
@@ -166,7 +223,6 @@ class Explorer:
             return {"error": str(exc)[:500] or "Check the selected module and inputs."}
 
     def _request(self, message):
-        from ._stdlib import describe
 
         if not isinstance(message, dict):
             raise TypeError("Choose an explorer action.")
@@ -174,6 +230,7 @@ class Explorer:
             self.current = None
             return {
                 "modules": list(self.modules.values()),
+                "external": self.external,
                 "module": self.module,
                 "symbol": self.symbol,
             }
@@ -183,18 +240,26 @@ class Explorer:
             raise ValueError((item and item["reason"]) or "Choose an available module.")
         if message == {"action": "describe", "module": module}:
             self.current = None
-            data = describe(module)
+            data = self.describe(module)
             symbols = {s["name"]: s for s in data["symbols"]}
-            forms = [_form(module, s, symbols) for s in data["symbols"]]
-            self.current = (module, {s["name"]: s for s in forms})
+            forms = [
+                _form(module, s, symbols, external=self.external)
+                for s in data["symbols"]
+            ]
+            self.current = (module, {s["name"]: s for s in forms}, data)
             return dict(data, symbols=forms)
         if (
             message.get("action") != "run"
-            or set(message) - {"variant"} != {"action", "module", "symbol", "values"}
+            or set(message) - {"variant", "trust"}
+            != {"action", "module", "symbol", "values"}
             or not self.current
             or self.current[0] != module
         ):
             raise ValueError("Review the module and choose a function before running.")
+        if self.external and message.get("trust") is not True:
+            raise ValueError(
+                "Review the origin and trust this package before importing it. Python imports and calls can have effects."
+            )
         form = self.current[1].get(message["symbol"])
         if not form:
             raise ValueError("Choose a listed function.")
@@ -215,24 +280,35 @@ class Explorer:
             or sum(map(len, values.values())) > 65536
         ):
             raise ValueError("Use only the displayed fields, up to 65536 characters.")
-        return _run(module, item["origin"], form, values)
+        data = self.current[2]
+        return _run(
+            module,
+            data["origin"],
+            form,
+            values,
+            data["revision"] if self.external else None,
+        )
 
 
-def _run(module, origin, form, values):
-    # Fresh interpreter, no project or site packages, no terminal input.
+def _run(module, origin, form, values, revision=None):
+    # Only an explicitly trusted installed selection needs site packages.
     # A process boundary allows us to stop a stalled call without replay.
     call = {key: form[key] for key in ("name", "kind", "parameters")}
+    command = [sys.executable, "-I", "-B"]
+    if revision is None:
+        command.extend(["-S", str(Path(__file__).with_name("_explorer_call.py"))])
+    else:
+        command.extend(["-m", "hug._installed_call"])
+        call["revision"] = revision
     payload = json.dumps([module, origin, call, values]).encode()
     try:
         child = subprocess.run(
-            [
-                sys.executable,
-                "-I",
-                "-S",
-                "-B",
-                str(Path(__file__).with_name("_explorer_call.py")),
-            ],
+            command,
             input=payload,
+            # Avoid creating a large native thread pool for tiny previews.
+            env={**os.environ, "OPENBLAS_NUM_THREADS": "1", "OMP_NUM_THREADS": "1"}
+            if revision is not None
+            else None,
             stdout=subprocess.PIPE,
             stderr=subprocess.DEVNULL,
             timeout=5,

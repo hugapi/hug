@@ -1,0 +1,137 @@
+"""End-to-end calls in a disposable environment with real package files."""
+
+import json
+import os
+import subprocess
+import sys
+import tempfile
+import unittest
+import venv
+from pathlib import Path
+
+import hug
+from test_runtime import HUG
+
+
+@unittest.skipUnless(os.name == "posix", "uses a symlinked disposable installation")
+class LibraryCommand(unittest.TestCase):
+    @classmethod
+    def setUpClass(cls):
+        temp = tempfile.TemporaryDirectory()
+        cls.addClassCleanup(temp.cleanup)
+        cls.root = Path(temp.name)
+        prefix = cls.root / "venv"
+        venv.EnvBuilder(with_pip=False, symlinks=True).create(prefix)
+        cls.python = prefix / "bin/python"
+        version = f"python{sys.version_info.major}.{sys.version_info.minor}"
+        cls.site = prefix / "lib" / version / "site-packages"
+        cls.site.mkdir(exist_ok=True, parents=True)
+        (cls.site / "hug").symlink_to(
+            Path(hug.__file__).parent, target_is_directory=True
+        )
+        (cls.site / "samplekit").mkdir()
+        (cls.site / "samplekit/__init__.py").write_text(
+            "from .parts import scale as twice, greet, identify, Counter, fail, join\n"
+            "from pathlib import Path\nPath('imported').touch()\nprint('package output')\n"
+        )
+        (cls.site / "samplekit/parts.py").write_text(
+            "from functools import lru_cache\nfrom typing import Literal\n"
+            "@lru_cache\ndef scale(x: int, /, *, factor: int=2): return x * factor\n"
+            "async def greet(text: str): return text.upper()\n"
+            "def identify(x: Literal['red','green']): return x\n"
+            "def join(*args, **kwargs): return [args, kwargs]\n"
+            "def fail(x: str): raise RuntimeError(x)\n"
+            "class Counter:\n"
+            "    def __init__(self, n: int): self.n = n\n"
+            "    def add(self, x: int): return self.n + x\n"
+            "    @staticmethod\n    def zero(): return 0\n"
+            "    @classmethod\n    def name(cls): return cls.__name__\n"
+        )
+        (cls.site / "marker.pth").write_text(
+            "import pathlib; pathlib.Path('site-ran').touch()\n"
+        )
+
+    def setUp(self):
+        temp = tempfile.TemporaryDirectory(dir=self.root)
+        self.addCleanup(temp.cleanup)
+        self.cwd = Path(temp.name)
+
+    def cli(self, *args, status=0):
+        env = dict(os.environ, HUG_PYTHON=str(self.python), HUG_STUB_PATH="")
+        result = subprocess.run(
+            [HUG, *args],
+            cwd=self.cwd,
+            check=False,
+            env=env,
+            capture_output=True,
+            text=True,
+            timeout=15,
+        )
+        self.assertEqual(result.returncode, status, result)
+        return result.stderr if status else result.stdout
+
+    def test_static_and_denied_are_inert(self):
+        form = json.loads(self.cli("inspect", "samplekit.twice", "--json"))
+        self.assertEqual(form["defined_in"], "samplekit.parts")
+        self.assertEqual(form["original"], "scale")
+        self.assertEqual(form["parameters"][0]["control"], "integer")
+        self.assertIn("source", self.cli("inspect", "samplekit.twice", "--types"))
+        self.assertIn(
+            "async def greet", self.cli("adapt", "samplekit.greet", "--preview")
+        )
+        self.assertIn(
+            "--trust-library", self.cli("run", "samplekit.twice", "3", status=2)
+        )
+        self.assertFalse((self.cwd / "imported").exists())
+        self.assertFalse((self.cwd / "site-ran").exists())
+
+    def test_explicit_calls(self):
+        for target, args, expected in [
+            ("twice", ["3", "--factor", "4"], 12),
+            ("greet", ["word"], "WORD"),
+            ("identify", ["red"], "red"),
+            ("Counter.add", ["3", "7"], 10),
+            ("Counter.zero", [], 0),
+            ("Counter.name", [], "Counter"),
+            ("join", ["3", "4", "--kwargs", '{"ok":true}'], [[3, 4], {"ok": True}]),
+        ]:
+            with self.subTest(target):
+                value = self.cli(
+                    "run", "samplekit." + target, "--trust-library", "--json", *args
+                )
+                self.assertEqual(json.loads(value)["result"], expected)
+        self.assertTrue((self.cwd / "imported").exists())
+
+    def test_errors_and_shadowing(self):
+        self.assertIn(
+            "positionally",
+            self.cli("run", "samplekit.twice", "--trust-library", "--x", "1", status=2),
+        )
+        failure = self.cli(
+            "run", "samplekit.fail", "--trust-library", "private sample", status=2
+        )
+        self.assertNotIn("private sample", failure)
+        self.assertIn("RuntimeError", failure)
+        self.cli("run", "samplekit.identify", "--trust-library", "orange", status=2)
+        (self.cwd / "imported").unlink()
+        (self.cwd / "samplekit.py").write_text("def different(): pass\n")
+        self.cli("run", "samplekit.twice", "--trust-library", "1", status=2)
+        self.assertFalse((self.cwd / "imported").exists())
+
+    def test_registered_denied(self):
+        (self.site / "registeredkit.py").write_text(
+            "import hug\ndef compute(x: int): open('ran','a').close()\n"
+            "hug.get('/value')(compute)\n"
+        )
+        self.assertIn(
+            "registered",
+            self.cli("run", "registeredkit.compute", "--trust-library", "2", status=2),
+        )
+        self.assertFalse((self.cwd / "ran").exists())
+
+    def test_standard_operations(self):
+        self.assertEqual(self.cli("run", "statistics.mean", "[10,20,30]").strip(), "20")
+        self.assertIn("Browse only", self.cli("run", "os.system", "echo", status=2))
+        self.assertIn(
+            "integer", self.cli("run", "calendar.isleap", "invalid", status=2)
+        )

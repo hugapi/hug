@@ -47,6 +47,7 @@ Usage: hug <command> [options] <name | file.py:name | module.name>
   undeploy   Review removal of a managed Lambda function
   execution  Show how to select --on PATH or --aws for run, ui, web, inspect and test
   list       Find public functions and classes without importing the project
+  adapt      Turn a library callable into an editable Python function
   library    Browse a Python module or package without importing it
   check      Check a Python file for interface mistakes (--strict, --examples, --json)
   inspect    Read a signature or explain a file layout (--layout) without imports
@@ -160,6 +161,30 @@ fn pick(root: &Path, target: &str, preview_only: bool) -> Result<Symbol, String>
     Ok(options.remove(index - 1))
 }
 
+// -S keeps executable .pth files and sitecustomize out of static catalog
+// requests. On CPython before 3.14 site normally sets the venv prefix.
+fn catalog(python: &Path, module: &str) -> Command {
+    let mut command = Command::new(python);
+    command.args([
+        "-I",
+        "-S",
+        "-B",
+        "-c",
+        r#"
+import runpy, site, sys
+from pathlib import Path
+for directory in Path(sys.executable).parents[:2]:
+    if (directory / "pyvenv.cfg").is_file():
+        sys.prefix = sys.exec_prefix = str(directory)
+        break
+sys.path.extend(site.getsitepackages([sys.prefix]))
+runpy.run_module(sys.argv.pop(1), run_name="__main__", alter_sys=True)
+"#,
+        module,
+    ]);
+    command
+}
+
 fn interpreter() -> Result<PathBuf, String> {
     if let Some(value) = env::var_os("HUG_PYTHON") {
         return Ok(value.into());
@@ -197,7 +222,7 @@ fn dispatch() -> Result<u8, String> {
     let action = args.next().unwrap_or_default();
     if matches!(
         action.as_str(),
-        "build" | "install" | "mcp" | "review" | "example"
+        "adapt" | "build" | "install" | "mcp" | "review" | "example"
     ) && args
         .peek()
         .is_some_and(|arg| matches!(arg.as_str(), "-h" | "--help"))
@@ -208,13 +233,16 @@ fn dispatch() -> Result<u8, String> {
     if action == "review"
         || (action == "inspect" && env::args().nth(3).as_deref() == Some("--types"))
     {
-        let mut command = Command::new(interpreter()?);
-        command.args(["-I", "-B", "-m", "hug._review"]);
+        let command = catalog(&interpreter()?, "hug._review");
         return launch(command, args);
     }
     if matches!(action.as_str(), "build" | "install") {
         let mut command = Command::new(interpreter()?);
         command.args(["-I", "-B", "-m", "hug._bundle", &action]);
+        return launch(command, args);
+    }
+    if action == "adapt" {
+        let command = catalog(&interpreter()?, "hug._adapt");
         return launch(command, args);
     }
     if action == "example" {
@@ -584,7 +612,9 @@ fn dispatch() -> Result<u8, String> {
                         && project_review.is_none()
                         && types.is_empty()
                         && (target == "stdlib"
-                            || selection.as_ref().is_ok_and(|s| s.kind() == "stdlib")
+                            || selection
+                                .as_ref()
+                                .is_ok_and(|s| matches!(s.kind(), "stdlib" | "installed"))
                             || (selection.as_ref().is_err_and(|e| e == library::NOT_FOUND)
                                 && flutter::standard_module(&target)?))
                     {
@@ -930,17 +960,50 @@ fn dispatch() -> Result<u8, String> {
             Err(error) => return Err(error),
         },
         "docs" | "serve" | "test" => source::resolve(&root, &target)?,
-        _ => source::resolve_local(&root, &target).map_err(|mut error| {
-            if action == "run"
-                && error.starts_with("No local module ")
-                && target.split('.').all(source::library::public_identifier)
-            {
-                error.push_str(&format!(
-                    "\nhug run looks for local code. To check for a library function without importing it, try\n  hug library {target} --only"
-                ));
+        _ => match source::resolve_local(&root, &target) {
+            Ok(symbol) => symbol,
+            Err(error) => {
+                // Only a missing module can fall through to a library. Keep
+                // local parse errors, shadowed roots and project views local.
+                let first = target.split('.').next().unwrap_or_default();
+                if matches!(action.as_str(), "run" | "inspect")
+                    && error.starts_with("No local module ")
+                    && target.contains('.')
+                    && target.split('.').all(source::library::public_identifier)
+                    && !target.ends_with(".py")
+                    && !data
+                    && !layout
+                    && !examples
+                    && !presentation
+                    && !form_drafts
+                    && against.is_none()
+                    && root
+                        .join(first)
+                        .symlink_metadata()
+                        .is_err_and(|e| e.kind() == std::io::ErrorKind::NotFound)
+                    && root
+                        .join(format!("{first}.py"))
+                        .symlink_metadata()
+                        .is_err_and(|e| e.kind() == std::io::ErrorKind::NotFound)
+                {
+                    if let Some(python) = interpreter().ok().filter(|p| p.is_file()) {
+                        let mut command = catalog(&python, "hug._library_cli");
+                        command.args([&action, &target]);
+                        if json {
+                            command.arg("--json");
+                        }
+                        return launch(command, args);
+                    }
+                }
+                if action == "run"
+                    && error.starts_with("No local module ")
+                    && target.split('.').all(source::library::public_identifier)
+                {
+                    return Err(format!("{error}\nTo check the library without importing it, try\n  hug library {target} --only"));
+                }
+                return Err(error);
             }
-            error
-        })?,
+        },
     };
     if data {
         return data::inspect(&[s], &[], true, json);
@@ -1266,11 +1329,11 @@ fn runtime_check(file: &Path, strict: bool, json: bool) -> Result<u8, String> {
 fn fixture_review(target: &str, options: Vec<String>) -> Result<u8, String> {
     let words: Vec<_> = options.iter().map(String::as_str).collect();
     let selection = match words.as_slice() {
-        ["--plan"] | ["--plan", "--json"] => None,
+        ["--json"] | ["--plan"] | ["--plan", "--json"] => None,
         ["--case", index, "--adapter", adapter, "--review", revision, "--json"] => {
             Some([*index, *adapter, *revision])
         }
-        _ => return Err("Use --interfaces --plan or --interfaces --case N --adapter NAME --review REVISION --json.".into()),
+        _ => return Err("Use --interfaces --json, --interfaces --plan or --interfaces --case N --adapter NAME --review REVISION --json.".into()),
     };
     let root = env::current_dir()
         .and_then(|p| p.canonicalize())
@@ -1280,7 +1343,9 @@ fn fixture_review(target: &str, options: Vec<String>) -> Result<u8, String> {
     // Dedicated modules fail before importing the target on those builds.
     let mut cmd = Command::new(interpreter()?);
     cmd.args(["-I", "-B", "-m"])
-        .arg(if selection.is_some() {
+        .arg(if words == ["--json"] {
+            "hug._fixture_report"
+        } else if selection.is_some() {
             "hug._fixture_case"
         } else {
             "hug._fixture_plan"
@@ -1290,8 +1355,10 @@ fn fixture_review(target: &str, options: Vec<String>) -> Result<u8, String> {
         .arg(env::current_exe().map_err(|e| e.to_string())?)
         .arg(PROTOCOL_TAG);
     if let Some(args) = selection {
-        cmd.args(args)
-            .arg(serde_json::to_string(&s.script).map_err(|e| e.to_string())?);
+        cmd.args(args);
+    }
+    if selection.is_some() || words == ["--json"] {
+        cmd.arg(serde_json::to_string(&s.script).map_err(|e| e.to_string())?);
     }
     launch(cmd, std::iter::empty())
 }

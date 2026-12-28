@@ -149,32 +149,22 @@ def _external(target):
 
 
 def _library(target):
-    from ._explorer import _form
-    from ._stdlib import describe, inventory
+    from ._library_cli import describe
 
-    modules = {entry["name"] for entry in inventory()}
-    module = target
-    while module and module not in modules:
-        module = module.rpartition(".")[0]
-    if not module:
+    try:
+        explorer, form = describe(target)
+    except ValueError:
+        # Stub-only projects can supply a declaration without an installation.
         return _external(target)
-    data = describe(module)
-    name = target[len(module) + 1 :]
-    symbols = {s["name"]: s for s in data["symbols"]}
-    symbol = symbols.get(name)
-    if not symbol:
-        raise ValueError(
-            data["reason"] or "Select a listed symbol, for example math.sqrt."
-        )
-    form = _form(module, symbol, symbols)
     return {
         "target": target,
         "inputs": form["parameters"],
-        "implementation": data["kind"],
-        "source": symbol["source"],
-        "signature": symbol["signature"],
-        "declarations": symbol["overloads"],
-        "diagnostics": data["diagnostics"]
+        "implementation": explorer.modules[explorer.module]["kind"],
+        "origin": form["origin"],
+        "source": form["source"],
+        "signature": form["signature"],
+        "declarations": form["overloads"],
+        "diagnostics": form["diagnostics"]
         + ([form["reason"]] if form["reason"] else []),
     }
 

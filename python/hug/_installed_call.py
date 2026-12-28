@@ -1,0 +1,152 @@
+"""One explicitly trusted installed-library call. Never used for discovery."""
+
+import asyncio
+import importlib
+import importlib.util
+import inspect
+import json
+import os
+import sys
+from pathlib import Path
+
+from . import _installed
+from ._explorer_call import _arguments, _present
+from ._library import _MISMATCH, _member, _preflight, _registered, _verify
+from ._registry import bindings
+from ._signatures import shape
+
+
+class _ReviewError(ValueError):
+    """Static diagnostics safe to return to another process."""
+
+
+def _check(data, origin, revision):
+    if data["origin"] != origin or data["revision"] != revision:
+        raise _ReviewError(_MISMATCH)
+
+
+def _load(module, data, symbol):
+    defining = symbol.get("defined_in", module)
+    original = symbol.get("original", symbol["name"]).partition(".")[0]
+    root = Path(data["root"])
+    selected = _preflight(root, module)
+    declared = _preflight(root, defining)
+    for name, path in selected.items():
+        if getattr(importlib.util.find_spec(name), "origin", None) != str(path):
+            raise _ReviewError(_MISMATCH)
+        _verify(importlib.import_module(name), path)
+    for name, path in (selected | declared).items():
+        _verify(sys.modules.get(name), path)
+    owner = sys.modules[defining]
+    package = sys.modules[module]
+    name, _, member = symbol["name"].partition(".")
+    obj = _member(package, name)
+    if obj is None or obj is not vars(owner).get(original):
+        raise _ReviewError(_MISMATCH)
+    # Packages may rewrite __module__ for a public API, and decorators
+    # may replace a function with a cache or dispatcher. Require the same
+    # binding in both modules and the actual function globals at the source.
+    implementation = inspect.unwrap(obj)
+    if inspect.ismethod(implementation):
+        implementation = implementation.__func__
+    if inspect.isfunction(implementation):
+        if (
+            implementation.__globals__ is not vars(owner)
+            or implementation.__name__ != original
+        ):
+            raise _ReviewError(_MISMATCH)
+    elif isinstance(obj, type):
+        if obj.__name__ != original or obj.__module__ not in (defining, module):
+            raise _ReviewError(_MISMATCH)
+    elif not inspect.isbuiltin(obj):
+        raise _ReviewError(
+            "Choose a direct function or class with an inspectable signature."
+        )
+    checked = [obj, implementation, getattr(obj, "__func__", None)]
+    if isinstance(obj, type):
+        checked.extend([vars(obj).get("__init__"), vars(obj).get("__new__")])
+    if member:
+        if not isinstance(obj, type) or member not in vars(obj):
+            raise _ReviewError(_MISMATCH)
+        descriptor = vars(obj)[member]
+        checked.append(getattr(descriptor, "__func__", descriptor))
+    if (
+        bindings(package)
+        or bindings(owner)
+        or any(_registered(f) for f in checked if f is not None)
+    ):
+        raise _ReviewError("Use the application's own registered Hug interfaces.")
+    return obj, member
+
+
+def _bind(fn, fields, values, prefix=""):
+    args, kwargs = _arguments(fields, values, prefix)
+    try:
+        signature = shape(fn)
+        signature.bind(*args, **kwargs)
+    except (ValueError, TypeError):
+        raise _ReviewError(
+            "The live signature cannot accept this call. Review its inputs or adapt it."
+        ) from None
+    for field in fields:
+        key = field["name"]
+        if key.startswith("new.") != bool(prefix):
+            continue
+        name = key.removeprefix(prefix)
+        param = signature.parameters.get(name)
+        if not param or param.kind.name != field["kind"]:
+            raise _ReviewError(
+                "The live signature differs from the reviewed declaration. Review the source or adapt it."
+            )
+    return args, kwargs
+
+
+def _invoke(module, origin, call, values):
+    data = _installed.describe(module)
+    _check(data, origin, call["revision"])
+    symbol = next((s for s in data["symbols"] if s["name"] == call["name"]), None)
+    if not symbol or symbol["kind"] != call["kind"]:
+        raise _ReviewError(_MISMATCH)
+    obj, member = _load(module, data, symbol)
+    _check(_installed.describe(module), origin, call["revision"])
+    fields = call["parameters"]
+    if member:
+        if call["kind"] == "method":
+            args, kwargs = _bind(obj, fields, values, "new.")
+            obj = obj(*args, **kwargs)
+        obj = getattr(obj, member)
+    args, kwargs = _bind(obj, fields, values)
+    result = obj(*args, **kwargs)
+    if inspect.iscoroutine(result):
+        return asyncio.run(result)
+    return result
+
+
+def main():
+    # Reserve the protocol channel before importing the selected package.
+    # Python and native output from the package cannot become a result.
+    channel = os.dup(1)
+    os.dup2(2, 1)
+    if sys.platform.startswith("linux"):
+        import resource
+
+        for key, limit in ((resource.RLIMIT_AS, 2 << 30), (resource.RLIMIT_CPU, 4)):
+            _, hard = resource.getrlimit(key)
+            resource.setrlimit(key, (limit if hard == -1 else min(limit, hard), hard))
+    try:
+        response = _present(_invoke(*json.load(sys.stdin)))
+        encoded = json.dumps(response, allow_nan=False)
+    except _ReviewError as exc:
+        encoded = json.dumps({"error": str(exc)})
+    except Exception as exc:  # noqa: BLE001 - never echo application inputs or exception messages
+        encoded = json.dumps(
+            {
+                "error": f"{type(exc).__name__} during library import or call. Check the signature and inputs or use a wrapper."
+            }
+        )
+    with os.fdopen(channel, "w") as output:
+        output.write(encoded)
+
+
+if __name__ == "__main__":
+    main()

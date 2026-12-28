@@ -12,76 +12,42 @@ import sys
 from collections.abc import Iterator
 from itertools import islice
 
-# Inventory membership and stub annotations confer no permission to execute.
-# Allow numeric and text operations, or specific data-only exports from mixed
-# modules. Never allow arbitrary attribute traversal or user-provided code.
-_FUNCTIONS = frozenset(
-    [
-        "math",
-        "cmath",
-        "statistics",
-        "operator",
-        "unicodedata",
-        "textwrap",
-        "colorsys",
-        "binascii",
-        "base64",
-        "stringprep",
-        "fnmatch",
-        "html.entities",
-    ]
-)
-_EXPORTS = {
-    "bisect": "bisect bisect_left bisect_right insort insort_left insort_right",
-    "calendar": "isleap leapdays weekday monthrange monthcalendar month calendar",
-    "collections": "Counter deque OrderedDict",
-    "csv": "reader",
-    "datetime": "date datetime time timedelta timezone",
-    "decimal": "Decimal",
-    "difflib": "get_close_matches ndiff unified_diff context_diff",
-    "email.utils": "parseaddr getaddresses parsedate formatdate",
-    "fractions": "Fraction",
-    "heapq": "merge nlargest nsmallest heapify heappop heappush",
-    "html": "escape unescape",
-    "ipaddress": "ip_address ip_network ip_interface IPv4Address IPv6Address IPv4Network IPv6Network",
-    "itertools": "accumulate batched chain combinations combinations_with_replacement compress count cycle pairwise permutations product repeat zip_longest",
-    "json": "loads dumps",
-    "keyword": "iskeyword issoftkeyword",
-    "locale": "normalize",
-    "pathlib": "PurePath PurePosixPath PureWindowsPath",
-    "pprint": "pformat isreadable isrecursive saferepr",
-    "quopri": "decodestring encodestring",
-    "re": "escape findall finditer fullmatch match search split sub subn",
-    "shlex": "join quote split",
-    "string": "capwords Template",
-    "struct": "calcsize pack unpack",
-    "time": "asctime ctime gmtime localtime strftime strptime",
-    "tomllib": "loads",
-    "urllib.parse": "quote quote_plus unquote unquote_plus urlencode urlparse urlsplit urljoin parse_qs parse_qsl urldefrag",
-    "uuid": "UUID",
-    "zlib": "crc32 adler32 compress",
-}
+if __package__:
+    from ._eligibility import permitted
+else:
+    # -I -S omits the worker directory. Load only the sibling policy.
+    from pathlib import Path
 
-
-def permitted(module, name):
-    parts = name.split(".")
-    if len(parts) > 2 or any(not s.isidentifier() or s.startswith("_") for s in parts):
-        return False
-    if module in _FUNCTIONS:
-        return len(parts) == 1
-    return parts[0] in _EXPORTS.get(module, "").split()
+    sys.path.insert(0, str(Path(__file__).resolve().parent))
+    try:
+        from _eligibility import permitted
+    finally:
+        sys.path.pop(0)
 
 
 def _convert(field, raw):
     control = field["control"]
+    if control == "choice":
+        if raw not in field["choices"]:
+            raise ValueError("choose one of the listed values")
+        return raw
     if control == "text":
         return raw
     if control == "utf8":
         return raw.encode("utf-8")
     if control == "integer":
-        return int(raw)
+        try:
+            return int(raw)
+        except ValueError:
+            raise ValueError("enter an integer") from None
     if control == "number":
-        return float(raw)
+        try:
+            value = float(raw)
+        except ValueError:
+            raise ValueError("enter a number") from None
+        if not math.isfinite(value):
+            raise ValueError("enter a finite number")
+        return value
     if control == "boolean":
         if raw.lower() not in ("true", "false"):
             raise ValueError("choose true or false")
