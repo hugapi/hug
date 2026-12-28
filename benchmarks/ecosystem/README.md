@@ -148,3 +148,51 @@ plain wrappers passed CLI and terminal submission. Python, HTTP,
 native, browser and MCP passed 52 each. For `rich.markup.escape` and
 `pydantic.HttpUrl`, public example validation rejected the fixture before
 running those five adapters. The original inputs remain in the denominator.
+
+## Execute reviewed generated files separately
+
+Use the trusted environment above. This additional benchmark runs local
+Python with your account's permissions. It neither starts network adapters
+nor edits generated source.
+
+```sh
+"$python" -IB -m unittest discover -s tests -p test_generated_ecosystem.py
+"$python" -IB "$suite/generated.py" "$trial/generated.json"
+```
+
+[generated.py](generated.py) checks the same manifest digest as the audit.
+For each case it calls `hug adapt TARGET` in an empty directory. A saved
+file with the expected top-level function counts as generated. Only bytes
+matching the reviewed SHA-256 for that target and flag set move into a
+fresh directory for `hug run FILE:FUNCTION ...`. Even a docstring change
+requires review. Inspect a newly saved file, its imports, defaults, argument
+binding, effects and output before changing any digest. Pins cover source
+only. Review installed dependencies separately.
+
+Each row distinguishes three measurements.
+
+- `default` keeps all 54 cases, including generation failures and drafts
+  awaiting review. A null `cli` means no invocation. False means a failed
+  invocation. True means exit zero.
+- `selected` repeats generation for 19 deliberately chosen result conversions
+  using `--bytes ascii`, `--field` or `--result text`. Other rows have null
+  here. The choices reflect observed default limitations. This subset
+  cannot predict success on arbitrary new functions.
+- `manual` runs the audit's independent Python control for every case.
+  Each row includes its source so the input conversions and additional
+  result handling can be inspected. No manual code counts toward either
+  generation score.
+
+The report preserves inputs, adapt flags, local run arguments, stdout
+(with one terminal newline removed) and bounded errors. Optional arguments
+use named switches. The merge wrapper takes one JSON array of dictionaries.
+The permutations input and Beautiful Soup parser name use JSON strings
+where the generated functions call `json.loads`.
+
+`match` compares stdout with the reviewed expectation, ignoring trailing
+whitespace and accepting JSON collections via the audit's semantic
+comparison and lowercase JSON booleans for the Boolean converter. Null
+means no successful CLI output. Different date or byte encodings can fail
+this test. Matching text cannot establish argument types, object behavior
+or safe exposure. For example, a validator built with text "3" can print
+like one built with integer 3. Use the other audit for interface coverage.
