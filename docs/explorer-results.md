@@ -17,6 +17,18 @@ the worker boundary. Calling again runs the operation again.
   and `utf8` only if that entire prefix decodes. Both views use at most
   1,024 input bytes. A cut through a multibyte character can omit `utf8`.
 
+## Reading a parsed document locally
+
+Try `bs4.BeautifulSoup` with markup `<h2>Tea &amp; coffee</h2>` and the
+parser `html.parser`. The local explorer shows normalized markup as plain
+text. It never mounts the document in the browser. The preview reads stored
+text and common paired elements such as headings, lists and paragraphs.
+It declines the entire fragment for attributes, scripts, comments, unknown
+nodes, more than 128 nodes, nesting beyond eight levels or more than 4,096
+output characters. Use Objects to inspect the structure of richer documents.
+For an application, choose which content to return in Python. HTTP and MCP
+keep their existing projection rules.
+
 ## What the worker reads
 
 The worker reads built-in containers and consumes iterators, including

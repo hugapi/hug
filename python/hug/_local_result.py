@@ -1,6 +1,6 @@
 """One-call local projections. Public services always use _explorer_call directly."""
 
-from ._explorer_call import _present
+from ._explorer_call import _present, _stored
 from ._presentation_objects import (
     _hidden,
     _image_type,
@@ -18,6 +18,96 @@ _TEXT = (
     ("pendulum", "Time"),
     ("rich.style", "Style"),
 )
+
+
+# Paired elements only. No active content, attributes, or parser-specific void tags.
+_TEXT_TAGS = frozenset(
+    [
+        "article",
+        "section",
+        "div",
+        "span",
+        "p",
+        "strong",
+        "em",
+        "b",
+        "i",
+        "code",
+        "pre",
+        "blockquote",
+        "ul",
+        "ol",
+        "li",
+        "h1",
+        "h2",
+        "h3",
+        "h4",
+        "h5",
+        "h6",
+        "table",
+        "thead",
+        "tbody",
+        "tr",
+        "th",
+        "td",
+    ]
+)
+
+
+def _fragment(root):
+    """Normalize simple text markup without invoking a formatter or reading attributes."""
+    from html import escape
+
+    document = _loaded("bs4", "BeautifulSoup")
+    tag = _loaded("bs4.element", "Tag")
+    text = _loaded("bs4.element", "NavigableString")
+    attributes = _loaded("bs4.element", "AttributeDict")
+    parts = []
+    nodes = 128
+    remaining = 4096
+
+    def add(piece):
+        nonlocal remaining
+        remaining -= len(piece)
+        if remaining < 0:
+            raise ValueError
+        parts.append(piece)
+
+    def visit(node, depth):
+        nonlocal nodes
+        nodes -= 1
+        if depth > 8 or nodes < 0:
+            raise ValueError
+        if type(node) is text:
+            if str.__len__(node) > remaining:
+                raise ValueError
+            add(escape(str.__str__(node), quote=False))
+            return
+        if type(node) is not tag and (depth or type(node) is not document):
+            raise ValueError
+        attrs = _stored(node, "attrs")
+        if type(attrs) is not dict and type(attrs) is not attributes:
+            raise ValueError
+        if dict.__len__(attrs):
+            raise ValueError
+        children = _stored(node, "contents")
+        if type(children) is not list or len(children) > nodes:
+            raise ValueError
+        if type(node) is tag:
+            name = _stored(node, "name")
+            if type(name) is not str or len(name) > 16 or name not in _TEXT_TAGS:
+                raise ValueError
+            add(f"<{name}>")
+        for child in children:
+            visit(child, depth + 1)
+        if type(node) is tag:
+            add(f"</{name}>")
+
+    try:
+        visit(root, 0)
+    except (AttributeError, ValueError):
+        return None
+    return "".join(parts)
 
 
 def local_result(value):
@@ -59,6 +149,10 @@ def local_result(value):
         return _present(value.plain)
     if cls is _loaded("rich.color", "Color"):
         return _present(value.name)
+    if cls is _loaded("bs4", "BeautifulSoup") or cls is _loaded("bs4.element", "Tag"):
+        fragment = _fragment(value)
+        if fragment is not None:
+            return _present(fragment)
     if cls is _loaded("bs4.dammit", "UnicodeDammit"):
         return _present(value.unicode_markup)
     if cls is _loaded("markupsafe", "Markup"):
