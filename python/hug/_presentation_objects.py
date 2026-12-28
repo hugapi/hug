@@ -592,9 +592,12 @@ def table_view(value, message):
         preview.update(
             count=len(rows), limited=count > 1000, rows=rows[start : start + limit]
         )
-        preview["text"] = f"{len(rows)} matching rows" + (
-            " · first 1,000 searched" if count > 1000 else ""
-        )
+        noun = "row" if len(rows) == 1 else "rows"
+        qualifier = "matching " if query else ""
+        preview["text"] = f"{len(rows)} {qualifier}{noun}"
+        if count > 1000:
+            scope = "searched" if query else "sorted"
+            preview["text"] += f" · first 1,000 {scope}"
     preview["columns"] = [columns[i] for i in chosen]
     preview["rows"] = [[row[i] for i in chosen] for row in preview["rows"]]
     return preview

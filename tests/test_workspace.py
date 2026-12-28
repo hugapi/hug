@@ -62,6 +62,14 @@ class PresentationTests(unittest.TestCase):
         self.assertEqual(page["all_columns"], ["city", "n"])
         self.assertEqual(page["rows"], [["997", "Oslo"], ["996", "Oslo"]])
         self.assertTrue(page["limited"])
+        self.assertEqual(page["text"], "1000 matching rows · first 1,000 searched")
+        self.assertEqual(
+            table_view(rows, {"sort": 1})["text"], "1000 rows · first 1,000 sorted"
+        )
+        self.assertEqual(
+            table_view(rows[:1], {"query": "Oslo"})["text"], "1 matching row"
+        )
+        self.assertEqual(table_view(rows[:1], {"sort": 0})["text"], "1 row")
         self.assertEqual(rows[0]["n"], 0)
         self.assertEqual(table_view(rows, {"query": "secret"})["count"], 0)
         self.assertEqual(
