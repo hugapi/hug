@@ -1,0 +1,85 @@
+--- a/designer/src/run.rs
++++ b/designer/src/run.rs
+@@ -272,7 +272,7 @@
+         } else if self.kind == "dev" {
+             cmd.args(["dev", &format!("./{file}")]);
+         } else {
+-            cmd.args(["web", "--no-open"]);
++            cmd.args(["web", "--html", "--no-open"]);
+             let target = if self.page {
+                 if let Some(route) = self.route.as_deref().filter(|path| *path != "/") {
+                     cmd.args(["--page", route]);
+@@ -553,7 +553,7 @@
+                 cmd.arg("ui");
+             }
+             Self::Web => {
+-                cmd.args(["web", "--no-open"]);
++                cmd.args(["web", "--html", "--no-open"]);
+             }
+             Self::FlutterWeb | Self::FlutterNative => {
+                 flutter::prefix(cmd, self == Self::FlutterNative)?
+@@ -936,7 +936,7 @@
+     fn reviewed_forms_keep_the_renderer_and_disallow_live_reload() {
+         for (surface, expected) in [
+             (Surface::FlutterWeb, vec!["web", "--flutter", "--no-open"]),
+-            (Surface::Web, vec!["web", "--no-open"]),
++            (Surface::Web, vec!["web", "--html", "--no-open"]),
+             (Surface::Native, vec!["ui"]),
+         ] {
+             let mut cmd = Command::new("hug");
+--- a/designer/tests/test_form_section_runtime.py
++++ b/designer/tests/test_form_section_runtime.py
+@@ -216,6 +216,7 @@
+                     "target": "save_note",
+                     "path": "notes.py",
+                     "line": 5,
++                    "node": [1],
+                     "receives_actor": True,
+                 },
+             )
+--- a/designer/tests/test_library_runtime.py
++++ b/designer/tests/test_library_runtime.py
+@@ -387,7 +387,7 @@
+         form = opened["page"]["root"]["children"][-1]
+         self.assertEqual(form["library_target"], f"{module}.{name}")
+         with server(
+-            self.project, HUG, "web", "--no-open", target.name, python=sys.executable
++            self.project, HUG, "web", "--html", "--no-open", target.name, python=sys.executable
+         ) as app:
+             request(app, "/" + sibling, status=404)
+             html, cookie = request(app)
+--- a/designer/tests/test_manage_runtime.py
++++ b/designer/tests/test_manage_runtime.py
+@@ -345,7 +345,7 @@
+                     operation,
+                     expected,
+                     "composer.success",
+-                    "authorization",
++                    "authorization" if connected else "Disconnect success events.",
+                 )
+             with self.live(expected, "/") as url:
+                 html = request(url)[0]
+--- a/designer/tests/test_signature_runtime.py
++++ b/designer/tests/test_signature_runtime.py
+@@ -76,8 +76,8 @@
+         expect(self.source).to_contain_text("items: int = 9007199254740993")
+         last.get_by_label("Python type").select_option("list[str]")
+         expect(mode).to_have_value("required")
+-        expect(mode.locator('[value="value"]')).to_be_disabled()
+-        expect(mode.locator('[value="none"]')).to_be_disabled()
++        expect(mode.locator('[value="value"]')).to_have_js_property("disabled", True)
++        expect(mode.locator('[value="none"]')).to_have_js_property("disabled", True)
+         last.get_by_label("Allow None").check()
+         mode.select_option("none")
+         last.get_by_role("button", name="Move up").press("Enter")
+--- a/designer/tests/test_runtime.py
++++ b/designer/tests/test_runtime.py
+@@ -351,7 +351,7 @@
+         return inspect.signature(shipping), help_text, failure, schema
+
+     def live_form(self):
+-        with server(self.project, HUG, "web", "--no-open", NAME, python=RUNTIME) as url:
++        with server(self.project, HUG, "web", "--html", "--no-open", NAME, python=RUNTIME) as url:
+             html, cookie = request(url)
+             token = re.search(r'name="_hug_csrf" value="([^"]+)"', html)[1]
+             headers = {
