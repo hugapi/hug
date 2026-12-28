@@ -21,6 +21,8 @@ python3 -IB tools/build_flutter_wheel.py --out "$trial/renderer"
 
 The script reads committed files only. It stages the pinned editor with
 the legacy HTML, membership and adjacent type patches, plus Core's form checker.
+The confirmation patch makes the rehearsal wait for the enabled Save button
+after checking the review box. It changes only the Playwright driver.
 The two file checks catch older revisions. Only the installed tests
 establish behavior. Use new disposable environments, keeping the original
 pair available for rollback. Install both newly built wheels in each.

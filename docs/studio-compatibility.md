@@ -1,10 +1,28 @@
 # Check a form across Core and Studio
 
-Keep the [separately built Flutter Studio](studio-trial.md) at
-`653a1b156e4b0364bf9e88d1de3aa5e716be1179`. The editor in this checkout
-is an earlier branch. Building it in place of that wheel loses newer
-authoring features. Neither package version nor the launch protocol
-identifies the source reader in a binary.
+Build the Studio editor with the same shared Rust crates as Core. The
+Flutter editor and its controls still come from Studio
+`653a1b156e4b0364bf9e88d1de3aa5e716be1179`. Its original prebuilt wheel
+can disagree with Core about adjacent stubs and snapshot placement.
+The older editor in this checkout also lacks newer authoring features.
+
+From a full Git checkout on Linux x86-64, with Python 3.12, a Rust
+toolchain, cached Cargo and Flutter dependencies, pip, setuptools,
+setuptools-rust and wheel, run
+
+```sh
+trial=$(mktemp -d)
+designer/compat/build-wheel.sh "$trial/editor" HEAD
+cat "$trial/editor/revision" "$trial/editor/checksums"
+```
+
+Use the resulting Studio wheel in a disposable environment with Core
+and the Flutter application renderer from that same HEAD. Keep a
+second environment without Studio to check application-only behavior.
+The script compares the staged source with the Git snapshot and records
+its identifier. Package versions and protocols alone cannot identify a
+compatible editor. See `designer/compat/README.md` in the checkout for
+the launcher setup and installed rehearsals.
 
 ## Edit an installed function through a local wrapper
 
@@ -122,7 +140,7 @@ no access and a page guard does not protect mounted files. Missing mounts,
 unknown destination access and overlapping routes block sharing. Review
 reads source without importing the app or opening the mounted directory.
 
-### Reproduce the disposable build
+### Historical comparison with two patches
 
 From this checkout with both commits available, use an empty temporary
 directory. Use this checkout's crates unchanged, including its reserved
@@ -180,11 +198,13 @@ The transplanted executable passed 22 Flutter host checks and both paired
 checks. The legacy environment used Core `d179108d` and the Flutter
 environment used development Core. These runs did not install a new
 release pair or verify native accessibility. Snapshot placements and
-responsive block variants still differ. Keep those files on the pinned
-reader until both renderers and editors agree on their behavior.
+responsive block variants differed in that trial. The current paired
+build checks independent placement, shared reads, stale widths, responsive
+selection and removal, using the separate application renderer. Run the
+placement, repair, snapshot and geometry rehearsals again for each pair.
 
 Run the paired checks (`tests/test_studio_compatibility.py`) from the
-repository root with the installed pair and `idna`. Require two passes.
+repository root with the installed pair and `idna`. Require all five passes.
 A skip is missing evidence. Also repeat the pinned host suites in the
 [build instructions](studio-trial.md#reproduce-the-build).
 

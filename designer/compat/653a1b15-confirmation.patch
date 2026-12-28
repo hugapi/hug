@@ -1,0 +1,7 @@
+--- a/designer/flutter/rehearse_promotion.py
++++ b/designer/flutter/rehearse_promotion.py
+@@ -20,2 +20,4 @@
+     page.get_by_role("checkbox", name="I reviewed").dispatch_event("click")
++    # The checkbox event can arrive before Flutter updates button semantics.
++    expect(button(page, "Save changes")).to_be_enabled()
+     click(page, "Save changes")

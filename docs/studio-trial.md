@@ -1,5 +1,9 @@
 # Optional Studio trial on Linux
 
+For the current object workspace, follow the [paired Studio build](studio-compatibility.md)
+to include the shared reader and adjacent stub corrections. The instructions
+below reproduce the original standalone editor for comparison.
+
 Keep Studio separate for this trial. Build the editor and its Flutter clients
 from `653a1b156e4b0364bf9e88d1de3aa5e716be1179`. Install the resulting
 wheel alongside the selected core and app renderer in a disposable CPython
