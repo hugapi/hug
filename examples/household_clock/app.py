@@ -45,6 +45,7 @@ class Event:
     note: str
     state: str
     minutes: int
+    review: Literal["Pending", "Checked"] = "Pending"
 
 
 events = db.collection("events", Event)
@@ -181,6 +182,7 @@ def recent(cursor=None, limit=8):
             "quantity",
             "unit",
             "note",
+            "review",
             with_revision=True,
             activity=a.icon + " " + a.name,
             started=_time(e.started),
@@ -210,11 +212,14 @@ def correct(
     finished: str,
     quantity: str,
     note: str,
+    review: Literal["Pending", "Checked"],
 ):
     """Choose a row. Set Done to finish or Cancelled to exclude it from totals."""
     current = events.get(entry).record
     if current.state == "Cancelled" or (current.finished and state == "Running"):
         raise hug.InputError("state", "Cannot reopen a completed or cancelled entry.")
+    if state == "Running" and review == "Checked":
+        raise hug.InputError("review", "Finish the timer before checking this entry.")
     if state == "Running" and quantity:
         raise hug.InputError("quantity", "Finish to add an amount.")
     start = _instant(started, current.started, "started")
@@ -241,6 +246,7 @@ def correct(
             finished=end,
             quantity=quantity,
             note=note,
+            review=review,
         )
     except hug.store.Conflict:
         raise hug.InputError(
@@ -295,6 +301,7 @@ def timeline(
     period: Literal["Day", "Week", "Month"] = "Day",
     window: Literal["Current", "Previous"] = "Current",
     notes: Literal["All", "With note", "No note"] = "All",
+    review: Literal["All", "Pending", "Checked"] = "All",
 ):
     """Completed entries by local finish time. Keep each original unit separate."""
     today = date.today()
@@ -316,18 +323,25 @@ def timeline(
         e = item.record
         if e.state != "Done":
             continue
+        if review != "All" and e.review != review:
+            continue
         if notes != "All" and bool(e.note.strip()) != (notes == "With note"):
             continue
         when = e.finished.astimezone()
         if not start <= when.date() <= today:
             continue
-        bucket = when.strftime("%H:00 %Z" if period == "Day" else "%Y-%m-%d")
+        # Keep the UTC offset when ordering the repeated hour on a 25-hour day.
+        bucket = (
+            when.replace(minute=0, second=0, microsecond=0)
+            if period == "Day"
+            else when.date()
+        )
         key = (bucket, names[e.activity], e.unit)
         count, total = groups.get(key, (0, Decimal(0)))
         groups[key] = (count + 1, total + Decimal(e.quantity or "0"))
     rows = [
         {
-            "time": k[0],
+            "time": k[0].strftime("%H:00 %Z" if period == "Day" else "%Y-%m-%d"),
             "activity": k[1],
             "logs": n,
             "amount": format(total, "f") if k[2] else "—",
@@ -371,6 +385,7 @@ def journal():
                 "quantity",
                 "unit",
                 "note",
+                "review",
             ],
             page_size=8,
             refresh_on=change.success,
@@ -381,6 +396,7 @@ def journal():
                     "state": "state",
                     "quantity": "quantity",
                     "note": "note",
+                    "review": "review",
                     "started": "started",
                     "finished": "finished",
                 },
@@ -397,7 +413,7 @@ def history():
         hug.table(
             timeline,
             columns=["time", "activity", "logs", "amount", "unit"],
-            filters=["period", "window", "notes"],
+            filters=["period", "window", "notes", "review"],
         ),
     )
 
