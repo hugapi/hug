@@ -1,7 +1,7 @@
 import 'projection.dart';
 
 const styleAxes = {
-  'Renderer': {'native': 'Native', 'web': 'Web'},
+  'Renderer': {'native': 'Native', 'web': 'Web', 'terminal': 'Terminal'},
   'Width': {'narrow': 'Narrow', 'wide': 'Wide'},
   'Appearance': {'light': 'Light', 'dark': 'Dark'},
   'Platform': {

@@ -75,7 +75,7 @@ class _ComparePage extends StatelessWidget {
     };
   }
 
-  Future<void> _open(BuildContext context) async {
+  Future<void> _open(BuildContext context, {bool terminal = false}) async {
     final style = _site();
     final warning = doc['appearance_error'] as String?;
     final accent = style['accent'];
@@ -149,6 +149,9 @@ class _ComparePage extends StatelessWidget {
                   Expanded(
                     child: VisualPreview(
                       layout: 'single',
+                      terminalFirst: terminal,
+                      terminalRoot: root,
+                      terminalSelect: select,
                       layers: warning == null
                           ? _items(doc['appearance'])
                           : const [],
@@ -195,10 +198,19 @@ class _ComparePage extends StatelessWidget {
   }
 
   @override
-  Widget build(BuildContext context) => TextButton.icon(
-    onPressed: () => _open(context),
-    icon: const Icon(Icons.devices),
-    label: const Text('Compare page sizes'),
+  Widget build(BuildContext context) => Wrap(
+    children: [
+      TextButton.icon(
+        onPressed: () => _open(context),
+        icon: const Icon(Icons.devices),
+        label: const Text('Compare page sizes'),
+      ),
+      TextButton.icon(
+        onPressed: () => _open(context, terminal: true),
+        icon: const Icon(Icons.terminal),
+        label: const Text('Terminal preview'),
+      ),
+    ],
   );
 }
 

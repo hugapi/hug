@@ -9,6 +9,7 @@ import 'projection.dart' show Data, Request;
 
 const _desktop = 'flutter_native';
 const _web = 'flutter_web';
+const _terminal = 'terminal';
 
 /// Resolve a saved section at exactly one use. The
 /// definition remains separate from the page tree used for source edits.
@@ -744,7 +745,7 @@ class _RunState extends State<_RunDialog> {
         if (reply['running'] != true ||
             reply['id'] is! String ||
             (reply['id'] as String).isEmpty ||
-            !const [_desktop, _web].contains(reply['kind'])) {
+            !const [_desktop, _web, _terminal].contains(reply['kind'])) {
           throw const FormatException(
             'Could not verify the running app. Check its status before trying again.',
           );
@@ -793,7 +794,11 @@ class _RunState extends State<_RunDialog> {
 
   List<Widget> consent(Data info) => [
     Text(
-      info['kind'] == _desktop ? 'Desktop window' : 'Private browser app',
+      info['kind'] == _terminal
+          ? 'Terminal · Separate Konsole window'
+          : info['kind'] == _desktop
+          ? 'Desktop window'
+          : 'Private browser app',
       style: Theme.of(context).textTheme.titleMedium,
     ),
     if (widget.selection?.browser == true) ...[
@@ -846,7 +851,11 @@ class _RunState extends State<_RunDialog> {
         style: Theme.of(context).textTheme.titleMedium,
       ),
       if (info['file'] case final String file) Text(file),
-      if (info['kind'] == _desktop)
+      if (info['kind'] == _terminal)
+        const Text(
+          'Terminal launched. Check the Konsole window. Close it to finish.',
+        )
+      else if (info['kind'] == _desktop)
         const Text('Desktop process started. Check the application window.')
       else if (url == null)
         _notice(
@@ -947,6 +956,11 @@ class _RunState extends State<_RunDialog> {
                         Icons.desktop_windows_outlined,
                       ),
                       surface(_web, 'Browser', Icons.language),
+                      if (selected.page != null &&
+                          selected.page!['actor'] == null &&
+                          parameter == null &&
+                          selected.fields['focus_node'] == null)
+                        surface(_terminal, 'Terminal', Icons.terminal),
                     ],
                   ),
                 ],

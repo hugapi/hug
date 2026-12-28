@@ -33,7 +33,7 @@ impl Runner {
         if self.running.is_some() {
             return Err("Stop the current application before starting another.".into());
         }
-        if surface == Surface::Dev {
+        if matches!(surface, Surface::Dev | Surface::Terminal) {
             return Err("Choose desktop or web for a single library function.".into());
         }
         installation(&self.hug)?;

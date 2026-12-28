@@ -1,0 +1,61 @@
+import 'package:flutter_test/flutter_test.dart';
+import 'package:flutter/services.dart';
+import 'package:material_ui/material_ui.dart';
+import 'package:hug_studio_flutter/visual_preview.dart';
+
+void main() {
+  testWidgets(
+    'Terminal shares synthetic page content and only selects addresses',
+    (t) async {
+      String? address;
+      await t.pumpWidget(
+        MaterialApp(
+          home: Scaffold(
+            body: VisualPreview(
+              layout: 'single',
+              blocks: const [],
+              selected: null,
+              onSelect: (_) => fail('unexpected'),
+              onMove: (_, _) => fail('unexpected'),
+              terminalFirst: true,
+              terminalSelect: (v) => address = v,
+              pageBuilder: (_, _) => const Text('Graphical'),
+              terminalRoot: const {
+                'kind': 'column',
+                '_path': <int>[],
+                'children': [
+                  {
+                    '_path': <int>[0],
+                    'kind': 'heading',
+                    'text': 'Household Clock',
+                  },
+                  {
+                    '_path': <int>[1],
+                    'kind': 'text',
+                    'text': 'A long description of fictional journal events',
+                  },
+                ],
+              },
+            ),
+          ),
+        ),
+      );
+      await t.pumpAndSettle();
+      expect(find.text('Graphical'), findsOneWidget);
+      await t.tap(find.text('40×16'));
+      await t.pumpAndSettle();
+      expect(find.textContaining('1 clipped'), findsOneWidget);
+      await t.tap(find.textContaining('Household Clock'));
+      await t.pump();
+      expect(address, '0.0');
+      await t.sendKeyEvent(LogicalKeyboardKey.arrowDown);
+      await t.pump();
+      await t.sendKeyEvent(LogicalKeyboardKey.enter);
+      await t.pump();
+      expect(address, '0.1');
+      await t.tap(find.text('80×24'));
+      await t.pumpAndSettle();
+      expect(find.textContaining('0 clipped'), findsOneWidget);
+    },
+  );
+}

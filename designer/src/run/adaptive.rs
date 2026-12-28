@@ -172,7 +172,7 @@ impl Runner {
             return Err("Stop the current application before starting another.".into());
         }
         installation(&self.hug)?;
-        if surface == Surface::Dev {
+        if matches!(surface, Surface::Dev | Surface::Terminal) {
             return Err("Choose a desktop or browser application.".into());
         }
         let stem = file

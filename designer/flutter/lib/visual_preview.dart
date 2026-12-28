@@ -1,7 +1,8 @@
 import 'dart:math' as math;
 
 import 'package:flutter/foundation.dart' show kIsWeb;
-import 'package:flutter/gestures.dart' show DragStartBehavior;
+import 'package:flutter/gestures.dart'
+    show DragStartBehavior, PointerScrollEvent;
 import 'package:flutter/rendering.dart' show RenderAbstractViewport;
 import 'package:flutter/services.dart';
 import 'package:material_ui/material_ui.dart';
@@ -17,6 +18,7 @@ import 'visual_design.dart';
 
 part 'visual_measure.dart';
 part 'visual_resize.dart';
+part 'terminal_preview.dart';
 
 // Unlike a public Python input name, this suffix cannot denote an argument.
 const scalarResultSlot = '@result';
@@ -49,6 +51,9 @@ class VisualPreview extends StatefulWidget {
     this.canMove,
     this.layers = const [],
     this.pageBuilder,
+    this.terminalRoot,
+    this.terminalSelect,
+    this.terminalFirst = false,
     this.pageSite,
     this.pageControl,
     this.appearanceWarning,
@@ -57,7 +62,9 @@ class VisualPreview extends StatefulWidget {
   /// An authored page shares pane sizing and sample controls with the
   /// inferred canvas. Its Python structure is edited in the page inspector.
   final Widget Function(BuildContext context, String scene)? pageBuilder;
-  final Data? pageSite, pageControl;
+  final Data? pageSite, pageControl, terminalRoot;
+  final ValueChanged<String>? terminalSelect;
+  final bool terminalFirst;
   final String? appearanceWarning;
   final List<Data> blocks;
   final List<Data> layers;
@@ -110,7 +117,7 @@ enum _Scene {
 }
 
 // These are the public appearance targets. A size preset never changes either.
-const _renderers = {'web': 'Web', 'native': 'Native'};
+const _renderers = {'web': 'Web', 'native': 'Native', 'terminal': 'Terminal'};
 const _platforms = {
   TargetPlatform.linux: 'Linux',
   TargetPlatform.windows: 'Windows',
@@ -169,9 +176,13 @@ class VisualPreviewState extends State<VisualPreview> {
     return null;
   }
 
-  final panes = [
+  late final panes = [
     _Options(_Device.wide, 'web', TargetPlatform.linux)..fit = true,
-    _Options(_Device.phone, 'native', TargetPlatform.iOS),
+    _Options(
+      _Device.phone,
+      widget.terminalFirst ? 'terminal' : 'native',
+      TargetPlatform.iOS,
+    ),
   ];
   // The authored page dialog opens via the explicit Compare page sizes action.
   late int? solo = widget.pageBuilder == null ? 0 : null;
@@ -587,6 +598,14 @@ class _Pane extends StatelessWidget {
         (value) => options.platform = value,
       ),
     ];
+    if (options.renderer == 'terminal') {
+      return _TerminalPreview(
+        canvas: canvas,
+        renderer: targetControls().first,
+        expand: expand,
+        label: label,
+      );
+    }
     bool isPreset(_Device preset) =>
         options.customWidth == null &&
         (preset == _Device.wide ? filling : device == preset);

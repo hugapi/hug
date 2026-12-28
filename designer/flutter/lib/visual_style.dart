@@ -443,6 +443,10 @@ class _VisualStyleState extends State<VisualStyle> {
               ),
           ],
         ),
+        if (parts.contains('terminal'))
+          const Text(
+            'Terminal preview uses accent and emphasis. Narrow means fewer than 60 columns. Other graphical properties may have no effect.',
+          ),
         if (scoped && target != 'shared') placement(),
         if (widget.input != null && target == 'shared')
           const Text(

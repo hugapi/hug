@@ -12,6 +12,7 @@ mod interfaces;
 mod libraries;
 mod native;
 mod receipt;
+mod terminal;
 
 use crate::{pages, storage::Snapshot};
 use serde::Deserialize;
@@ -216,6 +217,18 @@ impl Review {
             .file_name()
             .and_then(|s| s.to_str())
             .ok_or(STALE)?;
+        if self.kind == "terminal" {
+            let page = self.flutter_page.as_ref().ok_or(STALE)?;
+            let mut cmd = terminal::command(hug, &page.root)?;
+            page.append(
+                &mut cmd,
+                self.route.as_deref().ok_or(STALE)?,
+                false,
+                None,
+                None,
+            );
+            return Ok(cmd);
+        }
         let mut cmd = child_command(
             hug,
             self.flutter_page
@@ -396,6 +409,7 @@ impl Running {
         let start_error = match kind {
             "flutter_native" | "flutter_web" => flutter::FAILED,
             "native" => native::FAILED,
+            "terminal" => terminal::FAILED,
             _ => START,
         };
         let mut run = Self {
@@ -407,7 +421,7 @@ impl Running {
         run.details["id"] = json!(run.id);
         // Native launch has no address or readiness message. Track process
         // lifetime only. The next status poll reports a failed startup.
-        if matches!(kind, "native" | "flutter_native") {
+        if matches!(kind, "native" | "flutter_native" | "terminal") {
             return Ok(run);
         }
         let output = run.child.stdout.take().ok_or(START)?;
@@ -519,6 +533,7 @@ pub enum Surface {
     Native,
     Web,
     Dev,
+    Terminal,
     FlutterNative,
     FlutterWeb,
 }
@@ -543,7 +558,7 @@ impl Surface {
             Self::FlutterWeb | Self::FlutterNative => {
                 flutter::prefix(cmd, self == Self::FlutterNative)?
             }
-            Self::Dev => return Err(STALE.into()),
+            Self::Dev | Self::Terminal => return Err(STALE.into()),
         }
         Ok(())
     }
@@ -553,6 +568,7 @@ impl Surface {
             Self::Native => "native",
             Self::Web => "web",
             Self::Dev => "dev",
+            Self::Terminal => "terminal",
             Self::FlutterNative => "flutter_native",
             Self::FlutterWeb => "flutter_web",
         }
@@ -614,6 +630,7 @@ impl Runner {
             if let Some(status) = run.child.try_wait().map_err(|_| STOP)? {
                 let failure = match run.details["kind"].as_str() {
                     Some("native") => Some(native::FAILED),
+                    Some("terminal") => Some(terminal::FAILED),
                     Some("flutter_native" | "flutter_web") => Some(flutter::FAILED),
                     _ => None,
                 };
@@ -684,6 +701,18 @@ impl Runner {
             return Err(STALE.into());
         }
         let surface = surface.unwrap_or(self.default_surface);
+        let terminal = surface == Surface::Terminal;
+        if terminal {
+            if !standalone
+                || !page
+                || page_param.is_some()
+                || focus_node.is_some()
+                || !flutter::valid_file(file)
+            {
+                return Err(terminal::PAGE.into());
+            }
+            terminal::available()?;
+        }
         let native = surface == Surface::Native;
         let flutter = matches!(surface, Surface::FlutterNative | Surface::FlutterWeb);
         if (focus_node.is_some() || page_param.is_some()) && (!flutter || !page) {
@@ -725,7 +754,7 @@ impl Runner {
         } else {
             return Err("This function has authored bindings without a visual interface. Use its registered interface.".into());
         };
-        let flutter_page = if page && flutter {
+        let flutter_page = if page && (flutter || terminal) {
             Some(flutter::Page::review(
                 root.or_else(|| source.parent()).ok_or(STALE)?,
                 source,
@@ -764,7 +793,7 @@ impl Runner {
         if version(source, &Snapshot::read(source)?, page)? != revision {
             return Err(STALE.into());
         }
-        let page_context = if (native || flutter) && page {
+        let page_context = if (native || flutter || terminal) && page {
             let context = native::page_context(
                 source,
                 name,
@@ -781,6 +810,9 @@ impl Runner {
                 return Err(
                     "Open the full module to run a component inside a shared section.".into(),
                 );
+            }
+            if terminal && context.actor.is_some() {
+                return Err(terminal::PAGE.into());
             }
             if context.revision != revision {
                 return Err(STALE.into());
