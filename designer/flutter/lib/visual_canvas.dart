@@ -775,6 +775,10 @@ class _CanvasState extends State<_Canvas> {
       direction: plan['history'],
       editing: model.scope,
     );
+    final membership = _membershipReview(
+      reply,
+      editing: history ? null : model.scope,
+    );
     final sharedFields = fields != null;
     if (!history && sharedFields != model.stagedFields.isNotEmpty) {
       throw const FormatException(
@@ -798,9 +802,12 @@ class _CanvasState extends State<_Canvas> {
                     ? 'Review saved changes'
                     : 'Review hug.layout.toml'),
             message: [
-              fields?.module ?? model.scope,
+              fields?.module ?? membership?.module ?? model.scope,
               ..._strings(reply["review"]),
-              if (!creating && !history) ...model.membershipReview(),
+              if (membership != null)
+                ...membership.notes
+              else if (!creating && !history)
+                ...model.membershipReview(),
               if (!history)
                 for (final e in model.resultSources.entries)
                   '${e.key} follows the appearance of ${e.value}. Each reader still loads its own records.',

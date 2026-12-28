@@ -82,6 +82,27 @@ void main() {
     );
   });
 
+  test(
+    'Mapping repairs retain the membership baseline for restored readers',
+    () {
+      final source = jsonDecode(jsonEncode(visualSource())) as Data;
+      source['result_reset'] = {'target': result, 'width': 'wide'};
+      source['organization']['hidden'] = [create];
+      source['results'][result]['after'] = [create];
+      final model = VisualDesign(source);
+      expect(model.dirty, isTrue);
+      expect(model.membershipReview(), isEmpty);
+      model.exclude(create);
+      final effect = model.membershipReview().join(' ');
+      expect(effect, contains('Opening the app can call $result'));
+      model.step(redo: false);
+      expect(model.dirty, isTrue);
+      expect(model.membershipReview(), isEmpty);
+      model.step(redo: true);
+      expect(model.membershipReview().join(' '), effect);
+    },
+  );
+
   test('Hidden tools stay excluded and passive list readers are not calls', () {
     final source = jsonDecode(jsonEncode(visualSource())) as Data;
     source['results'][result]['passive_after'] = [create];

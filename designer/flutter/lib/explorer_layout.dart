@@ -40,6 +40,71 @@ part of 'explorer.dart';
   );
 }
 
+// Saved history is project-wide. Never infer its direction, scope or links
+// from the tools open on the current canvas.
+({String module, List<String> notes})? _membershipReview(
+  Data reply, {
+  String? editing,
+}) {
+  if (!reply.containsKey('membership')) return null;
+  Never incomplete() => throw const FormatException(
+    'Incomplete membership review. Reopen the project and review the changes again.',
+  );
+  final m = reply['membership'];
+  if (m is! Data) incomplete();
+  final scope = m['scope'];
+  if (scope is! String ||
+      !scope.endsWith('.py') ||
+      scope.split('/').any((p) => p.isEmpty || p.startsWith('.')) ||
+      scope.contains(RegExp(r'[:\\\x00-\x1f\x7f]')) ||
+      (editing != null && editing != scope) ||
+      (reply['shared_fields'] == true &&
+          (reply['scope'] != scope || reply['layout_changed'] != true)) ||
+      reply['refresh_history'] == true ||
+      reply['label_change'] == true ||
+      reply['link_change'] == true)
+    incomplete();
+  bool qualified(dynamic id) {
+    if (id is! String || !id.startsWith('$scope:')) return false;
+    final name = id.substring(scope.length + 1);
+    return name.isNotEmpty &&
+        !name.startsWith('_') &&
+        !name.contains(RegExp(r'[\s:/\\\x00-\x1f\x7f]'));
+  }
+
+  Set<String> ids(dynamic values) {
+    if (values is! List || !values.every(qualified)) incomplete();
+    final keys = values.cast<String>().toSet();
+    if (keys.length != values.length) incomplete();
+    return keys;
+  }
+
+  final before = m['before'], after = m['after'], results = m['results'];
+  if (before is! Data ||
+      after is! Data ||
+      results is! Data ||
+      before['curated'] is! bool ||
+      after['curated'] is! bool)
+    incomplete();
+  for (final entry in results.entries) {
+    final edges = entry.value;
+    if (!qualified(entry.key) ||
+        edges is! Data ||
+        edges.length != 1 ||
+        !const {'after', 'passive_after'}.contains(edges.keys.single) ||
+        ids(edges.values.single).isEmpty)
+      incomplete();
+  }
+  final notes = VisualDesign.membershipEffects(
+    previous: ids(before['included']),
+    next: ids(after['included']),
+    wasCurated: before['curated'],
+    curated: after['curated'],
+    results: results,
+  );
+  return (module: 'Module · $scope', notes: notes);
+}
+
 const _layouts = {
   'auto': 'Automatic',
   'grid': 'Grid',
@@ -195,6 +260,10 @@ class _ArrangementState extends State<_Arrangement> {
         history: widget.history,
         direction: widget.plan['history'],
       );
+      final membership = _membershipReview(
+        result,
+        editing: widget.history ? null : scope,
+      );
       final label = widget.history
           ? widget.plan['history'] == 'undo'
                 ? 'Undo layout'
@@ -225,10 +294,12 @@ class _ArrangementState extends State<_Arrangement> {
                       ? 'Review saved changes'
                       : 'Review hug.layout.toml'),
               message: [
-                if (fields != null) ...[
-                  fields.module,
-                  ..._strings(result['review']),
-                ],
+                if (fields != null)
+                  fields.module
+                else if (membership != null)
+                  membership.module,
+                if (fields != null) ..._strings(result['review']),
+                if (membership != null) ...membership.notes,
                 if (fields == null && predicted != null) _reason(predicted),
                 if (!widget.history) 'Only presentation will change. Python and access controls stay the same.',
               ].join('\n\n'),

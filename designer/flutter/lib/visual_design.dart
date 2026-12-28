@@ -27,11 +27,17 @@ class VisualDesign {
     saved = jsonEncode(initial);
     draft = jsonDecode(saved);
     // This is a validated proposal. The saved version cannot be rendered.
-    if (source['result_reset'] != null) saved = '';
+    if (source['result_reset'] != null) {
+      // The repair changes result settings only. Keep its membership as
+      // the comparison point even while the repair forces a dirty draft.
+      _repairBase = saved;
+      saved = '';
+    }
   }
 
   final Data source;
   late String saved;
+  String? _repairBase;
   late Data draft;
   final past = <String>[], future = <String>[];
   String? editing, rejection;
@@ -201,17 +207,36 @@ class VisualDesign {
   // Compare qualified IDs, not labels or result record types. A hidden
   // writer may turn an automatic result back into a manual form and vice versa.
   List<String> membershipReview({bool returningToAutomatic = false}) {
-    if (!returningToAutomatic && saved.isEmpty) return [];
-    final before = returningToAutomatic ? draft : jsonDecode(saved) as Data;
-    final previous = _included(before);
-    final next = returningToAutomatic
-        ? (tools.keys.toSet()..removeAll(hidden))
-        : _included(draft);
+    final baseline = saved.isEmpty ? _repairBase : saved;
+    if (!returningToAutomatic && baseline == null) return [];
+    final before = returningToAutomatic ? draft : jsonDecode(baseline!) as Data;
+    return membershipEffects(
+      previous: _included(before),
+      next: returningToAutomatic
+          ? (tools.keys.toSet()..removeAll(hidden))
+          : _included(draft),
+      wasCurated: before['visual']['members'] != null,
+      curated: !returningToAutomatic && curated,
+      results: results,
+      returningToAutomatic: returningToAutomatic,
+    );
+  }
+
+  // Undo and redo can affect a different module. Use only the qualified
+  // IDs and reader links for the actual transaction in either direction.
+  static List<String> membershipEffects({
+    required Set<String> previous,
+    required Set<String> next,
+    required bool wasCurated,
+    required bool curated,
+    required Data results,
+    bool returningToAutomatic = false,
+  }) {
     final added = next.difference(previous);
     final removed = previous.difference(next);
     final notes = [
       if (!returningToAutomatic) ...[
-        if ((before['visual']['members'] != null) != curated)
+        if (wasCurated != curated)
           curated
               ? 'Curated membership keeps new functions out until you include them.'
               : 'Automatic membership includes new eligible functions.',
@@ -221,7 +246,7 @@ class VisualDesign {
     ];
     if (added.isEmpty && removed.isEmpty) return notes;
     for (final reader in results.keys) {
-      final links = writers(reader).where(tools.containsKey).toSet();
+      final links = _writers(results[reader]).toSet();
       if (links.isEmpty) continue;
       final was = previous.contains(reader)
           ? links.intersection(previous)
@@ -804,11 +829,11 @@ class VisualDesign {
 
   Data get prefills => design['prefills'] ?? <String, dynamic>{};
 
-  List<String> writers(String reader) {
-    final data = results[reader];
-    return ((data?['after'] ?? data?['passive_after'] ?? const []) as List)
-        .cast<String>();
-  }
+  static List<String> _writers(Data? data) =>
+      ((data?['after'] ?? data?['passive_after'] ?? const []) as List)
+          .cast<String>();
+
+  List<String> writers(String reader) => _writers(results[reader]);
 
   List<String> copyColumns(String reader, Data? views) {
     if (views == null ||

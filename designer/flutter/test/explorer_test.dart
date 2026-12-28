@@ -357,6 +357,20 @@ void main() {
             'shared_fields': true,
             'layout_changed': layout,
             'review': ['Applies across views'],
+            if (layout)
+              'membership': {
+                'scope': 'ledger.py',
+                'before': {'curated': true, 'included': []},
+                'after': {
+                  'curated': false,
+                  'included': ['ledger.py:post', 'ledger.py:recent'],
+                },
+                'results': {
+                  'ledger.py:recent': {
+                    'passive_after': ['ledger.py:post'],
+                  },
+                },
+              },
             'digest': 'approved',
             'diff': '+label = "Amount"',
           };
@@ -364,6 +378,10 @@ void main() {
         await click(t, 'Review redo');
         expect(find.textContaining('Module · ledger.py'), findsOneWidget);
         expect(find.textContaining('Applies across views'), findsOneWidget);
+        expect(
+          find.textContaining('list snapshot for ledger.py:recent'),
+          layout ? findsOneWidget : findsNothing,
+        );
         await click(
           t,
           layout ? 'Redo layout and fields' : 'Redo shared fields',
@@ -373,6 +391,35 @@ void main() {
       },
     );
   }
+
+  testWidgets('Foreign reader references block the history prompt', (t) async {
+    size(t);
+    await start(t, catalog(history: 'undo'), (request) async {
+      if (request['op'] == 'open') return model(request['target']);
+      expect(request, {'op': 'adaptive_undo'});
+      return {
+        'diff': '+ change',
+        'digest': 'pending',
+        'membership': {
+          'scope': 'one.py',
+          'before': {'curated': true, 'included': []},
+          'after': {
+            'curated': false,
+            'included': ['one.py:submit'],
+          },
+          'results': {
+            'other.py:read': {
+              'after': ['one.py:submit'],
+            },
+          },
+        },
+      };
+    });
+    await click(t, 'Review undo');
+    expect(find.textContaining('Incomplete membership review'), findsOneWidget);
+    expect(find.text('Undo layout'), findsNothing);
+    expect(find.textContaining('other.py'), findsNothing);
+  });
 
   testWidgets('Moving two items pins only that prefix, with review and undo', (
     t,
@@ -431,7 +478,31 @@ void main() {
             changes.add(action);
             if (action['digest'] != null)
               throw const FormatException('Source changed');
-            return {'digest': 'once', 'diff': 'Change the layout'};
+            return {
+              'digest': 'once',
+              'diff': 'Change the layout',
+              if (action['organization'] != null)
+                'membership': {
+                  'scope': prices,
+                  'before': {
+                    'curated': false,
+                    'included': [
+                      '$prices:quote',
+                      '$prices:discount',
+                      '$prices:collect',
+                    ],
+                  },
+                  'after': {
+                    'curated': false,
+                    'included': ['$prices:collect'],
+                  },
+                  'results': {
+                    '$prices:quote': {
+                      'after': ['$prices:collect'],
+                    },
+                  },
+                },
+            };
           default:
             throw StateError('Unexpected operation');
         }
@@ -466,6 +537,10 @@ void main() {
           'groups': {'$prices:quote': 'Pricing'},
         },
       });
+      expect(
+        find.textContaining('Automatic reads for $prices:quote stop'),
+        findsOneWidget,
+      );
       await click(t, 'Save layout');
       expect(find.text('Source changed'), findsOneWidget);
       expect(find.text('Pricing'), findsOneWidget);

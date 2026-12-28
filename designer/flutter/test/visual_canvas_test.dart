@@ -10,6 +10,93 @@ import 'package:material_ui/material_ui.dart';
 import 'visual_design_test.dart' show visualSource, exportKey;
 
 void main() {
+  for (final undo in [true, false]) {
+    testWidgets(
+      'Saved membership review uses affected module and direction (undo $undo)',
+      (t) async {
+        t.view.devicePixelRatio = 1;
+        t.view.physicalSize = const Size(1460, 1020);
+        addTearDown(t.view.reset);
+        final calls = <Data>[];
+        const manual = {
+          'included': ['other.py:stock'],
+          'curated': true,
+        };
+        const automatic = {
+          'included': ['other.py:stock', 'other.py:add'],
+          'curated': false,
+        };
+        await t.pumpWidget(
+          Studio(
+            request: (msg) async {
+              calls.add(msg);
+              if (msg['op'] == 'project')
+                return {
+                  'ok': true,
+                  'result': {
+                    'version': 1,
+                    'targets': <Data>[],
+                    'adaptive': {
+                      'history': undo ? 'undo' : 'redo',
+                      'visual': visualSource(),
+                    },
+                  },
+                };
+              expect(msg, {'op': 'adaptive_undo'});
+              return {
+                'ok': true,
+                'result': {
+                  'diff': 'Changed membership',
+                  'digest': 'review',
+                  'membership': {
+                    'scope': 'other.py',
+                    'before': undo ? automatic : manual,
+                    'after': undo ? manual : automatic,
+                    'results': {
+                      'other.py:stock': {
+                        'after': ['other.py:add'],
+                      },
+                    },
+                  },
+                },
+              };
+            },
+          ),
+        );
+        await t.pumpAndSettle();
+        await t.tap(find.byTooltip(undo ? 'Undo' : 'Redo'));
+        await t.pump();
+        await t.pump(const Duration(milliseconds: 350));
+        final dialog = find.byType(AlertDialog);
+        expect(find.textContaining('Module · other.py'), findsOneWidget);
+        expect(
+          find.textContaining(
+            undo
+                ? 'Automatic reads for other.py:stock stop'
+                : 'Opening the app can call other.py:stock.',
+          ),
+          findsOneWidget,
+        );
+        expect(
+          find.textContaining(
+            undo ? 'Removed from this view' : 'Added to this view',
+          ),
+          findsOneWidget,
+        );
+        expect(
+          find.descendant(
+            of: dialog,
+            matching: find.textContaining('activities.py'),
+          ),
+          findsNothing,
+        );
+        await t.tap(find.text('Cancel'));
+        await t.pumpAndSettle();
+        expect(calls.length, 2);
+      },
+    );
+  }
+
   testWidgets(
     'Awaiting a layout diff blocks late preview moves and keyboard activation',
     (t) async {
