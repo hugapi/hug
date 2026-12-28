@@ -105,6 +105,33 @@ def review(launcher, tmp):
             tap("Save changes")
             wait(saved, "Saved automatic membership")
             wait(lambda: not ui.find("button", "Save changes"), "Review closed")
+            after = LAYOUT.read_bytes() if LAYOUT.exists() else None
+            for direction, inverse in (("Undo", "Redo"), ("Redo", "Undo")):
+                for confirm in (False, True):
+                    tap(direction)
+                    action = direction + " layout"
+                    wait(lambda action=action: ui.find("button", action), action)
+                    notice = labels(ui)
+                    assert "Module · file.py" in notice, notice
+                    if direction == "Undo":
+                        assert (
+                            saved()
+                            and "Automatic reads for file.py:stock stop" in notice
+                        ), notice
+                    else:
+                        effects()
+                    tap(action if confirm else "Cancel")
+                    expected = inverse if confirm else direction
+                    wait(
+                        lambda expected=expected: ui.find("button", expected), expected
+                    )
+                    if expected == "Redo":
+                        unchanged()
+                    else:
+                        assert (
+                            LAYOUT.read_bytes() if LAYOUT.exists() else None
+                        ) == after
+                    assert set(ROOT.iterdir()) <= {SOURCE, LAYOUT}
         except Exception:
             print(labels(ui)[-2350:], flush=True)
             raise

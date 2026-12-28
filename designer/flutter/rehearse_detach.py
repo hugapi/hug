@@ -28,8 +28,24 @@ def select(page):
 
 def trial(root, browser, studio, app):
     path = root / "app.py"
-    path.write_bytes(SOURCE)
     editor = [studio, "hug", "design", "--web", "--no-open", path.name]
+    overlap = SOURCE.replace(b'@hug.page("/")', b'@hug.page("/books/7")') + (
+        b'\r\n@hug.get("/books/{book_id}")\r\ndef lookup(book_id: int): return book_id\r\n'
+    )
+    path.write_bytes(overlap)
+    with visit(browser, root, editor) as page:
+        select(page)
+        with exchange(page, "op", "manage") as review:
+            click(page, "Review Python")
+        refusal = review.value.json()
+        assert (
+            not refusal["ok"]
+            and "overlap" in str(refusal)
+            and "book_id" not in str(refusal)
+        ), refusal
+        expect(button(page, "Save changes")).to_have_count(0)
+        assert set(root.iterdir()) == {path} and path.read_bytes() == overlap
+    path.write_bytes(SOURCE)
     with visit(browser, root, editor) as page:
         select(page)
         change(page, path, SOURCE, None, conflict=True)

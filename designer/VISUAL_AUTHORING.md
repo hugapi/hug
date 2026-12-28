@@ -1,6 +1,7 @@
 # Visual application authoring
 
-Track [HOPE 333 at the roadmap pin](https://github.com/hugapi/HOPE/blob/3b923e53bf6c82d91608b4685cf368fe9fcf6aca/all/HOPE-333--Visual-Application-Authoring.md)
+Track [the accepted HOPE 333](https://github.com/hugapi/HOPE/blob/4e39262701be933871932fb598d8f0658788728e/all/HOPE-333--Visual-Application-Authoring.md)
+and [HOPE 333 at the roadmap pin](https://github.com/hugapi/HOPE/blob/3b923e53bf6c82d91608b4685cf368fe9fcf6aca/all/HOPE-333--Visual-Application-Authoring.md)
 including its workshop review, against [the studio milestone](../STUDIO_GOAL.md)
 at 74d7e641. **The milestone remains open.** Each check covers only the named
 workflow and test environment. Unchecked items include controls
@@ -188,6 +189,9 @@ before saving.
   module edit, cancel and retain both versions.
 - [x] Exercise interrupted grouped creation and undo, block further edits,
   restore the files and refresh on both hosts.
+- [x] Review changes to automatic reads on undo and redo in both installed
+  editors. Keep the original module in the review after switching canvas.
+  Test a repaired draft and malformed cross-module links in widget tests.
 - [x] Compare externally edited project layout and scale, cancel and reload,
   undo and redo the next save, reject stale redo and restore the original
   annotated CRLF project settings after resetting a generated heading.
@@ -673,7 +677,11 @@ paragraph field or an actual phone.
 The same isolated installation exercised wide and compact Layer actions,
 shared sections, the activity write and refresh, stale mapping repair and
 project layout history. Keyboard menu item activation passed after opening
-the menu with a click. Tab-only operation after resize remains unverified.
+the menu with a click. A later installed Chromium run on `29546d4e`
+used Tab and Enter to reach the card, move it both ways, switch to
+Properties at 390 px, nest, duplicate and ungroup. The independent
+app preserved order at both widths. ArrowDown alone did not reliably
+focus the first menu entry in this trial.
 
 ### Separate development rehearsals after the laptop build
 
@@ -1384,6 +1392,26 @@ after one write. Chromium also checked removal of the last writer,
 invalid input, a failed refresh after a second write and a retry that
 repeated only the read. These trials used isolated core `6b80b5e1`
 and renderer `36ac099d`. They did not update the beta.
+
+### Review the effect of undo and redo
+
+Studio `266f0975` records the public tool IDs and reader connections
+alongside the verified layout inverse. This keeps the effect summary tied
+to the original module and switches its direction with undo and redo.
+The editor checks the saved inputs again before accepting the operation.
+The Linux and Chromium trials both canceled and then applied each
+direction, verified the exact restored settings and launched the app
+independently. Result mapping repairs keep a separate membership
+baseline so an unsaved repair cannot suppress a read warning.
+
+The same build rejects detaching a section from a page whose address
+overlaps a route pattern. Chromium checked `/books/7` against
+`/books/{book_id}` without importing the file or offering Save. Rust
+also checked copied page links, navigation after success, duplicate
+pages and an unrelated overlap. The installation used the isolated
+pair above, 279 Rust tests, 392 Flutter tests and 13 web host checks.
+Studio wheel SHA256 is
+`a2d3570c3b7d991a0971fc1e6787803e7e6b34cc56462a44fc0fa043c9dd93b9`.
 
 ### Move working forms into linked pages
 

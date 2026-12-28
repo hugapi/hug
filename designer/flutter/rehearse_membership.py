@@ -65,6 +65,43 @@ def trial(root, browser, studio, runtime):
             click(page, "Save changes")
         assert saved.value.json()["result"]["saved"]
         expect(button(page, "Review changes")).to_be_disabled()
+        automatic = layout.read_bytes() if layout.exists() else None
+        for label, text in (
+            ("Undo", "Automatic reads for file.py:stock stop"),
+            ("Redo", EFFECT),
+        ):
+            for accept in (False, True):
+                expect(button(page, "Save changes")).to_have_count(0)
+                expect(button(page, "Cancel")).to_have_count(0)
+                expect(button(page, label)).to_be_enabled()
+                with exchange(page, "op", "adaptive_undo") as reversal:
+                    click(page, label)
+                expect(button(page, label + " layout")).to_be_enabled()
+                assert (
+                    reversal.value.json()["result"]["membership"]["scope"] == "file.py"
+                )
+                notice = safe(page)
+                assert text in notice and (TRIGGER in notice) == (label == "Redo"), (
+                    notice
+                )
+                if not accept:
+                    click(page, "Cancel")
+                    expect(button(page, label)).to_be_enabled()
+                    assert (layout.read_bytes() if layout.exists() else None) == (
+                        automatic if label == "Undo" else BEFORE
+                    )
+                    continue
+                with exchange(page, "op", "adaptive_undo"):
+                    click(page, label + " layout")
+                expect(
+                    button(page, "Redo" if label == "Undo" else "Undo")
+                ).to_be_enabled()
+                if label == "Undo":
+                    check()
+                else:
+                    assert (
+                        layout.read_bytes() if layout.exists() else None
+                    ) == automatic
         click(page, "Exclude Register")
         click(page, "Review changes")
         expect(button(page, "Save changes")).to_be_enabled()

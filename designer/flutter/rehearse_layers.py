@@ -13,6 +13,7 @@ from playwright.sync_api import expect, sync_playwright
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 from rehearse import button, visit
+from rehearse_layer_move import focus
 from rehearse_reuse import headings, save
 from rehearse_visual import MODULE, canvas, click, fixture, safe
 
@@ -28,16 +29,20 @@ SECOND = "Evening tasks"
 
 
 def action(page, name):
-    page.get_by_role("button", name="Layer actions").click()
+    trigger = page.get_by_role("button", name="Layer actions")
+    focus(page, trigger)
+    page.keyboard.press("Enter")
     item = page.get_by_role("menuitem", name=name, exact=True)
     expect(item).to_be_enabled()
-    item.press("Enter")
+    focus(page, item)
+    page.keyboard.press("Enter")
     expect(item).to_have_count(0)
 
 
 def design(page, root):
     canvas(page)
-    click(page, "Return card")
+    focus(page, button(page, "Return card"))
+    page.keyboard.press("Enter")
     action(page, "Move up")
     expect(button(page, "Move up")).to_be_disabled()
     first = safe(page)
@@ -45,7 +50,10 @@ def design(page, root):
     action(page, "Move down")
     expect(button(page, "Move up")).to_be_enabled()
     page.set_viewport_size({"width": 390, "height": 980})
-    page.get_by_role("tab", name="Properties").dispatch_event("click")
+    properties = page.get_by_role("tab", name="Properties")
+    expect(properties).to_be_attached()
+    focus(page, properties)
+    page.keyboard.press("Enter")
     action(page, "Nest in previous container")
     action(page, "Duplicate")
     action(page, "Ungroup and keep children")
