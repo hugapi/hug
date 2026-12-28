@@ -204,6 +204,22 @@ class _Bindings:
             return self.values[index]
 
 
+class _ConstructorBindings:
+    """Resolve only arguments used by this field, so unrelated records stay out."""
+
+    explicit = True
+
+    def __init__(self, scope, arguments, expansion):
+        self.scope = scope
+        self.arguments = dict(arguments)
+        self.expansion = expansion
+
+    def lookup(self, scope, name):
+        if scope is self.scope and name in self.arguments:
+            return self.expansion.expand(self.arguments[name], scope)
+        return None
+
+
 class _Expansion:
     def __init__(self, load):
         self.load = load
@@ -372,12 +388,75 @@ class _Expansion:
         raise ValueError
 
 
+def _constructor_arguments(scope, symbol):
+    """Only a direct, local Base[args] can specialize an inherited constructor."""
+    parent = symbol.get("constructor")
+    if not parent or parent not in scope.classes:
+        return None
+    child = scope.classes.get(symbol.get("original", symbol["name"]))
+    if not child or len(child.bases) != 1:
+        return None
+    base = child.bases[0]
+    if not isinstance(base, ast.Subscript) or not isinstance(base.value, ast.Name):
+        return None
+    if base.value.id != parent:
+        return None
+    owner = scope.classes[parent]
+    if any(
+        isinstance(node, (ast.FunctionDef, ast.AsyncFunctionDef))
+        and node.name in {"__init__", "__new__"}
+        and getattr(node, "type_params", ())
+        for node in owner.body
+    ):
+        return None
+    names = []
+    if params := getattr(owner, "type_params", ()):
+        for param in params:
+            if not isinstance(param, ast.TypeVar) or param.bound:
+                return None
+            names.append(param.name)
+    elif len(owner.bases) == 1 and isinstance(owner.bases[0], ast.Subscript):
+        generic = owner.bases[0]
+        root = ast.unparse(generic.value).partition(".")[0]
+        if (
+            root not in scope.imports
+            or root in scope.shadowed
+            or scope.qualified(generic.value)
+            not in {
+                "typing.Generic",
+                "typing_extensions.Generic",
+            }
+        ):
+            return None
+        for variable in _args(generic):
+            if not isinstance(variable, ast.Name):
+                return None
+            declaration = scope.aliases.get(variable.id)
+            if not isinstance(declaration, ast.Call):
+                return None
+            try:
+                bound, constraints = _variable(scope, variable.id, declaration)
+            except ValueError:
+                return None
+            if bound or constraints:
+                return None
+            names.append(variable.id)
+    args = _args(base)
+    if (
+        not 1 <= len(names) <= 32
+        or len(set(names)) != len(names)
+        or len(names) != len(args)
+    ):
+        return None
+    return tuple(zip(names, args))
+
+
 def enrich(item, scopes, load=lambda module: None):
     """Expand only visible signatures. Keep original text and alternatives intact."""
     cache = {}
 
-    def evidence(text, scope, *, input_field=False):
-        key = scope, text, input_field
+    def evidence(text, scope, *, input_field=False, arguments=None):
+        key = scope, text, input_field, arguments
         if key in cache:
             return cache[key]
         info = cache[key] = {}
@@ -385,7 +464,12 @@ def enrich(item, scopes, load=lambda module: None):
             return info
         try:
             expansion = _Expansion(load)
-            node = expansion.expand(ast.parse(text, mode="eval").body, scope)
+            bindings = None
+            if arguments:
+                bindings = _ConstructorBindings(scope, arguments, expansion)
+            node = expansion.expand(
+                ast.parse(text, mode="eval").body, scope, bindings=bindings
+            )
             resolved = ast.unparse(node)
             if len(resolved) > 2048:
                 return info
@@ -427,8 +511,19 @@ def enrich(item, scopes, load=lambda module: None):
         scope = scopes.get((declaration, symbol["source"]))
         if scope is None:
             continue
+        try:
+            arguments = _constructor_arguments(scope, symbol)
+        except (ValueError, RecursionError, OverflowError):
+            arguments = None
         for variant in [symbol, *symbol.get("variants", ())]:
             for param in variant["parameters"]:
-                param.update(evidence(param["annotation"], scope, input_field=True))
+                param.update(
+                    evidence(
+                        param["annotation"],
+                        scope,
+                        input_field=True,
+                        arguments=arguments,
+                    )
+                )
             if info := evidence(variant["returns"], scope):
                 variant["return_type"] = info
