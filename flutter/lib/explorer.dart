@@ -512,6 +512,17 @@ class _LibraryExplorerState extends State<LibraryExplorer> {
       return name.startsWith(prefix) &&
           !name.substring(prefix.length).contains('.');
     }).toList();
+    if (!library && !runnableOnly && external) {
+      // Match immediate submodules in the current search field. The full
+      // name distinguishes a module from a same-named exported function.
+      for (final child
+          in (module?['children'] as List? ?? []).cast<ExplorerData>()) {
+        final name = child['name'] as String;
+        if (name.toLowerCase().contains(query)) {
+          items.add({...child, 'child': true});
+        }
+      }
+    }
     if (library && query.length >= 2 && kind == null) {
       final hints = widget.inventory['reviewed'] as Map? ?? {};
       for (final entry in hints.entries) {
@@ -578,7 +589,7 @@ class _LibraryExplorerState extends State<LibraryExplorer> {
     final items = _matches(library, query);
     void choose(ExplorerData item) {
       if (busy) return;
-      if (library) {
+      if (library || item['child'] == true) {
         if (item['available'] == false) {
           setState(() {
             _clear();
@@ -607,7 +618,11 @@ class _LibraryExplorerState extends State<LibraryExplorer> {
             autofocus: library && module == null,
             controller: controller,
             decoration: InputDecoration(
-              labelText: library ? 'Search modules' : 'Search symbols',
+              labelText: library
+                  ? 'Search modules'
+                  : external && (module?['children'] as List? ?? []).isNotEmpty
+                  ? 'Search symbols and modules'
+                  : 'Search symbols',
               prefixIcon: const Icon(Icons.search),
               suffixIcon: controller.text.isEmpty
                   ? null
@@ -634,12 +649,6 @@ class _LibraryExplorerState extends State<LibraryExplorer> {
         ),
         if (library && module == null && MediaQuery.sizeOf(context).width < 700)
           _starters(),
-        if (!library && external && packages.contains(module!['name']))
-          TextButton.icon(
-            icon: const Icon(Icons.folder_open),
-            label: Text("Submodules of ${module!['name']}"),
-            onPressed: busy ? null : () => _browseChildren(module!['name']),
-          ),
         if (!library)
           CheckboxListTile(
             dense: true,
@@ -705,6 +714,8 @@ class _LibraryExplorerState extends State<LibraryExplorer> {
                             items.any((item) => item['member'] != null)
                         ? "${items.length} matches · check availability on open"
                         : "${items.length} module${items.length == 1 ? '' : 's'}"
+                  : items.any((item) => item['child'] == true)
+                  ? "${module!['name']}  ·  ${items.length} entries"
                   : "${module!['name']}  ·  ${items.length} symbol${items.length == 1 ? '' : 's'}",
               style: Theme.of(context).textTheme.labelLarge,
             ),
@@ -736,6 +747,8 @@ class _LibraryExplorerState extends State<LibraryExplorer> {
                       subtitle: Text(
                         unavailable
                             ? 'Unavailable'
+                            : item['child'] == true
+                            ? 'Submodule'
                             : !library && !_runnable(item)
                             ? "${item['kind']} · read only"
                             : item['kind'] ?? '',

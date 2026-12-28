@@ -381,7 +381,12 @@ void main() {
     await open(tester, external: true);
     for (final name in ['pkg', 'pkg.extra']) {
       await tapLabel(tester, name);
-      await tapLabel(tester, 'Submodules of $name');
+      final field = find.widgetWithText(
+        TextField,
+        'Search symbols and modules',
+      );
+      await tester.enterText(field, name == 'pkg' ? 'extra' : 'leaf');
+      await tester.pumpAndSettle();
     }
     await tapLabel(tester, 'pkg.extra.leaf');
     expect(calls, [

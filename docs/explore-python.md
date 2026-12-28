@@ -48,7 +48,8 @@ lists installed distributions with their visible roots. Missing metadata,
 editable installs or local names that shadow a library can leave a root
 unlisted. Use `hug library --search TEXT` for local projects.
 
-Open `hug ui PIL` or `hug web PIL` and choose **Submodules of PIL**.
+Open `hug ui PIL` or `hug web PIL` and search for **ImageColor** in
+**Search symbols and modules**.
 In `hug tui PIL`, look under **Modules**. Choose **PIL.ImageColor**,
 then **getrgb**. Enter `#804020` in **color**. Review the package path
 and only confirm the import if you trust the installed code. The result
