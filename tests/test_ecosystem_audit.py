@@ -1,6 +1,7 @@
 """The compatibility audit must distinguish denials, failures and missing evidence."""
 
 import ast
+import gzip
 import importlib.util
 import json
 import tempfile
@@ -37,6 +38,25 @@ class EcosystemAudit(unittest.TestCase):
                 call = plain.body[-1].body[1].value
                 self.assertEqual(ast.unparse(call.func), name)
                 self.assertEqual(len(call.args), len(args))
+
+    def test_checked_in_baseline_covers_every_target_and_recounts(self):
+        with gzip.open(ROOT / "baseline.json.gz", "rt") as stream:
+            report = json.load(stream)
+        self.assertEqual(report["manifest_sha256"], audit.DIGEST)
+        self.assertEqual(report["counts"], audit.summarize(report["rows"]))
+        self.assertEqual(
+            [(row["package"], row["target"]) for row in report["rows"]],
+            [
+                (pkg, target)
+                for pkg, group in audit.targets().items()
+                for target in group
+            ],
+        )
+        for row in report["rows"]:
+            self.assertEqual(
+                set(row["wrapper"]),
+                {"python", "cli", "tui", "http", "native", "browser", "mcp"},
+            )
 
     def test_manifest_change_is_refused_before_commands(self):
         with (
@@ -101,10 +121,31 @@ class EcosystemAudit(unittest.TestCase):
         self.assertTrue(row["trust_denial"])
         self.assertTrue(row["cli"])
         self.assertTrue(row["result_match"])
+        self.assertTrue(row["conversion_match"])
         self.assertEqual(
             run.call_args_list[0].args, (".", "run", "lib.first", "[4, 5]")
         )
         self.assertIn("--trust-library", run.call_args.args)
+
+    def test_terminal_uses_one_json_array_for_variadic_arguments(self):
+        values = [{"a": 1}, {"b": 2}]
+        with (
+            patch.object(audit, "static", return_value={"varargs_at": 0}),
+            patch.object(audit, "command", return_value=(None, "missing")),
+            patch.object(audit, "terminal", return_value="displayed") as terminal,
+            patch.object(audit, "interfaces", return_value=({}, None)),
+        ):
+            audit.probe(("toolz", "toolz.merge", values, "merged", False))
+        self.assertEqual(terminal.call_args.args[1], [values])
+
+    def test_an_invocation_can_display_a_different_result(self):
+        reply = json.dumps({"result": "4", "display": "4", "truncated": False})
+        with patch.object(audit, "command", side_effect=[("4", None), (reply, None)]):
+            row = audit.direct(".", "lib.foo", ["4"], "four")
+        self.assertTrue(row["untrusted_success"])
+        self.assertTrue(row["cli"])
+        self.assertFalse(row["result_match"])
+        self.assertIsNone(row["conversion_match"])
 
     def test_missing_or_malformed_response_is_not_a_result(self):
         for response in [(None, "timeout"), ("{}", None), ("oops", None)]:
@@ -125,7 +166,7 @@ class EcosystemAudit(unittest.TestCase):
                 "command",
                 side_effect=[("ok", None), ("case 1 http: FAIL", "failure")],
             ),
-            patch.object(audit, "terminal", return_value=True),
+            patch.object(audit, "terminal", return_value="matched"),
         ):
             results, error = audit.interfaces(root, "lib.foo", ["x"], "ok")
         self.assertTrue(results["cli"])

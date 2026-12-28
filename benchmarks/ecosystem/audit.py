@@ -89,11 +89,13 @@ def static(directory, name):
     )
     review = json.loads(types) if types else {}
     item = (
-        next((x for x in review.get("items", [review]) if x["target"] == name), {})
+        next((x for x in review.get("items", [review]) if x.get("target") == name), {})
         if types
         else {}
     )
     fields = entry.get("fields", [])
+    if description.get("target") != name:
+        description = {}
     parameters = description.get("parameters", [])
     form = (
         bool(description.get("signature"))
@@ -115,7 +117,11 @@ def static(directory, name):
         )
     )
     return {
-        "inspect": description.get("target") == name,
+        "inspect": bool(description),
+        "varargs_at": next(
+            (i for i, p in enumerate(parameters) if p.get("kind") == "VAR_POSITIONAL"),
+            None,
+        ),
         "kind": description.get("kind"),
         "form": form,
         "enabled": form and not description.get("reason"),
@@ -183,40 +189,71 @@ def wrapper(name, values, expected=None):
 """
 
 
-def terminal(directory, values, expected):
+def terminal(directory, values, *, name=None, expected=None):
+    """Exercise the default form in a PTY and require the selected target at confirmation."""
     import pexpect
     import pyte
 
-    screen = pyte.Screen(140, 30)
+    screen = pyte.Screen(180, 50)
     stream = pyte.Stream(screen)
     with pexpect.spawn(
         str(HUG),
-        ["tui", "file.py:probe"],
+        ["tui", name or "file.py:probe"],
         cwd=directory,
         env=dict(environment(), TERM="xterm-256color"),
-        dimensions=(30, 140),
+        dimensions=(50, 180),
         encoding="utf-8",
         timeout=10,
     ) as child:
+
+        def observe(*labels):
+            index = child.expect_exact(list(labels))
+            stream.feed(child.before + child.after)
+            return labels[index]
+
         try:
-            child.expect_exact("q Quit")
-            stream.feed(child.before + child.after)
-            child.send(
-                "\t" + "".join("\r" + arg + "\r" for arg in cli_args(values)) + "\r"
-            )
-            child.expect_exact("Completed")
-            stream.feed(child.before + child.after)
+            observe("q Quit")
+            keys = "".join("\r" + arg + "\r" for arg in cli_args(values))
+            if name:
+                if not any(f"Run {name}  [r]" in line for line in screen.display):
+                    return "no run control"
+                child.send(keys + "r")
+                observe("Type yes or click Confirm")
+                prompt = "".join("".join(screen.display).replace("│", "").split())
+                if "Trust" not in prompt or f"Run{name}?" not in prompt:
+                    return "unexpected confirmation"
+                child.send("yes\r")
+                outcome = observe("Result", "Error ·")
+                observe("q Quit")
+            else:
+                child.send("\t" + keys + "\r")
+                observe("Completed")
             child.send("q")
             child.expect(pexpect.EOF)
-            return any(line.strip() == expected for line in screen.display)
-        except (pexpect.TIMEOUT, pexpect.EOF):
-            return False
+            lines = [line.strip() for line in screen.display]
+            if not name:
+                return "matched" if expected in lines else "mismatch"
+            if outcome == "Error ·":
+                return "call failed"
+            if any(
+                line.startswith("Result") and lines[i + 1]
+                for i, line in enumerate(lines[:-1])
+            ):
+                return "displayed"
+            return "no result"
+        except pexpect.TIMEOUT:
+            return "timeout"
+        except pexpect.EOF:
+            return "exited early"
 
 
 def interfaces(directory, name, values, expected):
     Path(directory, "file.py").write_text(wrapper(name, values))
     output, cli_error = command(directory, "run", "file.py:probe", *cli_args(values))
-    results = {"cli": output == expected, "tui": terminal(directory, values, expected)}
+    results = {
+        "cli": output == expected,
+        "tui": terminal(directory, values, expected=expected) == "matched",
+    }
     adapters = ["python", "http", "native", "browser", "mcp"]
     source = wrapper(name, values, expected)
     Path(directory, "file.py").write_text(source)
@@ -266,6 +303,9 @@ def direct(directory, name, values, expected):
     if not valid and not error:
         error = "Expected result, display and truncation flag."
     result = reply["result"] if valid else None
+    match = str(result).rstrip() == expected if valid else None
+    # Only non-text cases provide evidence about conversion from CLI strings.
+    needs_conversion = any(not isinstance(value, str) for value in values)
     return {
         "untrusted_success": untrusted_error is None,
         "trust_denial": "--trust-library" in (untrusted_error or ""),
@@ -275,7 +315,9 @@ def direct(directory, name, values, expected):
         "display": reply["display"] if valid else None,
         "truncated": reply["truncated"] if valid else None,
         "error": error,
-        "result_match": str(result).rstrip() == expected if valid else None,
+        "result_match": match,
+        "needs_conversion": needs_conversion,
+        "conversion_match": match if needs_conversion else None,
     }
 
 
@@ -286,6 +328,11 @@ def probe(case):
         _, row["mcp_preview_error"] = command(directory, "mcp", name, "--preview")
         row["mcp_preview"] = not row["mcp_preview_error"]
         row.update(direct(directory, name, values, expected))
+        if not direct_only:
+            # One JSON array supplies all trailing positional values on a form.
+            index = row["varargs_at"]
+            draft = values if index is None else values[:index] + [values[index:]]
+            row["terminal"] = terminal(directory, draft, name=name)
         row["generated"], row["generation_error"] = generated(directory, name)
     if not direct_only:
         with tempfile.TemporaryDirectory() as directory:
@@ -308,6 +355,8 @@ def summarize(rows):
         "enabled",
         "cli",
         "result_match",
+        "needs_conversion",
+        "conversion_match",
         "mcp_preview",
         "generated",
     )
@@ -315,6 +364,7 @@ def summarize(rows):
     counts["signature"] = sum(bool(row["signatures"]) for row in rows)
     counts["discovery"] = sum(row["library"] or row["inspect"] for row in rows)
     if "wrapper" in rows[0]:
+        counts["terminal"] = sum(row["terminal"] == "displayed" for row in rows)
         counts["wrapper"] = {
             key: sum(row["wrapper"][key] is True for row in rows)
             for key in rows[0]["wrapper"]
@@ -327,7 +377,9 @@ def main():
     parser.add_argument("output", type=Path)
     parser.add_argument("--jobs", type=int, default=3)
     parser.add_argument(
-        "--direct-only", action="store_true", help="Skip the slower wrapper suite"
+        "--direct-only",
+        action="store_true",
+        help="Skip the slower wrapper suite and PTY",
     )
     options = parser.parse_args()
     manifest = targets()
@@ -345,7 +397,8 @@ def main():
         "python": platform.python_version(),
         "cli_sha256": hashlib.sha256(HUG.read_bytes()).hexdigest(),
         "packages": versions,
-        "untested_direct": ["tui", "native", "browser", "http", "mcp_call"],
+        "untested_direct": (["tui"] if options.direct_only else [])
+        + ["native", "browser", "http", "mcp_call"],
         "hug_records": {
             pkg: hashlib.sha256(
                 metadata.distribution(pkg).read_text("RECORD").encode()

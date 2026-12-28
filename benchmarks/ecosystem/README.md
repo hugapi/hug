@@ -23,9 +23,9 @@ uv pip install --python "$python" "$CORE" "$FLUTTER" -r "$suite/requirements.txt
 "$python" -IB "$suite/audit.py" "$trial/matrix.json"
 ```
 
-For quick feedback add `--direct-only` to skip the wrapper suite. Set
-`--jobs 1` on a memory-constrained machine. The default is three concurrent
-targets. CLI subprocesses run in new temporary directories. The output
+For quick feedback add `--direct-only` to skip the wrapper suite and both
+terminal probes. Set `--jobs 1` on a memory-constrained machine. The
+default is three concurrent targets. CLI subprocesses run in new temporary directories. The output
 records the selected Python and distribution versions, executable hash,
 Hug installation records, manifest digest, aggregate counts and one row
 per frozen call. Keep the full reports for both builds. Compare package
@@ -57,10 +57,20 @@ and unexpected success without trust.
   trailing whitespace, with the [reviewed expectations](expected.json).
   A different representation can be legitimate. For example, an image
   and a summary of its pixel values are different results.
+  `needs_conversion` marks calls with at least one non-string input.
+  `conversion_match` counts matching results in that subset. This is
+  end-to-end evidence only. It cannot establish the exact internal
+  Python argument types or distinguish conversion from output failures.
+- `terminal` runs `hug tui TARGET` in a pseudo-terminal, enters the
+  original arguments in order (one JSON array for a variadic field),
+  checks for the target in the trust prompt
+  and confirms the call. It counts a nonempty Result section. This tests
+  the default signature only and does not check result equality. Look
+  for navigation, launch and timeout failures separately.
 - `generated` checks whether `hug adapt TARGET` emits Python containing a
   top-level function in the temporary directory or on stdout. The audit
   never runs generated code. `mcp_preview` checks selection only. Direct
-  HTTP, MCP calls, terminal, native and browser submissions are untested.
+  HTTP, MCP calls, native and browser submissions are untested.
 - The comparison uses [reviewed Python wrappers](audit.py) with one
   argument per original input. Wrappers decode JSON collections and
   project outputs to stable text. Examples include materialized iterators,
@@ -98,11 +108,13 @@ Read it with `gzip -dc benchmarks/ecosystem/baseline.json.gz`.
 Of 54 targets, the focused library lookup found 24. Static signatures
 were available for 26 across all probes, including stub-only information.
 25 had some annotated input and 11 had a library projection with all
-required controls. Plain inspect, direct CLI invocation, MCP preview
-and wrapper generation all scored zero. The previous CLI failed local
-lookup, so these failures provide no evidence of a trust check.
+required controls. Plain inspect, direct CLI invocation, MCP preview,
+terminal submission and wrapper generation all scored zero. The previous
+CLI failed local lookup, so these failures provide no evidence of a trust
+check.
 
-All 54 plain wrappers passed CLI and terminal submission. Python, HTTP,
+Of the 54 calls, 22 required conversion of non-text inputs. All 54
+plain wrappers passed CLI and terminal submission. Python, HTTP,
 native, browser and MCP passed 52 each. For `rich.markup.escape` and
 `pydantic.HttpUrl`, public example validation rejected the fixture before
 running those five adapters. The original inputs remain in the denominator.
