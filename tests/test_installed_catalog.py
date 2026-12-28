@@ -150,3 +150,42 @@ class InstalledCatalog(unittest.TestCase):
             [s["name"] for s in _installed.describe("catalogsample")["symbols"]],
             ["real"],
         )
+
+    def test_sensitive_variants_private_defaults_and_authored_routes(self):
+        self.write("catalogsample/__init__.py", "from ._core import *")
+        self.write(
+            "catalogsample/_core.py",
+            """
+import hug as framework
+from hug import post as route
+API_KEY = 'hidden-canary'
+@framework.get()
+def first(x): ...
+@route()
+def second(y): ...
+def optional(*, _provider='hidden-canary'): ...
+def secret(password='hidden-canary'): ...
+def generic(key='hidden-canary'): ...
+class Box:
+    def __init__(self, token='hidden-canary'): ...
+""",
+        )
+        self.write(
+            "catalogsample/_core.pyi",
+            """
+from typing import overload
+@overload
+def secret(password: str = 'hidden-canary'): ...
+@overload
+def secret(password: bytes = b'hidden-canary'): ...
+""",
+        )
+        item = _installed.describe("catalogsample")
+        self.assertNotIn("hidden-canary", str(item))
+        members = {s["name"]: s for s in item["symbols"]}
+        for name in ("first", "second", "optional", "secret", "Box"):
+            self.assertTrue(members[name]["requires_own_interface"])
+            self.assertTrue(members[name]["reason"])
+            self.assertFalse(members[name]["parameters"])
+            self.assertFalse(members[name]["overloads"])
+        self.assertEqual(members["generic"]["signature"], "(key=...)")

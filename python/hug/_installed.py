@@ -9,6 +9,7 @@ from importlib.util import resolve_name
 from pathlib import Path
 
 from . import _stdlib, _stubs
+from ._signatures import _hide_default, _sensitive
 
 
 def _roots():
@@ -167,6 +168,7 @@ def _read(item, use_stubs, revision, parents, visited):
     symbols = {}
     exports = None
     links = {}
+    blocked = {}
     for stub in (False, True):
         try:
             if stub:
@@ -194,6 +196,7 @@ def _read(item, use_stubs, revision, parents, visited):
             item["doc"] = item["doc"] or ast.get_docstring(tree) or ""
             if exports is None:
                 exports = _stdlib._exports(tree.body)
+            _protect(tree, blocked)
             _stdlib._merge(item, symbols, tree, provenance, exports)
             if len(parents) < 2:
                 _links(tree, item, exports, links, stub)
@@ -225,6 +228,8 @@ def _read(item, use_stubs, revision, parents, visited):
                     if exports is not None and public not in exports:
                         continue
                     name = public + dot + tail
+                    if member.get("requires_own_interface"):
+                        blocked[name] = member["reason"]
                     symbols.setdefault(
                         name,
                         dict(
@@ -236,6 +241,15 @@ def _read(item, use_stubs, revision, parents, visited):
                     )
         except (ValueError, OSError) as exc:
             item["diagnostics"].append(str(exc))
+    for name, symbol in symbols.items():
+        if symbol["kind"] == "constant" and _hide_default(name):
+            symbol["value"] = ""
+        if name in blocked:
+            symbols[name] = dict(
+                _stdlib._symbol(name, symbol["kind"], symbol["source"]),
+                reason=blocked[name],
+                requires_own_interface=True,
+            )
     item["exports"] = sorted(exports) if exports is not None else None
     _stdlib._finish(item, symbols, exports)
 
@@ -291,3 +305,53 @@ def _active(body):
                 yield from _active(branch)
                 continue
         yield node
+
+
+def _protect(tree, blocked):
+    """Restrict authored interfaces and inputs before exposing any overload."""
+    surfaces = {"get", "post", "cli", "ui", "page", "site", "stream", "pwa"}
+    aliases = {"hug"}
+    direct = set()
+    for node in tree.body:
+        if isinstance(node, ast.Import):
+            aliases.update(a.asname or a.name for a in node.names if a.name == "hug")
+        elif isinstance(node, ast.ImportFrom) and node.module == "hug":
+            direct.update(a.asname or a.name for a in node.names if a.name in surfaces)
+            if any(a.name == "*" for a in node.names):
+                direct.update(surfaces)
+    decorators = direct | {f"{a}.{s}" for a in aliases for s in surfaces}
+
+    def check(node, prefix=""):
+        if not isinstance(node, (ast.ClassDef, ast.FunctionDef, ast.AsyncFunctionDef)):
+            return
+        name = prefix + node.name
+        if prefix and node.name in ("__init__", "__new__"):
+            name = prefix[:-1]
+        if any(
+            ast.unparse(d.func if isinstance(d, ast.Call) else d) in decorators
+            for d in node.decorator_list
+        ):
+            blocked[name] = "Use the authored Hug interface for this declaration."
+        if isinstance(node, ast.ClassDef):
+            if not prefix:
+                for child in node.body:
+                    check(child, name + ".")
+            return
+        args = node.args
+        for param, _, _, _ in _stubs.parameters(node):
+            if param.startswith("_") or _sensitive(param):
+                blocked[name] = (
+                    "Private or sensitive inputs require a reviewed Python wrapper."
+                )
+        for fields, defaults in (
+            (args.posonlyargs + args.args, args.defaults),
+            (args.kwonlyargs, args.kw_defaults),
+        ):
+            for index, default in enumerate(defaults):
+                if default is not None and _hide_default(
+                    fields[index - len(defaults)].arg
+                ):
+                    defaults[index] = ast.Constant(...)
+
+    for node in tree.body:
+        check(node)
