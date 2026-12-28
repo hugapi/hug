@@ -19,7 +19,7 @@ _FORMAT = "hug-source-1"
 _IDENTIFIER = r"[A-Za-z_][A-Za-z_0-9]*"
 _TARGET = re.compile(rf"({_IDENTIFIER})\.py(?::({_IDENTIFIER}))?")
 _FILE = re.compile(
-    rf"{_IDENTIFIER}(?:\.pyi?|\.hug\.toml|\.{_IDENTIFIER}\.(?:hug|examples)\.json)"
+    rf"{_IDENTIFIER}(?:\.csv|\.pyi?|\.hug\.toml|\.{_IDENTIFIER}\.(?:hug|examples)\.json)"
 )
 
 
@@ -49,7 +49,7 @@ def _read(path):
 def _check_name(name):
     if name not in ("README.md", "requirements.txt") and not _FILE.fullmatch(name):
         raise ValueError(
-            f"Unsupported file {name!a}. Use flat Python or Hug files, README.md or requirements.txt"
+            f"Unsupported file {name!a}. Use flat CSV, Python or Hug files, README.md or requirements.txt"
         )
 
 
@@ -84,6 +84,8 @@ def _resolve(target):
 def _build(args):
     from ._stubs import find_stub, provenance
 
+    if args.runtime and not args.standalone:
+        raise ValueError("Use --standalone with --runtime")
     if args.wheel and not args.standalone:
         raise ValueError("Use --standalone with --wheel")
     path, function = _resolve(args.target)
@@ -130,6 +132,14 @@ def _build(args):
     _validate(bundle)
     data = _encode(bundle)
     output = args.output or Path(f"{function or path.stem}.hug")
+    if args.runtime:
+        from ._portable import build
+
+        build(output, args.runtime, args.wheel, bundle, data, _launcher)
+        print(
+            f"Built {output}. Review source.hug, wheels.json and runtime before launch."
+        )
+        return
     if args.standalone:
         _standalone.build(output, data, args.wheel)
     else:
@@ -181,13 +191,23 @@ def _validate(bundle):
 
 
 def _launcher(target, executable):
-    python = shlex.quote(str(executable))
-    hug = shlex.quote(str(executable.with_name("hug")))
+    if executable is None:
+        python = '"$PWD/runtime/bin/python"'
+        hug = '"$HUG_CLIENT"'
+        setup = """unset PYTHONHOME PYTHONPATH
+export PYTHONNOUSERSITE=1
+HUG_CLIENT="$PWD/runtime/bin/hug"
+cd app"""
+    else:
+        python = shlex.quote(str(executable))
+        hug = shlex.quote(str(executable.with_name("hug")))
+        setup = ""
     return f"""#!/bin/sh
 set -eu
 unset CDPATH
 cd -- "$(dirname -- "$0")"
 export HUG_PYTHON={python}
+{setup}
 mode=web
 if [ "$#" -gt 0 ]; then
     mode=$1
@@ -294,6 +314,11 @@ def _build_options(commands):
         "--standalone",
         action="store_true",
         help="include offline Linux wheels and create a separate installer",
+    )
+    build.add_argument(
+        "--runtime",
+        type=Path,
+        help="copy a trusted clean python-build-standalone tree into a movable folder with --standalone",
     )
     build.add_argument(
         "--wheel",
