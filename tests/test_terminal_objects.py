@@ -58,6 +58,26 @@ class TerminalObjects(unittest.TestCase):
         view.run(self.screen)
         workspace.request.assert_not_called()
 
+    def test_history_excludes_inputs_and_suggestions_show_labels_only(self):
+        s = self.screen
+        view = self.view("collections", "Counter")
+        view.args = [["private fruit"]]
+        view.run(s)
+        view.history(s)
+        history = s.dialog.call_args.args[1]
+        self.assertIn("collections.Counter", history[0])
+        self.assertNotIn("private fruit", str(history))
+        s.ask.return_value = "update"
+        view.method_choice(s)
+        token = view.result["token"]
+        view.suggestions = [
+            {"parameter": "items", "type": "Counter", "tokens": [token]}
+        ]
+        view.render(s)
+        s.paragraph.assert_any_call("items · Counter · result_1")
+        self.assertNotIn(token, str(s.mock_calls))
+        self.assertEqual(len(view.objects), 1)
+
     def test_attribute_requires_separate_one_time_review(self):
         s = self.screen
         view = self.view("pathlib", "PurePath")

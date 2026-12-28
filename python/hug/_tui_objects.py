@@ -31,6 +31,7 @@ class Objects:
         self.kwargs = {}
         self.label = ""
         self.refs = []
+        self.suggestions = []
 
     def request(self, s, op, **fields):
         reply = self.workspace.request({"op": op, **fields})
@@ -118,8 +119,26 @@ class Objects:
             self.prepare(text)
         elif not matches:
             s.message = "No matching public method. Leave blank to list all."
+            return
         elif (index := s.choose("Choose a method", matches)) is not None:
             self.prepare(matches[index])
+        else:
+            return
+        reply = self.request(
+            s, "suggestions", token=self.result["token"], name=self.method
+        )
+        if reply:
+            self.suggestions = reply["suggestions"]
+
+    def history(self, s):
+        if reply := self.request(s, "history"):
+            lines = [
+                f"{item['label']} · {item['callable']} · {item['status']} · {item['replay']}"
+                for item in reply["history"]
+            ]
+            s.dialog(
+                "Operation history", lines or ["No calls yet."], "Close", info=True
+            )
 
     def run(self, s):
         if self.method:
@@ -235,6 +254,15 @@ class Objects:
         if self.method:
             target = f"{self.result['label']}.{self.method}"
             s.button("Return to constructor or function", self.prepare)
+            if self.suggestions:
+                s.line("Type hints · check compatibility before appending an object")
+                labels = {item["token"]: item["label"] for item in self.objects}
+                for hint in self.suggestions:
+                    choices = [labels[t] for t in hint["tokens"] if t in labels]
+                    s.paragraph(
+                        f"{hint['parameter']} · {hint['type']}"
+                        + (" · " + ", ".join(choices) if choices else "")
+                    )
         else:
             target = f"{self.module}.{self.symbol['name']}"
             s.paragraph(target + self.symbol["signature"])
@@ -268,7 +296,8 @@ class Objects:
         if key in self.grants:
             s.line("Approved for this session · [t] Revoke")
         action("r", "Run " + target, self.run)
-        action("p", "Review Python history", self.source)
+        action("h", "Operation history", self.history)
+        action("p", "Review Python", self.source)
         action("e", "Export Python", self.source, True)
         if self.result:
             action("d", "Release " + self.result["label"], self.clear, "release")
