@@ -64,6 +64,32 @@ with the adjacent stub. Use `hug inspect math.sqrt --types` for a compiled
 library or `hug review` for the public functions in this directory.
 A source comparison can identify a binding mismatch without importing the file.
 
+For example, replace the declaration in `file.pyi` with the following.
+
+```python
+from builtins import float as Mass
+from typing import Optional as Maybe
+
+def calculate_shipping(weight: Mass, international: Maybe[bool] = ...) -> Mass: ...
+```
+
+Run `hug inspect file.py:calculate_shipping --types`. The declaration
+retains the aliases. The input descriptions show `float` and `bool | None`
+from the adjacent stub. Python still supplies the default `False`.
+A malformed stub leaves the source fields visible and reports where to
+look. Check each field's `type_source` in the type review before relying
+on a declaration. A type inferred from a default can survive a rejected
+stub. Trusted help can report a different live binding.
+
+For local example checks, use one matching top-level declaration with
+the same names, parameter kinds and default presence. The static reader
+fills missing scalar annotations, one nullable scalar layer and
+`list[str]`. It recognizes explicit builtin imports, `Optional`, and
+direct assignments such as `Mass = float`. Keep the adjacent file regular,
+UTF-8 and at most 1 MiB. The merge skips private inputs, overloads,
+variadics and external overrides. For assertions that depend on a stub,
+review `hug test TARGET --interfaces --examples all --plan` first.
+
 For external declarations, try `hug inspect parcel.rates.quote --types`
 with an installed stub package or a matching `HUG_STUB_PATH`. Hug lists
 the alternatives and marks the implementation unverified. It does not

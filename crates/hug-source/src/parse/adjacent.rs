@@ -104,43 +104,104 @@ fn inspect(original: &Symbol) -> Option<Symbol> {
     Some(result)
 }
 
-/// Resolve only explicit, unique imports in the stub's own namespace.
+/// Resolve only explicit, unique bindings in the stub's own namespace.
 /// Never consult the application module or import a dependency for an alias.
 struct StubTypes<'a> {
     names: Names<'a>,
-    imports: BTreeMap<&'a str, &'a str>,
+    aliases: BTreeMap<&'a str, &'a str>,
+    modules: BTreeMap<&'a str, &'a str>,
+}
+
+fn supported(module: &str, target: &str) -> bool {
+    matches!(
+        (module, target),
+        ("builtins", "float" | "str" | "int" | "bool" | "list")
+            | ("typing" | "typing_extensions", "Optional" | "TypeAlias")
+    )
 }
 
 impl<'a> StubTypes<'a> {
     fn collect(body: &'a [Stmt]) -> Self {
         let names = Names::collect(body);
-        let mut imports = BTreeMap::new();
+        let mut types = Self {
+            names,
+            aliases: BTreeMap::new(),
+            modules: BTreeMap::new(),
+        };
+        if types.names.dynamic {
+            return types;
+        }
         for stmt in body {
-            let Stmt::ImportFrom(i) = stmt else { continue };
-            if i.level != 0 || names.dynamic {
-                continue;
-            }
-            for alias in &i.names {
-                let target = alias.name.as_str();
-                let local = alias.asname.as_ref().unwrap_or(&alias.name).as_str();
-                if names.unique(local)
-                    && (local == target || names.unbound(target))
-                    && matches!(
-                        (i.module.as_ref().map(|m| m.as_str()), target),
-                        (Some("builtins"), "float" | "str" | "int" | "bool" | "list")
-                            | (Some("typing" | "typing_extensions"), "Optional")
-                    )
-                {
-                    imports.insert(local, target);
+            match stmt {
+                Stmt::Import(i) => {
+                    for alias in &i.names {
+                        let name = alias.name.as_str();
+                        let local = alias.asname.as_ref().unwrap_or(&alias.name).as_str();
+                        if matches!(name, "builtins" | "typing" | "typing_extensions")
+                            && types.names.unique(local)
+                        {
+                            types.modules.insert(local, name);
+                        }
+                    }
                 }
+                Stmt::ImportFrom(i) if i.level == 0 => {
+                    let Some(module) = &i.module else { continue };
+                    for alias in &i.names {
+                        let target = alias.name.as_str();
+                        let local = alias.asname.as_ref().unwrap_or(&alias.name).as_str();
+                        if types.names.unique(local)
+                            && (local == target || types.names.unbound(target))
+                            && supported(module.as_str(), target)
+                        {
+                            types.aliases.insert(local, target);
+                        }
+                    }
+                }
+                Stmt::Assign(a) if a.targets.len() == 1 => {
+                    types.direct_alias(&a.targets[0], &a.value)
+                }
+                Stmt::AnnAssign(a) if types.aliases.get("TypeAlias") == Some(&"TypeAlias") => {
+                    if let (Expr::Name(n), Some(value)) = (&*a.annotation, a.value.as_deref()) {
+                        if n.id == "TypeAlias" {
+                            types.direct_alias(&a.target, value);
+                        }
+                    }
+                }
+                _ => {}
             }
         }
-        Self { names, imports }
+        types
+    }
+
+    // Follow a direct Mass = float, never chains, calls or builtin rebindings.
+    fn direct_alias(&mut self, target: &'a Expr, value: &'a Expr) {
+        if let (Expr::Name(local), Expr::Name(value)) = (target, value) {
+            if self.names.unique(&local.id)
+                && self.names.unbound(&value.id)
+                && supported("builtins", &value.id)
+                && !supported("builtins", &local.id)
+            {
+                self.aliases.insert(local.id.as_str(), value.id.as_str());
+            }
+        }
     }
 
     fn normalize_name(&self, expr: &mut Expr) -> Option<()> {
+        if let Expr::Attribute(attr) = expr {
+            let Expr::Name(module) = &*attr.value else {
+                return None;
+            };
+            let owner = self.modules.get(module.id.as_str())?;
+            if !supported(owner, &attr.attr) || !self.names.unbound(&attr.attr) {
+                return None;
+            }
+            let mut name = module.clone();
+            name.id = attr.attr.as_str().into();
+            *expr = Expr::Name(name);
+            return Some(());
+        }
         let Expr::Name(name) = expr else { return None };
-        if let Some(&target) = self.imports.get(name.id.as_str()) {
+        if let Some(&target) = self.aliases.get(name.id.as_str()) {
             name.id = target.into();
         } else if !self.names.unbound(&name.id) {
             return None;

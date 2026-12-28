@@ -299,6 +299,14 @@ def aliases(tree: ast.Module) -> dict[str, ast.expr]:
     result = {}
     for item in tree.body:
         match item:
+            case ast.Import(names=names):
+                for name in names:
+                    if name.asname and name.name in (
+                        "builtins",
+                        "typing",
+                        "typing_extensions",
+                    ):
+                        result[name.asname] = ast.Name(id=name.name, ctx=ast.Load())
             case ast.ImportFrom(
                 module="typing" | "typing_extensions" | "collections.abc" | "builtins",
                 names=names,

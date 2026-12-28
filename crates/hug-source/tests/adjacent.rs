@@ -54,6 +54,19 @@ fn ambiguous_shadowed_or_incompatible_hints_cannot_validate_an_example() {
             "from builtins import float as Mass\nfloat = str\n{}",
             STUB.replace("float", "Mass")
         ),
+        format!(
+            "import other as t\n{}",
+            STUB.replace("bool", "t.Optional[bool]")
+        ),
+        format!(
+            "import typing as t\nt = other\n{}",
+            STUB.replace("bool", "t.Optional[bool]")
+        ),
+        format!(
+            "Mass = float\nMass = int\n{}",
+            STUB.replace("float", "Mass")
+        ),
+        format!("Mass = get_type()\n{}", STUB.replace("float", "Mass")),
         STUB.replace("bool", "int | None"),
         STUB.replace("bool", "bool | str"),
         format!("@wrap\n{STUB}"),

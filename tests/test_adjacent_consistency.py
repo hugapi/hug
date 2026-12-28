@@ -96,6 +96,41 @@ class AdjacentConsistency(unittest.TestCase):
 
         self.assertNotIn("Runtime signature differs", self.stderr)
 
+    def test_direct_and_qualified_aliases_share_the_same_description(self):
+        self.source.write_text(DOMESTIC)
+        for imports, weight, flag in (
+            ("import builtins as b\nimport typing as t", "b.float", "t.Optional[bool]"),
+            (
+                "import builtins\nimport typing",
+                "builtins.float",
+                "typing.Optional[bool]",
+            ),
+            ("Mass = float", "Mass", "bool | None"),
+            (
+                "from typing import TypeAlias\nMass: TypeAlias = float",
+                "Mass",
+                "None | bool",
+            ),
+        ):
+            with self.subTest(imports=imports):
+                (self.root / "imported").unlink(missing_ok=True)
+                self.stub.write_text(
+                    imports + "\n" + STUB.replace("float", weight).replace("bool", flag)
+                )
+                static, review = self.inspect()
+                self.assertEqual(review["diagnostics"], [])
+                self.assertEqual(
+                    [f["type"] for f in static["fields"]], ["float", "bool | None"]
+                )
+                self.assertEqual(len(static["examples"]["cases"]), 1)
+                self.assertEqual(
+                    self.command(
+                        "run", "quote", "10", "--no-international", machine=False
+                    ).strip(),
+                    "12.5",
+                )
+                self.assertNotIn("Runtime signature differs", self.stderr)
+
     def test_broken_stub_preserves_inline_and_default_evidence(self):
         self.source.write_text(
             QUOTE.replace("weight, international", "weight: float, international")

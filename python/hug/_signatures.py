@@ -121,6 +121,17 @@ def _annotation(expression, aliases, records):
         return records[expression.id]
     budget = 256
 
+    def qualified(node):
+        if isinstance(node, ast.Attribute) and isinstance(node.value, ast.Name):
+            module = aliases.get(node.value.id, node.value)
+            if isinstance(module, ast.Name) and module.id in (
+                "typing",
+                "typing_extensions",
+                "builtins",
+            ):
+                return node.attr
+        return None
+
     def convert(node, seen=frozenset()):
         # Even a short chain of pair aliases can expand exponentially.
         nonlocal budget
@@ -148,12 +159,8 @@ def _annotation(expression, aliases, records):
                 return int
             if name == "SupportsFloat":
                 return float
-        if (
-            isinstance(node, ast.Attribute)
-            and isinstance(node.value, ast.Name)
-            and node.value.id in ("typing", "typing_extensions", "builtins")
-        ):
-            return convert(ast.Name(id=node.attr, ctx=ast.Load()), seen)
+        if member := qualified(node):
+            return convert(ast.Name(id=member, ctx=ast.Load()), seen)
         if isinstance(node, ast.BinOp) and isinstance(node.op, ast.BitOr):
             left = convert(node.left, seen)
             right = convert(node.right, seen)
@@ -167,11 +174,7 @@ def _annotation(expression, aliases, records):
             base = node.value
             if isinstance(base, ast.Name) and base.id in aliases:
                 base = aliases[base.id]
-            name = (
-                ast.unparse(base)
-                .removeprefix("typing.")
-                .removeprefix("typing_extensions.")
-            )
+            name = qualified(base) or ast.unparse(base)
             items = (
                 node.slice.elts if isinstance(node.slice, ast.Tuple) else [node.slice]
             )
