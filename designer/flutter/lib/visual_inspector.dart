@@ -2,7 +2,7 @@ import 'dart:convert';
 
 import 'package:material_ui/material_ui.dart';
 
-import 'appearance.dart' show resolveAppearance;
+import 'visual_sources.dart' show resultKinds, resultRules, resultSources;
 import 'projection.dart';
 import 'reset_button.dart';
 import 'visual_palette.dart';
@@ -42,26 +42,6 @@ const _options = {
   },
   'companion': {'table': 'Table', 'cards': 'Cards', 'list': 'List'},
 };
-const _kinds = {
-  'auto': 'Automatic',
-  'table': 'Table',
-  'cards': 'Cards',
-  'list': 'List',
-  'grid': 'Grid',
-  'timeline': 'Timeline',
-  'calendar': 'Calendar',
-  'chart': 'Chart',
-  'summary': 'Summary',
-  'selection': 'Selection',
-  'custom': 'Custom',
-  'json': 'JSON',
-};
-
-Data _resultRules(Data presentation) => {
-  for (final key in _widths.keys)
-    if (presentation.containsKey(key)) key: presentation[key],
-  ...?presentation['targets'] as Data?,
-};
 
 /// A pane is a viewing context. Only an explicit edit action changes the
 /// inspector scope, even when the same result is selected in both panes.
@@ -82,21 +62,10 @@ class ResultScope extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    final rules = _resultRules(result['presentation'] as Data? ?? const {});
-    final source =
-        resolveAppearance([
-              {
-                'rules': {
-                  for (final entry in rules.entries)
-                    if (entry.value['kind'] != null)
-                      entry.key: <String, dynamic>{'owner': entry.key},
-                },
-              },
-            ], axes)['owner']
-            as String?;
+    final source = resultSources(result, axes)['kind']?.current;
     final display = source == null
         ? 'Automatic by default'
-        : '${_kinds[rules[source]['kind']]} · ${OutputTarget.label(source)}';
+        : '${resultKinds[source.value]} · ${OutputTarget.label(source.rule)}';
     return Padding(
       padding: const EdgeInsets.symmetric(horizontal: 8),
       child: Row(
@@ -516,7 +485,7 @@ class _ResultState extends State<_Result> {
   }
 
   Data get presentation => widget.result['presentation'] as Data? ?? const {};
-  Data get rules => _resultRules(presentation);
+  Data get rules => resultRules(presentation);
 
   @override
   void didUpdateWidget(_Result oldWidget) {
@@ -701,7 +670,7 @@ class _ResultState extends State<_Result> {
     final shared = width == 'shared';
     final fromShared = base.containsKey('kind');
     final inherit = fromShared
-        ? '${owner('kind')} · ${_kinds[base['kind']] ?? 'Check mapping'}'
+        ? '${owner('kind')} · ${resultKinds[base['kind']] ?? 'Check mapping'}'
         : 'Automatic';
     final columns = (widget.result['columns'] as List? ?? const [])
         .whereType<String>()
@@ -830,7 +799,7 @@ class _ResultState extends State<_Result> {
             (metric != null || kind == 'chart') &&
             !metrics.contains(metric) ||
         needsTitle && title == null ||
-        !_kinds.containsKey(kind) ||
+        !resultKinds.containsKey(kind) ||
         fields.isEmpty ||
         visible.length != fields.length ||
         !columns.containsAll(visible) ||
@@ -1077,7 +1046,7 @@ class _ResultState extends State<_Result> {
                     ),
                   Semantics(
                     liveRegion: true,
-                    child: origin('kind', _kinds[kind] ?? 'Check mapping'),
+                    child: origin('kind', resultKinds[kind] ?? 'Check mapping'),
                   ),
                   if (local.isNotEmpty)
                     Align(
@@ -1586,17 +1555,18 @@ class _Gallery extends StatelessWidget {
             ? Column(
                 spacing: 6,
                 children: [
-                  for (final item in _kinds.entries) tile(item.key, item.value),
+                  for (final item in resultKinds.entries)
+                    tile(item.key, item.value),
                 ],
               )
             : Column(
                 spacing: 6,
                 children: [
-                  for (var i = 0; i < _kinds.length; i += 3)
+                  for (var i = 0; i < resultKinds.length; i += 3)
                     Row(
                       spacing: 6,
                       children: [
-                        for (final item in _kinds.entries.skip(i).take(3))
+                        for (final item in resultKinds.entries.skip(i).take(3))
                           Expanded(child: tile(item.key, item.value)),
                       ],
                     ),

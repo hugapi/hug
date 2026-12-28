@@ -117,6 +117,17 @@ void main() {
       );
       expect(find.text('Cards · Narrow + iOS'), findsOneWidget);
       expect(find.text('Editing Narrow'), findsOneWidget);
+      await click(t, find.byTooltip('Preview 2 style sources'));
+      expect(find.text('Result view · Cards'), findsOneWidget);
+      expect(find.text('This result · narrow+ios'), findsOneWidget);
+      expect(
+        find.text('Inherits List from This result · narrow'),
+        findsOneWidget,
+      );
+      await click(t, find.text('Show all 3 result view sources'));
+      expect(find.text('Table from This result · shared'), findsOneWidget);
+      await click(t, find.text('Close'));
+      expect(find.text('Editing Narrow'), findsOneWidget);
       await click(t, find.text('Wide'));
       expect(find.text('Editing Wide'), findsOneWidget);
       expect(find.text('Edit Narrow result'), findsOneWidget);

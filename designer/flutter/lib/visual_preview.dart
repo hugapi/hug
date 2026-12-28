@@ -363,6 +363,8 @@ class _Pane extends StatelessWidget {
     }
     final values = traceSources(layers, options.axes);
     final field = canvas.selected?.split('/').elementAtOrNull(1);
+    final result = field == null ? chain?.last.node['result'] as Data? : null;
+    final mapping = result == null ? null : resultSources(result, options.axes);
     final placement = chain == null
         ? <String, SourceTrace>{}
         : placementSources(chain.last.node, options.axes);
@@ -458,6 +460,23 @@ class _Pane extends StatelessWidget {
                   style: Theme.of(context).textTheme.titleSmall,
                 ),
                 ...entries(inputNames, inputs),
+              ],
+              if (mapping != null && result != null) ...[
+                Text(
+                  'Result mapping',
+                  style: Theme.of(context).textTheme.titleSmall,
+                ),
+                if (result['view_source'] case final String source)
+                  Text('Uses the view from $source. Rows stay separate.'),
+                const Text(
+                  'Matching settings for this preview. Each view uses only the roles it supports.',
+                ),
+                if (!mapping.containsKey('kind'))
+                  const Text('Result view · Automatic by default'),
+                if (!mapping.containsKey('fields'))
+                  const Text('Field selection · All public columns'),
+                ...entries(resultNames, mapping),
+                const Divider(),
               ],
               if (placement.isNotEmpty) ...[
                 Text(

@@ -94,6 +94,50 @@ Future<void> menu(WidgetTester t, int pane, String label, String value) async {
 }
 
 void main() {
+  test('Linked results trace mappings by property without consulting rows', () {
+    final traces = resultSources(
+      {
+        'view_source': 'app.py:recent',
+        'rows': [
+          ['Private'],
+        ],
+        'presentation': {
+          'shared': {
+            'kind': 'table',
+            'fields': ['name', 'rate'],
+            'decimals': {'rate': 2},
+            'search': true,
+          },
+          'narrow': {'decimals': <String, dynamic>{}, 'search': false},
+          'targets': {
+            'narrow+web': {'kind': 'auto'},
+          },
+        },
+      },
+      {'narrow', 'web'},
+    );
+    expect(
+      traces.keys,
+      unorderedEquals(['kind', 'fields', 'decimals', 'search']),
+    );
+    expect(traces['kind']!.current.owner, 'app.py:recent');
+    expect(traces['kind']!.current.rule, 'narrow+web');
+    expect(traces['kind']!.inherited!.value, 'table');
+    expect(
+      sourceValue('fields', traces['fields']!.current.value),
+      'name, rate',
+    );
+    expect(
+      sourceValue('decimals', traces['decimals']!.current.value),
+      'Original numbers',
+    );
+    expect(
+      sourceValue('decimals', traces['decimals']!.inherited!.value),
+      'rate (2)',
+    );
+    expect(sourceValue('search', traces['search']!.current.value), 'No');
+  });
+
   testWidgets(
     'Repeated labels identify the exact winning and inherited layer',
     (t) async {

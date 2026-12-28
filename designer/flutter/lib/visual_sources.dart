@@ -69,6 +69,53 @@ Map<String, SourceTrace> traceSources(List<Data> layers, Set<String> axes) {
   return history.map((key, items) => MapEntry(key, SourceTrace(items)));
 }
 
+const resultKinds = {
+  'auto': 'Automatic',
+  'table': 'Table',
+  'cards': 'Cards',
+  'list': 'List',
+  'grid': 'Grid',
+  'timeline': 'Timeline',
+  'calendar': 'Calendar',
+  'chart': 'Chart',
+  'summary': 'Summary',
+  'selection': 'Selection',
+  'custom': 'Custom',
+  'json': 'JSON',
+};
+
+Data resultRules(Data presentation) => {
+  for (final key in ['shared', 'narrow', 'wide'])
+    if (presentation.containsKey(key)) key: presentation[key],
+  ...?presentation['targets'] as Data?,
+};
+
+const resultNames = {
+  'kind': 'Result view',
+  'fields': 'Field selection',
+  'title': 'Title field',
+  'subtitle': 'Subtitle field',
+  'time': 'Time field',
+  'clock': 'Time display',
+  'end': 'End field',
+  'metric': 'Metric field',
+  'badge': 'Badge field',
+  'group': 'Group field',
+  'icon': 'Result icon',
+  'format': 'Title format',
+  'companion': 'Companion view',
+  'decimals': 'Decimal places',
+  'search': 'Local search',
+};
+
+/// Follow presentation links only. Never inspect example or live rows.
+Map<String, SourceTrace> resultSources(Data result, Set<String> axes) {
+  final rules = resultRules(result['presentation'] as Data? ?? const {});
+  return traceSources([
+    {'scope': result['view_source'] ?? 'This result', 'rules': rules},
+  ], axes);
+}
+
 const styleNames = {
   'accent': 'Accent',
   'density': 'Density',
@@ -166,6 +213,12 @@ String sourceValue(String key, Object value) => switch (key) {
   'width' || 'height' => axisSummary(value),
   'scale' => '$value%',
   'spacing' || 'radius' || 'padding' || 'gap' => '$value px',
-  'visible' || 'wrap' => value == true ? 'Yes' : 'No',
+  'kind' || 'companion' => resultKinds[value] ?? 'Check mapping',
+  'fields' when value is List => value.join(', '),
+  'decimals' when value is Map =>
+    value.isEmpty
+        ? 'Original numbers'
+        : value.entries.map((e) => '${e.key} (${e.value})').join(', '),
+  'search' || 'visible' || 'wrap' => value == true ? 'Yes' : 'No',
   _ => value.toString(),
 };
