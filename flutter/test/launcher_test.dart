@@ -80,6 +80,9 @@ void main() {
                   'doc': 'Estimate cost.',
                   'origin': '${message["module"]}.$name',
                   'signature': '(distance: int)',
+                  'examples': [
+                    {'name': 'Nearby', 'inputs': '{"distance":12}'},
+                  ],
                   'fields': [
                     {
                       'name': 'distance',
@@ -254,15 +257,24 @@ void main() {
     await open(tester, 375);
     await tester.tap(find.byTooltip('Launcher'));
     await tester.pumpAndSettle();
-    await tap(tester, 'Current project and saved apps');
+    await tester.sendKeyDownEvent(LogicalKeyboardKey.controlLeft);
+    await tester.sendKeyEvent(LogicalKeyboardKey.keyF);
+    await tester.sendKeyUpEvent(LogicalKeyboardKey.controlLeft);
+    await tester.pumpAndSettle();
     final field = find.widgetWithText(TextField, 'Search current project');
     expect(tester.testTextInput.isVisible, isTrue);
     await tester.enterText(field, 'fare');
     await tester.testTextInput.receiveAction(TextInputAction.search);
     await tester.pumpAndSettle();
     expect(calls.last, {'action': 'launcher', 'query': 'fare'});
-    await tap(tester, 'ticket.fare');
+    await tester.sendKeyEvent(LogicalKeyboardKey.enter);
+    await tester.pumpAndSettle();
     expect(find.text('fare(distance: int)'), findsOneWidget);
+    final before = calls.length;
+    await tap(tester, 'Example inputs');
+    expect(find.text('{"distance":12}'), findsOneWidget);
+    expect(calls, hasLength(before));
+    await tap(tester, 'Example inputs');
     final copied = <String>[];
     final messenger = tester.binding.defaultBinaryMessenger;
     messenger.setMockMethodCallHandler(SystemChannels.platform, (call) async {

@@ -4,6 +4,7 @@ import hashlib
 import json
 import secrets
 import subprocess
+import sys
 from pathlib import Path
 
 from ._flutter_project import _catalog, catalog
@@ -50,22 +51,42 @@ def guide():
     return result
 
 
+def _examples(target):
+    # The same bounded, public input projection as the Flutter form. Never
+    # parse docstrings here or pass expected answers to the renderer.
+    cli = Path(sys.executable).with_name("hug")
+    raw = subprocess.check_output(
+        [cli, "inspect", target, "--json", "--form-examples"],
+        stdin=subprocess.DEVNULL,
+        stderr=subprocess.DEVNULL,
+        timeout=15,
+    )
+    info = json.loads(raw)
+    if info.get("target") != target or info.get("public") is not True:
+        raise ValueError
+    # Keep integer literals exact even on JavaScript clients.
+    return [
+        {"name": case["name"], "inputs": json.dumps(case["inputs"], ensure_ascii=False)}
+        for case in info.get("form_examples", [])
+    ]
+
+
 def _selection(module, name):
     """Describe only current picker entries. Never accept a filename or command."""
-    if not module or type(name) is not str:
+    if not module or (name != "" and not _public(name)):
         raise ValueError
     data = catalog(module, picker=True)
     selected = data["selected"]
     if selected["name"] != module:
         raise ValueError
-    revision = hashlib.sha256(json.dumps(data, sort_keys=True).encode()).hexdigest()
+    revision = hashlib.sha256(json.dumps(data, sort_keys=True).encode())
     calls = [entry for entry in data["callables"] if _public(entry["name"])]
     package = selected["kind"] in ("package", "namespace")
     parent = module if package else module.rpartition(".")[0]
     browse = "hug ui --project-browser ." + (f" --package {parent}" if parent else "")
     view = {
         "module": module,
-        "revision": revision,
+        "revision": revision.hexdigest(),
         "commands": {"Browse": browse},
         "warnings": data["warnings"],
     }
@@ -88,9 +109,18 @@ def _selection(module, name):
     if selected["kind"] == "source" and entry["origin"] == f"{module}.{name}":
         target = module.replace(".", "/") + f".py:{name}"
         commands = {"Inspect": f"hug inspect {target} --types"}
-        if not parent and any(
+        automatic = any(
             name in section["names"] for section in data.get("module_sections", [])
-        ):
+        )
+        if automatic:
+            examples = _examples(target)
+            if examples:
+                if catalog(module, picker=True) != data:
+                    raise ValueError
+                view["examples"] = examples
+                revision.update(json.dumps(examples, sort_keys=True).encode())
+                view["revision"] = revision.hexdigest()
+        if not parent and automatic:
             commands.update(
                 {
                     "Desktop": f"hug ui {target}",

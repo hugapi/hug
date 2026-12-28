@@ -175,3 +175,24 @@ def quote(weight: float, count: int = 1) -> float:
         self.assertEqual(saved, {"module": "math_sqrt", "name": draft["function"]})
         self.assertIn("fields", self.select(**saved))
         self.session.workspace.request.assert_not_called()
+
+    def test_preview_uses_only_checked_example_inputs(self):
+        source = Path("postage.py")
+        source.write_text('''open("imported", "w")
+def cost(weight: int):
+    """Estimate postage.
+    >>> cost(9007199254740993)
+    99998
+    """
+    open("ran", "w")
+    return weight
+''')
+        view = self.select("postage", "cost")
+        self.assertEqual(
+            view["examples"], [{"name": None, "inputs": '{"weight": 9007199254740993}'}]
+        )
+        self.assertNotIn("99998", str(view))
+        source.write_text(source.read_text().replace("weight", "password"))
+        self.assertFalse(self.select("postage", "cost").get("examples"))
+        self.assertFalse(Path("ran").exists())
+        self.assertFalse(Path("imported").exists())

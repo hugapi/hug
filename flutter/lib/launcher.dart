@@ -32,14 +32,27 @@ class _Launcher extends StatefulWidget {
 class _LauncherState extends State<_Launcher> {
   late ExplorerData guide = widget.guide;
   final search = TextEditingController();
+  final project = ExpansibleController();
+  final searchFocus = FocusNode();
+  final firstResult = FocusNode();
   ExplorerData? results;
   bool searching = false;
-  bool created = false;
+  ExplorerData? starter;
 
   @override
   void dispose() {
     search.dispose();
+    project.dispose();
+    searchFocus.dispose();
+    firstResult.dispose();
     super.dispose();
+  }
+
+  void _focusSearch() {
+    project.expand();
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      if (mounted) searchFocus.requestFocus();
+    });
   }
 
   Future<void> _find() async {
@@ -52,6 +65,13 @@ class _LauncherState extends State<_Launcher> {
       searching = false;
       if (query == search.text.trim()) results = reply;
     });
+    if (results?['matches'] case List hits when hits.isNotEmpty) {
+      WidgetsBinding.instance.addPostFrameCallback((_) {
+        if (mounted && project.isExpanded && results == reply) {
+          firstResult.requestFocus();
+        }
+      });
+    }
   }
 
   Future<void> _review(String module, [String name = '']) async {
@@ -67,7 +87,8 @@ class _LauncherState extends State<_Launcher> {
     if (mounted) setState(() => widget.remember(module.split('.').first));
   }
 
-  Widget _function(ExplorerData item) => ListTile(
+  Widget _function(ExplorerData item, {FocusNode? focus}) => ListTile(
+    focusNode: focus,
     title: Text('${item["module"]}.${item["name"]}'),
     subtitle: Text(item['doc'] ?? 'Saved this session'),
     onTap: () => _review(item['module'], item['name']),
@@ -106,8 +127,13 @@ class _LauncherState extends State<_Launcher> {
       saving = false;
       if (reply['saved'] case String file) {
         widget.remember(file.split('.').first);
-        created = true;
-        outcome = 'Saved $file in the launch folder.';
+        final saved = (guide['saved_functions'] as List?) ?? [];
+        starter = saved
+            .where((item) => '${item["module"]}.py' == file)
+            .firstOrNull;
+        outcome = starter == null
+            ? 'Saved $file. Check project visibility to find it in the launcher.'
+            : 'Saved $file in the launch folder.';
       } else {
         outcome = reply['error'] ?? 'Check the launch folder before retrying.';
       }
@@ -129,6 +155,8 @@ class _LauncherState extends State<_Launcher> {
       crossAxisAlignment: CrossAxisAlignment.stretch,
       children: [
         ExpansionTile(
+          controller: project,
+          childrenPadding: const EdgeInsets.only(top: 10),
           leading: const Icon(Icons.folder_open),
           title: const Text('Current project and saved apps'),
           children: [
@@ -138,6 +166,7 @@ class _LauncherState extends State<_Launcher> {
             else ...[
               TextField(
                 controller: search,
+                focusNode: searchFocus,
                 autofocus: true,
                 textInputAction: TextInputAction.search,
                 decoration: const InputDecoration(
@@ -157,9 +186,14 @@ class _LauncherState extends State<_Launcher> {
               if (results?['matches'] case List hits) ...[
                 Semantics(
                   liveRegion: true,
-                  child: Text('${hits.length} matching functions'),
+                  child: Text(
+                    hits.length == 1
+                        ? '1 matching function'
+                        : '${hits.length} matching functions',
+                  ),
                 ),
-                for (final hit in hits) _function(hit),
+                for (final (index, hit) in hits.indexed)
+                  _function(hit, focus: index == 0 ? firstResult : null),
                 if (results?['truncated'] == true)
                   const Text('More matches available. Refine your search.'),
                 if (results?['skipped'] != 0)
@@ -208,10 +242,10 @@ class _LauncherState extends State<_Launcher> {
               )
             else
               Semantics(liveRegion: true, child: widget.readable(outcome!)),
-            if (created)
+            if (starter case final item?)
               TextButton(
-                onPressed: () => _review('hello_hug', 'greet'),
-                child: const Text('Review greet'),
+                onPressed: () => _review(item['module'], item['name']),
+                child: Text('Review ${item["name"]}'),
               ),
           ],
         ),
@@ -225,70 +259,92 @@ class _LauncherState extends State<_Launcher> {
   }
 
   @override
-  Widget build(BuildContext context) => AlertDialog(
-    insetPadding: const EdgeInsets.all(12),
-    title: const Text('Launcher'),
-    content: SizedBox(
-      width: 500,
-      height: 540,
-      child: SingleChildScrollView(
-        child: Column(
-          children: [
-            ListTile(
-              leading: const Icon(Icons.local_library_outlined),
-              title: const Text('Python standard library'),
-              onTap: () => _open('stdlib'),
+  Widget build(BuildContext context) => CallbackShortcuts(
+    bindings: {
+      if (guide['projects'] case List items when items.isNotEmpty)
+        const SingleActivator(LogicalKeyboardKey.keyF, control: true):
+            _focusSearch,
+    },
+    child: AlertDialog(
+      insetPadding: const EdgeInsets.all(12),
+      title: Row(
+        children: [
+          const Expanded(child: Text('Launcher')),
+          if (guide['projects'] case List items when items.isNotEmpty)
+            IconButton(
+              autofocus: true,
+              tooltip: 'Find in project (Ctrl+F)',
+              icon: Icon(
+                Icons.search,
+                semanticLabel: kIsWeb ? null : 'Find in project',
+              ),
+              onPressed: _focusSearch,
             ),
-            ListTile(
-              leading: const Icon(Icons.inventory_2_outlined),
-              title: const Text('Installed packages'),
-              onTap: () => _open('packages'),
-            ),
-            if (guide['saved_functions'] case List saved when saved.isNotEmpty)
+        ],
+      ),
+      content: SizedBox(
+        width: 500,
+        height: 540,
+        child: SingleChildScrollView(
+          child: Column(
+            children: [
+              ListTile(
+                leading: const Icon(Icons.local_library_outlined),
+                title: const Text('Python standard library'),
+                onTap: () => _open('stdlib'),
+              ),
+              ListTile(
+                leading: const Icon(Icons.inventory_2_outlined),
+                title: const Text('Installed packages'),
+                onTap: () => _open('packages'),
+              ),
+              if (guide['saved_functions'] case List saved
+                  when saved.isNotEmpty)
+                ExpansionTile(
+                  leading: const Icon(Icons.bookmark_outline),
+                  title: const Text('Recently saved functions'),
+                  children: [for (final item in saved) _function(item)],
+                )
+              else
+                const SizedBox.shrink(),
               ExpansionTile(
-                leading: const Icon(Icons.bookmark_outline),
-                title: const Text('Recently saved functions'),
-                children: [for (final item in saved) _function(item)],
-              )
-            else
-              const SizedBox.shrink(),
-            ExpansionTile(
-              leading: const Icon(Icons.history),
-              title: const Text('Recent functions'),
-              children: [
-                if (widget.runs.isEmpty)
-                  const Text('No calls in this catalog yet.'),
-                for (final (module, member) in widget.runs)
-                  ListTile(
-                    title: Text('$module.$member'),
-                    onTap: () => _open('', module, member),
-                  ),
-              ],
-            ),
-            ExpansionTile(
-              leading: const Icon(Icons.lightbulb_outline),
-              title: const Text('Examples'),
-              children: [
-                const Text('Open an editable example without running it.'),
-                for (final (module, member, draft)
-                    in _LibraryExplorerState.examples)
-                  ListTile(
-                    title: Text('$module.$member'),
-                    onTap: () => _open('stdlib', module, member, draft),
-                  ),
-              ],
-            ),
-            _projects(guide),
-          ],
+                leading: const Icon(Icons.history),
+                title: const Text('Recent functions'),
+                children: [
+                  if (widget.runs.isEmpty)
+                    const Text('No calls in this catalog yet.'),
+                  for (final (module, member) in widget.runs)
+                    ListTile(
+                      title: Text('$module.$member'),
+                      onTap: () => _open('', module, member),
+                    ),
+                ],
+              ),
+              ExpansionTile(
+                leading: const Icon(Icons.lightbulb_outline),
+                title: const Text('Examples'),
+                children: [
+                  const Text('Open an editable example without running it.'),
+                  for (final (module, member, draft)
+                      in _LibraryExplorerState.examples)
+                    ListTile(
+                      title: Text('$module.$member'),
+                      onTap: () => _open('stdlib', module, member, draft),
+                    ),
+                ],
+              ),
+              _projects(guide),
+            ],
+          ),
         ),
       ),
+      actions: [
+        TextButton(
+          onPressed: () => Navigator.pop(context),
+          child: const Text('Close'),
+        ),
+      ],
     ),
-    actions: [
-      TextButton(
-        onPressed: () => Navigator.pop(context),
-        child: const Text('Close'),
-      ),
-    ],
   );
 }
 
@@ -402,6 +458,19 @@ class _ProjectReviewState extends State<_ProjectReview> {
             const Text('No inputs')
           else
             for (final field in fields) _field(field),
+        if (data['examples'] case List examples when examples.isNotEmpty)
+          ExpansionTile(
+            title: const Text('Example inputs'),
+            children: [
+              for (final example in examples)
+                ListTile(
+                  title: _readable(example['inputs']),
+                  subtitle: example['name'] == null
+                      ? null
+                      : Text(example['name']),
+                ),
+            ],
+          ),
       ],
       for (final warning in data['warnings']) Text(warning.toString()),
       const Divider(),
