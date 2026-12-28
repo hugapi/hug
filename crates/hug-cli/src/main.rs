@@ -552,7 +552,21 @@ fn dispatch() -> Result<u8, String> {
                     true
                 };
                 if library {
-                    let selected = library::select(&root, &target, library_root.as_deref())?;
+                    let selection = library::select(&root, &target, library_root.as_deref());
+                    // Route only unqualified browsing requests. A reviewed origin,
+                    // an explicit root or a local project always retains its host.
+                    if !explicit_library
+                        && review.is_none()
+                        && project_review.is_none()
+                        && types.is_empty()
+                        && (target == "stdlib"
+                            || selection.as_ref().is_ok_and(|s| s.kind() == "stdlib")
+                            || (selection.is_err() && flutter::standard_module(&target)?))
+                    {
+                        let options = env::args().skip(2).filter(|s| s != "--native");
+                        return flutter::launch(action == "web", options);
+                    }
+                    let selected = selection?;
                     if trust_library {
                         if let Some(expected) = &review {
                             selected.verify(expected)?;

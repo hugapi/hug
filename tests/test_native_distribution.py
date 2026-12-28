@@ -44,6 +44,7 @@ class NativeDistribution(unittest.TestCase):
         expected = {
             "app": "hug-flutter==0.1.0a1",
             "aws": "boto3[crt]<2,>=1.41",
+            "mcp": "mcp<2,>=1.30",
             "native": "PySide6-Essentials<7,>=6.8",
             "studio": "hug-studio==0.1.0a1",
             "scripts": "packaging>=24.2",
