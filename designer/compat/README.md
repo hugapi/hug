@@ -25,6 +25,9 @@ The confirmation patch makes the rehearsal wait for the enabled Save button
 after checking the review box. It changes only the Playwright driver.
 The defaults patch shows public field defaults in the inert Flutter preview.
 Missing or unsupported declarations still use labeled sample values.
+The [structured example guide](structured.md) explains how to keep an
+array or object assertion in a Core interface case. Studio now points to
+that editor and preserves the unsaved draft for reference.
 The two file checks catch older revisions. Only the installed tests
 establish behavior. Use new disposable environments, keeping the original
 pair available for rollback. Install both newly built wheels in each.
