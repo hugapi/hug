@@ -4,7 +4,7 @@ import subprocess
 import unittest
 from unittest.mock import patch
 
-from hug._explorer import Explorer, explorer_target
+from hug._explorer import Explorer, _control, explorer_target
 from hug._explorer_call import _present
 
 
@@ -35,6 +35,20 @@ class ExplorerTests(unittest.TestCase):
             self.describe("os")
             self.assertIn("error", self.run_form("os", "system", {}))
             launch.assert_not_called()
+
+    def test_union_controls_keep_outer_text_distinct_from_element_types(self):
+        for annotation, expected in [
+            ("str | Pattern[str]", "text"),
+            ("Union[float, str, tuple[int, ...]]", "text"),
+            ("list[bytes | str]", "json"),
+            ("Sequence[float | str]", "auto"),
+            ("Iterable[bytes] | None", "auto"),
+        ]:
+            with self.subTest(annotation):
+                self.assertEqual(
+                    _control({"kind": "POSITIONAL_ONLY", "annotation": annotation}),
+                    expected,
+                )
 
     def test_data_forms(self):
         for module, symbol, values, expected in [

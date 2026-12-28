@@ -96,6 +96,30 @@ def _choices(hint):
     return None
 
 
+def _alternatives(hint):
+    """Only outer union members describe alternatives for the whole input."""
+    if "[" not in hint:
+        return set(hint.split(" | "))
+    if "|" not in hint and not hint.startswith("Union["):
+        return {hint}
+    try:
+        todo = [ast.parse(hint, mode="eval").body]
+        names = set()
+        while todo:
+            match todo.pop():
+                case ast.BinOp(left, ast.BitOr(), right):
+                    todo.extend((left, right))
+                case ast.Subscript(ast.Name("Union"), ast.Tuple(items)):
+                    todo.extend(items)
+                case ast.Name(name):
+                    names.add(name)
+                case _:
+                    names.add(hint)
+        return names
+    except (SyntaxError, RecursionError, ValueError):
+        return {hint}
+
+
 def _control(field):
     if field["kind"] in ("VAR_POSITIONAL", "VAR_KEYWORD"):
         return "json"
@@ -106,7 +130,7 @@ def _control(field):
         return "json"
     # Nested aliases may mention buffers or strings without making the
     # entire argument a buffer. Keep mixed collection/scalar inputs editable.
-    alternatives = set(hint.split(" | ")) if "[" not in hint else {hint}
+    alternatives = _alternatives(hint)
     if hint.startswith(("Sequence[", "Iterable[", "Collection[")) and " | " not in hint:
         return "auto"
     if "str" in alternatives or hint in (
