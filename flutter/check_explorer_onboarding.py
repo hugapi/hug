@@ -1,6 +1,7 @@
 """Check the installed explorer's editable starters and explicit reuse on private displays."""
 
 import argparse
+import os
 import re
 import sys
 import tempfile
@@ -26,6 +27,25 @@ def check_native(hug):
             )
 
         wait(lambda: ui.find("frame", "Python libraries · Hug"), "Explorer title")
+        ui.enter("Search modules", "isleap")
+        ui.tap("button", "calendar.isleap")
+        ui.enter("year", "2024")
+        ui.tap("button", "Run")
+        wait(lambda: result("True"), "Search by member")
+        ui.tap("button", "Modules")
+        ui.tap("button", "Try statistics.mean")
+        wait(lambda: ui.value("data") == "[10, 20, 30]", "Mean starter")
+        ui.tap("button", "Edit as rows")
+        ui.enter("Item 2", "50")
+        ui.tap("button", "Cancel")
+        wait(lambda: ui.value("data") == "[10, 20, 30]", "Cancelled edit")
+        ui.tap("button", "Edit as rows")
+        ui.enter("Item 2", "50")
+        ui.tap("button", "Apply")
+        wait(lambda: ui.value("data") == "[10, 50, 30]", "Applied edit")
+        ui.tap("button", "Run")
+        wait(lambda: result("30"), "Mean after edit")
+        ui.tap("button", "Modules")
         ui.tap("button", "Try pathlib.PurePath")
         args = '["reports", "trial.csv"]'
         wait(lambda: ui.value("args") == args, "Editable starter")
@@ -51,12 +71,12 @@ def check_native(hug):
 
 def check_web(hug):
     from playwright.sync_api import expect, sync_playwright
-    from test_browser import click, frames, session
+    from test_browser import click, frames, session, type_in
 
     with (
         tempfile.TemporaryDirectory() as folder,
         sync_playwright() as driver,
-        driver.chromium.launch() as browser,
+        driver.chromium.launch(executable_path=os.environ.get("CHROME")) as browser,
         session(browser, [hug, "web"], folder, "stdlib", 1280) as (page, actions),
     ):
         errors = []
@@ -66,11 +86,38 @@ def check_web(hug):
         def editor(label):
             return page.get_by_role("textbox", name=label, exact=True)
 
+        type_in(page, "Search modules", "isleap")
+        page.get_by_role("button", name=re.compile("calendar.isleap")).dispatch_event(
+            "click"
+        )
+        expect(editor("year")).to_be_attached()
+        assert actions == ["open", "describe"]
+        click(page, "Modules")
+        click(page, "Try statistics.mean")
+        expect(editor("data")).to_have_value("[10, 20, 30]")
+        click(page, "Edit as rows")
+        expect(editor("Item 1")).to_be_focused()
+        frames(page)
+        type_in(page, "Item 2", "50")
+        click(page, "Cancel")
+        expect(editor("data")).to_have_value("[10, 20, 30]")
+        click(page, "Edit as rows")
+        expect(editor("Item 1")).to_be_focused()
+        frames(page)
+        type_in(page, "Item 2", "50")
+        click(page, "Apply")
+        expect(editor("data")).to_have_value("[10, 50, 30]")
+        assert actions == ["open", "describe", "describe"]
+        click(page, "Run")
+        expect(page.get_by_role("group", name="Result\n30")).to_be_attached()
+        assert actions == ["open", "describe", "describe", "run"]
+        click(page, "Modules")
+        baseline = len(actions)
         click(page, "Try pathlib.PurePath")
         expect(editor("args")).to_have_value('["reports", "trial.csv"]')
         click(page, "Check JSON for args")
         expect(page.get_by_text(re.compile("Valid JSON syntax"))).to_be_attached()
-        assert actions == ["open", "describe"]
+        assert actions[baseline:] == ["describe"]
         click(page, "Run")
         expect(
             page.get_by_role("group", name="Result\nreports/trial.csv")
@@ -82,7 +129,7 @@ def check_web(hug):
             "click"
         )
         expect(editor("new.args")).to_have_value('["reports", "trial.csv"]')
-        assert actions == ["open", "describe", "run"]
+        assert actions[baseline:] == ["describe", "run"]
         click(page, "Run")
         expect(page.get_by_role("group", name="Result\n.csv")).to_be_attached()
         click(page, "Keep result text")
@@ -100,7 +147,7 @@ def check_web(hug):
         expect(editor("iterable")).to_have_value(".csv")
         click(page, "Forget result from pathlib.PurePath.suffix")
         expect(editor("iterable")).to_have_value(".csv")
-        assert actions == ["open", "describe", "run", "run", "describe"], actions
+        assert actions[baseline:] == ["describe", "run", "run", "describe"], actions
         assert not errors, errors
         print(
             "Editable starters, JSON check, member selection and explicit reuse passed"

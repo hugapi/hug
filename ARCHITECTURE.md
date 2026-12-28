@@ -23,7 +23,9 @@ for measurements. Record behavior changes with a focused example and a failing t
 
 The project reader resolves local code first. The file catalog retains
 its versioned source protocol, review identifiers and explicit search
-roots. `hug library MODULE --forms` and `hug.library.forms` expose the
+roots through `hug library MODULE --source-only` and `hug.library.browse`.
+For installed and standard modules, `hug library MODULE` and
+`hug.library.forms` expose the
 interpreter explorer for static declarations, including stubs and public
 re-exports. An ambiguous origin cannot trigger fallback to a different
 module. A missing file-catalog entry can be checked against the interpreter
@@ -37,6 +39,12 @@ worker. Serving one library operation requires a separate exposure choice.
 The worker checks the selected origin and reviewed declarations, verifies
 the live binding and signature, then returns a bounded preview. A process
 timeout limits waiting. It cannot undo effects or sandbox trusted code.
+
+An installed [TypedDict input](docs/typed-dict-inputs.md) with a complete
+supported declaration carries a checked key description. HTTP and MCP
+project the same JSON Schema. The explorer validates supplied keys before
+invocation. An incomplete result is a preview locally. Services return a
+fixed error identifying the completed call and warn against replay.
 
 The application owns persistent state. Explorers retain editable constructor
 inputs in their own window and reconstruct a receiver for each method.

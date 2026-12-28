@@ -50,6 +50,17 @@ like a number, use a quoted JSON string in an automatic field. Leave
 optional inputs blank for Python defaults. A method constructs a new
 object on every run using the fields prefixed with `new.`.
 
+## Edit a list without retyping it
+
+Choose **Try statistics.mean** in Flutter and open **Edit as rows**.
+Change the second item from 20 to 50. **Cancel** keeps the original
+field. Repeat the change, choose **Apply** and check `[10, 50, 30]`.
+Choose **Run** to get **30**. You can also start a list of words
+without typing quotes or enter one JSON key and value per row.
+The row editor supports up to 50 entries. Edit larger inputs directly.
+A row can contain a nested value. Check duplicate object keys before
+running, since a downstream decoder may reject them or keep just one.
+
 ## What the results establish
 
 The catalog uses interpreter metadata, source and [offline stubs](type-stubs.md).

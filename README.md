@@ -27,7 +27,7 @@ limits, including modules unavailable on this platform. See the
 
 For a guided run, start with [the first five minutes](docs/first-minutes.md).
 To build a picker, use [the explorer catalog](docs/library-api.md) from
-Python or run `hug library statistics --forms`.
+Python or run `hug library statistics`.
 
 ## Start with a library
 
@@ -46,6 +46,11 @@ hug adapt idna.encode --bytes ascii --preview
 Imports and calls can run code with your account permissions. A local
 call grants no permission to serve a library to other callers. See
 [explicit selection](docs/commands.md#hug-serve) for HTTP and MCP.
+
+To review conversions in a terminal, try `hug adapt idna.encode --guide`.
+Choose **edit**, keep the input defaults, leave JSON names blank and choose
+**Bytes as ASCII**. Review the Python and type **save** to create a local file.
+Add `--design` to open the new file in Studio after saving.
 
 [Save the wrapper](docs/adapt.md) as ordinary Python, edit its fields in
 [Studio](docs/studio-compatibility.md), then [author an example](docs/example-authoring.md)
@@ -144,8 +149,8 @@ In an empty directory, try `hug ui calendar` or `hug web calendar`.
 Find `isleap`, review where the module came from and choose an integer
 for `year`. Loading the module can run Python, so check the origin before
 you approve the import. Submit 2024, then 2025. Expect True, then False.
-Use `hug library calendar.isleap` for a source-only look at the same
-function. See [using an existing library](docs/library-api.md).
+Use `hug library calendar.isleap` to read its declaration without importing it.
+Use `--source-only` for the original version 1 file catalog. See [using an existing library](docs/library-api.md).
 
 ## Keep an example with the function
 

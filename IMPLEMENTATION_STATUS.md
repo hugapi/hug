@@ -2,7 +2,11 @@
 
 **28 December 2026 · [Python ecosystem milestone](ECOSYSTEM.md).**
 The installed-library explorer, form catalog, terminal and Flutter hosts
-share static descriptions. The [public interface runner](docs/fixtures.md)
+share static descriptions. Try `hug library statistics.mean --only`
+or [review input and result conversions](docs/adapt.md) with
+`hug adapt idna.encode --guide`. The [TypedDict input contract](docs/typed-dict-inputs.md)
+includes object schemas for explicitly selected HTTP and MCP operations.
+The [public interface runner](docs/fixtures.md)
 can replay selected return assertions. The local beta upgrade has been
 rehearsed in isolation. See the milestone for the tested build scope.
 

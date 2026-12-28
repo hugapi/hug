@@ -78,3 +78,78 @@ a fresh receiver snapshot makes the effect visible alongside the Python
 return value. No object survives the worker. Local type declarations can
 describe a [public class alias](docs/installed-aliases.md). Date and
 decimal wrappers include the relevant conversion code as ordinary Python.
+
+## Second completeness review
+
+The second independent review found that discovery through the default
+library command still missed 30 of 54 targets. Eight calls ran before
+returning a generic service error. Editing generated wrappers required
+guessing conversion flags. Leading trust options failed. The shipping
+fixture selected only three adapters. The review also requested another
+pass over unreviewed standard operations and the separate Studio pin.
+
+In the 5597b63f wheel, all 54 default library lookups and all 54
+declaration comparisons succeeded. Of the 54, 51 produced direct results
+in the CLI, PTY and both Flutter session adapters. HTTP and MCP each
+returned 43 complete results. The eight incomplete results now report
+that execution occurred and warn against retrying. Untrusted calls
+succeeded zero times. The version 1 file catalog remains available through
+`--source-only` and `hug.library.browse`. The third-party cases without
+an eligible direct form were Pint's Unit, msgpack's Packer and Pydantic's
+SecretStr. See [aliases and local stubs](docs/installed-aliases.md).
+
+The same wheel generated 51 default drafts. After source review, 26
+returned a CLI result and 21 matched the independent expectation. The
+28 additional drafts with explicit conversion flags matched all 28.
+Together that covers 49 distinct targets. All 54 hand-written controls
+passed all seven adapter checks. A conversion can run methods or expose
+fields. Leave it to the author. A later build added `hug adapt --guide`
+for interactive choices and `--design` for direct Studio editing.
+
+### Standard operations on CPython 3.12.16
+
+The 9c5275a1 build located 653 of 664 module entries. The inventory
+accounted for all 301 top-level names. The same 119 of 121 frozen direct
+examples passed, with the two deliberate refusals above. An additional
+89 reviewed family cases, 14 numeric conversions and nine refusal cases
+passed separately. Different exercises can cover the same callable.
+
+| Measure | Source | With stubs |
+| --- | ---: | ---: |
+| Callable paths | 11,453 | 16,729 |
+| Resolved signatures | 10,794 | 15,701 |
+| Signatures with some types | 175 | 12,926 |
+| Suggested forms | 10,794 | 15,189 |
+| Enabled forms | 688 | 1,348 |
+| Modules with enabled forms | 116 | 145 |
+
+Enabled forms comprise 581 functions, 72 constructors, 665 instance
+methods, 19 class methods and 11 static methods. The follow-up review
+added 71 data functions, two constructors and 22 methods. Another 76
+explicit property reads are outside the callable counts. Of the remaining
+paths, 1,028 lack signatures, 512 require other Python objects, 156 have
+declaration restrictions and 13,685 lack execution review.
+
+Reaching 2,000 requires 652 more callable paths. Of the unreviewed
+operations, 7,547 methods have a disabled constructor and only 23 have
+an enabled constructor. The largest families include 2,828 turtle demo
+paths and 1,957 Tk paths. A scalar argument does not establish that a
+call is an in-memory transformation. For example, 187 functions under
+os alone remain outside the review. Preserve the terminal, file and
+network boundaries and test additional operations with deliberate inputs.
+
+### Product checks
+
+The 9c5275a1 pair passed 230 Flutter tests. Installed Linux and Chromium
+clients found a leap-year function by its member name, cancelled and
+applied a list edit, and returned 30 for the changed mean. Three terminal
+guide sessions generated working IDNA, NumPy and pandas applications.
+A separate installed Studio session changed the label to Domain without
+altering the generated IDNA source. The saved function returned
+`xn--bcher-kva.org` for `bücher.org`.
+
+The 5597b63f base suite caught a missing help hint for an unknown module.
+The next revision restored the hint and passed the 57 focused checks.
+Keep the Studio reader separately pinned while snapshot and responsive
+block semantics differ. The tested legacy repair patches remain in the
+compatibility kit and do not change the installed Studio binary.
