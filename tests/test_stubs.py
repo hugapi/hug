@@ -1,0 +1,262 @@
+"""Static discovery and trusted reflection share declarations without executing them."""
+
+import calendar
+import importlib.util
+import inspect
+import json
+import math
+import os
+import sys
+import tempfile
+import unittest
+from pathlib import Path
+from typing import Annotated, Literal
+from unittest.mock import patch
+
+from hug import _stubs
+from hug._signatures import resolve, signature
+
+
+class StubTests(unittest.TestCase):
+    def setUp(self):
+        self.root = Path(self.enterContext(tempfile.TemporaryDirectory()))
+        self.enterContext(patch.dict(os.environ, HUG_STUB_PATH=""))
+        self.enterContext(patch.object(sys, "path", [str(self.root), *sys.path]))
+
+    def write(self, path, text=""):
+        result = self.root / path
+        result.parent.mkdir(parents=True, exist_ok=True)
+        result.write_text(text, encoding="utf-8")
+        return result
+
+    def load(self, source, stub, filename="shipping.py", module="_hug_target"):
+        path = self.write(filename, source)
+        self.write(path.with_suffix(".pyi"), stub)
+        spec = importlib.util.spec_from_file_location(module, path)
+        obj = importlib.util.module_from_spec(spec)
+        self.enterContext(patch.dict(sys.modules, {module: obj}))
+        spec.loader.exec_module(obj)
+        return obj
+
+    def test_shipping_from_adjacent_stub(self):
+        obj = self.load(
+            "def calculate_shipping(weight, international=False):\n"
+            "    return weight * (4.50 if international else 1.25)\n",
+            "def calculate_shipping(weight: float, international: bool = ...) -> float: ...",
+        )
+        fn = obj.calculate_shipping
+        sig, info = resolve(fn)
+        self.assertEqual(
+            str(sig), "(weight: float, international: bool = False) -> float"
+        )
+        self.assertEqual(
+            info["annotations"],
+            dict.fromkeys(("weight", "international", "return"), "adjacent"),
+        )
+        self.assertEqual(info["diagnostics"], [])
+        self.assertEqual(fn.__annotations__, {})
+        self.assertEqual(fn(*sig.bind(10).args), 12.5)
+
+    def test_package_and_partial_stub_distribution(self):
+        obj = self.load(
+            "def price(n): ...",
+            "def price(n: int): ...",
+            "stockitem/__init__.py",
+            "stockitem",
+        )
+        self.write("stockitem/py.typed")
+        self.assertIs(signature(obj.price).parameters["n"].annotation, int)
+        stub = self.write(
+            "elsewhere/stockitem-stubs/__init__.pyi", "def price(n: float): ..."
+        )
+        sys.path.append(str(stub.parent.parent))
+        self.assertEqual(_stubs.find_stub("stockitem"), stub)
+        sig, info = resolve(obj.price)
+        self.assertEqual(info["source"], "stub-package")
+        self.assertIs(sig.parameters["n"].annotation, float)
+        sub = self.write("stockitem/detail.pyi")
+        self.assertIsNone(_stubs.find_stub("stockitem.detail"))
+        self.write("elsewhere/stockitem-stubs/py.typed", "partial\n")
+        self.assertEqual(_stubs.find_stub("stockitem.detail"), sub)
+        own = self.write("elsewhere/stockitem-stubs/detail.pyi")
+        self.assertEqual(_stubs.find_stub("stockitem.detail"), own)
+
+    def test_static_discovery_never_imports_packages_or_runs_guard(self):
+        sentinel = self.root / "ran"
+        poison = f"open({str(sentinel)!r}, 'w')"
+        self.write("forbidden_pkg/__init__.py", poison)
+        self.write("forbidden_pkg/order.py", poison)
+        path = self.write(
+            "forbidden_pkg/order.pyi",
+            f"if {poison}:\n    def bad(x: str): ...\nelse:\n    def bad(x: float): ...\n"
+            "def ok(y: int): ...\n",
+        )
+        self.assertEqual(_stubs.find_stub("forbidden_pkg.order"), path)
+        tree = _stubs.parse_stub(path)
+        self.assertEqual(_stubs.overloads(tree, "bad"), ())
+        self.assertEqual(_stubs.alternatives(tree, "ok"), ["(y: int)"])
+        self.assertFalse(sentinel.exists())
+        self.assertNotIn("forbidden_pkg", sys.modules)
+        for name in ("../order", ".order", "", "a..b", "/tmp/order"):
+            self.assertIsNone(_stubs.find_stub(name))
+
+    def test_conditional_methods_and_version_ranges(self):
+        path = self.write(
+            "example.pyi",
+            """
+class A:
+    if sys.version_info[:2] >= (3, 12):
+        if sys.platform == "win32":
+            def f(self, a: int): ...
+        elif os.name == "posix":
+            def f(self, a: str): ...
+    else:
+        def f(self, a: bytes): ...
+""",
+        )
+        for platform, version, kind in (
+            ("linux", (3, 11), "bytes"),
+            ("linux", (3, 12), "str"),
+            ("win32", (3, 12), "int"),
+        ):
+            with (
+                patch.object(sys, "platform", platform),
+                patch.object(sys, "version_info", version),
+                patch.object(_stubs.os, "name", "posix"),
+            ):
+                self.assertEqual(
+                    _stubs.alternatives(_stubs.parse_stub(path), "A.f"),
+                    [f"(self, a: {kind})"],
+                )
+                self.assertEqual(
+                    _stubs._supported("sys._monitoring"), version >= (3, 12)
+                )
+
+    def test_compiled_extension_filename_and_shadowing(self):
+        stub = self.write("native_demo.pyi")
+        origin = self.root / "native_demo.cpython-312-x86_64-linux-gnu.so"
+        self.assertEqual(_stubs.find_stub("native_demo", origin), stub)
+        self.assertIsNone(_stubs.find_stub("math", self.root / "math.py"))
+
+    def test_offline_typeshed(self):
+        with patch.object(sys, "path", []):
+            sig, info = resolve(math.sqrt)
+            self.assertEqual(info["source"], "typeshed")
+            self.assertIn("_SupportsFloatOrIndex", info["overloads"][0])
+            self.assertEqual(str(sig), "(x: float, /) -> float")
+            self.assertEqual(
+                signature(calendar.monthrange).return_annotation, tuple[int, int]
+            )
+            self.assertTrue(_stubs.find_stub("xml.etree.ElementTree").is_file())
+            self.assertIs(signature(math.factorial).return_annotation, int)
+            with self.assertRaises(TypeError):
+                sig.bind(x=4)
+
+    def test_override_root_keeps_inline_and_runtime_defaults(self):
+        fn = self.load(
+            "def quote(x: int, y=3): ...", "def quote(x: int, y: str = ...): ..."
+        ).quote
+        self.write(
+            "types/shipping.pyi", "def quote(x: str, y: int = 456789) -> bool: ..."
+        )
+        os.environ["HUG_STUB_PATH"] = os.pathsep.join(
+            (str(self.root / "missing"), str(self.root / "types"))
+        )
+        sig, info = resolve(fn)
+        self.assertEqual(str(sig), "(x: int, y: int = 3) -> bool")
+        self.assertEqual(
+            info["annotations"], {"x": "inline", "y": "override", "return": "override"}
+        )
+        self.assertIn("inline", info["diagnostics"][0])
+        self.assertNotIn("456789", json.dumps(info))
+
+    def test_overloads_only_fill_shared_fields(self):
+        fn = self.load(
+            "def parse(data, *, limit): ...",
+            """
+@overload
+def parse(data: bytes, *, limit: int) -> int: ...
+@overload
+def parse(data: str, *, limit: int) -> str: ...
+""",
+        ).parse
+        sig, info = resolve(fn)
+        self.assertEqual(str(sig), "(data, *, limit: int)")
+        self.assertEqual(len(info["overloads"]), 2)
+        self.assertIn("bytes", info["overloads"][0])
+        self.assertIn("str", info["overloads"][1])
+        self.assertEqual(len(info["diagnostics"]), 2)
+
+    def test_incompatible_and_invalid_stubs_preserve_real_binding(self):
+        fn = self.load("def parse(data, *, limit): ...", "").parse
+        for stub in (
+            "def parse(data: str, *, n: int): ...",
+            "def parse(data: str, limit: int): ...",
+            "def parse(data: str, *, limit: int = ...): ...",
+            "def parse(",
+            "def other(): ...",
+        ):
+            with self.subTest(stub=stub):
+                self.write("shipping.pyi", stub)
+                sig, info = resolve(fn)
+                self.assertEqual(sig, inspect.signature(fn))
+                self.assertTrue(info["diagnostics"])
+
+    def test_no_expression_execution_and_private_annotations(self):
+        sentinel = self.root / "ran"
+        obj = self.load(
+            "def parse(data, _private): raise AssertionError",
+            f"""
+import imaginary_module
+def parse(data: open({str(sentinel)!r}, 'w'), _private: int) -> list[Missing]: ...
+""",
+        )
+        sig, info = resolve(obj.parse)
+        self.assertEqual(str(sig), "(data, _private)")
+        self.assertEqual(len(info["diagnostics"]), 2)
+        self.assertFalse(sentinel.exists())
+        self.assertNotIn("imaginary_module", sys.modules)
+
+    def test_aliases_nested_collections_and_variadics(self):
+        fn = self.load(
+            "def transform(item, /, *extras, mode, **config): ...",
+            """
+from typing import Optional as Maybe
+Rows: TypeAlias = list[dict[str, tuple[int, ...]]]
+def transform(item: "Rows", /, *extras: set[int], mode: Literal["a", "b"], **config: Maybe[bool]) -> Annotated[str, "label"]: ...
+""",
+        ).transform
+        sig = signature(fn)
+        self.assertEqual(
+            sig.parameters["item"].annotation, list[dict[str, tuple[int, ...]]]
+        )
+        self.assertEqual(sig.parameters["extras"].annotation, set[int])
+        self.assertEqual(sig.parameters["mode"].annotation, Literal["a", "b"])
+        self.assertEqual(sig.parameters["config"].annotation, bool | None)
+        self.assertEqual(sig.return_annotation, Annotated[str, "label"])
+
+    def test_constructors_and_methods(self):
+        cls = self.load(
+            """
+class Reader:
+    def __init__(self, count): pass
+    def read(self, count): pass
+    @classmethod
+    def build(cls, count): pass
+    @staticmethod
+    def write(count): pass
+""",
+            """
+class Reader:
+    def __init__(self, count: int) -> None: ...
+    def read(self, count: int): ...
+    @classmethod
+    def build(cls, count: int): ...
+    @staticmethod
+    def write(count: int): ...
+""",
+        ).Reader
+        for fn in (cls, cls.read, cls(1).read, cls.build, cls.write):
+            with self.subTest(fn=fn):
+                self.assertIs(signature(fn).parameters["count"].annotation, int)
+        self.assertIs(signature(cls).return_annotation, inspect.Signature.empty)
