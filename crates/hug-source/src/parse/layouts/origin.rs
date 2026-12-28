@@ -33,6 +33,7 @@ fn reserved(stem: &str) -> bool {
     ];
     const WORKER: &[&str] = &[
         "annotationlib",
+        "ast",
         "asyncio",
         "collections",
         "contextlib",
@@ -46,6 +47,7 @@ fn reserved(stem: &str) -> bool {
         "inspect",
         "json",
         "math",
+        "operator",
         "pathlib",
         "threading",
         "types",
