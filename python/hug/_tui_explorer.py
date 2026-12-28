@@ -30,6 +30,7 @@ class Library:
             raise ValueError(error)
         self.external = inventory.get("external", False)
         self.modules = {m["name"]: m for m in inventory["modules"]}
+        self.reviewed = inventory.get("reviewed", {})
         self.history = []
         self.recent = []
         self.last = None
@@ -78,6 +79,16 @@ class Library:
         else:
             self.open_symbol(item)
         self.focus = True
+
+    def lookup(self, s, module, symbol):
+        self.choose(s, self.modules[module], True)
+        if symbol in self.symbols:
+            self.history.append((self.module, "", 0, 0))
+            self.open_symbol(self.symbols[symbol])
+        else:
+            self.notice = (
+                self.notice or f"No declaration for {symbol} on this interpreter."
+            )
 
     def back(self, s):
         if not self.module:
@@ -443,6 +454,24 @@ class Library:
                 if item["reason"]:
                     label += "  ·  browse only"
                 s.button(label, self.choose, s, item, module)
+        if not name and len(query) >= 2:
+            matches = [
+                (module, symbol)
+                for module, hints in self.reviewed.items()
+                for symbol in hints
+                if query in symbol.casefold()
+                or query == f"{module}.{symbol}".casefold()
+            ]
+            if matches:
+                s.heading(
+                    f"Reviewed names · check availability on open · {len(matches)}"
+                )
+                self.first(s)
+                for module, symbol in sorted(
+                    matches, key=lambda pair: pair[1].casefold() != query
+                ):
+                    s.button(f"{module}.{symbol}", self.lookup, s, module, symbol)
+                return
         if not modules and not symbols:
             s.paragraph(
                 "No matches. Press f to change the filter."

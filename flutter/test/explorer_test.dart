@@ -38,6 +38,10 @@ void main() {
               return {
                 'explorer': <String, dynamic>{
                   'external': external,
+                  if (!external)
+                    'reviewed': {
+                      'pkg.math': ['sqrt', 'obsolete'],
+                    },
                   'module': direct ? 'pkg.math' : '',
                   'symbol': direct ? 'sqrt' : '',
                   'modules': [
@@ -224,6 +228,21 @@ void main() {
     );
     await tester.pumpAndSettle();
   }
+
+  testWidgets('root search opens a reviewed declaration without a call', (
+    tester,
+  ) async {
+    await open(tester);
+    await tester.enterText(find.byType(TextField).first, 'SQRT');
+    await tester.pumpAndSettle();
+    expect(find.text('pkg.math.sqrt'), findsOneWidget);
+    expect(calls.length, 1);
+    await tester.tap(find.text('pkg.math.sqrt'));
+    await tester.pumpAndSettle();
+    expect(find.text('Run'), findsOneWidget);
+    expect(calls.last, {'action': 'describe', 'module': 'pkg.math'});
+    expect(calls.length, 2);
+  });
 
   testWidgets(
     'search and package traversal are inert, unsupported items explain why',

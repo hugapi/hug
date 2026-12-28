@@ -360,9 +360,12 @@ class Explorer:
         if not isinstance(message, dict):
             raise TypeError("Choose an explorer action.")
         if message == {"action": "inventory"}:
+            from ._eligibility import reviewed_names
+
             self.current = None
             return {
                 "modules": list(self.modules.values()),
+                "reviewed": {} if self.external else reviewed_names(self.modules),
                 "external": self.external,
                 "module": self.module,
                 "symbol": self.symbol,

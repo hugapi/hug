@@ -503,6 +503,23 @@ class _LibraryExplorerState extends State<LibraryExplorer> {
       return name.startsWith(prefix) &&
           !name.substring(prefix.length).contains('.');
     }).toList();
+    if (library && query.length >= 2 && kind == null) {
+      final hints = widget.inventory['reviewed'] as Map? ?? {};
+      for (final entry in hints.entries) {
+        for (final member in (entry.value as List).cast<String>()) {
+          final target = '${entry.key}.$member';
+          if (member.toLowerCase().contains(query) ||
+              target.toLowerCase() == query) {
+            items.add({
+              'name': target,
+              'kind': 'Check declaration',
+              'module': entry.key,
+              'member': member,
+            });
+          }
+        }
+      }
+    }
     if (query.isNotEmpty) {
       int rank(String name) => name == query
           ? 0
@@ -510,11 +527,17 @@ class _LibraryExplorerState extends State<LibraryExplorer> {
           ? 1
           : 2;
       items.sort((a, b) {
-        final x = (a['name'] as String).toLowerCase();
-        final y = (b['name'] as String).toLowerCase();
-        return rank(x).compareTo(rank(y)) != 0
-            ? rank(x).compareTo(rank(y))
-            : x.compareTo(y);
+        // Keep module navigation stable when a function has the same name.
+        if (a.containsKey('member') != b.containsKey('member')) {
+          return a.containsKey('member') ? 1 : -1;
+        }
+        final x = ((a['member'] ?? a['name']) as String).toLowerCase();
+        final y = ((b['member'] ?? b['name']) as String).toLowerCase();
+        final order = rank(x).compareTo(rank(y));
+        if (order != 0) return order;
+        return (a['name'] as String).toLowerCase().compareTo(
+          (b['name'] as String).toLowerCase(),
+        );
       });
     } else if (library) {
       // Lead with public modules, keeping interpreter internals discoverable.
@@ -544,7 +567,10 @@ class _LibraryExplorerState extends State<LibraryExplorer> {
             _focus(moduleSearch);
           });
         } else {
-          _describe(item['name']);
+          _describe(
+            item['module'] ?? item['name'],
+            initial: item['member'] ?? '',
+          );
         }
       } else {
         setState(() => _select(item));
@@ -649,7 +675,10 @@ class _LibraryExplorerState extends State<LibraryExplorer> {
             container: true,
             child: Text(
               library
-                  ? "${items.length} module${items.length == 1 ? '' : 's'}"
+                  ? query.length >= 2 &&
+                            items.any((item) => item['member'] != null)
+                        ? "${items.length} matches · check availability on open"
+                        : "${items.length} module${items.length == 1 ? '' : 's'}"
                   : "${module!['name']}  ·  ${items.length} symbol${items.length == 1 ? '' : 's'}",
               style: Theme.of(context).textTheme.labelLarge,
             ),

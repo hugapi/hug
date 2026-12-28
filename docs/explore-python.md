@@ -17,6 +17,19 @@ For direct access use `hug ui math.sqrt` or `hug web calendar`. To inspect
 without opening an application, use `hug inspect math.sqrt --types`.
 For the terminal see [keyboard instructions](terminal-explorer.md).
 
+## Find an operation without its module name
+
+At the top level of the standard library, search for `isleap` or
+`most_common`. In the terminal, press **f** to filter, type the name and
+press Enter. Matching modules appear first. Starting with two characters,
+Hug also searches reviewed operation names. Choose `calendar.isleap`
+to inspect the declaration, then supply a year and choose **Run**.
+
+These names are shortcuts, not an inventory of every function. Availability
+depends on the interpreter and its declarations. Opening a match reads
+the selected module without importing it or executing the operation.
+Browse a particular module to see its other declarations.
+
 ## Try another module
 
 | Selection | Values to enter | Expected result |

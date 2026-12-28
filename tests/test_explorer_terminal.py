@@ -8,6 +8,27 @@ from hug._tui_explorer import Library
 
 
 class TerminalExplorer(unittest.TestCase):
+    def test_root_lookup_opens_a_fresh_declaration_only(self):
+        view = Library(Explorer())
+        screen = Mock(index=3, top=0, rows=[])
+        view.query = "isleap"
+        view.render(screen)
+        screen.button.assert_any_call(
+            "calendar.isleap", view.lookup, screen, "calendar", "isleap"
+        )
+        view.lookup(screen, "calendar", "isleap")
+        self.assertEqual(view.title, "calendar.isleap")
+        self.assertEqual(view.reply, {})
+        view.back(screen)
+        self.assertEqual(view.title, "calendar")
+        view.back(screen)
+        self.assertIsNone(view.module)
+        self.assertEqual(view.query, "isleap")
+        view.lookup(screen, "calendar", "obsolete")
+        self.assertIsNone(view.symbol)
+        self.assertIn("No declaration", view.notice)
+        screen.confirm.assert_not_called()
+
     def test_receiver_and_recent(self):
         view = Library(Explorer("datetime.date"))
         screen = Mock()

@@ -510,6 +510,15 @@ def receiver_result(module, name):
     return None
 
 
+def reviewed_names(modules):
+    """Search hints only. The selected interpreter must still describe each name."""
+    hints = {}
+    for module, name in sorted(_REVIEWED):
+        if module in modules and modules[module]["available"]:
+            hints.setdefault(module, []).append(name)
+    return hints
+
+
 def permitted(module, name):
     """Only a reviewed module and exact public operation can be selected."""
     return (
