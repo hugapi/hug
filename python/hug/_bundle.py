@@ -16,6 +16,10 @@ from . import _standalone
 
 _LIMIT = 2 * 1024 * 1024
 _FORMAT = "hug-source-1"
+_LAUNCH_USAGE = (
+    "launch [web|flutter-web|ui|tui|run] [arguments] or "
+    "launch test (--example NAME | --interfaces [--plan])"
+)
 _IDENTIFIER = r"[A-Za-z_][A-Za-z_0-9]*"
 _TARGET = re.compile(rf"({_IDENTIFIER})\.py(?::({_IDENTIFIER}))?")
 _FILE = re.compile(
@@ -223,7 +227,7 @@ case "$mode" in
             exec {hug} test {shlex.quote(target)} "$@"
         fi
         echo 'Use launch test --example NAME or launch test --interfaces [--plan]' >&2; exit 2 ;;
-    *) echo 'Use launch [web|flutter-web|ui|tui|run] [arguments] or launch test (--example NAME | --interfaces [--plan])' >&2; exit 2 ;;
+    *) echo {shlex.quote("Use " + _LAUNCH_USAGE)} >&2; exit 2 ;;
 esac
 """
 
@@ -244,7 +248,7 @@ def _install(args):
                     {
                         "source": bundle,
                         "wheels_sha256": _standalone.inventory(wheels),
-                        "launch": "launch [web|flutter-web|ui|tui|run] or launch test --example NAME",
+                        "launch": _LAUNCH_USAGE,
                     },
                     indent=2,
                 )

@@ -72,6 +72,8 @@ class Standalone(unittest.TestCase):
         inspected = self.command(*args, "--inspect", helper=True)
         self.assertEqual(inspected, self.command(*args, "--inspect"))
         info = json.loads(inspected)
+        self.assertIn("--interfaces [--plan]", info["launch"])
+        self.assertIn("--example NAME", info["launch"])
         self.assertEqual(
             info["wheels_sha256"],
             {self.wheel.name: hashlib.sha256(self.wheel.read_bytes()).hexdigest()},
@@ -140,6 +142,18 @@ class Standalone(unittest.TestCase):
         )
         self.command("install", self.bundle, "--accept-wheels", helper=True)
         installed = self.root / "greet"
+        usage = json.loads(
+            self.command("install", self.bundle, "--inspect", helper=True)
+        )["launch"]
+        denied = subprocess.run(
+            [installed / "launch", "unknown"],
+            capture_output=True,
+            check=False,
+            text=True,
+            timeout=5,
+        )
+        self.assertEqual(denied.returncode, 2)
+        self.assertEqual(denied.stderr.strip(), "Use " + usage)
         self.assertFalse((installed / "imported").exists())
         output = subprocess.check_output(
             [installed / "launch", "run"],
