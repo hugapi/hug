@@ -297,6 +297,13 @@ def alternatives(tree: ast.Module, qualname: str) -> list[str]:
 def aliases(tree: ast.Module) -> dict[str, ast.expr]:
     """Local type aliases and renamed typing imports, without following imports."""
     result = {}
+    ambiguous = set()
+
+    def bind(name, value):
+        if name in result:
+            ambiguous.add(name)
+        result[name] = value
+
     for item in tree.body:
         match item:
             case ast.Import(names=names):
@@ -306,23 +313,28 @@ def aliases(tree: ast.Module) -> dict[str, ast.expr]:
                         "typing",
                         "typing_extensions",
                     ):
-                        result[name.asname] = ast.Name(id=name.name, ctx=ast.Load())
+                        bind(name.asname, ast.Name(id=name.name, ctx=ast.Load()))
             case ast.ImportFrom(
                 module="typing" | "typing_extensions" | "collections.abc" | "builtins",
                 names=names,
+                level=0,
             ):
                 for name in names:
                     if name.asname and name.asname != name.name:
-                        result[name.asname] = ast.Name(id=name.name, ctx=ast.Load())
+                        bind(name.asname, ast.Name(id=name.name, ctx=ast.Load()))
             case ast.Assign(targets=[ast.Name(name)], value=value):
-                result[name] = value
+                bind(name, value)
             case ast.AnnAssign(
                 target=ast.Name(name), annotation=annotation, value=value
             ) if value and ast.unparse(annotation).split(".")[-1] == "TypeAlias":
-                result[name] = value
+                bind(name, value)
             case _:
                 if hasattr(ast, "TypeAlias") and isinstance(item, ast.TypeAlias):
-                    result[item.name.id] = item.value
+                    bind(item.name.id, item.value)
+    # An active stub can still contain conflicting declarations. Never
+    # pick the last one merely because the parser encountered it last.
+    for name in ambiguous:
+        del result[name]
     return result
 
 

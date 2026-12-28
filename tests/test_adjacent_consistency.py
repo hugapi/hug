@@ -131,6 +131,23 @@ class AdjacentConsistency(unittest.TestCase):
                 )
                 self.assertNotIn("Runtime signature differs", self.stderr)
 
+    def test_relative_or_rebound_builtin_alias_never_supplies_weight(self):
+        self.source.write_text(
+            'from pathlib import Path\ndef quote(weight):\n    Path("called").touch()\n    return weight\n'
+        )
+        for imports in (
+            "from .builtins import float as Mass",
+            "from builtins import float as Mass\nMass = str",
+            "Mass = int\nMass = float",
+        ):
+            with self.subTest(imports=imports):
+                self.stub.write_text(imports + "\ndef quote(weight: Mass): ...")
+                static, review = self.inspect()
+                self.assertIsNone(static["fields"][0]["control"])
+                self.assertTrue(review["diagnostics"])
+                self.command("run", "quote", "10", machine=False, status=2)
+                self.assertFalse((self.root / "called").exists())
+
     def test_broken_stub_preserves_inline_and_default_evidence(self):
         self.source.write_text(
             QUOTE.replace("weight, international", "weight: float, international")
