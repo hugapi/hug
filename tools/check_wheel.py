@@ -311,6 +311,7 @@ def sdist_sources(checkout: Path) -> set[Path]:
             "benchmarks/ecosystem/*.json",
             "benchmarks/ecosystem/*.json.gz",
             "benchmarks/stdlib.py",
+            "benchmarks/stdlib_families.py",
             "benchmarks/stdlib.md",
             "flutter/web/install/icon-192.png",
             "flutter/web/install/icon-512.png",

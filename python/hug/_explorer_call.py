@@ -178,6 +178,8 @@ _TEXT_TYPES = (
     ("pathlib", "PureWindowsPath"),
     ("packaging.version", "Version"),
     ("babel.core", "Locale"),
+    ("pydantic.networks", "HttpUrl"),
+    ("pydantic.networks", "AnyUrl"),
     ("pandas", "Timestamp"),
     ("pendulum.date", "Date"),
     ("pendulum.datetime", "DateTime"),

@@ -16,11 +16,11 @@ from ._library_cli import describe
 from ._signatures import _hide_default
 
 
-def _shapes(node):
+def _shapes(node, variables):
     # Look only at the outer collection. A union in the item annotation
     # does not make the parameter itself a union.
     if isinstance(node, ast.BinOp) and isinstance(node.op, ast.BitOr):
-        return _shapes(node.left) | _shapes(node.right)
+        return _shapes(node.left, variables) | _shapes(node.right, variables)
     head = node.value if isinstance(node, ast.Subscript) else node
     name = head.id if isinstance(head, ast.Name) else getattr(head, "attr", None)
     if name in {"dict", "Dict", "Mapping", "MutableMapping"}:
@@ -32,7 +32,7 @@ def _shapes(node):
         if (
             item is None
             or isinstance(item, ast.Name)
-            and (item.id in {"str", "Any", "object", "T"} or item.id.startswith("_T"))
+            and item.id in {"str", "Any", "object", *variables}
         ):
             return {list | str}
         return {list}
@@ -49,7 +49,9 @@ def _operand(field):
     if field["control"] not in {"auto", "json"}:
         return None
     try:
-        shapes = _shapes(ast.parse(_hint(field), mode="eval").body)
+        shapes = _shapes(
+            ast.parse(_hint(field), mode="eval").body, field.get("type_variables", ())
+        )
     except (SyntaxError, ValueError, RecursionError):
         return object
     if object in shapes:

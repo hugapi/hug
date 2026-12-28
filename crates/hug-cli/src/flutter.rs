@@ -38,23 +38,17 @@ pub(super) fn launch(browser: bool, options: impl Iterator<Item = String>) -> Re
     super::launch(cmd, options)
 }
 
-/// Built-ins and compiled libraries may have no source catalog. Ask only for
-/// interpreter metadata, without loading site packages or the target.
-pub(super) fn standard_module(target: &str) -> Result<bool, String> {
+/// Re-exports and extensions can be missing in the file-only catalog.
+/// Use the explorer's static resolution without running site hooks.
+pub(super) fn explorer_module(target: &str) -> Result<bool, String> {
     if !target
         .split('.')
         .all(hug_source::library::public_identifier)
     {
         return Ok(false);
     }
-    let output = Command::new(super::interpreter()?)
-        .args([
-            "-I",
-            "-S",
-            "-c",
-            "import sys; sys.exit(sys.argv[1] not in sys.stdlib_module_names)",
-        ])
-        .arg(target.split('.').next().unwrap_or_default())
+    let output = super::catalog(&super::interpreter()?, "hug._installed")
+        .arg(target)
         .output()
         .map_err(|e| e.to_string())?;
     Ok(output.status.success())

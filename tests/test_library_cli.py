@@ -120,8 +120,18 @@ class Sensitive(_Private): pass
             self.assertFalse((self.cwd / "called").exists())
         self.assertEqual(
             self.cli("run", "deferredkit.Link", "--trust-library", "value").strip(),
-            "value",
+            "<Link>",
         )
+        self.assertTrue((self.cwd / "called").exists())
+
+    def test_renderer_selection_matches_static_reexports_before_import(self):
+        for command in ("ui", "web"):
+            with self.subTest(command):
+                error = self.cli(command, "samplekit.twice", status=2)
+                self.assertIn("Flutter client missing", error)
+                self.assertFalse((self.cwd / "imported").exists())
+                error = self.cli(command, "samplekit.ghost", status=2)
+                self.assertNotIn("Flutter client missing", error)
 
     def test_static_and_denied_are_inert(self):
         form = json.loads(self.cli("inspect", "samplekit.twice", "--json"))

@@ -639,7 +639,7 @@ fn dispatch() -> Result<u8, String> {
                                 .as_ref()
                                 .is_ok_and(|s| matches!(s.kind(), "stdlib" | "installed"))
                             || (selection.as_ref().is_err_and(|e| e == library::NOT_FOUND)
-                                && flutter::standard_module(&target)?))
+                                && flutter::explorer_module(&target)?))
                     {
                         let options = env::args().skip(2).filter(|s| s != "--native");
                         return flutter::launch(action == "web", options);

@@ -111,6 +111,8 @@ def _alternatives(hint):
                     todo.extend((left, right))
                 case ast.Subscript(ast.Name("Union"), ast.Tuple(items)):
                     todo.extend(items)
+                case ast.Subscript(ast.Name(name), _):
+                    names.add(name + "[]")
                 case ast.Name(name):
                     names.add(name)
                 case _:
@@ -132,6 +134,18 @@ def _control(field):
     # entire argument a buffer. Keep mixed collection/scalar inputs editable.
     alternatives = _alternatives(hint)
     if hint.startswith(("Sequence[", "Iterable[", "Collection[")) and " | " not in hint:
+        return "auto"
+    if "str" in alternatives and alternatives.intersection(
+        {
+            "Mapping[]",
+            "dict[]",
+            "list[]",
+            "Dict[]",
+            "List[]",
+            "Sequence[]",
+            "Iterable[]",
+        }
+    ):
         return "auto"
     if "str" in alternatives or hint in (
         "AnyStr",

@@ -545,3 +545,18 @@ def _protect(tree, blocked):
 
     for node in tree.body:
         check(node)
+
+
+if __name__ == "__main__":
+    # Called only when the file-only catalog found no match. Do not
+    # reinterpret ambiguity or failed project selection as an import.
+    target = sys.argv[1]
+    if target.partition(".")[0] not in sys.stdlib_module_names:
+        try:
+            module, symbol = resolve(target)
+            if symbol and not any(
+                item["name"] == symbol for item in describe(module)["symbols"]
+            ):
+                sys.exit(1)
+        except (OSError, ValueError, RecursionError):
+            sys.exit(1)
