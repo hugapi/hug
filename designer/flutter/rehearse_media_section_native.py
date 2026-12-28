@@ -145,14 +145,46 @@ def desktop(launcher):
                 tap("Undo")
                 assert approve(saved) == SOURCE
                 check(SOURCE)
+                tap("Redo")
+                assert approve(SOURCE) == saved
+                check(saved)
             except Exception:
                 print(names()[-2400:], flush=True)
                 raise
             close_window(pid)
             assert child.wait(timeout=10) == 0
-        check(SOURCE)
+        check(saved)
+        os.chdir(ROOT)
+        with running(launcher.with_name("app-only"), "hug", "ui", source.name) as child:
+            os.chdir(tmp)
+            app = controls("org.hugapi.hug_flutter")
+
+            def visible(label):
+                return any(label == n.get_name() for n in app.nodes())
+
+            try:
+                wait(lambda: visible("Floor plan"), "Live image alternative")
+                assert select.select([fd], [], [], 0)[0], "App did not open the image"
+                assert (ROOT / "imported").exists()
+                app.tap("button", "View tools")
+                wait(
+                    lambda: visible("Tools") and not visible("Floor plan"),
+                    "Destination",
+                )
+                app.tap("button", "Back")
+                wait(lambda: visible("Floor plan"), "Return to map")
+            except Exception:
+                print(
+                    [(n.get_role_name(), n.get_name()) for n in app.nodes()], flush=True
+                )
+                raise
+            pid = next(app.nodes()).get_process_id()
+            time.sleep(0.8)
+            close_window(pid)
+            assert child.wait(timeout=10) == 0
+        assert source.read_bytes() == saved
     print(
-        "Shared media extracted, previewed at both sizes, undone byte-for-byte. No imports or image access."
+        "No project import or image read through extraction, preview, undo and redo. Independent app rendered the map, opened tools and returned."
     )
 
 

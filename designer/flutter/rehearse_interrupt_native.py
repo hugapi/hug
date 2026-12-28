@@ -126,6 +126,7 @@ def sandbox(launcher, projects, *, scenario="interrupt", chromium=None):
     }:
         mounts.extend(["--ro-bind", HERE / script, f"/trial/{script}"])
     if scenario in {
+        "media_section",
         "combined",
         "geometry",
         "resize",
