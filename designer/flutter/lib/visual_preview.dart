@@ -448,6 +448,11 @@ class _Pane extends StatelessWidget {
   Widget build(BuildContext context) {
     final colors = Theme.of(context).colorScheme;
     final device = options.device;
+    final zoomLabel = expand != null
+        ? 'Expand $label'
+        : options.actual
+        ? 'Fit $label to width'
+        : '$label at actual size';
     return Material(
       shape: RoundedRectangleBorder(
         borderRadius: BorderRadius.circular(14),
@@ -498,11 +503,7 @@ class _Pane extends StatelessWidget {
                   ),
                 ),
                 IconButton(
-                  tooltip: expand != null
-                      ? 'Expand $label'
-                      : options.actual
-                      ? 'Fit $label to width'
-                      : '$label at actual size',
+                  tooltip: zoomLabel,
                   onPressed:
                       expand ??
                       () => change(() => options.actual = !options.actual),
@@ -510,6 +511,7 @@ class _Pane extends StatelessWidget {
                     expand == null && options.actual
                         ? Icons.zoom_out
                         : Icons.zoom_in,
+                    semanticLabel: kIsWeb ? null : zoomLabel,
                   ),
                 ),
                 PopupMenuButton<_Scene>(

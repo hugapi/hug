@@ -578,6 +578,24 @@ void main() {
     expect(host.moves, isEmpty);
   });
 
+  testWidgets('Native zoom names follow the pane and current scale', (t) async {
+    final host = _Host();
+    await host.show(t);
+    Finder named(String label) =>
+        find.byWidgetPredicate((w) => w is Icon && w.semanticLabel == label);
+    await t.tap(named('Expand Preview 1'));
+    await t.pumpAndSettle();
+    await t.tap(named('Preview 1 at actual size'));
+    await t.pumpAndSettle();
+    await t.tap(named('Fit Preview 1 to width'));
+    await t.pumpAndSettle();
+    await t.tap(find.text('Compare sizes'));
+    await t.pumpAndSettle();
+    expect(named('Expand Preview 2'), findsOneWidget);
+    expect(host.moves, isEmpty);
+    expect(host.selected, isNull);
+  });
+
   testWidgets('A sidebar keeps introductory text with its tool in both panes', (
     t,
   ) async {

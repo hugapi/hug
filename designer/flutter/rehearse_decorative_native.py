@@ -50,6 +50,13 @@ def exercise(ui, wait):
     ):
         assert ui.find("button", "Select " + name), name
     assert "Star icon icon" in text() and "Before details spacer" in text()
+    tap("Expand Preview 1")
+    tap("Preview 1 at actual size")
+    tap("Select Star icon")
+    assert "activities.py › Workshop › Star icon" in text()
+    tap("Fit Preview 1 to width")
+    tap("Compare sizes")
+    wait(lambda: ui.find("button", "Preview 2 style sources"), "Restored comparison")
     tap("Select Star icon")
     assert "activities.py › Workshop › Star icon" in text()
     tap("Preview 2 style sources")
