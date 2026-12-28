@@ -20,6 +20,15 @@ class _InvalidEntry implements Exception {
   final String label, message;
 }
 
+typedef _Draft = ({
+  Map<String, String> values,
+  Set<String> inputs,
+  Set<String> omitted,
+  String conversion,
+  bool requiredOnly,
+  bool plainText,
+});
+
 class _AdaptationState extends State<_Adaptation> {
   static const choices = {
     '': 'Generated default',
@@ -48,7 +57,8 @@ class _AdaptationState extends State<_Adaptation> {
   final output = GlobalKey();
   final scroll = ScrollController();
   int revision = 0;
-  VoidCallback? undo;
+  _Draft? reviewed, previous, next;
+  String? typing;
 
   String get target => "${widget.module}.${widget.form['name']}";
   String get filename => '${target.replaceAll('.', '_')}.py';
@@ -106,31 +116,53 @@ class _AdaptationState extends State<_Adaptation> {
     yield 'text';
   }
 
-  // Keep one local undo point. Restoring choices never removes a saved file.
-  void _remember() {
-    final previous = Map.of(values);
-    final json = Set.of(inputs), hidden = Set.of(omitted);
-    final result = conversion, required = requiredOnly, text = plainText;
-    undo = () {
-      setState(() {
-        values
-          ..clear()
-          ..addAll(previous);
-        inputs
-          ..clear()
-          ..addAll(json);
-        omitted
-          ..clear()
-          ..addAll(hidden);
-        conversion = result;
-        requiredOnly = required;
-        plainText = text;
-        invalid = null;
-        error = null;
-        revision++;
-        undo = null;
-      });
-    };
+  // Draft history contains only author choices, never source or save tokens.
+  _Draft _snapshot() => (
+    values: Map.of(values),
+    inputs: Set.of(inputs),
+    omitted: Set.of(omitted),
+    conversion: conversion,
+    requiredOnly: requiredOnly,
+    plainText: plainText,
+  );
+
+  void _change(VoidCallback edit, {String? field}) {
+    // Let the text field handle subsequent keystrokes without rebuilding the page.
+    if (field != null && field == typing) {
+      edit();
+      return;
+    }
+    setState(() {
+      previous = _snapshot();
+      typing = field;
+      next = null;
+      edit();
+    });
+  }
+
+  void _restore(_Draft draft, {bool redo = false}) {
+    setState(() {
+      final current = _snapshot();
+      previous = redo ? current : null;
+      next = redo ? null : current;
+      if (draft == reviewed) reviewed = null;
+      typing = null;
+      values
+        ..clear()
+        ..addAll(draft.values);
+      inputs
+        ..clear()
+        ..addAll(draft.inputs);
+      omitted
+        ..clear()
+        ..addAll(draft.omitted);
+      conversion = draft.conversion;
+      requiredOnly = draft.requiredOnly;
+      plainText = draft.plainText;
+      invalid = null;
+      error = null;
+      revision++;
+    });
   }
 
   bool get includeExample =>
@@ -211,6 +243,7 @@ class _AdaptationState extends State<_Adaptation> {
     if (busy) return;
     setState(() {
       busy = true;
+      typing = null;
       invalid = null;
       // A failed recheck must not leave a previous copy looking current.
       if (reopen) preview = null;
@@ -250,6 +283,7 @@ class _AdaptationState extends State<_Adaptation> {
       if (response['error'] case String message) {
         error = message;
       } else if (save) {
+        reviewed = previous = next = null;
         receipt = response;
         preview = null;
       } else {
@@ -297,10 +331,10 @@ class _AdaptationState extends State<_Adaptation> {
           errorText: invalid?.label == label ? invalid?.message : null,
           errorMaxLines: 5,
         ),
-        onChanged: (text) {
+        onChanged: (text) => _change(() {
           values[label] = text;
-          if (invalid?.label == label) setState(() => invalid = null);
-        },
+          if (invalid?.label == label) invalid = null;
+        }, field: label),
       );
 
   Widget _parameter(ExplorerData field) {
@@ -322,7 +356,7 @@ class _AdaptationState extends State<_Adaptation> {
             value: visible,
             onChanged: busy
                 ? null
-                : (show) => setState(() {
+                : (show) => _change(() {
                     if (show!) {
                       omitted.remove(name);
                     } else {
@@ -346,7 +380,7 @@ class _AdaptationState extends State<_Adaptation> {
 
   void _editChoices() {
     setState(() {
-      _remember();
+      reviewed = _snapshot();
       scroll.jumpTo(0);
       preview = null;
       error = null;
@@ -385,7 +419,28 @@ class _AdaptationState extends State<_Adaptation> {
           icon: Icon(Icons.arrow_back, semanticLabel: kIsWeb ? null : back),
           onPressed: () => Navigator.maybePop(context),
         ),
+        titleTextStyle: MediaQuery.sizeOf(context).width < 360
+            ? theme.titleMedium
+            : null,
         title: const Text('Adapt as Python'),
+        actions: [
+          if (preview == null && saved == null) ...[
+            IconButton(
+              tooltip: 'Undo last change',
+              icon: const Icon(Icons.undo),
+              onPressed: busy || previous == null
+                  ? null
+                  : () => _restore(previous!),
+            ),
+            IconButton(
+              tooltip: 'Redo last change',
+              icon: const Icon(Icons.redo),
+              onPressed: busy || next == null
+                  ? null
+                  : () => _restore(next!, redo: true),
+            ),
+          ],
+        ],
       ),
       body: SafeArea(
         child: SingleChildScrollView(
@@ -403,10 +458,10 @@ class _AdaptationState extends State<_Adaptation> {
                     style: theme.titleMedium,
                   ),
                   if (preview == null && saved == null) ...[
-                    if (undo != null)
+                    if (reviewed != null)
                       TextButton.icon(
-                        onPressed: busy ? null : undo,
-                        icon: const Icon(Icons.undo),
+                        onPressed: busy ? null : () => _restore(reviewed!),
+                        icon: const Icon(Icons.restore),
                         label: const Text('Undo edits'),
                       ),
                     if (!form['name'].contains('.'))
@@ -444,7 +499,7 @@ class _AdaptationState extends State<_Adaptation> {
                         value: requiredOnly,
                         onChanged: busy
                             ? null
-                            : (value) => setState(() {
+                            : (value) => _change(() {
                                 requiredOnly = value!;
                                 if (requiredOnly) {
                                   inputs.removeWhere(
@@ -495,7 +550,7 @@ class _AdaptationState extends State<_Adaptation> {
                                 selected: inputs.contains(field['name']),
                                 onSelected: busy
                                     ? null
-                                    : (enabled) => setState(() {
+                                    : (enabled) => _change(() {
                                         if (enabled) {
                                           inputs.add(field['name']);
                                         } else {
@@ -523,7 +578,7 @@ class _AdaptationState extends State<_Adaptation> {
                         ],
                         onChanged: busy
                             ? null
-                            : (value) => setState(() => conversion = value!),
+                            : (value) => _change(() => conversion = value!),
                       ),
                       if (conversion == 'columns' || conversion == 'records')
                         Text(
@@ -556,7 +611,7 @@ class _AdaptationState extends State<_Adaptation> {
                           value: plainText,
                           onChanged: busy
                               ? null
-                              : (value) => setState(() {
+                              : (value) => _change(() {
                                   plainText = value!;
                                   if (invalid?.label == 'Expected result') {
                                     invalid = null;
