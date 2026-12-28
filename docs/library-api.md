@@ -120,6 +120,36 @@ code. Keep the reviewed catalog on the server and use session-local selection
 IDs. Render names and documentation as text. `browse` only returns metadata.
 It grants no authority to import, invoke, register or publish a function.
 
+## Add suggestions to an untyped library
+
+Suppose an installed package defines `parcel.quote(weight, international=False)`
+in `parcel/__init__.py`. You can leave its implementation alone. Install a
+stub distribution containing `parcel-stubs/__init__.pyi` in the same Python
+environment as Hug. For a package you maintain, you can also put
+`__init__.pyi` next to `__init__.py`, or pair `rates.py` with `rates.pyi`.
+
+```python
+def quote(weight: float, international: bool = ...) -> float: ...
+```
+
+Open `hug ui parcel.quote` or `hug web parcel.quote`. The Flutter library
+picker shows the stub signature and suggests `float` for weight and `bool`
+for international. Choose both types and review the import before opening
+the form. You can choose `int` for weight instead. The live function must
+still accept the chosen types and defaults. Only submitting calls it.
+
+The picker reads files without importing the target. It checks the public
+name and then the defining function for re-exports. A partial stub package
+can fall back to an adjacent file for a missing module. Parameter names,
+order, positional and keyword binding, required inputs and async status
+must match. When overloads disagree on a type, the picker shows the
+alternatives and leaves that stub suggestion out. Source annotations take
+precedence. A changed stub requires a fresh review.
+
+These extra suggestions belong to the reviewed Flutter picker. The
+`browse()` catalog and explicit `bind()` arguments keep their existing
+contracts. A stub cannot grant permission to import or call a function.
+
 ## Use a reviewed function in a page
 
 After checking the library and trusting its code, import one function in

@@ -1,10 +1,14 @@
 """Static library browsing and separately reviewed transitions to Python."""
 
+import ast
+import hashlib
 import secrets
 import subprocess
 import threading
+from dataclasses import dataclass
 from pathlib import Path
 
+from . import _stubs
 from ._flutter_project import _catalog, reviewed_library
 from ._library import _TYPES, _public
 from ._signatures import _hide_default
@@ -15,13 +19,94 @@ _UNAVAILABLE = (
 )
 
 
-def _details(entry, receipt):
+@dataclass(frozen=True)
+class _Stub:
+    path: Path
+    digest: bytes
+    display: str
+    hints: dict[str, str]
+
+
+def _scalar(expr, aliases):
+    if isinstance(expr, ast.Name):
+        expr = aliases.get(expr.id, expr)
+    if isinstance(expr, ast.Name) and expr.id in _TYPES:
+        return expr.id
+    if (
+        isinstance(expr, ast.Constant)
+        and type(expr.value) is str
+        and expr.value in _TYPES
+    ):
+        return expr.value
+    return None
+
+
+def _source(root, module):
+    base = root.joinpath(*module.split("."))
+    package = base / "__init__.py"
+    return package if package.is_file() else base.with_suffix(".py")
+
+
+def _shape(node):
+    return [
+        (name, kind, optional) for name, kind, optional, _ in _stubs.parameters(node)
+    ]
+
+
+def _stub_review(root, target, origin):
+    """Keep the evidence in the server-side review. Never load the library."""
+    module, name = origin.rsplit(".", 1)
+    source = _source(root, module)
+    if not source.is_file():
+        return None
+    # An exported name can have a public contract of its own.
+    for selection in dict.fromkeys((target, origin)):
+        public, member = selection.rsplit(".", 1)
+        path = _stubs.find_stub(public, _source(root, public))
+        if not path:
+            continue
+        if path.is_symlink() or path.stat().st_size > 2 * 1024 * 1024:
+            raise ValueError
+        digest = hashlib.sha256(path.read_bytes()).digest()
+        tree = _stubs.parse_stub(path)
+        declarations = _stubs.overloads(tree, member)
+        if not declarations:
+            continue
+        label = _stubs.provenance(path)
+        # The public catalog can omit private parameters and async status.
+        # Compare the complete definitions before suggesting any field.
+        (definition,) = _stubs.overloads(
+            ast.parse(source.read_text(encoding="utf-8-sig")), name
+        )
+        shape = _shape(definition)
+        if any(not _public(key) or _hide_default(key) for key, _, _ in shape):
+            return None
+        if any(
+            type(node) is not type(definition) or _shape(node) != shape
+            for node in declarations
+        ):
+            return _Stub(
+                path, digest, f"{label} signature differs. Using source only.", {}
+            )
+
+        display = " or ".join(_stubs.alternatives(tree, member))
+        hints = {}
+        aliases = _stubs.aliases(tree)
+        for group in zip(*map(_stubs.parameters, declarations)):
+            kinds = {_scalar(expr, aliases) for _, _, _, expr in group}
+            if len(kinds) == 1 and None not in kinds:
+                hints[group[0][0]] = kinds.pop()
+        return _Stub(path, digest, f"{label} {display}", hints)
+    return None
+
+
+def _details(entry, receipt, stub=None):
     inspected = receipt is not None
     result = {
         "origin": entry["origin"],
         "evidence": entry["evidence"],
         "signature": entry.get("signature"),
-        "stub": entry.get("stub_signature"),
+        "stub": stub.display if stub else entry.get("stub_signature"),
         "doc": entry["doc"],
         "suggestions": entry["suggestions"],
         "fields": [],
@@ -52,13 +137,20 @@ def _details(entry, receipt):
         inferred = not inspected and (
             field.get("inferred_from_default") or entry["evidence"] == "stub"
         )
+        suggested = kind if inferred else None
+        if stub and (not kind or inferred):
+            hint = stub.hints.get(name)
+            if hint and (
+                not kind or kind == hint or (kind == "int" and hint == "float")
+            ):
+                suggested = hint
         result["fields"].append(
             {
                 "name": name,
                 "binding": field["binding"],
                 "required": field["required"],
                 "type": None if inferred else kind,
-                "suggested": kind if inferred else None,
+                "suggested": suggested,
             }
         )
     return result
@@ -85,6 +177,24 @@ class Library:
         data = _catalog(target, root=self.root)
         if data["target"] != target:
             raise ValueError
+        if data["function"] and data["selected"]["kind"] != "compiled":
+            (entry,) = (c for c in data["callables"] if c["name"] == data["function"])
+            if entry.get("review") and entry.get("requires_own_interface") is False:
+                try:
+                    data["stub_review"] = _stub_review(
+                        self.root, target, entry["origin"]
+                    )
+                except (
+                    OSError,
+                    SyntaxError,
+                    ValueError,
+                    TypeError,
+                    RecursionError,
+                    OverflowError,
+                ):
+                    data["warnings"].append(
+                        "Cannot read stub evidence. Check the declaration."
+                    )
         return data
 
     def _browse(self, data, receipt=None):
@@ -107,7 +217,7 @@ class Library:
             return {"project": view}
 
         (entry,) = (c for c in data["callables"] if c["name"] == data["function"])
-        detail = _details(entry, receipt)
+        detail = _details(entry, receipt, data.get("stub_review"))
         view["function"] = detail
         if not detail.get("unavailable"):
             ticket = secrets.token_hex(16)
