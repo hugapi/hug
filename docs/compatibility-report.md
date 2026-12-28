@@ -1,5 +1,8 @@
 # Explore compatibility offline
 
+For the [product compatibility report](product-compatibility.md), compare
+frozen and holdout calls, wrappers, local object sessions and rendered journeys.
+
 Use the package audit in `benchmarks/ecosystem/README.md` to capture
 measurements separately. The report reads saved JSON with the Python
 standard library. It never imports Hug, opens a server or runs targets.
