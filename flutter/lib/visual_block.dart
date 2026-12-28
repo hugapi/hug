@@ -36,6 +36,22 @@ List<VisualNode> _children(VisualNode node) =>
 double _number(VisualNode node, String key, double fallback) =>
     (node[key] as num?)?.toDouble() ?? fallback;
 
+// Keep source indices for insertion points and full placement IDs for keys.
+// Linked copies prefix the local ID with their placement path.
+Iterable<int> _positions(List<VisualNode> children, Object? order) {
+  final shared = children.asMap().keys;
+  if (order is! List || order.isEmpty) return shared;
+  final indices = <String, int>{
+    for (final (index, child) in children.indexed)
+      if (child['id'] case final String id) id.split('/').last: index,
+  };
+  return <int>{
+    for (final id in order)
+      if (indices[id] case final int index) index,
+    ...shared,
+  };
+}
+
 bool _varies(VisualNode node, String key) =>
     (node['variants'] as Map?)?.values.any(
       (v) => (v as Map).containsKey(key),
@@ -223,8 +239,12 @@ class HugVisualBlock extends StatelessWidget {
       if (values.isEmpty && item['children'] == null) return item;
       final children = <VisualNode>[];
       final positions = <int>[];
-      for (final (index, child) in _children(item).indexed) {
-        final rendered = project(child);
+      final source = _children(item);
+      final order = _arrangements.contains(item['kind'])
+          ? values['order']
+          : null;
+      for (final index in _positions(source, order)) {
+        final rendered = project(source[index]);
         if (rendered == null) continue;
         if (gap != null) positions.add(index);
         children.add(rendered);
@@ -246,8 +266,8 @@ class HugVisualBlock extends StatelessWidget {
         ])
           if (values.containsKey(key)) key: values[key],
         if (item['children'] != null) 'children': children,
-        if (gap != null && children.length != _children(item).length)
-          '_positions': <int>[...positions, _children(item).length],
+        if (gap != null && (order != null || children.length != source.length))
+          '_positions': <int>[...positions, source.length],
       };
       _targetSize(projected, 'width', values['width']);
       _targetSize(projected, 'height', values['height']);
@@ -455,7 +475,14 @@ class HugVisualBlock extends StatelessWidget {
 
   Widget _empty(VisualNode parent) => gap == null
       ? const SizedBox.shrink()
-      : SizedBox(height: 48, child: gap!(parent, 0, false));
+      : SizedBox(
+          height: 48,
+          child: gap!(
+            parent,
+            (parent['_positions'] as List<int>?)?.last ?? 0,
+            false,
+          ),
+        );
 
   Widget _slot(
     BuildContext context,
