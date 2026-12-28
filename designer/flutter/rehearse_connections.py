@@ -36,13 +36,18 @@ def writer(page, *, declared=False):
 def reader(page, *, excluded=False):
     expect(page.get_by_role("heading", name="Result", exact=True)).to_be_attached()
     if excluded:
-        assert "Manual result. No visible linked action." in safe(page)
+        assert "Manual result. Submit the form in the app to call activities." in safe(
+            page
+        )
+        assert "Restore a linked action to refresh automatically." in safe(page)
+        assert "Sample result · Run manually in app" in safe(page)
         expect(button(page, FORM)).to_have_count(0)
         assert "Passive list snapshot" not in safe(page)
     else:
         expect(button(page, FORM)).to_be_enabled()
         text = safe(page)
         assert "Automatic refresh after create_activity succeeds." in text
+        assert "Sample result · App reads list on open" in text
         assert "Passive list snapshot" in text and "Declared reader" not in text
     expect(button(page, RESULT)).to_have_count(0)
     expect(button(page, "Result target Shared")).to_be_attached()
@@ -104,6 +109,7 @@ def declared(browser, command):
             expect(button(page, FORM)).to_be_enabled()
             text = safe(page)
             assert "Declared refresh after create_activity succeeds." in text
+            assert "Sample result · App calls reader on open" in text
             assert "Declared reader" in text and "Passive list snapshot" not in text
             click(page, FORM)
             writer(page, declared=True)

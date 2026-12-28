@@ -189,8 +189,15 @@ class _Connections extends StatelessWidget {
                   : 'To prefill a form, use Shared Selection with a visible text field and reset any width or target overrides.',
               style: Theme.of(context).textTheme.bodySmall,
             ),
-        ] else if (result?['copy_columns'] != null)
-          const Text('Manual result. No visible linked action.'),
+        ] else if (result?['page_size'] != null)
+          const Text('Restore a linked writer before running this history.')
+        else if (result?['copy_columns'] != null) ...[
+          Text(
+            'Manual result. Submit the form in the app to call ${name(tool)}.',
+          ),
+          if (model.writers(tool).isNotEmpty)
+            const Text('Restore a linked action to refresh automatically.'),
+        ],
       ],
     );
   }

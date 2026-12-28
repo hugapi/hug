@@ -45,6 +45,11 @@ def desktop(launcher):
                 if declared
                 else "without calling the function"
             )
+            notice(
+                "Sample result · App calls reader on open"
+                if declared
+                else "Sample result · App reads list on open"
+            )
             ui.tap("button", "Show form create_activity")
             wait(
                 lambda: ui.find("button", "Show result activities"),

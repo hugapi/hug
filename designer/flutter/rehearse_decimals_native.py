@@ -91,7 +91,7 @@ def desktop(launcher):
                 assert views == {
                     "inventory.py:stock": {
                         "shared": {"kind": "table", "decimals": {"units": 2}},
-                        "narrow": {"kind": "table", "decimals": {}},
+                        "narrow": {"decimals": {}},
                     }
                 }, views
             except Exception:

@@ -1229,7 +1229,16 @@ class _Screen extends StatelessWidget {
             const TextButton(onPressed: null, child: Text('Older')),
         ],
         if (result != null)
-          Text('Sample result', style: Theme.of(context).textTheme.labelLarge),
+          Text(
+            automatic
+                ? result['after'] != null
+                      ? 'Sample result · App calls reader on open'
+                      : 'Sample result · App reads list on open'
+                : manual
+                ? 'Sample result · Run manually in app'
+                : 'Sample result',
+            style: Theme.of(context).textTheme.labelLarge,
+          ),
         if (_messages[scene] case final message?) ...[
           if (scene == _Scene.loading)
             const LinearProgressIndicator(value: .45),

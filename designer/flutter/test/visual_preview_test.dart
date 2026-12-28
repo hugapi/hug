@@ -203,6 +203,34 @@ void main() {
     },
   );
 
+  testWidgets('Both panes explain when the app reads a result', (t) async {
+    final host = _Host();
+    final result = host.blocks.last['result'] as Data;
+    result['copy_columns'] = <String>[];
+    result['passive_after'] = ['board.py:create'];
+    await host.show(t);
+    const passive = 'Sample result · App reads list on open';
+    const manual = 'Sample result · Run manually in app';
+    const declared = 'Sample result · App calls reader on open';
+    expect(find.text(passive), findsNWidgets(2));
+    host.update(() => result['after'] = ['board.py:create']);
+    await t.pumpAndSettle();
+    expect(find.text(passive), findsNothing);
+    expect(find.text(declared), findsNWidgets(2));
+    host.update(() => host.blocks.removeWhere((b) => b['id'] == 'writer'));
+    await t.pumpAndSettle();
+    expect(find.text(declared), findsNothing);
+    expect(find.text(manual), findsNWidgets(2));
+    host.update(() => result['page_size'] = 2);
+    await t.pumpAndSettle();
+    expect(find.text(manual), findsNothing);
+    expect(
+      find.text('Restore a linked writer to preview this history.'),
+      findsNWidgets(2),
+    );
+    expect(find.text('Actual input'), findsNothing);
+  });
+
   testWidgets('Linked result filters stay inert and need a visible writer', (
     t,
   ) async {
