@@ -30,6 +30,7 @@ class Bundle(unittest.TestCase):
     def command(self, *args, error=None):
         result = subprocess.run(
             [sys.executable, "-IB", "-m", "hug._bundle", *args],
+            check=False,
             cwd=self.sender if args[0] == "build" else self.receiver,
             text=True,
             capture_output=True,

@@ -2,7 +2,7 @@
 
 from dataclasses import dataclass
 from datetime import UTC, datetime
-from typing import Annotated
+from typing import Annotated, Literal
 
 import hug
 from hug import sync
@@ -40,11 +40,11 @@ events = db.collection("events", Event)
 model = sync.model(activities, people, events)
 
 
-def create_activity(title: str):
+def create_activity(title: Annotated[str, hug.NonEmpty()]):
     return activities.add(Activity(title))
 
 
-def create_person(name: str):
+def create_person(name: Annotated[str, hug.NonEmpty()]):
     return people.add(Person(name))
 
 
@@ -52,14 +52,20 @@ def record(activity: ActivityID, person: PersonID, note: str = ""):
     return events.add(Event(activity, person, datetime.now(UTC), note))
 
 
-def rename(entry: int, revision: int, title: str):
-    activities.update(entry, revision, title=title)
+def rename(entry: int, revision: int, title: Annotated[str, hug.NonEmpty()]):
+    try:
+        activities.update(entry, revision, title=title)
+    except hug.store.Conflict:
+        raise hug.InputError(
+            "revision", "Refresh the table and check the revision."
+        ) from None
     return "Renamed"
 
 
-def recent(cursor=None, limit=10):
+def recent(cursor=None, limit=10, *, show: Literal["All", "No note"] = "All"):
+    where = {"note": ""} if show == "No note" else {}
     with db.transaction():
-        rows = events.snapshots(cursor, limit)
+        rows = events.snapshots(cursor, limit, where=where)
         projects = activities.get_many(row.record.activity for row in rows.items)
         members = people.get_many(row.record.person for row in rows.items)
         return rows.map(
@@ -85,6 +91,7 @@ def journal():
         hug.table(
             recent,
             columns=["event", "activity", "activity_id", "revision", "person", "note"],
+            filters=["show"],
             page_size=10,
             refresh_on=(add.success, edit.success),
         ),
