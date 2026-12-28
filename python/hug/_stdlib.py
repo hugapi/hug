@@ -541,6 +541,8 @@ def _merge(item, symbols, tree, provenance, exports):
                     f"{name}: ignored {provenance} signature that differs from source."
                 )
                 continue
+            if previous.get("method_owner") and provenance != "typeshed":
+                symbol["method_owner"] = previous["method_owner"]
             if previous["signature"] and provenance != "typeshed":
                 if symbol["overloads"]:
                     for number, variant in enumerate(symbol["variants"], 1):

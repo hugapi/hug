@@ -298,3 +298,47 @@ raise AssertionError
             ("catalogsample.reader", "other"),
         )
         self.assertNotIn("catalogsample", sys.modules)
+
+    def test_conditional_revision_stable_across_hash_seeds(self):
+        import os
+        import subprocess
+
+        self.write(
+            "catalogsample/__init__.py",
+            """
+__all__ = ["size", "distance", "weight", "height"]
+if enabled():
+    from .fast import size, distance, weight, height
+else:
+    from .units import size
+    from .length import distance
+    from .mass import weight
+    from .vertical import height
+""",
+        )
+        fast = ""
+        for module, name in zip(
+            ("units", "length", "mass", "vertical"),
+            ("size", "distance", "weight", "height"),
+        ):
+            fn = f"def {name}(x: int): return x\n"
+            fast += fn
+            self.write(f"catalogsample/{module}.py", fn)
+        self.write("catalogsample/fast.py", fast)
+        code = """
+import sys
+from pathlib import Path
+from hug import _installed
+_installed._roots = lambda: (Path(sys.argv[1]),)
+data = _installed.describe("catalogsample")
+assert all(s["conditional_origins"] for s in data["symbols"])
+print(data["revision"])
+"""
+        revisions = {
+            subprocess.check_output(
+                [sys.executable, "-B", "-c", code, str(self.root)],
+                env=dict(os.environ, PYTHONHASHSEED=seed),
+            )
+            for seed in ("1", "2", "3")
+        }
+        self.assertEqual(len(revisions), 1)

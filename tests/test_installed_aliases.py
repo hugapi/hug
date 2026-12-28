@@ -407,3 +407,18 @@ Child.label = lambda text: None
 """)["Child.label"]
         with self.assertRaises(_installed_call._ReviewError):
             self.invoke(symbol, text="hi")
+
+    def test_direct_stub_does_not_erase_inherited_restrictions(self):
+        (self.package / "__init__.pyi").write_text("""
+class Child:
+    def fetch(self, value: str) -> str: ...
+""")
+        symbol = self.describe("""
+import hug
+class Parent:
+    @hug.get()
+    def fetch(self, value): return value
+class Child(Parent): pass
+""")["Child.fetch"]
+        self.assertTrue(symbol["requires_own_interface"])
+        self.assertFalse(symbol["signature"])

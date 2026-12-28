@@ -698,7 +698,7 @@ def _read(item, use_stubs, revision, parents, visited, scopes, leaves):
             item["diagnostics"].append(str(exc))
     alternatives = {}
     if len(parents) < 2:
-        for name, paths in conditional.items():
+        for name, paths in sorted(conditional.items()):
             if name not in symbols and name in (exports or ()):
                 for path in sorted(paths):
                     links.setdefault(path.rpartition(".")[0], {})
@@ -838,7 +838,7 @@ def _read(item, use_stubs, revision, parents, visited, scopes, leaves):
             class_alias=True,
             holder=(base, attr) if attr else None,
         )
-    for name, paths in conditional.items():
+    for name, paths in sorted(conditional.items()):
         if name not in symbols and (exports is None or name in exports):
             if name in (exports or ()) and name not in blocked:
                 agreed = _agreement(name, paths, alternatives)
@@ -862,7 +862,8 @@ def _read(item, use_stubs, revision, parents, visited, scopes, leaves):
 def _agreement(name, paths, alternatives):
     """Require identical direct declarations in every possible implementation."""
     origins = []
-    first = None
+    signature = None
+    source = None
     extensions = []
     for path in sorted(paths):
         module, _, original = path.rpartition(".")
@@ -880,22 +881,23 @@ def _agreement(name, paths, alternatives):
                 p["kind"] not in {"POSITIONAL_OR_KEYWORD", "KEYWORD_ONLY"}
                 for p in member["parameters"]
             )
-            or first
-            and member["signature"] != first["signature"]
+            or signature is not None
+            and member["signature"] != signature
         ):
             return None
         origins.append(module)
         if kind == "extension":
             extensions.append(module)
         else:
-            first = member
-        first = first or member
-    if first and len(origins) >= 2 and len(extensions) < len(origins):
+            source = module, member
+        signature = member["signature"]
+    if source and len(origins) >= 2:
         return dict(
-            first,
+            source[1],
+            original=name,
             conditional_origins=origins,
             conditional_extensions=extensions,
-            defined_in=next(m for m in reversed(origins) if m not in extensions),
+            defined_in=source[0],
         )
 
 
