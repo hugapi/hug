@@ -1,3 +1,54 @@
+diff --git a/designer/flutter/launch.py b/designer/flutter/launch.py
+index 6208e12c..2697dd57 100644
+--- a/designer/flutter/launch.py
++++ b/designer/flutter/launch.py
+@@ -3,6 +3,7 @@
+ import argparse
+ import json
+ import os
++import re
+ import subprocess
+ import sys
+ import sysconfig
+@@ -148,6 +149,26 @@ def session_args(target):
+     return ["--source", str(path), *(["--function", name] if separator else []), *tail]
+
+
++def _preview_default(field):
++    # Always strip raw defaults. Core has already redacted sensitive names
++    # and computed values. Only carry public checkbox states and numeric
++    # display text to Flutter, preserving integers beyond JS precision.
++    value = field.pop("default", None)
++    if (
++        field.get("required") is not False
++        or field.get("reference")
++        or not isinstance(value, str)
++    ):
++        return
++    control = field["control"].removeprefix("nullable_")
++    if control == "checkbox" and value in ("True", "False"):
++        field["preview_default"] = value == "True"
++    elif control in ("number", "integer") and re.fullmatch(
++        r"-?[0-9]+(?:\.[0-9]+)?(?:[eE][+-]?[0-9]+)?", value
++    ):
++        field["preview_default"] = value
++
++
+ class Forms:
+     """One session for both hosts. Never evaluate project Python on open."""
+
+@@ -352,10 +373,8 @@ class Forms:
+                     "This editor supports scalar inputs, text choices, string lists and supported records. "
+                     "Check the source for uploads or unresolved controls."
+                 )
+-            # The default can contain a secret. Keep only the reviewed
+-            # static metadata needed by the inert form.
+             for field in result["fields"]:
+-                field.pop("default", None)
++                _preview_default(field)
+                 if field["control"].removeprefix("nullable_") == "repeatable_text":
+                     from hug import _native
+
 diff --git a/designer/flutter/lib/explorer.dart b/designer/flutter/lib/explorer.dart
 index 2ba2ea41..bb7e6d3f 100644
 --- a/designer/flutter/lib/explorer.dart
@@ -27,10 +78,10 @@ index 191bf66a..f1029491 100644
    );
 
 diff --git a/designer/flutter/lib/projection.dart b/designer/flutter/lib/projection.dart
-index 1694b087..ffc371db 100644
+index 1694b087..8b13cd07 100644
 --- a/designer/flutter/lib/projection.dart
 +++ b/designer/flutter/lib/projection.dart
-@@ -49,6 +49,51 @@ String? inputKind(Data field) {
+@@ -49,6 +49,43 @@ String? inputKind(Data field) {
    };
  }
 
@@ -38,8 +89,7 @@ index 1694b087..ffc371db 100644
 +    'Public defaults where available, sample inputs otherwise. '
 +    'Preview never runs your Python.';
 +
-+// Core supplies public display text, not Python to evaluate. Keep numeric
-+// text intact even when the web host cannot represent the integer exactly.
++// The host projects public scalars separately from examples and raw defaults.
 +Object? _previewValue(
 +  Data field,
 +  String kind,
@@ -49,17 +99,10 @@ index 1694b087..ffc371db 100644
 +) {
 +  if (field['reference'] == true) return null;
 +  final optional = field['required'] == false;
-+  final value = optional ? field['default'] : null;
++  final value = optional ? field['preview_default'] : null;
 +  return switch (kind) {
-+    'bool' when value == 'True' => true,
-+    'bool' when value == 'False' => false,
-+    'int' when value is String && RegExp(r'^-?[0-9]+$').hasMatch(value) =>
-+      value,
-+    'float'
-+        when value is String &&
-+            RegExp(r'^-?[0-9]+(?:\.[0-9]+)?(?:[eE][+-]?[0-9]+)?$')
-+                .hasMatch(value) =>
-+      value,
++    'bool' when value is bool => value,
++    'int' || 'float' when value is String => value,
 +    'choice'
 +        when optional &&
 +            selected is int &&
@@ -82,7 +125,7 @@ index 1694b087..ffc371db 100644
  Data projection(Data doc, Data draft) {
    final defaults = doc['defaults'];
    final title = defaults['button']['value'];
-@@ -64,7 +109,7 @@ Data projection(Data doc, Data draft) {
+@@ -64,7 +101,7 @@ Data projection(Data doc, Data draft) {
      final props = draft['fields']?[name];
      final inferred = defaults['fields'][name];
      final choices = inputChoices(field);
@@ -91,7 +134,7 @@ index 1694b087..ffc371db 100644
      if (kind == null ||
          name.split('.').any((part) => part.isEmpty || part.startsWith('_'))) {
        throw const FormatException(
-@@ -86,20 +131,7 @@ Data projection(Data doc, Data draft) {
+@@ -86,20 +123,7 @@ Data projection(Data doc, Data draft) {
        'required': field['required'],
        'nullable': nullable,
        'choices': choices,
@@ -115,7 +158,7 @@ index 1694b087..ffc371db 100644
    return {
 diff --git a/designer/flutter/test/preview_defaults_test.dart b/designer/flutter/test/preview_defaults_test.dart
 new file mode 100644
-index 00000000..2449bbde
+index 00000000..d0401148
 --- /dev/null
 +++ b/designer/flutter/test/preview_defaults_test.dart
 @@ -0,0 +1,108 @@
@@ -149,11 +192,11 @@ index 00000000..2449bbde
 +  }, {});
 +}
 +
-+Data field(String name, String control, String? value) => {
++Data field(String name, String control, Object? value) => {
 +  'name': name,
 +  'control': control,
 +  'required': false,
-+  'default': value,
++  'preview_default': value,
 +};
 +
 +void main() {
@@ -161,11 +204,11 @@ index 00000000..2449bbde
 +    tester,
 +  ) async {
 +    final form = preview([
-+      field('strict', 'checkbox', 'True'),
-+      field('other', 'checkbox', 'False'),
-+      field('enabled', 'nullable_checkbox', 'True'),
-+      field('disabled', 'nullable_checkbox', 'False'),
-+      field('absent', 'nullable_checkbox', 'None'),
++      field('strict', 'checkbox', true),
++      field('other', 'checkbox', false),
++      field('enabled', 'nullable_checkbox', true),
++      field('disabled', 'nullable_checkbox', false),
++      field('absent', 'nullable_checkbox', null),
 +    ]);
 +    await tester.pumpWidget(
 +      MaterialApp(
@@ -210,11 +253,11 @@ index 00000000..2449bbde
 +          field('rate', 'number', '0.25'),
 +          {...field('minimum', 'nullable_number', '0'), 'type': 'int | None'},
 +          {
-+            ...field('mode', 'nullable_select', '"fast"'),
++            ...field('mode', 'nullable_select', null),
 +            'choices': ['slow', 'fast'],
 +          },
 +          field('private', 'text', 'private value'),
-+          field('computed', 'number', 'calculate()'),
++          {...field('computed', 'number', null), 'default': 'calculate()'},
 +          {...field('owner', 'number', '42'), 'reference': true},
 +          {...field('required', 'number', '42'), 'required': true},
 +        ],
@@ -227,3 +270,65 @@ index 00000000..2449bbde
 +    },
 +  );
 +}
+diff --git a/designer/flutter/test_web_host.py b/designer/flutter/test_web_host.py
+index e664dae1..6215b89b 100644
+--- a/designer/flutter/test_web_host.py
++++ b/designer/flutter/test_web_host.py
+@@ -574,6 +574,57 @@ def desk():
+             self.assertFalse(self.api("runstatus")["running"])
+             self.assertEqual(set(project.iterdir()), {source})
+
++    def test_read_only_public_default_previews(self):
++        source = self.root / "inputs.py"
++        source.write_text(
++            "from pathlib import Path\n"
++            "from typing import Literal\n"
++            "Path(__file__).with_name('imported').touch()\n"
++            "def convert(strict: bool = True, other: bool | None = False, "
++            "amount: int = 9007199254740993, minimum: int | None = 0, "
++            "rate: float = 0.25, mode: Literal['slow', 'fast'] | None = 'fast', "
++            "missing: bool | None = None, key: int = 12345, "
++            "word: str = 'private text', computed: int = calculate()):\n"
++            "    Path(__file__).with_name('called').touch()\n"
++        )
++        scripts = Path(sysconfig.get_path("scripts"))
++        session = self.enterContext(
++            Session(
++                scripts / "hug-studio",
++                [
++                    "--source",
++                    str(source),
++                    "--hug",
++                    str(scripts / "hug"),
++                    "--hug-protocol",
++                    PROTOCOL_TAG,
++                ],
++                native=True,
++            )
++        )
++        self.server.session = Forms(session)
++        target = self.api("project")["targets"][0]["target"]
++        doc = self.api("open", target=target)
++        self.assertEqual(doc["preview_choices"], {"mode": 1})
++        for field in doc["fields"]:
++            self.assertNotIn("default", field)
++        self.assertEqual(
++            {
++                f["name"]: f["preview_default"]
++                for f in doc["fields"]
++                if "preview_default" in f
++            },
++            {
++                "strict": True,
++                "other": False,
++                "amount": "9007199254740993",
++                "minimum": "0",
++                "rate": "0.25",
++            },
++        )
++        self.assertFalse((self.root / "imported").exists())
++        self.assertFalse((self.root / "called").exists())
++
+     def test_real_forms_review_conflict_save_and_reopen_without_import(self):
+         project = self.root / "project"
+         project.mkdir()
