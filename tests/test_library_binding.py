@@ -72,3 +72,57 @@ class Label:
                 self.assertEqual(
                     self.invoke(form, _library_cli._inputs(fields, words)), expected
                 )
+
+    def test_inherited_numeric_constructor_and_method(self):
+        self.source.write_text("""
+class Count(int):
+    def add(self, amount: int): return self + amount
+class Rate(float): pass
+""")
+        raw = _installed.describe("bindingfixture", use_stubs=False)
+        self.assertTrue(
+            next(s for s in raw["symbols"] if s["name"] == "Count")["reason"]
+        )
+        _, count = _library_cli.describe("bindingfixture.Count")
+        _, rate = _library_cli.describe("bindingfixture.Rate")
+        _, add = _library_cli.describe("bindingfixture.Count.add")
+        self.assertNotIn("bindingfixture", sys.modules)
+        self.assertEqual(count["constructor"], "builtins.int")
+        self.assertEqual(count["variants"][1]["line"], 2)
+        self.assertEqual(self.invoke(count, {}), 0)
+        self.assertEqual(self.invoke(count, {"x": "12"}), 12)
+        self.assertEqual(
+            self.invoke({**count, **count["variants"][1]}, {"x": "ff", "base": "16"}),
+            255,
+        )
+        self.assertEqual(self.invoke(rate, {"x": "2.5"}), 2.5)
+        self.assertEqual(self.invoke(add, {"new.x": "3", "amount": "4"}), 7)
+        changed = dict(count, parameters=[dict(count["parameters"][0], name="other")])
+        with self.assertRaises(_installed_call._ReviewError):
+            self.invoke(changed, {"other": "12"})
+
+    def test_unverified_numeric_base_stays_unavailable(self):
+        for source in (
+            "int = object\nclass Count(int): pass",
+            "class Count(int, metaclass=type): pass",
+            "class Count(int): __new__ = int.__new__",
+            "class Count(int): __init__ = object.__init__",
+            "class Parent(int): pass\nclass Count(Parent): pass",
+            "@decorate\nclass Count(int): pass",
+        ):
+            with self.subTest(source=source):
+                self.source.write_text(source)
+                _, form = _library_cli.describe("bindingfixture.Count")
+                self.assertTrue(form["reason"])
+        self.assertNotIn("bindingfixture", sys.modules)
+
+    def test_live_numeric_slot_change_stops_before_construction(self):
+        self.source.write_text("""
+class Count(int): pass
+def replacement(self, value): raise AssertionError("must not call")
+Count.__init__ = replacement
+""")
+        _, form = _library_cli.describe("bindingfixture.Count")
+        self.assertFalse(form["reason"])
+        with self.assertRaises(_installed_call._ReviewError):
+            self.invoke(form, {"x": "4"})

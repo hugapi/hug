@@ -142,7 +142,18 @@ def _load(module, data, symbol):
         checked.extend([obj.__init__, obj.__new__])
         cls = next((s for s in data["symbols"] if s["name"] == name), {})
         parent = cls.get("constructor", "")
-        if "." in parent and cls.get("declaration_module"):
+        if cls.get("declaration_module") == "builtins":
+            numeric = {"builtins.int": int, "builtins.float": float}.get(parent)
+            if (
+                numeric is None
+                or type(obj) is not type
+                or len(obj.__bases__) != 1
+                or obj.__bases__[0] is not numeric
+                or obj.__init__ is not numeric.__init__
+                or obj.__new__ is not numeric.__new__
+            ):
+                raise _ReviewError(_MISMATCH)
+        elif "." in parent and cls.get("declaration_module"):
             module_name, _, base = parent.rpartition(".")
             for mod, path in _preflight(root, module_name).items():
                 _verify(sys.modules.get(mod), path)
@@ -200,8 +211,24 @@ def _prepare(fields, values, prefix=""):
     return args, kwargs
 
 
-def _bind(fn, fields, prepared, prefix=""):
+def _bind(fn, fields, prepared, prefix="", *, declaration=None):
     args, kwargs = prepared
+    if declaration and declaration.get("declaration_module") == "builtins":
+        if type(fn) is not type:
+            raise _ReviewError(_MISMATCH)
+        # int has no inspectable signature. _load checked the actual slots,
+        # so require the exact bundled constructor shape for this overload.
+        reviewed = [
+            (p["name"].removeprefix(prefix), p["kind"], p["required"])
+            for p in fields
+            if p["name"].startswith("new.") == bool(prefix)
+        ]
+        if not any(
+            reviewed == [(p["name"], p["kind"], p["required"]) for p in v["parameters"]]
+            for v in declaration.get("variants", [declaration])
+        ):
+            raise _ReviewError(_MISMATCH)
+        return prepared
     try:
         signature = shape(fn)
         bound = signature.bind(*args, **kwargs)
@@ -265,7 +292,12 @@ def _invoke(module, origin, call, values):
         raise _ReviewError(_MISMATCH)
     if member:
         if call["kind"] == "method":
-            args, kwargs = _bind(obj, fields, constructor, "new.")
+            receiver = next(
+                s
+                for s in data["symbols"]
+                if s["name"] == symbol["name"].partition(".")[0]
+            )
+            args, kwargs = _bind(obj, fields, constructor, "new.", declaration=receiver)
             obj = obj(*args, **kwargs)
         obj = getattr(obj, member)
     if symbol.get("instance_type") == "numpy.ufunc":
@@ -288,7 +320,7 @@ def _invoke(module, origin, call, values):
         else:
             args, kwargs = _bind(obj, fields, prepared)
     else:
-        args, kwargs = _bind(obj, fields, prepared)
+        args, kwargs = _bind(obj, fields, prepared, declaration=symbol)
     result = obj(*args, **kwargs)
     if inspect.iscoroutine(result):
         return asyncio.run(result)

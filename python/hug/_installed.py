@@ -184,18 +184,21 @@ def describe(module, *, use_stubs=True, _revision=None):
             item["diagnostics"].append(f"{target}: cannot read type evidence ({exc}).")
         return loaded[target]
 
-    _inherited_constructors(item, scopes, revision)
+    _inherited_constructors(item, scopes, revision, use_stubs)
     _callable_values(item, scopes, load)
     _type_evidence.enrich(item, scopes, load)
     item["revision"] = revision.digest.hexdigest()
     return item
 
 
-def _inherited_constructors(item, scopes, revision):
+def _inherited_constructors(item, scopes, revision, use_stubs):
     """Follow package-local aliases only when every base reaches one initializer."""
     package = item["name"].partition(".")[0]
     modules = {}
     owners = {}
+    builtins = None
+
+    numeric_bases = {}
 
     def read(module):
         if module not in modules:
@@ -280,6 +283,18 @@ def _inherited_constructors(item, scopes, revision):
                 ):
                     return None
                 result = module, name, fn
+            elif (
+                use_stubs
+                and len(cls.bases) == 1
+                and isinstance(cls.bases[0], ast.Name)
+                and cls.bases[0].id in ("int", "float")
+                and cls.bases[0].id not in bindings
+                and not {"__init__", "__new__"}.intersection(_bindings(cls.type_only))
+            ):
+                # Only the direct subclass can use these builtin slots. Do not
+                # propagate this exception through a further inheritance chain.
+                numeric_bases[module, name] = cls.bases[0].id
+                return None
             elif 1 <= len(cls.bases) <= 12:
                 bases = {
                     owner(reference(module, imports, base), depth + 1)
@@ -303,6 +318,23 @@ def _inherited_constructors(item, scopes, revision):
         name = symbol.get("original", symbol["name"])
         try:
             result = owner(module + "." + name)
+            if base := numeric_bases.get((module, name)):
+                if builtins is None:
+                    path = _stubs._TYPESHED / "builtins.pyi"
+                    _record(revision, path)
+                    builtins = _stubs.parse_stub(path)
+                methods = _stubs.overloads(builtins, base + ".__new__")
+                if methods:
+                    symbol.update(
+                        reason="",
+                        constructor="builtins." + base,
+                        declaration_module="builtins",
+                    )
+                    line = symbol["line"]
+                    _stdlib._call(symbol, methods, True)
+                    # The bundled line is not a location in the installed package.
+                    for variant in [symbol, *symbol.get("variants", ())]:
+                        variant["line"] = line
         except (ValueError, SyntaxError, RecursionError, OSError):
             continue
         if result:
