@@ -357,6 +357,8 @@ class Evidence(unittest.TestCase):
             state="Manual verification required",
         )
         self.save()
+        self.assertEqual(self.state(), "Manual verification required")
+        self.assertEqual(self.state("--check-renders", code=1), "Missing evidence")
         template = self.check("--manual-template", "328-double")
         folder = self.root / "target/hope/receipts"
         folder.mkdir(parents=True)

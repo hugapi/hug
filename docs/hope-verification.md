@@ -123,8 +123,10 @@ python tools/hope_status.py --evidence "$DIR" --requirement 330-native \
   --wheel "$WHEEL" --renderer-wheel "$RENDERER" --check-renders --json
 ```
 
-With Pillow installed, `--check-renders` decodes the retained PNGs for
-successful desktop and web interactions. It rejects unreadable files,
+With Pillow installed, `--check-renders` requires receipts for the selected
+graphical checks and decodes retained PNGs for successful desktop and
+web interactions. A missing receipt fails this explicit check. Ordinary
+reports still show outstanding manual work. The check rejects unreadable files,
 single-color frames and captures over 32 megapixels. Keep the rejected
 capture and repeat the interaction in a new directory. A browser can
 expose a correct accessibility tree before painting a single visible pixel.

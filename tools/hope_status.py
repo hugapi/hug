@@ -659,6 +659,12 @@ def evaluate(row, proposal, args, inputs, *, execute):
             return STALE, receipt, "Review changed or missing proposal before repinning"
     if row["suite"] == "review" and receipt is not None:
         return CONFLICT, receipt, "A review-only mapping cannot claim a test outcome"
+    if (
+        args.check_renders
+        and receipt is None
+        and {"native", "web"}.intersection(row.get("renders", ()))
+    ):
+        return "Missing evidence", None, "Supply the render receipt and host captures"
     if not row["tests"] and (row["suite"] != "manual" or receipt is None):
         return row["state"], None, ""
     if execute and row["tests"]:
