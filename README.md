@@ -41,7 +41,8 @@ mkdir shipping
 cd shipping
 ```
 
-Save this as `file.py`.
+Save this as `file.py`. You can [record a public test case](docs/save-example.md)
+with `hug example calculate_shipping` after trying it.
 
 ```python
 def calculate_shipping(weight: float, international: bool = False):

@@ -22,6 +22,13 @@ Try `hug tui stdlib` in an interactive terminal. Press F to filter,
 Enter to open a module and R to review a call. Use `hug tui calculate_shipping`
 to open a trusted local function. See [terminal controls](terminal.md).
 
+## hug example
+
+Use `hug example file.py:calculate_shipping` to
+[save a reviewed example](save-example.md). Enter public scalar values,
+choose whether to run trusted code, approve the expectation and review
+the proposed edit. Saving writes a companion JSON file.
+
 ## hug mcp
 
 Run `hug mcp calculate_shipping --preview` before connecting a client.

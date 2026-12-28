@@ -77,6 +77,7 @@ const GUIDES: &[(&str, &str)] = sources![
     "docs/route-changes.md",
     "docs/routes.md",
     "docs/runtime-diff.md",
+    "docs/save-example.md",
     "docs/scoped-readers.md",
     "docs/section-arguments.md",
     "docs/section-help.md",

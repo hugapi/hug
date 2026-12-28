@@ -330,7 +330,7 @@ fn suggestions(root: &Path, context: &[String], prefix: &str) -> BTreeSet<String
         }
         ("docs", Some("--manual")) => add("--build --no-open"),
         ("docs", Some(".")) => add("--build --examples --explain --no-open"),
-        ("mcp", None) => targets(root, &mut out, Targets::Endpoints),
+        ("mcp" | "example" | "review", None) => targets(root, &mut out, Targets::Endpoints),
         ("mcp", Some(_)) => add("--preview --tool"),
         ("tui", _) => {
             if target.is_none() {

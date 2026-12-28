@@ -7,6 +7,9 @@ Inspect the complete bundle before sharing. No application code runs.",
         "install" => "Usage: hug install FILE.hug [--inspect | --to NEW_DIRECTORY]
 Print a source bundle or unpack it in a new directory without launching it.
 Review the complete source and dependencies before running the launcher.",
+        "example" => "Usage: hug example TARGET
+Enter public JSON scalar inputs and an expected return value.
+Optionally run trusted code. Review and approve the companion edit before saving.",
         "mcp" => "Usage: hug mcp TARGET [--tool NAME] [--preview]
 Serve one trusted function over local stdio with hug[mcp].
 For FILE.py or a directory containing tools.py select exports with __all__ or --tool.

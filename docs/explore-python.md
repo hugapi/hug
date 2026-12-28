@@ -41,7 +41,10 @@ object on every run using the fields prefixed with `new.`.
 
 The catalog uses interpreter metadata, source and [offline stubs](type-stubs.md).
 Static declarations may differ from live callables. A suggested form shows
-one representable signature. Read the overloads before relying on it.
+one signature at a time. Select another overload to change the fields.
+For example, choose the two-argument form of `itertools.repeat` to set
+a count. UTF-8 fields encode literal text as bytes. Optional callbacks
+and class objects use Python defaults.
 Runtime-only attributes, inherited members and some extension exports may
 be missing. Incompatible interpreters and unsupported arguments can fail
 at invocation. A listed module may still require an unavailable library.

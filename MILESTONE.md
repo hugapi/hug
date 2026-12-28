@@ -41,3 +41,33 @@ and terminal 3f176a0 are clean, with 336 on the latter.
 - Run reviewed data operations in a fresh isolated interpreter with a
   timeout. Show other members in browse-only mode. No general Python
   evaluation or automatic exposure of discovered exports.
+
+## Gates B and C · integrated trials through 09:29 UTC
+
+- Installed core d179108d exercised shipping on the CLI, HTTP, MCP and
+  headless terminal. Verified adjacent stubs and the compiled math.sqrt.
+  Independent TypeScript SDK client exercised local stdio.
+- Installed 2fa64931 plus renderer from 94e4b36c completed 25 module
+  journeys in native Flutter under KWin and in Chromium. Added a date
+  method and recovery checks. Counts for declarations, form descriptions
+  and actual executions remain separate in the compatibility report.
+- Installed 31eda18d reproduced 45, 50 and 45 across Python, CLI, HTTP,
+  MCP, terminal, native and browser. Earlier terminal run caught a nullable
+  field that should have used its default. Corrected in 6acedc46.
+- A full 1,780-test Python run had one failure and 364 skips. Fix the
+  ambiguous dotted origin in ea2e9493 and repeat on the final wheel.
+  A subsequent source archive omitted the journey runner. Include it in
+  the manifest and recheck the distribution.
+
+## Decisions and remaining work
+
+- Review identified lost adjacent stubs on sharing, ambiguous terminal
+  origins and numeric text coercion. Preserve adjacent stubs, decline
+  external type dependencies for bundles and offer explicit overloads.
+  Verify these changes again after the accessibility changes land.
+- Keep the Studio pin separate. A designer-only transplant lacked three
+  core APIs. The matched build passed native editing and launch trials
+  but its legacy suite had 18 failures and two errors. See the Studio
+  trial guide. Keep both existing beta installations unchanged.
+- Finish clean installation, renderer, persistence, coverage, regression,
+  accessibility, independent review and rollback trials before handoff.

@@ -36,6 +36,9 @@ adapter checks still pass. Restore 4.50 and rerun.
 
 ## Save a reviewed case
 
+For a standalone scalar function, [save a case interactively](save-example.md).
+The following example shows the equivalent manual edit.
+
 Suppose the agreed rate is 4.50 and a second parcel weighs 2. Approve 9
 independently of the displayed result. Save these public values in
 `file.quote_shipping.examples.json` beside the copied function.

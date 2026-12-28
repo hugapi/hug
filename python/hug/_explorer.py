@@ -64,7 +64,7 @@ def _control(field):
     ):
         return "text"
     if alternatives.intersection(
-        {"bytes", "bytearray", "ReadableBuffer", "Buffer", "memoryview"}
+        {"bytes", "bytearray", "ReadableBuffer", "_AsciiBuffer", "Buffer", "memoryview"}
     ):
         return "utf8"
     if hint in ("int", "SupportsIndex", "_SupportsIndex"):
@@ -85,11 +85,24 @@ def _form(module, symbol, symbols):
     reason = symbol["reason"]
     prefix = []
     fields = symbol["parameters"]
+    if (
+        symbol["kind"] == "property"
+        and module == "pathlib"
+        and name
+        in {
+            "PurePath.parts",
+            "PurePath.name",
+            "PurePath.stem",
+            "PurePath.suffix",
+            "PurePath.parent",
+        }
+    ):
+        reason = ""
     if not reason and not permitted(module, name):
         reason = (
             "Browse only. This operation has not been reviewed for local execution."
         )
-    if not reason and symbol["kind"] == "method":
+    if not reason and symbol["kind"] in ("method", "property"):
         constructor = symbols.get(name.partition(".")[0])
         if not constructor or constructor["reason"]:
             reason = "Review the constructor before using this method."
@@ -99,14 +112,26 @@ def _form(module, symbol, symbols):
             ]
 
     def controls(params):
-        return [dict(p, control=_control(p)) for p in prefix + params]
+        fields = []
+        for field in prefix + params:
+            hint = field["annotation"].removeprefix("typing.")
+            if hint.startswith(("Callable[", "type[")) or hint == "None":
+                if field["required"]:
+                    return {
+                        "reason": "This signature needs a Python object. Choose another overload or write a wrapper.",
+                        "parameters": [],
+                    }
+                # Preserve Python defaults. Data-only forms cannot supply classes
+                # or callable objects. The full declaration remains visible.
+                continue
+            fields.append(dict(field, control=_control(field)))
+        return {"reason": reason, "parameters": fields}
 
-    form = dict(symbol, reason=reason, parameters=controls(fields))
+    form = dict(symbol, **controls(fields))
     variants = form.pop("variants", [])
     if variants and not reason:
         form["variants"] = [
-            dict(variant, parameters=controls(variant["parameters"]))
-            for variant in variants
+            dict(variant, **controls(variant["parameters"])) for variant in variants
         ]
     return form
 
@@ -166,14 +191,16 @@ class Explorer:
         ):
             raise ValueError("Review the module and choose a function before running.")
         form = self.current[1].get(message["symbol"])
-        if not form or form["reason"]:
-            raise ValueError((form and form["reason"]) or "Choose a listed function.")
+        if not form:
+            raise ValueError("Choose a listed function.")
         if "variant" in message:
             index = message["variant"]
             choices = form.get("variants", [])
             if type(index) is not int or not 0 <= index < len(choices):
                 raise ValueError("Choose a listed overload.")
             form = {**form, **choices[index]}
+        if form["reason"]:
+            raise ValueError(form["reason"])
         values = message["values"]
         fields = {p["name"] for p in form["parameters"]}
         if (

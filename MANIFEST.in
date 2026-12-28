@@ -6,6 +6,7 @@ include tools/check_notices.py tools/check_reproducibility.py packaging/notices/
 include tools/check_wheel.py tools/check_docs.py tools/check_proxy.py tools/check_interruption.py tools/compare_wheels.py
 include tools/check_upgrade.py tools/verify_pair.py
 include tests/flutter_client.py
+recursive-include tests/shipping_journey *.py
 include tools/beta/*.py tools/beta/*.bash
 include packaging/owner-guide.md
 include benchmarks/board.py benchmarks/compare.py benchmarks/http.py benchmarks/profile.py

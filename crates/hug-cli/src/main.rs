@@ -33,6 +33,7 @@ Usage: hug <command> [options] <name | file.py:name | module.name>
   install    Inspect or unpack a local .hug application without executing it
   completion Print Bash suggestions for commands, targets and options
   design     Open hug studio on desktop (--web for browser)
+  example    Review and save a public return example for a standalone function
   review     Explain source, stub evidence and interface changes without import
   diff       Compare two saved function descriptions offline
   dev        Run explicitly registered routes from an app file
@@ -194,7 +195,7 @@ const EMPTY_PROJECT: &str = "No public functions found. To create a function or 
 fn dispatch() -> Result<u8, String> {
     let mut args = env::args().skip(1).peekable();
     let action = args.next().unwrap_or_default();
-    if matches!(action.as_str(), "build" | "install" | "mcp" | "review")
+    if matches!(action.as_str(), "build" | "install" | "mcp" | "review" | "example")
         && args
             .peek()
             .is_some_and(|arg| matches!(arg.as_str(), "-h" | "--help"))
@@ -212,6 +213,11 @@ fn dispatch() -> Result<u8, String> {
     if matches!(action.as_str(), "build" | "install") {
         let mut command = Command::new(interpreter()?);
         command.args(["-I", "-B", "-m", "hug._bundle", &action]);
+        return launch(command, args);
+    }
+    if action == "example" {
+        let mut command = Command::new(interpreter()?);
+        command.args(["-I", "-B", "-m", "hug._save_example"]);
         return launch(command, args);
     }
     if action == "mcp" {

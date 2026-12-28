@@ -210,6 +210,7 @@ def _call(symbol, functions, receiver):
         fields = variant["parameters"]
         hints = [field["annotation"] for field in fields]
         return (
+            sum(hint.startswith(("Callable[", "type[")) for hint in hints),
             sum(hint == "None" or "Literal[" in hint for hint in hints),
             sum("bytes" in hint or "ReadableBuffer" in hint for hint in hints),
             sum("SupportsKeysAndGetItem" in hint for hint in hints),

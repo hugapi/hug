@@ -157,3 +157,10 @@ for module in (math, calendar):
             counts[i] += any(p.annotation is not p.empty for p in sig.parameters.values())
     print(module.__name__, total, *counts)
 ```
+
+## Check the return contract
+
+A selected stub can add a return check to a previously untyped function.
+For example, a strict float result check can reject an integer after the
+handler has already run. A failed return check does not undo effects.
+Check what happened before repeating a call that changes data.

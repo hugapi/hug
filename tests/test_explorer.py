@@ -1,0 +1,92 @@
+"""Installed explorer checks, including the isolated invocation worker."""
+
+import unittest
+from unittest.mock import patch
+
+from hug._explorer import Explorer
+from hug._explorer_call import _present
+
+
+class ExplorerTests(unittest.TestCase):
+    def setUp(self):
+        self.app = Explorer()
+
+    def describe(self, module):
+        data = self.app.request({"action": "describe", "module": module})
+        return {s["name"]: s for s in data["symbols"]}
+
+    def run_form(self, module, symbol, values, **options):
+        return self.app.request(
+            dict(action="run", module=module, symbol=symbol, values=values, **options)
+        )
+
+    def test_review_before_call(self):
+        with patch("hug._explorer.subprocess.run") as launch:
+            self.assertIn("error", self.run_form("math", "sqrt", {"x": "4"}))
+            self.describe("math")
+            self.assertIn("error", self.run_form("math", "_private", {}))
+            self.assertIn("error", self.run_form("math", "sqrt", {"x": 4}))
+            self.assertIn(
+                "error", self.run_form("math", "sqrt", {"x": "4", "another": "1"})
+            )
+            self.app.request({"action": "inventory"})
+            self.assertIn("error", self.run_form("math", "sqrt", {"x": "4"}))
+            self.describe("os")
+            self.assertIn("error", self.run_form("os", "system", {}))
+            launch.assert_not_called()
+
+    def test_data_forms(self):
+        for module, symbol, values, expected in [
+            ("decimal", "Decimal", {"value": "0.1"}, "0.1"),
+            ("re", "findall", {"pattern": "1", "string": "111"}, ["1"] * 3),
+            ("urllib.parse", "quote", {"string": "2024"}, "2024"),
+            ("unicodedata", "name", {"chr": "A"}, "LATIN CAPITAL LETTER A"),
+            ("zlib", "crc32", {"data": "hello"}, 907060870),
+            ("base64", "b64encode", {"s": "hello"}, "b'aGVsbG8='"),
+            (
+                "pathlib",
+                "PurePath.parts",
+                {"new.args": '["one","two"]'},
+                ["one", "two"],
+            ),
+        ]:
+            with self.subTest(module=module):
+                self.describe(module)
+                reply = self.run_form(module, symbol, values)
+                self.assertEqual(reply.get("result"), expected, reply)
+
+    def test_alternatives_and_limits(self):
+        forms = self.describe("itertools")
+        reply = self.run_form("itertools", "count", {})
+        self.assertTrue(reply["truncated"])
+        self.assertEqual(reply["result"], list(range(50)))
+        index = next(
+            i
+            for i, v in enumerate(forms["repeat"]["variants"])
+            if any(p["name"] == "times" for p in v["parameters"])
+        )
+        for bad in (True, -1, 999):
+            self.assertIn(
+                "error", self.run_form("itertools", "repeat", {}, variant=bad)
+            )
+        reply = self.run_form(
+            "itertools", "repeat", {"object": "hi", "times": "2"}, variant=index
+        )
+        self.assertEqual(reply.get("result"), ["hi", "hi"], reply)
+        self.describe("collections")
+        self.assertEqual(
+            self.run_form("collections", "Counter", {}, variant=0)["result"], {}
+        )
+
+    def test_missing_input_then_recover(self):
+        self.describe("math")
+        self.assertIn("required", self.run_form("math", "sqrt", {"x": ""})["error"])
+        self.assertEqual(self.run_form("math", "sqrt", {"x": "81"})["result"], 9)
+        fields = self.describe("json")["loads"]["parameters"]
+        self.assertFalse({"cls", "object_hook"} & {p["name"] for p in fields})
+        self.assertIn("error", self.run_form("json", "loads", {"s": "1", "cls": "str"}))
+
+    def test_lossy_keys_mark_truncation(self):
+        response = _present({"a" * 300: 1, "a" * 301: 2})
+        self.assertTrue(response["truncated"])
+        self.assertEqual(list(response["result"].values()), [1])

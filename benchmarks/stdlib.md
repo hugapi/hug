@@ -42,9 +42,10 @@ for an extension cannot be counted by this method.
 `callables` counts every displayed function, method and class by public path,
 including re-exports. `signatures` counts one displayed signature per path.
 A class needs an explicit initializer or allocator. Overloads are preserved
-as alternatives. The suggested form favors variants without literal or
-None-only parameters, using the last fallback on ties. It cannot describe
-every alternative. A signature is `typed` if any input or result has an
+as alternatives. The suggested form favors fewer callback or class
+parameters, then fewer literal or None-only hints, byte inputs, mapping
+protocols and required fields. Wider forms win remaining ties, then the
+first declaration. A user can select a different overload. A signature is `typed` if any input or result has an
 annotation, including Any. The synthetic class result is excluded. A complex
 type here means any annotated spelling outside a short scalar list recorded
 in the JSON.

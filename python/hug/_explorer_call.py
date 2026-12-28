@@ -108,7 +108,9 @@ def _arguments(fields, values, prefix=""):
             if kind in ("POSITIONAL_ONLY", "POSITIONAL_OR_KEYWORD"):
                 gap = True
             continue
-        if key not in values:
+        if key not in values or (
+            not raw and field["control"] in ("integer", "number", "json", "boolean")
+        ):
             raise ValueError(f"{key} is required.")
         try:
             value = _convert(field, raw)
@@ -145,10 +147,12 @@ def _invoke(module, origin, form, values):
     if member:
         if not isinstance(fn, type):
             raise ValueError("The selected class is unavailable.")
-        if form["kind"] == "method":
+        if form["kind"] in ("method", "property"):
             args, kwargs = _arguments(fields, values, "new.")
             fn = fn(*args, **kwargs)
         fn = getattr(fn, member)
+        if form["kind"] == "property":
+            return fn
     args, kwargs = _arguments(fields, values)
     return fn(*args, **kwargs)
 
@@ -170,10 +174,17 @@ def _present(value):
         if isinstance(obj, dict):
             result = {}
             for key, item in obj.items():
-                if not budget or len(result) >= 50:
+                if budget <= 0 or len(result) >= 50:
                     truncated = True
                     break
-                result[str(key)[:256]] = visit(item, depth + 1)
+                label = str(key)
+                if len(label) > 256:
+                    label = label[:256] + "…"
+                    truncated = True
+                if label in result:
+                    truncated = True
+                    continue
+                result[label] = visit(item, depth + 1)
             return result
         if isinstance(obj, (list, tuple, set, frozenset, Iterator)):
             result = []
