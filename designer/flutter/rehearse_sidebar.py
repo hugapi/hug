@@ -9,6 +9,7 @@ from playwright.sync_api import expect, sync_playwright
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 from rehearse import button, enter, visit
+from rehearse_visual import click, exchange
 
 MODULE = "workshop.py"
 FILES = {
@@ -195,7 +196,7 @@ version=1
 blocks=[
   {id="front",kind="column",label="Visitor desk",children=[
     {id="guest",kind="tool",target="workshop.py:log_visit"},
-    {id="inventory",kind="tool",target="workshop.py:check_stock"},
+    {id="inventory",kind="tool",target="workshop.py:check_stock",inputs={item={narrow={label="Stock code"}}}},
     {id="accounts",kind="tool",target="workshop.py:reconcile"}
   ]}
 ]
@@ -216,6 +217,20 @@ def nested(browser, root, editor, runtime):
                 search(page, 0, term)
                 expect(desk).to_have_count(panes)
                 expect(orders).to_have_count(panes - 1)
+            search(page, 0, "Stock code")
+            expect(desk).to_have_count(panes - 1)
+            if panes == 2:
+                search(page, 1, "Material")
+                expect(desk).to_have_count(0)
+                search(page, 1, "Stock code")
+                expect(desk).to_have_count(1)
+                search(page, 1, "")
+            else:
+                for width in (390, 1200, 390):
+                    page.set_viewport_size({"width": width, "height": 1100})
+                    expect(desk).to_have_count(int(width == 390))
+                search(page, 0, "Material")
+                expect(desk).to_have_count(0)
             for term in ("Ledger", "Birch"):
                 search(page, 0, term)
                 expect(page.get_by_text("No matching tools", exact=True)).to_have_count(
@@ -229,6 +244,57 @@ def nested(browser, root, editor, runtime):
                 assert (root / "imports").read_text() == "i"
     print(
         "Nested controls indexed by caption without defaults or hidden tools.",
+        flush=True,
+    )
+
+
+def restore(browser, root, editor, runtime):
+    fixture(root)
+    path = root / "hug.layout.toml"
+    path.write_text(
+        path.read_text().replace(
+            '"Warehouse"}', '"Warehouse","workshop.py:reconcile"="Front desk"}'
+        )
+    )
+    original = path.read_bytes()
+    labels = [GUEST, "Invoices Front desk / reconcile", STOCK]
+
+    def ordered(page, panes):
+        for i in range(panes):
+            boxes = []
+            for caption in labels:
+                item = button(page, caption)
+                expect(item).to_have_count(panes)
+                boxes.append(item.nth(i).bounding_box()["y"])
+            assert boxes[0] < boxes[1] < boxes[2], boxes
+
+    command = [editor, "hug", "design", "--web", "--no-open", MODULE]
+    for fresh in (True, False):
+        with visit(browser, root, command) as page:
+            page.set_viewport_size({"width": 1700, "height": 1600})
+            if fresh:
+                expect(button(page, labels[1])).to_have_count(0)
+                click(page, "Restore Invoices")
+                ordered(page, 2)
+                click(page, "Undo")
+                expect(button(page, labels[1])).to_have_count(0)
+                click(page, "Redo")
+                ordered(page, 2)
+                with exchange(page, "op", "adaptive_layout"):
+                    click(page, "Review changes")
+                expect(button(page, "Save changes")).to_be_enabled()
+                assert path.read_bytes() == original
+                with exchange(page, "op", "adaptive_layout"):
+                    click(page, "Save changes")
+                expect(button(page, "Review changes")).to_be_disabled()
+            ordered(page, 2)
+        assert not (root / "imports").exists()
+    with visit(browser, root, [runtime, "hug", "web", "--no-open", MODULE]) as page:
+        ordered(page, 1)
+    assert not (root / "submitted").exists()
+    assert (root / MODULE).read_text() == FILES[MODULE]
+    print(
+        "Restored group order survived undo, redo, save, reopen and independent launch.",
         flush=True,
     )
 
@@ -251,6 +317,13 @@ if __name__ == "__main__":
             nested(
                 browser,
                 Path(grouped),
+                args.launcher.resolve(strict=True),
+                args.app_launcher.resolve(strict=True),
+            )
+        with tempfile.TemporaryDirectory() as restored:
+            restore(
+                browser,
+                Path(restored),
                 args.launcher.resolve(strict=True),
                 args.app_launcher.resolve(strict=True),
             )

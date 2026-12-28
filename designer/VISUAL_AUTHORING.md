@@ -86,7 +86,8 @@ the query in a pane to see its full list again. Use the layer controls to
 restore an excluded tool.
 
 Tool search matches public descriptions and automatic table captions,
-including a generated timestamp column. It does not search future results
+including a projected timestamp column. Field labels and mapped columns
+follow the pane's current size and target. It does not search future results
 of manual functions, form values or records. Typing never opens a tool.
 In the running app opening an automatic table for the first time can read
 records. Studio uses simulated content throughout.
@@ -179,7 +180,7 @@ snapshot. If that read fails, retry the read without submitting again.
 Disconnecting can restore an inferred relationship. Check the review
 before saving.
 
-## Acceptance checklist through build cu
+## Acceptance checklist through build cv
 
 ### Code first
 
@@ -1653,6 +1654,39 @@ These are automated interaction checks, with no claim about speech output.
 python -IB flutter/rehearse_previews.py "$studio"
 python -IB flutter/rehearse_decorative_native.py "$studio"
 ```
+
+### Search after resizing or restoring a tool
+
+Independent review identified stale labels, omitted columns in the index
+and restored tools appearing at the end of a group list. The installed
+cs test placed Invoices below Warehouse even though Invoices belongs
+to Front desk. In cv the order in both panes was Guest book, Invoices,
+Shelf report, with the first two under Front desk. Chromium verified
+the positions through undo, redo, reviewed save, reopen and independent
+app startup. The widget test includes curated membership and explicit
+placements.
+
+Build cv uses studio `d492c556` (wheel `f09acdb9`), numeric-focus core
+`bba07a58` and renderer `8db991da` from `c739b813` plus the three
+tool chooser revisions `fd556942`, `c8e781a8` and `1a7a7905`. This is an
+isolated Linux development installation. No active slot changed.
+
+* The second nested form matches Material at desktop width and Stock code
+  at phone width. Both studio hosts tested simultaneous panes. Chromium
+  also kept the query while resizing the standalone application. A search
+  for Recorded at matched the wide automatic table and missed the narrow
+  cards that omit that column. The manual reader never ran. No additional
+  read occurred on resize. Search indexes labels, not authorization.
+* Chromium repeated both activity workflows. From the existing module the
+  automated check reached save in 7.07 seconds from the canvas. A simulated
+  outside edit appeared in both panes in 0.94 seconds. The app performed
+  one write and one refresh. From an empty directory the check exercised
+  explicit editor handoff, implementation reload, stale review refusal,
+  exclusion of a new tool and independent execution. These timings are
+  one automated run and say nothing about a person's learning time.
+* Analysis, 425 studio and 196 application widget tests passed. Installed
+  checks covered 14 web host, six page and two Run cases. Use the sidebar
+  commands above with matching launchers. Phone dimensions are simulations.
 
 ### Move working forms into linked pages
 

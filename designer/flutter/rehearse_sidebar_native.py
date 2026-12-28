@@ -76,6 +76,12 @@ def desktop(launcher):
                         search(0, term)
                         count(orders, panes - 1)
                         count(desk, panes)
+                    if panes == 2:
+                        search(1, "Material")
+                        count(desk, 1)
+                        search(1, "Stock code")
+                        count(desk, 2)
+                        search(1, "")
                     for term in ("Ledger", "Birch"):
                         search(0, term)
                         count(desk, panes - 1)

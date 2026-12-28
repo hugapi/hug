@@ -28,6 +28,13 @@ def archive() -> list[Activity]:
     (root / MODULE).write_text(source)
     config = root / "hug.layout.toml"
     settings = '[modules."activities.py"]\nlayout="sidebar"\n'
+    settings += """[visual."activities.py"]
+version=1
+[visual."activities.py".results."activities.py:activities".narrow]
+kind="cards"
+fields=["title"]
+title="title"
+"""
     config.write_text(settings)
     for start, verb, panes in ((editor, "design", 2), (runtime, "web", 1)):
         command = [start, "hug", verb, "--no-open", MODULE]
@@ -58,8 +65,17 @@ def archive() -> list[Activity]:
             for title in ("Activities activities", "Archive archive"):
                 expect(
                     page.get_by_role("button", name=title, exact=True)
-                ).to_have_count(panes if title.startswith("Activities") else 0)
+                ).to_have_count(1 if title.startswith("Activities") else 0)
             assert actions == ([] if verb == "design" else ["open"]), actions
+            if verb == "web":
+                for width in (390, 1200):
+                    page.set_viewport_size({"width": width, "height": 1300})
+                    expect(
+                        page.get_by_role(
+                            "button", name="Activities activities", exact=True
+                        )
+                    ).to_have_count(int(width == 1200))
+                assert actions == ["open"]
             # Opening the first table deliberately is distinct from filtering
             # the sidebar. A simulated placement never requests live records.
             with_read = (
