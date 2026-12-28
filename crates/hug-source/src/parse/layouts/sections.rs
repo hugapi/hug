@@ -179,7 +179,9 @@ pub fn sections_in_workspace(
 
 pub(super) fn display(node: &LayoutNode) -> bool {
     match node.kind.as_str() {
-        "text" => true,
+        // The parser requires literal paths, labels and explicit image
+        // alternatives. Authoring rechecks the destination or asset mount.
+        "link" | "image" | "text" => true,
         "heading" => {
             (node.properties.contains_key("parameter")
                 || node
