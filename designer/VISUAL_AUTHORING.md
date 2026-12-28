@@ -161,7 +161,7 @@ snapshot. If that read fails, retry the read without submitting again.
 Disconnecting can restore an inferred relationship. Check the review
 before saving.
 
-## Acceptance checklist through build bq
+## Acceptance checklist through build cl
 
 ### Code first
 
@@ -316,6 +316,11 @@ before saving.
 - [x] Run a nested heading in all four Linux and Chromium editor and app
   pairings. Verify the heading itself gets focus, no implicit submission,
   and Stop. Preserve a later draft and its focus across browser resizing.
+- [x] Verify all four Linux and Chromium pairings for an inferred form,
+  field, action, automatic table and scalar result. Require explicit review
+  before import, check focus and Stop, and never submit on focus.
+- [x] Explain saved and draft Run states. Refuse changes to a direct
+  local dependency after directory review. Require fresh approval.
 - [ ] Run each exact project, package, module, page, route, group, section,
   component, function, field, action and result context across the four
   editor and app host pairings. Verify parameters, dependencies, identity,
@@ -1453,6 +1458,40 @@ python -IB flutter/rehearse_page_run_native.py "$studio" --chromium "$chromium"
 
 These are isolated development checks. The other scope and host
 combinations remain tracked above. No beta change was made.
+
+### Check what Run opens
+
+Select a field in an inferred module and choose **Run details** beside
+**Saved**. Check the path, automatic reads, visible writers and picker
+lookups. A passive snapshot reads the list without invoking its reader.
+A declared refresh can call a reader on open. **Run from** focuses this
+selection in the saved module. **Save before Run** explains how to review
+or undo a draft while an existing app keeps its current version.
+
+Build cl used studio `d20f6f3b` (wheel prefix `4a7fea46`), core
+`6b80b5e1` and renderer `ac1f67ff`. All 395 studio widget tests, 281
+studio Rust tests and 13 installed web host checks passed. In Chromium,
+changing an imported sibling after reviewing an activity field blocked
+launch. A fresh review opened the field with only open and read requests.
+This check covers direct Python import candidates in the reviewed directory
+inventory. Explicit file launches have narrower coverage. Transitive,
+dynamic and external imports can still change.
+
+The private Linux desktop editor opened both app hosts at five inferred
+targets. The author field, export tool, submit action, automatic list and
+idle result received focus without submitting. Whole tool and list focus
+were checked by descendants of the focused panel. Chromium studio opened
+all five in both apps. Its 14 desktop launches also covered a whole module,
+five authored components, a numeric route, project and package browsing.
+A separate installed Chromium run repeated blank creation, independent
+apps, one write and refresh, membership, duplicate module names and
+protected route denial. No owner installation changed.
+
+```sh
+python -IB flutter/rehearse_run_context.py "$studio"
+python -IB flutter/rehearse_cross_run.py "$studio" --chromium "$chromium"
+python -IB flutter/rehearse_adaptive_run_native.py "$studio" --chromium "$chromium"
+```
 
 ### Move working forms into linked pages
 
