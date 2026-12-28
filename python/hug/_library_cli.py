@@ -20,7 +20,12 @@ def describe(target):
 def _catalog(target, words, only):
     from .library import forms
 
-    data = forms(target)
+    try:
+        data = forms(target)
+    except ValueError as error:
+        raise ValueError(
+            f"{error}\nCheck the selected interpreter or choose --root DIRECTORY. See hug library --help."
+        ) from error
     if only and data.get("module", target) == target:
         raise ValueError(
             "Use --only with a qualified callable such as calendar.isleap."

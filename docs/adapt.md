@@ -29,6 +29,27 @@ Existing files and destination links are refused. Preview and save each
 read the current declarations. Check the saved file again if dependencies
 or stubs changed between commands.
 
+## Choose conversions in a terminal
+
+In an empty directory try `hug adapt idna.encode --guide`. Read the
+initial Python, including its hexadecimal conversion, then type `edit`.
+Press Enter to keep the optional parameters and again to leave the JSON
+list blank. Choose **Bytes as ASCII**. Check for `.decode('ascii')` in
+the new draft. Type `save` to create that exact file or `quit` to discard
+it. You can change the choices again before saving. Nothing executes
+during review. A redirected input stream cannot approve the draft.
+
+For a collection example with pandas installed, try
+`hug adapt pandas.isna --guide`. Type `edit`, enter `obj` as a JSON input,
+and choose **Array with tolist()**. Review the generated import, JSON
+decoding and method call. After saving, run the trusted local application
+with `hug run pandas_isna.py:isna '[1,null,3]'` to get
+`[false,true,false]`. The guide also prints the equivalent CLI command
+for creating the same wrapper in another empty directory.
+
+You can combine `--guide` with `--output`, `--overload`, `--construct`
+or `--design`. When you choose `--design`, saving opens the file in Studio.
+
 ## Open the new wrapper in Studio
 
 With [Studio](studio-trial.md) installed alongside Core, use `--design`
