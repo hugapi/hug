@@ -8582,5 +8582,29 @@
       "tests/test_stdlib_time_guidance.py::TimeGuidance.test_correct_invalid_day"
     ],
     "gap": ""
+  },
+  {
+    "id": "328-inherited-stub",
+    "hope": "328",
+    "section": "Explain every suggested control",
+    "area": "Callables",
+    "category": "normative",
+    "description": "Refine existing inherited constructor and method inputs from a matching local base stub. Respect a child override, skip conflicting evidence and exclude stub-only methods.",
+    "source": [
+      "python/hug/_object_description.py",
+      "python/hug/_installed.py",
+      "python/hug/_explorer.py",
+      "python/hug/_explorer_call.py",
+      "python/hug/_objects.py",
+      "python/hug/_stubs.py"
+    ],
+    "suite": "installed",
+    "tests": [
+      "tests/test_inherited_inputs.py::InheritedInputs.test_child_in_stub_and_explicit_override",
+      "tests/test_inherited_inputs.py::InheritedInputs.test_constructor_and_method_preserve_text_after_approval",
+      "tests/test_inherited_inputs.py::InheritedInputs.test_no_new_selection_or_stub_only_method",
+      "tests/test_inherited_inputs.py::InheritedInputs.test_skip_ambiguous_or_conflicting_evidence"
+    ],
+    "gap": "Only a direct local base is exercised. Multiple inheritance and external bases remain unverified."
   }
 ]
