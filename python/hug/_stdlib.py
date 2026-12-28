@@ -575,8 +575,8 @@ def _inherited_methods(tree, found, source, existing):
                     return
 
 
-# Typeshed describes these concrete CPython implementations through the
-# mutable collection protocols. They are not aliases of the Python ABCs.
+# Typeshed describes concrete CPython methods through mutable collection
+# protocols. UserDict and ChainMap actually inherit the Python mixins.
 _COLLECTION_BASES = {
     "builtins": {
         "list": ("MutableSequence", "reverse"),
@@ -585,7 +585,11 @@ _COLLECTION_BASES = {
         "dict": ("MutableMapping", "popitem setdefault update"),
     },
     "array": {"array": ("MutableSequence", "reverse")},
-    "collections": {"deque": ("MutableSequence", "reverse")},
+    "collections": {
+        "deque": ("MutableSequence", "reverse"),
+        "UserDict": ("MutableMapping", "pop popitem setdefault update"),
+        "ChainMap": ("MutableMapping", "update"),
+    },
 }
 
 
@@ -623,6 +627,8 @@ def _collection_methods(module, tree, symbols):
         ]
         members, _ = _declarations(methods, "typeshed", cls.name + ".")
         for name, member in members.items():
+            if module == "collections" and cls.name in {"UserDict", "ChainMap"}:
+                member["method_owner"] = base
             symbols.setdefault(name, dict(member, declaration_module="typing"))
 
 

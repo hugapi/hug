@@ -576,6 +576,8 @@ _CHANGES = {
         "deque",
     ): "append appendleft extend extendleft insert remove reverse rotate",
     ("collections", "Counter"): "subtract update",
+    ("collections", "UserDict"): "pop popitem setdefault update",
+    ("collections", "ChainMap"): "update",
     ("collections", "UserList"): "append clear extend insert remove reverse sort",
     ("collections", "OrderedDict"): "move_to_end",
     (
@@ -595,7 +597,8 @@ def receiver_result(module, name):
     if (module, name) in _CHANGED_RECEIVERS:
         return (
             "mapping"
-            if name.partition(".")[0] in {"Counter", "OrderedDict", "dict"}
+            if name.partition(".")[0]
+            in {"Counter", "OrderedDict", "dict", "ChainMap", "UserDict"}
             else "sequence"
         )
     return None

@@ -422,3 +422,34 @@ class Ambiguous(External, _Base[int]): ...
         self.assertIn("listed", compare("difflib.ndiff")["error"])
         for lines in ('["41", 2]', '["41", "fg"]', '["41", "' + "00" * 1025 + '"]'):
             self.assertIn("b — line 2", compare("unified_diff", lines)["error"])
+
+    def test_mapping_mixins_show_the_fresh_receiver_and_shared_owner(self):
+        source = {"new.iterable": '[["a",1],["b",2]]'}
+        for method, values, result, state in (
+            ("pop", {"key": "a"}, 1, {"b": 2}),
+            ("popitem", {}, ["a", 1], {"b": 2}),
+            ("setdefault", {"key": "c", "default": "3"}, 3, {"a": 1, "b": 2, "c": 3}),
+            ("update", {"kwargs": '{"b":3}'}, None, {"a": 1, "b": 3}),
+        ):
+            reply = self.invoke("collections", f"UserDict.{method}", **source, **values)
+            self.assertEqual(
+                reply["result"], {"return_value": result, "receiver": state}
+            )
+        self.assertIn(
+            "error", self.invoke("collections", "UserDict.pop", key="x", **source)
+        )
+        reply = self.invoke(
+            "collections",
+            "ChainMap.update",
+            **{"new.maps": '[{"a":1},{"a":0,"b":2}]', "kwargs": '{"b":3,"c":4}'},
+        )
+        self.assertEqual(
+            reply["result"],
+            {"return_value": None, "receiver": {"a": 1, "b": 3, "c": 4}},
+        )
+        forms = self.app.current[1]
+        for name in ("ChainMap.update", "UserDict.update"):
+            self.assertEqual(forms[name]["method_owner"], "MutableMapping")
+            self.assertEqual(forms[name]["declaration_module"], "typing")
+        self.assertNotIn("method_owner", forms["ChainMap.pop"])
+        self.assertFalse(permitted("collections", "UserDict.clear"))
