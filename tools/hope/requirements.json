@@ -5326,15 +5326,19 @@
     "section": "Interaction contract",
     "area": "Terminal",
     "category": "normative",
-    "description": "Cancel the terminal function preview without writing. After review, save the selected projection privately and show how to inspect it.",
+    "description": "Page through the entire terminal function before accepting. Preserve existing files on a name collision and save privately only after review.",
     "source": [
       "python/hug/_tui_objects.py",
       "python/hug/_workflow_function.py",
-      "python/hug/_workspace.py"
+      "python/hug/_workspace.py",
+      "python/hug/tui.py"
     ],
     "suite": "installed",
     "tests": [
-      "tests/test_workflow_function.py::FunctionExport.test_terminal_cancel_review_and_export"
+      "tests/test_workflow_function.py::FunctionExport.test_terminal_cancel_review_and_export",
+      "tests/test_terminal_objects.py::TerminalObjects.test_function_review_names_operations_and_recovers_from_collision",
+      "tests/test_tui.py::PointerTests.test_review_paging_does_not_accept_or_skip_the_last_line",
+      "tests/test_tui.py::PointerTests.test_review_wraps_wide_input_in_terminal_cells"
     ],
     "gap": "Mock terminal controls and real filesystem. Unix permission bits apply on POSIX."
   },
@@ -5549,6 +5553,170 @@
       "browser_tests/test_fixtures.py::BrowserFixtures.test_missing_live_null_control_never_submits_the_displayed_default"
     ],
     "gap": "Requires Chromium and Playwright."
+  },
+  {
+    "id": "336-result-drift",
+    "hope": "336",
+    "section": "Interaction contract",
+    "area": "Terminal",
+    "category": "normative",
+    "description": "Clear the obsolete result when editing, resetting or choosing null. Keep the result on cancellation and preserve unrelated validation errors.",
+    "source": [
+      "python/hug/tui.py"
+    ],
+    "suite": "installed",
+    "tests": [
+      "tests/test_tui_draft_results.py::DraftResults.test_edit_null_and_reset_clear_only_this_result_without_submitting",
+      "tests/test_tui_draft_results.py::DraftResults.test_cancel_keeps_result_and_edit_keeps_other_validation_errors"
+    ],
+    "gap": ""
+  },
+  {
+    "id": "327-byte-example",
+    "hope": "327",
+    "section": "Test an expectation independently",
+    "area": "Examples",
+    "category": "normative",
+    "description": "Choose an explicit byte projection. Keep a separately authored expected value precise and refuse invalid JSON or a changed expectation before saving.",
+    "source": [
+      "python/hug/_workflow_function.py",
+      "python/hug/_workspace.py"
+    ],
+    "suite": "installed",
+    "tests": [
+      "tests/test_workflow_function.py::FunctionExport.test_explicit_byte_formats_and_independent_example"
+    ],
+    "gap": ""
+  },
+  {
+    "id": "327-adapt-json",
+    "hope": "327",
+    "section": "Test an expectation independently",
+    "area": "Examples",
+    "category": "normative",
+    "description": "Preserve large integer defaults and expectations through adaptation review and save. Reject invalid inputs and nonpublic examples without writing.",
+    "source": [
+      "python/hug/_flutter_adapt.py",
+      "python/hug/_adapt.py"
+    ],
+    "suite": "installed",
+    "tests": [
+      "flutter/test_explorer_adapt.py::AdaptationTests.test_json_text_preserves_public_numbers_across_review_and_save",
+      "flutter/test_explorer_adapt.py::AdaptationTests.test_raw_json_still_requires_public_scalars_and_valid_inputs"
+    ],
+    "gap": "Session checks only."
+  },
+  {
+    "id": "327-authored-json",
+    "hope": "327",
+    "section": "Test an expectation independently",
+    "area": "Flutter",
+    "category": "normative",
+    "description": "Keep the authored JSON text intact in function review, including integers outside double precision.",
+    "source": [
+      "flutter/lib/workflow_function.dart",
+      "flutter/lib/object_workspace.dart"
+    ],
+    "suite": "flutter",
+    "tests": [
+      "flutter/test/object_workspace_test.dart::Example expectations retain the authored JSON through review"
+    ],
+    "gap": "Widget checks only. Retain real window and browser interactions separately."
+  },
+  {
+    "id": "330-adapt-recheck",
+    "hope": "330",
+    "section": "Evidence",
+    "area": "Flutter",
+    "category": "normative",
+    "description": "Recheck a saved adaptation before offering actions. Remove stale source and actions after a change, and offer the test command for a saved assertion.",
+    "source": [
+      "flutter/lib/adaptation.dart"
+    ],
+    "suite": "flutter",
+    "tests": [
+      "flutter/test/adaptation_test.dart::Rechecking a changed save removes stale source and actions",
+      "flutter/test/adaptation_test.dart::Offer a test command for a saved public assertion"
+    ],
+    "gap": "Widget checks only. Retain real window and browser interactions separately."
+  },
+  {
+    "id": "311-search-preview",
+    "hope": "311",
+    "section": "A useful default for every state",
+    "area": "Flutter",
+    "category": "normative",
+    "description": "Search nested preview values by keyboard without rerunning a call. Distinguish a partial matrix, hidden entries and empty results.",
+    "source": [
+      "flutter/lib/explorer_result.dart"
+    ],
+    "suite": "flutter",
+    "tests": [
+      "flutter/test/explorer_result_test.dart::keyboard search opens the exact nested value without another call",
+      "flutter/test/explorer_result_test.dart::partial matrix search reports misses and only offers preview copy",
+      "flutter/test/explorer_result_test.dart::hidden entries do not imply an empty mapping",
+      "flutter/test/explorer_result_test.dart::an empty list has no selection instructions"
+    ],
+    "gap": "Widget checks only. Retain real window and browser interactions separately."
+  },
+  {
+    "id": "328-translation",
+    "hope": "328",
+    "section": "One reviewed call at a time",
+    "area": "Callables",
+    "category": "normative",
+    "description": "Reuse a byte translation table in a second reviewed call and reject malformed tables.",
+    "source": [
+      "python/hug/_stdlib.py",
+      "python/hug/_stdlib_inputs.py",
+      "python/hug/_eligibility.py",
+      "python/hug/_explorer_call.py"
+    ],
+    "suite": "installed",
+    "tests": [
+      "tests/test_stdlib_depth.py::StdlibDepth.test_translate_from_byte_table"
+    ],
+    "gap": ""
+  },
+  {
+    "id": "328-value-properties",
+    "hope": "328",
+    "section": "One reviewed call at a time",
+    "area": "Callables",
+    "category": "normative",
+    "description": "Read reviewed calendar, buffer and collection properties from supplied values. Reject invalid dates and leave destructive neighbors closed.",
+    "source": [
+      "python/hug/_stdlib.py",
+      "python/hug/_stdlib_inputs.py",
+      "python/hug/_eligibility.py",
+      "python/hug/_explorer_call.py"
+    ],
+    "suite": "installed",
+    "tests": [
+      "tests/test_stdlib_depth.py::StdlibDepth.test_calendar_fields_and_rfc_date",
+      "tests/test_stdlib_depth.py::StdlibDepth.test_buffer_collection_and_distribution_properties"
+    ],
+    "gap": ""
+  },
+  {
+    "id": "328-mixins",
+    "hope": "328",
+    "section": "Find the right code",
+    "area": "Discovery",
+    "category": "normative",
+    "description": "Respect a plain mixin that shadows a generic base and resolve inherited methods on both standard library address families.",
+    "source": [
+      "python/hug/_stdlib.py",
+      "python/hug/_stdlib_inputs.py",
+      "python/hug/_eligibility.py",
+      "python/hug/_explorer_call.py"
+    ],
+    "suite": "installed",
+    "tests": [
+      "tests/test_stdlib_depth.py::StdlibDepth.test_mixin_shadows_the_generic_base",
+      "tests/test_stdlib_depth.py::StdlibDepth.test_inherited_network_operations"
+    ],
+    "gap": ""
   },
   {
     "id": "0-index",
