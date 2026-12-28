@@ -251,6 +251,21 @@ void main() {
     });
   });
 
+  testWidgets('a narrow starter receipt stays visible as recents appear', (
+    tester,
+  ) async {
+    await open(tester, 375);
+    await tester.tap(find.byTooltip('Launcher'));
+    await tester.pumpAndSettle();
+    await tap(tester, 'New project');
+    await tap(tester, 'Save starter');
+    expect(find.text('Review greet').hitTestable(), findsOneWidget);
+    expect(
+      find.textContaining('Saved hello_hug.py').hitTestable(),
+      findsOneWidget,
+    );
+  });
+
   testWidgets('search with Enter and recheck the preview before copying', (
     tester,
   ) async {

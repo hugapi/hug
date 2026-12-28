@@ -96,6 +96,7 @@ class _LauncherState extends State<_Launcher> {
 
   bool saving = false;
   String? outcome;
+  final receipt = GlobalKey();
 
   void _open(
     String library, [
@@ -136,6 +137,15 @@ class _LauncherState extends State<_Launcher> {
             : 'Saved $file in the launch folder.';
       } else {
         outcome = reply['error'] ?? 'Check the launch folder before retrying.';
+      }
+    });
+    // The new recent list can move the receipt below the fold.
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      if (receipt.currentContext case final anchor?) {
+        Scrollable.ensureVisible(
+          anchor,
+          alignmentPolicy: ScrollPositionAlignmentPolicy.keepVisibleAtEnd,
+        );
       }
     });
   }
@@ -241,11 +251,16 @@ class _LauncherState extends State<_Launcher> {
                 child: const Text('Save starter'),
               )
             else
-              Semantics(liveRegion: true, child: widget.readable(outcome!)),
-            if (starter case final item?)
-              TextButton(
-                onPressed: () => _review(item['module'], item['name']),
-                child: Text('Review ${item["name"]}'),
+              Column(
+                key: receipt,
+                children: [
+                  Semantics(liveRegion: true, child: widget.readable(outcome!)),
+                  if (starter case final item?)
+                    TextButton(
+                      onPressed: () => _review(item['module'], item['name']),
+                      child: Text('Review ${item["name"]}'),
+                    ),
+                ],
               ),
           ],
         ),
