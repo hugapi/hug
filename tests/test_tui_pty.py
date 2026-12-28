@@ -66,6 +66,16 @@ class Terminal(unittest.TestCase):
             self.pending += os.read(self.master, 65536)
         self.pending = self.pending.partition(text.encode())[2]
 
+    def test_postcard_adjacent_quote(self):
+        shop = Path(__file__).resolve().parents[1] / "examples/postcards"
+        files = {name: (shop / name).read_text() for name in ("file.py", "file.pyi")}
+        with self.launch("file.py:quote", files=files):
+            self.expect("Weight")
+            self.expect("International")
+            self.send("\t\r10\r\r\r")
+            self.expect("45.0")
+            self.send("q")
+
     @unittest.skipUnless(importlib.util.find_spec("PIL"), "requires Pillow")
     def test_postcard_proof_list_and_scrolled_result(self):
         source = Path(__file__).resolve().parents[1] / "examples/postcards/cards.py"

@@ -80,6 +80,9 @@ installed executable. Use a Python environment with Playwright and
 Chromium for the browser check. The native driver requires system Python
 with AT-SPI, KWin Wayland and Spectacle. It starts a private display.
 Both graphical checks save a screenshot to a new directory.
+Add `--quote` and choose fresh output paths to check the stub-backed form.
+The driver loads **Overseas** and selects **Quote** to get 45.0.
+The browser also checks that loading the draft sends no submission.
 
 ```sh
 python -IB flutter/check_postcards.py "$HUG" web-proof

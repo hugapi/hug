@@ -1,7 +1,8 @@
-"""Render the postcard proof with installed Hug on private Linux or Chromium."""
+"""Render a postcard proof or adjacent quote with installed Hug on private Linux or Chromium."""
 
 import argparse
 import json
+import os
 import re
 import runpy
 import shutil
@@ -13,33 +14,48 @@ from pathlib import Path
 
 HERE = Path(__file__).resolve().parent
 SHOP = HERE.parent / "examples/postcards"
-TARGET = "cards.py:proof"
+PROOF = "cards.py:proof"
+QUOTE = "file.py:quote"
 ADD = "Add item to Colors"
 
 
-def native(hug, root, case, output):
+def native_proof(ui, wait, case):
+    colors = case["inputs"]["colors"]
+    for index in range(1, len(colors) + 1):
+        ui.tap("button", ADD)
+        wait(lambda i=index: ui.find("text", f"Colors {i}"), "New swatch")
+    for index, value in enumerate(colors, 1):
+        ui.enter(f"Colors {index}", value)
+    ui.tap("button", "Proof")
+
+    def result():
+        for node in ui.nodes():
+            label = node.get_name() or ""
+            if label.startswith("{") and json.loads(label) == case["expect"]:
+                return True
+        return False
+
+    wait(result, "Monochrome proof in the accessibility tree")
+
+
+def native(hug, root, target, case, output):
     smoke = runpy.run_path(str(HERE / "native_smoke.py"))
     wait = smoke["wait"]
     with ExitStack() as stack:
         smoke["isolate"](root, stack, width=1100, height=820)
         ui = smoke["controls"]("org.hugapi.hug_flutter")
-        with smoke["running"](hug, "ui", TARGET):
-            colors = case["inputs"]["colors"]
-            for index in range(1, len(colors) + 1):
-                ui.tap("button", ADD)
-                wait(lambda i=index: ui.find("text", f"Colors {i}"), "New swatch")
-            for index, value in enumerate(colors, 1):
-                ui.enter(f"Colors {index}", value)
-            ui.tap("button", "Proof")
-
-            def result():
-                for node in ui.nodes():
-                    label = node.get_name() or ""
-                    if label.startswith("{") and json.loads(label) == case["expect"]:
-                        return True
-                return False
-
-            wait(result, "Monochrome proof in the accessibility tree")
+        with smoke["running"](hug, "ui", target):
+            if target == QUOTE:
+                ui.tap("button", "Load example")
+                ui.tap("button", "Overseas")
+                wait(lambda: ui.value("Weight") == "10", "Loaded weight")
+                wait(lambda: ui.find("panel", "No submission yet"), "Draft")
+                if ui.find("panel", "45.0"):
+                    raise AssertionError("Exposed an answer before submission")
+                ui.tap("button", "Quote")
+                wait(lambda: ui.find("panel", "45.0"), "Overseas quote")
+            else:
+                native_proof(ui, wait, case)
             time.sleep(0.5)
             subprocess.run(
                 ["spectacle", "-b", "-n", "-f", "-o", output / "native.png"],
@@ -48,46 +64,73 @@ def native(hug, root, case, output):
             )
 
 
-def web(hug, root, case, output):
+def web_proof(driver, page, case):
+    from playwright.sync_api import expect
+
+    colors = case["inputs"]["colors"]
+    for index in range(1, len(colors) + 1):
+        driver["click"](page, ADD)
+        expect(page.get_by_role("textbox")).to_have_count(index)
+    for index, value in enumerate(colors, 1):
+        driver["type_in"](page, re.compile(f"Colors {index}$"), value)
+    driver["click"](page, "Proof")
+    expected = json.dumps(case["expect"], indent=2)
+    group = page.get_by_role("group", name="Colors", exact=True)
+    expect(group.get_by_text(expected, exact=True)).to_be_attached()
+
+
+def web(hug, root, target, case, output):
     from playwright.sync_api import expect, sync_playwright
 
+    # The Playwright driver can have its own active virtual environment.
+    os.environ["HUG_PYTHON"] = str(hug.with_name("python"))
     driver = runpy.run_path(str(HERE / "test_browser.py"))
     with (
         sync_playwright() as playwright,
         playwright.chromium.launch() as browser,
-        driver["session"](browser, [hug, "web"], root, TARGET, 375) as (page, actions),
+        driver["session"](browser, [hug, "web"], root, target, 375) as (page, actions),
     ):
-        colors = case["inputs"]["colors"]
-        for index in range(1, len(colors) + 1):
-            driver["click"](page, ADD)
-            expect(page.get_by_role("textbox")).to_have_count(index)
-        for index, value in enumerate(colors, 1):
-            driver["type_in"](page, re.compile(f"Colors {index}$"), value)
-        driver["click"](page, "Proof")
-        expected = json.dumps(case["expect"], indent=2)
-        group = page.get_by_role("group", name="Colors", exact=True)
-        expect(group.get_by_text(expected, exact=True)).to_be_attached()
+        if target == QUOTE:
+            driver["click"](page, "Load example")
+            driver["click"](page, "Overseas")
+            expect(page.get_by_role("textbox", name="Weight")).to_have_value("10")
+            expect(page.get_by_role("checkbox", name="International")).to_be_checked()
+            if actions != ["open"]:
+                raise AssertionError(f"Loading a draft made requests: {actions}")
+            driver["click"](page, "Quote")
+            expect(
+                page.locator("flt-semantics").get_by_text("45.0", exact=True)
+            ).to_be_attached()
+        else:
+            web_proof(driver, page, case)
         page.screenshot(path=output / "web.png")
-        if actions != ["open", "proof"]:
+        if actions != ["open", target.split(":")[1]]:
             raise AssertionError(f"Unexpected requests: {actions}")
 
 
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--native", action="store_true")
+    parser.add_argument("--quote", action="store_true")
     parser.add_argument("hug", type=Path)
     parser.add_argument("output", type=Path)
     args = parser.parse_args()
     hug = args.hug.absolute()
     output = args.output.absolute()
     output.mkdir()
-    (case,) = json.loads((SHOP / "cards.proof.hug.json").read_text())["cases"]
+    target = QUOTE if args.quote else PROOF
+    filename, name = target.split(":")
+    source = SHOP / filename
+    fixture = source.with_suffix(f".{name}.hug.json")
+    (case,) = json.loads(fixture.read_text())["cases"]
     with tempfile.TemporaryDirectory(dir="/tmp") as folder:
         root = Path(folder)
-        shutil.copyfile(SHOP / "cards.py", root / "cards.py")
+        shutil.copy(source, root)
+        if args.quote:
+            shutil.copy(source.with_suffix(".pyi"), root)
         check = native if args.native else web
-        check(hug, root, case, output)
-        print(f"{check.__name__} rendered {case['name']}")
+        check(hug, root, target, case, output)
+        print(f"{check.__name__} rendered {target}")
 
 
 if __name__ == "__main__":
