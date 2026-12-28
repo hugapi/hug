@@ -11,6 +11,12 @@ Ideally, within a virtual environment.
 
 Changelog
 =========
+### 2.7.2 - December 28, 2026
+- `json_camelcase` preserves leading underscores, empty keys and names that are already camelCase (#943). Check clients that relied on the old key spellings. For example, `_id` now stays `_id` instead of becoming `_d`, and `updatedAt` stays `updatedAt` instead of becoming `updatedat`.
+- `jpg_image` now passes the JPEG format name to Pillow so RGB images save correctly (#944).
+
+Thanks to @itzzdev09 for both fixes and their regression tests.
+
 ### 2.7.1 - December 27, 2026
 - `hug.types.inline_dictionary` now splits each entry at the first colon. URLs and times such as `next:https://example.com/a|at:12:30` retain their full values. Entries without a colon still raise `ValueError`.
 - `hug.input_format.json_underscore` now converts object keys inside arrays, including nested and top-level arrays. String values stay unchanged. If your code reads camelCase keys inside arrays after conversion, update those lookups to snake_case.
