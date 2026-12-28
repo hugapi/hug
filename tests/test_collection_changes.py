@@ -61,6 +61,21 @@ def cases():
         [],
         {"a": 1, "b": 2, "c": 3},
     )
+    for action, fields, state in (
+        ("pop", {"key": "b"}, {"a": 1}),
+        ("popitem", {}, {"b": 2}),
+        ("setdefault", {"key": "a", "default": "7"}, {"a": 1, "b": 2}),
+        ("update", {"kwargs": '{"b":7}'}, {"a": 1, "b": 7}),
+    ):
+        inputs = {"new.iterable": '[["a",1],["b",2]]'} | fields
+        yield "collections", "UserDict." + action, inputs, [], state
+    yield (
+        "collections",
+        "ChainMap.update",
+        {"new.maps": '[{"a":1},{"b":2}]', "kwargs": '{"b":7}'},
+        [],
+        {"b": 7, "a": 1},
+    )
     for name, arg, expected in (
         ("add", "3", [1, 2, 3]),
         ("discard", "1", [2]),
@@ -114,10 +129,13 @@ class CollectionChanges(unittest.TestCase):
                 self.assertIn("result", reply, reply)
                 self.assertFalse(reply["truncated"])
                 result = reply["result"]
-                if name == "dict.setdefault":
-                    self.assertEqual(result["return_value"], 3)
-                else:
-                    self.assertIsNone(result["return_value"])
+                returned = {
+                    "dict.setdefault": 3,
+                    "UserDict.setdefault": 1,
+                    "UserDict.pop": 2,
+                    "UserDict.popitem": ["a", 1],
+                }
+                self.assertEqual(result["return_value"], returned.get(name))
                 actual = result["receiver"]
                 if name.startswith("set."):
                     actual = sorted(actual)
