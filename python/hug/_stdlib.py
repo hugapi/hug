@@ -365,9 +365,16 @@ def _constructors(item, tree, found, provenance):
     semantics can differ from those of the first visible base.
     """
     classes = {node.name: node for node in tree.body if isinstance(node, ast.ClassDef)}
+    # A public class may inherit its inputs from an implementation base
+    # omitted by __all__. Keep those declarations out of public discovery.
+    constructors = dict(found)
     for name, node in classes.items():
-        cls = found.get(name)
-        if not cls or cls["kind"] != "class" or cls["signature"]:
+        cls = constructors.get(name)
+        if cls is None:
+            cls = constructors[name] = _symbol(name, "class", provenance)
+            _, methods = _declarations(node.body, provenance, name + ".")
+            _call(cls, methods.get("__init__") or methods.get("__new__", []), True)
+        if cls["kind"] != "class" or cls["signature"]:
             continue
         if node.decorator_list or node.keywords or len(node.bases) > 1:
             continue
@@ -389,7 +396,7 @@ def _constructors(item, tree, found, provenance):
                 signature=f"() -> {name}", returns=name, reason="", constructor="object"
             )
         elif parent in classes and classes[parent].lineno < node.lineno:
-            inherited = found.get(parent)
+            inherited = constructors.get(parent)
             if (
                 not inherited
                 or inherited["kind"] != "class"
@@ -401,7 +408,7 @@ def _constructors(item, tree, found, provenance):
                 signature=inherited["signature"].rsplit(" -> ", 1)[0] + " -> " + name,
                 returns=name,
                 reason="",
-                constructor=parent,
+                constructor=inherited.get("constructor", parent),
             )
             if inherited.get("variants"):
                 cls["variants"] = [

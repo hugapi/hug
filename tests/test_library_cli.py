@@ -70,6 +70,59 @@ class LibraryCommand(unittest.TestCase):
         self.assertEqual(result.returncode, status, result)
         return result.stderr if status else result.stdout
 
+    def test_lazy_reexport_must_match_its_type_only_origin(self):
+        package = self.site / "deferredkit"
+        package.mkdir()
+        (package / "__init__.py").write_text(
+            """from typing import TYPE_CHECKING
+from pathlib import Path
+__all__ = ['Link', 'Wrong', 'Sensitive', 'Uncached']
+if TYPE_CHECKING:
+    from .models import *
+def __getattr__(name):
+    Path('hook').touch()
+    from importlib import import_module
+    models = import_module(".models", __name__)
+    value = models.Link if name == 'Wrong' else vars(models)[name]
+    if name != 'Uncached':
+        globals()[name] = value
+    return value
+"""
+        )
+        (package / "models.py").write_text(
+            """from pathlib import Path
+class _Base:
+    def __init__(self, text: str):
+        Path("called").touch()
+        self.text = text
+    def __str__(self): return self.text
+class Parent(_Base): pass
+class Link(Parent): pass
+class Wrong(Parent): pass
+class Uncached(Parent): pass
+class _Private:
+    def __init__(self, password='never-record-this'): pass
+class Sensitive(_Private): pass
+"""
+        )
+        form = json.loads(self.cli("inspect", "deferredkit.Link", "--json"))
+        self.assertTrue(form["lazy_export"])
+        self.assertEqual(form["constructor"], "_Base")
+        self.assertEqual(form["defined_in"], "deferredkit.models")
+        self.assertIn("text: str", form["signature"])
+        hidden = self.cli("inspect", "deferredkit.Sensitive", "--json")
+        self.assertNotIn("never-record-this", hidden)
+        self.assertTrue(json.loads(hidden)["reason"])
+        self.assertFalse((self.cwd / "hook").exists())
+        for name in ("Wrong", "Uncached"):
+            self.cli("run", f"deferredkit.{name}", "--trust-library", "value", status=2)
+            self.assertTrue((self.cwd / "hook").exists())
+            self.assertFalse((self.cwd / "called").exists())
+        self.assertEqual(
+            self.cli("run", "deferredkit.Link", "--trust-library", "value").strip(),
+            "value",
+        )
+
     def test_static_and_denied_are_inert(self):
         form = json.loads(self.cli("inspect", "samplekit.twice", "--json"))
         self.assertEqual(form["defined_in"], "samplekit.parts")

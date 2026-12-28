@@ -35,12 +35,20 @@ def _load(module, data, symbol):
         if getattr(importlib.util.find_spec(name), "origin", None) != str(path):
             raise _ReviewError(_MISMATCH)
         _verify(importlib.import_module(name), path)
-    for name, path in (selected | declared).items():
-        _verify(sys.modules.get(name), path)
-    owner = sys.modules[defining]
     package = sys.modules[module]
     name, _, member = symbol["name"].partition(".")
     obj = _member(package, name)
+    if obj is None and symbol.get("lazy_export"):
+        # This hook runs only inside the explicitly trusted call. Require
+        # the package to cache the very same object at its declared origin.
+        if "__all__" not in vars(package) or name in vars(package):
+            raise _ReviewError(_MISMATCH)
+        obj = getattr(package, name)
+        if obj is not _member(package, name):
+            raise _ReviewError(_MISMATCH)
+    for mod, path in (selected | declared).items():
+        _verify(sys.modules.get(mod), path)
+    owner = sys.modules[defining]
     if obj is None or obj is not vars(owner).get(original):
         raise _ReviewError(_MISMATCH)
     # Packages may rewrite __module__ for a public API, and decorators

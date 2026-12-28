@@ -329,6 +329,7 @@ def _read(item, use_stubs, revision, parents, visited, scopes):
     symbols = {}
     exports = None
     links = {}
+    lazy = {}
     blocked = {}
     for stub in (False, True):
         try:
@@ -370,9 +371,29 @@ def _read(item, use_stubs, revision, parents, visited, scopes):
                     blocked[name] = reason
             if len(parents) < 2:
                 _links(tree, item, exports, links, stub)
+                if (
+                    exports
+                    and not stub
+                    and any(
+                        isinstance(node, ast.FunctionDef) and node.name == "__getattr__"
+                        for node in tree.body
+                    )
+                ):
+                    # Only a public name with a matching package-local type
+                    # import is a candidate. Never call the module hook here.
+                    typed = ast.Module(
+                        body=[
+                            n
+                            for n in tree.type_only
+                            if isinstance(n, ast.ImportFrom) and n.level
+                        ],
+                        type_ignores=[],
+                    )
+                    _links(typed, item, exports, lazy, True)
         except (SyntaxError, ValueError, OSError, RecursionError) as exc:
             item["diagnostics"].append(str(exc))
-    for target, aliases in links.items():
+    for target, aliases in [*links.items(), *lazy.items()]:
+        deferred = lazy.get(target) is aliases
         if target in parents:
             continue
         if len(visited) >= 64:
@@ -398,6 +419,10 @@ def _read(item, use_stubs, revision, parents, visited, scopes):
                     if exports is not None and public not in exports:
                         continue
                     name = public + dot + tail
+                    if deferred and (
+                        not _public(public) or member["kind"] in {"unknown", "constant"}
+                    ):
+                        continue
                     if member.get("requires_own_interface"):
                         blocked[name] = member["reason"]
                     symbols.setdefault(
@@ -405,6 +430,7 @@ def _read(item, use_stubs, revision, parents, visited, scopes):
                         dict(
                             member,
                             name=name,
+                            **({"lazy_export": True} if deferred else {}),
                             defined_in=member.get("defined_in", target),
                             original=member.get("original", member["name"]),
                         ),
