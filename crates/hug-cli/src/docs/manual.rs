@@ -99,6 +99,7 @@ const GUIDES: &[(&str, &str)] = sources![
     "docs/site-authoring.md",
     "docs/stdlib-eligibility.md",
     "docs/stdlib-inputs.md",
+    "docs/stdlib-measurement.md",
     "docs/streams.md",
     "docs/string-lists.md",
     "docs/stub-roundtrip.md",
