@@ -1539,9 +1539,14 @@ def _visual_nodes(session, forms, presentation, functions=()):
         result = dict(
             definition, children=[copy_child(c) for c in definition.get("children", ())]
         )
+        # Override individual properties, keeping selectors for Flutter to resolve.
+        if "style" in placement:
+            rules = dict(definition.get("style", {}))
+            for selector, properties in placement["style"].items():
+                rules[selector] = rules.get(selector, {}) | properties
+            result["style"] = rules
         for key in (
             "id",
-            "style",
             "label",
             "padding",
             "flex",
