@@ -1315,6 +1315,33 @@ Cancel clears the ID. Reopen to choose another value.
   Guarded and multi-parameter templates remain unsupported.
 * bu passed 244 Rust, 360 widget and 13 host checks.
 
+### Copy placements and move draft content
+
+* cb (77d98919, wheel ab691749) and cc (1b9a4648, wheel 52fa2b62)
+  used the same isolated Linux core and renderer as the uniqueness trial
+  below. No activation. Select **Duplicate here** beside a column that
+  contains a named form and its table. Inspect the new placement key,
+  the copied binding and the reader's success link. Each copied table
+  adds an initial read. Use **Copy to…** to choose another position on
+  the same page. Unsupported wiring stays unavailable.
+* Both installed editors saved the copy and restored exact source bytes
+  through Undo and Redo. Chromium also reviewed a second destination
+  without saving. In a separate app-only process, two independent drafts
+  survived submitting the second and then the first. Each submit refreshed
+  exactly its own reader. See `rehearse_copy.py` and
+  `rehearse_copy_native.py`.
+* In a blank sketch add a heading and a paragraph. Choose **Create page
+  from sketch → Add linked page**. Give the new page a title and check
+  the paragraph under **Move canvas items here**. Uncheck to return it.
+  Reordering destinations preserves this assignment. The Chromium trial
+  moved the paragraph, created a third page, reviewed the generated
+  module, canceled, saved, undid, redid and reopened it. The independent
+  app showed the paragraph only on its destination. The narrow widget
+  test also moved a complete row. See `rehearse_linked_sketch.py`.
+* Both editors displayed **Review migration impact**, including a blocked
+  local example and unsupported synchronized changes. The local planning
+  call is accessible text. The dialog performs no database reads or writes.
+
 ### Unique text and local journals
 
 Start in **Blank canvas → Add collection**. Choose **Keep records in
