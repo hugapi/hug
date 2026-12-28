@@ -34,6 +34,7 @@ class _WorkspaceState extends State<_ObjectWorkspace>
   final kwargs = TextEditingController();
   final label = TextEditingController();
   final attribute = TextEditingController();
+  final attributeFocus = FocusNode();
   final filter = TextEditingController();
   final references = <ExplorerData>[];
   final namedObjects = <String, ExplorerData>{};
@@ -303,6 +304,7 @@ class _WorkspaceState extends State<_ObjectWorkspace>
   @override
   void dispose() {
     _disposeFields();
+    attributeFocus.dispose();
     for (final field in [target, args, kwargs, label, attribute, filter]) {
       field.dispose();
     }
@@ -821,10 +823,14 @@ class _WorkspaceState extends State<_ObjectWorkspace>
             if (fields.isNotEmpty)
               Wrap(
                 spacing: 8,
+                runSpacing: 8,
                 children: [
                   for (final field in fields)
                     OutlinedButton(
-                      onPressed: () => attribute.text = field,
+                      onPressed: () {
+                        attribute.text = field;
+                        attributeFocus.requestFocus();
+                      },
                       child: Text(field),
                     ),
                 ],
@@ -832,6 +838,7 @@ class _WorkspaceState extends State<_ObjectWorkspace>
             TextField(
               autofocus: true,
               controller: attribute,
+              focusNode: attributeFocus,
               decoration: const InputDecoration(
                 labelText: 'Public field',
                 hintText: 'Enter a name',

@@ -189,6 +189,9 @@ void main() {
   ) async {
     await start(tester);
     await tap(tester, 'Cancel');
+    await tester.binding.setSurfaceSize(const Size(375, 800));
+    addTearDown(() => tester.binding.setSurfaceSize(null));
+    await tester.pumpAndSettle();
     await tap(tester, 'Use image');
     expect(requests.last['op'], 'describe');
     await tap(tester, 'Review and run');
@@ -199,6 +202,10 @@ void main() {
     await tester.tap(find.byTooltip('Read a field'));
     await tester.pumpAndSettle();
     await tap(tester, 'size');
+    expect(
+      tester.widget<TextField>(find.byType(TextField).last).focusNode!.hasFocus,
+      isTrue,
+    );
     expect(
       tester.widget<TextField>(find.byType(TextField).last).controller!.text,
       'size',
