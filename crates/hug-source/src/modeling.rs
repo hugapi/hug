@@ -54,9 +54,53 @@ pub struct Field {
     pub label: Option<String>,
     #[serde(skip_serializing_if = "Option::is_none")]
     pub archived: Option<String>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub unique: Option<UniqueText>,
+}
+
+/// Declared equality policy only. No store was opened or migrated.
+#[derive(Debug, Serialize)]
+pub struct UniqueText {
+    pub case_sensitive: bool,
+    pub line: usize,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub alias: Option<String>,
+}
+
+fn unique_text(expr: &Expr, aliases: &aliases::Aliases<'_>) -> Option<(bool, usize)> {
+    let Expr::Subscript(sub) = expr else {
+        return None;
+    };
+    if super::typing_name(&sub.value) != Some("Annotated") || !aliases.trusted_text(expr) {
+        return None;
+    }
+    let Expr::Tuple(items) = sub.slice.as_ref() else {
+        return None;
+    };
+    let [Expr::Name(ty), Expr::Call(call)] = items.elts.as_slice() else {
+        return None;
+    };
+    if ty.id != "str"
+        || super::checks::member(call) != Some("Unique")
+        || !call.arguments.args.is_empty()
+    {
+        return None;
+    }
+    let sensitive = match call.arguments.keywords.as_slice() {
+        [] => true,
+        [kw] if kw.arg.as_ref().is_some_and(|name| name == "case_sensitive") => {
+            let Expr::BooleanLiteral(value) = &kw.value else {
+                return None;
+            };
+            value.value
+        }
+        _ => return None,
+    };
+    Some((sensitive, call.start().to_usize()))
 }
 
 struct Scope<'a> {
+    line_breaks: Vec<usize>,
     names: Names<'a>,
     aliases: aliases::Aliases<'a>,
     modules: BTreeSet<&'a str>,
@@ -98,8 +142,10 @@ impl Scope<'_> {
             target: None,
             label: None,
             archived: None,
+            unique: None,
         };
         let base = nullable.unwrap_or(annotation);
+        let use_site = base;
         let base = match base {
             Expr::Name(n) => self
                 .aliases
@@ -114,7 +160,21 @@ impl Scope<'_> {
         *remaining = remaining
             .checked_sub(96 + name.len() + base.range().len().to_usize())
             .ok_or(TOO_LARGE)?;
-        if reference(base, &self.aliases) {
+        if let Some((case_sensitive, pos)) = unique_text(base, &self.aliases) {
+            let alias = match use_site {
+                Expr::Name(n) if !n.id.starts_with('_') && !hide_default(&n.id) => {
+                    Some(n.id.to_string())
+                }
+                Expr::Name(_) => return Ok(field),
+                _ => None,
+            };
+            field.kind = "str";
+            field.unique = Some(UniqueText {
+                case_sensitive,
+                line: self.line_breaks.partition_point(|offset| *offset < pos) + 1,
+                alias,
+            });
+        } else if reference(base, &self.aliases) {
             links.extend(self.resolve_reference(base, records, &mut field));
         } else if let Some(target) = self.embedded(base) {
             field.kind = "record";
@@ -267,6 +327,11 @@ fn inspect(path: &Path, text: &str, linked: Option<&str>) -> Result<Description,
     let mut names = Some(names);
     let aliases = aliases::collect(body, &exports, &mut names);
     let mut scope = Scope {
+        line_breaks: if text.contains("Unique") {
+            text.match_indices('\n').map(|(at, _)| at).collect()
+        } else {
+            vec![]
+        },
         names: names.unwrap(),
         aliases,
         stores,
