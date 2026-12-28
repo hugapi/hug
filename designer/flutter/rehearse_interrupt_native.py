@@ -147,7 +147,9 @@ def sandbox(launcher, projects, *, scenario="interrupt", chromium=None):
     if scenario == "cross_run":
         for name in ("rehearse", "rehearse_visual", "rehearse_numeric_page"):
             mounts.extend(["--ro-bind", HERE / f"{name}.py", f"/trial/{name}.py"])
-    if scenario in {"page_run", "cross_run"}:
+    if scenario in {"page_run", "cross_run"} or (
+        scenario == "adaptive_run" and chromium is not None
+    ):
         import greenlet
         import playwright
 

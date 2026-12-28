@@ -68,7 +68,11 @@ def select(page, module):
     expect(shortcut).to_have_count(2)
     enter(page, SEARCH, f"{leaf} quote")
     expect(shortcut).to_have_count(1)
-    expect(page.get_by_role("textbox", name=f"{module}:quote Weight")).to_be_disabled()
+    expect(
+        page.get_by_role("group", name=f"{module}:quote", exact=True).get_by_role(
+            "textbox", name="Weight (required)", exact=True
+        )
+    ).to_be_disabled()
     with exchange(page, "op", "adaptive_scope") as event:
         chosen.click()
     assert event.value.request.post_data_json["scope"] == module
