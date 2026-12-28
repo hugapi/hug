@@ -17,6 +17,7 @@ use std::{
     sync::{atomic::Ordering, Arc},
 };
 
+mod detach;
 mod fields;
 pub(super) use fields::Baseline;
 
@@ -63,6 +64,9 @@ pub enum Operation {
         path: Vec<usize>,
         parent: Vec<usize>,
         index: usize,
+    },
+    DetachSection {
+        path: Vec<usize>,
     },
     ExtractSection {
         path: Vec<usize>,
@@ -1006,6 +1010,10 @@ impl Project {
             Operation::CopyComponent { path: indices, parent, index } => {
                 let actor = provider(&files, path, page)?;
                 hug_author::copy_component(&files, path, page, indices, parent, *index, actor.as_ref())
+            }
+            Operation::DetachSection { path: indices } => {
+                let visible = self.visible_sections(&selected)?;
+                Ok(detach::detach(&files, path, layout, &catalog, indices, &visible)?)
             }
             Operation::ExtractSection { path: indices, name } => {
                 if provider(&files, path, page)?.is_some() {
