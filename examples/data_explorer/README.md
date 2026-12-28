@@ -59,6 +59,32 @@ save the printed code as replay.py next to explorer.py and run
 Only use trusted fictional inputs, including when opening a CSV in a
 spreadsheet. Save writes exactly the selected cells.
 
+### Choose and order the columns yourself
+
+On the file form, **Columns** accepts a preset or a comma-separated list.
+Try `sales,item,units` with chosen.csv. The table and its caption show
+`sales (int)`, `item (str)` and `units (int)` in that order. The first row
+is 126, “Blue, bowl”, 7. Sort by price or filter by studio even if you
+leave those columns out. The totals still cover all matching sales.
+
+Use each name once. Try `item,item` and correct it to `item,sales`.
+Reselect the file and turn on Save to export only those two columns.
+Open selection.csv in a text editor to check the quoted comma. Move
+the export aside before trying another save. To test a file correction,
+change the first price to `18.50`. The error should identify line 2
+and price. Restore `18`, reselect the file and build again.
+
+### Add a packing cost in your own copy
+
+Suppose each piece costs $1 to pack. In explorer.py, append `"net"` to
+the **Details** tuple in `VIEWS`. Inside `analyze`, add
+`"net": units * (price - 1),` below `"sales": units * price,`.
+Reopen the file form and enter `item,sales,net`. With chosen.csv at
+the original prices, the bowl brings in $119 after packing and the mug
+$33. The sales summary stays at $162 before packing. Replay with the
+edited explorer.py alongside the script. Run the Market and Negative
+checks below to verify the original report cases still work.
+
 ## Work with the records directly
 
 The `selection` operation accepts CSV lines without a header and returns

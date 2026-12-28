@@ -48,3 +48,6 @@ label = "Change per unit ($)"
 
 [open_csv.fields.export]
 label = "Save selection.csv beside the app"
+
+[open_csv.fields.columns]
+hint = "Use Details, Revenue, Stock or Prices. Or list columns in order, e.g. item,units,sales."

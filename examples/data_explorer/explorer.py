@@ -1,6 +1,7 @@
 """Explore a fictional ceramics market in whole dollars."""
 
 import csv
+from decimal import Decimal
 from io import StringIO
 from pathlib import Path
 from typing import Annotated, Literal
@@ -47,26 +48,55 @@ def ledger(data):
             for row in reader:
                 if not row:
                     continue
-                if (
-                    len(row) != 4
-                    or not all(name.strip() and name.isprintable() for name in row[:2])
-                    or not all(n.isdecimal() and len(n) <= 9 for n in row[2:])
-                ):
+                where = f"Fix {source} line {reader.line_num}"
+                if len(row) != 4:
                     raise InputError(
                         field,
-                        f"Fix {source} line {reader.line_num}. Use a studio, item, "
-                        "units and price. Both numbers need 1–9 digits.",
+                        f"{where}. Expected studio,item,units,price. "
+                        "Quote cells that contain commas.",
                     )
+                for name, value in zip(("studio", "item"), row[:2], strict=True):
+                    if not value.strip() or not value.isprintable():
+                        raise InputError(
+                            field, f"{where}. Use visible text for {name}."
+                        )
+                for name, value in zip(("units", "price"), row[2:], strict=True):
+                    if not value.isdecimal() or len(value) > 9:
+                        raise InputError(
+                            field,
+                            f"{where}. Enter {name} as 1–9 digits without "
+                            "symbols or decimals.",
+                        )
                 yield row[0], row[1], int(row[2]), int(row[3])
-    except (OSError, UnicodeError, csv.Error):
+    except csv.Error:
+        raise InputError(
+            field, f"Check CSV quoting in {source} near line {reader.line_num}."
+        ) from None
+    except (OSError, UnicodeError):
         raise InputError(
             field, f"Restore {source} as readable UTF-8 CSV with four columns."
         ) from None
 
 
+def selected_columns(columns):
+    preset = columns.strip().title()
+    if preset in VIEWS:
+        return VIEWS[preset]
+    names = [name.strip().lower() for name in columns.split(",")]
+    if not all(name in VIEWS["Details"] for name in names):
+        raise InputError(
+            "columns",
+            f"Choose from {', '.join(VIEWS['Details'])}. Separate names with commas.",
+        )
+    if len(set(names)) != len(names):
+        raise InputError("columns", "List each column only once.")
+    return names
+
+
 def analyze(studio, minimum, order, columns, item, reverse, adjustment, data=None):
     if minimum < 0:
         raise InputError("minimum", "Choose zero or more units.")
+    names = selected_columns(columns)
     query = item.strip().casefold()
     rows = []
     for seller, name, units, price in ledger(data):
@@ -92,7 +122,7 @@ def analyze(studio, minimum, order, columns, item, reverse, adjustment, data=Non
         )
     rows.sort(key=lambda row: row[order], reverse=(order != "item") != reverse)
     return {
-        "rows": [{name: row[name] for name in VIEWS[columns]} for row in rows],
+        "rows": [{name: row[name] for name in names} for row in rows],
         "summary": {
             "units": sum(row["units"] for row in rows),
             "sales": sum(row["sales"] for row in rows),
@@ -160,7 +190,7 @@ def open_csv(
     studio: str = "All",
     minimum: int = 1,
     order: Literal["sales", "units", "item", "price"] = "sales",
-    columns: Literal["Details", "Revenue", "Stock", "Prices"] = "Details",
+    columns: str = "Details",
     item: str = "",
     reverse: bool = False,
     adjustment: int = 0,
@@ -185,13 +215,14 @@ def build(
         raise InputError("minimum", "No sales match. Lower the minimum or choose All.")
     units = result["summary"]["units"]
     total = result["summary"]["sales"]
+    average = Decimal(total) / len(table)
     status = "Preview only"
     if export:
         save(table)
         status = "Saved selection.csv"
     summary = [
         f"{len(table)} lines · ${total} sales · {status}",
-        f"{units} units · ${total / len(table):.2f} average per line",
+        f"{units} units · ${average:.2f} average per line",
     ]
     preview = table[:20]
     if len(table) > len(preview):
