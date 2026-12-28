@@ -29,45 +29,168 @@ class _AdaptationState extends State<_Adaptation> {
     'ascii': 'Decode ASCII',
     'text': 'Convert with str',
   };
-  final inputs = <String>{};
+  final inputs = <String>{}, omitted = <String>{};
+  final values = <String, String>{};
   String conversion = '';
   bool requiredOnly = false, busy = false;
-  ExplorerData? preview;
-  String? error, saved;
+  ExplorerData? preview, receipt;
+  String? error;
   final output = GlobalKey();
+  final scroll = ScrollController();
+  int revision = 0;
+  VoidCallback? undo;
 
-  Future<void> _submit({bool save = false}) async {
+  String get target => "${widget.module}.${widget.form['name']}";
+  String get filename => '${target.replaceAll('.', '_')}.py';
+  String get function => widget.form['name'].split('.').last;
+
+  @override
+  void dispose() {
+    scroll.dispose();
+    super.dispose();
+  }
+
+  Iterable<String> get conversions sync* {
+    yield '';
+    yield 'raw';
+    final hint = (widget.form['returns'] ?? '')
+        .toString()
+        .replaceAll(RegExp('["\']'), '')
+        .split('[')
+        .first
+        .split('.')
+        .last;
+    if (hint == 'Image' && widget.module.startsWith('PIL.')) {
+      yield 'size';
+      yield 'mode';
+    } else if (hint == 'bytes' || hint == 'bytearray') {
+      yield* ['hex', 'utf-8', 'ascii'];
+    } else if (hint == 'DataFrame' &&
+        widget.module.split('.').first == 'pandas') {
+      yield 'columns';
+    } else if (['NDArray', 'ndarray'].contains(hint) ||
+        widget.form['instance_type'] == 'numpy.ufunc') {
+      yield 'array';
+    } else if ([
+      'Iterator',
+      'Generator',
+      'Iterable',
+      'list',
+      'tuple',
+      'set',
+    ].contains(hint)) {
+      yield 'items';
+    }
+    yield 'text';
+  }
+
+  // Keep one local undo point. Restoring choices never removes a saved file.
+  void _remember() {
+    final previous = Map.of(values);
+    final json = Set.of(inputs), hidden = Set.of(omitted);
+    final result = conversion, required = requiredOnly;
+    undo = () {
+      setState(() {
+        values
+          ..clear()
+          ..addAll(previous);
+        inputs
+          ..clear()
+          ..addAll(json);
+        omitted
+          ..clear()
+          ..addAll(hidden);
+        conversion = result;
+        requiredOnly = required;
+        error = null;
+        revision++;
+        undo = null;
+      });
+    };
+  }
+
+  ExplorerData _review() {
+    dynamic decode(String name) {
+      try {
+        return jsonDecode(values[name]!);
+      } on FormatException {
+        throw FormatException(
+          'Enter valid JSON for $name. Use double quotes around text.',
+        );
+      }
+    }
+
+    final includeExample =
+        (values['Example inputs'] ?? '').isNotEmpty ||
+        (values['Expected result'] ?? '').isNotEmpty;
+    if (includeExample &&
+        ((values['Example inputs'] ?? '').isEmpty ||
+            (values['Expected result'] ?? '').isEmpty)) {
+      throw const FormatException(
+        'Enter both example inputs and an expected result.',
+      );
+    }
+    return {
+      'action': 'adapt',
+      'module': widget.module,
+      'symbol': widget.form['name'],
+      'variant': ?widget.form['variant'],
+      'filename': values['Filename'] ?? filename,
+      'function': values['Function name'] ?? function,
+      'json_inputs': inputs.toList(),
+      'required_only': requiredOnly,
+      'conversion': conversion,
+      'omit': omitted.toList(),
+      if (!requiredOnly)
+        'defaults': {
+          for (final entry in values.entries)
+            if (entry.key.startsWith('Default for ') &&
+                entry.value.isNotEmpty &&
+                !omitted.contains(entry.key.substring('Default for '.length)))
+              entry.key.substring('Default for '.length): decode(entry.key),
+        },
+      if (includeExample)
+        'example': {
+          'inputs': decode('Example inputs'),
+          'expected': decode('Expected result'),
+        },
+    };
+  }
+
+  Future<void> _submit({bool save = false, bool reopen = false}) async {
     if (busy) return;
     setState(() {
       busy = true;
       error = null;
     });
-    final response = await widget.request(
-      save
-          ? {'action': 'save_adapt', 'review': preview!['review']}
-          : {
-              'action': 'adapt',
-              'module': widget.module,
-              'symbol': widget.form['name'],
-              'variant': ?widget.form['variant'],
-              'json_inputs': inputs.toList(),
-              'required_only': requiredOnly,
-              'conversion': conversion,
-            },
-    );
+    ExplorerData response;
+    try {
+      response = await widget.request(
+        reopen
+            ? {'action': 'adapt', 'reopen': receipt!['reopen']}
+            : save
+            ? {'action': 'save_adapt', 'review': preview!['review']}
+            : _review(),
+      );
+    } on FormatException catch (e) {
+      response = {'error': e.message};
+    }
     if (!mounted) return;
     setState(() {
       busy = false;
       if (response['error'] case String message) {
         error = message;
-        if (!save) preview = null;
       } else if (save) {
-        saved = "${response['saved']}:${response['function']}";
+        receipt = response;
+        preview = null;
       } else {
         preview = response;
       }
     });
-    if (error == null) return;
+    if (error == null) {
+      scroll.jumpTo(0);
+      return;
+    }
     WidgetsBinding.instance.addPostFrameCallback((_) {
       if (output.currentContext case final BuildContext anchor) {
         Scrollable.ensureVisible(anchor);
@@ -75,15 +198,80 @@ class _AdaptationState extends State<_Adaptation> {
     });
   }
 
+  Future<void> _copy(String text) async {
+    String status = 'Copied to clipboard';
+    try {
+      await Clipboard.setData(ClipboardData(text: text));
+    } catch (_) {
+      status = 'Clipboard unavailable. Select the text to copy it manually.';
+    }
+    if (mounted) {
+      ScaffoldMessenger.of(context)
+          .showSnackBar(SnackBar(content: Text(status)));
+    }
+  }
+
+  Widget _entry(String label, {String initial = '', String? hint}) =>
+      TextFormField(
+        key: ValueKey((revision, label)),
+        initialValue: values[label] ?? initial,
+        enabled: !busy,
+        autocorrect: false,
+        decoration: InputDecoration(labelText: label, hintText: hint),
+        onChanged: (text) => values[label] = text,
+      );
+
+  Widget _parameter(ExplorerData field) {
+    final String name = field['name'];
+    final optional = field['required'] != true;
+    final visible = !omitted.contains(name);
+    final editable =
+        !name.startsWith('new.') &&
+        !name.startsWith('_') &&
+        !(field['kind'] ?? '').startsWith('VAR_');
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.start,
+      children: [
+        if (optional && editable)
+          CheckboxListTile(
+            contentPadding: EdgeInsets.zero,
+            title: Text('Expose $name'),
+            subtitle: Text("Library default · ${field['default']}"),
+            value: visible,
+            onChanged: busy
+                ? null
+                : (show) => setState(() {
+                    if (show!) {
+                      omitted.remove(name);
+                    } else {
+                      omitted.add(name);
+                      inputs.remove(name);
+                    }
+                  }),
+          )
+        else
+          Text('$name · ${optional ? 'Library default' : 'Required'}'),
+        if (visible &&
+            editable &&
+            ['number', 'integer', 'text', 'boolean'].contains(field['control']))
+          _entry('Default for $name', hint: 'Optional JSON value'),
+      ],
+    );
+  }
+
   @override
   Widget build(BuildContext context) {
     final form = widget.form;
     final fields = (form['parameters'] as List).cast<ExplorerData>();
+    final saved = receipt == null
+        ? null
+        : "${receipt!['saved']}:${receipt!['function']}";
     final theme = Theme.of(context).textTheme;
     return Scaffold(
       appBar: AppBar(title: const Text('Adapt as Python')),
       body: SafeArea(
         child: SingleChildScrollView(
+          controller: scroll,
           padding: const EdgeInsets.all(20),
           child: Center(
             child: ConstrainedBox(
@@ -92,11 +280,39 @@ class _AdaptationState extends State<_Adaptation> {
                 crossAxisAlignment: CrossAxisAlignment.stretch,
                 spacing: 14,
                 children: [
-                  SelectableText(
+                  _readable(
                     "${widget.module}.${form['name']}${form['signature']}",
                     style: theme.titleMedium,
                   ),
-                  if (preview == null) ...[
+                  if (preview == null && saved == null) ...[
+                    if (undo != null)
+                      TextButton.icon(
+                        onPressed: busy ? null : undo,
+                        icon: const Icon(Icons.undo),
+                        label: const Text('Undo edits'),
+                      ),
+                    if (!form['name'].contains('.'))
+                      Align(
+                        alignment: Alignment.centerLeft,
+                        child: TextButton.icon(
+                          icon: const Icon(Icons.layers_outlined),
+                          label: const Text('Try library inputs in Objects'),
+                          onPressed: busy
+                              ? null
+                              : () => Navigator.push<void>(
+                                  context,
+                                  MaterialPageRoute(
+                                    builder: (_) => _ObjectWorkspace(
+                                      target: target,
+                                      request: widget.request,
+                                      initialVariant: form['variant'],
+                                    ),
+                                  ),
+                                ),
+                        ),
+                      ),
+                    _entry('Filename', initial: filename),
+                    _entry('Function name', initial: function),
                     const Text(
                       'Choose what the wrapper accepts and returns. Preview reads the declaration without calling the library.',
                     ),
@@ -123,6 +339,18 @@ class _AdaptationState extends State<_Adaptation> {
                                 }
                               }),
                       ),
+                    if (fields.isNotEmpty && !requiredOnly)
+                      ExpansionTile(
+                        key: ValueKey(revision),
+                        tilePadding: EdgeInsets.zero,
+                        title: const Text('Parameters and defaults'),
+                        children: [
+                          const Text(
+                            'Leave defaults blank to keep the signature. Use JSON scalars such as 4, true or "blue". Defaults are public. Review the preview for inputs the generator cannot expose.',
+                          ),
+                          for (final field in fields) _parameter(field),
+                        ],
+                      ),
                     if (fields.isNotEmpty) ...[
                       Text(
                         'Decode JSON for selected inputs',
@@ -133,7 +361,9 @@ class _AdaptationState extends State<_Adaptation> {
                         runSpacing: 8,
                         children: [
                           for (final field in fields)
-                            if (!requiredOnly || field['required'] == true)
+                            if ((!requiredOnly || field['required'] == true) &&
+                                !omitted.contains(field['name']) &&
+                                !field['name'].startsWith('new.'))
                               FilterChip(
                                 label: Text(field['name']),
                                 selected: inputs.contains(field['name']),
@@ -152,16 +382,17 @@ class _AdaptationState extends State<_Adaptation> {
                     ],
                     if (form['receiver_result'] == null) ...[
                       DropdownButtonFormField<String>(
+                        key: ValueKey((revision, 'result')),
                         initialValue: conversion,
                         isExpanded: true,
                         decoration: const InputDecoration(
                           labelText: 'Result conversion',
                         ),
                         items: [
-                          for (final entry in choices.entries)
+                          for (final option in conversions)
                             DropdownMenuItem(
-                              value: entry.key,
-                              child: Text(entry.value),
+                              value: option,
+                              child: Text(choices[option]!),
                             ),
                         ],
                         onChanged: busy
@@ -172,6 +403,17 @@ class _AdaptationState extends State<_Adaptation> {
                         'Check that the result supports the conversion. Accessing attributes and converting values can run code or reveal data.',
                       ),
                     ],
+                    ExpansionTile(
+                      tilePadding: EdgeInsets.zero,
+                      title: const Text('Add a public example'),
+                      children: [
+                        const Text(
+                          'Use generated parameter names and JSON scalars. Only hug test runs the assertion. Never include secrets.',
+                        ),
+                        _entry('Example inputs', hint: '{"x": 9}'),
+                        _entry('Expected result', hint: '3.0'),
+                      ],
+                    ),
                     FilledButton(
                       onPressed: busy ? null : () => _submit(),
                       child: const Text('Preview Python'),
@@ -185,11 +427,42 @@ class _AdaptationState extends State<_Adaptation> {
                       const Text(
                         'Review the full file. Saving creates one new file and leaves existing files untouched.',
                       ),
-                    ] else
-                      SelectableText(
+                    ] else ...[
+                      _readable(
                         'Saved. Review before running.\n\nhug inspect $saved\nhug design $saved\nhug ui $saved\nhug tui $saved\nhug web $saved',
                       ),
-                    SelectableText(preview!['source']),
+                      Wrap(
+                        spacing: 8,
+                        children: [
+                          TextButton.icon(
+                            onPressed: busy
+                                ? null
+                                : () => _copy('hug design $saved'),
+                            icon: const Icon(Icons.copy),
+                            label: const Text('Copy Studio command'),
+                          ),
+                          TextButton(
+                            onPressed: busy
+                                ? null
+                                : () => _submit(reopen: true),
+                            child: const Text('Reopen saved Python'),
+                          ),
+                        ],
+                      ),
+                    ],
+                    if (preview != null) ...[
+                      _readable(preview!['source']),
+                      Align(
+                        alignment: Alignment.centerLeft,
+                        child: TextButton.icon(
+                          onPressed: busy
+                              ? null
+                              : () => _copy(preview!['source']),
+                          icon: const Icon(Icons.copy),
+                          label: const Text('Copy Python'),
+                        ),
+                      ),
+                    ],
                     if (saved == null)
                       Wrap(
                         spacing: 12,
@@ -198,6 +471,8 @@ class _AdaptationState extends State<_Adaptation> {
                             onPressed: busy
                                 ? null
                                 : () => setState(() {
+                                    _remember();
+                                    scroll.jumpTo(0);
                                     preview = null;
                                     error = null;
                                   }),
@@ -216,7 +491,7 @@ class _AdaptationState extends State<_Adaptation> {
                   if (error != null)
                     Semantics(
                       liveRegion: true,
-                      child: SelectableText(
+                      child: _readable(
                         error!,
                         style: TextStyle(
                           color: Theme.of(context).colorScheme.error,
