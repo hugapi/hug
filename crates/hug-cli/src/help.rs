@@ -17,7 +17,7 @@ Use --tui for keyboard editing, or enter public examples at the text prompts.
 Review scalar examples or named interface cases with structured results.
 Optionally run trusted code. Review and approve the companion edit before saving.",
         "mcp" => "Usage: hug mcp TARGET [--tool NAME] [--preview]
-Use hug mcp MODULE.FUNCTION --preview to review a library tool, then add --expose-library
+Use hug mcp MODULE.FUNCTION [--overload N] --preview to review a library tool, then add --expose-library
 instead of --preview. Installed packages also require --trust-library.
 Serve one trusted function over local stdio with hug[mcp].
 For FILE.py or a directory containing tools.py select exports with __all__ or --tool.
@@ -163,7 +163,7 @@ Exit 0 on success, 1 on failure and 2 for missing examples or usage errors."
         }
         "serve" => {
             "Usage: hug serve TARGET [--example NAME_OR_ID]
-       hug serve MODULE.FUNCTION [--preview | --expose-library [--trust-library]]
+       hug serve MODULE.FUNCTION [--overload N] [--preview | --expose-library [--trust-library]]
 Review a single library function with --preview before allowing repeated local requests.
 Serve a trusted function locally. POST a JSON object to the printed path.
 Read GET /openapi.json for its input schema. Stop with Ctrl+C.

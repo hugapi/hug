@@ -24,7 +24,8 @@ to open a trusted local function. See [terminal controls](terminal.md).
 
 ## hug example
 
-Use `hug example file.py:calculate_shipping` to
+Use `hug example file.py:calculate_shipping --tui` for the keyboard
+[example editor](example-authoring.md). Use `hug example file.py:calculate_shipping` to
 [save a reviewed example](save-example.md). Enter public scalar values,
 choose whether to run trusted code, approve the expectation and review
 the proposed edit. Saving writes a companion JSON file.
@@ -36,6 +37,19 @@ Launch `hug mcp statistics.mean --expose-library` for one `mean` tool with
 a `data` field containing a JSON array. An installed package needs a separate
 trust decision, for example `hug mcp idna.encode --expose-library --trust-library`.
 This authorizes repeated calls by that client. Inspect the import origin first.
+
+Use the same overload number in preview and in the client configuration.
+For example, `hug mcp itertools.repeat --overload 2 --preview` shows the
+finite form with both `object` and `times`. Check the numbering on your
+interpreter with `hug inspect itertools.repeat`. A client cannot switch
+overloads in a request.
+
+A selected method creates a fresh receiver on each request. For example,
+`hug serve datetime.date.isoformat --preview` shows `new_year`, `new_month`
+and `new_day`. With `--expose-library` in place of `--preview`, POST
+`{"new_year":2024,"new_month":2,"new_day":29}` to `/isoformat`.
+Only this method is available. There is no persistent object handle.
+MCP uses the same three fields for this tool.
 
 Run `hug mcp calculate_shipping --preview` before connecting a client.
 With the MCP extra installed, `hug mcp calculate_shipping` serves just

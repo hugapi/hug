@@ -91,32 +91,63 @@ def _parameter(field):
     )
 
 
-def select(target, *, trusted):
+def select(target, *, trusted, overload=None):
     root = Path(target.partition(".")[0])
     if root.is_dir() or root.with_suffix(".py").exists():
         raise ValueError(
             "A local module shadows this library. Choose a local file explicitly or change directories."
         )
     explorer, form = describe(target)
+    selection = {}
+    if overload is not None:
+        variants = form.get("variants", ())
+        if not 1 <= overload <= len(variants):
+            raise ValueError(
+                "Choose a listed overload from hug inspect, starting at 1."
+            )
+        # Pin schema and execution together. A caller cannot select a different
+        # signature by supplying a tool input or request metadata.
+        selection["variant"] = overload - 1
+        form = {**form, **variants[overload - 1]}
     if form["reason"] or form["kind"] not in {
         "function",
         "class",
         "staticmethod",
         "classmethod",
+        "method",
     }:
         raise ValueError(
-            form["reason"]
-            or "Select one function or constructor, or use a reviewed wrapper."
+            form["reason"] or "Select one callable or use a reviewed wrapper."
         )
     if explorer.external and not trusted:
         raise ValueError(
             "Review the installed package and add --trust-library. Each request can execute code with your account permissions."
         )
-    signature = inspect.Signature([_parameter(field) for field in form["parameters"]])
+    names = {}
+    parameters = []
+    for field in form["parameters"]:
+        original = field["name"]
+        if original.startswith("new."):
+            key = original[4:]
+            if key.startswith("_") or _hide_default(key):
+                raise ValueError(
+                    "Use a reviewed wrapper for private constructor inputs."
+                )
+            field = dict(field, name="new_" + key)
+        parameter = _parameter(field)
+        if parameter.name in names:
+            raise ValueError(
+                "Constructor and method inputs overlap. Rename inputs in a wrapper."
+            )
+        names[parameter.name] = original
+        parameters.append(parameter)
+    signature = inspect.Signature(parameters)
 
     def call(**arguments):
         values = {
-            key: value if isinstance(value, str) else json.dumps(value, allow_nan=False)
+            names[key]: value
+            if isinstance(value, str)
+            else json.dumps(value, allow_nan=False)
             for key, value in arguments.items()
             if value is not None
         }
@@ -132,6 +163,7 @@ def select(target, *, trusted):
                 "symbol": explorer.symbol,
                 "values": values,
                 "trust": trusted,
+                **selection,
             }
         )
         if "error" in reply:
@@ -140,12 +172,14 @@ def select(target, *, trusted):
             )
         if reply["truncated"]:
             raise ValueError(
-                "Result exceeds the local preview limit. Reduce the input or use a wrapper."
+                "Result is incomplete or too large. Reduce the input or return selected values in a wrapper."
             )
         return reply["result"]
 
     call.__name__ = explorer.symbol.rsplit(".", 1)[-1]
     call.__doc__ = f"Call {target}."
+    if form["kind"] == "method":
+        call.__doc__ += " Each call constructs a new receiver using the new_ inputs."
     return call, signature, form
 
 
@@ -181,13 +215,18 @@ def main():
     parser.add_argument("--expose-library", action="store_true")
     parser.add_argument("--trust-library", action="store_true")
     parser.add_argument("--preview", action="store_true")
+    parser.add_argument("--overload", type=int, metavar="N")
     args = parser.parse_args()
     if not args.expose_library and not args.preview:
         parser.error(
             "Review the target with --preview, then grant --expose-library for this function only."
         )
     try:
-        selection = select(args.target, trusted=args.trust_library or args.preview)
+        selection = select(
+            args.target,
+            trusted=args.trust_library or args.preview,
+            overload=args.overload,
+        )
         call, signature, form = selection
         if args.preview:
             print(f"{call.__name__}{signature}\n{form['origin']}\n{call.__doc__}")

@@ -136,6 +136,25 @@ class LibraryService(unittest.TestCase):
                 inputs["properties"]["separators"]["type"], ["array", "null"]
             )
 
+    def test_method_grant_is_for_one_fresh_receiver_and_one_route(self):
+        target = "datetime.date.isoformat"
+        flags = ["--expose-library"]
+        preview = self.cli("serve", target, "--preview", status=0)
+        self.assertIn("new_year", preview)
+        self.assertIn("new receiver", preview)
+        with server(self.root, target, api=True, api_options=flags) as host:
+            for year in (2020, 2024):
+                values = {"new_year": year, "new_month": 2, "new_day": 29}
+                self.assertEqual(
+                    api_request(host, "/isoformat", json.dumps(values)),
+                    (200, json.dumps(f"{year}-02-29").encode()),
+                )
+            self.assertEqual(api_request(host, "/isoformat", "{}")[0], 400)
+            self.assertEqual(api_request(host, "/weekday", json.dumps(values))[0], 404)
+        self.assertIn(
+            "Browse only", self.cli("serve", "pathlib.Path.unlink", "--expose-library")
+        )
+
     def test_explicit_constructor_has_no_persistent_receiver(self):
         with server(
             self.root, "datetime.date", api=True, api_options=["--expose-library"]
@@ -226,6 +245,24 @@ class LibraryService(unittest.TestCase):
                 self.assertTrue((await client.call_tool(tool, {})).isError)
                 self.assertTrue((await client.call_tool("other", inputs)).isError)
 
+        asyncio.run(
+            exercise(
+                "itertools.repeat",
+                "repeat",
+                {"object": "go", "times": 2},
+                ["go", "go"],
+                ["--overload", "2"],
+            )
+        )
+        asyncio.run(
+            exercise(
+                "datetime.date.isoformat",
+                "isoformat",
+                {"new_year": 2024, "new_month": 2, "new_day": 29},
+                "2024-02-29",
+                [],
+            )
+        )
         asyncio.run(exercise("statistics.mean", "mean", {"data": [10, 20, 30]}, 20, []))
         asyncio.run(
             exercise(
@@ -245,6 +282,51 @@ class LibraryService(unittest.TestCase):
                     "b'example.org'",
                     ["--trust-library"],
                 )
+            )
+
+    def test_select_one_overload_before_exposure(self):
+        for command in ("serve", "mcp"):
+            text = self.cli(
+                command, "--overload", "2", "itertools.repeat", "--preview", status=0
+            )
+            self.assertIn("times: int", text)
+            self.assertNotIn(
+                "times:",
+                self.cli(
+                    command,
+                    "itertools.repeat",
+                    "--overload",
+                    "1",
+                    "--preview",
+                    status=0,
+                ),
+            )
+            for invalid in ("0", "3"):
+                self.assertIn(
+                    "listed overload",
+                    self.cli(
+                        command,
+                        "itertools.repeat",
+                        "--overload",
+                        invalid,
+                        "--expose-library",
+                    ),
+                )
+        with server(
+            self.root,
+            "itertools.repeat",
+            api=True,
+            api_options=["--expose-library", "--overload", "2"],
+        ) as host:
+            self.assertEqual(
+                api_request(host, "/repeat", '{"object":"go","times":2}')[0], 200
+            )
+            self.assertEqual(api_request(host, "/repeat", '{"object":"go"}')[0], 400)
+            self.assertEqual(
+                api_request(host, "/repeat", '{"object":"go","times":1,"variant":0}')[
+                    0
+                ],
+                400,
             )
 
     def test_option_order(self):

@@ -217,6 +217,20 @@ fn interpreter() -> Result<PathBuf, String> {
 
 const EMPTY_PROJECT: &str = "No public functions found. To create a function or page with hug studio, try\n  hug design .\n  hug design --web .";
 
+fn library_service_target(mut args: impl Iterator<Item = String>) -> Option<String> {
+    while let Some(arg) = args.next() {
+        match arg.as_str() {
+            "--preview" | "--expose-library" | "--trust-library" => continue,
+            "--overload" => {
+                args.next()?;
+            }
+            _ if arg.starts_with("--overload=") => continue,
+            _ => return Some(arg),
+        }
+    }
+    None
+}
+
 fn dispatch() -> Result<u8, String> {
     let mut args = env::args().skip(1).peekable();
     let action = args.next().unwrap_or_default();
@@ -251,20 +265,12 @@ fn dispatch() -> Result<u8, String> {
         return launch(command, args);
     }
     if matches!(action.as_str(), "serve" | "mcp")
-        && env::args()
-            .skip(2)
-            .find(|s| {
-                !matches!(
-                    s.as_str(),
-                    "--preview" | "--expose-library" | "--trust-library"
-                )
-            })
-            .is_some_and(|target| {
-                target.contains('.')
-                    && !target.ends_with(".py")
-                    && target.split('.').all(source::library::public_identifier)
-                    && !Path::new(&target).exists()
-            })
+        && library_service_target(env::args().skip(2)).is_some_and(|target| {
+            target.contains('.')
+                && !target.ends_with(".py")
+                && target.split('.').all(source::library::public_identifier)
+                && !Path::new(&target).exists()
+        })
         && !env::args()
             .skip(3)
             .any(|s| matches!(s.as_str(), "--example" | "--socket") || s.starts_with("--socket="))
