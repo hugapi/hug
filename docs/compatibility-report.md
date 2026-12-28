@@ -29,7 +29,7 @@ the section links and expand records manually.
 Optionally insert `--widgets Candidate "$trial/candidate"` before the
 output path. Repeat with distinct labels for additional builds. Omit the
 option for older runs. Each directory must contain both `external-native/`
-and `external-web/` from [the Flutter driver](../flutter/check_external_matrix.py).
+and `external-web/` from the repository driver `flutter/check_external_matrix.py`.
 Each host needs `build.json` and one `TARGET.json` per frozen call, including
 refusals and errors. The reader checks host, manifest digest, filenames,
 package, target and arguments. Both clients must report the same Hug
