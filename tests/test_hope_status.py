@@ -110,7 +110,9 @@ class Evidence(unittest.TestCase):
                 "def test_double", "@unittest.skip('fixture')\n    def test_double"
             )
         )
-        self.assertEqual(self.state("--verify", code=1), "Skipped")
+        skipped = self.check("--verify", code=1)["requirements"][0]
+        self.assertEqual(skipped["state"], "Skipped")
+        self.assertEqual(skipped["reason"], "fixture")
         self.test.write_text(SOURCE.replace("test_double", "test_other"))
         self.assertEqual(self.state("--verify", code=1), "Missing test")
         self.test.write_text(SOURCE)
@@ -145,6 +147,21 @@ class Evidence(unittest.TestCase):
         self.assertIn(
             "Double &lt;script&gt;", (self.root / "target/hope/index.html").read_text()
         )
+
+    def test_stale_reason_names_only_changed_inputs(self):
+        self.check("--verify")
+        self.impl.write_text("def double(x): return x+x")
+        row = self.check("--changed")["requirements"][0]
+        self.assertIn("double.py", row["reason"])
+        self.assertNotIn("test_double.py", row["reason"])
+        self.row["gap"] = "Review again"
+        self.proposal["sha256"] = "e" * 64
+        self.save()
+        self.test.write_text(SOURCE + "\n")
+        reason = self.check("--changed")["requirements"][0]["reason"]
+        self.assertIn("proposal", reason)
+        self.assertIn("mapping", reason)
+        self.assertIn("tests/test_double.py", reason)
 
     def test_bad_reference(self):
         self.row["section"] = "not a heading"
@@ -387,7 +404,12 @@ class Evidence(unittest.TestCase):
             if name != "session":
                 item["state"] = "Verified"
         record.write_text(json.dumps(template))
-        self.assertEqual(self.state("--verify"), "Manual verification required")
+        pending = self.check("--verify")
+        self.assertEqual(pending["summary"], {"Manual verification required": 1})
+        (self.root / "pending").write_text(json.dumps(pending))
+        record.unlink()
+        changed = self.check("--changed", "--baseline", "pending")
+        self.assertEqual(changed["requirements"][0]["change"], "Inputs changed")
         template["state"] = "Verified"
         record.write_text(json.dumps(template))
         self.assertEqual(self.state(code=1), "Contradictory evidence")

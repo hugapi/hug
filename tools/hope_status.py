@@ -226,6 +226,8 @@ print("\nHOPE-RESULT", json.dumps({
     "id": getattr(result, "observed", None),
     "count": result.testsRun,
     "skipped": bool(result.skipped or result.expectedFailures),
+    "reason": (str(result.skipped[0][1]) if result.skipped else
+               "Expected failure" if result.expectedFailures else ""),
     "success": result.wasSuccessful(),
 }))
 sys.exit(0 if result.wasSuccessful() else 1)
@@ -339,6 +341,7 @@ def run_test(suite, test):
         return {"test": test, "state": "Failed", "reason": "240 second timeout"}
     output = proc.stdout.decode(errors="replace")
     state = "Failed"
+    reason = ""
     if not proc.returncode:
         state = "Missing test"
         if suite == "rust":
@@ -365,6 +368,7 @@ def run_test(suite, test):
                     and result["id"] == command[-1]
                 ):
                     state = "Skipped" if result["skipped"] else PASS
+                    reason = result["reason"]
     if state != PASS:
         print(test, state, output[-1200:], file=sys.stderr)
     return {
@@ -375,6 +379,7 @@ def run_test(suite, test):
         else [*command[:3], "<UNITTEST_RUNNER>", *command[4:]],
         "exit": proc.returncode,
         "output_sha256": digest(proc.stdout),
+        **({"reason": reason} if reason else {}),
     }
 
 
@@ -564,12 +569,30 @@ def same_inputs(before, after):
     return before | {"revision": after.get("revision")} == after
 
 
+def stale_reason(recorded, current):
+    changed = []
+    if recorded.get("proposal") != current["proposal"]:
+        changed.append("proposal")
+    if recorded.get("requirement") != current["requirement"]:
+        changed.append("mapping")
+    files = recorded.get("files")
+    if isinstance(files, dict):
+        changed.extend(
+            name
+            for name in sorted(files.keys() | current["files"].keys())
+            if files.get(name) != current["files"].get(name)
+        )
+    return "Changed since observation · " + (", ".join(changed) or "input record")
+
+
 def changed_inputs(before, receipt, inputs):
     if before.get("inputs") and (
         not inputs or not same_inputs(before["inputs"], inputs)
     ):
         return True
     prior = before.get("receipt")
+    if (prior is None) != (receipt is None):
+        return True
     return bool(
         prior
         and receipt
@@ -693,7 +716,7 @@ def evaluate(row, proposal, args, inputs, *, execute):
     if receipt is None:
         return "Missing evidence", None, "Run the mapped checks"
     if not same_inputs(receipt["inputs"], inputs):
-        return STALE, receipt, "Proposal, mapping, implementation or test changed"
+        return STALE, receipt, stale_reason(receipt["inputs"], inputs)
     if not valid_metadata(receipt):
         return (
             "Contradictory evidence",
@@ -734,7 +757,13 @@ def evaluate(row, proposal, args, inputs, *, execute):
     if not valid_results(row, receipt):
         return CONFLICT, receipt, "Inconsistent test outcomes"
     results = receipt["results"]
-    reasons = sorted({r["reason"] for r in results if r.get("reason")})
+    reasons = sorted(
+        {
+            r.get("reason") or f"{r['state']} · {r['test']}"
+            for r in results
+            if r["state"] != PASS
+        }
+    )
     return receipt["state"], receipt, " · ".join(reasons)
 
 

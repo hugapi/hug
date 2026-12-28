@@ -3135,6 +3135,7 @@
     "suite": "checkout",
     "tests": [
       "tests/test_hope_status.py::Evidence.test_failure_skip_missing_and_restoration",
+      "tests/test_hope_status.py::Evidence.test_stale_reason_names_only_changed_inputs",
       "tests/test_hope_status.py::Evidence.test_proposal_and_environment"
     ],
     "gap": ""
