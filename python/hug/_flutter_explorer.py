@@ -13,6 +13,15 @@ class _Session:
     def __init__(self, explorer, *, workspace=None):
         self.adaptation = None
         self.workspace = workspace
+        from copy import copy
+
+        from ._explorer import Explorer
+
+        # The local adapter owns display policy. Leave any shared caller's
+        # projection settings untouched, including service-side defaults.
+        if type(explorer) is Explorer and not explorer.local_results:
+            explorer = copy(explorer)
+            explorer.local_results = True
         self.explorer = explorer
         self.lock = threading.Lock()
         self.launcher = Launcher()

@@ -7,6 +7,13 @@ from hug._flutter_explorer import _Session
 
 
 class ExplorerSessionTests(unittest.TestCase):
+    def test_private_display_policy_is_scoped_to_the_adapter(self):
+        from hug._explorer import Explorer
+
+        shared = Explorer("math.sqrt")
+        self.assertTrue(_Session(shared).explorer.local_results)
+        self.assertFalse(shared.local_results)
+
     def test_open_only_requests_inventory(self):
         explorer = Mock()
         explorer.request.return_value = {"modules": []}
