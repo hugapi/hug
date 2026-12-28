@@ -133,7 +133,8 @@ def selected_signature(function, path, name, review):
         raise ValueError(
             "The selected function changed. Check its definition and reopen."
         )
-    signature = resolved_signature(function)
+    # Review the implementation before enriching missing annotations from stubs.
+    signature = shape(function)
     bare = {
         p.name
         for p in signature.parameters.values()
@@ -147,9 +148,10 @@ def selected_signature(function, path, name, review):
         raise ValueError(
             "The selected text inputs changed. Check the function and reopen."
         )
+    signature = resolved_signature(function)
     return signature.replace(
         parameters=[
-            p.replace(annotation=str) if p.name in bare else p
+            p.replace(annotation=str) if p.name in bare and p.annotation is p.empty else p
             for p in signature.parameters.values()
         ]
     )

@@ -330,9 +330,11 @@ fn suggestions(root: &Path, context: &[String], prefix: &str) -> BTreeSet<String
         }
         ("docs", Some("--manual")) => add("--build --no-open"),
         ("docs", Some(".")) => add("--build --examples --explain --no-open"),
+        ("mcp", None) => targets(root, &mut out, Targets::Endpoints),
+        ("mcp", Some(_)) => add("--preview --tool"),
         ("tui", _) => {
             if target.is_none() {
-                add("--page --sign-in --project-browser .");
+                add("--page --sign-in --project-browser . stdlib");
                 targets(root, &mut out, Targets::FormsAndPages);
             } else if let [_, flag, route] = context {
                 if flag == "--page" && route.starts_with('/') {
@@ -347,7 +349,7 @@ fn suggestions(root: &Path, context: &[String], prefix: &str) -> BTreeSet<String
             let flutter = ui && args.first().is_some_and(|f| f == "--flutter");
             let html = browser && args.first().is_some_and(|f| f == "--html");
             if ui && args.is_empty() {
-                add("--flutter --project-browser");
+                add("--flutter --project-browser stdlib");
                 if browser {
                     add("--html");
                 }

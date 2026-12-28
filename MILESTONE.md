@@ -24,3 +24,20 @@ Flutter. Integration owns CLI dispatch, worker, shared explorer invocation,
 wheel checks and final builds. Navigation uses static metadata. Execution
 requires a separate deliberate action in a local session. Runtime signature
 constraints take precedence over hints. Browser access must stay local.
+
+## Gate A · 09:06 UTC
+
+Clean archive a3783bf5, CPython 3.12.16, Linux x86-64. The wheel checker
+passed offline install, manual generation, reinstall and uninstall after
+fixing an unavailable offline guide link. The earlier wheel passed 14
+terminal and four PWA tests. The beta is unchanged. Terminal and application
+sharing workstreams joined after the baseline check. HOPE primary 5604e05
+and terminal 3f176a0 are clean, with 336 on the latter.
+
+## First integration
+
+- Merge the offline stub reader, Typeshed data and static catalog. Preserve
+  the live shape check for named untyped functions before applying stubs.
+- Run reviewed data operations in a fresh isolated interpreter with a
+  timeout. Show other members in browse-only mode. No general Python
+  evaluation or automatic exposure of discovered exports.

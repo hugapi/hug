@@ -145,7 +145,8 @@ Read the offline Hug guides with hug docs --manual. No project needed.
 Try hug docs . --build site to export into a new directory."
         }
         "web" => {
-            "Usage: hug web [--html] [--no-open] [--preview | --page /PATH] TARGET
+            "Usage: hug web stdlib    Browse Python, then choose a call to run.
+       hug web [--html] [--no-open] [--preview | --page /PATH] TARGET
 Open a trusted Flutter app on loopback with hug[app]. Try hug web calculate_shipping.
 Use hug web --html TARGET for server-rendered HTML from the base wheel.
 Use --no-open to print the private URL. Stop the server with Ctrl+C.
@@ -156,14 +157,16 @@ Use --page /review FILE.py to select a fixed page and --sign-in for a protected 
 For a website with mounted assets use hug web --html FILE.py.
 Use hug serve for JSON endpoints. This command does not publish your app."
         }
-        "tui" => "Usage: hug tui [--page /PATH] [--sign-in] [TARGET]
+        "tui" => "Usage: hug tui stdlib    Browse Python, then choose a call to run.
+       hug tui [--page /PATH] [--sign-in] [TARGET]
 Open a trusted local function, module or page in a terminal. Use --sign-in for a protected page.
 Use --project-browser . [--package NAME] for reviewed project discovery.
 Try hug tui greeting, hug tui app.py or hug tui . in an interactive terminal.
 Tab or arrows move, Enter edits or activates, Esc cancels, q quits.
 Opening a trusted app can import Python and run its declared readers.",
         "ui" => {
-            "Usage: hug ui [--page /PATH] [--sign-in] TARGET
+            "Usage: hug ui stdlib    Browse Python, then choose a call to run.
+       hug ui [--page /PATH] [--sign-in] TARGET
 Open a trusted Flutter desktop application with hug[app]. Try hug ui calculate_shipping.
 Use hug web TARGET for a browser. A bare FILE.py opens a declared page app or its public tools.
 Use hug ui --project-browser . [--package NAME] to review a module before import.

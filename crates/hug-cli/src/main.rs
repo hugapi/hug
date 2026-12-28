@@ -29,6 +29,8 @@ const HELP: &str = "Hug · turn a Python function into a tool
 
 Usage: hug <command> [options] <name | file.py:name | module.name>
 
+  build      Package a local Python application for sharing
+  install    Inspect or unpack a local .hug application without executing it
   completion Print Bash suggestions for commands, targets and options
   design     Open hug studio on desktop (--web for browser)
   diff       Compare two saved function descriptions offline
@@ -49,6 +51,7 @@ Usage: hug <command> [options] <name | file.py:name | module.name>
   docs       Read --manual, print Markdown for a function or preview a project
   test       Run doctests or explicit disposable cases (TARGET --interfaces)
   run        Run a command with positional arguments and named options
+  mcp        Offer selected trusted functions to a local MCP client over stdio
   tui        Open an interactive terminal form or page app
   ui         Open a native desktop form or page app
   web        Open a local browser form or page app (--preview for sample data, --no-open for URL only)
@@ -60,9 +63,13 @@ Try this in file.py:
 
   hug inspect double
   hug run double 21
+  hug tui double
   hug ui double
   hug web double
   hug serve double
+  hug mcp double
+
+Explore Python without a project using hug ui stdlib, hug tui stdlib or hug web stdlib.
 
 Only run or open trusted files. Importing them can execute Python code.
 Use HUG_PYTHON to select an interpreter with Hug installed.
@@ -186,6 +193,16 @@ const EMPTY_PROJECT: &str = "No public functions found. To create a function or 
 fn dispatch() -> Result<u8, String> {
     let mut args = env::args().skip(1).peekable();
     let action = args.next().unwrap_or_default();
+    if matches!(action.as_str(), "build" | "install") {
+        let mut command = Command::new(interpreter()?);
+        command.args(["-I", "-B", "-m", "hug._bundle", &action]);
+        return launch(command, args);
+    }
+    if action == "mcp" {
+        let mut command = Command::new(interpreter()?);
+        command.args(["-I", "-B", "-m", "hug._mcp"]);
+        return launch(command, args);
+    }
     if action == "tui" {
         if args
             .peek()
