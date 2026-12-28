@@ -16,6 +16,7 @@ import types
 if __package__:
     from ._eligibility import permitted, validate_inputs
     from ._signatures import _sensitive
+    from ._stdlib_inputs import convert_input
 else:
     # -I -S omits the worker directory. Load the sibling policy and sensitive-name check.
     from pathlib import Path
@@ -24,6 +25,7 @@ else:
     try:
         from _eligibility import permitted, validate_inputs
         from _signatures import _sensitive
+        from _stdlib_inputs import convert_input
     finally:
         sys.path.pop(0)
 
@@ -63,7 +65,7 @@ def _convert(field, raw):
         raise ValueError("enter JSON, for example [1, 2, 3]") from None
 
 
-def _arguments(fields, values, prefix=""):
+def _arguments(fields, values, prefix="", *, operation=None):
     args, kwargs = [], {}
     gap = False
     for field in fields:
@@ -83,6 +85,8 @@ def _arguments(fields, values, prefix=""):
             raise ValueError(f"{key} is required.")
         try:
             value = _convert(field, raw)
+            if operation is not None:
+                value = convert_input(*operation, key, value)
         except ValueError as exc:
             raise ValueError(f"{key} — {exc}") from None
         if kind == "VAR_POSITIONAL":
@@ -118,12 +122,12 @@ def _invoke(module, origin, form, values):
         if not isinstance(fn, type):
             raise ValueError("The selected class is unavailable.")
         if form["kind"] in ("method", "property"):
-            args, kwargs = _arguments(fields, values, "new.")
+            args, kwargs = _arguments(fields, values, "new.", operation=(module, name))
             fn = fn(*args, **kwargs)
         fn = getattr(fn, member)
         if form["kind"] == "property":
             return fn
-    args, kwargs = _arguments(fields, values)
+    args, kwargs = _arguments(fields, values, operation=(module, name))
     return fn(*args, **kwargs)
 
 

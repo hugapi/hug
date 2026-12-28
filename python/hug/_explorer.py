@@ -190,6 +190,7 @@ def _control(field):
 
 def _form(module, symbol, symbols, *, external=False):
     from ._explorer_call import permitted
+    from ._stdlib_inputs import adapt_field
 
     name = symbol["name"]
     reason = symbol["reason"]
@@ -258,7 +259,10 @@ def _form(module, symbol, symbols, *, external=False):
                 # Preserve Python defaults. Data-only forms cannot supply classes
                 # or callable objects. The full declaration remains visible.
                 continue
-            fields.append(dict(field, control=_control(field)))
+            field = dict(field, control=_control(field))
+            fields.append(
+                field if external or reason else adapt_field(module, name, field)
+            )
         return {"reason": reason, "parameters": fields}
 
     form = dict(symbol, **controls(fields))

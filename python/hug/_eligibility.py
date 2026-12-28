@@ -53,7 +53,7 @@ _EXPORTS = {
         "isgraph islower ismeta isprint ispunct isspace isupper isxdigit unctrl"
     ),
     "dataclasses": "is_dataclass",
-    "datetime": "date datetime time timedelta",
+    "datetime": "date datetime time timedelta timezone",
     "decimal": "Decimal Context",
     "difflib": "IS_CHARACTER_JUNK IS_LINE_JUNK get_close_matches ndiff unified_diff context_diff restore",
     "doctest": "script_from_examples",
@@ -272,7 +272,7 @@ _MEMBERS = {
         "isoformat isoweekday replace timetuple toordinal weekday"
     ),
     ("datetime", "datetime"): (
-        "ctime date dst fromisocalendar fromisoformat fromordinal "
+        "combine ctime date dst fromisocalendar fromisoformat fromordinal "
         "isocalendar isoformat isoweekday replace "
         "time timetuple timetz toordinal tzname "
         "utcfromtimestamp utcoffset utctimetuple weekday"
@@ -282,6 +282,7 @@ _MEMBERS = {
         "time",
     ): "dst fromisoformat isoformat replace tzname utcoffset",
     ("datetime", "timedelta"): "total_seconds",
+    ("datetime", "timezone"): "dst tzname utcoffset",
     ("decimal", "Decimal"): _DECIMAL
     + " canonical is_canonical adjusted as_integer_ratio as_tuple conjugate from_float",
     ("decimal", "Context"): _DECIMAL
@@ -324,7 +325,7 @@ _MEMBERS = {
     (
         "fractions",
         "Fraction",
-    ): "as_integer_ratio conjugate from_float is_integer limit_denominator",
+    ): "as_integer_ratio conjugate from_decimal from_float is_integer limit_denominator",
     ("gettext", "NullTranslations"): "gettext ngettext pgettext npgettext",
     ("graphlib", "TopologicalSorter"): "static_order",
     ("html.parser", "HTMLParser"): "get_starttag_text",
@@ -357,7 +358,7 @@ _MEMBERS = {
     (
         "statistics",
         "NormalDist",
-    ): "cdf from_samples inv_cdf pdf quantiles samples zscore",
+    ): "cdf from_samples inv_cdf overlap pdf quantiles samples zscore",
     ("string", "Formatter"): "parse",
     ("string", "Template"): "get_identifiers is_valid safe_substitute substitute",
     ("struct", "Struct"): "pack unpack unpack_from iter_unpack",
