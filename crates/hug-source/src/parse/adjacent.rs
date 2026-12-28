@@ -1,26 +1,25 @@
 //! Opt-in local inspection. Never use a stub to select a handler for execution.
 use super::{bindings::Names, literal, parse_source, select_body, source, Symbol};
 use ruff_python_ast::{Expr, Stmt, StmtFunctionDef};
-use std::io::Read;
+use std::{collections::BTreeMap, io::Read, path::Path};
 
 const LIMIT: u64 = 1 << 20;
 
 /// Fill missing scalar annotations before normal control and example analysis.
 /// Only the in-memory syntax tree changes. Keep discovery and editing source-only.
 pub fn inspect_adjacent(original: Symbol) -> Symbol {
-    if !original.public
-        || original.has_private_input
-        || original.evidence != "source"
-        || original.path.extension().is_none_or(|ext| ext != "py")
-        || std::env::var_os("HUG_STUB_PATH").is_some_and(|value| !value.is_empty())
-    {
+    if !original.public || original.has_private_input || original.evidence != "source" {
         return original;
     }
     inspect(&original).unwrap_or(original)
 }
 
-fn inspect(original: &Symbol) -> Option<Symbol> {
-    let path = &original.path;
+fn declarations(path: &Path) -> Option<super::ModModule> {
+    if path.extension().is_none_or(|ext| ext != "py")
+        || std::env::var_os("HUG_STUB_PATH").is_some_and(|value| !value.is_empty())
+    {
+        return None;
+    }
     let stub = path.with_extension("pyi");
     let file = hug_core::companion::open(&stub).ok()?;
     if !file.metadata().ok()?.is_file() {
@@ -31,7 +30,42 @@ fn inspect(original: &Symbol) -> Option<Symbol> {
     if text.len() as u64 > LIMIT {
         return None;
     }
-    let declarations = parse_source(&stub, &text).ok()?.0.into_syntax();
+    Some(parse_source(&stub, &text).ok()?.0.into_syntax())
+}
+
+/// For saved example checks only. Parse the stub once for the file and
+/// commit a function's annotations only if the entire declaration matches.
+pub(super) fn example_body(path: &Path, body: &[Stmt]) -> Option<Vec<Stmt>> {
+    let declarations = declarations(path)?;
+    let names = Names::collect(&declarations.body);
+    let hints: BTreeMap<_, _> = declarations
+        .body
+        .iter()
+        .filter_map(|stmt| match stmt {
+            Stmt::FunctionDef(f) if names.unique(&f.name) => Some((f.name.as_str(), f)),
+            _ => None,
+        })
+        .collect();
+    let exports = super::exports::read(body).ok()?;
+    let mut result = body.to_vec();
+    for stmt in &mut result {
+        let Stmt::FunctionDef(f) = stmt else { continue };
+        if !exports.includes(&f.name) || f.parameters.iter().any(|p| p.name().starts_with('_')) {
+            continue;
+        }
+        if let Some(hint) = hints.get(f.name.as_str()) {
+            let mut candidate = f.clone();
+            if fill(&mut candidate, hint, &names).is_some() {
+                *f = candidate;
+            }
+        }
+    }
+    Some(result)
+}
+
+fn inspect(original: &Symbol) -> Option<Symbol> {
+    let path = &original.path;
+    let declarations = declarations(path)?;
     let names = Names::collect(&declarations.body);
     if !names.unique(&original.name) {
         return None;

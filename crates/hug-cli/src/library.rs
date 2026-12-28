@@ -119,6 +119,7 @@ pub(super) struct ModuleOptions {
     aliases: bool,
     selected_text: Option<(String, Vec<String>)>,
     selected_files: Vec<String>,
+    selected_stub_forms: Vec<String>,
 }
 
 // Python's trusted library resolver requires a concrete initializer for
@@ -268,6 +269,8 @@ pub(super) fn module_options(root: &Path, module: &str) -> ModuleOptions {
             if !names.is_empty() {
                 options.selected_text = Some((review.revision.clone(), names));
             }
+            options.selected_stub_forms =
+                adaptive::adjacent_example_forms(&review.path, &symbols).unwrap_or_default();
             if !tools.sections.is_empty() || tools.visual.is_some() {
                 for symbol in &symbols {
                     if let Some(size) = symbol.display_rows().and_then(|r| r.page_size) {
@@ -651,6 +654,9 @@ pub fn run(mut args: impl Iterator<Item = String>) -> Result<u8, String> {
                 if let Some((revision, names)) = options.selected_text {
                     data["selected_text_review"] = json!(revision);
                     data["selected_text_functions"] = json!(names);
+                }
+                if !options.selected_stub_forms.is_empty() {
+                    data["selected_stub_functions"] = json!(options.selected_stub_forms);
                 }
                 if !options.selected_files.is_empty() {
                     data["selected_file_functions"] = json!(options.selected_files);

@@ -129,6 +129,42 @@ fn declarations_from_text(path: &Path, text: &str) -> Result<(Vec<Symbol>, Regis
     Ok((symbols, surfaces::registration(body)))
 }
 
+/// Review explicitly named forms whose example decorators only validate
+/// with adjacent types. Never add them to automatic module sections.
+pub fn adjacent_example_forms(path: &Path, raw: &[Symbol]) -> Option<Vec<String>> {
+    let candidates: std::collections::BTreeSet<_> = raw
+        .iter()
+        .filter(|s| !s.library_bindable && !s.warnings.is_empty() && !s.has_private_input)
+        .map(|s| s.name.as_str())
+        .collect();
+    if candidates.is_empty() {
+        return None;
+    }
+    let text = source::read(path).ok()?;
+    let (parsed, script) = parse_source(path, &text).ok()?;
+    let body = adjacent::example_body(path, &parsed.syntax().body)?;
+    let symbols = select_body(
+        path,
+        &text,
+        &body,
+        script,
+        false,
+        |name| candidates.contains(name),
+        None,
+    )
+    .ok()?;
+    Some(
+        symbols
+            .into_iter()
+            .filter(|s| {
+                s.examples.iter().any(|e| e.source == "decorator")
+                    && crate::adaptive::exclusion(s).is_none()
+            })
+            .map(|s| s.name)
+            .collect(),
+    )
+}
+
 /// File-level input and storage declarations from the same parsed revision.
 pub fn inspect_data(
     root: &Path,

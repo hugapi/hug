@@ -10,7 +10,9 @@ pub use search::{filter_picker, search, search_filtered, search_in, SearchMatch,
 pub mod appearance;
 pub mod settings;
 pub mod visual;
-pub use crate::parse::{declarations, has_registration, module_from_text, Registration};
+pub use crate::parse::{
+    adjacent_example_forms, declarations, has_registration, module_from_text, Registration,
+};
 
 /// Sorted absolute source paths, with the same exclusions as project discovery.
 pub fn files(root: &std::path::Path) -> Result<Vec<PathBuf>, String> {

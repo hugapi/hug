@@ -735,6 +735,11 @@ def select(target, *, reviewed=None):
     selected_file = not whole and data["name"] in review.get(
         "selected_file_functions", ()
     )
+    selected_stub = (
+        not whole
+        and data["name"] in review.get("selected_stub_functions", ())
+        and any(f.get("type_source") == "adjacent" for f in data["fields"])
+    )
     if selected_file:
         if selected_text or not any(f.get("file") for f in data["fields"]):
             raise Unsupported("Review this file input before opening it.")
@@ -745,7 +750,7 @@ def select(target, *, reviewed=None):
             or not hasattr(_worker, "selected_signature")
         ):
             raise Unsupported("Check the selected function and its visible inputs.")
-    elif not review.get("module_review"):
+    elif not selected_stub and not review.get("module_review"):
         raise Unsupported(
             "Choose ordinary public functions or an explicit root page. Check saved layout settings."
         )
@@ -764,7 +769,8 @@ def select(target, *, reviewed=None):
         if reviewed and review.get("numeric_pages"):
             presentation["numeric_pages"] = review["numeric_pages"]
         return path, None, (), presentation
-    if capability != "forms" and not selected_text and not selected_file:
+    named_form = selected_text or selected_file or selected_stub
+    if capability != "forms" and not named_form:
         raise Unsupported(
             "Choose ordinary public functions or a file with an explicit root page."
         )
@@ -826,7 +832,7 @@ def select(target, *, reviewed=None):
             }
         return True
 
-    if not selected_text and not selected_file and "module_sections" in review:
+    if not named_form and "module_sections" in review:
         if not whole and review.get("visual") is not None:
             # The module's curated set does not authorize or revoke a named tool.
             allowed = set(review.get("independent", ()))

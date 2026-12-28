@@ -1219,6 +1219,37 @@ def home():
         )
         self.assertEqual(reply, {"result": "12.5"})
 
+    def test_named_adjacent_example_is_reviewed_before_import(self):
+        source = """from pathlib import Path
+import hug
+Path("imported").touch()
+@hug.example(weight=10, international=True).returns(45.0)
+def quote(weight, international=False):
+    Path("calls").touch()
+    return weight * (4.50 if international else 1.25)
+"""
+        stub = self.source.with_suffix(".pyi")
+        declaration = (
+            "def quote(weight: float, international: bool = ...) -> float: ..."
+        )
+        stub.write_text(declaration.replace("weight", "mass"))
+        self.refuse("quote", source)
+        stub.write_text(declaration)
+        self.refuse("file.py", source)
+        self.refuse("quote", source.replace("weight=10", "weight='wrong'"))
+        self.refuse("quote", source.replace("@hug.example", "@unknown\n@hug.example"))
+        self.refuse("quote", source + '\n@hug.get("/")\ndef other(): pass\n')
+        self.assertFalse((self.root / "imported").exists())
+        self.source.write_text(source)
+        self.start("file.py:quote")
+        form = self.send(OPEN)["root"]
+        self.assertEqual([f["kind"] for f in form["fields"]], ["float", "bool"])
+        self.assertEqual(form["examples"][0]["inputs"], QUOTE["values"])
+        self.assertFalse(self.calls.exists())
+        self.assertIn("errors", self.send({**QUOTE, "values": {"weight": "bad"}}))
+        self.assertFalse(self.calls.exists())
+        self.assertEqual(self.send(QUOTE), {"result": "45.0"})
+
     def test_named_stub_form_loads_only_typed_example_inputs(self):
         self.source.write_text(
             "from pathlib import Path\n"
