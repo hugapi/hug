@@ -195,8 +195,9 @@ class _ChooserState extends State<HugToolChooser> {
     };
     for (final name in visible) {
       final i = names.indexOf(name);
-      if (i >= 0 && i < columns.length && columns[i] is String)
+      if (i >= 0 && i < columns.length && columns[i] is String) {
         yield columns[i];
+      }
     }
   }
 
