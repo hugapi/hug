@@ -161,6 +161,48 @@ def check_import(module, origin):
             path = spec.submodule_search_locations
 
 
+def _method_hints(module, owner, path, member, symbol, receiver):
+    """Reuse installed input evidence only for the actual declaring method."""
+    cls = type.__dict__["__name__"].__get__(receiver)
+    if not _public_module(module) or not _public(owner) or not _public(cls):
+        return
+    namespace = types.ModuleType.__dict__["__dict__"].__get__(sys.modules[module])
+    if namespace.get(cls) is not receiver:
+        return
+    name = symbol["name"]
+    code = member.__code__
+    path = os.path.realpath(path)
+    if (
+        code.co_qualname != f"{owner}.{name}"
+        or os.path.realpath(code.co_filename) != path
+    ):
+        return
+    try:
+        catalog = _installed.describe(module)
+    except (OSError, ValueError, SyntaxError, RecursionError):
+        return  # The source form is still available outside the installed catalog.
+    if os.path.realpath(catalog["origin"]) != path:
+        return
+    for item in catalog["symbols"]:
+        if item["name"] != f"{cls}.{name}":
+            continue
+        if (
+            item["reason"]
+            or item["overloads"]
+            or item.get("method_owner", cls) != owner
+            or item.get("defined_in")
+            or _stdlib._shape(item) != _stdlib._shape(dict(symbol, kind="method"))
+            or (item["source"] == "source" and item["line"] != symbol["line"])
+        ):
+            return
+        # Keep the source signature and its redacted defaults. A stub can
+        # fill a missing annotation, never replace an explicit inline one.
+        for field, hint in zip(symbol["parameters"], item["parameters"]):
+            if not field["annotation"] or field["annotation"] == hint["annotation"]:
+                field.update(hint, default=field["default"])
+        return
+
+
 def _method(value, name):
     member = _methods(value).get(name)
     if member is None:
@@ -192,6 +234,14 @@ def _method(value, name):
         symbol.update(
             _stdlib._signature(node, bound, ""), doc=ast.get_docstring(node) or ""
         )
+        if (
+            type(member) is types.FunctionType
+            and not node.decorator_list
+            and symbol["parameters"]
+            and module.partition(".")[0] not in sys.stdlib_module_names
+            and origin
+        ):
+            _method_hints(module, owner, path, member, symbol, type(value))
     if module in sys.stdlib_module_names and type(owner) is str:
         # Native descriptors need a stub. For Python declarations keep the
         # runtime parameter names and kinds if the stub disagrees.
