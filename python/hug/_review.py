@@ -260,18 +260,10 @@ def review(target, against):
 
 
 def _show_types(evidence):
-    if resolved := evidence.get("resolved"):
-        print("    Resolved", resolved)
-    if choices := evidence.get("choices"):
-        print("    Choices", ", ".join(map(repr, choices)))
-    for alias in evidence.get("aliases", []):
-        print(f"    Alias {alias['name']} · {alias['source']}")
-    for name, structure in evidence.get("structures", {}).items():
-        print(f"    {structure['kind']} {name}")
-        for field, hint in structure.get("fields", {}).items():
-            print(f"      {field} · {hint}")
-        if members := structure.get("members"):
-            print("      Members", ", ".join(members))
+    from ._explorer import type_details
+
+    for line in type_details(evidence):
+        print("    " + line)
 
 
 def _show(report):

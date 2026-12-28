@@ -3,7 +3,7 @@
 import json
 import sys
 
-from ._explorer import Explorer
+from ._explorer import Explorer, type_details
 
 
 def describe(target):
@@ -126,6 +126,10 @@ def main(action, target, *words):
                     "·",
                     "required" if field["required"] else "optional",
                 )
+                for detail in type_details(field):
+                    print("    " + detail)
+            for detail in type_details(form.get("return_type", {})):
+                print("  Return · " + detail)
             for line in [form["doc"], *form["diagnostics"], form["reason"]]:
                 if line:
                     print(line)

@@ -60,6 +60,22 @@ def explorer_target(args):
     return target
 
 
+def type_details(evidence):
+    """Explain the same evidence in sentence fragments on text surfaces."""
+    if resolved := evidence.get("resolved"):
+        yield f"Resolved {resolved}"
+    if choices := evidence.get("choices"):
+        yield "Choices " + ", ".join(map(repr, choices))
+    for alias in evidence.get("aliases", []):
+        yield f"Alias {alias['name']} · {alias['source']}"
+    for name, structure in evidence.get("structures", {}).items():
+        yield f"{structure['kind']} {name}"
+        for field, hint in structure.get("fields", {}).items():
+            yield f"  {field} · {hint}"
+        if members := structure.get("members"):
+            yield "  Members " + ", ".join(members)
+
+
 def _hint(field):
     hint = field.get("resolved") or field["annotation"]
     hint = hint.removeprefix("typing.").removesuffix(" | None")

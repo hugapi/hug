@@ -1,6 +1,9 @@
 """Keyboard and pointer views over the local, static library catalog."""
 
+import json
 from functools import partial
+
+from ._explorer import type_details
 
 
 def field_hint(field):
@@ -28,6 +31,8 @@ class Library:
         self.external = inventory.get("external", False)
         self.modules = {m["name"]: m for m in inventory["modules"]}
         self.history = []
+        self.recent = []
+        self.last = None
         self.module = self.symbol = None
         self.query = self.notice = ""
         self.focus = True
@@ -91,6 +96,77 @@ class Library:
                 self.notice = self.query = ""
             self.focus = True
         self.symbol = None
+
+    def reopen(self, s):
+        index = s.choose(
+            "Recent calls · open without running", [m + "." + n for m, n in self.recent]
+        )
+        if index is None:
+            return
+        module, name = self.recent[index]
+        self.history.clear()
+        self.query = ""
+        self.symbol = None
+        self.describe(module)
+        if name in self.symbols:
+            self.open_symbol(self.symbols[name])
+        else:
+            self.notice = "Declaration changed. Choose a listed function."
+        self.focus = True
+
+    def use_last(self, s):
+        title, value = self.last
+        fields = self.symbol["parameters"]
+        index = s.choose(
+            f"Insert result of {title} · review before running",
+            [p["name"] for p in fields],
+        )
+        if index is None:
+            return
+        field = fields[index]
+        text = (
+            value
+            if isinstance(value, str) and field["control"] not in {"auto", "json"}
+            else json.dumps(value, ensure_ascii=False)
+        )
+        if len(text) > 4096:
+            s.message = "Result too long to edit. Choose a smaller input."
+            return
+        if field["control"] == "choice" and text not in field["choices"]:
+            s.message = "The result is not one of the listed choices."
+            return
+        if s.confirm(f"Replace {field['name']} with {text[:120]}?"):
+            self.values[field["name"]] = text
+            self.reply = {}
+            self.focus = True
+
+    def methods(self, s):
+        prefix = self.symbol["name"] + "."
+        choices = [
+            item
+            for name, item in self.symbols.items()
+            if name.startswith(prefix)
+            and item["kind"] in ("method", "property")
+            and not item["reason"]
+        ]
+        if not choices:
+            s.message = "No reviewed methods available."
+            return
+        index = s.choose(
+            "Recreate this object on Run · choose a method",
+            [c["name"] for c in choices],
+        )
+        if index is None:
+            return
+        item = choices[index]
+        drafts = {"new." + name: value for name, value in self.values.items()}
+        self.open_symbol(item)
+        self.values = {
+            p["name"]: drafts[p["name"]]
+            for p in item["parameters"]
+            if p["name"] in drafts
+        }
+        self.focus = True
 
     def about(self, s):
         s.dialog(
@@ -167,6 +243,12 @@ class Library:
                 ),
             }
         )
+        if "result" in self.reply:
+            key = (self.module["name"], self.symbol["name"])
+            self.recent = [key] + [item for item in self.recent if item != key][:11]
+            self.last = (
+                None if self.reply["truncated"] else (self.title, self.reply["result"])
+            )
         self.show_result = True
 
     def form(self, s):
@@ -215,6 +297,8 @@ class Library:
                         color=2,
                     )
                     s.paragraph(self.reply["display"] or repr(self.reply["result"]))
+        if item["kind"] == "class" and not item["reason"]:
+            s.button("Choose a method using these inputs  [m]", self.methods, s)
         s.button("Back to " + self.module["name"], self.back, s)
         s.heading("Declaration")
         s.paragraph(item["name"] + item["signature"])
@@ -225,7 +309,25 @@ class Library:
         if source := item.get("defined_in"):
             s.paragraph(f"Defined in {source}")
         s.paragraph(self.module["origin"])
+        for field in item["parameters"]:
+            for detail in type_details(field):
+                s.paragraph(field["name"] + " · " + detail)
+        for detail in type_details(item.get("return_type", {})):
+            s.paragraph("Return · " + detail)
+        for diagnostic in self.module.get("diagnostics", ()):
+            if diagnostic.startswith(item["name"] + ":"):
+                s.paragraph(diagnostic)
         s.paragraph(item["doc"])
+        if (
+            item["signature"]
+            and not item.get("requires_own_interface")
+            and item["kind"] in {"function", "class", "classmethod", "staticmethod"}
+        ):
+            s.paragraph(
+                "Preview an editable wrapper with hug adapt "
+                + self.title
+                + " --preview"
+            )
 
     def first(self, s):
         if self.focus:
@@ -243,6 +345,13 @@ class Library:
                 s.shortcut("r", "Run", partial(self.run, s))
             if self.symbol.get("variants"):
                 s.shortcut("o", "Overloads", partial(self.variant, s))
+        if self.recent:
+            s.shortcut("h", "Recent", partial(self.reopen, s))
+        if self.symbol and not self.symbol["reason"]:
+            if self.symbol["kind"] == "class":
+                s.shortcut("m", "Methods", partial(self.methods, s))
+            if self.last and self.symbol["parameters"]:
+                s.shortcut("v", "Use result", partial(self.use_last, s))
         if self.module:
             s.shortcut("i", "Module info", partial(self.about, s))
         if self.symbol:
