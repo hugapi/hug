@@ -897,5 +897,71 @@
       "Alternatives and scope",
       "Evidence for review"
     ]
+  },
+  "executable-hope-verification": {
+    "title": "Executable HOPE Verification",
+    "status": "Draft",
+    "type": "Process",
+    "revision": "d60f61baa6453e5acd70877a22bd071707afc433",
+    "path": "all/HOPE-9999--Executable-HOPE-Verification.md",
+    "sha256": "ae2e4b1f28c6d73425a301a240d6c20d835a5a060e06ec4210b9ab1923b5097e",
+    "sections": [
+      "Make the decision testable",
+      "Evidence contract",
+      "Acceptance"
+    ]
+  },
+  "interactive-python-objects": {
+    "title": "Interactive Python Objects",
+    "status": "Draft",
+    "type": "Standards Track",
+    "revision": "d60f61baa6453e5acd70877a22bd071707afc433",
+    "path": "all/HOPE-9999--Interactive-Python-Objects.md",
+    "sha256": "fcd39bc2e6d47c25639a6680659ef415e73afeb3e72027f35360e33fd94dca22",
+    "sections": [
+      "Keep the receiver",
+      "One execution owner",
+      "Review and display",
+      "Acceptance"
+    ]
+  },
+  "mcp-interfaces": {
+    "title": "MCP Interfaces",
+    "status": "Draft",
+    "type": "Standards Track",
+    "revision": "d60f61baa6453e5acd70877a22bd071707afc433",
+    "path": "all/HOPE-9999--MCP-Interfaces.md",
+    "sha256": "c85cae4f6e492423307eb2933572c600b474cf43f631dc21807ea0e56c23edd5",
+    "sections": [
+      "Expose one operation",
+      "Tool boundary",
+      "Acceptance"
+    ]
+  },
+  "python-operation-export": {
+    "title": "Python Operation Export",
+    "status": "Draft",
+    "type": "Standards Track",
+    "revision": "d60f61baa6453e5acd70877a22bd071707afc433",
+    "path": "all/HOPE-9999--Python-Operation-Export.md",
+    "sha256": "b25dc3718e3158abf230840fe9029623ef5be6aab2d0e3d3cd06a606434c9a84",
+    "sections": [
+      "Leave the session with a program",
+      "Record data dependencies",
+      "Acceptance"
+    ]
+  },
+  "standalone-application-distribution": {
+    "title": "Standalone Application Distribution",
+    "status": "Draft",
+    "type": "Standards Track",
+    "revision": "d60f61baa6453e5acd70877a22bd071707afc433",
+    "path": "all/HOPE-9999--Standalone-Application-Distribution.md",
+    "sha256": "f65321936741bb7f02af86774c7e6d0054456460a6a0f266208bbd59af7df519",
+    "sections": [
+      "Give someone an application",
+      "Distribution contract",
+      "Acceptance"
+    ]
   }
 }

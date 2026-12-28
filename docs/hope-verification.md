@@ -50,7 +50,7 @@ A report is not a release gate.
    The first revision supplies numbered decisions. Later revisions add drafts.
    The terminal revision directly descends from 5604e05. The independent
    execution draft lives on a separate line of development.
-   `python tools/hope_index.py ../HOPE 3f176a0 3b10d5d > proposed.json`
+   `python tools/hope_index.py ../HOPE 3f176a0 3b10d5d d60f61b > proposed.json`
 2. Add a stable ID in `tools/hope/requirements.json`.
    Use the proposal key and exact section heading, a narrow observable promise,
    category, area, relevant source files, suite, specific test IDs and remaining
@@ -66,3 +66,28 @@ A report is not a release gate.
    the saved baseline. An unchanged unrelated file preserves earlier receipts.
    Update dependency lists as code moves. The tool cannot infer unlisted
    transitive dependencies or prove that a test assertion is relevant.
+
+## Qualify a manual observation
+
+Choose a row marked for manual verification. Print its current inputs with
+`python tools/hope_status.py --manual-template 330-native > observation.json`.
+Use a separate evidence folder per candidate. Perform the named interaction,
+then enter the full implementation revision, ISO timestamp including timezone,
+platform and exact artifact identities in the template. Fill out observer,
+steps and actual result. Put a sanitized local transcript, recording or
+screenshot beside the record. Enter its basename and SHA-256. Use a state of
+`Verified`, `Failed` or `Skipped`. Retain the completed record as
+`330-native.json` in the evidence directory. A verified observation applies
+only to its recorded scope. Treat receipts as trusted review artifacts.
+The runner checks completeness and attachment consistency. It cannot
+authenticate the observer or judge what a screenshot proves.
+
+## Read the inventory
+
+The [decision notes](hope-reconciliation.md) explain why several draft
+topics use existing decisions. The dashboard shows the selected checks and
+each proposal's remaining unmapped sections. Section titles are reading
+prompts. They can contain examples, rationale and multiple obligations.
+An inventory entry with a single mapping is still partial coverage.
+A removed requirement appears as a baseline regression, even after deletion
+of its mapping. Review retirements before adopting a new full baseline.

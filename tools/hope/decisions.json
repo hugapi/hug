@@ -1,0 +1,137 @@
+{
+  "301": {
+    "priority": "P1",
+    "conflict": "Generated source can hide private inputs and implicit conversions.",
+    "decision": "Review rendered Python, changed files and independent expectations before saving."
+  },
+  "302": {
+    "priority": "P0",
+    "conflict": "A fresh one-call worker cannot retain a live receiver. Restart may invalidate all references.",
+    "decision": "Scope references, approval and outstanding operations to one owner and generation."
+  },
+  "304": {
+    "priority": "P0",
+    "conflict": "Static examples can reject a stub-backed call that runtime adapters accept.",
+    "decision": "Join stub and implementation evidence before constructing controls and validating examples."
+  },
+  "305": {
+    "priority": "P0",
+    "conflict": "A default or inferred control can be mistaken for a declared type.",
+    "decision": "Report evidence origin and preserve overload alternatives until a deliberate selection."
+  },
+  "307": {
+    "priority": "P0",
+    "conflict": "A local browser surface can accidentally become a public object endpoint.",
+    "decision": "Keep the private interaction channel distinct from application routes and enforce session isolation."
+  },
+  "308": {
+    "priority": "P1",
+    "conflict": "An authored website and a browser-hosted application have different publication rules.",
+    "decision": "Keep page rendering explicit and disable automatic explorer routes on sites."
+  },
+  "309": {
+    "priority": "P1",
+    "conflict": "Placing two tools on a page does not define their data dependencies.",
+    "decision": "Use explicit Python calls for computational composition, preserving alias and mutation order."
+  },
+  "310": {
+    "priority": "P0",
+    "conflict": "Automatic refresh after mutation could replay a consequential operation.",
+    "decision": "Refresh reads separately and report unknown completion before offering recovery."
+  },
+  "311": {
+    "priority": "P0",
+    "conflict": "A rich preview can evaluate user code or expose fields omitted by projection.",
+    "decision": "Use bounded, reviewed adapters and a type-only fallback for unknown values."
+  },
+  "312": {
+    "priority": "P0",
+    "conflict": "Treating ephemeral references as durable IDs can reconnect the wrong object.",
+    "decision": "Require explicit storage and use application record identity for durable data."
+  },
+  "313": {
+    "priority": "P1",
+    "conflict": "A visual preview can accidentally invoke a target or overwrite concurrent edits.",
+    "decision": "Exercise inert editing, stale-save refusal, undo and independent reopening."
+  },
+  "315": {
+    "priority": "P1",
+    "conflict": "Timing stretch goals on a shared build host cannot qualify reference hardware.",
+    "decision": "Separate process startup, interaction latency and sustained throughput."
+  },
+  "317": {
+    "priority": "P0",
+    "conflict": "Local exploration permits deliberate calls that public serialization forbids.",
+    "decision": "Keep public projection closed to opaque tokens, property access and implicit repr."
+  },
+  "319": {
+    "priority": "P1",
+    "conflict": "A stable signature can hide a changed stub, projection or adapter.",
+    "decision": "Review evidence origin, exposure and result conversion together with source changes."
+  },
+  "320": {
+    "priority": "P0",
+    "conflict": "Programmatic submission can pass while focus, reflow or real interaction fails.",
+    "decision": "Record adapter, widget, browser, desktop and pseudo-terminal runs separately."
+  },
+  "321": {
+    "priority": "P1",
+    "conflict": "A clean wheel installation does not demonstrate offline recipient independence.",
+    "decision": "Qualify install, source bundle and standalone launcher separately."
+  },
+  "327": {
+    "priority": "P0",
+    "conflict": "Reusing an observation as an expectation can bless an incorrect result.",
+    "decision": "Require review before capture and test expected values independently."
+  },
+  "328": {
+    "priority": "P0",
+    "conflict": "Reviewed selection and suggested types do not establish execution or publication authority.",
+    "decision": "Recheck origin and revision at invocation and require a separate service grant."
+  },
+  "329": {
+    "priority": "P0",
+    "conflict": "A generic launcher can obscure the explicitly selected project or expose hidden operations.",
+    "decision": "Preserve named targets, current project ownership and empty-folder recovery."
+  },
+  "330": {
+    "priority": "P0",
+    "conflict": "Equivalent widgets do not establish native desktop or browser parity.",
+    "decision": "Exercise actual windows independently at narrow and wide sizes."
+  },
+  "331": {
+    "priority": "P1",
+    "conflict": "Mandatory object concepts would slow the first unannotated function.",
+    "decision": "Keep the one-call path and introduce the workspace only on deliberate selection."
+  },
+  "332": {
+    "priority": "P0",
+    "conflict": "Observations or type hints can look like domain invariants.",
+    "decision": "Enforce only author-declared rules and withhold invalid postconditions."
+  },
+  "333": {
+    "priority": "P1",
+    "conflict": "Studio and Core may use different source readers for the same file.",
+    "decision": "Compare fixtures on pinned readers and reject stale edits before writing."
+  },
+  "334": {
+    "priority": "P1",
+    "conflict": "A replicated operation ID and an object token have incompatible lifetimes.",
+    "decision": "Leave synchronization outside the workspace and verify preservation separately."
+  },
+  "335": {
+    "priority": "P1",
+    "conflict": "Object aliases cannot establish durable identity or permission to read linked records.",
+    "decision": "Resolve each record under application scope at commit."
+  },
+  "336": {
+    "priority": "P0",
+    "conflict": "Terminal shortcuts may steal typed search input or lose approval scope.",
+    "decision": "Test focus, cancellation, restoration and revocation through a real pseudo-terminal."
+  },
+  "independent-execution-and-interaction": {
+    "priority": "P0",
+    "conflict": "A change of interaction surface must never move live state between execution destinations.",
+    "decision": "Reject remote references and never fall back to local replay."
+  }
+}

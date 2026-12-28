@@ -271,6 +271,39 @@ def verify(row, inputs):
     }
 
 
+def valid_metadata(receipt):
+    try:
+        stamp = datetime.fromisoformat(receipt["observed"])
+        return (
+            stamp.tzinfo is not None
+            and re.fullmatch(r"[0-9a-f]{40,64}", receipt["revision"])
+            and receipt["platform"].strip()
+        )
+    except (KeyError, TypeError, AttributeError, ValueError):
+        return False
+
+
+def manual_state(receipt, directory):
+    # A human observation needs a retained local artifact alongside the record.
+    info = receipt.get("manual", {})
+    if not (
+        receipt.get("state") in (PASS, "Failed", "Skipped")
+        and all(
+            isinstance(info.get(k), str) and info[k].strip()
+            for k in ("observer", "steps", "actual", "file", "sha256")
+        )
+        and Path(info["file"]).name == info["file"]
+        and receipt.get("artifact")
+    ):
+        return "Contradictory evidence", receipt, "Incomplete manual record"
+    file = directory / info["file"]
+    if file.is_symlink() or not file.is_file():
+        return "Missing evidence", receipt, "Missing manual attachment"
+    if digest(file.read_bytes()) != info["sha256"]:
+        return STALE, receipt, "Manual attachment changed"
+    return receipt["state"], receipt, "Manual observation"
+
+
 def evaluate(row, proposal, args):
     path = args.evidence / (row["id"] + ".json")
     receipt = read(path) if path.exists() else None
@@ -288,9 +321,9 @@ def evaluate(row, proposal, args):
         file = args.proposals / proposal["path"]
         if not file.is_file() or digest(file.read_bytes()) != proposal["sha256"]:
             return STALE, receipt, "Review changed or missing proposal before repinning"
-    if not row["tests"]:
-        return row["state"], None, row["gap"]
-    if args.verify:
+    if not row["tests"] and (row["suite"] != "manual" or receipt is None):
+        return row["state"], None, ""
+    if args.verify and row["tests"]:
         receipt = verify(row, inputs)
         path.parent.mkdir(parents=True, exist_ok=True)
         with tempfile.NamedTemporaryFile(
@@ -303,6 +336,20 @@ def evaluate(row, proposal, args):
         return "Missing evidence", None, "Run the mapped checks"
     if receipt["inputs"] != inputs:
         return STALE, receipt, "Proposal, mapping, implementation or test changed"
+    if not valid_metadata(receipt):
+        return (
+            "Contradictory evidence",
+            receipt,
+            "Missing observation time, platform or revision",
+        )
+    if row["suite"] == "manual":
+        return manual_state(receipt, args.evidence)
+    if (
+        row["suite"] in ("installed", "browser")
+        and receipt.get("state") == PASS
+        and not receipt.get("artifact", {}).get("installed_sha256")
+    ):
+        return "Contradictory evidence", receipt, "Missing installed artifact identity"
     results = receipt["results"]
     if (
         [r["test"] for r in results] != row["tests"]
@@ -318,49 +365,112 @@ def evaluate(row, proposal, args):
 
 def dashboard(report):
     def links(row):
-        return " ".join(
-            f'<a href="{escape((ROOT / n.split("::")[0]).as_uri())}">{escape(n)}</a>'
+        return "".join(
+            f'<li><a href="{escape((ROOT / n.split("::")[0]).as_uri())}">{escape(n)}</a></li>'
             for n in row["source"] + row["tests"]
         )
 
-    rows = []
-    for row in report["requirements"]:
+    def detail(row):
         receipt = row["receipt"] or {}
-        proof = " ".join(
-            str(receipt.get(key, "")) for key in ("observed", "revision", "platform")
+        evidence = (
+            " · ".join(
+                escape(receipt.get(k, "")) for k in ("observed", "revision", "platform")
+            )
+            if receipt
+            else "No receipt"
         )
-        fields = [
-            row["hope"],
-            row["id"],
-            row["description"],
-            row["state"],
-            row["area"],
-            row["change"],
-            row["gap"],
-            row["reason"],
-            proof,
-        ]
-        rows.append(
-            "<tr>"
-            + "".join(f"<td>{escape(v)}</td>" for v in fields)
-            + f"<td>{links(row)}</td></tr>"
+        if receipt.get("artifact"):
+            evidence += "<br>" + escape(encode(receipt["artifact"]))
+        if receipt.get("manual"):
+            evidence += "<br>" + escape(encode(receipt["manual"]))
+        state = escape(row["state"])
+        area = escape(row["area"])
+        return f"""<div class="check" data-state="{state}" data-area="{area}">
+<div><b>{escape(row["id"])}</b><br>{area} · {escape(row["suite"])}<br>{escape(row.get("category", ""))}</div>
+<div><strong>{escape(row["description"])}</strong><br>{escape(row["gap"])}
+<details><summary>Evidence and references</summary>
+{escape(row["section"])}<ul>{links(row)}</ul><small>{evidence}</small></details></div>
+<div><b>{state}</b><br>{escape(row["change"])}<br>{escape(row["reason"])}</div></div>"""
+
+    sections = []
+    proposals = report["proposals"]
+    for key, proposal in proposals.items():
+        rows = [r for r in report["requirements"] if r["hope"] == key]
+        coverage = report["coverage"][key]
+        if not rows and coverage["mapped"]:
+            continue
+        decision = report["decisions"].get(key)
+        note = (
+            ""
+            if not decision
+            else f'<p class="risk"><b>{escape(decision["priority"])} · Design conflict</b> {escape(decision["conflict"])} {escape(decision["decision"])}</p>'
         )
+        title = escape(proposal["title"])
+        label = f"HOPE {key}" if key.isdigit() else "Draft · 9999"
+        sections.append(f"""<section><header><h2>{label} · {title}</h2>
+{escape(proposal["type"])} · {escape(proposal["status"])} · {coverage["mapped"]} mapped · {sum(r["state"] == PASS for r in rows)} verified in selection
+<details><summary>Proposal source and sections without mappings</summary>
+<code>{escape(proposal["path"])} @ {escape(proposal["revision"])}</code>
+<ul>{"".join("<li>" + escape(s) + "</li>" for s in coverage["unmapped_sections"])}</ul></details>{note}</header>
+{"".join(detail(r) for r in rows) or "<p>Unmapped proposal</p>"}</section>""")
+    counts = " · ".join(
+        f"{v} {escape(k)}" for k, v in sorted(report["summary"].items())
+    )
+    totals = report["inventory"]
+    removed = ", ".join(map(escape, report["removed"]))
     return (
-        """<!DOCTYPE html><html lang=en><meta charset=utf-8><title>Hug • HOPE evidence</title>
-<style>body{font:16px/1.5 system-ui;color:#172839;margin:2rem}th,td{padding:.6rem;text-align:left;vertical-align:top;border-bottom:1px solid #ddd;overflow-wrap:anywhere;min-width:7rem}table{border-collapse:collapse;width:100%}th{background:#123b45;color:white;position:sticky;top:0}a{color:#006569}input,select{padding:.5rem;font:inherit}td:nth-child(3),td:last-child{min-width:17rem}</style>
-<h1>HOPE evidence</h1><p>Selected checks only. Mapping is partial. A green check covers the stated behavior in the recorded environment.</p>
-<label>Search <input id=q type=search></label> <label>State <select id=s><option value="">All</option></select></label> <label>Area <select id=a><option value="">All</option></select></label>
-<table><thead><tr><th>HOPE<th>Requirement<th>Behavior<th>State<th>Area<th>Baseline<th>Remaining work<th>Reason<th>Receipt<th>References</thead><tbody>"""
-        + "".join(rows)
-        + """</tbody></table>
-<script>const rows=[...document.querySelectorAll('tbody tr')], q=document.querySelector('#q'),s=document.querySelector('#s'),a=document.querySelector('#a');
-for(const [select,i] of [[s,3],[a,4]]) for(const value of [...new Set(rows.map(r=>r.cells[i].textContent))].sort())select.add(new Option(value,value));
-document.oninput=()=>{for(const r of rows)r.hidden=!r.textContent.toLowerCase().includes(q.value.toLowerCase())||s.value&&s.value!==r.cells[3].textContent||a.value&&a.value!==r.cells[4].textContent}</script></html>"""
+        """<!doctype html><html lang=en><meta charset=utf-8>
+<meta name=viewport content="width=device-width,initial-scale=1"><title>Hug · HOPE evidence</title>
+<style>
+body{font:16px/1.5 system-ui;margin:0 auto;max-width:72rem;padding:1rem;color:#182a35;background:#fbfcfa;overflow-wrap:anywhere}
+h1,h2{letter-spacing:-.03em;line-height:1.2}h1{font-size:2.4rem}h2{font-size:1.3rem;margin-bottom:.45rem}
+nav{display:flex;flex-wrap:wrap;align-items:end;gap:1rem;padding:1rem;background:#143c40;color:white;position:sticky;top:0}
+label{flex:1}input,select{display:block;width:100%;box-sizing:border-box;padding:.5rem;font:inherit;min-width:8rem}
+section{margin:2rem 0;border-top:2px solid #176569}header{padding-bottom:.7rem}summary,a{color:#006265;cursor:pointer}
+.check{display:grid;grid-template-columns:1fr 2.7fr 1fr;gap:1rem;border-top:1px solid #ccd5d5;padding:.9rem 0}
+.check[hidden]{display:none}.check>div:last-child{color:#8a440f}[data-state=Verified]>div:last-child{color:#006457}
+[data-state=Failed]>div:last-child{color:#a31522}.risk{padding:.65rem 1rem;background:#fcf2de}
+@media(max-width:680px){.check{display:block}.check div{margin:.5rem 0}nav{position:static}}
+</style><h1>Hug · HOPE evidence</h1>"""
+        + f"""
+<p>{totals["accepted"]} accepted proposals · {totals["drafts"]} working drafts · {totals["mapped"]} proposals with at least one mapping</p>
+<p>Coverage is partial. Section gaps are reading prompts. No total number of obligations is assumed.
+Verification applies to each selected behavior and its recorded environment.</p>
+<p>{counts}</p><p>Removed since baseline: {removed or "none reported"}</p>
+<nav><label>Search proposals and checks<input type=search id=q></label>
+<label>State<select id=s><option value="">All states</option></select></label>
+<label>Area<select id=a><option value="">All areas</option></select></label>
+<output aria-live=polite></output></nav>"""
+        + "".join(sections)
+        + """
+<script>
+const rows=[...document.querySelectorAll('.check')],q=document.querySelector('#q'),s=document.querySelector('#s'),a=document.querySelector('#a');
+for(const [select,key] of [[s,'state'],[a,'area']])for(const value of [...new Set(rows.map(r=>r.dataset[key]))].sort())select.add(new Option(value,value));
+function filter(){
+  const query=q.value.trim().toLowerCase();let shown=0;
+  for(const section of document.querySelectorAll('section')){
+    const header=section.querySelector('header').textContent.toLowerCase().includes(query);
+    const checks=section.querySelectorAll('.check');let visible=!checks.length&&header&&!s.value&&!a.value;
+    for(const r of checks){
+      r.hidden=(!header&&!r.textContent.toLowerCase().includes(query))||(s.value&&s.value!==r.dataset.state)||(a.value&&a.value!==r.dataset.area);
+      if(!r.hidden){visible=true;shown++}
+    }
+    section.hidden=!visible;
+  }
+  document.querySelector('output').textContent=shown+' checks';
+}
+document.oninput=filter;filter();
+</script></html>"""
     )
 
 
 def main():
     p = argparse.ArgumentParser(description=__doc__)
+    p.add_argument(
+        "--manual-template",
+        metavar="ID",
+        help="Print a blank observation record with current input hashes",
+    )
     p.add_argument("--hope", action="append")
     p.add_argument("--suite", choices=SUITES, action="append")
     p.add_argument(
@@ -385,6 +495,37 @@ def main():
     args = p.parse_args()
     inventory = read(DATA / "inventory.json")
     mappings = read(DATA / "requirements.json")
+    if args.manual_template:
+        row = next(
+            (
+                r
+                for r in mappings
+                if r["id"] == args.manual_template and r["suite"] == "manual"
+            ),
+            None,
+        )
+        if row is None or args.verify:
+            p.error("Choose one manual requirement without --verify")
+        print(
+            encode(
+                {
+                    "inputs": fingerprint(row, inventory[row["hope"]]),
+                    "state": "Manual verification required",
+                    "revision": "",
+                    "observed": "",
+                    "platform": "",
+                    "artifact": {},
+                    "manual": {
+                        "observer": "",
+                        "steps": "",
+                        "actual": "",
+                        "file": "",
+                        "sha256": "",
+                    },
+                }
+            )
+        )
+        return 0
     if args.hope and set(args.hope) - inventory.keys():
         p.error("Unknown proposal")
     previous = (
@@ -392,7 +533,13 @@ def main():
         if args.baseline
         else {}
     )
+    decisions = (
+        read(DATA / "decisions.json") if (DATA / "decisions.json").exists() else {}
+    )
+    if decisions.keys() - inventory.keys():
+        p.error("Design decision references an unknown proposal")
     rows = []
+    failed = False
     seen = set()
     for row in mappings:
         key = row["id"]
@@ -400,7 +547,14 @@ def main():
             key in seen
             or not re.fullmatch(r"[a-z0-9-]+", key)
             or row["hope"] not in inventory
-            or (row["tests"] and row["suite"] not in SUITES)
+            or (
+                row["tests"]
+                and (
+                    row["suite"] not in SUITES
+                    or not row["source"]
+                    or len(set(row["tests"])) != len(row["tests"])
+                )
+            )
             or (
                 not row["tests"]
                 and row["state"]
@@ -440,6 +594,11 @@ def main():
                 else f"Was {old}"
             )
         )
+        failed |= (
+            state in BAD
+            or change == "Regression"
+            or bool(args.verify and row["tests"] and state != PASS)
+        )
         if (
             args.changed
             and state != STALE
@@ -452,8 +611,36 @@ def main():
             row
             | {"state": state, "receipt": receipt, "reason": reason, "change": change}
         )
+    removed = sorted(
+        key
+        for key, r in previous.items()
+        if key not in seen
+        and (not args.hope or r["hope"] in args.hope)
+        and (not args.suite or r["suite"] in args.suite)
+    )
+    coverage = {}
+    for key, proposal in inventory.items():
+        selected = [r for r in mappings if r["hope"] == key]
+        sections = {r["section"] for r in selected}
+        coverage[key] = {
+            "mapped": len(selected),
+            "unmapped_sections": [s for s in proposal["sections"] if s not in sections],
+        }
     report = {
-        "proposals": inventory,
+        "removed": removed,
+        "inventory": {
+            "accepted": sum(v["status"] == "Accepted" for v in inventory.values()),
+            "drafts": sum(v["status"] == "Draft" for v in inventory.values()),
+            "mapped": len({r["hope"] for r in mappings}),
+        },
+        "decisions": decisions,
+        "coverage": coverage,
+        "proposals": dict(
+            sorted(
+                inventory.items(),
+                key=lambda item: int(item[0]) if item[0].isdigit() else 9999,
+            )
+        ),
         "requirements": rows,
         "unmapped": sorted(inventory.keys() - {row["hope"] for row in mappings}),
         "summary": dict(Counter(r["state"] for r in rows)),
@@ -471,17 +658,10 @@ def main():
             "proposals including drafts. Unmapped:",
             ", ".join(report["unmapped"]),
         )
+        if removed:
+            print("Removed since baseline", ", ".join(removed))
         print(report["summary"])
-    return int(
-        any(
-            r["state"] in BAD
-            or r["change"] == "Regression"
-            or args.verify
-            and r["tests"]
-            and r["state"] != PASS
-            for r in rows
-        )
-    )
+    return int(bool(removed) or failed)
 
 
 if __name__ == "__main__":

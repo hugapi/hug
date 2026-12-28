@@ -145,3 +145,44 @@ class Evidence(unittest.TestCase):
         self.row["section"] = "not a heading"
         self.save()
         self.assertEqual(self.state(code=1), "Invalid reference")
+
+    def test_manual_evidence_requires_retained_observation(self):
+        import hashlib
+
+        self.row.update(suite="manual", tests=[], state="Manual verification required")
+        self.save()
+        self.assertEqual(self.state("--verify"), "Manual verification required")
+        template = self.check("--manual-template", "328-double")
+        folder = self.root / "target/hope/receipts"
+        folder.mkdir(parents=True)
+        record = folder / "328-double.json"
+        template.update(
+            state="Verified",
+            revision="d" * 40,
+            observed="2026-12-28T14:20:00+00:00",
+            platform="test",
+            artifact={"build": "fixture"},
+        )
+        record.write_text(json.dumps(template))
+        self.assertEqual(self.state(code=1), "Contradictory evidence")
+        template["manual"].update(
+            observer="Tester",
+            steps="Double two",
+            actual="4",
+            file="proof",
+            sha256=hashlib.sha256(b"4").hexdigest(),
+        )
+        record.write_text(json.dumps(template))
+        self.assertEqual(self.state(), "Missing evidence")
+        (folder / "proof").write_bytes(b"4")
+        self.assertEqual(self.state(), "Verified")
+        (folder / "proof").write_bytes(b"5")
+        self.assertEqual(self.state(), "Stale evidence")
+
+    def test_removed_baseline_check_is_visible(self):
+        report = self.check("--verify")
+        (self.root / "before.json").write_text(json.dumps(report))
+        (self.data / "requirements.json").write_text("[]")
+        self.assertEqual(
+            self.check("--baseline", "before.json", code=1)["removed"], ["328-double"]
+        )

@@ -505,5 +505,1356 @@
       "tests/test_tui_pty.py::Terminal.test_remember_external_call_and_revoke"
     ],
     "gap": "POSIX only."
+  },
+  {
+    "id": "3-providers",
+    "hope": "3",
+    "section": "Hug 3 decision",
+    "area": "Authority",
+    "category": "normative",
+    "description": "Providers retain task ownership and unwind acquired resources on denial.",
+    "source": [
+      "python/hug/_providers.py"
+    ],
+    "suite": "installed",
+    "tests": [
+      "tests/test_providers.py::AsyncProviders.test_same_task_acquisition_denial_and_reverse_cleanup"
+    ],
+    "gap": ""
+  },
+  {
+    "id": "4-reserved",
+    "hope": "4",
+    "section": "Hug 3 decision",
+    "area": "Diagnostics",
+    "category": "guidance",
+    "description": "Diagnose provider and reserved flag conflicts.",
+    "source": [
+      "python/hug/_checks.py"
+    ],
+    "suite": "installed",
+    "tests": [
+      "tests/test_runtime_checks.py::RuntimeChecks.test_bad_provider_and_reserved_flag"
+    ],
+    "gap": ""
+  },
+  {
+    "id": "5-annotations",
+    "hope": "5",
+    "section": "Hug 3 decision",
+    "area": "Callables",
+    "category": "normative",
+    "description": "Read nullable choices and typed control metadata from annotations.",
+    "source": [
+      "crates/hug-source/src/parse.rs",
+      "crates/hug-source/src/parse/aliases.rs"
+    ],
+    "suite": "rust",
+    "tests": [
+      "crates/hug-source/tests/discovery.rs::nullable_choices_text_metadata_and_typed_options_share_control_facts"
+    ],
+    "gap": ""
+  },
+  {
+    "id": "6-omission",
+    "hope": "6",
+    "section": "Hug 3 decision",
+    "area": "Callables",
+    "category": "normative",
+    "description": "Keep omission distinct from null in example inputs.",
+    "source": [
+      "python/hug/_example_suite.py"
+    ],
+    "suite": "installed",
+    "tests": [
+      "tests/test_example_suite.py::ExampleSuite.test_nullable_choices_preserve_omission_null_and_values"
+    ],
+    "gap": ""
+  },
+  {
+    "id": "7-explicit",
+    "hope": "7",
+    "section": "Hug 3 decision",
+    "area": "Examples",
+    "category": "normative",
+    "description": "Inspect expected results without invoking examples.",
+    "source": [
+      "python/hug/_examples.py"
+    ],
+    "suite": "installed",
+    "tests": [
+      "tests/test_example_inspect.py::InspectExamples.test_examples_are_opt_in_and_report_expectations_without_invocation"
+    ],
+    "gap": ""
+  },
+  {
+    "id": "9-timeout",
+    "hope": "9",
+    "section": "Hug 3 decision",
+    "area": "Execution",
+    "category": "normative",
+    "description": "A timed-out write retains capacity and commits only once.",
+    "source": [
+      "python/hug/_worker.py"
+    ],
+    "suite": "installed",
+    "tests": [
+      "tests/test_deadlines.py::Deadlines.test_timed_out_write_retains_capacity_then_commits_once"
+    ],
+    "gap": ""
+  },
+  {
+    "id": "10-registration",
+    "hope": "10",
+    "section": "Hug 3 decision",
+    "area": "Review",
+    "category": "normative",
+    "description": "Include changed explicit registrations even when signatures stay fixed.",
+    "source": [
+      "crates/hug-cli/src/diff.rs"
+    ],
+    "suite": "installed",
+    "tests": [
+      "tests/test_diff.py::DiffTests.test_direct_registrations_change_without_signature_change"
+    ],
+    "gap": ""
+  },
+  {
+    "id": "257-fields",
+    "hope": "257",
+    "section": "Hug 3 decision",
+    "area": "Documentation",
+    "category": "guidance",
+    "description": "Documentation respects selected modules and escapes HTML.",
+    "source": [
+      "crates/hug-cli/src/docs.rs"
+    ],
+    "suite": "installed",
+    "tests": [
+      "tests/test_docs.py::DocumentationTests.test_config_selects_one_module_excludes_other_files_and_escapes_html"
+    ],
+    "gap": ""
+  },
+  {
+    "id": "307-correction",
+    "hope": "307",
+    "section": "Correcting a domain input",
+    "area": "Browser",
+    "category": "normative",
+    "description": "Recheck access on post and refresh.",
+    "source": [
+      "python/hug/_pages.py",
+      "python/hug/_providers.py"
+    ],
+    "suite": "installed",
+    "tests": [
+      "tests/test_providers.py::Providers.test_recheck_on_post_and_refresh"
+    ],
+    "gap": ""
+  },
+  {
+    "id": "308-escaping",
+    "hope": "308",
+    "section": "Routing and rendering contract",
+    "area": "Websites",
+    "category": "normative",
+    "description": "Distinguish plain text from explicitly trusted markup.",
+    "source": [
+      "python/hug/_pages.py",
+      "crates/hug-render/src/website.rs"
+    ],
+    "suite": "installed",
+    "tests": [
+      "tests/test_website.py::Website.test_plain_text_and_trusted_markup"
+    ],
+    "gap": ""
+  },
+  {
+    "id": "309-links",
+    "hope": "309",
+    "section": "Links inside a page",
+    "area": "Composition",
+    "category": "normative",
+    "description": "Recheck access on every visit through a composed link.",
+    "source": [
+      "python/hug/_components.py",
+      "python/hug/_pages.py"
+    ],
+    "suite": "installed",
+    "tests": [
+      "tests/test_page_links.py::PageLinks.test_destination_checks_each_visit"
+    ],
+    "gap": ""
+  },
+  {
+    "id": "310-retry",
+    "hope": "310",
+    "section": "Failure tests",
+    "area": "Execution",
+    "category": "normative",
+    "description": "Do not replay an interrupted write.",
+    "source": [
+      "python/hug/_worker.py"
+    ],
+    "suite": "installed",
+    "tests": [
+      "tests/test_deadlines.py::Deadlines.test_timed_out_write_retains_capacity_then_commits_once"
+    ],
+    "gap": ""
+  },
+  {
+    "id": "312-inspection",
+    "hope": "312",
+    "section": "What belongs to the application",
+    "area": "Storage",
+    "category": "normative",
+    "description": "Inspect stored shape without imports or reads.",
+    "source": [
+      "crates/hug-source/src/parse/storage.rs"
+    ],
+    "suite": "rust",
+    "tests": [
+      "crates/hug-source/tests/storage.rs::reports_public_stored_values_without_reading_data_or_importing"
+    ],
+    "gap": ""
+  },
+  {
+    "id": "313-inert",
+    "hope": "313",
+    "section": "Working examples",
+    "area": "Authoring",
+    "category": "normative",
+    "description": "Preview cannot open pickers or submit files.",
+    "source": [
+      "crates/hug-render/src/preview.rs"
+    ],
+    "suite": "browser",
+    "tests": [
+      "browser_tests/test_inert_preview.py::InertFileInput.test_preview_never_opens_a_picker_or_submits_a_file"
+    ],
+    "gap": ""
+  },
+  {
+    "id": "314-links",
+    "hope": "314",
+    "section": "Acceptance tests",
+    "area": "Documentation",
+    "category": "normative",
+    "description": "Diagnose broken links before export.",
+    "source": [
+      "crates/hug-cli/src/docs.rs"
+    ],
+    "suite": "installed",
+    "tests": [
+      "tests/test_docs.py::DocumentationTests.test_invalid_links_fail_before_export_with_source_line"
+    ],
+    "gap": ""
+  },
+  {
+    "id": "316-board",
+    "hope": "316",
+    "section": "Acceptance script",
+    "area": "Applications",
+    "category": "guidance",
+    "description": "Preserve the message board history across a restart.",
+    "source": [
+      "python/hug/_pages.py",
+      "python/hug/store.py"
+    ],
+    "suite": "installed",
+    "tests": [
+      "tests/test_board.py::Board.test_write_redirect_restart_and_public_history"
+    ],
+    "gap": "Check the timed human journey independently."
+  },
+  {
+    "id": "322-metadata",
+    "hope": "322",
+    "section": "Share a function in one file",
+    "area": "Packaging",
+    "category": "normative",
+    "description": "Parse file-scoped script declarations offline.",
+    "source": [
+      "crates/hug-source/src/parse/script.rs"
+    ],
+    "suite": "rust",
+    "tests": [
+      "crates/hug-source/tests/scripts.rs::declaration_is_file_scoped_and_offline"
+    ],
+    "gap": ""
+  },
+  {
+    "id": "323-redaction",
+    "hope": "323",
+    "section": "Explain where time went",
+    "area": "Observability",
+    "category": "normative",
+    "description": "Keep profiles private and redact the final snapshot.",
+    "source": [
+      "python/hug/_worker.py"
+    ],
+    "suite": "installed",
+    "tests": [
+      "tests/test_profile_privacy.py::ProfilePrivacyTests.test_profile_is_not_an_asset_and_final_snapshot_is_redacted"
+    ],
+    "gap": ""
+  },
+  {
+    "id": "324-buffer",
+    "hope": "324",
+    "section": "An editor should explain the same thing as the terminal",
+    "area": "Tooling",
+    "category": "normative",
+    "description": "Use current editor buffers without stale fallback.",
+    "source": [
+      "crates/hug-source/src/parse/layouts.rs",
+      "crates/hug-source/src/parse.rs"
+    ],
+    "suite": "rust",
+    "tests": [
+      "crates/hug-source/tests/editor_workspace.rs::replacing_or_closing_a_buffer_never_falls_back_to_saved_sources"
+    ],
+    "gap": ""
+  },
+  {
+    "id": "325-visibility",
+    "hope": "325",
+    "section": "Shared responsibilities",
+    "area": "Authoring",
+    "category": "normative",
+    "description": "Changing groups and visibility does not confer authority.",
+    "source": [
+      "crates/hug-source/src/adaptive.rs"
+    ],
+    "suite": "rust",
+    "tests": [
+      "crates/hug-source/tests/adaptive_settings.rs::visibility_and_groups_roundtrip_without_reordering_or_regranting_tools"
+    ],
+    "gap": ""
+  },
+  {
+    "id": "326-guards",
+    "hope": "326",
+    "section": "Shared behavior",
+    "area": "Authority",
+    "category": "normative",
+    "description": "A temporary presentation cannot bypass a guarded page.",
+    "source": [
+      "python/hug/_adaptive.py"
+    ],
+    "suite": "installed",
+    "tests": [
+      "tests/test_adaptive_authority.py::AdaptiveAuthority.test_implicit_selection_cannot_detach_helper_from_guarded_private_page"
+    ],
+    "gap": ""
+  },
+  {
+    "id": "334-offline",
+    "hope": "334",
+    "section": "Shared acceptance",
+    "area": "Storage",
+    "category": "guidance",
+    "description": "Run the same journal functions in separate processes.",
+    "source": [
+      "python/hug/sync.py"
+    ],
+    "suite": "installed",
+    "tests": [
+      "tests/test_sync_journal.py::Processes.test_same_journal_functions_in_separate_processes"
+    ],
+    "gap": "Shared journal fixture only."
+  },
+  {
+    "id": "335-scope",
+    "hope": "335",
+    "section": "Selection and authority",
+    "area": "Storage",
+    "category": "guidance",
+    "description": "Scope reference choices and their labels.",
+    "source": [
+      "python/hug/_records.py",
+      "python/hug/store.py"
+    ],
+    "suite": "installed",
+    "tests": [
+      "tests/test_references.py::References.test_labels_and_scope"
+    ],
+    "gap": ""
+  },
+  {
+    "id": "317-error",
+    "hope": "317",
+    "section": "Field selection",
+    "area": "Projection",
+    "category": "normative",
+    "description": "Identify failure locations without leaking raw values or keys.",
+    "source": [
+      "python/hug/_projection.py"
+    ],
+    "suite": "installed",
+    "tests": [
+      "tests/test_projection.py::ProjectionTests.test_errors_identify_location_without_values_or_keys"
+    ],
+    "gap": ""
+  },
+  {
+    "id": "317-narrow",
+    "hope": "317",
+    "section": "Field selection",
+    "area": "Projection",
+    "category": "normative",
+    "description": "Declared page shape excludes extra subclass fields without mutating the store.",
+    "source": [
+      "python/hug/_projection.py"
+    ],
+    "suite": "installed",
+    "tests": [
+      "tests/test_projection.py::ProjectionTests.test_declared_page_items_narrow_subclasses_and_leave_storage_intact"
+    ],
+    "gap": ""
+  },
+  {
+    "id": "317-service",
+    "hope": "317",
+    "section": "Field selection",
+    "area": "Projection",
+    "category": "normative",
+    "description": "Distinguish an incomplete result after invocation from a handler exception.",
+    "source": [
+      "python/hug/_library_service.py"
+    ],
+    "suite": "installed",
+    "tests": [
+      "tests/test_library_service.py::LibraryService.test_incomplete_result_is_distinct_from_an_application_exception"
+    ],
+    "gap": ""
+  },
+  {
+    "id": "328-approval",
+    "hope": "328",
+    "section": "One reviewed call at a time",
+    "area": "Authority",
+    "category": "normative",
+    "description": "Service method grants authorize one route with a fresh receiver.",
+    "source": [
+      "python/hug/_library_service.py"
+    ],
+    "suite": "installed",
+    "tests": [
+      "tests/test_library_service.py::LibraryService.test_method_grant_is_for_one_fresh_receiver_and_one_route"
+    ],
+    "gap": ""
+  },
+  {
+    "id": "328-origin",
+    "hope": "328",
+    "section": "Find the right code",
+    "area": "Discovery",
+    "category": "normative",
+    "description": "Equal bytes at distinct origins require different reviews.",
+    "source": [
+      "crates/hug-source/src/library.rs",
+      "crates/hug-source/src/library/review.rs"
+    ],
+    "suite": "rust",
+    "tests": [
+      "crates/hug-source/tests/library_freshness.rs::same_bytes_and_times_in_two_distinct_roots_belong_to_different_reviews"
+    ],
+    "gap": ""
+  },
+  {
+    "id": "328-overload",
+    "hope": "328",
+    "section": "Explain every suggested control",
+    "area": "Callables",
+    "category": "normative",
+    "description": "Require overload selection before exposing an operation.",
+    "source": [
+      "python/hug/_library_service.py"
+    ],
+    "suite": "installed",
+    "tests": [
+      "tests/test_library_service.py::LibraryService.test_select_one_overload_before_exposure"
+    ],
+    "gap": ""
+  },
+  {
+    "id": "328-conversions",
+    "hope": "328",
+    "section": "One reviewed call at a time",
+    "area": "Authoring",
+    "category": "normative",
+    "description": "Make overload and byte projection choices explicit.",
+    "source": [
+      "python/hug/_adapt.py"
+    ],
+    "suite": "installed",
+    "tests": [
+      "tests/test_adapt.py::AdaptTests.test_overload_and_byte_projection_are_explicit"
+    ],
+    "gap": ""
+  },
+  {
+    "id": "328-untrusted",
+    "hope": "328",
+    "section": "Find the right code",
+    "area": "Authoring",
+    "category": "normative",
+    "description": "Keep external defaults and docstrings inert during adaptation.",
+    "source": [
+      "python/hug/_adapt.py"
+    ],
+    "suite": "installed",
+    "tests": [
+      "tests/test_adapt.py::AdaptTests.test_untrusted_doc_and_default_stay_inert"
+    ],
+    "gap": ""
+  },
+  {
+    "id": "305-suggestions",
+    "hope": "305",
+    "section": "Where inference stops",
+    "area": "Callables",
+    "category": "normative",
+    "description": "Surface conflicting evidence without silently overriding annotations.",
+    "source": [
+      "crates/hug-source/src/library/inference.rs"
+    ],
+    "suite": "rust",
+    "tests": [
+      "crates/hug-source/tests/library_inference.rs::operations_may_disagree_with_defaults_annotations_stubs_and_one_another"
+    ],
+    "gap": ""
+  },
+  {
+    "id": "304-omission",
+    "hope": "304",
+    "section": "Binding rules",
+    "area": "Callables",
+    "category": "normative",
+    "description": "Preserve omitted arguments separately from explicit nulls in examples.",
+    "source": [
+      "python/hug/_example_suite.py"
+    ],
+    "suite": "installed",
+    "tests": [
+      "tests/test_example_suite.py::ExampleSuite.test_nullable_choices_preserve_omission_null_and_values"
+    ],
+    "gap": ""
+  },
+  {
+    "id": "318-private",
+    "hope": "318",
+    "section": "Check at the earliest reliable point",
+    "area": "Diagnostics",
+    "category": "normative",
+    "description": "Withhold values in diagnostics about invalid declarations.",
+    "source": [
+      "crates/hug-source/src/parse/checks.rs"
+    ],
+    "suite": "rust",
+    "tests": [
+      "crates/hug-source/tests/record_diagnostics.rs::report_bad_factories_defaults_and_choices_without_disclosing_values"
+    ],
+    "gap": ""
+  },
+  {
+    "id": "319-secrets",
+    "hope": "319",
+    "section": "Evidence and reporting",
+    "area": "Review",
+    "category": "normative",
+    "description": "Flag visibility changes and unknowns without disclosing data.",
+    "source": [
+      "crates/hug-cli/src/diff.rs"
+    ],
+    "suite": "installed",
+    "tests": [
+      "tests/test_diff.py::DiffTests.test_visibility_and_unknowns_fail_strict_without_disclosing_data"
+    ],
+    "gap": ""
+  },
+  {
+    "id": "320-invalid",
+    "hope": "320",
+    "section": "Check one promise through selected adapters",
+    "area": "Adapters",
+    "category": "normative",
+    "description": "Deny malformed and sensitive examples before invocation.",
+    "source": [
+      "python/hug/_example_suite.py"
+    ],
+    "suite": "installed",
+    "tests": [
+      "tests/test_example_suite.py::ExampleSuite.test_sensitive_and_malformed_data_never_run"
+    ],
+    "gap": ""
+  },
+  {
+    "id": "327-stale",
+    "hope": "327",
+    "section": "Acceptance",
+    "area": "Examples",
+    "category": "normative",
+    "description": "Check an adjacent stub and report a stale signature.",
+    "source": [
+      "python/hug/_example_suite.py"
+    ],
+    "suite": "installed",
+    "tests": [
+      "tests/test_example_suite.py::ExampleSuite.test_adjacent_stub_and_stale_signature"
+    ],
+    "gap": ""
+  },
+  {
+    "id": "329-choices",
+    "hope": "329",
+    "section": "Choose automatic or curated membership",
+    "area": "Authoring",
+    "category": "normative",
+    "description": "Reject stale or private layout choices.",
+    "source": [
+      "crates/hug-source/src/adaptive.rs"
+    ],
+    "suite": "rust",
+    "tests": [
+      "crates/hug-source/tests/adaptive_settings.rs::stale_private_unsupported_duplicate_and_malformed_orders_never_select_tools"
+    ],
+    "gap": ""
+  },
+  {
+    "id": "330-repair",
+    "hope": "330",
+    "section": "Evidence",
+    "area": "Flutter",
+    "category": "normative",
+    "description": "Preserve input while recovering from a failed direct launch.",
+    "source": [
+      "flutter/lib/explorer.dart"
+    ],
+    "suite": "flutter",
+    "tests": [
+      "flutter/test/explorer_test.dart::direct launch preserves draft on failure, reflows and returns to modules"
+    ],
+    "gap": "Widget test only."
+  },
+  {
+    "id": "332-static",
+    "hope": "332",
+    "section": "Declare once, inspect everywhere",
+    "area": "Validation",
+    "category": "normative",
+    "description": "Reflect annotated bounds in input, result and example facts.",
+    "source": [
+      "crates/hug-source/src/parse/bounds.rs"
+    ],
+    "suite": "rust",
+    "tests": [
+      "crates/hug-source/tests/bounds.rs::one_alias_changes_inputs_results_and_eligible_examples"
+    ],
+    "gap": ""
+  },
+  {
+    "id": "332-denial",
+    "hope": "332",
+    "section": "When to check",
+    "area": "Validation",
+    "category": "normative",
+    "description": "Reject invalid HTTP inputs and withhold broken postconditions.",
+    "source": [
+      "python/hug/_invariants.py"
+    ],
+    "suite": "installed",
+    "tests": [
+      "tests/test_invariants.py::Invariants.test_http_schemas_denial_and_no_invalid_result"
+    ],
+    "gap": ""
+  },
+  {
+    "id": "333-settings",
+    "hope": "333",
+    "section": "Save decisions, preserve ownership",
+    "area": "Authoring",
+    "category": "guidance",
+    "description": "Keep unrelated author settings byte-for-byte.",
+    "source": [
+      "crates/hug-source/src/adaptive.rs"
+    ],
+    "suite": "rust",
+    "tests": [
+      "crates/hug-source/tests/adaptive_settings.rs::preserve_header_comments_line_endings_and_unrelated_tables_exactly"
+    ],
+    "gap": ""
+  },
+  {
+    "id": "336-restore",
+    "hope": "336",
+    "section": "Interaction contract",
+    "area": "Terminal",
+    "category": "normative",
+    "description": "Restore terminal modes on interruption.",
+    "source": [
+      "python/hug/tui.py"
+    ],
+    "suite": "installed",
+    "tests": [
+      "tests/test_tui_pty.py::Terminal.test_interrupt_in_modal_restores_terminal"
+    ],
+    "gap": "POSIX only."
+  },
+  {
+    "id": "336-resize",
+    "hope": "336",
+    "section": "Interaction contract",
+    "area": "Terminal",
+    "category": "normative",
+    "description": "Keep editing through a terminal resize.",
+    "source": [
+      "python/hug/tui.py"
+    ],
+    "suite": "installed",
+    "tests": [
+      "tests/test_tui_pty.py::Terminal.test_shipping_resize_in_editor_and_toggle"
+    ],
+    "gap": "POSIX only."
+  },
+  {
+    "id": "0-index",
+    "hope": "0",
+    "section": "Reading the record",
+    "area": "Governance",
+    "category": "guidance",
+    "description": "Count canonical proposals once and retain permanent numbers.",
+    "source": [
+      "tools/hope_index.py"
+    ],
+    "suite": "review",
+    "tests": [],
+    "gap": "Compare regenerated inventory with HOPE 0 on every update.",
+    "state": "Informational"
+  },
+  {
+    "id": "1-review",
+    "hope": "1",
+    "section": "Submitting a HOPE",
+    "area": "Governance",
+    "category": "process",
+    "description": "Keep local submissions temporary until approval and numbering.",
+    "source": [
+      "docs/hope-verification.md"
+    ],
+    "suite": "manual",
+    "tests": [],
+    "gap": "Review headers, canonical links and status in the proposal repository.",
+    "state": "Manual verification required"
+  },
+  {
+    "id": "2-separation",
+    "hope": "2",
+    "section": "Hug 3 decision",
+    "area": "Architecture",
+    "category": "normative",
+    "description": "Keep independently testable interfaces in one Rust workspace.",
+    "source": [
+      "Cargo.toml"
+    ],
+    "suite": "review",
+    "tests": [],
+    "gap": "Run each adapter in isolation and inspect optional dependency boundaries.",
+    "state": "Implemented but unverified"
+  },
+  {
+    "id": "8-style",
+    "hope": "8",
+    "section": "Hug 3 decision",
+    "area": "Governance",
+    "category": "process",
+    "description": "Apply Python conventions and idiomatic Rust to contributions.",
+    "source": [
+      "CONTRIBUTING.md"
+    ],
+    "suite": "manual",
+    "tests": [],
+    "gap": "Check affected formatting, lint and human readability.",
+    "state": "Manual verification required"
+  },
+  {
+    "id": "11-conduct",
+    "hope": "11",
+    "section": "Our Standards",
+    "area": "Governance",
+    "category": "process",
+    "description": "Follow the project's standards for respectful participation.",
+    "source": [
+      "CONTRIBUTING.md"
+    ],
+    "suite": "review",
+    "tests": [],
+    "gap": "Use human review and the published reporting process.",
+    "state": "Informational"
+  },
+  {
+    "id": "20-vocabulary",
+    "hope": "20",
+    "section": "Hug 3 decision",
+    "area": "Architecture",
+    "category": "guidance",
+    "description": "Prefer familiar Python vocabulary and keep decisions visible.",
+    "source": [
+      "FOUNDATION.md"
+    ],
+    "suite": "manual",
+    "tests": [],
+    "gap": "Review exported Python with a reader unfamiliar with Hug.",
+    "state": "Manual verification required"
+  },
+  {
+    "id": "300-first-run",
+    "hope": "300",
+    "section": "The first five minutes",
+    "area": "Applications",
+    "category": "example",
+    "description": "Complete the introductory shipping journey from ordinary Python.",
+    "source": [
+      "docs/offline-trial.md"
+    ],
+    "suite": "manual",
+    "tests": [],
+    "gap": "Record the user's steps, environment and corrections independently.",
+    "state": "Manual verification required"
+  },
+  {
+    "id": "315-startup",
+    "hope": "315",
+    "section": "First scorecard",
+    "area": "Performance",
+    "category": "target",
+    "description": "Measure native help through process exit against a 5 ms p95 stretch target.",
+    "source": [
+      "benchmarks/startup.py"
+    ],
+    "suite": "manual",
+    "tests": [],
+    "gap": "Repeat on an idle pinned reference machine and report the distribution.",
+    "state": "Manual verification required"
+  },
+  {
+    "id": "316-timing",
+    "hope": "316",
+    "section": "Timing and comparison",
+    "area": "Applications",
+    "category": "target",
+    "description": "Measure the board journey and subsequent change independently.",
+    "source": [
+      "benchmarks/board.py"
+    ],
+    "suite": "manual",
+    "tests": [],
+    "gap": "Time a human participant with an unchanged brief.",
+    "state": "Manual verification required"
+  },
+  {
+    "id": "301-review",
+    "hope": "301",
+    "section": "Measure comprehension",
+    "area": "Review",
+    "category": "guidance",
+    "description": "A reviewer should be able to explain a rule change and its consequences.",
+    "source": [
+      "CONTRIBUTING.md"
+    ],
+    "suite": "manual",
+    "tests": [],
+    "gap": "Ask a reader to identify a changed rule, affected hosts and remaining unknowns.",
+    "state": "Manual verification required"
+  },
+  {
+    "id": "302-restart",
+    "hope": "302",
+    "section": "Reload and failure behavior",
+    "area": "Execution",
+    "category": "normative",
+    "description": "Recovery from worker failure must preserve visible execution boundaries.",
+    "source": [
+      "python/hug/_worker.py"
+    ],
+    "suite": "review",
+    "tests": [],
+    "gap": "Verify stale object references and unknown completion after worker loss.",
+    "state": "Partial"
+  },
+  {
+    "id": "304-agreement",
+    "hope": "304",
+    "section": "One fixture for every adapter",
+    "area": "Callables",
+    "category": "normative",
+    "description": "Static controls, examples and runtime binding agree on supported evidence.",
+    "source": [
+      "crates/hug-source/src/examples.rs",
+      "python/hug/_example_suite.py"
+    ],
+    "suite": "review",
+    "tests": [],
+    "gap": "Recheck the adjacent-stub quote across inspection, adapters and rendered hosts.",
+    "state": "Partial"
+  },
+  {
+    "id": "305-stubs",
+    "hope": "305",
+    "section": "Where inference stops",
+    "area": "Callables",
+    "category": "normative",
+    "description": "Keep unresolved annotations distinct from inferred suggestions.",
+    "source": [
+      "crates/hug-source/src/library/inference.rs"
+    ],
+    "suite": "review",
+    "tests": [],
+    "gap": "Exercise alias cycles, partial external stubs and generic substitution.",
+    "state": "Partial"
+  },
+  {
+    "id": "306-commands",
+    "hope": "306",
+    "section": "Command behavior",
+    "area": "CLI",
+    "category": "normative",
+    "description": "Show correction paths for unavailable optional hosts.",
+    "source": [
+      "crates/hug-cli/src/help.rs"
+    ],
+    "suite": "review",
+    "tests": [],
+    "gap": "Exercise a core-only environment before importing a selected project.",
+    "state": "Implemented but unverified"
+  },
+  {
+    "id": "307-local",
+    "hope": "307",
+    "section": "Boundaries and checks",
+    "area": "Browser",
+    "category": "normative",
+    "description": "Protect local browser interactions from unintended invocation.",
+    "source": [
+      "flutter/runtime.py"
+    ],
+    "suite": "manual",
+    "tests": [],
+    "gap": "Verify rejection across independent browser contexts and refresh.",
+    "state": "Manual verification required"
+  },
+  {
+    "id": "309-composition",
+    "hope": "309",
+    "section": "Prove reuse",
+    "area": "Composition",
+    "category": "normative",
+    "description": "A tool should preserve its binding and authorization when embedded.",
+    "source": [
+      "python/hug/_components.py"
+    ],
+    "suite": "review",
+    "tests": [],
+    "gap": "Compare one guarded operation on a page and as a standalone form.",
+    "state": "Partial"
+  },
+  {
+    "id": "311-design",
+    "hope": "311",
+    "section": "Acceptance checks",
+    "area": "Flutter",
+    "category": "normative",
+    "description": "Offer readable, keyboard-accessible results at narrow and wide sizes.",
+    "source": [
+      "flutter/lib/explorer_result.dart"
+    ],
+    "suite": "manual",
+    "tests": [],
+    "gap": "Verify focus, reading order, overflow and error recovery on a real device.",
+    "state": "Manual verification required"
+  },
+  {
+    "id": "312-ownership",
+    "hope": "312",
+    "section": "What belongs to the application",
+    "area": "Storage",
+    "category": "normative",
+    "description": "Persist only explicitly owned application data.",
+    "source": [
+      "python/hug/store.py"
+    ],
+    "suite": "review",
+    "tests": [],
+    "gap": "Check that workspace reset cannot delete or alter durable records.",
+    "state": "Partial"
+  },
+  {
+    "id": "313-undo",
+    "hope": "313",
+    "section": "First session",
+    "area": "Authoring",
+    "category": "normative",
+    "description": "Review, undo and reopen a visual edit.",
+    "source": [
+      "designer/ARCHITECTURE.md"
+    ],
+    "suite": "manual",
+    "tests": [],
+    "gap": "Compare source bytes and independently run the saved application.",
+    "state": "Manual verification required"
+  },
+  {
+    "id": "317-isolation",
+    "hope": "317",
+    "section": "Field selection",
+    "area": "Projection",
+    "category": "normative",
+    "description": "Unknown objects need explicit conversion before public projection.",
+    "source": [
+      "python/hug/_projection.py",
+      "python/hug/_library_service.py"
+    ],
+    "suite": "review",
+    "tests": [],
+    "gap": "Try a local handle and user-defined presentation hooks through HTTP and MCP.",
+    "state": "Partial"
+  },
+  {
+    "id": "318-failures",
+    "hope": "318",
+    "section": "Catch the error where the developer can fix it",
+    "area": "Diagnostics",
+    "category": "normative",
+    "description": "Explain a failed operation without disclosing submitted data.",
+    "source": [
+      "python/hug/_checks.py"
+    ],
+    "suite": "review",
+    "tests": [],
+    "gap": "Distinguish failure before entry from a failed result after mutation.",
+    "state": "Partial"
+  },
+  {
+    "id": "319-adapters",
+    "hope": "319",
+    "section": "Show the consequences of a change",
+    "area": "Review",
+    "category": "normative",
+    "description": "Expose the changed interface and evidence behind a conversion.",
+    "source": [
+      "python/hug/_review_changes.py"
+    ],
+    "suite": "review",
+    "tests": [],
+    "gap": "Compare a changed wrapper, stub and independent display override.",
+    "state": "Partial"
+  },
+  {
+    "id": "320-rendering",
+    "hope": "320",
+    "section": "Check one promise through selected adapters",
+    "area": "Adapters",
+    "category": "normative",
+    "description": "Exercise the selected promise through actual rendered interaction.",
+    "source": [
+      "docs/terminal-acceptance.md"
+    ],
+    "suite": "manual",
+    "tests": [],
+    "gap": "Record real clicks and keystrokes separately from adapter submissions.",
+    "state": "Manual verification required"
+  },
+  {
+    "id": "321-install",
+    "hope": "321",
+    "section": "One installation, native startup",
+    "area": "Packaging",
+    "category": "normative",
+    "description": "Install and run a clean, compiler-free matching pair.",
+    "source": [
+      "packaging/candidate.md"
+    ],
+    "suite": "manual",
+    "tests": [],
+    "gap": "Exercise the exact release artifacts and a rollback rehearsal.",
+    "state": "Manual verification required"
+  },
+  {
+    "id": "327-independence",
+    "hope": "327",
+    "section": "Test an expectation independently",
+    "area": "Examples",
+    "category": "normative",
+    "description": "An observed value requires independent acceptance as an expectation.",
+    "source": [
+      "python/hug/_example_suite.py"
+    ],
+    "suite": "review",
+    "tests": [],
+    "gap": "Check manual correction, cancellation and conflict on reopen.",
+    "state": "Partial"
+  },
+  {
+    "id": "328-typing",
+    "hope": "328",
+    "section": "Explain every suggested control",
+    "area": "Callables",
+    "category": "normative",
+    "description": "Distinguish annotation, stub, suggestion, override and runtime evidence.",
+    "source": [
+      "crates/hug-source/src/library.rs"
+    ],
+    "suite": "review",
+    "tests": [],
+    "gap": "Review compiled overloads and external stub precedence on unseen packages.",
+    "state": "Partial"
+  },
+  {
+    "id": "329-launcher",
+    "hope": "329",
+    "section": "Open the application",
+    "area": "Discovery",
+    "category": "normative",
+    "description": "Respect the selected application and its authority when opening a project.",
+    "source": [
+      "python/hug/_adaptive.py"
+    ],
+    "suite": "manual",
+    "tests": [],
+    "gap": "Check explicit targets, current project and empty folder in each host.",
+    "state": "Manual verification required"
+  },
+  {
+    "id": "330-native",
+    "hope": "330",
+    "section": "Evidence",
+    "area": "Flutter",
+    "category": "normative",
+    "description": "Exercise the same application in desktop and web Flutter.",
+    "source": [
+      "flutter/runtime.py"
+    ],
+    "suite": "manual",
+    "tests": [],
+    "gap": "Run a real desktop journey and a distinct Chromium journey with screenshots.",
+    "state": "Manual verification required"
+  },
+  {
+    "id": "331-greeting",
+    "hope": "331",
+    "section": "Earn the next concept",
+    "area": "Applications",
+    "category": "example",
+    "description": "Run an unannotated greeting and preserve 007 literally.",
+    "source": [
+      "python/hug/_adaptive.py"
+    ],
+    "suite": "manual",
+    "tests": [],
+    "gap": "Enter 007 in an ordinary local form without registration and check Hello 007.",
+    "state": "Manual verification required"
+  },
+  {
+    "id": "332-business",
+    "hope": "332",
+    "section": "One rule across many cases",
+    "area": "Validation",
+    "category": "guidance",
+    "description": "Keep business rules explicit and distinguish them from examples.",
+    "source": [
+      "python/hug/_invariants.py"
+    ],
+    "suite": "manual",
+    "tests": [],
+    "gap": "Review generated code for rules inferred from observed values.",
+    "state": "Manual verification required"
+  },
+  {
+    "id": "333-recovery",
+    "hope": "333",
+    "section": "Prove both directions",
+    "area": "Authoring",
+    "category": "guidance",
+    "description": "Reopen authored applications after external source changes.",
+    "source": [
+      "designer/ARCHITECTURE.md"
+    ],
+    "suite": "review",
+    "tests": [],
+    "gap": "Verify a conflicting rename, repair, undo and independent run.",
+    "state": "Partial"
+  },
+  {
+    "id": "334-migration",
+    "hope": "334",
+    "section": "Shared acceptance",
+    "area": "Storage",
+    "category": "guidance",
+    "description": "Recover interrupted migrations with outstanding operations.",
+    "source": [
+      "docs/portable-persistence.md"
+    ],
+    "suite": "review",
+    "tests": [],
+    "gap": "Outside the object milestone. Rehearse offline migration before expanding synchronization.",
+    "state": "Deferred"
+  },
+  {
+    "id": "335-records",
+    "hope": "335",
+    "section": "Selection and authority",
+    "area": "Storage",
+    "category": "guidance",
+    "description": "Treat record identity and authorization separately from embedded values.",
+    "source": [
+      "docs/linked-journal.md"
+    ],
+    "suite": "review",
+    "tests": [],
+    "gap": "Reject object tokens as persistent foreign keys.",
+    "state": "Partial"
+  },
+  {
+    "id": "336-household",
+    "hope": "336",
+    "section": "Acceptance through Household Clock",
+    "area": "Terminal",
+    "category": "normative",
+    "description": "Qualify the Household Clock interaction from a keyboard.",
+    "source": [
+      "docs/terminal-acceptance.md"
+    ],
+    "suite": "manual",
+    "tests": [],
+    "gap": "Follow the full checklist including interruption and restoration.",
+    "state": "Manual verification required"
+  },
+  {
+    "id": "shared-private-applications-membership",
+    "hope": "shared-private-applications",
+    "section": "Boundaries",
+    "area": "Authority",
+    "category": "draft",
+    "description": "Bind shared application access to the current member.",
+    "source": [
+      "python/hug/sync.py"
+    ],
+    "suite": "review",
+    "tests": [],
+    "gap": "Keep shared authorization separate from local object ownership.",
+    "state": "Draft"
+  },
+  {
+    "id": "time-in-applications-clocks",
+    "hope": "time-in-applications",
+    "section": "Keep four decisions separate",
+    "area": "Storage",
+    "category": "draft",
+    "description": "Distinguish wall time and elapsed time across clock changes.",
+    "source": [
+      "python/hug/_records.py"
+    ],
+    "suite": "review",
+    "tests": [],
+    "gap": "Check ambiguous local times separately from presentation.",
+    "state": "Draft"
+  },
+  {
+    "id": "independent-execution-and-interaction-owner",
+    "hope": "independent-execution-and-interaction",
+    "section": "Where state lives",
+    "area": "Execution",
+    "category": "draft",
+    "description": "Keep live state with its execution owner.",
+    "source": [
+      "docs/decisions/001-native-worker.md"
+    ],
+    "suite": "review",
+    "tests": [],
+    "gap": "Reject remote handle transport and replay on reconnect.",
+    "state": "Draft"
+  },
+  {
+    "id": "interactive-python-objects-identity",
+    "hope": "interactive-python-objects",
+    "section": "One execution owner",
+    "area": "Execution",
+    "category": "draft",
+    "description": "Retain identity, mutation and aliases inside one owner.",
+    "source": [],
+    "suite": "review",
+    "tests": [],
+    "gap": "Exercise release, restart, reset, interrupted mutation and stale references.",
+    "state": "Draft"
+  },
+  {
+    "id": "interactive-python-objects-preview",
+    "hope": "interactive-python-objects",
+    "section": "Review and display",
+    "area": "Presentation",
+    "category": "draft",
+    "description": "Present bounded previews without implicit hooks.",
+    "source": [],
+    "suite": "review",
+    "tests": [],
+    "gap": "Exercise real images, tables, generators and unknown objects.",
+    "state": "Draft"
+  },
+  {
+    "id": "python-operation-export-source",
+    "hope": "python-operation-export",
+    "section": "Record data dependencies",
+    "area": "Authoring",
+    "category": "draft",
+    "description": "Export ordered, reviewed ordinary Python.",
+    "source": [],
+    "suite": "review",
+    "tests": [],
+    "gap": "Compare aliasing and mutation in a fresh interpreter without Hug.",
+    "state": "Draft"
+  },
+  {
+    "id": "mcp-interfaces-selection",
+    "hope": "mcp-interfaces",
+    "section": "Tool boundary",
+    "area": "Authority",
+    "category": "draft",
+    "description": "Expose only selected operations to MCP clients.",
+    "source": [
+      "python/hug/_mcp.py"
+    ],
+    "suite": "review",
+    "tests": [],
+    "gap": "Exercise an actual client, denied selection, drift and post-call failure.",
+    "state": "Draft"
+  },
+  {
+    "id": "standalone-application-distribution-relocation",
+    "hope": "standalone-application-distribution",
+    "section": "Distribution contract",
+    "area": "Packaging",
+    "category": "draft",
+    "description": "Deliver an offline runtime without author environment dependencies.",
+    "source": [],
+    "suite": "review",
+    "tests": [],
+    "gap": "Move to an independent recipient, launch and reopen.",
+    "state": "Draft"
+  },
+  {
+    "id": "executable-hope-verification-receipts",
+    "hope": "executable-hope-verification",
+    "section": "Evidence contract",
+    "area": "Tooling",
+    "category": "draft",
+    "description": "Distinguish skipped, missing, stale, failing and restored evidence.",
+    "source": [
+      "tools/hope_status.py"
+    ],
+    "suite": "review",
+    "tests": [],
+    "gap": "Run disposable verifier regressions after any runner change.",
+    "state": "Draft"
   }
 ]
