@@ -9,6 +9,8 @@ import sys
 from pathlib import Path
 
 from ._explorer import Explorer
+from ._explorer_call import _hidden
+from ._signatures import _hide_default
 
 
 def _identifier(name):
@@ -17,7 +19,29 @@ def _identifier(name):
     return name
 
 
-def _select(target):
+def _receiver(form, symbols):
+    owner = form["name"].partition(".")[0]
+    constructor = next((s for s in symbols if s["name"] == owner), None)
+    if not constructor or constructor.get("requires_own_interface"):
+        raise ValueError("Review the constructor in its own interface.")
+    # Explorer may use a different constructor overload for methods (e.g.
+    # list.count needs an iterable). Match its exact fields before forwarding.
+    inputs = [
+        dict(p, name=p["name"][4:])
+        for p in form["parameters"]
+        if p["name"].startswith("new.")
+    ]
+    for candidate in (constructor, *constructor.get("variants", ())):
+        if (
+            candidate["parameters"] == inputs
+            and not candidate["reason"]
+            and candidate["signature"]
+        ):
+            return candidate
+    raise ValueError("No matching constructor signature. Write a Python wrapper.")
+
+
+def _select(target, *, construct=False):
     for part in target.split("."):
         if _identifier(part).startswith("_"):
             raise ValueError("Choose a public module and function.")
@@ -32,7 +56,22 @@ def _select(target):
         raise ValueError(data["error"])
     for form in data["symbols"]:
         if form["name"] == explorer.symbol:
-            if form["kind"] not in {"function", "class", "classmethod", "staticmethod"}:
+            if form["kind"] in {"method", "property"}:
+                if form["reason"]:
+                    raise ValueError(form["reason"])
+                if not construct:
+                    raise ValueError("Review construction with --construct --preview.")
+                form = dict(form, receiver=_receiver(form, data["symbols"]))
+            elif construct:
+                raise ValueError(
+                    "--construct requires an eligible instance method or property."
+                )
+            elif form["kind"] not in {
+                "function",
+                "class",
+                "classmethod",
+                "staticmethod",
+            }:
                 raise ValueError(
                     f"{target} is listed as {form['kind']}. Choose a function or "
                     "constructor, or write a wrapper to create and manage the object."
@@ -63,11 +102,17 @@ def _default(field):
     return Ellipsis
 
 
-def _control(field):
+def _control(field, default):
     # The wrapper can accept text for collections even when the form has
     # no dedicated editor. Prefer its scalar control for mixed unions.
     if field["kind"] == "VAR_POSITIONAL":
         return "json"
+    if type(default) in (str, int, float, bool) and field["control"] in {
+        "auto",
+        "json",
+        "utf8",
+    }:
+        return "auto"
     collections = (
         "Iterable[",
         "Sequence[",
@@ -107,7 +152,7 @@ def _input(field, control, default, notes):
     return kind, name
 
 
-def _arguments(form, notes):
+def _arguments(form, notes, *, prefix=""):
     fields = form["parameters"]
     # Explorer can leave out defaulted Python-only controls. Detect gaps
     # before forwarding anything positionally, including *args.
@@ -115,38 +160,42 @@ def _arguments(form, notes):
     positional = (
         arg.arg for arg in declaration.args.posonlyargs + declaration.args.args
     )
-    names = {_identifier(p["name"]) for p in fields}
-    if names.intersection({"_json", "_call", "_islice"}):
-        raise ValueError("Rename conflicting helper inputs in a manual wrapper.")
     params, args = [], []
     keyword_only = False
     omitted_positional = False
     for field in fields:
-        key = field["name"]
+        key = _identifier(field["name"])
+        name = prefix + key
+        if key.startswith("_") and field["required"]:
+            raise ValueError("Private inputs require a manual wrapper.")
         mode = field["kind"]
         if mode in ("POSITIONAL_ONLY", "POSITIONAL_OR_KEYWORD"):
             if next(positional, None) != key:
                 omitted_positional = True
         elif mode == "VAR_POSITIONAL" and next(positional, None):
             omitted_positional = True
-        control = _control(field)
         default = _default(field)
+        control = _control(field, default)
         optional = not field["required"]
-        if mode == "VAR_KEYWORD" or (
-            optional
-            and mode != "VAR_POSITIONAL"
-            and (
-                default is Ellipsis
-                or (mode == "POSITIONAL_ONLY" and omitted_positional)
-                or (default is None and control == "auto")
-                or (default is not None and control in {"json", "utf8"})
+        if (
+            key.startswith("_")
+            or mode == "VAR_KEYWORD"
+            or (
+                optional
+                and mode != "VAR_POSITIONAL"
+                and (
+                    default is Ellipsis
+                    or (mode == "POSITIONAL_ONLY" and omitted_positional)
+                    or (default is None and control == "auto")
+                    or (default is not None and control in {"json", "utf8"})
+                )
             )
         ):
-            notes.append(f"{key} omitted. Leave it to the library.")
+            notes.append(f"{name} omitted. Leave it to the library.")
             if mode in ("POSITIONAL_ONLY", "POSITIONAL_OR_KEYWORD"):
                 omitted_positional = True
             continue
-        kind, value = _input(field, control, default, notes)
+        kind, value = _input(dict(field, name=name), control, default, notes)
         if mode == "VAR_POSITIONAL":
             if omitted_positional:
                 raise ValueError("Write an explicit wrapper for variadic defaults.")
@@ -154,12 +203,12 @@ def _arguments(form, notes):
             default = "[]"
         if optional and default is None:
             kind += " | None"
-            if value != key:
-                value = f"{value} if {key} is not None else None"
+            if value != name:
+                value = f"{value} if {name} is not None else None"
         if mode == "KEYWORD_ONLY" and not keyword_only:
             params.append("*")
             keyword_only = True
-        params.append(f"{key}: {kind}" + (f" = {default!r}" if optional else ""))
+        params.append(f"{name}: {kind}" + (f" = {default!r}" if optional else ""))
         if mode == "KEYWORD_ONLY" or (
             mode == "POSITIONAL_OR_KEYWORD" and omitted_positional
         ):
@@ -169,7 +218,19 @@ def _arguments(form, notes):
     return params, args
 
 
-def _result(hint, notes, byte_format):
+def _result(hint, notes, byte_format, result, field):
+    if field is not None:
+        if _hidden(_identifier(field)) or _hide_default(field):
+            raise ValueError("Choose a public, non-sensitive field.")
+        notes.append(
+            f"Reading .{field} may run a descriptor or other lookup code. Review its effects and data."
+        )
+        return "", "{}." + field
+    if result == "text":
+        notes.append(
+            "str() can run custom __str__ code and expose private data. Review the full output."
+        )
+        return "str", "_text({})"
     if hint == "bytes":
         conversion = ".hex()" if byte_format == "hex" else f".decode({byte_format!r})"
         notes.append(f"Bytes become text via {conversion}.")
@@ -197,7 +258,14 @@ def _result(hint, notes, byte_format):
     return hint, "{}"
 
 
-def _render(module, form, *, byte_format="hex"):
+def _values(args):
+    values = ", ".join(args)
+    if len(values) > 52:
+        return "\n        " + ",\n        ".join(args) + ",\n    "
+    return values
+
+
+def _render(module, form, *, byte_format="hex", result=None, field=None):
     symbol = form["name"]
     target = f"{module}.{symbol}"
     owner, _, name = symbol.rpartition(".")
@@ -206,8 +274,30 @@ def _render(module, form, *, byte_format="hex"):
         notes.append(ascii(form["reason"]))
     if form["overloads"]:
         notes.append("One overload selected. Inspect the alternatives before use.")
-    params, args = _arguments(form, notes)
-    returns, projection = _result(form["returns"], notes, byte_format)
+    init = []
+    receiver = form.get("receiver")
+    if receiver:
+        notes.append("Constructor signature " + ascii(receiver["signature"]))
+        notes.append(
+            "Construct a fresh object on every call. Review initialization and cleanup."
+        )
+        if form["kind"] == "property":
+            notes.append("Reading this property runs descriptor code.")
+        fields = [p for p in form["parameters"] if not p["name"].startswith("new.")]
+        prefix = "new_"
+        method_names = {p["name"] for p in fields}
+        while any(prefix + p["name"] in method_names for p in receiver["parameters"]):
+            prefix += "new_"
+        params, init = _arguments(receiver, notes, prefix=prefix)
+        inputs, args = _arguments(dict(form, parameters=fields), notes)
+        if params and inputs:
+            if "*" not in params:
+                params.append("*")
+            inputs = [p for p in inputs if p != "*"]
+        params.extend(inputs)
+    else:
+        params, args = _arguments(form, notes)
+    returns, projection = _result(form["returns"], notes, byte_format, result, field)
     header = [
         f"# Adapted from {target}. Review imports, effects and output before running.",
         "#",
@@ -228,19 +318,29 @@ def _render(module, form, *, byte_format="hex"):
     )
     summary = form["doc"].strip().split("\n\n", 1)[0] or f"Call {target}."
     header.append("    " + repr(" ".join(summary.splitlines())))
-    if any("_json.loads(" in arg for arg in args):
+    if result == "text":
+        header.append("    from builtins import str as _text")
+    if any("_json.loads(" in arg for arg in init + args):
         header.append("    import json as _json")
     if "_islice(" in projection:
         header.append("    from itertools import islice as _islice")
     header.append(f"    from {module} import {owner or name} as _call")
-    call = "_call" + (f".{name}" if owner else "")
-    values = ", ".join(args)
-    if len(values) > 52:
-        values = "\n        " + ",\n        ".join(args) + ",\n    "
-    body = ("await " if asynchronous else "") + f"{call}({values})"
-    if asynchronous and projection != "{}":
+    header.append("")
+    if receiver:
+        header.append(f"    _receiver = _call({_values(init)})")
+        call = f"_receiver.{name}"
+    else:
+        call = "_call" + (f".{name}" if owner else "")
+    body = call if form["kind"] == "property" else f"{call}({_values(args)})"
+    if asynchronous:
+        body = "await " + body
+    if result or field:
+        header.append(f"    _result = {body}")
+        body = "_result"
+    elif asynchronous and projection != "{}":
         body = f"({body})"
-    source = "\n".join(header) + f"\n\n    return {projection.format(body)}\n"
+    header.append(f"    return {projection.format(body)}")
+    source = "\n".join(header) + "\n"
     compile(source, "<wrapper>", "exec")
     return source
 
@@ -251,10 +351,24 @@ def main():
     parser.add_argument("--preview", action="store_true")
     parser.add_argument("--output", type=Path, metavar="PATH")
     parser.add_argument("--overload", type=int, metavar="N")
-    parser.add_argument("--bytes", choices=["hex", "ascii", "utf-8"], default="hex")
+    parser.add_argument(
+        "--construct",
+        action="store_true",
+        help="create a fresh receiver for a method or property",
+    )
+    conversions = parser.add_mutually_exclusive_group()
+    conversions.add_argument(
+        "--result", choices=["text"], help="convert the result with str()"
+    )
+    conversions.add_argument(
+        "--field", metavar="PUBLIC_NAME", help="read one public result attribute"
+    )
+    conversions.add_argument(
+        "--bytes", choices=["hex", "ascii", "utf-8"], default="hex"
+    )
     args = parser.parse_args()
     try:
-        module, form = _select(args.target)
+        module, form = _select(args.target, construct=args.construct)
         if args.overload is not None:
             variants = form.get("variants", ())
             if not 1 <= args.overload <= len(variants):
@@ -264,7 +378,9 @@ def main():
             form = {**form, **variants[args.overload - 1]}
             if form["reason"]:
                 raise ValueError(form["reason"])
-        source = _render(module, form, byte_format=args.bytes)
+        source = _render(
+            module, form, byte_format=args.bytes, result=args.result, field=args.field
+        )
         path = args.output or Path(args.target.replace(".", "_") + ".py")
         if path.suffix != ".py" or path.stem == module.split(".")[0]:
             raise ValueError("Choose a new .py file that does not shadow the library.")

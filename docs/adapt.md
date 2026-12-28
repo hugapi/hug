@@ -60,6 +60,59 @@ The last step needs [Studio](studio-trial.md). Open the project folder
 and choose the local function to customize its presentation. You can
 also keep editing the file directly.
 
+## Choose what an object returns
+
+If a bounded preview leaves out the value you need, select one attribute
+with `--field PUBLIC_NAME`. For example, keep just the color name with Rich
+installed, or the hostname from a standard library URL record.
+
+```sh
+hug adapt rich.color.Color.parse --field name --preview
+hug adapt rich.color.Color.parse --field name
+hug run rich_color_Color_parse.py:parse red
+hug adapt urllib.parse.urlparse --field hostname
+hug run urllib_parse_urlparse.py:urlparse https://example.org/docs
+```
+
+Expect `red` and `example.org`. The generated code calls the library once,
+then reads `_result.name` or `_result.hostname`. Only a single public ASCII
+identifier is accepted. Private and known sensitive names, expressions,
+calls, dotted paths and indexing are refused. A name check cannot tell
+whether the value is safe to share. Attribute lookup can run a property,
+descriptor or custom Python code. Missing fields fail at run time.
+
+Use `--result text` for an object's full Python string conversion.
+Review `__str__` and the output first. It may have effects, expose private
+data or produce a large string. Choose just one of `--field`,
+`--result text` and `--bytes`. An explicit field or text conversion
+replaces automatic formatting, including date and iterator handling.
+Preview and save never perform the conversion.
+
+## Construct a fresh object for one operation
+
+Use `--construct` for a method or property with an eligible Explorer
+constructor. Review both signatures and the two steps in the preview.
+
+```sh
+hug adapt collections.Counter.most_common --construct --preview
+hug adapt collections.Counter.most_common --construct
+hug run collections_Counter_most_common.py:most_common '["red","blue","red"]' --n 1
+hug adapt pathlib.PurePath.joinpath --construct --result text
+hug run pathlib_PurePath_joinpath.py:joinpath --new-args '["docs"]' --other '["guide.md"]'
+```
+
+Expect `[["red",2]]` and the local path to `docs/guide.md`. Explorer's
+`new.iterable` becomes `new_iterable` in Python. The constructor prefix
+repeats if a method input already uses that name. When both groups have
+inputs, method inputs are keyword-only in the wrapper. The wrapper forwards
+positional-only values in order. Variadic inputs take JSON arrays.
+
+Every invocation constructs a separate object. Review initialization,
+method effects and cleanup before running. Write the lifetime yourself
+for a connection, context manager or state shared across calls. A class
+method such as `Color.parse` already has a receiver and needs no
+`--construct`.
+
 ## Record an example and share
 
 Run `hug example idna_encode.py:encode`. Name the example `Domain`, enter
@@ -107,8 +160,7 @@ own size, shape and domain checks before sharing.
   explicit return expression such as `return result.name`. Choose which
   fields are appropriate to expose. Check async behavior, aliases and
   custom types against the actual package.
-* For an instance method, write the object construction and lifetime
-  yourself. Missing signatures, private inputs and existing authored
+* Missing signatures, private inputs and existing authored
   surfaces may require a stub or a hand-written function. A generated
   draft does not establish that Hug can run every input or render every
   result.
@@ -136,8 +188,9 @@ def first(iterable: str):
 Check `hug run more_itertools_first.py:first '[4,5]'` returns `4`.
 Try `'[]'` as well. The function should reject it.
 
-For a result that needs conversion, edit the return expression in the
-draft. With `packaging.version.parse`, use `return str(_call(version))`
-for normalized version text. With `tomlkit.parse`, use
+For normalized version text, try
+`hug adapt packaging.version.parse --result text` in an empty directory.
+For conversions requiring a method call, review and edit the return
+expression yourself. With `tomlkit.parse`, use
 `return _call(string).unwrap()` for plain data. Check the fields you
 intend to share and test representative nested values.
