@@ -316,6 +316,98 @@ def test_accept():
     assert formatter("hi", request, response) == b'"hi"'
 
 
+def test_accept_ranges():
+    """Ensure that clients can accept ranges of content types, which most of them do by default"""
+    handlers = {"text/html": hug.output_format.html, "application/json": hug.output_format.json}
+    api = hug.API("test_accept_ranges")
+
+    @hug.get(output=hug.output_format.accept(handlers), api=api)
+    def without_default():
+        return "hi"
+
+    @hug.get(output=hug.output_format.accept(handlers, default=hug.output_format.json), api=api)
+    def with_default():
+        return "hi"
+
+    def content_type(url, **headers):
+        return hug.test.get(api, url, headers=headers).content_type.split(";")[0]
+
+    # falcon reports a missing Accept header as */*
+    assert content_type("/without_default") == "text/html"
+    assert content_type("/with_default") == "application/json"
+    for accept, expected in (
+        ("*/*", "text/html"),
+        ("application/*", "application/json"),
+        ("application/xhtml+xml,application/json;q=0.9,*/*;q=0.8", "application/json"),
+        ("image/webp,*/*;q=0.8", "text/html"),
+        ("application/json, text/plain, */*", "application/json"),
+        ("text/plain, */*, application/*", "application/json"),
+    ):
+        assert content_type("/without_default", Accept=accept) == expected
+
+    assert content_type("/with_default", Accept="image/webp,*/*;q=0.8") == "application/json"
+    assert content_type("/with_default", Accept="text/*") == "text/html"
+    response = hug.test.get(api, "/without_default", headers={"Accept": "image/*"})
+    assert response.status == hug.HTTP_406
+
+
+def test_accept_exclusions_and_precedence():
+    handlers = {"text/html": hug.output_format.html, "application/json": hug.output_format.json}
+    api = hug.API("test_accept_exclusions")
+
+    @hug.get(output=hug.output_format.accept(handlers, default=hug.output_format.html), api=api)
+    def result():
+        return "hi"
+
+    for accept in (
+        "text/html;q=0, application/json;q=0.5, */*;q=1",
+        "text/*;q=0, */*",
+        "text/html;q=0.1, text/*;q=1, application/json;q=0.5",
+        "*/*;q=0, application/json;q=0.1",
+        "TEXT/HTML;Q=0, application/json",
+    ):
+        response = hug.test.get(api, "/result", headers={"Accept": accept})
+        assert response.content_type.split(";")[0] == "application/json"
+    for accept in ("*/*;q=0", "text/html;q=0", "text/*;q=0, application/json;q=0", "*/*;q=bad"):
+        assert hug.test.get(api, "/result", headers={"Accept": accept}).status == hug.HTTP_406
+
+
+def test_accept_separate_default():
+    api = hug.API("test_accept_separate_default")
+    formatter = hug.output_format.accept(
+        {"text/plain": hug.output_format.text}, default=hug.output_format.json
+    )
+
+    @hug.get(output=formatter, api=api)
+    def result():
+        return "hi"
+
+    for accept in ("application/json", "application/*", "*/*", "image/png"):
+        response = hug.test.get(api, "/result", headers={"Accept": accept})
+        assert response.content_type.split(";")[0] == "application/json"
+    response = hug.test.get(api, "/result", headers={"Accept": "application/json;q=0, */*"})
+    assert response.content_type.split(";")[0] == "text/plain"
+
+
+def test_on_content_type_without_content_type():
+    """Ensure that requests without a content type use the default output format"""
+    handlers = {"text/plain": hug.output_format.text}
+    api = hug.API("test_on_content_type_without_content_type")
+
+    @hug.get(output=hug.output_format.on_content_type(handlers), api=api)
+    def without_default():
+        return "hi"
+
+    @hug.get(
+        output=hug.output_format.on_content_type(handlers, default=hug.output_format.json), api=api
+    )
+    def with_default():
+        return "hi"
+
+    assert hug.test.get(api, "/without_default").status == hug.HTTP_406
+    assert hug.test.get(api, "/with_default").data == "hi"
+
+
 def test_accept_with_http_errors():
     """Ensure that content type based output formats work for HTTP error responses"""
     formatter = hug.output_format.accept(

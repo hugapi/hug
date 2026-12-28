@@ -24,13 +24,11 @@ from __future__ import absolute_import
 import base64
 import mimetypes
 import os
-import re
 import tempfile
 from datetime import date, datetime, timedelta
 from decimal import Decimal
 from functools import wraps
 from io import BytesIO
-from operator import itemgetter
 from uuid import UUID
 
 import falcon
@@ -93,7 +91,6 @@ VIDEO_TYPES = (
     ("avi", "video/x-msvideo"),
     ("wmv", "video/x-ms-wmv"),
 )
-RE_ACCEPT_QUALITY = re.compile("q=(?P<quality>[^;]+)")
 json_converters = {}
 stream = tempfile.NamedTemporaryFile if "UWSGI_ORIGINAL_PROC_NAME" in os.environ else BytesIO
 
@@ -341,7 +338,7 @@ def on_content_type(
     """
 
     def output_type(data, request, response):
-        handler = handlers.get(request.content_type.split(";")[0], default)
+        handler = handlers.get((request.content_type or "").split(";")[0], default)
         if not handler:
             raise falcon.HTTPNotAcceptable(description=error)
 
@@ -357,14 +354,53 @@ def on_content_type(
 
 def accept_quality(accept, default=1):
     """Separates out the quality score from the accepted content_type"""
+    media_type, *parameters = accept.split(";")
     quality = default
-    if accept and ";" in accept:
-        accept, rest = accept.split(";", 1)
-        accept_quality = RE_ACCEPT_QUALITY.search(rest)
-        if accept_quality:
-            quality = float(accept_quality.groupdict().get("quality", quality).strip())
+    for parameter in parameters:
+        name, _, value = parameter.partition("=")
+        if name.strip().lower() == "q":
+            try:
+                quality = float(value)
+            except ValueError:
+                quality = 0
+            if not 0 <= quality <= 1:
+                quality = 0
+            break
+    return quality, media_type.strip()
 
-    return (quality, accept.strip())
+
+def _accepted_handler(accept, handlers, default):
+    ranges = {}
+    for index, entry in enumerate(accept.split(",")):
+        quality, media_type = accept_quality(entry)
+        key = "*/*" if media_type == "*" else media_type.lower()
+        ranges[key] = max(ranges.get(key, (-1, -1)), (quality, index))
+
+    # A more specific range determines each representation's quality, even at q=0.
+    def preference(content_type):
+        media_type = content_type.partition(";")[0].strip().lower()
+        family = media_type.partition("/")[0] + "/*"
+        for specificity, key in ((2, media_type), (1, family), (0, "*/*")):
+            if key in ranges:
+                quality, index = ranges[key]
+                return quality, specificity, index
+        return None
+
+    best = None
+    selected = None
+    for content_type, handler in handlers.items():
+        rank = preference(content_type)
+        if rank and rank[0] > 0 and (best is None or rank > best):
+            best, selected = rank, handler
+
+    if default:
+        rank = preference(default.content_type)
+        # Keep the configured fallback for unmatched requests unless explicitly refused.
+        if best is None:
+            return default if rank is None or rank[0] > 0 else None
+        if rank and (rank > best or (rank == best and rank[1] == 0)):
+            return default
+    return selected
 
 
 def accept(
@@ -380,16 +416,9 @@ def accept(
 
     def output_type(data, request, response):
         accept = request.accept
-        if accept in ("", "*", "/"):
-            handler = default or handlers and next(iter(handlers.values()))
-        else:
-            handler = default
-            accepted = [accept_quality(accept_type) for accept_type in accept.split(",")]
-            accepted.sort(key=itemgetter(0))
-            for _quality, accepted_content_type in reversed(accepted):
-                if accepted_content_type in handlers:
-                    handler = handlers[accepted_content_type]
-                    break
+        if not accept or accept == "/":
+            accept = "*/*"
+        handler = _accepted_handler(accept, handlers, default)
 
         if not handler:
             raise falcon.HTTPNotAcceptable(description=error)
