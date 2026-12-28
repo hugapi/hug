@@ -906,9 +906,9 @@ class _CanvasState extends State<_Canvas> {
       dependencies.add(
         [
           if (explicit)
-            'Opening can call $reader.'
+            'Showing this result can call $reader.'
           else
-            'Opening can read a list snapshot for $reader without calling it.',
+            'Showing this result can read a list snapshot for $reader without calling it.',
           'Refresh after success · ${after.join(", ")}',
         ].join('\n'),
       );

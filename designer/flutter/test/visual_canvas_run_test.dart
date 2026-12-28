@@ -128,7 +128,10 @@ void main() {
     expect(find.text('Run from field activities.station'), findsNothing);
     expect(find.text('Run from result activities'), findsOneWidget);
     await click(t, find.text('Save before Run'));
-    expect(find.textContaining('Opening can call $result'), findsOneWidget);
+    expect(
+      find.textContaining('Showing this result can call $result'),
+      findsOneWidget,
+    );
     expect(find.textContaining(exportKey), findsNothing);
     await click(t, find.text('Close'));
     await click(t, find.byTooltip('Undo'));

@@ -66,7 +66,7 @@ class _Connections extends StatelessWidget {
           Text(
             model.results[reader]['after'] == null
                 ? 'Passive list snapshot · no reader call.'
-                : 'Declared reader · calls ${name(reader)} after success.',
+                : 'Declared reader · calls ${name(reader)} after success while visible.',
             style: Theme.of(context).textTheme.bodySmall,
           ),
         ],
@@ -146,7 +146,7 @@ class _Connections extends StatelessWidget {
           Text(
             result['after'] == null
                 ? 'Passive list snapshot · reads the collection without calling the function.'
-                : 'Declared reader · calls the reader when the app opens and after a linked change.',
+                : 'Declared reader · calls the reader when shown and after a linked change while visible.',
             style: Theme.of(context).textTheme.bodySmall,
           ),
           Wrap(
@@ -192,8 +192,9 @@ class _Connections extends StatelessWidget {
         ] else if (result?['page_size'] != null)
           const Text('Restore a linked writer before running this history.')
         else if (result?['copy_columns'] != null) ...[
-          Text(
-            'Manual result. Submit the form in the app to call ${name(tool)}.',
+          Text('No visible refresh link for ${name(tool)}.'),
+          const Text(
+            'The preview shows a manual form. At runtime a direct list may supply a snapshot instead.',
           ),
           if (model.writers(tool).isNotEmpty)
             const Text('Restore a linked action to refresh automatically.'),
@@ -360,7 +361,7 @@ class _RefreshLinks {
                 crossAxisAlignment: CrossAxisAlignment.start,
                 children: [
                   const Text(
-                    'Choose which successful actions refresh this result. The running app calls the Python reader on open and after each selected action succeeds.',
+                    'Choose which successful actions refresh this result. The app calls the reader when shown and after each selected action succeeds while the result is visible.',
                   ),
                   Text(
                     paged(reader)

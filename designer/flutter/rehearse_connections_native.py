@@ -38,17 +38,21 @@ def desktop(launcher):
                 )
 
             ui.tap("button", "Select Create Activity")
-            notice("calls activities after success" if declared else "no reader call")
+            notice(
+                "calls activities after success while visible"
+                if declared
+                else "no reader call"
+            )
             ui.tap("button", "Show result activities")
             notice(
-                "calls the reader when the app opens"
+                "calls the reader when shown"
                 if declared
                 else "without calling the function"
             )
             notice(
-                "Sample result · App calls reader on open"
+                "Sample result · App calls reader when shown"
                 if declared
-                else "Sample result · App reads list on open"
+                else "Sample result · App reads list when shown"
             )
             ui.tap("button", "Show form create_activity")
             wait(

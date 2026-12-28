@@ -450,14 +450,17 @@ fn effects(module: &Module, updated: &Module, reader: &str) -> Result<Vec<String
         let passive = visible(&rows.passive_after);
         if passive.is_empty() {
             review.push(format!(
-                "The reader becomes a manual form. Only deliberate submission calls {reader}."
+                "No automatic link detected. Only manual submission calls {reader}."
             ));
+            if symbol.fields.is_empty() {
+                review.push("A direct list may still supply a passive snapshot at runtime.".into());
+            }
         } else {
-            review.push(format!("Automatic snapshots can still appear on open and after {passive} when visible. Flutter checks the direct list at runtime without invoking {reader}."));
+            review.push(format!("Automatic snapshots can still appear when shown and after {passive} while visible. Flutter checks the direct list at runtime without invoking {reader}."));
         }
     } else {
         review.push(format!(
-            "Call {reader} on open, after successful submission of {} and on explicit refresh. \
+            "Call {reader} when shown, after successful submission of {} while visible and on explicit refresh. \
              Review authorization and effects first. Use only a bounded read. \
              Retrying a failed refresh calls the reader without repeating the write.",
             writers.join(", ")
@@ -547,7 +550,7 @@ def filtered(*, station: Literal['Bench', 'Desk'] = 'Desk') -> list[Task]:
         let review = add.review.join(" ");
         for label in [
             "import hug",
-            "on open",
+            "when shown",
             "correct, save",
             "title",
             "Retry",

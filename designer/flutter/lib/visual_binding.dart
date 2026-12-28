@@ -474,7 +474,7 @@ class RecordBinding {
     final name = writer.split(':').last;
     if (module.writers(reader).contains(writer)) {
       return module.results[reader]['after'] != null
-          ? 'Python already calls this reader on open and after $name succeeds.'
+          ? 'The app calls this reader when shown and after $name succeeds while the result is visible.'
           : 'A passive list snapshot updates after $name succeeds without calling the reader.';
     }
     return module.writers(reader).any(module.members.contains)

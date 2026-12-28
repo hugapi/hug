@@ -209,9 +209,9 @@ void main() {
     result['copy_columns'] = <String>[];
     result['passive_after'] = ['board.py:create'];
     await host.show(t);
-    const passive = 'Sample result · App reads list on open';
-    const manual = 'Sample result · Run manually in app';
-    const declared = 'Sample result · App calls reader on open';
+    const passive = 'Sample result · App reads list when shown';
+    const manual = 'Sample result · No refresh link detected';
+    const declared = 'Sample result · App calls reader when shown';
     expect(find.text(passive), findsNWidgets(2));
     host.update(() => result['after'] = ['board.py:create']);
     await t.pumpAndSettle();

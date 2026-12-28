@@ -1232,10 +1232,10 @@ class _Screen extends StatelessWidget {
           Text(
             automatic
                 ? result['after'] != null
-                      ? 'Sample result · App calls reader on open'
-                      : 'Sample result · App reads list on open'
+                      ? 'Sample result · App calls reader when shown'
+                      : 'Sample result · App reads list when shown'
                 : manual
-                ? 'Sample result · Run manually in app'
+                ? 'Sample result · No refresh link detected'
                 : 'Sample result',
             style: Theme.of(context).textTheme.labelLarge,
           ),

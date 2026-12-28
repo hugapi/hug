@@ -759,7 +759,8 @@ fn refresh_is_reviewed_python_with_fresh_inputs_and_byte_exact_history() {
                 assert!(effects.contains("snapshots") && effects.contains("Remove the import"));
             } else {
                 assert!(
-                    effects.contains("Call activities on open") && effects.contains("100 records")
+                    effects.contains("Call activities when shown")
+                        && effects.contains("100 records")
                 );
             }
             assert!(!proposed.to_string().contains("canary"));

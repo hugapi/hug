@@ -94,7 +94,7 @@ def desktop(launcher):
                 wait(lambda: EDGE in labels(), "Exact Python edge")
                 check(before)
                 if button == "Save changes":
-                    assert "Call stock on open" in labels()
+                    assert "Call stock when shown" in labels()
                 assert "Review refresh connections" in labels()
                 assert not ui.find("button", button).get_n_actions(), button
                 click("I reviewed the Python and reader calls.", "check box")
@@ -105,19 +105,27 @@ def desktop(launcher):
                 wait(lambda: not ui.find("button", button), "Close review")
 
             try:
+                manual = "Sample result · No refresh link detected"
+                automatic = "Sample result · App calls reader when shown"
+                wait(lambda: manual in labels(), "Manual sample")
                 click("Select Store")
                 click("Refresh connections")
                 wait(lambda: "Read stock" in labels(), "Manual reader")
                 click("After store succeeds", "check box")
                 click("Review Python")
                 approve("Save changes", SOURCE, LINKED)
+                wait(lambda: automatic in labels(), "Automatic sample")
                 click("Undo")
                 approve("Undo Python", LINKED, SOURCE)
+                wait(lambda: manual in labels(), "Manual sample after undo")
                 click("Redo")
                 approve("Redo Python", SOURCE, LINKED)
                 click("Select Store")
                 wait(
-                    lambda: "Declared reader · calls stock after success." in labels(),
+                    lambda: (
+                        "Declared reader · calls stock after success while visible."
+                        in labels()
+                    ),
                     "Linked reader",
                 )
             except Exception:

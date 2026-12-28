@@ -28,29 +28,33 @@ def writer(page, *, declared=False):
     expect(page.get_by_role("heading", name="Form", exact=True)).to_be_attached()
     assert "On success, refresh activities." in text
     if declared:
-        assert "Declared reader · calls activities after success." in text
+        assert "Declared reader · calls activities after success while visible." in text
     else:
         assert "Passive list snapshot · no reader call." in text
 
 
 def reader(page, *, excluded=False):
     expect(page.get_by_role("heading", name="Result", exact=True)).to_be_attached()
+    compact = page.viewport_size["width"] < 600
     if excluded:
-        assert "Manual result. Submit the form in the app to call activities." in safe(
-            page
-        )
+        assert "No visible refresh link for activities." in safe(page)
         assert "Restore a linked action to refresh automatically." in safe(page)
-        assert "Sample result · Run manually in app" in safe(page)
+        caption = "Sample result · No refresh link detected"
         expect(button(page, FORM)).to_have_count(0)
         assert "Passive list snapshot" not in safe(page)
     else:
         expect(button(page, FORM)).to_be_enabled()
         text = safe(page)
         assert "Automatic refresh after create_activity succeeds." in text
-        assert "Sample result · App reads list on open" in text
+        caption = "Sample result · App reads list when shown"
         assert "Passive list snapshot" in text and "Declared reader" not in text
     expect(button(page, RESULT)).to_have_count(0)
     expect(button(page, "Result target Shared")).to_be_attached()
+    if compact:
+        page.get_by_role("tab", name="Canvas").dispatch_event("click")
+    expect(page.get_by_text(caption, exact=True).first).to_be_attached()
+    if compact:
+        page.get_by_role("tab", name="Properties").dispatch_event("click")
 
 
 def follow(page):
@@ -109,7 +113,7 @@ def declared(browser, command):
             expect(button(page, FORM)).to_be_enabled()
             text = safe(page)
             assert "Declared refresh after create_activity succeeds." in text
-            assert "Sample result · App calls reader on open" in text
+            assert "Sample result · App calls reader when shown" in text
             assert "Declared reader" in text and "Passive list snapshot" not in text
             click(page, FORM)
             writer(page, declared=True)
