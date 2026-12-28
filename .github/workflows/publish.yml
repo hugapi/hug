@@ -1,0 +1,119 @@
+name: Publish stable Hug 2 to PyPI
+on:
+  workflow_dispatch:
+
+permissions: {}
+concurrency: pypi-${{ github.ref }}
+
+jobs:
+  build:
+    if: github.repository == 'hugapi/hug' && github.ref == 'refs/heads/develop'
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+    outputs:
+      version: ${{ steps.release.outputs.version }}
+      hashes: ${{ steps.test.outputs.hashes }}
+    steps:
+      - name: Fetch the verified Hug 2.7.1 release
+        id: release
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          echo "version=2.7.1" >> "$GITHUB_OUTPUT"
+          mkdir dist
+          cd dist
+          gh release download 2.7.1 --repo hugapi/hug --pattern hug-2.7.1-py2.py3-none-any.whl --pattern hug-2.7.1.tar.gz
+          sha256sum --check --strict <<'HASHES'
+          a30e6842ad1631171bc9d02f3ce7a64cde9d219da1d408d3316a29a87b6467be  hug-2.7.1-py2.py3-none-any.whl
+          a01cc0a27db6b9e4c58f3e4be7f9ad7a0d2e4ba9d329e53ddb422eec282284d0  hug-2.7.1.tar.gz
+          HASHES
+      - uses: actions/setup-python@ece7cb06caefa5fff74198d8649806c4678c61a1
+        with:
+          python-version: '3.12'
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803
+        with:
+          ref: 499f0a19156425e574c6d77d32cc138c362667c2
+          persist-credentials: false
+          path: source
+      - name: Check distributions and test the installed wheel
+        id: test
+        env:
+          VERSION: ${{ steps.release.outputs.version }}
+        run: |
+          files=(dist/*)
+          [[ ${#files[@]} == 2 ]]
+          [[ -f "dist/hug-$VERSION.tar.gz" ]]
+          [[ -f "dist/hug-$VERSION-py2.py3-none-any.whl" ]]
+          python -m pip install twine -r source/requirements/build.txt dist/*.whl
+          python -m twine check --strict dist/*
+          (cd dist && sha256sum * > "$RUNNER_TEMP/hashes")
+          cd "$RUNNER_TEMP"
+          python -c 'import hug,os; assert hug.__version__ == os.environ["VERSION"]'
+          python -m pytest --import-mode=importlib -c "$GITHUB_WORKSPACE/source/setup.cfg" -o addopts= "$GITHUB_WORKSPACE/source/tests" -m 'not extnetwork'
+          cd "$GITHUB_WORKSPACE/dist"
+          sha256sum --check "$RUNNER_TEMP/hashes"
+          echo "hashes=$(base64 -w0 "$RUNNER_TEMP/hashes")" >> "$GITHUB_OUTPUT"
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9
+        with:
+          name: distributions
+          path: dist/
+          if-no-files-found: error
+
+  publish:
+    needs: build
+    runs-on: ubuntu-latest
+    environment: pypi
+    permissions:
+      id-token: write
+    steps:
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333
+        with:
+          name: distributions
+          path: dist
+      - name: Verify tested files
+        working-directory: dist
+        env:
+          HASHES: ${{ needs.build.outputs.hashes }}
+        run: |
+          files=(*)
+          [[ ${#files[@]} == 2 ]]
+          echo "$HASHES" | base64 -d | sha256sum --check --strict
+      - uses: pypa/gh-action-pypi-publish@7245906fb61fa33a13554f9d5fb856fe61758086
+
+  verify:
+    permissions:
+      contents: read
+    needs: [build, publish]
+    runs-on: ubuntu-latest
+    env:
+      VERSION: ${{ needs.build.outputs.version }}
+      HASHES: ${{ needs.build.outputs.hashes }}
+    steps:
+      - uses: actions/setup-python@ece7cb06caefa5fff74198d8649806c4678c61a1
+        with:
+          python-version: '3.12'
+      - name: Compare PyPI checksums and install from the public index
+        run: |
+          python - <<'PY'
+          import base64, json, os, time, urllib.request
+          expected = sorted(base64.b64decode(os.environ["HASHES"]).decode().splitlines())
+          url = "https://pypi.org/pypi/hug/" + os.environ["VERSION"] + "/json"
+          for attempt in range(18):
+              try:
+                  with urllib.request.urlopen(url, timeout=15) as response:
+                      files = json.load(response)["urls"]
+                  if len(files) >= 2:
+                      break
+              except OSError:
+                  pass
+              time.sleep(5)
+          else:
+              raise SystemExit("Both release files did not appear on PyPI")
+          actual = sorted(f'{f["digests"]["sha256"]}  {f["filename"]}' for f in files)
+          if actual != expected:
+              raise SystemExit("PyPI files differ from the tested distributions")
+          PY
+          python -m venv smoke
+          smoke/bin/python -m pip install --no-cache-dir --index-url https://pypi.org/simple "hug==$VERSION"
+          smoke/bin/python -c 'import hug,os; assert hug.__version__ == os.environ["VERSION"]'
