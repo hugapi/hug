@@ -1,8 +1,47 @@
+import 'package:flutter/services.dart' show LogicalKeyboardKey;
 import 'package:flutter_test/flutter_test.dart';
 import 'package:hug_flutter/tool_browser.dart';
 import 'package:material_ui/material_ui.dart';
 
 void main() {
+  testWidgets('Submit only a unique search; clearing keeps focus and drafts', (
+    t,
+  ) async {
+    final seen = <int>[];
+    await t.pumpWidget(
+      MaterialApp(
+        home: Scaffold(
+          body: HugToolChooser(
+            tools: const [
+              {'title': 'New activity', 'id': 'new'},
+              {'title': 'Activity history', 'id': 'recent'},
+            ],
+            selected: 0,
+            onSelect: seen.add,
+          ),
+        ),
+      ),
+    );
+    final field = find.byType(TextField);
+    for (final text in [' ', 'activity', 'missing', ' History ']) {
+      await t.enterText(field, text);
+      await t.pumpAndSettle();
+      expect(seen, isEmpty);
+      await t.testTextInput.receiveAction(TextInputAction.search);
+      await t.pumpAndSettle();
+    }
+    expect(seen, [1]);
+    await t.tap(find.bySemanticsLabel('Clear tool search'));
+    await t.pumpAndSettle();
+    expect(t.widget<TextField>(field).focusNode!.hasFocus, isTrue);
+    await t.enterText(field, 'missing');
+    await t.pumpAndSettle();
+    await t.sendKeyEvent(LogicalKeyboardKey.escape);
+    await t.pumpAndSettle();
+    expect(t.widget<TextField>(field).controller!.text, isEmpty);
+    expect(find.byType(ListTile), findsNWidgets(2));
+    expect(seen, [1]);
+  });
   testWidgets(
     'Chooser keeps a local query and reindexes changed group labels without selecting',
     (t) async {

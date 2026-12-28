@@ -1,6 +1,8 @@
 import 'package:flutter/foundation.dart' show setEquals;
 import 'package:material_ui/material_ui.dart';
 
+import 'package:flutter/services.dart' show LogicalKeyboardKey;
+
 import 'appearance.dart';
 
 typedef Tool = Map<String, dynamic>;
@@ -106,7 +108,22 @@ class HugToolChooser extends StatefulWidget {
 }
 
 class _ChooserState extends State<HugToolChooser> {
-  String query = '';
+  final search = TextEditingController();
+  final focus = FocusNode();
+
+  @override
+  void dispose() {
+    search.dispose();
+    focus.dispose();
+    super.dispose();
+  }
+
+  void clear() {
+    search.clear();
+    focus.requestFocus();
+    setState(() {});
+  }
+
   Set<String> axes = const {};
   late List<String> index;
 
@@ -189,6 +206,7 @@ class _ChooserState extends State<HugToolChooser> {
 
   @override
   Widget build(BuildContext context) {
+    final query = search.text.trim().toLowerCase();
     final matches = [
       for (int i = 0; i < index.length; i++)
         if (index[i].contains(query)) i,
@@ -197,12 +215,47 @@ class _ChooserState extends State<HugToolChooser> {
       children: [
         Padding(
           padding: const EdgeInsets.all(8),
-          child: TextField(
-            decoration: const InputDecoration(
-              labelText: 'Search tools',
-              prefixIcon: Icon(Icons.search),
+          child: CallbackShortcuts(
+            bindings: {
+              if (search.text.isNotEmpty && search.value.composing.isCollapsed)
+                const SingleActivator(LogicalKeyboardKey.escape): clear,
+            },
+            child: TextField(
+              controller: search,
+              focusNode: focus,
+              textInputAction: TextInputAction.search,
+              decoration: InputDecoration(
+                labelText: 'Search tools',
+                prefixIcon: const Icon(Icons.search),
+                suffixIcon: search.text.isEmpty
+                    ? null
+                    : Tooltip(
+                        message: 'Clear tool search (Esc)',
+                        excludeFromSemantics: true,
+                        child: IconButton(
+                          icon: const Icon(
+                            Icons.clear,
+                            semanticLabel: 'Clear tool search',
+                          ),
+                          onPressed: clear,
+                        ),
+                      ),
+              ),
+              onChanged: (_) => setState(() {}),
+              onSubmitted: (text) {
+                final term = text.trim().toLowerCase();
+                if (term.isEmpty) return;
+                final first = index.indexWhere((entry) => entry.contains(term));
+                if (first >= 0 &&
+                    !index
+                        .skip(first + 1)
+                        .any((entry) => entry.contains(term))) {
+                  widget.onSelect(first);
+                } else {
+                  focus.requestFocus();
+                }
+              },
             ),
-            onChanged: (q) => setState(() => query = q.trim().toLowerCase()),
           ),
         ),
         Expanded(
