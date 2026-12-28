@@ -92,7 +92,9 @@ class Library:
             current = self.values.get(name, field["default"].lower())
             value = "false" if current == "true" else "true"
         else:
-            hint = {"auto": "JSON or text", "json": "JSON"}.get(control, control)
+            hint = {"auto": "JSON or text", "json": "JSON", "utf8": "UTF-8 bytes"}.get(
+                control, control
+            )
             value = s.ask(f"{name} · {hint}", self.values.get(name, ""))
             if value is None:
                 return
@@ -102,6 +104,11 @@ class Library:
             self.values.pop(name, None)
         self.reply = {}
         s.step(1)
+
+    def variant(self, index):
+        item = self.symbol
+        self.open_symbol({**item, **item["variants"][index], "variant": index})
+        self.focus = True
 
     def run(self, s):
         if not s.confirm(
@@ -114,6 +121,11 @@ class Library:
                 "module": self.module["name"],
                 "symbol": self.symbol["name"],
                 "values": self.values.copy(),
+                **(
+                    {"variant": self.symbol["variant"]}
+                    if self.symbol.get("variants")
+                    else {}
+                ),
             }
         )
         self.show_result = True
@@ -156,9 +168,15 @@ class Library:
         s.button("Back to " + self.module["name"], self.back, s)
         s.heading("Declaration")
         s.paragraph(item["name"] + item["signature"])
-        for signature in item.get("overloads", []):
-            if signature != item["signature"]:
-                s.paragraph(signature)
+        if choices := item.get("variants"):
+            s.heading("Other signatures · selecting clears this form")
+            for index, choice in enumerate(choices):
+                if index != item["variant"]:
+                    s.button(choice["signature"], self.variant, index)
+        else:
+            for signature in item.get("overloads", []):
+                if signature != item["signature"]:
+                    s.paragraph(signature)
         if source := item.get("defined_in"):
             s.paragraph(f"Defined in {source}")
         s.paragraph(self.module["origin"])

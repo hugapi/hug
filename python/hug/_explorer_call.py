@@ -75,7 +75,9 @@ def permitted(module, name):
 def _convert(field, raw):
     control = field["control"]
     if control == "text":
-        return raw.encode() if field["annotation"] == "bytes" else raw
+        return raw
+    if control == "utf8":
+        return raw.encode("utf-8")
     if control == "integer":
         return int(raw)
     if control == "number":

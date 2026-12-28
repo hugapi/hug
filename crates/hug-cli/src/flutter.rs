@@ -19,7 +19,10 @@ if '--page-param' in options and any(flag.startswith('--focus-') for flag in opt
 from hug._worker import _handshake
 _handshake(tag)
 from hug._explorer import explorer_target
-target = explorer_target(sys.argv[1:])
+try:
+    target = explorer_target(sys.argv[1:])
+except ValueError as exc:
+    refuse(str(exc))
 if target:
     from hug._flutter_explorer import launch
     raise SystemExit(launch('--web' in sys.argv, target, [arg for arg in sys.argv[1:] if arg != target and arg != '--web']))

@@ -155,6 +155,7 @@ class _LibraryExplorerState extends State<LibraryExplorer> {
       'action': 'run',
       'module': module!['name'],
       'symbol': symbol!['name'],
+      if (symbol!['variants'] != null) 'variant': symbol!['variant'],
       'values': {
         for (final p in _parameters)
           if (p['required'] == true || arguments[p['name']]!.text.isNotEmpty)
@@ -508,6 +509,7 @@ class _LibraryExplorerState extends State<LibraryExplorer> {
           _ => 'Enter JSON',
         },
       if (control == 'auto') 'JSON or plain text',
+      if (control == 'utf8') 'Text encoded as UTF-8 bytes',
     ].join('  ·  ');
     final decoration = InputDecoration(
       labelText: name,
@@ -651,6 +653,7 @@ class _LibraryExplorerState extends State<LibraryExplorer> {
     final doc = current['doc'] as String? ?? '';
     final reason = current['reason'] as String? ?? '';
     final alternatives = (current['overloads'] as List? ?? []).cast<String>();
+    final variants = (current['variants'] as List? ?? []).cast<ExplorerData>();
     final fields = _parameters;
     final extra = fields.skip(2).where((p) => p['required'] != true).toList();
     final compact = extra.length > 1;
@@ -701,7 +704,34 @@ class _LibraryExplorerState extends State<LibraryExplorer> {
                     key: ValueKey(('overloads', name, current['name'])),
                     tilePadding: EdgeInsets.zero,
                     title: Text('${alternatives.length} overloads'),
-                    children: [_readable(alternatives.join('\n\n'))],
+                    children: [
+                      if (variants.isEmpty)
+                        _readable(alternatives.join('\n\n'))
+                      else ...[
+                        const Text(
+                          'Changing signatures clears the current arguments.',
+                        ),
+                        for (final (index, variant) in variants.indexed)
+                          ListTile(
+                            selected: current['variant'] == index,
+                            title: Text(variant['signature']),
+                            leading: Icon(
+                              current['variant'] == index
+                                  ? Icons.radio_button_checked
+                                  : Icons.radio_button_unchecked,
+                            ),
+                            onTap: busy || current['variant'] == index
+                                ? null
+                                : () => setState(
+                                    () => _select({
+                                      ...current,
+                                      ...variant,
+                                      'variant': index,
+                                    }),
+                                  ),
+                          ),
+                      ],
+                    ],
                   ),
                 if (doc.isNotEmpty) ...[
                   const SizedBox(height: 10),

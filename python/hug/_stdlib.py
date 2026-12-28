@@ -204,17 +204,25 @@ def _call(symbol, functions, receiver):
         symbol["reason"] = "No explicit constructor signature. Use a Python wrapper."
         return
 
-    # Prefer a general signature over a literal-specific overload. Keep
-    # declaration order for display and use the last fallback on ties.
-    def specificity(variant):
-        return sum(
-            p["annotation"] == "None" or "Literal[" in p["annotation"]
-            for p in variant["parameters"]
+    # Start with a broadly usable form. Keep every alternative selectable,
+    # including no-argument calls and byte-oriented signatures.
+    def preference(variant):
+        fields = variant["parameters"]
+        hints = [field["annotation"] for field in fields]
+        return (
+            sum(hint == "None" or "Literal[" in hint for hint in hints),
+            sum("bytes" in hint or "ReadableBuffer" in hint for hint in hints),
+            sum("SupportsKeysAndGetItem" in hint for hint in hints),
+            sum(field["required"] for field in fields),
+            -len(fields),
         )
 
-    symbol.update(min(reversed(variants), key=specificity))
+    selected = min(range(len(variants)), key=lambda i: preference(variants[i]))
+    symbol.update(variants[selected])
     if len(variants) > 1:
         symbol["overloads"] = [variant["signature"] for variant in variants]
+        symbol["variants"] = variants
+        symbol["variant"] = selected
     if isinstance(functions[-1], ast.AsyncFunctionDef):
         symbol["reason"] = "Requires asynchronous execution."
 

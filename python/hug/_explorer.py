@@ -29,11 +29,22 @@ def explorer_target(args):
             [Path(sys.executable).with_name("hug"), "inspect", target, "--json"],
             stdin=subprocess.DEVNULL,
             stdout=subprocess.DEVNULL,
-            stderr=subprocess.DEVNULL,
+            stderr=subprocess.PIPE,
+            timeout=15,
             check=False,
         )
         if not result.returncode:
             return None
+        if not result.stderr.startswith(b"hug: No matching function "):
+            raise ValueError(
+                "Cannot identify a unique local function. Check hug inspect "
+                + target
+                + " first."
+            )
+    if Path(root + ".py").exists() or Path(root).is_dir():
+        raise ValueError(
+            f"Ambiguous library origin for {root}. Use FILE.py:FUNCTION for local code or browse stdlib."
+        )
     return target
 
 
@@ -44,8 +55,18 @@ def _control(field):
     hint = hint.removesuffix(" | None")
     if hint.startswith("Optional["):
         hint = hint[9:-1]
-    if hint in ("str", "bytes", "AnyStr", "LiteralString") or hint.startswith("str |"):
+    alternatives = set(hint.split(" | "))
+    if "str" in alternatives or hint in (
+        "AnyStr",
+        "LiteralString",
+        "_DecimalNew",
+        "StrPath",
+    ):
         return "text"
+    if alternatives.intersection(
+        {"bytes", "bytearray", "ReadableBuffer", "Buffer", "memoryview"}
+    ):
+        return "utf8"
     if hint in ("int", "SupportsIndex", "_SupportsIndex"):
         return "integer"
     if hint in ("float", "SupportsFloat", "_SupportsFloatOrIndex", "_Float"):
@@ -62,6 +83,7 @@ def _form(module, symbol, symbols):
 
     name = symbol["name"]
     reason = symbol["reason"]
+    prefix = []
     fields = symbol["parameters"]
     if not reason and not permitted(module, name):
         reason = (
@@ -72,12 +94,21 @@ def _form(module, symbol, symbols):
         if not constructor or constructor["reason"]:
             reason = "Review the constructor before using this method."
         else:
-            fields = [
+            prefix = [
                 dict(p, name="new." + p["name"]) for p in constructor["parameters"]
-            ] + fields
-    return dict(
-        symbol, reason=reason, parameters=[dict(p, control=_control(p)) for p in fields]
-    )
+            ]
+
+    def controls(params):
+        return [dict(p, control=_control(p)) for p in prefix + params]
+
+    form = dict(symbol, reason=reason, parameters=controls(fields))
+    variants = form.pop("variants", [])
+    if variants and not reason:
+        form["variants"] = [
+            dict(variant, parameters=controls(variant["parameters"]))
+            for variant in variants
+        ]
+    return form
 
 
 class Explorer:
@@ -129,7 +160,7 @@ class Explorer:
             return dict(data, symbols=forms)
         if (
             message.get("action") != "run"
-            or set(message) != {"action", "module", "symbol", "values"}
+            or set(message) - {"variant"} != {"action", "module", "symbol", "values"}
             or not self.current
             or self.current[0] != module
         ):
@@ -137,6 +168,12 @@ class Explorer:
         form = self.current[1].get(message["symbol"])
         if not form or form["reason"]:
             raise ValueError((form and form["reason"]) or "Choose a listed function.")
+        if "variant" in message:
+            index = message["variant"]
+            choices = form.get("variants", [])
+            if type(index) is not int or not 0 <= index < len(choices):
+                raise ValueError("Choose a listed overload.")
+            form = {**form, **choices[index]}
         values = message["values"]
         fields = {p["name"] for p in form["parameters"]}
         if (
@@ -152,7 +189,8 @@ class Explorer:
 def _run(module, origin, form, values):
     # Fresh interpreter, no project or site packages, no terminal input.
     # A process boundary allows us to stop a stalled call without replay.
-    payload = json.dumps([module, origin, form, values]).encode()
+    call = {key: form[key] for key in ("name", "kind", "parameters")}
+    payload = json.dumps([module, origin, call, values]).encode()
     try:
         child = subprocess.run(
             [

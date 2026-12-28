@@ -1351,7 +1351,10 @@ def main():
 
     os.umask(0o077)
     try:
-        target = explorer_target(sys.argv[1:])
+        try:
+            target = explorer_target(sys.argv[1:])
+        except ValueError as exc:
+            parser.error(clean(exc))
         if target:
             from ._tui_explorer import Library
 
