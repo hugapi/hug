@@ -6887,7 +6887,8 @@
     "source": [
       "python/hug/_objects.py",
       "python/hug/_object_description.py",
-      "python/hug/_object_inputs.py"
+      "python/hug/_object_inputs.py",
+      "python/hug/_object_suggestions.py"
     ],
     "suite": "installed",
     "tests": [
@@ -7130,5 +7131,948 @@
       "tests/test_installed_aliases.py::InstalledAliases.test_direct_stub_does_not_erase_inherited_restrictions"
     ],
     "gap": ""
+  },
+  {
+    "id": "311-optional-focus",
+    "hope": "311",
+    "section": "A field stays together",
+    "area": "Presentation",
+    "category": "normative",
+    "description": "After loading an example, focus an enabled control without submitting. Tab and Enter must submit the intended null, false or default value.",
+    "source": [
+      "flutter/lib/controls.dart"
+    ],
+    "suite": "flutter",
+    "tests": [
+      "flutter/test/nullable_example_test.dart::Nullable examples focus an enabled control and submit by keyboard"
+    ],
+    "gap": "Flutter widget only."
+  },
+  {
+    "id": "311-row-repair",
+    "hope": "311",
+    "section": "A field stays together",
+    "area": "Presentation",
+    "category": "normative",
+    "description": "Focus the added pair and reveal the first invalid row on Apply. Preserve the correction without invoking the function.",
+    "source": [
+      "flutter/lib/explorer_rows.dart",
+      "flutter/lib/explorer.dart"
+    ],
+    "suite": "flutter",
+    "tests": [
+      "flutter/test/explorer_rows_test.dart::show a new row and reveal the first invalid pair on Apply"
+    ],
+    "gap": "Flutter widget only."
+  },
+  {
+    "id": "311-adapt-repair",
+    "hope": "311",
+    "section": "A field stays together",
+    "area": "Presentation",
+    "category": "normative",
+    "description": "Bring invalid adaptation fields into view with focus and an error before allowing preview.",
+    "source": [
+      "flutter/lib/adaptation.dart"
+    ],
+    "suite": "flutter",
+    "tests": [
+      "flutter/test/adaptation_test.dart::Reveal and focus hidden invalid entries before preview"
+    ],
+    "gap": "Flutter widget only."
+  },
+  {
+    "id": "327-literal-expectation",
+    "hope": "327",
+    "section": "Write the example where the decision lives",
+    "area": "Examples",
+    "category": "normative",
+    "description": "Preserve an explicit text expectation through undo and keep empty text, the word false and the boolean false distinct.",
+    "source": [
+      "flutter/lib/adaptation.dart"
+    ],
+    "suite": "flutter",
+    "tests": [
+      "flutter/test/adaptation_test.dart::Plain text expectations are explicit and survive undo"
+    ],
+    "gap": "Widget preview request only. Does not execute the saved assertion."
+  },
+  {
+    "id": "328-cancel-review",
+    "hope": "328",
+    "section": "One reviewed call at a time",
+    "area": "Authoring",
+    "category": "normative",
+    "description": "Leave the adaptation review with Escape without saving or losing the edited filename.",
+    "source": [
+      "flutter/lib/adaptation.dart"
+    ],
+    "suite": "flutter",
+    "tests": [
+      "flutter/test/adaptation_test.dart::Escape backs out of a review without saving or losing edits"
+    ],
+    "gap": "Widget with a simulated bridge."
+  },
+  {
+    "id": "317-copy-slice",
+    "hope": "317",
+    "section": "Switch views without expanding disclosure",
+    "area": "Projection",
+    "category": "normative",
+    "description": "Copy the selected table preview without adding omitted columns or making another Python request.",
+    "source": [
+      "flutter/lib/object_workspace.dart"
+    ],
+    "suite": "flutter",
+    "tests": [
+      "flutter/test/object_workspace_test.dart::Copy preview excludes unselected columns and does not run Python"
+    ],
+    "gap": "Widget with simulated clipboard and requests. Does not verify the producer of the projection."
+  },
+  {
+    "id": "330-selection-resize",
+    "hope": "330",
+    "section": "Resolve target-specific presentation",
+    "area": "Presentation",
+    "category": "normative",
+    "description": "Retain the selected row across narrow cards or selection and a wide view of the same snapshot. Exclude hidden detail from semantics and drop selection on replacement.",
+    "source": [
+      "flutter/lib/record_views.dart",
+      "flutter/lib/controls.dart"
+    ],
+    "suite": "flutter",
+    "tests": [
+      "flutter/test/record_search_test.dart::Selection survives cards with a different projection only on the same snapshot",
+      "flutter/test/record_search_test.dart::Selection survives selection with a different projection only on the same snapshot"
+    ],
+    "gap": "Widget transitions only. Desktop, browser and Studio parity require separate observation.",
+    "flutter_template": "Selection survives $narrow with a different projection only on the same snapshot"
+  },
+  {
+    "id": "301-expense-approval",
+    "hope": "301",
+    "section": "An approval policy you can review",
+    "area": "Review",
+    "category": "example",
+    "description": "Compare manager eligibility at the expense threshold with direct approval status and the recorded approver. Detect seeded self-approval and stale writes.",
+    "source": [
+      "research/review/prepare.py",
+      "research/review/baseline.py.txt",
+      "tests/test_runtime.py"
+    ],
+    "suite": "installed",
+    "tests": [
+      "tests/test_review_kit.py::ReviewKitTests.test_manager_threshold_matches_direct_action",
+      "tests/test_review_kit.py::ReviewKitTests.test_self_approval_stale_action_and_public_response"
+    ],
+    "gap": "Illustrative review packets include deliberate faults. No human review score or concurrency claim."
+  },
+  {
+    "id": "302-static-commands",
+    "hope": "302",
+    "section": "Follow one command",
+    "area": "Execution",
+    "category": "normative",
+    "description": "Show command usage and inspect a signature with the project interpreter disabled and the import marker untouched.",
+    "source": [
+      "crates/hug-cli/src/main.rs",
+      "crates/hug-cli/src/static_tools.rs",
+      "crates/hug-source/src/parse.rs",
+      "crates/hug-cli/src/help.rs"
+    ],
+    "suite": "installed",
+    "tests": [
+      "tests/test_static_cli.py::StaticCliTests.test_each_command_explains_its_own_usage_offline",
+      "tests/test_static_cli.py::StaticCliTests.test_inspect_shows_the_python_signature_and_controls"
+    ],
+    "gap": "No process tracing."
+  },
+  {
+    "id": "303-explicit-file",
+    "hope": "303",
+    "section": "What counts as a target?",
+    "area": "Discovery",
+    "category": "normative",
+    "description": "Reject ambiguous names in stable path order. Keep explicit file inspection and documentation usable when a sibling is ambiguous or broken.",
+    "source": [
+      "crates/hug-cli/src/main.rs",
+      "crates/hug-cli/src/static_tools.rs",
+      "crates/hug-source/src/parse.rs",
+      "crates/hug-source/src/lib.rs"
+    ],
+    "suite": "installed",
+    "tests": [
+      "tests/test_static_cli.py::StaticCliTests.test_namesakes_never_choose_an_arbitrary_module",
+      "tests/test_static_cli.py::StaticCliTests.test_markdown_for_an_explicit_function_ignores_broken_neighbours"
+    ],
+    "gap": ""
+  },
+  {
+    "id": "303-exports",
+    "hope": "303",
+    "section": "What counts as a target?",
+    "area": "Discovery",
+    "category": "normative",
+    "description": "Honor an empty export list. Allow explicit local inspection without exposing hidden targets in the UI and diagnose computed exports and duplicate definitions.",
+    "source": [
+      "crates/hug-cli/src/main.rs",
+      "crates/hug-cli/src/static_tools.rs",
+      "crates/hug-source/src/parse.rs",
+      "crates/hug-source/src/lib.rs"
+    ],
+    "suite": "installed",
+    "tests": [
+      "tests/test_static_cli.py::StaticCliTests.test_module_exports_and_private_helpers",
+      "tests/test_static_cli.py::StaticCliTests.test_dynamic_exports_and_duplicate_definitions_are_errors"
+    ],
+    "gap": ""
+  },
+  {
+    "id": "304-correction",
+    "hope": "304",
+    "section": "A correction after binding",
+    "area": "Callables",
+    "category": "normative",
+    "description": "Report an explicit public field correction after invocation through CLI and HTTP. Withhold malformed, private and protected lifecycle failures.",
+    "source": [
+      "crates/hug-python/src/lib.rs",
+      "python/hug/_worker.py",
+      "python/hug/_errors.py",
+      "tests/test_runtime.py"
+    ],
+    "suite": "installed",
+    "tests": [
+      "tests/test_input_error.py::InputErrorTests.test_local_exception_and_command_status",
+      "tests/test_input_error.py::InputErrorTests.test_http_uses_the_binding_envelope_after_dispatch",
+      "tests/test_input_error.py::InputErrorTests.test_protected_calls_keep_all_lifecycle_failures_private"
+    ],
+    "gap": ""
+  },
+  {
+    "id": "304-result-plan",
+    "hope": "304",
+    "section": "Output plans",
+    "area": "Projection",
+    "category": "normative",
+    "description": "Project declared records inside mappings and sequences. Reject incompatible values and unsupported field types without leaving a partial plan.",
+    "source": [
+      "python/hug/_projection.py"
+    ],
+    "suite": "installed",
+    "tests": [
+      "tests/test_projection.py::ProjectionTests.test_declared_shapes_follow_sequences_and_mappings",
+      "tests/test_projection.py::ProjectionTests.test_unsupported_fields_never_leave_a_partial_plan",
+      "tests/test_projection.py::ProjectionTests.test_invalid_container_annotations_are_rejected_at_compile_time"
+    ],
+    "gap": ""
+  },
+  {
+    "id": "305-unused-generic",
+    "hope": "305",
+    "section": "Where inference stops",
+    "area": "Callables",
+    "category": "normative",
+    "description": "Keep an unused generic argument from imposing unrelated record input constraints on a constructor.",
+    "source": [
+      "python/hug/_type_evidence.py",
+      "python/hug/_installed.py"
+    ],
+    "suite": "installed",
+    "tests": [
+      "tests/test_constructor_evidence.py::ConstructorEvidence.test_unused_arguments_do_not_contribute_record_constraints"
+    ],
+    "gap": "Static constructor evidence only."
+  },
+  {
+    "id": "305-required-controls",
+    "hope": "305",
+    "section": "Let Python describe the controls",
+    "area": "Callables",
+    "category": "normative",
+    "description": "Distinguish required numeric input from a defaulted boolean and keep nullable text required until a default is declared.",
+    "source": [
+      "crates/hug-cli/src/main.rs",
+      "crates/hug-cli/src/static_tools.rs",
+      "crates/hug-source/src/parse.rs"
+    ],
+    "suite": "installed",
+    "tests": [
+      "tests/test_static_cli.py::StaticCliTests.test_json_uses_relative_identity_and_tracks_a_source_edit",
+      "tests/test_static_cli.py::StaticCliTests.test_nullable_text_requires_input_until_given_a_default"
+    ],
+    "gap": "Source descriptions only."
+  },
+  {
+    "id": "305-signed-input",
+    "hope": "305",
+    "section": "Validation and presentation metadata",
+    "area": "Callables",
+    "category": "normative",
+    "description": "Distinguish malformed and nonfinite numbers from a negative shipping weight. Accept zero and keep unrelated signed inputs valid.",
+    "source": [
+      "examples/invariants/file.py",
+      "python/hug/_invariants.py",
+      "crates/hug-core/src/bounds.rs",
+      "crates/hug-python/src/lib.rs"
+    ],
+    "suite": "installed",
+    "tests": [
+      "tests/test_invariants.py::Invariants.test_conversion_denial_success_and_broken_output",
+      "tests/test_invariants.py::Invariants.test_unicode_nullable_bounds_defaults_and_unconstrained_signed_inputs"
+    ],
+    "gap": "CLI binding and source checks."
+  },
+  {
+    "id": "306-control-report",
+    "hope": "306",
+    "section": "Explain an inferred control",
+    "area": "CLI",
+    "category": "normative",
+    "description": "Show the Python signature and inferred controls. Track requiredness and source edits in a versioned, project-relative JSON description.",
+    "source": [
+      "crates/hug-cli/src/main.rs",
+      "crates/hug-cli/src/static_tools.rs",
+      "crates/hug-source/src/parse.rs"
+    ],
+    "suite": "installed",
+    "tests": [
+      "tests/test_static_cli.py::StaticCliTests.test_inspect_shows_the_python_signature_and_controls",
+      "tests/test_static_cli.py::StaticCliTests.test_json_uses_relative_identity_and_tracks_a_source_edit"
+    ],
+    "gap": ""
+  },
+  {
+    "id": "306-interface-plan",
+    "hope": "306",
+    "section": "Review and verification commands",
+    "area": "CLI",
+    "category": "normative",
+    "description": "Plan CLI and HTTP example checks without importing, then execute only on explicit request.",
+    "source": [
+      "crates/hug-cli/src/main.rs",
+      "python/hug/_example_suite.py",
+      "python/hug/_fixtures.py",
+      "tests/test_fixture_sessions.py"
+    ],
+    "suite": "installed",
+    "tests": [
+      "tests/test_fixture_examples.py::DirectExamples.test_cli_plans_without_import_then_executes_selected_examples"
+    ],
+    "gap": ""
+  },
+  {
+    "id": "306-docs-offline",
+    "hope": "306",
+    "section": "Acceptance tests",
+    "area": "CLI",
+    "category": "normative",
+    "description": "Generate explicit-function documentation with a missing dependency and an invalid sibling without importing the project.",
+    "source": [
+      "crates/hug-cli/src/main.rs",
+      "crates/hug-cli/src/static_tools.rs",
+      "crates/hug-source/src/parse.rs"
+    ],
+    "suite": "installed",
+    "tests": [
+      "tests/test_static_cli.py::StaticCliTests.test_markdown_for_an_explicit_function_ignores_broken_neighbours"
+    ],
+    "gap": ""
+  },
+  {
+    "id": "317-public-change",
+    "hope": "317",
+    "section": "Review an expansion",
+    "area": "Projection",
+    "category": "normative",
+    "description": "Report the newly public email in a static diff without touching storage. Distinguish the registered reader output from an unknown page result.",
+    "source": [
+      "examples/board/board.py",
+      "tests/test_board.py",
+      "tests/test_runtime.py",
+      "python/hug/_projection.py",
+      "crates/hug-cli/src/diff.rs",
+      "crates/hug-cli/src/diff/runtime.rs",
+      "python/hug/_snapshot.py"
+    ],
+    "suite": "installed",
+    "tests": [
+      "tests/test_board_exposure.py::BoardExposure.test_source_reports_public_field_added_without_starting_python",
+      "tests/test_board_exposure.py::BoardExposure.test_only_registered_history_claims_a_known_output"
+    ],
+    "gap": ""
+  },
+  {
+    "id": "317-stored-marker",
+    "hope": "317",
+    "section": "Acceptance cases",
+    "area": "Projection",
+    "category": "normative",
+    "description": "Keep a stored private address out of CLI, JSON, HTML and partial tables. Publishing the field expands the reader but leaves the fixed table narrow.",
+    "source": [
+      "examples/board/board.py",
+      "tests/test_board.py",
+      "tests/test_runtime.py",
+      "python/hug/_projection.py",
+      "python/hug/store.py",
+      "python/hug/_worker.py"
+    ],
+    "suite": "installed",
+    "tests": [
+      "tests/test_board_exposure.py::BoardExposure.test_stored_private_field_never_leaves_reader",
+      "tests/test_board_exposure.py::BoardExposure.test_public_field_expands_reader_but_table_remains_narrow"
+    ],
+    "gap": "Board fixture only. Generated examples and designer previews require separate checks."
+  },
+  {
+    "id": "317-salary",
+    "hope": "317",
+    "section": "Use Python's vocabulary first",
+    "area": "Projection",
+    "category": "normative",
+    "description": "Limit a declared page to the base record fields while preserving salary on the stored subclass. Validate explicit field selection separately.",
+    "source": [
+      "python/hug/_projection.py"
+    ],
+    "suite": "installed",
+    "tests": [
+      "tests/test_projection.py::ProjectionTests.test_declared_page_items_narrow_subclasses_and_leave_storage_intact",
+      "tests/test_projection.py::ProjectionTests.test_include_narrows_declared_records_and_freezes_the_selection"
+    ],
+    "gap": "Projection alone does not check payroll authorization."
+  },
+  {
+    "id": "317-correction",
+    "hope": "317",
+    "section": "Corrections respect the same boundary",
+    "area": "Projection",
+    "category": "normative",
+    "description": "Keep predicate details out of inspection, return the explicit correction for a rejected public input and withhold failed output.",
+    "source": [
+      "examples/invariants/file.py",
+      "python/hug/_invariants.py",
+      "crates/hug-core/src/bounds.rs",
+      "crates/hug-python/src/lib.rs",
+      "python/hug/_snapshot.py"
+    ],
+    "suite": "installed",
+    "tests": [
+      "tests/test_invariants.py::Invariants.test_registered_operations_keep_rules_and_hide_predicate_details"
+    ],
+    "gap": "Registered range fixture. Does not test a concurrent stock change."
+  },
+  {
+    "id": "319-actor-review",
+    "hope": "319",
+    "section": "An actor declaration is review evidence",
+    "area": "Review",
+    "category": "normative",
+    "description": "Flag actor removal and addition even at equal provider counts, compare actual HTTP access and keep legacy count-only evidence unresolved.",
+    "source": [
+      "python/hug/_snapshot.py",
+      "crates/hug-cli/src/diff/runtime.rs",
+      "tests/test_runtime.py"
+    ],
+    "suite": "installed",
+    "tests": [
+      "tests/test_actor_diff.py::ActorDiff.test_count_preserving_role_change_requires_review_in_both_directions",
+      "tests/test_actor_diff.py::ActorDiff.test_legacy_count_only_evidence_stays_unresolved_including_removal"
+    ],
+    "gap": ""
+  },
+  {
+    "id": "319-binding-origin",
+    "hope": "319",
+    "section": "Evidence and reporting",
+    "area": "Review",
+    "category": "normative",
+    "description": "Require the same library target, flag changed origins and distinguish stub binding changes from observed runtime evidence without copying defaults.",
+    "source": [
+      "python/hug/_review.py",
+      "python/hug/_review_changes.py"
+    ],
+    "suite": "installed",
+    "tests": [
+      "tests/test_review_changes.py::ApplicationReview.test_compare_same_library_selection_only",
+      "tests/test_review_changes.py::ApplicationReview.test_external_binding_and_stub_origin_are_not_runtime_claims"
+    ],
+    "gap": ""
+  },
+  {
+    "id": "319-helper-effects",
+    "hope": "319",
+    "section": "Show the consequences of a change",
+    "area": "Review",
+    "category": "normative",
+    "description": "Trace a hidden export change through local helpers to public consumers and their callers. Limit recursive view-setting changes to the affected function.",
+    "source": [
+      "python/hug/_review.py",
+      "python/hug/_review_changes.py"
+    ],
+    "suite": "installed",
+    "tests": [
+      "tests/test_review_changes.py::ApplicationReview.test_hidden_export_helper_reaches_public_views_and_their_callers",
+      "tests/test_review_changes.py::ApplicationReview.test_view_setting_follows_recursive_local_helpers"
+    ],
+    "gap": "Static dependencies only."
+  },
+  {
+    "id": "319-fixture-scope",
+    "hope": "319",
+    "section": "Evidence and reporting",
+    "area": "Review",
+    "category": "normative",
+    "description": "Report a changed generated return shape, altered fixture expectation or lost adapter. Keep case values out of the report and mark malformed evidence unknown.",
+    "source": [
+      "python/hug/_review.py",
+      "python/hug/_review_changes.py"
+    ],
+    "suite": "installed",
+    "tests": [
+      "tests/test_review_changes.py::ApplicationReview.test_generated_projection_and_interface_expectation"
+    ],
+    "gap": ""
+  },
+  {
+    "id": "319-review-locations",
+    "hope": "319",
+    "section": "Evidence and reporting",
+    "area": "Review",
+    "category": "normative",
+    "description": "Locate example and presentation changes without copying private values. Distinguish a recorded dependency comment from an installed version.",
+    "source": [
+      "python/hug/_review.py",
+      "python/hug/_review_changes.py"
+    ],
+    "suite": "installed",
+    "tests": [
+      "tests/test_review_changes.py::ApplicationReview.test_example_and_presentation_locations_without_values",
+      "tests/test_review_changes.py::ApplicationReview.test_recorded_environment_is_a_note_and_not_an_installed_version"
+    ],
+    "gap": ""
+  },
+  {
+    "id": "320-selected-examples",
+    "hope": "320",
+    "section": "Start with one answer",
+    "area": "Adapters",
+    "category": "normative",
+    "description": "Plan and run only selected return assertions. Exclude input-only cases and refuse invalid selections before importing.",
+    "source": [
+      "python/hug/_example_suite.py",
+      "python/hug/_fixtures.py",
+      "python/hug/_fixture_plan.py",
+      "tests/test_fixture_sessions.py"
+    ],
+    "suite": "installed",
+    "tests": [
+      "tests/test_fixture_examples.py::DirectExamples.test_only_return_assertions_and_selected_adapters",
+      "tests/test_fixture_examples.py::DirectExamples.test_static_rejections_before_import"
+    ],
+    "gap": "CLI and HTTP adapter fixtures only."
+  },
+  {
+    "id": "327-example-rule",
+    "hope": "327",
+    "section": "One case and a general rule answer different questions",
+    "area": "Examples",
+    "category": "normative",
+    "description": "Adding or changing an independent assertion can change the example verdict without rewriting the adapted calculation or restricting other inputs.",
+    "source": [
+      "python/hug/_adapt.py",
+      "python/hug/_flutter_adapt.py",
+      "python/hug/_flutter_explorer.py",
+      "python/hug/_example_suite.py"
+    ],
+    "suite": "installed",
+    "tests": [
+      "tests/test_hope_example_rules.py::ExampleRules.test_example_changes_the_check_but_not_the_operation"
+    ],
+    "gap": "One saved sqrt adaptation."
+  },
+  {
+    "id": "332-shipping-boundary",
+    "hope": "332",
+    "section": "Acceptance exercises",
+    "area": "Rules",
+    "category": "normative",
+    "description": "Detect a tightened shipping minimum and the stale zero example before import. Restore and execute the original expectation. Distinguish denied input from a broken output after one call.",
+    "source": [
+      "examples/invariants/file.py",
+      "python/hug/_invariants.py",
+      "crates/hug-core/src/bounds.rs",
+      "crates/hug-python/src/lib.rs",
+      "crates/hug-source/src/examples.rs",
+      "crates/hug-cli/src/diff.rs"
+    ],
+    "suite": "installed",
+    "tests": [
+      "tests/test_invariants.py::Invariants.test_static_examples_diff_and_recovery",
+      "tests/test_invariants.py::Invariants.test_conversion_denial_success_and_broken_output"
+    ],
+    "gap": "CLI and static evidence. Other adapters and direct Python are separate."
+  },
+  {
+    "id": "333-snapshot-source",
+    "hope": "333",
+    "section": "Design results as carefully as inputs",
+    "area": "Studio",
+    "category": "normative",
+    "description": "Reuse the approved table when placing a snapshot in either order without dispatching a read. Reject incompatible sources.",
+    "source": [
+      "flutter/runtime.py",
+      "flutter/test_visual_runtime.py"
+    ],
+    "suite": "installed",
+    "tests": [
+      "flutter/test_nested_visual.py::Projection.test_snapshot_reuses_one_approved_table_in_either_placement_order"
+    ],
+    "gap": "Python bridge only. Does not test the Rust layout planner or a rendered editor."
+  },
+  {
+    "id": "333-preview-types",
+    "hope": "333",
+    "section": "Prove both directions",
+    "area": "Studio",
+    "category": "normative",
+    "description": "Retain exact boolean and large integer preview defaults, omit an unexposed text default and detect disagreement between Core and Studio.",
+    "source": [
+      "designer/tools/check_form.py",
+      "designer/compat/653a1b15-adjacent.patch",
+      "designer/compat/prepare-pair.sh",
+      "python/hug/_type_evidence.py"
+    ],
+    "suite": "installed",
+    "tests": [
+      "tests/test_studio_compatibility.py::StudioCompatibility.test_preview_defaults_are_typed_and_leave_expressions_out"
+    ],
+    "gap": "Paired Studio protocol only."
+  },
+  {
+    "id": "333-workshop-forms",
+    "hope": "333",
+    "section": "One application, two starting points",
+    "area": "Studio",
+    "category": "normative",
+    "description": "Open the image and data workshop forms with their authored titles and example pairs without creating the output files.",
+    "source": [
+      "designer/tools/check_form.py",
+      "designer/compat/653a1b15-adjacent.patch",
+      "designer/compat/prepare-pair.sh",
+      "python/hug/_type_evidence.py",
+      "examples/image_workshop/workshop.py",
+      "examples/image_workshop/workshop.compare.examples.json",
+      "examples/image_workshop/workshop.hug.toml",
+      "examples/data_explorer/explorer.py",
+      "examples/data_explorer/explorer.report.examples.json",
+      "examples/data_explorer/explorer.hug.toml"
+    ],
+    "suite": "installed",
+    "tests": [
+      "tests/test_studio_compatibility.py::StudioCompatibility.test_shared_workshop_titles_and_examples"
+    ],
+    "gap": "Paired form checks only. No visual edit or application launch."
+  },
+  {
+    "id": "328-address-inputs",
+    "hope": "328",
+    "section": "One reviewed call at a time",
+    "area": "Callables",
+    "category": "normative",
+    "description": "Collapse IPv4 and IPv6 networks including the full IPv6 range and summarize a bounded address range from supplied text.",
+    "source": [
+      "python/hug/_stdlib.py",
+      "python/hug/_stdlib_inputs.py",
+      "python/hug/_eligibility.py",
+      "python/hug/_explorer_call.py"
+    ],
+    "suite": "installed",
+    "tests": [
+      "tests/test_stdlib_workflows.py::StdlibWorkflows.test_network_inputs_never_expand_hosts"
+    ],
+    "gap": ""
+  },
+  {
+    "id": "328-uuid-choices",
+    "hope": "328",
+    "section": "Explain every suggested control",
+    "area": "Callables",
+    "category": "normative",
+    "description": "Use the declared DNS namespace for UUID calculations and reject an unlisted namespace name.",
+    "source": [
+      "python/hug/_stdlib.py",
+      "python/hug/_stdlib_inputs.py",
+      "python/hug/_eligibility.py",
+      "python/hug/_explorer_call.py"
+    ],
+    "suite": "installed",
+    "tests": [
+      "tests/test_stdlib_workflows.py::StdlibWorkflows.test_namespace_choices"
+    ],
+    "gap": ""
+  },
+  {
+    "id": "standalone-application-distribution-launch-help",
+    "hope": "standalone-application-distribution",
+    "section": "Give someone an application",
+    "area": "Packaging",
+    "category": "draft",
+    "description": "Show the same launch usage on inspection and invalid invocation without importing the project. Run the installed target with a minimal PATH.",
+    "source": [
+      "python/hug/_bundle.py",
+      "python/hug/_standalone.py"
+    ],
+    "suite": "installed",
+    "tests": [
+      "tests/test_standalone.py::Standalone.test_real_offline_install"
+    ],
+    "gap": "Linux installer fixture requires HUG_TEST_WHEEL set to the candidate wheel. Uses host Python. Does not establish a self-contained runtime."
+  },
+  {
+    "id": "standalone-application-distribution-moved-target",
+    "hope": "standalone-application-distribution",
+    "section": "Acceptance",
+    "area": "Packaging",
+    "category": "draft",
+    "description": "After moving the folder to a path with spaces, route interface plans and runs to the selected target and reject unsupported test arguments.",
+    "source": [
+      "python/hug/_bundle.py",
+      "python/hug/_portable.py"
+    ],
+    "suite": "installed",
+    "tests": [
+      "tests/test_portable_build.py::Portable.test_moved_launcher_forwards_interface_requests_to_selected_target"
+    ],
+    "gap": "Linux x86-64. A stand-in executable records arguments. No actual dependency installation or recipient run."
+  },
+  {
+    "id": "interactive-python-objects-bridge-revision",
+    "hope": "interactive-python-objects",
+    "section": "Review and display",
+    "area": "Bridge",
+    "category": "draft",
+    "description": "Reject call and invoke requests with absent, empty or false revisions before reaching the object worker even when one-time approval is supplied.",
+    "source": [
+      "python/hug/_flutter_explorer.py"
+    ],
+    "suite": "installed",
+    "tests": [
+      "flutter/test_explorer_session.py::ExplorerSessionTests.test_workspace_is_explicit_private_and_shares_the_invocation_lock"
+    ],
+    "gap": "Simulated workspace. Tests presence of a revision, not the worker comparison."
+  },
+  {
+    "id": "independent-execution-and-interaction-socket-form",
+    "hope": "independent-execution-and-interaction",
+    "section": "Change where the calculation runs",
+    "area": "Execution",
+    "category": "draft",
+    "description": "Keep greeting and pricing execution on the selected socket owner. Preserve text, reject negative weight and count only valid remote calls.",
+    "source": [
+      "python/hug/_destination.py",
+      "python/hug/_execution.py",
+      "python/hug/_worker.py",
+      "tests/flutter_client.py",
+      "tests/test_runtime.py"
+    ],
+    "suite": "installed",
+    "tests": [
+      "tests/test_destination_ui.py::DesktopDestination.test_greeting_without_source",
+      "tests/test_destination_ui.py::DesktopDestination.test_quote_with_reviewed_source"
+    ],
+    "gap": "Linux with installed Flutter adapter and a simulated desktop peer. No rendered window or cloud invocation."
+  },
+  {
+    "id": "independent-execution-and-interaction-projected-reply",
+    "hope": "independent-execution-and-interaction",
+    "section": "One operation, two kinds of evidence",
+    "area": "Execution",
+    "category": "draft",
+    "description": "Apply authoritative validation and withhold private fields and terminal control text at the destination boundary.",
+    "source": [
+      "python/hug/_execution.py",
+      "python/hug/_destination.py",
+      "python/hug/_projection.py"
+    ],
+    "suite": "installed",
+    "tests": [
+      "tests/test_execution.py::Execution.test_public_result_failure_and_authoritative_validation",
+      "tests/test_execution.py::Execution.test_reject_injected_text_or_unprojected_private_data"
+    ],
+    "gap": "Local service fixture and simulated provider responses."
+  },
+  {
+    "id": "328-holdout",
+    "hope": "328",
+    "section": "Evidence before release",
+    "area": "Tooling",
+    "category": "guidance",
+    "description": "Keep holdout targets disjoint from the original set. Check frozen inputs and dependency hashes and reject type-changing comparisons.",
+    "source": [
+      "benchmarks/ecosystem/audit.py",
+      "benchmarks/ecosystem/holdout.py",
+      "benchmarks/ecosystem/holdout.json",
+      "benchmarks/ecosystem/targets.json",
+      "benchmarks/ecosystem/requirements.txt"
+    ],
+    "suite": "checkout",
+    "tests": [
+      "tests/test_ecosystem_audit.py::EcosystemAudit.test_holdout_is_independent_and_comparisons_preserve_types"
+    ],
+    "gap": "Checks benchmark inputs and accounting only. No new library execution evidence."
+  },
+  {
+    "id": "328-method-counts",
+    "hope": "328",
+    "section": "Evidence before release",
+    "area": "Tooling",
+    "category": "guidance",
+    "description": "Keep generated receiver successes separate from default and selected conversions. Count only explicit matches within the reviewed target set.",
+    "source": [
+      "tools/compatibility_report.py",
+      "benchmarks/ecosystem/generated.py",
+      "benchmarks/ecosystem/audit.py",
+      "benchmarks/ecosystem/targets.json"
+    ],
+    "suite": "checkout",
+    "tests": [
+      "tests/test_generated_ecosystem.py::GeneratedEcosystem.test_frozen_scope",
+      "tests/test_generated_ecosystem.py::GeneratedEcosystem.test_receiver_match_is_distinct_from_conversion_success",
+      "tests/test_compatibility_report.py::CompatibilityReport.test_selected_recipes_count_once_and_only_explicit_matches_count"
+    ],
+    "gap": "Checks benchmark inputs and accounting only. No new library execution evidence."
+  },
+  {
+    "id": "328-browser-counts",
+    "hope": "328",
+    "section": "Evidence before release",
+    "area": "Tooling",
+    "category": "guidance",
+    "description": "Keep distinct static names separate from duplicate paths and combine browser journeys without repeating detail rows.",
+    "source": [
+      "tools/compatibility_report.py"
+    ],
+    "suite": "checkout",
+    "tests": [
+      "tests/test_compatibility_report.py::CompatibilityReport.test_distinct_names_and_duplicate_raw_paths",
+      "tests/test_compatibility_report.py::CompatibilityReport.test_combined_browser_journeys_do_not_duplicate_details"
+    ],
+    "gap": "Checks benchmark inputs and accounting only. No new library execution evidence."
+  },
+  {
+    "id": "320-report-restoration",
+    "hope": "320",
+    "section": "Check one promise through selected adapters",
+    "area": "Adapters",
+    "category": "guidance",
+    "description": "Require all named adapter outcomes and the original revision for a restored seven-interface result. Refuse to overwrite a receipt.",
+    "source": [
+      "tools/compatibility_report.py"
+    ],
+    "suite": "checkout",
+    "tests": [
+      "tests/test_compatibility_report.py::CompatibilityReport.test_regression_requires_all_named_adapters_and_restored_revision",
+      "tests/test_compatibility_report.py::CompatibilityReport.test_never_overwrite_a_receipt"
+    ],
+    "gap": "Synthetic report fixture only. No adapter runs."
+  },
+  {
+    "id": "executable-hope-verification-offline-report",
+    "hope": "executable-hope-verification",
+    "section": "Make the decision testable",
+    "area": "Tooling",
+    "category": "draft",
+    "description": "Read local status and HTML without executing tests. Detect a verdict contradicted by the selected result.",
+    "source": [
+      "tools/hope_status.py"
+    ],
+    "suite": "checkout",
+    "tests": [
+      "tests/test_hope_status.py::Evidence.test_receipt_consistency_and_nonexecuting_report"
+    ],
+    "gap": "Disposable repository."
+  },
+  {
+    "id": "executable-hope-verification-mapping-drift",
+    "hope": "executable-hope-verification",
+    "section": "Evidence contract",
+    "area": "Tooling",
+    "category": "draft",
+    "description": "Reject a nonexistent proposal heading and expire a pass when its test changes. Ignore unrelated files.",
+    "source": [
+      "tools/hope_status.py"
+    ],
+    "suite": "checkout",
+    "tests": [
+      "tests/test_hope_status.py::Evidence.test_bad_reference",
+      "tests/test_hope_status.py::Evidence.test_changed_test_does_not_retain_its_receipt"
+    ],
+    "gap": "Disposable repository."
+  },
+  {
+    "id": "330-desktop-pipe",
+    "hope": "330",
+    "section": "Commands and boundaries",
+    "area": "Bridge",
+    "category": "normative",
+    "description": "Send Stop while a native request is pending and associate each response with its original request.",
+    "source": [
+      "flutter/lib/pipe.dart",
+      "flutter/runtime.py"
+    ],
+    "suite": "review",
+    "tests": [],
+    "gap": "The Python pipe fixture cannot exercise Dart write ordering. Drive the packaged client with a blocked call and confirm cancellation, reply order and recovery.",
+    "state": "Implemented but unverified"
+  },
+  {
+    "id": "333-snapshot-layout",
+    "hope": "333",
+    "section": "Design results as carefully as inputs",
+    "area": "Studio",
+    "category": "normative",
+    "description": "Keep snapshot layout edits tied to an eligible public reader with a visible writer and reject conflicting mappings.",
+    "source": [
+      "crates/hug-source/src/adaptive/visual.rs",
+      "crates/hug-source/src/adaptive/visual/blocks.rs",
+      "crates/hug-source/src/adaptive/visual/snapshot.rs"
+    ],
+    "suite": "review",
+    "tests": [],
+    "gap": "The Rust checks are inline library tests. The verifier selects integration tests only. Exercise round trips, hidden writers and incompatible views through a supported selector.",
+    "state": "Implemented but unverified"
+  },
+  {
+    "id": "330-discard-mirror",
+    "hope": "330",
+    "section": "Evidence",
+    "area": "Presentation",
+    "category": "normative",
+    "description": "Clear mirrored rows on sign out or access denial and ignore any late result.",
+    "source": [
+      "flutter/lib/application.dart",
+      "flutter/lib/visual_block.dart",
+      "flutter/test/snapshot_test.dart"
+    ],
+    "suite": "review",
+    "tests": [],
+    "gap": "The widget title uses a conditional expression outside the supported single-variable template. Both expanded cases need exact runner evidence.",
+    "state": "Implemented but unverified"
+  },
+  {
+    "id": "333-owned-image",
+    "hope": "333",
+    "section": "Start anywhere, keep going in either direction",
+    "area": "Studio",
+    "category": "normative",
+    "description": "Reopen an exported image function after a hand edit, resolve a stale save and run the edited application independently of Studio.",
+    "source": [
+      "designer/compat/rehearse_owned.py",
+      "python/hug/_workflow_function.py",
+      "designer/tools/check_form.py"
+    ],
+    "suite": "review",
+    "tests": [],
+    "gap": "The paired browser rehearsal is a separate driver. Verify the generated source, conflict recovery, structured expectation and independent run on the same candidate before accepting this journey.",
+    "state": "Implemented but unverified"
   }
 ]
