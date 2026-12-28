@@ -410,6 +410,11 @@ before saving.
 - [x] On a numeric public page, open a literal heading or keyed form
   input at a freshly reviewed ID across the four Linux and Chromium
   pairings. Refuse unknown locations and changes after approval.
+- [x] Select each of two linked placements with identical contents in
+  all four Linux and Chromium pairings. Verify the focused copy by name
+  and content, then open the whole module without a placement target.
+- [x] Block a changed sibling import for an explicitly selected Python
+  file across all four pairings. Check draft guidance on both editors.
 - [ ] Run each exact project, package, module, page, route, group, section,
   component, function, field, action and result context across the four
   editor and app host pairings. Verify parameters, dependencies, identity,
@@ -1603,7 +1608,7 @@ studio Rust tests and 13 installed web host checks passed. In Chromium,
 changing an imported sibling after reviewing an activity field blocked
 launch. A fresh review opened the field with only open and read requests.
 This check covers direct top-level Python import candidates in the reviewed directory
-inventory. Explicit file launches have narrower coverage. Nested, conditional,
+inventory. Explicit file launches had narrower coverage until dr. Nested, conditional,
 transitive, dynamic and external imports can still change.
 
 The private Linux desktop editor opened both app hosts at five inferred
@@ -2591,3 +2596,59 @@ at both widths and after the error. The interaction tests separately
 check focus, hover, press, disabled controls and system high contrast.
 All 204 Flutter app tests and analysis passed in the paired build tree.
 The scale correction is source-tested and follows the dp wheels.
+
+### Exact Run placement and imported siblings in dq and dr
+
+A copy of Main called Annex contains the same Shelves and Returns
+headings. Before `9666c113`, a focused group had no accessible name.
+When Run targets a group, the app now names that placement and outlines
+it until focus moves. Run from the complete module applies no such
+target. The shared Flutter app suite passed 205 tests and analysis.
+
+The installed Linux and Chromium editors each launched both app hosts.
+`rehearse_group_focus.py`, `rehearse_cross_run.py` and
+`rehearse_adaptive_run_native.py` distinguish Main and Annex in
+`fixtures/linked_style.toml` by focused subtree, excluding adjacent
+actions. The Chromium test also checks the precise heading occurrences,
+a changed layout after review, and a later focused field across a width
+change. A focused window alone does not count.
+
+Opening activities.py directly used to miss an edit to prices.py
+between review and Trust and run. Both installed editors reproduced
+the problem in dq. Studio `931c995f` rechecks direct top-level Python
+import candidates beside the selected file, including candidates that
+did not exist at review. This does not scan the whole directory or
+track nested, conditional, transitive, dynamic or external imports.
+It cannot prevent changes after the last check.
+
+The three drivers above and `rehearse_run_context.py` together check
+refusal before import in all four host combinations and successful
+launch with fresh approval. Chromium also opens a directory and repeats
+the check with its inventory. Adding an unrelated page after single-file
+review does not affect the launch. A draft offers save guidance without
+a choice of runtime or permission to launch. Undo restores Run.
+
+The dr replay also checked these distinctions in installed apps.
+
+- The project and package cases open a scoped browser. Opening the
+  picker does not import a module. In Chromium a 262-file exercise
+  separately checked refusing a stale review, search, canceling module
+  approval and stopping. See `rehearse_project_browser.py`.
+- For a whole form, require both the Task code input and submit button
+  inside focus and exclude the page heading. In Chromium a heading beside
+  the form distinguishes its enclosing row from the form itself. See
+  `rehearse_page_focus.py`, `rehearse_page_run_native.py` and the cross
+  host driver. The nested row comparison is specific to Chromium.
+- `rehearse_section_focus.py` and `rehearse_section_focus_native.py`
+  exercised a guarded section on /shelf, a form and field on /desk,
+  and the action and idle result on /returns. The Linux combinations
+  deliberately failed sign-in before authorizing the selected view.
+- `rehearse_numeric_focus.py` and `rehearse_numeric_focus_native.py`
+  exercised the heading, form, field, action and idle result on /books/7
+  in all four pairings. This is a public integer parameter trial.
+  No form was submitted by focusing these placements.
+
+The dr isolated installation used studio wheel `c02ea513`, core
+`e763fe8d` and renderer `31b804c2` on protocol 28. All 293 studio Rust
+tests, 450 studio widget tests and 14 installed web host tests passed.
+The beta and laptop installer remain separate.

@@ -32,7 +32,7 @@ def record(task: Task):
 def desk():
     return hug.column(
         hug.heading("Work orders"),
-        hug.row(hug.form(record, key="log")),
+        hug.row(hug.form(record, key="log"), hug.heading("Row companion", level=2)),
     )
 """
 
@@ -102,9 +102,22 @@ def trial(root, browser, launcher):
                             timeout=14000
                         )
                     else:
-                        expect(app.locator("flt-semantics:focus")).to_contain_text(
-                            label, timeout=14000
-                        )
+                        focused = app.locator("flt-semantics:focus")
+                        expect(
+                            focused.get_by_role("button", name=label, exact=True)
+                        ).to_be_attached(timeout=14000)
+                        expect(
+                            focused.get_by_role("textbox", name="Task · Code")
+                        ).to_be_attached()
+                        expect(focused).not_to_contain_text("Work orders")
+                        expect(
+                            app.get_by_role("heading", name="Row companion", exact=True)
+                        ).to_be_attached()
+                        expect(
+                            focused.get_by_role(
+                                "heading", name="Row companion", exact=True
+                            )
+                        ).to_have_count(int(part == "row"))
                     assert (root / "loaded").exists() and not (root / "called").exists()
                 finally:
                     app.close()

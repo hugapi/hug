@@ -219,6 +219,15 @@ def desktop(launcher):
             os.chdir(tmp)
             try:
                 count = 0
+                tap("Activities\nResult")
+                tap("Move up")
+                tap("Save before Run")
+                wait(lambda: ui.find("button", "Close"), "Unsaved module guidance")
+                for action in ("Browser", "Desktop", "Trust and run"):
+                    assert not ui.find("button", action)
+                tap("Close")
+                tap("Undo")
+                unchanged(count)
                 for host in hosts:
                     for index, (target, location, role, label) in enumerate(CASES):
                         if target:

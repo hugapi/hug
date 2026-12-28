@@ -12,7 +12,7 @@ from rehearse_focus import prepare, review, running, stop
 from rehearse_visual import MODULE, canvas, click, exchange, safe
 
 
-def exercise(browser, root, start):
+def exercise(browser, root, start, target):
     original, _ = prepare(root)
     source = "from prices import rate\n" + original
     (root / MODULE).write_text(source, encoding="utf-8")
@@ -20,9 +20,10 @@ def exercise(browser, root, start):
     prices.write_text("rate = 2\n\ndef quote() -> int:\n    return rate\n")
     focus = {"kind": "field", "name": "create_activity", "field": "activity.author"}
     with visit(
-        browser, root, [start, "hug", "design", "--web", "--no-open", "."]
+        browser, root, [start, "hug", "design", "--web", "--no-open", target]
     ) as page:
-        click(page, f"Design create_activity in app · {MODULE}")
+        if target == ".":
+            click(page, f"Design create_activity in app · {MODULE}")
         canvas(page)
         button(page, "Select Field activity.author").first.dispatch_event("click")
         click(page, "Run details")
@@ -41,6 +42,8 @@ def exercise(browser, root, start):
         expect(button(page, "Review changes")).to_be_enabled()
         click(page, "Save before Run")
         expect(page.get_by_text("Run uses saved Python", exact=False)).to_be_attached()
+        for action in ("Browser", "Desktop", "Trust and run"):
+            expect(button(page, action)).to_have_count(0)
         click(page, "Close")
         click(page, "Undo")
         expect(button(page, "Run details")).to_be_enabled()
@@ -51,6 +54,10 @@ def exercise(browser, root, start):
             "direct top-level Python import candidates" in prompt
             and "external imports" in prompt
         ), prompt
+        coverage = (
+            "in the project inventory" if target == "." else "beside the selected file"
+        )
+        assert coverage in prompt, prompt
         prices.write_text(prices.read_text().replace("rate = 2", "rate = 3"))
         with exchange(page, "op", "adaptive_run") as stale:
             click(page, "Trust and run")
@@ -61,6 +68,10 @@ def exercise(browser, root, start):
         assert checked.value.json()["result"] == {"running": False}
         click(page, "Close")
         assert review(page, focus) != token
+        if target == MODULE:
+            (root / "elsewhere.py").write_text(
+                'import hug\n@hug.page("/")\ndef other():\n    return hug.text("Unrelated")\n'
+            )
         assert not (root / "imported").exists()
         with exchange(page, "op", "adaptive_run") as event:
             click(page, "Trust and run")
@@ -78,7 +89,10 @@ if __name__ == "__main__":
     with tempfile.TemporaryDirectory() as directory, sync_playwright() as playwright:
         browser = playwright.chromium.launch()
         try:
-            exercise(browser, Path(directory), Path(sys.argv[1]).resolve())
+            for target in (".", MODULE):
+                root = Path(directory) / ("directory" if target == "." else "file")
+                root.mkdir()
+                exercise(browser, root, Path(sys.argv[1]).resolve(), target)
         finally:
             browser.close()
     print(

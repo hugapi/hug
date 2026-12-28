@@ -232,7 +232,12 @@ def browser(target):
         if role:
             expect(page.get_by_role(role, name=label)).to_be_focused()
         else:
-            expect(page.locator("flt-semantics:focus")).to_contain_text(label)
+            focused = page.locator("flt-semantics:focus")
+            expect(
+                focused.get_by_role("button", name=label, exact=True)
+            ).to_be_attached()
+            expect(focused.get_by_role("textbox", name="Task · Code")).to_be_attached()
+            expect(focused).not_to_contain_text("Fictional stock")
         assert not blocked and actions == ["open"], (blocked, actions)
 
 
