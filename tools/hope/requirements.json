@@ -1194,7 +1194,8 @@
     "category": "normative",
     "description": "Restore terminal modes on interruption.",
     "source": [
-      "python/hug/tui.py"
+      "python/hug/tui.py",
+      "python/hug/_tui_explorer.py"
     ],
     "suite": "installed",
     "tests": [
@@ -6250,6 +6251,26 @@
       "browser_tests/test_hope_greeting.py::Greeting.test_unannotated_name_preserves_literal_text"
     ],
     "gap": "Semantic HTML by function name. Check omission separately from explicit empty text in 307-posted-text. Flutter requires its own interaction."
+  },
+  {
+    "id": "332-example-independence",
+    "hope": "332",
+    "section": "Declare once, inspect everywhere",
+    "area": "Validation",
+    "category": "normative",
+    "description": "Adding a correct or incorrect example to an adapted square root changes the example verdict but leaves the function and ordinary CLI calls unchanged.",
+    "source": [
+      "python/hug/_flutter_explorer.py",
+      "python/hug/_flutter_adapt.py",
+      "python/hug/_adapt.py",
+      "python/hug/_examples.py",
+      "python/hug/_invariants.py"
+    ],
+    "suite": "installed",
+    "tests": [
+      "tests/test_hope_example_rules.py::ExampleRules.test_example_changes_the_check_but_not_the_operation"
+    ],
+    "gap": "Saved Python and CLI for one adaptation. Human review of business rules and other generators remains separate."
   },
   {
     "id": "332-business",
