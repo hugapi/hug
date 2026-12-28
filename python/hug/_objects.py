@@ -467,11 +467,10 @@ class ObjectSession:
                 if _consequential(module, name, receiver):
                     raise OneTimeRequired()
                 raise PermissionError("Approve this callable once or for this session.")
-            from ._object_description import selection
+            from ._object_description import selection, validate_revision
 
             selected = selection(self, key, running=True)
-            if revision is not None and revision != selected["revision"]:
-                raise StaleSource()
+            validate_revision(selected, revision, args, kwargs)
             if selected["requires_once"] and approval != "once":
                 raise OneTimeRequired()
             if approval is None and not selected["has_grant"]:

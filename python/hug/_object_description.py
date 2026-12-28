@@ -2,6 +2,7 @@
 
 import ast
 import hashlib
+import inspect
 import json
 import os
 import sys
@@ -9,6 +10,7 @@ import types
 from importlib.machinery import BuiltinImporter, FrozenImporter, PathFinder
 
 from . import _explorer, _installed, _stdlib
+from ._object_inputs import sensitive_name
 from ._object_suggestions import python_method
 from ._objects import (
     StaleSource,
@@ -22,9 +24,11 @@ from ._signatures import _hide_default
 
 
 class SelectionError(ValueError):
-    def __init__(self):
+    def __init__(self, *, overload=False):
         super().__init__(
-            "Select a listed public callable or a method on a live object."
+            "Check the arguments for the selected overload."
+            if overload
+            else "Select a listed public callable or a method on a live object."
         )
 
 
@@ -119,7 +123,9 @@ def _method(value, name):
             (args.kwonlyargs, args.kw_defaults),
         ):
             for field, default in zip(reversed(fields), reversed(range(len(defaults)))):
-                if defaults[default] is not None and _hide_default(field.arg):
+                if defaults[default] is not None and (
+                    _hide_default(field.arg) or sensitive_name(field.arg)
+                ):
                     defaults[default] = ast.Constant(...)
         symbol.update(
             _stdlib._signature(node, bound, ""), doc=ast.get_docstring(node) or ""
@@ -149,7 +155,35 @@ def _revision(*items):
     return hashlib.sha256(json.dumps(items, sort_keys=True).encode()).hexdigest()
 
 
-def _form(module, symbol):
+def validate_revision(selected, revision, args, kwargs):
+    """Raw input reviews the whole callable. An explicit overload also pins its shape."""
+    if revision is None or revision == selected["revision"]:
+        return
+    for index, variant in enumerate(selected["variants"]):
+        if revision != _revision(selected["revision"], index):
+            continue
+        # Construct a signature from static metadata. No live introspection,
+        # type evaluation or conversion of values (including references).
+        try:
+            parameters = []
+            for field in variant["parameters"]:
+                kind = field["kind"]
+                required = field["required"] or kind.startswith("VAR_")
+                parameters.append(
+                    inspect.Parameter(
+                        field["name"],
+                        getattr(inspect.Parameter, kind),
+                        default=inspect.Parameter.empty if required else None,
+                    )
+                )
+            inspect.Signature(parameters).bind(*args, **kwargs)
+        except (TypeError, ValueError):
+            raise SelectionError(overload=True) from None
+        return
+    raise StaleSource()
+
+
+def _form(module, symbol, revision):
     # Object calls have their own explicit approval. Keep Explorer input controls
     # but omit the one-shot constructor prefix when the receiver already exists.
     form = _explorer._form(
@@ -164,7 +198,11 @@ def _form(module, symbol):
             "No complete form. Review the callable and enter raw arguments."
         )
     if form.get("variants"):
-        result.update(variants=form["variants"], variant=form.get("variant", 0))
+        result["variants"] = [
+            dict(variant, revision=_revision(revision, index))
+            for index, variant in enumerate(form["variants"])
+        ]
+        result["variant"] = form["variant"]
     return result
 
 
@@ -206,7 +244,11 @@ def selection(session, key, *, running=False):
         del session._grants[key]
         grant = None
     return dict(
-        **({"snapshot": snapshot} if running else _form(module or "", symbol)),
+        **(
+            {"snapshot": snapshot, "variants": symbol.get("variants", ())}
+            if running
+            else _form(module or "", symbol, revision)
+        ),
         origin=origin,
         revision=revision,
         requires_once=once,

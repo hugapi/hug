@@ -83,6 +83,35 @@ class FormTests(unittest.TestCase):
         self.assertEqual(suffix["parameters"][0]["control"], "text")
         self.assertIn("suffix", suffix["doc"].lower())
 
+    def test_overload_revision_checks_only_the_selected_shape(self):
+        s = self.session
+        form = self.form(module="builtins", name="list")
+        empty = next(v for v in form["variants"] if not v["parameters"])
+        iterable = next(v for v in form["variants"] if v["parameters"])
+        with self.assertRaisesRegex(SelectionError, "overload"):
+            s.call(
+                "builtins",
+                "list",
+                [[1]],
+                {},
+                approval="once",
+                revision=empty["revision"],
+            )
+        self.assertEqual(s.history(), [])
+        token = s.call(
+            "builtins",
+            "list",
+            [[1]],
+            {},
+            approval="session",
+            revision=iterable["revision"],
+        )
+        self.assertEqual(s.value(token), [1])
+        self.assertTrue(self.form(module="builtins", name="list")["has_grant"])
+        s.call("builtins", "list", [], {}, revision=empty["revision"])
+        # An explicitly reviewed raw call can use another Python argument shape.
+        s.call("builtins", "list", [[1]], {}, revision=form["revision"])
+
     def test_effects_share_enforcement(self):
         for module, name in (
             ("socket", "gethostname"),
