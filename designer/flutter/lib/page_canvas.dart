@@ -102,6 +102,7 @@ class _Canvas extends StatelessWidget {
   const _Canvas(
     this.doc, {
     this.run,
+    this.sectionForm,
     this.catalog,
     this.edit,
     this.connections,
@@ -113,6 +114,7 @@ class _Canvas extends StatelessWidget {
   final Data? catalog;
   final _EditPage? edit;
   final Widget Function(String?)? run;
+  final Widget? Function(_Layer)? sectionForm;
   bool get editable =>
       edit != null &&
       doc['site_repair'] == null &&
@@ -492,7 +494,7 @@ class _Canvas extends StatelessWidget {
               )
             else if (kind == 'form') ...[
               if (formKey == null)
-                _form(layer)
+                sectionForm?.call(layer) ?? _form(layer)
               else
                 _FocusedForm(key: formKey, layer: layer, canvas: this),
               if (node['binding'] != null)
@@ -579,6 +581,9 @@ class _Canvas extends StatelessWidget {
       );
     }
 
+    final writer = run == null || connections == null
+        ? null
+        : placedWriter(doc, call, layer.path);
     final uses = _items(definition['uses']);
     final projected = definition['root'] is Data
         ? _projectSection(call, definition['root'])
@@ -600,9 +605,23 @@ class _Canvas extends StatelessWidget {
             children: [for (final use in uses) destination(use)],
           ),
         if (projected != null)
-          _Canvas({
-            'page': {'root': projected},
-          })._layer((node: projected, path: <int>[])),
+          _Canvas(
+            {
+              'page': {'root': projected},
+            },
+            sectionForm: (child) {
+              if (writer == null ||
+                  _address(child.path) != _address(writer.relative) ||
+                  !_supportsFormFocus(child.node))
+                return null;
+              final path = [...layer.path, ...child.path];
+              return _FocusedForm(
+                key: ValueKey((connections, _address(path))),
+                layer: (node: child.node, path: path),
+                canvas: this,
+              );
+            },
+          )._layer((node: projected, path: <int>[])),
       ],
     );
   }

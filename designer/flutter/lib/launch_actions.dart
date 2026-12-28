@@ -1,6 +1,6 @@
 import 'dart:async';
 
-import 'package:flutter/foundation.dart' show mapEquals, setEquals;
+import 'package:flutter/foundation.dart' show listEquals, mapEquals, setEquals;
 import 'package:flutter/services.dart';
 import 'package:material_ui/material_ui.dart';
 
@@ -9,6 +9,67 @@ import 'projection.dart' show Data, Request;
 
 const _desktop = 'flutter_native';
 const _web = 'flutter_web';
+
+/// Only the verified writer in this exact saved call is addressable. The
+/// definition remains separate from the page tree used for source edits.
+({Data form, List<int> relative, String section})? placedWriter(
+  Data doc,
+  Data call,
+  List<int> path,
+) {
+  if (call['kind'] != 'form_section' || doc['page_parameter'] != null)
+    return null;
+  final name = call['properties']?['section']?['value'];
+  if (name is! String) return null;
+  final section = (doc['sections'] as List? ?? const [])
+      .cast<Data>()
+      .where((s) => s['name'] == name)
+      .singleOrNull;
+  final writer = section?['writer'];
+  if (section == null ||
+      writer is! Data ||
+      (section['uses'] as List? ?? const [])
+              .where(
+                (use) =>
+                    use['page'] == doc['name'] &&
+                    listEquals(use['path'] as List?, path),
+              )
+              .length !=
+          1)
+    return null;
+  if (writer['node'] case [final int index]) {
+    final children = section['root']?['children'];
+    if (children is! List || index < 0 || index >= children.length) return null;
+    final node = children[index];
+    final key = node?['properties']?['key']?['value'];
+    if (key is! String || key.isEmpty) return null;
+    if (doc['actor'] != null) {
+      final controls = (doc['controls'] as List? ?? const []).cast<Data>();
+      if (!controls.any(
+        (control) =>
+            control['kind'] == 'form' &&
+            listEquals(control['node'] as List?, [...path, index]) &&
+            const [
+              'target',
+              'path',
+              'line',
+              'receives_actor',
+            ].every((k) => control[k] == writer[k]),
+      ))
+        return null;
+    } else if (writer['receives_actor'] != false) {
+      return null;
+    }
+    if (node is! Data ||
+        node['kind'] != 'form' ||
+        node['library_target'] != null ||
+        writer['target'] is! String ||
+        node['target'] != writer['target'])
+      return null;
+    return (form: node, relative: [index], section: name);
+  }
+  return null;
+}
 
 /// The studio session has at most one running child. Share only this flag.
 /// Each dialog fetches current status before offering Stop or a fresh review.
@@ -267,8 +328,21 @@ class _Selection {
     final address = fields['focus_node'] as String?;
     if (address == null) return context['focus'] == null;
     final parts = address.split('/');
-    for (final part in parts.first.split('.').skip(1)) {
-      node = node['children'][int.parse(part)];
+    final path = parts.first.split('.').skip(1).map(int.parse).toList();
+    String? section;
+    for (final (depth, index) in path.indexed) {
+      if (node['kind'] == 'form_section') {
+        final placed = placedWriter(doc, node, path.sublist(0, depth));
+        if (placed == null || !listEquals(placed.relative, path.sublist(depth)))
+          return false;
+        section = placed.section;
+        node = placed.form;
+        break;
+      }
+      final children = node['children'];
+      if (children is! List || index < 0 || index >= children.length)
+        return false;
+      node = children[index];
     }
     if (parts.length > 1 &&
         (node['kind'] != 'form' ||
@@ -286,7 +360,7 @@ class _Selection {
           if (parts.length > 2) 'field': parts[2],
           'binding': node['binding'],
           'target': node['target'],
-          'section': node['properties']?['section']?['value'],
+          'section': section ?? node['properties']?['section']?['value'],
           'key': node['properties']?['key']?['value'],
         });
   }
@@ -305,6 +379,8 @@ class _Selection {
         [
           focus['kind'],
           if (name != null) name,
+          if (focus['section'] != null && focus['target'] != null)
+            "in section ${focus['section']}",
           if (focus['binding'] != null) "binding ${focus['binding']}",
           if (focus['key'] != null) "key ${focus['key']}",
           if (focus['part'] != null)
