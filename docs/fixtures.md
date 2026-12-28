@@ -123,7 +123,37 @@ Reuse requires a public, unregistered function with unambiguous scalar
 inputs. Hug rejects stale or ambiguous examples before executing any case.
 It supplies no credentials or live data. Omitted arguments stay omitted.
 Forms use decimal text for numbers and keep booleans as booleans. Choose
-Python, CLI or HTTP for an explicit null input.
+Python, CLI, HTTP or MCP for an explicit null input.
+
+## Check a named example through MCP
+
+Install the [MCP extra](mcp.md) in the interpreter that runs Hug. In the
+quote example above, replace the first case with this one.
+
+```json
+{"example": "International", "adapters": ["python", "cli", "http", "mcp"]}
+```
+
+Run `hug test quote --interfaces --plan` to review the four checks without
+loading the project or the SDK. Then run `hug test quote --interfaces`.
+Change the international rate from 4.50 to 5.00 and repeat. All four
+checks should fail against the original 45. Restore 4.50 and rerun.
+
+Only a named example or ID with a scalar return expectation can request
+`mcp`. The SDK client starts a fresh local Hug server over stdio, checks
+that it lists just the selected tool and calls it once. Hug compares the
+structured result with the example. Tool errors and mismatches fail the
+check without printing arguments, results or application output. There
+is no retry or connection to an existing server. The usual [tool selection
+rules](mcp.md#what-a-client-can-see-and-do) apply.
+
+Without the SDK, a suite requesting MCP exits 2 before importing the
+project. You can still run a reviewed check for another adapter. To run
+just MCP with the SDK installed, use the revision from the current plan.
+
+```sh
+hug test quote --interfaces --case 1 --adapter mcp --review REVISION --json
+```
 
 ## Run one assertion on the trusted module
 

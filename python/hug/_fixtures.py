@@ -9,7 +9,7 @@ import sys
 import tempfile
 from pathlib import Path
 
-_ADAPTERS = ("python", "cli", "http", "browser", "native")
+_ADAPTERS = ("python", "cli", "http", "browser", "native", "mcp")
 
 
 def _unique(pairs):
@@ -72,7 +72,7 @@ def _prepare(cases, cli, path, source, name):
                     description, companion = _examples(cli, path, source, name)
                 case = cases[index - 1] = _expand(case, description)
                 named.add(index)
-            _validate(case)
+            _validate(case, named=selected)
             # This private shape is never accepted from a fixture. Explicit
             # python cases retain their original keyword-only call semantics.
             if selected and "python" in case:
@@ -217,7 +217,9 @@ def _public_path(name):
     )
 
 
-def _validate(case):
+def _validate(case, *, named=False):
+    if not named and isinstance(case, dict) and "mcp" in case:
+        raise ValueError("Select mcp in a named example's adapters list.")
     if (
         not isinstance(case, dict)
         or not set(case).intersection(_ADAPTERS)
@@ -387,6 +389,20 @@ def _cli_matches(proc, case, name):
     return _equal(json.loads(proc.stdout), expected)
 
 
+def _environment(root):
+    keys = ("SYSTEMROOT", "WINDIR", "LD_LIBRARY_PATH", "DYLD_LIBRARY_PATH", "LANG")
+    env = {k: os.environ[k] for k in keys if k in os.environ}
+    env.update(
+        HOME=root,
+        USERPROFILE=root,
+        TEMP=root,
+        TMP=root,
+        TMPDIR=root,
+        HUG_PYTHON=sys.executable,
+    )
+    return env
+
+
 def _process(
     cmd, adapter, source=None, payload="", presentation=None, *, companion=None
 ):
@@ -398,8 +414,7 @@ def _process(
             Path(root, filename).write_bytes(contents)
         if presentation is not None and adapter in ("native", "browser"):
             Path(root, "case.hug.toml").write_bytes(presentation)
-        keys = ("SYSTEMROOT", "WINDIR", "LD_LIBRARY_PATH", "DYLD_LIBRARY_PATH", "LANG")
-        env = {k: os.environ[k] for k in keys if k in os.environ}
+        env = _environment(root)
         if adapter == "test":
             env["HUG_INTERNAL_DOCTESTS_ONLY"] = "1"
         if adapter == "browser":
@@ -419,14 +434,6 @@ def _process(
                         )
                     )
                 env["PLAYWRIGHT_BROWSERS_PATH"] = str(cache / "ms-playwright")
-        env.update(
-            HOME=root,
-            USERPROFILE=root,
-            TEMP=root,
-            TMP=root,
-            TMPDIR=root,
-            HUG_PYTHON=sys.executable,
-        )
         return subprocess.run(
             cmd,
             cwd=root,
@@ -440,13 +447,18 @@ def _process(
 
 
 def _ready(adapter):
-    # Test the platform in a clean child, before copying any project files.
-    # Import checks alone miss missing browser binaries and incompatible Flutter bridges.
-    probe = (
-        "from hug._native_fixture import probe; probe()"
-        if adapter == "native"
-        else "from hug._browser_fixture import probe; probe()"
-    )
+    # Probe optional runtimes before copying any project files. Import checks
+    # alone miss missing browser binaries and incompatible Flutter bridges.
+    probe = {
+        "native": "from hug._native_fixture import probe; probe()",
+        "browser": "from hug._browser_fixture import probe; probe()",
+        "mcp": (
+            "from mcp import ClientSession, StdioServerParameters; "
+            "from mcp.client.stdio import stdio_client; "
+            "from mcp.server import Server; "
+            "from mcp.server.stdio import stdio_server"
+        ),
+    }[adapter]
     try:
         cmd = [sys.executable, "-I", "-B", "-c", probe]
         return _process(cmd, adapter).returncode == 0
@@ -454,7 +466,15 @@ def _ready(adapter):
         return False
 
 
+class AdapterFailure(Exception):
+    """A fixed, value-free reason safe to include in the suite report."""
+
+
 def _check(cli, source, name, adapter, case, presentation):
+    if adapter == "mcp":
+        from ._fixture_mcp import run
+
+        return run(source, name, case)
     target = f"case.py:{name}"
     payload = ""
     if adapter == "cli":
@@ -553,6 +573,12 @@ def run(path: Path, name: str, cli: Path) -> int:
         checks.append(("docs", "docs", fixture))
     else:
         print("docs: SKIP (not declared)")
+    if "mcp" in selected and not _ready("mcp"):
+        print(
+            "MCP fixtures need hug[mcp] in the selected interpreter. No examples ran.",
+            file=sys.stderr,
+        )
+        return 2
     if "browser" in selected:
         from ._browser_fixture import browser_name
 
@@ -578,7 +604,7 @@ def run(path: Path, name: str, cli: Path) -> int:
             label = f"case {index} {key}"
             if key in case:
                 checks.append((label, key, case))
-            else:
+            elif key != "mcp" or key in selected:
                 print(f"{label}: SKIP (not declared)")
     failed = False
     check_settings = False
@@ -586,6 +612,9 @@ def run(path: Path, name: str, cli: Path) -> int:
         failure = "FAIL"
         try:
             result = _check(cli, source, name, adapter, case, presentation)
+        except AdapterFailure as error:
+            failure = f"FAIL ({error})"
+            result = False
         except subprocess.TimeoutExpired as error:
             # The exception also contains the invocation and captured output.
             failure = f"FAIL (timed out after {error.timeout} seconds)"
