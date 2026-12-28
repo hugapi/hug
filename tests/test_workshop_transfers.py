@@ -114,6 +114,53 @@ class References(unittest.TestCase):
             result, "assert [r['price'] for r in rows] == [21, 14] and sales == 196"
         )
 
+    def test_market_chosen_csv_and_preview_preserve_return_value(self):
+        from hug import InputError
+        from hug._table_proof import capture_table
+
+        self.transfer("data_explorer", "explorer.py:report", "--include", "sales.csv")
+        spec = importlib.util.spec_from_file_location(
+            "explorer", self.app / "explorer.py"
+        )
+        market = importlib.util.module_from_spec(spec)
+        spec.loader.exec_module(market)
+        expected = market.report(minimum=6, columns="Revenue")
+        with capture_table() as preview:
+            self.assertEqual(market.report(minimum=6, columns="Revenue"), expected)
+        self.assertEqual(preview["columns"], ["studio", "item", "sales"])
+        self.assertEqual(preview["rows"][0], ["Cedar", "Mug", "154"])
+        self.assertIn("$388", preview["caption"])
+
+        (self.app / "sales.csv").unlink()
+        for data in (b"", b"\xff", b"studio,item,units,price\nA,B,no,3"):
+            with self.assertRaises(InputError) as error:
+                market.open_csv(data, export=True)
+            self.assertEqual(error.exception.field, "data")
+        chosen = self.app / "chosen.csv"
+        chosen.write_bytes(
+            b'studio,item,units,price\nAsh,"Blue, bowl",7,18\nFir,Mug,3,12\n'
+        )
+        result = market.open_csv(
+            chosen.read_bytes(), studio="Ash", columns="Prices", adjustment=-1
+        )
+        self.assertIn("$119 sales", result)
+        script = self.app / "replay.py"
+        script.write_text(
+            result.split("\nPython\n")[1]
+            + "\nassert sales == 119 and rows == [{'studio': 'Ash', 'item': 'Blue, bowl', 'price': 17}]"
+        )
+        subprocess.run(
+            [sys.executable, "-B", script, chosen], cwd=self.app, check=True, timeout=15
+        )
+        self.assertFalse((self.app / "selection.csv").exists())
+        self.assertEqual(
+            market.selection(["Ash,Cup,7,18"], columns="Stock"),
+            {
+                "rows": [{"item": "Cup", "units": 7}],
+                "summary": {"units": 7, "sales": 126},
+            },
+        )
+
     def test_market_rejects_bad_ledger_before_export_and_bounds_preview(self):
         self.transfer("data_explorer", "explorer.py:report", "--include", "sales.csv")
         source = self.app / "sales.csv"

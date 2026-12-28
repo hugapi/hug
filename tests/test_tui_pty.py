@@ -81,6 +81,7 @@ class Terminal(unittest.TestCase):
             self.send("\r\r")
             self.expect("$212 sales")
             self.send("\x1bOF")
+            self.expect("Find on page")
             self.expect("Cedar")
             self.expect("132")
             self.expect("Linden")
@@ -93,6 +94,32 @@ class Terminal(unittest.TestCase):
                     "Linden,Mug,8,10,80",
                 ],
             )
+            self.send("q")
+
+    def test_market_choose_csv_without_sample(self):
+        market = Path(__file__).resolve().parents[1] / "examples/data_explorer"
+        files = {
+            name: (market / name).read_text()
+            for name in ("explorer.py", "explorer.hug.toml")
+        }
+        files["chosen.csv"] = (
+            'studio,item,units,price\nAsh,"Blue, bowl",7,18\nFir,Mug,3,12\n'
+        )
+        with self.launch("explorer.py:open_csv", files=files):
+            self.expect("Sales CSV")
+            self.send("\t\rchosen.csv\r")
+            self.expect("Submit separately")
+            self.send("yes\r")
+            self.expect("Selected")
+            self.send("\x1bOF\r")
+            self.expect("Send the selected file")
+            self.send("yes\r")
+            self.expect("$162 sales")
+            self.send("\x1bOF")
+            self.expect("Find on page")
+            self.expect("Blue, bowl")
+            self.expect("126")
+            self.assertFalse(Path(self.project, "selection.csv").exists())
             self.send("q")
 
     def test_postcard_adjacent_quote(self):

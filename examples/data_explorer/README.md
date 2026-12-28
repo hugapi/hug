@@ -38,6 +38,51 @@ Ctrl+U clears text, End reveals the last rows and q exits. The first
 with the adjusted price. Sort numbers high to low or items A–Z, then
 use Reverse order for the opposite direction.
 
+## Choose another ledger
+
+For another fictional ledger use `hug ui explorer.py:open_csv`,
+`hug web explorer.py:open_csv` or `hug tui explorer.py:open_csv`. The
+sample report always reads its own sales.csv. The file form accepts
+one UTF-8 CSV up to 24,000 bytes. Save this example as chosen.csv.
+
+```csv
+studio,item,units,price
+Ash,"Blue, bowl",7,18
+Fir,Mug,3,12
+```
+
+Choose the file and build for two rows, ten units and $162. A malformed
+file prompts a correction. Choose the file again for each submission.
+Enter **Ash** for Studio to see the $126 bowl sale. For Python replay,
+save the printed code as replay.py next to explorer.py and run
+`python replay.py chosen.csv`. The recipe reads the local copy you name.
+Only use trusted fictional inputs, including when opening a CSV in a
+spreadsheet. Save writes exactly the selected cells.
+
+## Work with the records directly
+
+The `selection` operation accepts CSV lines without a header and returns
+a dictionary with `rows` and `summary`. This works without sales.csv.
+Use one `--lines` option per record. The two rows below return $80
+followed by $132. The summary includes 19 units and $212 in sales.
+
+```sh
+hug run explorer.py:selection --lines 'Cedar,Mug,11,14' --lines 'Linden,Mug,8,12' --columns Revenue --adjustment -2 --reverse
+hug test explorer.py:selection --interfaces --plan
+hug test explorer.py:selection --interfaces --json
+```
+
+The seven-adapter check requires the Flutter and MCP extras. It compares
+the same public data in Python, CLI, HTTP, MCP and three interactive
+sessions. The session checks run without painting a window.
+
+The report and file forms always return text for compatibility. They
+also call the experimental `hug.preview_table` with just the public
+columns to show a table beside a short caption in local Flutter and
+terminal forms. The HTML form (`hug web --html explorer.py:report`) and
+CLI keep the text version. Preview availability leaves the returned
+value unchanged.
+
 ## Replay and check
 
 ```sh
@@ -65,13 +110,12 @@ To try a late delivery, append `Cedar,Cup,10,7` on a new line of
 sales.csv. The first command now shows four lines totaling $458.
 Remove that line to restore the Market check. Keep the supplied header
 and use one to nine digits for both units and whole-dollar price.
-Use only trusted fictional data. The export preserves cell contents.
 
 ## Share the example
 
 ```sh
 hug docs . --examples --build site
-hug build explorer.py:report --include sales.csv --include README.md --capability 'Create selection.csv on request' --output market.hug
+hug build explorer.py:report --include sales.csv --include README.md --include explorer.selection.hug.json --capability 'Create selection.csv on request' --output market.hug
 hug install market.hug --inspect
 ```
 
