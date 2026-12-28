@@ -26,6 +26,16 @@ def exercise(ui, root, wait):
         ui.tap("button", label)
         time.sleep(0.35)
 
+    def provenance(owner, caption):
+        for index in (1, 2):
+            tap(f"Preview {index} style sources")
+            wait(lambda: shown("Selected input · activity.title"), "Title selected")
+            assert shown(f"Field label · {caption}"), (owner, caption)
+            assert shown(f"{owner} · shared"), owner
+            if owner != "Automatic":
+                assert shown("Inherits Activity · Title from Automatic · shared")
+            tap("Close")
+
     tap("Select Activities result")
     tap("Edit Wide result")
     tap("Table")
@@ -37,11 +47,19 @@ def exercise(ui, root, wait):
     assert shown("Table · Wide") and not shown("Cards · Narrow")
     tap("Redo")
     wait(lambda: shown("Cards · Narrow"), "Narrow redo")
+    for index, kind, rule in ((1, "Table", "wide"), (2, "Cards", "narrow")):
+        tap(f"Preview {index} style sources")
+        wait(lambda kind=kind: shown(f"Result view · {kind}"), "Result mapping")
+        assert shown(f"This result · {rule}")
+        tap("Close")
     tap("Select Field activity.title")
+    provenance("Automatic", "Activity · Title")
     tap("Edit field")
     ui.enter("Field label", "Session title")
+    provenance("Draft", "Session title")
     tap("Apply to draft")
     wait(lambda: shown("Session title"), "Draft field")
+    provenance("Draft", "Session title")
     tap("Review changes")
     wait(lambda: shown("Review layout and shared fields"), "Grouped review")
     assert shown("Module · activities.py")
@@ -61,6 +79,8 @@ def exercise(ui, root, wait):
         "activity.title"
     ] == {"label": "Session title"}
     wait(lambda: ui.find("button", "Close canvas"), "Saved canvas")
+    tap("Select Field activity.title")
+    provenance("Saved", "Session title")
     tap("Undo")
     wait(lambda: shown("Module · activities.py"), "Undo module")
     tap("Undo layout and fields")

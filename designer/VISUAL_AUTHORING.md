@@ -335,6 +335,13 @@ before saving.
 - [x] On a linked group, change one style property, reset it and
   detach without losing the original's shared or narrow styles.
   See the linked placement exercise below.
+- [x] Trace a field from its inferred label through a shared draft,
+  save and reopen. Edit the shared setting outside studio while a narrow
+  override exists. Reset that override and verify the edited parent in
+  both widths of the independent app.
+- [x] Trace result properties separately in each pane. Follow a view
+  from another reader and detach it. Keep the reader and local search
+  independent. See the field and result history checks below.
 - [ ] Trace each inherited value from project through package, module,
   page, nested placement and target. Check ties, authored precedence,
   parent edits and individual resets. Verify intentional differences in
@@ -2475,3 +2482,59 @@ No additional POST occurred on resize. The independent Linux app
 announced both pairs of headings in order. Native heading bounds timed
 out through AT-SPI, so pixel measurements cover Chromium only. These
 development builds did not replace the private beta or laptop installer.
+
+### Field and result history (dn and do)
+
+Select a field and open **Style sources** on each preview. For example,
+**Activity · Title** is the automatic caption for `activity.title`.
+Give it a shared label in **Edit field**, save, then change only its
+narrow label under **Field style**. The narrow pane can now explain
+three declarations. The wide pane still follows the shared caption.
+Reset the narrow label to reveal the current shared caption.
+
+The inspector distinguishes an explicit override equal to today's
+automatic value from an absent override. An unsaved reset removes that
+property from the draft and reveals the automatic value. Properties
+untouched in the same draft still name their saved source. Only labels,
+hints and row counts participate in this history. A Python default,
+sample submission or live response is never a source.
+
+Select a record result to compare the view, fields, roles, local search
+and number formatting across panes. Each property can have a different
+winning target. A pane can show **Cards** on a narrow iOS target while
+the inspector is editing **List** for narrow screens in general. Opening
+the history never retargets an edit. The list explains matching settings,
+including roles that another renderer may use. When readers share a
+presentation, studio names the source reader and keeps the data separate.
+
+From `designer/` with disposable launchers, the second one without studio,
+run the following.
+
+```sh
+for check in input_sources field_target combined_fields workshop_targets share
+do
+    python -IB "flutter/rehearse_$check.py" "$studio" --app-launcher "$runtime"
+done
+python -IB flutter/rehearse_combined_native.py "$studio"
+python -IB flutter/rehearse_workshop_targets_native.py "$studio"
+```
+
+Studio f10a89b9 (wheel 693574ec) paired with core e763fe8d and renderer
+163e5302 in isolated Linux environments. The 291 studio Rust tests,
+Clippy, 446 Flutter tests, analysis and 14 installed host checks passed.
+The Chromium editor traced automatic, draft, saved and narrow overrides,
+including reset, undo and reopen. After editing the shared TOML outside
+studio, app-only Chromium showed the old narrow override below 600 and the
+new caption at 600 and above. After reset both sizes used the new caption.
+Both independent launches preserved a typed draft at 390, 600, 599
+and 1100 logical pixels, with no POST during editing and resizing.
+
+Linux AT-SPI verified table and card sources, the field before editing,
+during editing, after staging and after save. Group undo and redo restored
+the layout and field settings together. On the workshop fixture each
+pane named its label source and the independent Linux app preserved its
+draft through four widths and displayed one saved row. Chromium also
+checked linked and detached inventory views with independent search,
+one read per reader, no writes and a stale schema repair. These are
+desktop and browser tests with simulated viewport changes, not phone
+hardware tests. No private installer or active environment was updated.

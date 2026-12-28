@@ -54,7 +54,7 @@ def edit(page, path):
     pick(page, "Width Any", "Narrow")
     expect(button(page, RESET)).to_be_disabled()
     customize(page)
-    assert f"Inherits {SHARED} from Shared" in safe(page)
+    assert f"Inherits {SHARED} from Automatic · Shared" in safe(page)
     click(page, RESET)
     previews(page, SHARED)
     expect(button(page, RESET)).to_be_disabled()

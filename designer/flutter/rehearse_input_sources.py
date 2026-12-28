@@ -1,5 +1,6 @@
 """Trace a disposable record caption from inferred text to both installed previews."""
 
+import argparse
 import sys
 import tempfile
 import tomllib
@@ -98,13 +99,73 @@ def trial(browser, root, studio):
     assert settings.read_bytes() == saved and (root / MODULE).read_bytes() == original
 
 
+def parent_edit(browser, root, studio, app):
+    settings, layout = root / SETTINGS, root / "hug.layout.toml"
+    original = (root / MODULE).read_bytes()
+    previous = layout.read_bytes()
+    new_label = "Work item"
+    edited = settings.read_bytes().replace(LABEL.encode(), new_label.encode())
+    assert edited != settings.read_bytes()
+    settings.write_bytes(edited)
+
+    def independent(narrow):
+        # An app can import Python only in a separate copy after studio closes.
+        with tempfile.TemporaryDirectory() as folder:
+            live = Path(folder)
+            for path in (settings, layout, root / MODULE):
+                if path.exists():
+                    (live / path.name).write_bytes(path.read_bytes())
+            cmd = [app, "hug", "web", "--no-open", MODULE]
+            with visit(browser, live, cmd) as page:
+                expect(field(page, new_label)).to_be_enabled()
+                requests = []
+                page.on(
+                    "request",
+                    lambda r: requests.append(r.method) if r.method == "POST" else None,
+                )
+                enter(page, new_label + " (required)", "Draft entry")
+                for width in (390, 600, 599, 1100):
+                    page.set_viewport_size({"width": width, "height": 1170})
+                    caption = NARROW if narrow and width < 600 else new_label
+                    box = field(page, caption)
+                    expect(box).to_be_enabled()
+                    box.click()
+                    expect(box).to_have_value("Draft entry")
+                assert not requests, requests
+
+    independent(True)
+    with visit(
+        browser, root, [studio, "hug", "design", "--web", "--no-open", MODULE]
+    ) as page:
+        select(page)
+        sources(page, new_label, "Saved", narrow=True)
+        choose(page, "Field style")
+        click(page, "Target filters")
+        pick(page, "Width Any", "Narrow")
+        click(page, RESET)
+        sources(page, new_label, "Saved")
+        assert layout.read_bytes() == previous
+        assert "inputs" not in save_layout(page, layout)[0]
+    independent(False)
+    assert settings.read_bytes() == edited
+    assert (root / MODULE).read_bytes() == original
+    assert not (root / "imported").exists()
+
+
 if __name__ == "__main__":
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("studio", type=Path)
+    parser.add_argument("--app-launcher", type=Path, required=True)
+    args = parser.parse_args()
     with (
         tempfile.TemporaryDirectory() as directory,
         sync_playwright() as client,
         client.chromium.launch() as browser,
     ):
-        trial(browser, Path(directory), Path(sys.argv[1]).resolve())
+        trial(browser, Path(directory), args.studio.resolve())
+        parent_edit(
+            browser, Path(directory), args.studio.resolve(), args.app_launcher.resolve()
+        )
     print(
         "Verified automatic, draft, saved and narrow input sources, reset, undo and reopen without importing Python."
     )

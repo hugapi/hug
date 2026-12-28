@@ -84,6 +84,17 @@ def desktop(launcher):
                 else:
                     assert "Spacing · 32 px file.py · narrow Inherits automatic" in text
                 button("Close")
+            button("Select Field task.title")
+            for index in (1, 2):
+                button(f"Preview {index} style sources")
+                text = " ".join(all_labels())
+                assert "Selected input · task.title" in text
+                if index == 1:
+                    assert "Field label · Task · Title Automatic · shared" in text
+                else:
+                    assert "Field label · Job task.title · narrow" in text
+                    assert "Inherits Task · Title from Automatic · shared" in text
+                button("Close")
             close_window(next(ui.nodes()).get_process_id())
             assert child.wait(timeout=10) == 0
         assert {file: file.read_bytes() for file in ROOT.iterdir()} == initial

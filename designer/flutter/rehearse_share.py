@@ -81,6 +81,26 @@ def review(page, layout):
     return tomllib.loads(layout.read_text())["visual"][MODULE]
 
 
+def mapping(page, owner):
+    for index in (1, 2):
+        click(page, f"Preview {index} style sources")
+        expect(button(page, "Close")).to_be_enabled()
+        shown = safe(page)
+        for line in (
+            "Result view · Table",
+            "Field selection · label, units",
+            "Local search · Yes",
+        ):
+            assert (
+                line in shown and f"{owner} · shared" in shown.split(line, 1)[1][:120]
+            ), shown[-1500:]
+        assert ("Uses the view from parts.py:stock" in shown) == (owner == STOCK)
+        assert not any(
+            text in shown for text in ("Latch", "Locker", "Cabinet", "Hinge")
+        )
+        click(page, "Close")
+
+
 def design(root, browser, studio, detach):
     layout = root / "hug.layout.toml"
     with open_editor(root, browser, studio) as page:
@@ -93,13 +113,17 @@ def design(root, browser, studio, detach):
             click(page, "Undo")
             expect(button(page, "Use another result view")).to_be_attached()
             click(page, "Redo")
+        mapping(page, STOCK)
         click(page, "Edit view on stock")
         expect(
-            page.locator("flt-semantics").get_by_text("View changes also apply to", exact=True)
+            page.locator("flt-semantics").get_by_text(
+                "View changes also apply to", exact=True
+            )
         ).to_be_attached()
         click(page, "Show result reserved")
         if detach:
             click(page, "Detach and keep appearance")
+            mapping(page, "This result")
             expect(button(page, "Use another result view")).to_be_attached()
         settings = review(page, layout)
         if detach:
