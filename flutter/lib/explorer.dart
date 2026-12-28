@@ -8,6 +8,7 @@ import 'package:material_ui/material_ui.dart';
 part 'explorer_result.dart';
 part 'explorer_rows.dart';
 part 'object_workspace.dart';
+part 'adaptation.dart';
 
 typedef ExplorerData = Map<String, dynamic>;
 
@@ -1400,6 +1401,29 @@ class _LibraryExplorerState extends State<LibraryExplorer> {
                     children: [_readable(_declaration(current))],
                   ),
                 ],
+                if (widget.inventory['workspace'] == true &&
+                    symbol != null &&
+                    current['kind'] != 'constant' &&
+                    (current['signature'] ?? '') != '')
+                  Align(
+                    alignment: Alignment.centerLeft,
+                    child: TextButton.icon(
+                      onPressed: busy
+                          ? null
+                          : () => Navigator.push<void>(
+                              context,
+                              MaterialPageRoute(
+                                builder: (_) => _Adaptation(
+                                  module: name,
+                                  form: current,
+                                  request: _send,
+                                ),
+                              ),
+                            ),
+                      icon: const Icon(Icons.edit_note),
+                      label: const Text('Adapt as Python'),
+                    ),
+                  ),
                 if (alternatives.length > 1)
                   ExpansionTile(
                     key: ValueKey(('overloads', name, current['name'])),

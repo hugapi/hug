@@ -10,6 +10,7 @@ class _Session:
     stdlib_explorer = True
 
     def __init__(self, explorer, *, workspace=None):
+        self.adaptation = None
         self.workspace = workspace
         self.explorer = explorer
         self.lock = threading.Lock()
@@ -23,6 +24,15 @@ class _Session:
             reply = {"error": "Another request is running. Wait for it to finish."}
         else:
             try:
+                if self.workspace is not None and message.get("action") in (
+                    "adapt",
+                    "save_adapt",
+                ):
+                    from ._flutter_adapt import Adaptation
+
+                    if self.adaptation is None:
+                        self.adaptation = Adaptation()
+                    return self.adaptation.respond(self.explorer.current, message)
                 if message.get("action") == "workspace":
                     request = message.get("request")
                     if (
@@ -32,6 +42,8 @@ class _Session:
                     ):
                         return {"error": "Open a local object workspace first."}
                     return self.workspace.request(request)
+                if opening or message.get("action") == "describe":
+                    self.adaptation = None
                 reply = self.explorer.request(
                     {"action": "inventory"} if opening else message
                 )
