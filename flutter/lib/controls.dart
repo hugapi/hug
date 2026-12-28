@@ -2,7 +2,7 @@ import 'dart:async' show Timer;
 import 'dart:convert';
 import 'dart:typed_data';
 
-import 'package:flutter/foundation.dart' show listEquals, mapEquals;
+import 'package:flutter/foundation.dart' show kIsWeb, listEquals, mapEquals;
 import 'package:flutter/services.dart' show LogicalKeyboardKey;
 import 'package:material_ui/material_ui.dart';
 
@@ -1692,15 +1692,20 @@ class _HugFormState extends State<HugForm> {
     );
   }
 
-  Widget _resultText(TextStyle body, bool unwrapped) => unwrapped
-      ? SingleChildScrollView(
-          scrollDirection: Axis.horizontal,
-          child: SelectableText(
-            _result!,
-            style: body.copyWith(fontFamily: 'monospace'),
-          ),
-        )
-      : Text(_result!, style: body);
+  Widget _resultText(TextStyle body, bool unwrapped) {
+    if (!unwrapped) return Text(_result!, style: body);
+    final style = body.copyWith(fontFamily: 'monospace');
+    return SingleChildScrollView(
+      scrollDirection: Axis.horizontal,
+      // Chromium exposes SelectableText as a disabled, empty textbox.
+      child: _images.isNotEmpty && kIsWeb
+          ? Semantics(
+              container: true,
+              child: SelectionArea(child: Text(_result!, style: style)),
+            )
+          : SelectableText(_result!, style: style),
+    );
+  }
 
   Widget _outcome(BuildContext context) {
     final colors = Theme.of(context).colorScheme;
