@@ -147,7 +147,33 @@ class Shop(Base):
         self.assertNotIn("Shop.extra", self.catalog())
         self.file.write_text(SOURCE.replace("    pass", "    label = choose()"))
         self.assertFalse(self.catalog()["Shop.label"]["signature"])
-        self.file.write_text(
-            SOURCE.replace("    pass", "    if enabled:\n        __init__ = choose()")
-        )
-        self.assertEqual(self.catalog()["Shop"]["source"], "source")
+
+    def test_conditional_constructor_shadow_drops_inherited_form(self):
+        for slot in ("__init__", "__new__"):
+            self.file.write_text(
+                SOURCE.replace(
+                    "    pass", f"    if enabled:\n        {slot} = choose()"
+                )
+                + "class Branch(Shop): pass\n"
+            )
+            for stub in (
+                "",
+                STUB,
+                STUB + "class Shop(Base): ...\nclass Branch(Shop): ...\n",
+            ):
+                with self.subTest(slot=slot, stub=stub):
+                    self.stub.write_text(stub)
+                    catalog = self.catalog()
+                    self.assertTrue(catalog["Base"]["signature"])
+                    for name in ("Shop", "Branch"):
+                        self.assertFalse(catalog[name]["signature"])
+                        self.assertEqual(catalog[name]["parameters"], [])
+                        self.assertIn("wrapper", catalog[name]["reason"])
+                        form = _form(
+                            self.module,
+                            catalog[name + ".label"],
+                            catalog,
+                            external=True,
+                        )
+                        self.assertIn("constructor", form["reason"])
+                    self.assertNotIn(self.module, sys.modules)

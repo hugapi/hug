@@ -707,8 +707,10 @@ def _dataclass_signature(cls, bindings):
         return _stdlib._signature(fn, False, cls.name)
 
 
-def _typed_constructors(classes, symbols):
+def _typed_constructors(classes, symbols, blocked):
     """Only fill a missing constructor on an actual runtime class."""
+    ambiguous = set()
+    constructors = {"__init__", "__new__"}
     for name, cls in classes.items():
         symbol = symbols.get(name)
         if (
@@ -718,10 +720,26 @@ def _typed_constructors(classes, symbols):
             or cls.keywords
         ):
             continue
-        if symbol["signature"] and symbol.get("constructor") != "object":
+        if symbol["signature"] and not symbol.get("constructor"):
             continue
         members = _bindings(cls.body)
-        constructors = {"__init__", "__new__"}
+        if symbol.get("constructor") and len(cls.bases) == 1:
+            # The shared reader flattens local inheritance to the original
+            # owner. A conditional slot anywhere along the chain can shadow
+            # it. Don't let a later stub restore that unverified form.
+            base = cls.bases[0]
+            if isinstance(base, ast.Subscript):
+                base = base.value
+            if constructors.intersection(members) or (
+                isinstance(base, ast.Name) and base.id in ambiguous
+            ):
+                ambiguous.add(name)
+                blocked[name] = (
+                    "Unresolved inherited constructor. Use a Python wrapper."
+                )
+                continue
+        if symbol["signature"] and symbol.get("constructor") != "object":
+            continue
         # An unresolved conditional declaration cannot support object().
         if symbol.get("constructor") == "object" and constructors.intersection(
             members.keys() | _bindings(cls.type_only).keys()
@@ -918,7 +936,7 @@ def _read(item, use_stubs, revision, parents, visited, scopes, leaves):
             visible = None if exports is None else exports | classes.keys()
             _stdlib._merge(item, symbols, tree, provenance, visible)
             if not stub:
-                _typed_constructors(classes, symbols)
+                _typed_constructors(classes, symbols, blocked)
             for name, reason in protected.items():
                 # A discarded, incompatible stub cannot add inputs to the
                 # selected implementation. Runtime binding is checked again.
