@@ -8269,5 +8269,93 @@
     "tests": [],
     "gap": "The paired compatibility test is outside the installed selector roots. Check Studio guidance on both hosts separately from Core plan and save behavior.",
     "state": "Implemented but unverified"
+  },
+  {
+    "id": "interactive-python-objects-visible-columns",
+    "hope": "interactive-python-objects",
+    "section": "Review and display",
+    "area": "Presentation",
+    "category": "draft",
+    "description": "Report visible column count independently of the total row count and page size. Preserve the full list of column choices when showing a single column.",
+    "source": [
+      "python/hug/_presentation_objects.py"
+    ],
+    "suite": "installed",
+    "tests": [
+      "tests/test_workspace.py::PresentationTests.test_table_caption_counts_selected_columns_across_pages"
+    ],
+    "gap": "Private table model only. No clipboard or public export check."
+  },
+  {
+    "id": "interactive-python-objects-field-revision",
+    "hope": "interactive-python-objects",
+    "section": "Review and display",
+    "area": "Bridge",
+    "category": "draft",
+    "description": "Describe getattr before approving a field read. Cancellation must leave the field unread and explicit approval must use the reviewed revision.",
+    "source": [
+      "flutter/lib/object_workspace.dart"
+    ],
+    "suite": "flutter",
+    "tests": [
+      "flutter/test/object_workspace_test.dart::name and field suggestions only prepare an editable draft",
+      "flutter/test/object_workspace_test.dart::history, keyword suggestions and attribute approval are deliberate"
+    ],
+    "gap": "Simulated Flutter bridge. No Python property evaluation in this fixture."
+  },
+  {
+    "id": "302-installed-pair",
+    "hope": "302",
+    "section": "Distribution is part of the design",
+    "area": "Packaging",
+    "category": "normative",
+    "description": "Keep native, extension and worker versions and protocols aligned. Select the project interpreter without relying on PATH in a project with spaces.",
+    "source": [
+      "crates/hug-cli/src/main.rs",
+      "crates/hug-python/src/lib.rs",
+      "python/hug/_worker.py"
+    ],
+    "suite": "installed",
+    "tests": [
+      "tests/test_packaging.py::InstalledPackageTests.test_native_and_python_version_agree",
+      "tests/test_packaging.py::InstalledPackageTests.test_worker_uses_project_interpreter_without_path"
+    ],
+    "gap": "Installed environment only. Does not establish clean installation on other platforms."
+  },
+  {
+    "id": "321-headless-terminal",
+    "hope": "321",
+    "section": "[First-Class Terminal Applications](HOPE-336--First-Class-Terminal-Applications.md)",
+    "area": "Packaging",
+    "category": "normative",
+    "description": "Open the installed terminal command with a minimal environment and no display variables for project, named form and empty-directory launches.",
+    "source": [
+      "crates/hug-cli/src/main.rs",
+      "python/hug/tui.py",
+      "python/hug/_tui_explorer.py"
+    ],
+    "suite": "installed",
+    "tests": [
+      "tests/test_tui_pty.py::Terminal.test_bare_project_and_named_form_keep_their_starting_screen"
+    ],
+    "gap": "POSIX pseudo-terminal. Run again in a terminal-only installation to check absence of the graphical package."
+  },
+  {
+    "id": "331-reset-view",
+    "hope": "331",
+    "section": "Stop after a visual change",
+    "area": "Authoring",
+    "category": "guidance",
+    "description": "Allow a result presentation override to be added and removed while preserving the original text. Reset generated visual settings without removing sibling scopes or comments.",
+    "source": [
+      "crates/hug-source/src/adaptive/visual.rs",
+      "crates/hug-source/src/adaptive/visual/edit.rs"
+    ],
+    "suite": "rust",
+    "tests": [
+      "crates/hug-source/tests/visual.rs::explicit_result_tables_allow_edit_add_and_reset",
+      "crates/hug-source/tests/visual.rs::reset_retires_only_generated_visual_lines"
+    ],
+    "gap": "Source planning only. Does not measure effort or exercise an editor host."
   }
 ]
