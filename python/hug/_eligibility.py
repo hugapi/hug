@@ -28,7 +28,7 @@ _EXPORTS = {
         "a2b_base64 a2b_hex a2b_qp a2b_uu b2a_base64 b2a_hex b2a_qp b2a_uu "
         "crc32 crc_hqx hexlify unhexlify"
     ),
-    "bisect": "bisect bisect_left bisect_right insort insort_left insort_right",
+    "bisect": "bisect bisect_left bisect_right",
     "builtins": (
         "abs all any ascii bin bool bytearray bytes chr complex dict divmod "
         "enumerate float format frozenset hex int iter len list max min oct ord "
@@ -68,7 +68,7 @@ _EXPORTS = {
     ),
     "email.utils": (
         "collapse_rfc2231_value decode_params decode_rfc2231 encode_rfc2231 "
-        "formataddr formatdate getaddresses mktime_tz parseaddr parsedate "
+        "formataddr getaddresses parseaddr parsedate "
         "parsedate_to_datetime parsedate_tz unquote"
     ),
     "encodings": "normalize_encoding",
@@ -88,7 +88,7 @@ _EXPORTS = {
     "genericpath": "commonprefix",
     "getopt": "getopt",
     "glob": "escape",
-    "heapq": "merge nlargest nsmallest heapify heappop heappush heappushpop heapreplace",
+    "heapq": "merge nlargest nsmallest heappop heappushpop heapreplace",
     "hmac": "compare_digest",
     "html": "escape unescape",
     "imaplib": "Int2AP ParseFlags",
@@ -116,10 +116,10 @@ _EXPORTS = {
     ),
     "nturl2path": "pathname2url url2pathname",
     "operator": (
-        "abs add and_ concat contains countOf delitem eq floordiv ge getitem gt "
+        "abs add and_ concat contains countOf eq floordiv ge getitem gt "
         "iadd iand iconcat ifloordiv ilshift imod imul index indexOf inv invert "
         "ior ipow irshift is_ is_not isub itruediv ixor le length_hint lshift "
-        "lt mod mul ne neg not_ or_ pos pow rshift setitem sub truediv truth xor"
+        "lt mod mul ne neg not_ or_ pos pow rshift sub truediv truth xor"
     ),
     "os": "fsencode fsdecode fspath",
     "pathlib": "PurePath PurePosixPath PureWindowsPath",
@@ -150,7 +150,7 @@ _EXPORTS = {
     "struct": "calcsize pack unpack iter_unpack",
     "sys": "getdefaultencoding",
     "textwrap": "TextWrapper dedent fill indent shorten wrap",
-    "time": "asctime ctime gmtime localtime strftime strptime",
+    "time": "gmtime",
     "token": "ISTERMINAL ISNONTERMINAL ISEOF",
     "tokenize": "untokenize",
     "tomllib": "loads",
@@ -168,7 +168,6 @@ _EXPORTS = {
         "urlencode urlparse urlsplit urljoin parse_qs parse_qsl urldefrag "
         "urlunsplit urlunparse unwrap"
     ),
-    "urllib.request": "unwrap",
     "uuid": "UUID",
     "wsgiref.util": "guess_scheme request_uri application_uri is_hop_by_hop",
     "xml.etree.ElementTree": "QName",
@@ -193,8 +192,8 @@ _TEXT = (
 )
 _SET = "copy difference intersection isdisjoint issubset issuperset symmetric_difference union"
 _DECIMAL = (
-    "canonical compare compare_signal compare_total compare_total_mag copy_abs "
-    "copy_negate copy_sign exp fma is_canonical is_finite is_infinite is_nan "
+    "compare compare_signal compare_total compare_total_mag copy_abs "
+    "copy_negate copy_sign exp fma is_finite is_infinite is_nan "
     "is_normal is_qnan is_signed is_snan is_subnormal is_zero ln log10 logb "
     "logical_and logical_invert logical_or logical_xor max max_mag min min_mag "
     "next_minus next_plus next_toward normalize number_class quantize radix "
@@ -206,8 +205,11 @@ _PURE_PATH = (
     "relative_to with_name with_segments with_stem with_suffix "
     "parts name stem suffix parent"
 )
+# Avoid constructors with ambient effects even for formatting (ArgumentParser
+# uses terminal sizing and gettext). Keep local timezone and clock reads out.
+# The current list/deque method controls construct only an empty receiver.
+# In-place operations returning None lose their only result on worker exit.
 _MEMBERS = {
-    ("argparse", "ArgumentParser"): "format_usage format_help",
     ("array", "array"): "count index pop tobytes tolist tounicode",
     ("builtins", "bytearray"): _TEXT + " copy decode fromhex hex",
     ("builtins", "bytes"): _TEXT + " decode fromhex hex",
@@ -219,7 +221,6 @@ _MEMBERS = {
         "builtins",
         "int",
     ): "as_integer_ratio bit_count bit_length conjugate from_bytes is_integer to_bytes",
-    ("builtins", "list"): "copy count index pop",
     ("builtins", "range"): "count index",
     ("builtins", "set"): _SET,
     ("builtins", "str"): _TEXT
@@ -238,15 +239,11 @@ _MEMBERS = {
         "calendar",
         "HTMLCalendar",
     ): "formatday formatweek formatweekday formatweekheader formatmonthname formatmonth formatyear",
-    ("collections", "Counter"): "copy elements most_common subtract total update",
+    ("collections", "Counter"): "copy elements most_common total",
     (
         "collections",
         "OrderedDict",
-    ): "clear copy fromkeys items keys move_to_end pop popitem setdefault values",
-    (
-        "collections",
-        "deque",
-    ): "append appendleft copy count extend extendleft index insert pop popleft remove rotate",
+    ): "copy fromkeys items keys pop popitem setdefault values",
     ("collections", "UserString"): _TEXT
     + " casefold encode isdecimal isidentifier isnumeric isprintable translate",
     ("collections", "UserList"): "copy count index pop",
@@ -258,22 +255,22 @@ _MEMBERS = {
     ): "sections has_section has_option defaults optionxform",
     ("csv", "Sniffer"): "has_header",
     ("datetime", "date"): (
-        "ctime fromisocalendar fromisoformat fromordinal fromtimestamp isocalendar "
-        "isoformat isoweekday replace strftime timetuple today toordinal weekday"
+        "ctime fromisocalendar fromisoformat fromordinal isocalendar "
+        "isoformat isoweekday replace timetuple toordinal weekday"
     ),
     ("datetime", "datetime"): (
-        "astimezone ctime date dst fromisocalendar fromisoformat fromordinal "
-        "fromtimestamp isocalendar isoformat isoweekday now replace strftime "
-        "strptime time timestamp timetuple timetz today toordinal tzname "
-        "utcfromtimestamp utcnow utcoffset utctimetuple weekday"
+        "ctime date dst fromisocalendar fromisoformat fromordinal "
+        "isocalendar isoformat isoweekday replace "
+        "time timetuple timetz toordinal tzname "
+        "utcfromtimestamp utcoffset utctimetuple weekday"
     ),
     (
         "datetime",
         "time",
-    ): "dst fromisoformat isoformat replace strftime tzname utcoffset",
+    ): "dst fromisoformat isoformat replace tzname utcoffset",
     ("datetime", "timedelta"): "total_seconds",
     ("decimal", "Decimal"): _DECIMAL
-    + " adjusted as_integer_ratio as_tuple conjugate from_float",
+    + " canonical is_canonical adjusted as_integer_ratio as_tuple conjugate from_float",
     ("decimal", "Context"): _DECIMAL
     + (
         " Etiny Etop abs add copy copy_decimal create_decimal create_decimal_from_float "

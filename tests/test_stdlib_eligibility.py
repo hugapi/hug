@@ -79,3 +79,23 @@ class EligibilityTests(unittest.TestCase):
         ):
             with self.subTest(module=module, symbol=symbol):
                 self.assertFalse(_eligibility.permitted(module, symbol))
+
+    def test_ambient_defaults_and_discarded_mutations_stay_browse_only(self):
+        for module, name in (
+            ("argparse", "ArgumentParser.format_usage"),
+            ("argparse", "ArgumentParser.format_help"),
+            ("datetime", "date.today"),
+            ("datetime", "datetime.timestamp"),
+            ("datetime", "datetime.astimezone"),
+            ("time", "localtime"),
+            ("email.utils", "formatdate"),
+            ("email.utils", "mktime_tz"),
+            ("heapq", "heapify"),
+            ("collections", "Counter.update"),
+            ("operator", "setitem"),
+            ("decimal", "Context.canonical"),
+            ("decimal", "Context.is_canonical"),
+        ):
+            with self.subTest(name=name):
+                self.assertFalse(_eligibility.permitted(module, name))
+        self.assertTrue(_eligibility.permitted("decimal", "Decimal.canonical"))
