@@ -80,6 +80,10 @@ def _validate(root, target, path, data):
     path.write_bytes(data)
     report = _inspect(root, target, "--examples")
     if report["examples"]["issues"]:
+        try:
+            _example_suite.check_fields(report["fields"])
+        except ValueError as exc:
+            raise Refused(str(exc)) from None
         raise Refused(
             "Check public scalar fields, example names, unique inputs and safe "
             "values. Review existing cases with hug inspect TARGET --examples."
@@ -103,6 +107,11 @@ def _prompt(target, report, existing):
                     return case, index, True
         raise Refused("Choose a saved interface example by its exact name.")
     suite = label.startswith("SUITE ")
+    if suite:
+        try:
+            _example_suite.check_fields(fields)
+        except ValueError as exc:
+            raise Refused(str(exc)) from None
     label = label.removeprefix("SUITE ")
     if not re.fullmatch(r"[A-Za-z0-9][A-Za-z0-9_-]{0,79}", label) or any(
         label in (case["id"], case.get("name")) for case in report["examples"]["cases"]

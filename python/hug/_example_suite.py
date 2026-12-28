@@ -91,11 +91,39 @@ def public_value(value, depth=0):
             raise ValueError("Use synthetic public text.")
 
 
+_SCALARS = {"str": (str,), "bool": (bool,), "int": (int,), "float": (int, float)}
+
+
+def check_fields(fields):
+    """Check the static suite signature before collecting any public values."""
+    for field in fields:
+        key = field["name"]
+        if not _public(key):
+            raise ValueError("Check public scalar fields. Avoid sensitive parameters.")
+        kind = (field["type"] or "").removesuffix(" | None")
+        if (
+            field["binding"] not in ("positional_or_keyword", "keyword_only")
+            or not field["control"]
+            or not (
+                kind in _SCALARS
+                or field["type"] == "list[str]"
+                or (kind.startswith("Literal[") and field["choices"])
+            )
+        ):
+            raise ValueError(
+                f"Unsupported parameter {key!a}. Use named scalar, string Literal "
+                "or list[str] inputs."
+            )
+
+
 def _accepts(field, value):
+    if value is None:
+        return field["control"].startswith("nullable_")
+    if field["choices"]:
+        return type(value) is str and value in field["choices"]
     if field["type"] == "list[str]":
         return type(value) is list and all(type(item) is str for item in value)
-    types = {"str": (str,), "bool": (bool,), "int": (int,), "float": (int, float)}
-    return type(value) in types.get(field["type"], ())
+    return type(value) in _SCALARS[field["type"].removesuffix(" | None")]
 
 
 def validate(case, description, previous):
@@ -119,31 +147,30 @@ def validate(case, description, previous):
     ):
         raise ValueError("Choose distinct names and inputs for public examples.")
     fields = description["fields"]
-    if (
-        description["warnings"]
-        or not description["public"]
-        or inputs.keys() - {f["name"] for f in fields}
-        or any(
-            not _public(f["name"])
-            or f["binding"] not in ("positional_or_keyword", "keyword_only")
-            or not f["control"]
-            or f["type"] not in ("str", "int", "float", "bool", "list[str]")
-            or f["choices"]
-            or (
-                not _accepts(f, inputs[f["name"]])
-                if f["name"] in inputs
-                else f["required"]
-            )
-            for f in fields
-        )
-    ):
-        raise ValueError("Match named str, int, float, bool or list[str] parameters.")
+    check_fields(fields)
+    if description["warnings"] or not description["public"]:
+        raise ValueError("Choose a public function with a clear static signature.")
+    if inputs.keys() - {f["name"] for f in fields}:
+        raise ValueError("Use only named parameters from this signature.")
+    for field in fields:
+        key = field["name"]
+        if key not in inputs:
+            if field["required"]:
+                raise ValueError(f"Provide a value for {key!a}.")
+        elif not _accepts(field, inputs[key]):
+            raise ValueError(f"Match {key!a} to its declared type and choices.")
     if "cli" in adapters and any(value == [] for value in inputs.values()):
         raise ValueError("Choose a nonempty list for repeated CLI options.")
     if len(json.dumps(case).encode()) > 65536:
         raise ValueError("Limit a public case to 64 KiB.")
     public_value(inputs)
-    public_value(case["expect"])
+    expected = case["expect"]
+    # Locale formatters separate amounts and currency with a nonbreaking
+    # space. Screen it as whitespace, but compare the exact original text.
+    if isinstance(expected, str):
+        _literal(expected)
+        expected = expected.replace("\u00a0", " ")
+    public_value(expected)
 
 
 def observe():

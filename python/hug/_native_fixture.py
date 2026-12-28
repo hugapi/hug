@@ -42,10 +42,12 @@ def draft(form, values, booleans):
         if not _public_path(name) or not field["label"] or kind in ("file", "strings"):
             raise ValueError
         value = values.get(name, field["default"])
-        if name not in values and value is None:
-            if field["nullable"] and not field["required"]:
+        if value is None:
+            if field["nullable"] and (name in values or not field["required"]):
                 result[name] = None
                 continue
+            if name in values:
+                raise ValueError
             if kind == "choice":
                 continue
             value = False if kind == "bool" else ""

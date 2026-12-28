@@ -198,3 +198,64 @@ class ExampleSuite(unittest.TestCase):
         ):
             self.author(f"Other\n{json.dumps(value)}\n2\nRUN\n" + SAVE, 2)
         self.assertFalse(self.fixture.exists())
+
+    def test_nullable_choices_preserve_omission_null_and_values(self):
+        self.script.write_text(
+            "from typing import Literal\n"
+            "def quote(n: int | None = 7, text: str | None = 'abc', "
+            "enabled: bool | None = True, scale: float | None = 1.5, "
+            "mode: Literal['short', 'long'] | None = 'short'):\n"
+            "    return [n, text, enabled, scale, mode]\n"
+        )
+        adapters = "ALL" if ALL else "python cli http"
+        for label, values, expected in (
+            ("Default", [""] * 5, [7, "abc", True, 1.5, "short"]),
+            ("Null", ["null"] * 5, [None] * 5),
+            (
+                "Set",
+                ["0", '"de_DE"', "false", "2", '"long"'],
+                [0, "de_DE", False, 2, "long"],
+            ),
+        ):
+            lines = [
+                "SUITE " + label,
+                *values,
+                json.dumps(expected),
+                adapters,
+                "",
+                SAVE,
+            ]
+            self.author("\n".join(lines))
+        self.author("OPEN Null\n\n" + SAVE)
+        default, null, supplied = json.loads(self.fixture.read_text())["cases"]
+        self.assertEqual(default["inputs"], {})
+        self.assertEqual(null["inputs"], dict.fromkeys(supplied["inputs"]))
+        self.assertIn(f"{21 if ALL else 9} passed, 0 failed", self.replay())
+
+    def test_unsupported_parameter_before_values_and_invalid_choices(self):
+        self.script.write_text("def quote(n: int, payload: bytes): pass\n")
+        output = self.author("SUITE Demo\n", 2)
+        self.assertIn("'payload'", output)
+        self.assertNotIn("'n' ('int')", output)
+        self.script.write_text(
+            "from typing import Literal\n"
+            "def quote(n: int | None, mode: Literal['a', 'b']): pass\n"
+        )
+        for n, mode, key in (
+            ("true", '"a"', "n"),
+            ("1", '"c"', "mode"),
+            ("1", "null", "mode"),
+        ):
+            output = self.author(f"SUITE Demo\n{n}\n{mode}\n0\nALL\nRUN\n" + SAVE, 2)
+            self.assertIn(f"Match '{key}'", output)
+            self.assertNotIn("Trust this", output)
+        self.assertFalse(self.fixture.exists())
+
+    def test_currency_spacing_is_exact_and_still_screened(self):
+        self.script.write_text('def quote(n: str): return n + "\\u00a0€"\n')
+        for unsafe in ("Bearer\u00a0CANARY", "1\u200b€"):
+            self.author(f'SUITE Demo\n"1"\n{json.dumps(unsafe)}\n\nRUN\n' + SAVE, 2)
+        self.author('SUITE Demo\n"1"\n"1\\u00a0€"\n\n\n' + SAVE)
+        self.assertIn("3 passed, 0 failed", self.replay())
+        self.script.write_text('def quote(n: str): return n + " €"\n')
+        self.assertIn("3 failed", self.replay(status=1))
