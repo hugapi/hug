@@ -10,14 +10,16 @@ import 'projection.dart' show Data, Request;
 const _desktop = 'flutter_native';
 const _web = 'flutter_web';
 
-/// Only the verified writer in this exact saved call is addressable. The
+/// Resolve a saved section at exactly one use. The
 /// definition remains separate from the page tree used for source edits.
-({Data form, List<int> relative, String section})? placedWriter(
+({Data root, String section})? placedSection(
   Data doc,
   Data call,
   List<int> path,
 ) {
-  if (call['kind'] != 'form_section' || doc['page_parameter'] != null)
+  final kind = call['kind'];
+  if (!const {'section', 'table_section', 'form_section'}.contains(kind) ||
+      doc['page_parameter'] != null)
     return null;
   final name = call['properties']?['section']?['value'];
   if (name is! String) return null;
@@ -25,9 +27,9 @@ const _web = 'flutter_web';
       .cast<Data>()
       .where((s) => s['name'] == name)
       .singleOrNull;
-  final writer = section?['writer'];
+
   if (section == null ||
-      writer is! Data ||
+      section['root'] is! Data ||
       (section['uses'] as List? ?? const [])
               .where(
                 (use) =>
@@ -37,36 +39,51 @@ const _web = 'flutter_web';
               .length !=
           1)
     return null;
-  if (writer['node'] case [final int index]) {
+  final Data root = section['root'];
+  if (kind == 'section') {
+    if (section['reader'] != null || section['writer'] != null) return null;
+    return (root: root, section: name);
+  }
+  final form = kind == 'form_section';
+  final role = form ? 'form' : 'table';
+  final control = section[form ? 'writer' : 'reader'];
+  if (control is! Data || section[form ? 'reader' : 'writer'] != null)
+    return null;
+  if (control['node'] case [final int index]) {
     final children = section['root']?['children'];
-    if (children is! List || index < 0 || index >= children.length) return null;
+    if (children is! List ||
+        root['kind'] != 'column' ||
+        index != 1 ||
+        children.length != 2 ||
+        children.first['kind'] != 'heading')
+      return null;
     final node = children[index];
     final key = node?['properties']?['key']?['value'];
     if (key is! String || key.isEmpty) return null;
     if (doc['actor'] != null) {
       final controls = (doc['controls'] as List? ?? const []).cast<Data>();
       if (!controls.any(
-        (control) =>
-            control['kind'] == 'form' &&
-            listEquals(control['node'] as List?, [...path, index]) &&
+        (fact) =>
+            fact['kind'] == role &&
+            listEquals(fact['node'] as List?, [...path, index]) &&
             const [
               'target',
               'path',
               'line',
               'receives_actor',
-            ].every((k) => control[k] == writer[k]),
+            ].every((k) => fact[k] == control[k]),
       ))
         return null;
-    } else if (writer['receives_actor'] != false) {
+    } else if (control['receives_actor'] != false) {
       return null;
     }
     if (node is! Data ||
-        node['kind'] != 'form' ||
+        node['kind'] != role ||
         node['library_target'] != null ||
-        writer['target'] is! String ||
-        node['target'] != writer['target'])
+        control['target'] is! String ||
+        node['target'] != control['target'])
       return null;
-    return (form: node, relative: [index], section: name);
+    return (root: root, section: name);
   }
   return null;
 }
@@ -334,13 +351,16 @@ class _Selection {
     final path = parts.first.split('.').skip(1).map(int.parse).toList();
     String? section;
     for (final (depth, index) in path.indexed) {
-      if (node['kind'] == 'form_section') {
-        final placed = placedWriter(doc, node, path.sublist(0, depth));
-        if (placed == null || !listEquals(placed.relative, path.sublist(depth)))
-          return false;
+      if (const {
+        'section',
+        'form_section',
+        'table_section',
+      }.contains(node['kind'])) {
+        if (section != null) return false;
+        final placed = placedSection(doc, node, path.sublist(0, depth));
+        if (placed == null) return false;
         section = placed.section;
-        node = placed.form;
-        break;
+        node = placed.root;
       }
       final children = node['children'];
       if (children is! List || index < 0 || index >= children.length)

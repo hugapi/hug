@@ -121,7 +121,7 @@ class _Canvas extends StatelessWidget {
   const _Canvas(
     this.doc, {
     this.run,
-    this.sectionForm,
+    this.sectionRoot,
     this.catalog,
     this.edit,
     this.connections,
@@ -133,7 +133,7 @@ class _Canvas extends StatelessWidget {
   final Data? catalog;
   final _EditPage? edit;
   final Widget Function(String?)? run;
-  final Widget? Function(_Layer)? sectionForm;
+  final String? sectionRoot;
   bool get editable =>
       doc['page_parameter'] == null &&
       edit != null &&
@@ -362,7 +362,8 @@ class _Canvas extends StatelessWidget {
     final actions = <Widget>[
       if ((formKey == null || layer.path.isEmpty) &&
           run != null &&
-          (doc['page_parameter'] == null ||
+          sectionRoot != _address(layer.path) &&
+          ((sectionRoot == null && doc['page_parameter'] == null) ||
               layer.path.isEmpty ||
               connections?.placements.containsKey(_address(layer.path)) ==
                   true) &&
@@ -489,7 +490,8 @@ class _Canvas extends StatelessWidget {
         child: Column(
           crossAxisAlignment: CrossAxisAlignment.stretch,
           children: [
-            if (connections?.header(layer) case final Widget header) header,
+            if (sectionRoot != _address(layer.path))
+              if (connections?.header(layer) case final Widget header) header,
             if (section != null)
               _placedSection(layer, section)
             else if (_group(node)) ...[
@@ -514,7 +516,7 @@ class _Canvas extends StatelessWidget {
               )
             else if (kind == 'form') ...[
               if (formKey == null)
-                sectionForm?.call(layer) ?? _form(layer)
+                _form(layer)
               else
                 _FocusedForm(key: formKey, layer: layer, canvas: this),
               if (node['binding'] != null)
@@ -601,9 +603,6 @@ class _Canvas extends StatelessWidget {
       );
     }
 
-    final writer = run == null || connections == null
-        ? null
-        : placedWriter(doc, call, layer.path);
     final uses = _items(definition['uses']);
     final projected = definition['root'] is Data
         ? _projectSection(call, definition['root'])
@@ -631,19 +630,10 @@ class _Canvas extends StatelessWidget {
             {
               'page': {'root': projected},
             },
-            sectionForm: (child) {
-              if (writer == null ||
-                  _address(child.path) != _address(writer.relative) ||
-                  !_supportsFormFocus(child.node))
-                return null;
-              final path = [...layer.path, ...child.path];
-              return _FocusedForm(
-                key: connections!.formKeys[_address(path)],
-                layer: (node: child.node, path: path),
-                canvas: this,
-              );
-            },
-          )._layer((node: projected, path: <int>[])),
+            sectionRoot: _address(layer.path),
+            run: run,
+            connections: connections,
+          )._layer((node: projected, path: layer.path)),
       ],
     );
   }

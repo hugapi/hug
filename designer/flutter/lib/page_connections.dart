@@ -31,12 +31,30 @@ class _PageConnections {
         _anchors[address] = GlobalKey();
         if (_supportsFormFocus(node)) {
           _registerForm(layer);
-        } else if (placedWriter(doc, node, layer.path) case final writer?) {
-          if (_supportsFormFocus(writer.form)) {
-            _registerForm((
-              node: writer.form,
-              path: [...layer.path, ...writer.relative],
-            ), section: writer.section);
+        } else if (placedSection(doc, node, layer.path) case final placed?) {
+          final root = _projectSection(node, placed.root);
+          for (final child in _layers(root)) {
+            if (child.path.isEmpty) continue;
+            final item = (
+              node: child.node,
+              path: [...layer.path, ...child.path],
+            );
+            if (_supportsFormFocus(child.node)) {
+              _registerForm(item, section: placed.section);
+            } else if (const {
+                  'row',
+                  'column',
+                  'text',
+                  'heading',
+                  'link',
+                  'image',
+                  'table',
+                }.contains(child.node['kind']) &&
+                _selectable(child.node)) {
+              final at = _address(item.path);
+              placements[at] = '${placed.section} › ${_name(item)}';
+              _anchors[at] = GlobalKey();
+            }
           }
         }
       }

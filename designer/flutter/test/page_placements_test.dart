@@ -181,22 +181,22 @@ void main() {
     },
   );
   testWidgets(
-    'Shared section selects only its call and form click cannot submit',
+    'Shared section selects its placed heading and form click cannot submit',
     (t) async {
       final calls = await open(t);
       await pick(t, find.text('Submit example').last);
       expect(find.text('Selected · form submit · 0.3'), findsOneWidget);
       await pick(t, find.text('Tools').first);
-      expect(find.text('Selected · section intro · 0.1'), findsOneWidget);
+      expect(find.text('Selected · intro › heading · 0.1.1'), findsOneWidget);
       await tap(t, 'Select layer');
       expect(find.text('section intro · 0.1'), findsOneWidget);
-      expect(find.textContaining('0.1.0'), findsNothing);
+      expect(find.text('intro › text · 0.1.0'), findsOneWidget);
       expect(find.textContaining('opaque'), findsNothing);
       await t.sendKeyEvent(LogicalKeyboardKey.escape);
       await t.pumpAndSettle();
       await tap(t, 'Show in page');
       expect(
-        Focus.of(t.element(find.text('section intro · 0.1'))).hasPrimaryFocus,
+        Focus.of(t.element(find.text('heading · 0.1.1'))).hasPrimaryFocus,
         isTrue,
       );
       expect(calls, ['actors', 'open']);

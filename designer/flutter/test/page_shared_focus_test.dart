@@ -12,6 +12,12 @@ Data saved() {
   final page = doc('form_section', false);
   final definition = page['sections'].first;
   page['actor'] = actor;
+  definition['root']['children'][0] = {
+    'kind': 'heading',
+    'properties': {
+      'parameter': {'value': 'title'},
+    },
+  };
   definition['writer'] = {
     'node': [1],
     'target': 'add',
@@ -64,6 +70,46 @@ Future<Session> open(WidgetTester t, Data page) async {
 }
 
 void main() {
+  testWidgets('Review keyed table and heading at the guarded use', (t) async {
+    final page = saved();
+    final definition = page['sections'].first;
+    definition['reader'] = definition.remove('writer');
+    definition['root']['children'][1]['kind'] = 'table';
+    page['page']['root']['children'][1]['kind'] = 'table_section';
+    page['controls'].first['kind'] = 'table';
+    final s = await open(t, page);
+    for (final (index, kind) in [(0, 'heading'), (1, 'table')]) {
+      final path = '0.1.$index';
+      s.review = {
+        'name': 'gallery',
+        'file': 'app.py',
+        'target': 3,
+        'kind': 'flutter_web',
+        'approval': 'once',
+        'sign_in': true,
+        'focus_node': path,
+        'route': '/',
+        'page_context': {
+          'actor': actor,
+          'revision': 'saved',
+          'opaque': false,
+          'focus': {
+            'kind': kind,
+            'target': index == 1 ? 'add' : null,
+            'binding': null,
+            'key': index == 1 ? 'entry' : null,
+            'section': 'intro',
+          },
+        },
+      };
+      await tap(t, 'Run from component $path');
+      await tap(t, 'Browser');
+      expect(s.calls.last['focus_node'], path);
+      expect(find.text('Trust and run'), findsOneWidget);
+      await tap(t, 'Cancel');
+    }
+  });
+
   testWidgets(
     'Comparison selects the shared input at this use without editing its definition',
     (t) async {
