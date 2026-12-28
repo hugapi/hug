@@ -98,6 +98,25 @@ Map<String, String> _destinations(Data doc) => {
       page['route']: "${page['name']} · ${page['route']}",
 };
 
+bool _shareable(Data doc, Data root) {
+  final routes = _items(doc['site_routes']);
+  final mounts = _names(doc['asset_prefixes']);
+  return _layers(root).every((layer) {
+    final node = layer.node;
+    final path = _property(node, 'path');
+    return switch (node['kind']) {
+      'text' || 'heading' => true,
+      'column' || 'row' => _items(node['children']).isNotEmpty,
+      'image' =>
+        path != null &&
+            _property(node, 'alt') != null &&
+            mounts.any((prefix) => path.startsWith('$prefix/')),
+      'link' => path != null && routes.any((route) => route['route'] == path),
+      _ => false,
+    };
+  });
+}
+
 class _Canvas extends StatelessWidget {
   const _Canvas(
     this.doc, {
@@ -372,7 +391,9 @@ class _Canvas extends StatelessWidget {
         ((kind == 'section' && section['partial'] != true) ||
             _items(section['parameters'])
                 .any((p) => _property(node, 'arg.${p["name"]}') != null))) {
-      action('edit_section', 'Edit shared section');
+      if (_SectionEdit(doc, layer).scopes.isNotEmpty) {
+        action('edit_section', 'Edit shared section');
+      }
       if (display &&
           doc['actor'] == null &&
           kind == 'section' &&
@@ -447,18 +468,11 @@ class _Canvas extends StatelessWidget {
         }
       }
       if (_group(node)) {
-        if (_items(doc['sections']).isNotEmpty)
+        if (_items(doc['sections']).any((item) => _availableSection(doc, item)))
           action('insert_section', 'Insert shared section');
         if (layer.path.isNotEmpty &&
             doc['actor'] == null &&
-            _layers(node).every(
-              (l) => const [
-                'row',
-                'column',
-                'text',
-                'heading',
-              ].contains(l.node['kind']),
-            )) {
+            _shareable(doc, node)) {
           action('extract_section', 'Create shared section');
         }
       }
@@ -610,6 +624,8 @@ class _Canvas extends StatelessWidget {
             ),
             children: [for (final use in uses) destination(use)],
           ),
+        if (routes != null && projected != null)
+          ...routes!.sharedLinks(definition, _address(layer.path)),
         if (projected != null)
           _Canvas(
             {

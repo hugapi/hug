@@ -69,13 +69,24 @@ class _Visit {
             edge['name'] == from.name &&
             edge['route'] == from.route &&
             edge['kind'] == kind &&
-            edge['node'] == address,
+            edge['node'] == address &&
+            edge['section'] == section,
       );
       return edges.length == 1;
     }
     return _layers(doc['page']['root']).any((layer) {
       if (_address(layer.path) != address) return false;
       final node = layer.node;
+      if (kind == 'section_link') {
+        if (node['kind'] != 'section' || _property(node, 'section') != section)
+          return false;
+        return _items(doc['sections']).any(
+          (s) =>
+              s['name'] == section &&
+              s['root'] is Data &&
+              _sectionPaths(s['root']).contains(from.route),
+        );
+      }
       if (section != null) {
         return node['kind'] == kind && _property(node, 'section') == section;
       }
@@ -84,6 +95,12 @@ class _Visit {
     });
   }
 }
+
+Set<String> _sectionPaths(Data root) => {
+  for (final layer in _layers(root))
+    if (layer.node['kind'] == 'link')
+      if (_property(layer.node, 'path') case final String path) path,
+};
 
 class _PageRoutes {
   const _PageRoutes(
@@ -136,7 +153,7 @@ class _PageRoutes {
       revision: revision,
       kind: kind,
       address: address,
-      forward: source == null && section == null,
+      forward: source == null && (section == null || kind == 'section_link'),
       section: section,
     );
   }
@@ -327,16 +344,37 @@ class _PageRoutes {
     );
   }
 
+  Iterable<Widget> sharedLinks(Data definition, String address) sync* {
+    for (final path in _sectionPaths(definition['root'])) {
+      final visit = _visit(
+        path,
+        'section_link',
+        address,
+        section: definition['name'],
+      );
+      if (visit != null) {
+        yield TextButton.icon(
+          onPressed: () => follow(visit),
+          icon: const Icon(Icons.arrow_forward),
+          label: Text('Design ${visit.name} · $path'),
+        );
+      }
+    }
+  }
+
   Iterable<Widget> incoming() sync* {
     for (final edge in _items(doc['incoming_navigation'])) {
       final action = edge['kind'];
-      if (action != 'link' && action != 'success') continue;
+      final shared = action == 'section_link';
+      if (shared && edge['section'] is! String) continue;
+      if (!shared && action != 'link' && action != 'success') continue;
       if (edge['name'] is! String || edge['node'] is! String) continue;
       final visit = _visit(
         edge['route'],
         action,
         edge['node'],
         source: edge['name'],
+        section: shared ? edge['section'] : null,
       );
       if (visit == null) continue;
       yield Align(
@@ -344,7 +382,11 @@ class _PageRoutes {
         child: TextButton.icon(
           onPressed: () => follow(visit),
           icon: const Icon(Icons.arrow_back),
-          label: Text('Show $action from ${visit.name} · ${visit.node}'),
+          label: Text(
+            shared
+                ? 'Show link in ${visit.section} from ${visit.name} · ${visit.node}'
+                : 'Show $action from ${visit.name} · ${visit.node}',
+          ),
         ),
       );
     }

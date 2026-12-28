@@ -296,6 +296,41 @@ fn link_destinations<'a>(root: &'a Component, paths: &mut BTreeSet<&'a str>) {
     }
 }
 
+// A call is a leaf. Revisit its definition in the same snapshot
+// before trusting links in a copied parent or detached use.
+fn placement_links<'a>(
+    root: &'a hug_source::LayoutNode,
+    sections: &'a [hug_source::Section],
+    destinations: &mut BTreeSet<&'a str>,
+) -> Result<(), String> {
+    let mut todo = vec![root];
+    while let Some(node) = todo.pop() {
+        match node.kind.as_str() {
+            "section" => {
+                let name = &node.properties.get("section").ok_or(CHECK)?.value;
+                let shared = sections.iter().find(|s| s.name == *name).ok_or(CHECK)?;
+                placement_links(&shared.root, &[], destinations)?;
+            }
+            "link" => {
+                destinations.insert(&node.properties.get("path").ok_or(CHECK)?.value);
+            }
+            _ => todo.extend(&node.children),
+        }
+    }
+    Ok(())
+}
+
+fn visible_links(node: &Value, routes: &BTreeSet<String>) -> bool {
+    if node["kind"] == "link" {
+        return node["properties"]["path"]["value"]
+            .as_str()
+            .is_some_and(|path| routes.contains(path));
+    }
+    node["children"]
+        .as_array()
+        .is_none_or(|items| items.iter().all(|child| visible_links(child, routes)))
+}
+
 fn guarded(
     files: &Workspace,
     path: &str,
@@ -529,9 +564,6 @@ impl<'a> CopyReview<'a> {
         while let Some(node) = pending.pop() {
             let props = &node.properties;
             match node.kind.as_str() {
-                "link" => {
-                    destinations.insert(props.get("path").ok_or(CHECK)?.value.as_str());
-                }
                 "section" | "table_section" | "form_section" => {
                     if !sections.contains(&props.get("section").ok_or(CHECK)?.value) {
                         return Err("Open the full module to copy a shared section.".into());
@@ -647,13 +679,25 @@ impl Project {
                 .get_mut("incoming_navigation")
                 .and_then(Value::as_array_mut)
             {
-                incoming.retain(in_scope);
+                let helpers = self.visible_sections(&target)?;
+                incoming.retain(|edge| {
+                    in_scope(edge)
+                        && edge
+                            .get("section")
+                            .is_none_or(|s| s.as_str().is_some_and(|name| helpers.contains(name)))
+                });
             }
             if restricted && document.get("website").is_some() {
                 document.as_object_mut().unwrap().remove("website");
                 document["website_error"] = json!(super::website::SCOPE);
             }
         }
+        let routes = document["site_routes"]
+            .as_array()
+            .into_iter()
+            .flatten()
+            .filter_map(|row| row["route"].as_str().map(str::to_owned))
+            .collect();
         if let Some(sections) = document.get_mut("sections").and_then(Value::as_array_mut) {
             let visible = self.visible_sections(&target)?;
             let pages = self.visible_pages(&target)?;
@@ -661,6 +705,7 @@ impl Project {
                 s["name"]
                     .as_str()
                     .is_some_and(|name| visible.contains(name))
+                    && visible_links(&s["root"], &routes)
             });
             for section in sections {
                 if let Some(uses) = section.get_mut("uses").and_then(Value::as_array_mut) {
@@ -793,6 +838,7 @@ impl Project {
                         source = source.children.get(index).ok_or(CHECK)?;
                     }
                 }
+                placement_links(source, &catalog.sections, &mut destinations)?;
                 copy.inspect(
                     source,
                     &files[path],
@@ -800,6 +846,26 @@ impl Project {
                     matches!(op, Operation::CopyComponent { .. }),
                     &mut destinations,
                 )?;
+            }
+            Operation::Route { .. } => {
+                placement_links(&layout.root, &catalog.sections, &mut destinations)?;
+            }
+            Operation::InsertSection { section, .. }
+            | Operation::SetSectionText { section, .. }
+            | Operation::ParameterizeSection { section, .. } => {
+                if let Some(shared) = catalog.sections.iter().find(|s| s.name == *section) {
+                    placement_links(&shared.root, &[], &mut destinations)?;
+                }
+            }
+            Operation::ExtractSection { path, .. }
+            | Operation::DetachSection { path }
+            | Operation::SetSectionArgument { path, .. }
+            | Operation::MoveComponent { path, .. } => {
+                let mut source = &layout.root;
+                for &index in path {
+                    source = source.children.get(index).ok_or(CHECK)?;
+                }
+                placement_links(source, &catalog.sections, &mut destinations)?;
             }
             Operation::Insert { component, .. } => link_destinations(component, &mut destinations),
             Operation::Attach { intent, .. } => {
@@ -1481,6 +1547,33 @@ def home():
 
     fn insert(name: &str) -> Value {
         json!({"kind":"insert","parent":[0],"index":1,"component":{"kind":"column","children":[form(name)]}})
+    }
+
+    #[test]
+    fn link_in_a_section_checks_the_destination_before_insertion_or_extraction() {
+        let text = r#"import hug
+
+def menu():
+    return hug.column(hug.link("Book", "/books/7"))
+
+@hug.page("/")
+def home():
+    return hug.column(hug.column(hug.link("Book", "/books/7")))
+
+@hug.page("/books/7")
+def book():
+    return hug.column(hug.text("Book"))
+"#;
+        let overlap =
+            format!("{text}\n@hug.get('/books/{{number}}')\ndef api(number: int): return number\n");
+        for op in [
+            json!({"kind":"insert_section","parent":[],"index":1,"section":"menu"}),
+            json!({"kind":"extract_section","path":[0],"name":"actions"}),
+        ] {
+            review(text, false, op.clone()).unwrap();
+            assert!(review(text, true, op.clone()).is_err());
+            assert!(review(&overlap, false, op).is_err());
+        }
     }
 
     #[test]

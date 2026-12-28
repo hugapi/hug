@@ -1,5 +1,35 @@
 part of 'pages.dart';
 
+bool _availableSection(Data doc, Data section) =>
+    section['reader'] != null ||
+    section['writer'] != null ||
+    section['root'] == null ||
+    _shareable(doc, section['root']);
+
+Iterable<Widget> _sectionMedia(Data doc, Data root) sync* {
+  for (final layer in _layers(root)) {
+    final node = layer.node;
+    final path = _property(node, 'path');
+    if (node['kind'] == 'image' && path != null) {
+      final alt = _property(node, 'alt') ?? '';
+      yield Text(
+        'Image · ${alt.isEmpty ? "Decorative" : alt} · $path · Not loaded',
+      );
+      if (!path.toLowerCase().endsWith('.png')) {
+        yield const Text(
+          'Flutter apps require PNG. Other image formats are for HTML.',
+        );
+      }
+    } else if (node['kind'] == 'link' && path != null) {
+      final guarded = _items(doc['site_routes'])
+          .any((item) => item['route'] == path && item['guarded'] == true);
+      yield Text('Link · ${_property(node, "label")} · $path');
+      if (guarded)
+        yield const Text('The destination checks access independently.');
+    }
+  }
+}
+
 extension _Settings on _EditorState {
   List<Widget> settings() {
     if (d.kind == 'page_style') {
@@ -81,6 +111,7 @@ extension _Settings on _EditorState {
           const Text(
             'Replace this group with a call to a new public helper in the same file. Its shared definition stays in Python.',
           ),
+          ..._sectionMedia(d.doc!, node),
           input('Section function name', d.text, (s) => d.text = s),
         ],
         'insert_section' => shared(),
@@ -227,7 +258,8 @@ extension _Settings on _EditorState {
   }
 
   List<Widget> shared() {
-    final sections = _items(d.doc!['sections']);
+    final sections = _items(d.doc!['sections'])
+        .where((item) => _availableSection(d.doc!, item));
     return [
       position(),
       _pick<String>(
@@ -243,6 +275,8 @@ extension _Settings on _EditorState {
         }),
       ),
       if (d.section != null) ...[
+        if (d.section!['root'] case final Data root)
+          ..._sectionMedia(d.doc!, root),
         for (final role in ['writer', 'reader'])
           if (d.section![role] != null)
             Text(

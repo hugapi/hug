@@ -190,6 +190,34 @@ rules={wide={accent="#123456"}}
     }
 
     #[test]
+    fn incoming_links_in_shared_groups_point_to_the_exact_caller() {
+        let dir = tempfile::tempdir().unwrap();
+        let file = dir.path().canonicalize().unwrap().join("site_app.py");
+        let source = r#"import hug
+def menu():
+    return hug.column(hug.link("One", "/archive"), hug.link("Two", "/archive"))
+
+@hug.page("/")
+def home(): return hug.row(menu(), hug.column(menu()))
+
+@hug.page("/archive")
+def archive(): return hug.text("History")
+"#;
+        std::fs::write(&file, source).unwrap();
+        assert_eq!(
+            incoming(&Project::file(&file).unwrap()),
+            serde_json::json!([
+                {"name":"home","route":"/","node":"0.0","kind":"section_link","section":"menu"},
+                {"name":"home","route":"/","node":"0.1.0","kind":"section_link","section":"menu"}
+            ])
+        );
+        assert_eq!(
+            incoming(&Project::one(&file, "archive").unwrap()),
+            serde_json::json!([])
+        );
+    }
+
+    #[test]
     fn incoming_navigation_excludes_opaque_guarded_and_overlapping_routes() {
         use serde_json::json;
         let dir = tempfile::tempdir().unwrap();

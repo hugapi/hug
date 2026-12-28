@@ -129,6 +129,79 @@ Future<List<Data>> open(
 }
 
 void main() {
+  testWidgets('Share a mounted image and fixed link only with verified scope', (
+    t,
+  ) async {
+    final photo = <String, dynamic>{
+      'kind': 'image',
+      'properties': {
+        'path': {'value': '/art/map.png'},
+        'alt': {'value': 'Workshop plan'},
+      },
+    };
+    final link = <String, dynamic>{
+      'kind': 'link',
+      'properties': {
+        'path': {'value': '/loans'},
+        'label': {'value': 'Loans'},
+      },
+    };
+    final root = <String, dynamic>{
+      'kind': 'column',
+      'children': [photo, link],
+    };
+    for (final good in [false, true]) {
+      final page = doc('section', false);
+      page.remove('readonly');
+      page.remove('shared');
+      page.remove('sections');
+      page['page']['root']['children'] = [root];
+      page['site_routes'] = [
+        {'route': '/loans', 'name': 'loans', 'guarded': true},
+      ];
+      page['asset_prefixes'] = [good ? '/art' : '/ar'];
+      await t.pumpWidget(
+        MaterialApp(
+          key: ValueKey(good),
+          home: Builder(
+            builder: (context) => Scaffold(
+              body: TextButton(
+                onPressed: () => editPages(
+                  context,
+                  (message) async => switch (message['op']) {
+                    'actors' => project,
+                    'open' => page,
+                    _ => throw StateError('Preview requested ${message["op"]}'),
+                  },
+                  project,
+                  target: 3,
+                ),
+                child: const Text('Open'),
+              ),
+            ),
+          ),
+        ),
+      );
+      await tap(t, 'Open');
+      expect(
+        find.text('Create shared section'),
+        good ? findsOneWidget : findsNothing,
+      );
+      if (good) {
+        await tap(t, 'Create shared section');
+        expect(find.text('Link · Loans · /loans'), findsOneWidget);
+        expect(
+          find.text('Image · Workshop plan · /art/map.png · Not loaded'),
+          findsOneWidget,
+        );
+        expect(
+          find.text('The destination checks access independently.'),
+          findsOneWidget,
+        );
+      }
+    }
+  });
+
   testWidgets(
     'Detach previews the resolved placement and leaves the helper alone',
     (t) async {

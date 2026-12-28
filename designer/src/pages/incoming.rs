@@ -1,4 +1,4 @@
-//! Direct incoming placements in the same snapshot. The editor further
+//! Direct and shared incoming placements in the same snapshot. The editor further
 //! restricts both these facts and site routes to the current launch scope.
 use hug_author::SiteRoute;
 use hug_source::{LayoutNode, PageLayout, TableSectionCatalog};
@@ -49,7 +49,35 @@ pub(super) fn navigation(
             visit(&mut links, &page.root, "0", &page.name, route, destination);
         }
     }
+    // Repeated links within one call share one jump to that placement.
+    for helper in &catalog.sections {
+        if !links_to(&helper.root, destination) {
+            continue;
+        }
+        for placement in &helper.uses {
+            let name = placement.page.as_str();
+            if let Some(&route) = public.get(name) {
+                let mut address = String::from("0");
+                for index in &placement.path {
+                    address.push_str(&format!(".{index}"));
+                }
+                links.push(json!({"name":name,"route":route,"kind":"section_link","node":address,"section":helper.name}));
+            }
+        }
+    }
     Value::Array(links)
+}
+
+fn links_to(node: &LayoutNode, destination: &str) -> bool {
+    (node.kind == "link"
+        && node
+            .properties
+            .get("path")
+            .is_some_and(|p| p.value == destination))
+        || node
+            .children
+            .iter()
+            .any(|child| links_to(child, destination))
 }
 
 fn visit(
