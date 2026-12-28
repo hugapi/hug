@@ -129,6 +129,14 @@ def sandbox(launcher, projects, *, scenario="interrupt", chromium=None):
         "collection_bind",
     }:
         mounts.extend(["--ro-bind", HERE / script, f"/trial/{script}"])
+    if scenario == "decorative":
+        mounts.extend(
+            [
+                "--ro-bind",
+                HERE / "fixtures/linked_style.toml",
+                "/trial/linked_style.toml",
+            ]
+        )
     if scenario == "repeat_moves":
         mounts.extend(
             ["--ro-bind", HERE / "fixtures/linked_tabs.toml", "/trial/linked_tabs.toml"]

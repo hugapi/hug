@@ -1,0 +1,13 @@
+[modules."activities.py"]
+layout = "stack"
+
+[visual."activities.py"]
+version = 1
+# Only the copy changes accent.
+blocks = [
+  {id="main", kind="column", label="Main", style={shared={scale=125, spacing=24, accent="#225E98"}, narrow={scale=150, spacing=8}}, children=[
+    {id="start", kind="heading", text="Shelves"},
+    {id="end", kind="heading", text="Returns"},
+  ]},
+  {id="annex", kind="reuse", target="main", label="Annex", style={shared={accent="#6747A6"}}},
+]

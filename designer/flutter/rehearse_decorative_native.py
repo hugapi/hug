@@ -231,6 +231,67 @@ def desktop(launcher):
             assert child.wait(timeout=10) == 0
         assert set(root.iterdir()) == {source, layout}
         assert source.read_bytes() == data and layout.read_bytes() == REPEATED
+
+        linked = (HERE / "linked_style.toml").read_bytes()
+        layout.write_bytes(linked)
+        os.chdir(root)
+        with running(launcher, "hug", "design", ".") as child:
+            os.chdir(tmp)
+            ui = controls("com.example.hug_studio_flutter")
+            ui.tap("button", "Select Annex")
+            time.sleep(0.4)
+            for index, scale, spacing, target in (
+                (1, 125, 24, "shared"),
+                (2, 150, 8, "narrow"),
+            ):
+                ui.tap("button", f"Preview {index} style sources")
+                wait(
+                    lambda: "Copy Annex (layer annex) · shared" in names(),
+                    "Copy accent",
+                )
+                summary = names()
+                for phrase in (
+                    f"Text size · {scale}%",
+                    f"Spacing · {spacing} px",
+                    f"Original Main (layer main) · {target}",
+                    "Inherits #225E98 from Original Main (layer main) · shared",
+                ):
+                    assert phrase in summary, (phrase, summary[-1100:])
+                ui.tap("button", "Close")
+                time.sleep(0.45)
+            ui.tap("panel", "annex · Shared")
+            time.sleep(0.4)
+            ui.tap("button", "Reset accent")
+            wait(
+                lambda: ui.find("button", "Review changes").get_n_actions(),
+                "Reset copy accent",
+            )
+            ui.tap("button", "Undo")
+            wait(
+                lambda: not ui.find("button", "Review changes").get_n_actions(),
+                "Restored copy accent",
+            )
+            time.sleep(0.4)
+            close_window(next(ui.nodes()).get_process_id())
+            assert child.wait(timeout=10) == 0
+        assert set(root.iterdir()) == {source, layout}
+        assert source.read_bytes() == data and layout.read_bytes() == linked
+        (project / layout.name).write_bytes(linked)
+        os.chdir(project)
+        with running(launcher.with_name("app-only"), "hug", "ui", source.name) as child:
+            os.chdir(tmp)
+            ui = controls("org.hugapi.hug_flutter")
+            wait(lambda: spoken().count("Returns") == 2, "Two linked columns")
+            headings = [
+                n.get_name()
+                for n in ui.nodes()
+                if n.get_role_name() == "heading"
+                and n.get_name() in ("Shelves", "Returns")
+            ]
+            assert headings == ["Shelves", "Returns"] * 2, headings
+            close_window(next(ui.nodes()).get_process_id())
+            assert child.wait(timeout=10) == 0
+        print("Native linked spacing and scale survived a copy accent, reset and undo.")
     print(
         "Native repeated layer labels, decorative handles, shared outline sample, focused label, undo, reviewed redo and two independent app announcements passed."
     )

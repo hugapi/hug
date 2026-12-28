@@ -332,6 +332,9 @@ before saving.
 - [x] Check package and module style history in a project with duplicate
   function names. Distinguish two identically named containers with the
   same spacing on both installed editor hosts.
+- [x] On a linked group, change one style property, reset it and
+  detach without losing the original's shared or narrow styles.
+  See the linked placement exercise below.
 - [ ] Trace each inherited value from project through package, module,
   page, nested placement and target. Check ties, authored precedence,
   parent edits and individual resets. Verify intentional differences in
@@ -2425,3 +2428,50 @@ a normal Playwright pointer click on the page selector, matching the
 browser-only exercise. Focus stayed on the intended field or action
 without a submission. These were independently reviewed launches.
 They do not cover navigating between guarded pages within one session.
+
+### Linked placement styles (dk through dm)
+
+To try it, link a second copy of a styled column. Select the copy and
+change only **Accent** under **Style**. Open **Style sources** for each
+preview. The copy supplies the accent. The original still controls text
+size and spacing. Change the original to update both columns. Use **Reset
+accent** to follow its accent again. **Detach copy** gives the new column
+its own rules, including rules for widths that are currently off screen.
+
+A linked placement and its original contribute to one style layer.
+Specific targets beat general ones. The copy wins for the same property
+on the same target. Two different overlapping targets of equal specificity
+cannot set the same property. Validate the combined rules when changing
+either end of the link. Save only local changes until detachment.
+Pair studio with the corresponding core and renderer. Older versions can
+replace the entire style when a copy declares one property.
+
+The independent code review checked the cascade across Rust, Python and
+Dart. The installed exercise uses `flutter/fixtures/linked_style.toml`
+and a disposable module with an import marker. The original has 125% text
+and 24 px spacing, changing to 150% and 8 px below 600 logical pixels.
+The copy changes only the accent. Studio review leaves Python untouched.
+
+```sh
+python -IB flutter/rehearse_linked_style.py "$studio" --app-launcher "$runtime"
+python -IB flutter/rehearse_decorative_native.py "$studio"
+```
+
+With studio 5418a4f5 (wheel aa49383b), core e763fe8d and renderer
+163e5302 in isolated Linux installs, 444 studio Flutter tests, analysis
+and 14 installed host checks passed. Both editors traced both original
+styles and the copy's accent. Linux AT-SPI could activate the named
+reset button and undo the change. Previously the tooltip left the
+button unnamed on Linux. Applying both labels in Chromium broke exact
+name lookup. All inspector reset icons now use the platform's accessible
+name once.
+
+Chromium changed and reset the narrow text size, changed the original
+to 100%, saved, reopened and detached. The saved copy had just an accent
+before detachment. The independent web app kept both columns aligned
+at 390, 1100, 599, 600 and 390 px. The wide headings changed from
+45 to 36 px and the narrow ones stayed at 54 px. Both gaps survived.
+No additional POST occurred on resize. The independent Linux app
+announced both pairs of headings in order. Native heading bounds timed
+out through AT-SPI, so pixel measurements cover Chromium only. These
+development builds did not replace the private beta or laptop installer.
