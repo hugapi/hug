@@ -195,13 +195,14 @@ if [ "$#" -gt 0 ]; then
 fi
 case "$mode" in
     web) exec {hug} web --html "$@" {shlex.quote(target)} ;;
-    ui|run) exec {hug} "$mode" {shlex.quote(target)} "$@" ;;
+    flutter-web) exec {hug} web "$@" {shlex.quote(target)} ;;
+    ui|tui|run) exec {hug} "$mode" {shlex.quote(target)} "$@" ;;
     test)
         if [ "$#" -ge 2 ] && [ "$1" = --example ]; then
             exec {hug} test {shlex.quote(target)} "$@"
         fi
         echo 'Use launch test --example NAME' >&2; exit 2 ;;
-    *) echo 'Use launch [web|ui|run] [arguments] or launch test --example NAME' >&2; exit 2 ;;
+    *) echo 'Use launch [web|flutter-web|ui|tui|run] [arguments] or launch test --example NAME' >&2; exit 2 ;;
 esac
 """
 
@@ -222,7 +223,7 @@ def _install(args):
                     {
                         "source": bundle,
                         "wheels_sha256": _standalone.inventory(wheels),
-                        "launch": "launch [web|run|ui]",
+                        "launch": "launch [web|flutter-web|ui|tui|run] or launch test --example NAME",
                     },
                     indent=2,
                 )

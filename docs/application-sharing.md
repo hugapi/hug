@@ -199,3 +199,15 @@ that every import will work. Incompatible wheels can fail at install time
 and missing dependencies can fail at launch. Check the recipient's Python,
 CPU, system libraries and wheel tags. The Linux rehearsal used x86-64
 CPython 3.12 and 3.15 on the same host. Other platforms remain unverified.
+
+## Choose a recipient interface
+
+With a new launcher, `./launch` opens the HTML app. Use `./launch tui`
+for the terminal, `./launch ui` for native Flutter or `./launch flutter-web`
+for Flutter in a browser. Both web modes accept `--no-open`. The selected
+application must support the interface. Terminal mode requires Python
+curses and an interactive terminal. Both Flutter modes require the matching
+renderer wheel in the recipient environment. To carry that wheel offline,
+add `--wheel "$WHEELS"/hug_flutter-*.whl` when building the standalone
+archive. Review its provenance and system requirements too. Existing
+installed launchers stay unchanged.

@@ -91,6 +91,28 @@ class Bundle(unittest.TestCase):
         self.command("install", bundle, "--to", destination, error="already exists")
         self.assertTrue(marker.exists())
 
+    def test_launcher_keeps_the_selected_target_across_local_clients(self):
+        from hug._bundle import _launcher
+
+        executable = self.root / "runtime" / "python"
+        executable.parent.mkdir()
+        client = executable.with_name("hug")
+        client.write_text('#!/bin/sh\nprintf "%s\\n" "$@"\n')
+        client.chmod(0o700)
+        launcher = self.receiver / "launch"
+        launcher.write_text(_launcher("sales file.py:quote", executable))
+        for mode, args in (
+            ("web", ["web", "--html", "--no-open", "sales file.py:quote"]),
+            ("flutter-web", ["web", "--no-open", "sales file.py:quote"]),
+            ("tui", ["tui", "sales file.py:quote"]),
+            ("ui", ["ui", "sales file.py:quote"]),
+        ):
+            options = ["--no-open"] if "web" in mode else []
+            actual = subprocess.check_output(
+                ["sh", launcher, mode, *options], text=True, timeout=5
+            )
+            self.assertEqual(actual.splitlines(), args)
+
     def test_selected_public_examples_replay_after_transfer(self):
         case = {
             "id": "Greeting",
