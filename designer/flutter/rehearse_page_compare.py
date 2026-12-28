@@ -8,7 +8,6 @@ from playwright.sync_api import expect, sync_playwright
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 from rehearse import button, enter, visit
-from rehearse_page_compare_native import RETIRE
 from rehearse_previews import choose, size
 from rehearse_visual import click, pick, safe
 
@@ -55,29 +54,6 @@ def recent(cursor=None, limit=2, *, _actor) -> hug.Page[Piece]:
     Path("read").touch()
     return hug.Page([Piece("private-example")])
 """
-
-
-def picker(root, browser, launcher):
-    root.mkdir()
-    (root / "retire.py").write_bytes(RETIRE)
-    with visit(
-        browser, root, [launcher, "hug", "design", "--web", "--no-open", "retire.py"]
-    ) as page:
-        page.set_viewport_size({"width": 1630, "height": 1560})
-        click(page, "Compare page sizes")
-        expect(button(page, "Close page preview")).to_be_enabled()
-        snapshot = safe(page)
-        assert snapshot.count("Destructive action") == 2 and "ID 10" not in snapshot, (
-            snapshot
-        )
-        for name in ("Choose Project", "Archive project"):
-            controls = button(page, name)
-            expect(controls).to_have_count(2)
-            for control in controls.all():
-                expect(control).to_be_disabled()
-    assert {file.name: file.read_bytes() for file in root.iterdir()} == {
-        "retire.py": RETIRE
-    }
 
 
 def trial(root, browser, launcher):
@@ -283,7 +259,6 @@ if __name__ == "__main__":
         browser = p.chromium.launch()
         try:
             trial(Path(directory), browser, Path(sys.argv[1]).resolve())
-            picker(Path(directory) / "archive", browser, Path(sys.argv[1]).resolve())
         finally:
             browser.close()
     print("Verified inert page comparison on protected drafts in installed web studio.")

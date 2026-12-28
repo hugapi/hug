@@ -65,6 +65,7 @@ def sandbox(launcher, projects, *, scenario="interrupt", chromium=None):
         "navigation": "rehearse_navigation_native.py",
         "section_routes": "rehearse_section_routes_native.py",
         "page_compare": "rehearse_page_compare_native.py",
+        "archive": "rehearse_archive.py",
         "page_styles": "rehearse_page_styles_native.py",
         "website": "rehearse_website_native.py",
         "page_run": "rehearse_page_run_native.py",
@@ -117,6 +118,7 @@ def sandbox(launcher, projects, *, scenario="interrupt", chromium=None):
         "navigation",
         "section_routes",
         "page_compare",
+        "archive",
         "page_styles",
         "website",
         "page_run",
@@ -132,6 +134,7 @@ def sandbox(launcher, projects, *, scenario="interrupt", chromium=None):
             ["--ro-bind", HERE / "fixtures/linked_tabs.toml", "/trial/linked_tabs.toml"]
         )
     if scenario in {
+        "archive",
         "repeat_moves",
         "decorative",
         "media_section",

@@ -98,7 +98,7 @@ def studio(launcher, name):
         page.set_viewport_size({"width": 1500, "height": 1700})
         expect(button(page, "Open page desk · app.py")).to_be_enabled()
         if name == "returns":
-            click(page, "Open page desk · app.py")
+            button(page, "Open page desk · app.py").click()
             page.get_by_role("menuitem", name="returns · app.py", exact=True).click()
         review(page, name, CASES[name][3].replace(" ", "/"), host="Desktop")
         assert set(root.iterdir()) == {file}

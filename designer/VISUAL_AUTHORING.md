@@ -336,6 +336,9 @@ before saving.
   page, nested placement and target. Check ties, authored precedence,
   parent edits and individual resets. Verify intentional differences in
   content, membership, arrangement, controls, results and style.
+- [x] Verify inactive archive pickers, destructive warnings and schema
+  changes in both installed editors. Verify cancellation and the stored
+  identity and revision in independent apps. See dj below.
 - [ ] Verify typography, color, spacing, shape, interaction states,
   contrast and keyboard traversal. Check the same workshop record and picker on
   both hosts with target-specific spacing, label and visibility changes,
@@ -2376,3 +2379,49 @@ python -IB flutter/rehearse_media_section_native.py "$studio"
 python -IB flutter/rehearse_image_preview.py "$studio"
 python -IB flutter/rehearse_section_focus_native.py "$studio" --chromium "$chromium"
 ```
+
+### Authored field names and archive review in dj
+
+The installed development build used studio `1d78f690` (wheel `b136f7ea`)
+with the same core and renderer as di. Analysis, 440 clean widget checks
+and 14 installed host checks passed. The beta and installer are unchanged.
+
+The authored page previews used to display raw Python names. Both editors
+now use the application's default labels for ASCII field names, including
+repeated record items. On Linux, both page panes showed **Task · Code**.
+The review still targeted `task.code`. Chromium checked **Material** in
+both panes. A separate six-preview exercise included repeated inputs and
+conditional rules. The workshop record exercise repeated the width-specific
+title, spacing, paragraph visibility and retained drafts on both hosts.
+
+The archive exercise used fictional SQLite records in separate directories.
+Both editors compared two disabled pickers and buttons with visible
+destructive warnings. The initial inspection created no store. Only
+after studio closed did a separate process seed three projects named
+Bench. Both independent apps offered IDs 1 and 2 and omitted archived ID 3.
+Cancellation preserved ID 2 without submission. Confirming once archived it.
+A fresh Python process read revisions 1, 2, 1 and archived flags false,
+true, true. The log contained only ID 2.
+
+After adding a description field to the dataclass and renaming the action
+argument, both editors showed **Choose Project Id**. During comparison,
+Linux inotify observed no database open or access. File contents and
+modification times stayed unchanged. No schema migration was applied.
+These tests cover local SQLite and two Linux-hosted interfaces.
+
+```sh
+python -IB flutter/rehearse_archive.py "$studio"
+python -IB flutter/rehearse_page_compare_native.py "$studio"
+python -IB flutter/rehearse_page_compare.py "$studio"
+python -IB flutter/rehearse_inputs.py "$studio"
+python -IB flutter/rehearse_workshop_targets.py "$studio" --app-launcher "$runtime"
+python -IB flutter/rehearse_workshop_targets_native.py "$studio"
+```
+
+The guarded section focus tests also passed in all four Linux and
+Chromium editor and app combinations. One Chromium-to-desktop run timed
+out waiting for the page menu after a synthetic click. The rerun used
+a normal Playwright pointer click on the page selector, matching the
+browser-only exercise. Focus stayed on the intended field or action
+without a submission. These were independently reviewed launches.
+They do not cover navigating between guarded pages within one session.
