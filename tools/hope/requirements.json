@@ -3543,6 +3543,22 @@
     "gap": ""
   },
   {
+    "id": "executable-hope-verification-dashboard",
+    "hope": "executable-hope-verification",
+    "section": "Evidence contract",
+    "area": "Tooling",
+    "category": "draft",
+    "description": "Find a proposal by number, inspect unmapped headings and isolate a lost pass in a narrow offline report.",
+    "source": [
+      "tools/hope_status.py"
+    ],
+    "suite": "browser",
+    "tests": [
+      "browser_tests/test_hope_dashboard.py::Dashboard.test_numbers_gaps_and_regressions"
+    ],
+    "gap": "Disposable comparison fixture. Check real source paths and receipts in the candidate report."
+  },
+  {
     "id": "executable-hope-verification-scope",
     "hope": "executable-hope-verification",
     "section": "Evidence contract",

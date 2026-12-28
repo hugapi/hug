@@ -8,6 +8,7 @@ import json
 import os
 import platform
 import re
+import shlex
 import shutil
 import subprocess
 import sys
@@ -828,12 +829,56 @@ def needs_review(row, previous, baseline):
     )
 
 
-def dashboard(report, evidence_dir):
+def dashboard(report, args):
+    evidence_dir = args.evidence
+
+    # Reproduce the selected observation, never the action which generated it.
+    inspect = [sys.executable, str(Path(__file__).resolve())]
+    for option in (
+        "checkout",
+        "evidence",
+        "proposals",
+        "wheel",
+        "renderer_wheel",
+        "studio_launcher",
+        "baseline",
+    ):
+        path = getattr(args, option)
+        if path:
+            inspect.extend(["--" + option.replace("_", "-"), str(path.absolute())])
+    if args.check_renders:
+        inspect.append("--check-renders")
+    quote = subprocess.list2cmdline if os.name == "nt" else shlex.join
+
     def links(row):
-        return "".join(
-            f'<li><a href="{escape((ROOT / n.split("::")[0]).as_uri())}">{escape(n)}</a></li>'
-            for n in row["source"] + row["tests"]
-        )
+        receipt = row["receipt"] or {}
+        results = {}
+        if row["tests"] and row["inputs"] and valid_results(row, receipt):
+            results = {r["test"]: r["state"] for r in receipt["results"]}
+        items = []
+        for name in row["source"] + row["tests"]:
+            try:
+                path = local(name.split("::")[0])
+            except ValueError:
+                link = f"{escape(name)} (unavailable)"
+            else:
+                link = f'<a href="{escape(path.as_uri())}">{escape(name)}</a>'
+            if name in results:
+                link += f" · Recorded {escape(results[name])}"
+            items.append(f"<li>{link}</li>")
+        return "".join(items)
+
+    def proposal_source(proposal):
+        name = escape(proposal["path"])
+        if args.proposals:
+            path = (args.proposals / proposal["path"]).resolve()
+            if (
+                path.is_relative_to(args.proposals.resolve())
+                and path.is_file()
+                and file_sha256(path) == proposal["sha256"]
+            ):
+                return f'<a href="{escape(path.as_uri())}">{name}</a>'
+        return name
 
     def detail(row):
         receipt = row["receipt"] or {}
@@ -878,13 +923,22 @@ def dashboard(report, evidence_dir):
                                 f"Inspect {escape(host)} capture</a> · {escape(render['actual'])}"
                             )
             evidence += "<br>" + escape(encode(manual))
+        key = row["id"]
+        if receipt:
+            path = evidence_dir / (key + ".json")
+            evidence = (
+                f'<a href="{escape(path.absolute().as_uri())}">Local receipt</a> · '
+                + evidence
+            )
+        command = escape(quote([*inspect, "--requirement", key]))
         state = escape(row["state"])
         area = escape(row["area"])
-        return f"""<div class="check" data-state="{state}" data-area="{area}">
-<div><b>{escape(row["id"])}</b><br>{area} · {escape(row["suite"])}<br>{escape(row.get("category", ""))}</div>
+        return f"""<div class="check" id="check-{key}" data-state="{state}" data-area="{area}" data-change="{escape(row["change"])}">
+<div><a href="#check-{key}"><b>{key}</b></a><br>{area} · {escape(row["suite"])}<br>{escape(row.get("category", ""))}</div>
 <div><strong>{escape(row["description"])}</strong><br>{escape(row["gap"])}
 <details><summary>Evidence and references</summary>
-{escape(row["section"])}<ul>{links(row)}</ul><small>{evidence}</small></details></div>
+{escape(row["section"])}<ul>{links(row)}</ul><small>{evidence}</small>
+<label>Inspection command<input readonly value="{command}"></label></details></div>
 <div><b>{state}</b><br>{escape(row["change"])}<br>{escape(row["reason"])}</div></div>"""
 
     sections = []
@@ -902,11 +956,12 @@ def dashboard(report, evidence_dir):
         )
         title = escape(proposal["title"])
         label = f"HOPE {key}" if key.isdigit() else "Draft · 9999"
-        sections.append(f"""<section><header><h2>{label} · {title}</h2>
-{escape(proposal["type"])} · {escape(proposal["status"])} · {coverage["mapping"]} mapping · {coverage["mapped"]} mapped · {len(coverage["unmapped_sections"])} headings without mappings
-<br>{sum(v for k, v in coverage["verified_by_suite"].items() if k != "manual")} automated passes · {coverage["verified_by_suite"].get("manual", 0)} manual passes in selection
+        gaps = len(coverage["unmapped_sections"])
+        sections.append(f"""<section data-number="{key if key.isdigit() else "9999"}"><header><h2>{label} · {title}</h2>
+{escape(proposal["type"])} · {escape(proposal["status"])} · {coverage["mapping"]} mapping · {coverage["mapped"]} mapped · {gaps} heading{"s" if gaps != 1 else ""} without mappings
+<br>{sum(v for k, v in coverage["verified_by_suite"].items() if k != "manual")} automated passes · {coverage["verified_by_suite"].get("manual", 0)} manual passes before dashboard filters
 <details><summary>Proposal source and sections without mappings</summary>
-<code>{escape(proposal["path"])} @ {escape(proposal["revision"])}</code>
+<code>{proposal_source(proposal)} @ {escape(proposal["revision"])}</code>
 <ul>{"".join("<li>" + escape(s) + "</li>" for s in coverage["unmapped_sections"])}</ul></details>{note}</header>
 {"".join(detail(r) for r in rows) or "<p>Unmapped proposal</p>"}</section>""")
     counts = " · ".join(
@@ -914,6 +969,11 @@ def dashboard(report, evidence_dir):
     )
     totals = report["inventory"]
     removed = ", ".join(map(escape, report["removed"]))
+    comparison = (
+        '<option value="changed">Changed checks</option><option value="regression">Regressions</option>'
+        if args.baseline
+        else ""
+    )
     return (
         """<!doctype html><html lang=en><meta charset=utf-8>
 <meta name=viewport content="width=device-width,initial-scale=1"><title>Hug · HOPE evidence</title>
@@ -921,40 +981,74 @@ def dashboard(report, evidence_dir):
 body{font:16px/1.5 system-ui;margin:0 auto;max-width:72rem;padding:1rem;color:#182a35;background:#fbfcfa;overflow-wrap:anywhere}
 h1,h2{letter-spacing:-.03em;line-height:1.2}h1{font-size:2.4rem}h2{font-size:1.3rem;margin-bottom:.45rem}
 nav{display:flex;flex-wrap:wrap;align-items:end;gap:1rem;padding:1rem;background:#143c40;color:white;position:sticky;top:0}
-label{flex:1}input,select{display:block;width:100%;box-sizing:border-box;padding:.5rem;font:inherit;min-width:8rem}
+label{flex:1 1 10rem;min-width:0}label:first-child{flex-grow:2}
+input,select,button{box-sizing:border-box;padding:.5rem;font:inherit}
+input,select{display:block;width:100%;min-width:0}button{cursor:pointer}
+output{align-self:center}summary,a,.check{scroll-margin-top:8rem}
+.check:target{background:#edf5f4}small{display:block;white-space:pre-wrap}
 section{margin:2rem 0;border-top:2px solid #176569}header{padding-bottom:.7rem}summary,a{color:#006265;cursor:pointer}
 .check{display:grid;grid-template-columns:1fr 2.7fr 1fr;gap:1rem;border-top:1px solid #ccd5d5;padding:.9rem 0}
 .check[hidden]{display:none}.check>div:last-child{color:#8a440f}[data-state=Verified]>div:last-child{color:#006457}
 [data-state=Failed]>div:last-child{color:#a31522}.risk{padding:.65rem 1rem;background:#fcf2de}
-@media(max-width:680px){.check{display:block}.check div{margin:.5rem 0}nav{position:static}}
+@media(max-width:64rem),(max-height:30rem){nav{position:static}summary,a,.check{scroll-margin-top:1rem}}
+@media(max-width:680px){.check{grid-template-columns:minmax(0,1fr);gap:.5rem}.check>div:last-child{grid-row:2}}
 </style><h1>Hug · HOPE evidence</h1>"""
         + f"""
 <p>{totals["accepted"]} accepted proposals · {totals["drafts"]} working drafts · {totals["mapped"]} proposals with at least one mapping</p>
 <p>Coverage is partial. Section gaps are reading prompts. No total number of obligations is assumed.
 Verification applies to each selected behavior and its recorded environment.</p>
-<p>{counts}</p><p>Removed since baseline: {removed or "none reported"}</p>
-<nav><label>Search proposals and checks<input type=search id=q></label>
+<p>{counts}</p><p>{("Removed since baseline · " + (removed or "none")) if args.baseline else "Use --baseline to compare changes."}</p>
+<nav aria-label="Filter evidence"><label>Search proposals and checks<input type=search id=q placeholder="328, title or test"></label>
+<label>View<select id=view><option value="">Checks</option>{comparison}<option value="gaps">Unmapped headings</option><option value="conflict">Design conflicts</option></select></label>
 <label>State<select id=s><option value="">All states</option></select></label>
 <label>Area<select id=a><option value="">All areas</option></select></label>
-<output aria-live=polite></output></nav>"""
+<button type=button id=clear>Clear</button><output aria-live=polite></output></nav>
+<p id=empty hidden>No matches. Try a proposal number or clear the filters.</p>"""
         + "".join(sections)
         + """
 <script>
 const rows=[...document.querySelectorAll('.check')],q=document.querySelector('#q'),s=document.querySelector('#s'),a=document.querySelector('#a');
 for(const [select,key] of [[s,'state'],[a,'area']])for(const value of [...new Set(rows.map(r=>r.dataset[key]))].sort())select.add(new Option(value,value));
+const view=document.querySelector('#view'),output=document.querySelector('output');
 function filter(){
-  const query=q.value.trim().toLowerCase();let shown=0;
+  const query=q.value.trim().toLowerCase(),mode=view.value;
+  const number=query.match(/^(?:hope *)?([0-9]+)$/);
+  const gaps=mode==='gaps';
+  s.disabled=a.disabled=gaps;
+  let shown=0,proposals=0;
   for(const section of document.querySelectorAll('section')){
-    const header=section.querySelector('header').textContent.toLowerCase().includes(query);
-    const checks=section.querySelectorAll('.check');let visible=!checks.length&&header&&!s.value&&!a.value;
+    const header=section.querySelector('header'),details=header.querySelector('details');
+    const matches=number?section.dataset.number===number[1]:header.textContent.toLowerCase().includes(query);
+    const checks=section.querySelectorAll('.check');
+    let visible=!checks.length&&matches&&!s.value&&!a.value&&!mode;
+    if(gaps){
+      const all=number?matches:header.querySelector('h2').textContent.toLowerCase().includes(query);
+      for(const item of details.querySelectorAll('li')){
+        item.hidden=!all&&(!!number||!item.textContent.toLowerCase().includes(query));
+        if(!item.hidden){visible=true;shown++}
+      }
+      details.open=visible;
+    }else if(details.dataset.filtered){
+      details.open=false;
+      for(const item of details.querySelectorAll('li'))item.hidden=false;
+    }
+    details.dataset.filtered=gaps?'yes':'';
     for(const r of checks){
-      r.hidden=(!header&&!r.textContent.toLowerCase().includes(query))||(s.value&&s.value!==r.dataset.state)||(a.value&&a.value!==r.dataset.area);
+      const change=r.dataset.change;
+      r.hidden=gaps||(!matches&&(!!number||!r.textContent.toLowerCase().includes(query)))||
+        (s.value&&s.value!==r.dataset.state)||(a.value&&a.value!==r.dataset.area)||
+        (mode==='changed'&&change==='Unchanged')||(mode==='regression'&&change!=='Regression')||
+        (mode==='conflict'&&!header.querySelector('.risk'));
       if(!r.hidden){visible=true;shown++}
     }
     section.hidden=!visible;
+    if(visible)proposals++;
   }
-  document.querySelector('output').textContent=shown+' checks';
+  const unit=gaps?'heading':'check';
+  output.textContent=shown+' '+unit+(shown===1?'':'s')+' · '+proposals+' proposal'+(proposals===1?'':'s');
+  document.querySelector('#empty').hidden=!!proposals;
 }
+document.querySelector('#clear').onclick=()=>{q.value=s.value=a.value=view.value='';filter();q.focus()};
 document.oninput=filter;filter();
 </script></html>"""
     )
@@ -1263,7 +1357,7 @@ def main():
     }
     if args.html:
         args.html.parent.mkdir(parents=True, exist_ok=True)
-        args.html.write_text(dashboard(report, args.evidence), encoding="utf8")
+        args.html.write_text(dashboard(report, args), encoding="utf8")
     if args.json:
         print(encode(report))
     else:

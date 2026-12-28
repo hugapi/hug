@@ -162,6 +162,30 @@ therefore appears in baseline comparisons without needing a receipt.
 A removed requirement appears as a baseline regression, even after deletion
 of its mapping. Review retirements before adopting a new full baseline.
 
+### Inspect a report offline
+
+Search for `328` or `HOPE 328` to restrict results to that proposal. Use
+`9999` for all working drafts. You can also search by title, requirement
+ID, source path or test name. The counts above the filters describe the
+generated report. The live count beside **Clear** follows your search.
+
+* Choose **Unmapped headings** to read the sections that still need
+  review. State and area apply to mapped checks only. **Design conflicts**
+  shows checks for proposals with outstanding decision notes.
+* With a baseline, choose **Changed checks** or **Regressions**. Look
+  above the filters for removed IDs. To see a complete comparison,
+  generate the HTML without narrowing the command to a subset of checks.
+* Use **State** to isolate stale or missing evidence. A stale row names
+  changed inputs. A recorded test pass applies to the earlier inputs.
+  Open **Evidence and references** for per-test results, the receipt and
+  local source files. Pass `--proposals PATH` to link matching pinned
+  proposal files. Copy the requirement ID link to revisit that check.
+* Focus **Inspection command** and select all to copy it. This reads
+  the same local paths again without running the tests. It can give a
+  different result after edits or replacement of a receipt. Keep the
+  original JSON and receipts for comparison. Keep the HTML local too,
+  since it includes machine paths.
+
 ## Check a candidate
 
 Use the candidate environment's interpreter and a separate receipts directory.
