@@ -72,3 +72,30 @@ false example, refuses an old preview and save, then reopens the revised
 types without importing the module. This does not grant run eligibility.
 For stub-dependent assertions, review the plan with
 `hug test TARGET --interfaces --examples all --plan`.
+
+## Build an installable Linux editor
+
+The debug replacement above tests source changes. For a release rehearsal
+keep both installed executables intact. Use a Linux x86-64 host with
+the cached Flutter SDK and Pub packages, Cargo dependencies, Python 3.12,
+pip, setuptools, setuptools-rust and wheel. Run from the framework root.
+
+```sh
+trial=$(mktemp -d)
+designer/compat/build-wheel.sh "$trial/editor" HEAD
+cat "$trial/editor/revision" "$trial/editor/checksums"
+```
+
+The script creates a local Git commit object in a separate index. It creates
+no branch and leaves the checkout unchanged. Pass `--stage-only` after the
+revision to compare the staged editor and the combined source tree without
+building. The same Core revision and patch inputs reproduce the snapshot
+identifier even if Git prunes the unreferenced object. Record the Core
+revision and the full Studio control pin as well as the wheel checksum.
+
+Studio uses its own pinned Flutter controls, including its tool chooser.
+The app renderer uses Core's controls. Do not substitute the application
+controls when building Studio. They rely on different companion widgets.
+Install the new Studio wheel in the disposable start environment alongside
+the matching application pair. Skip the debug executable replacement.
+Run all the editor and application checks above before considering an update.
