@@ -1,0 +1,79 @@
+# Save and replay a structured example
+
+Put this function in `parcel.py` in an empty directory.
+
+```python
+def quote(labels: list[str]):
+    return {"items": labels, "count": len(labels)}
+```
+
+Run `hug example parcel.py:quote`. Use fictional public data throughout.
+The terminal echoes your answers. The fixture can go into version control.
+
+1. Name the example `Pair`. Enter `["box","letter"]` for labels.
+2. Enter `{"items":["box","letter"],"count":2}` as your independent
+   expectation. The two labels should appear in order, once each.
+3. Press Enter for Python, CLI and HTTP or enter space-separated adapter
+   names. `ALL` selects `python cli tui flutter flutter_web http mcp`.
+4. Review the inputs and expected return. Press Enter to skip execution.
+   Type `RUN` only if you trust the code. This imports a disposable copy
+   and submits once through the in-memory HTTP adapter. It can still
+   affect real resources. Hug withholds unexpected text, mismatched
+   containers and exception details.
+5. Use `EDIT` to enter a different expectation and review it again.
+   Hug never copies observed results into the fixture. Each new run
+   requires another `RUN`. You can keep a failing regression.
+6. Type `APPROVE` to confirm the expectation. Read the exact proposed
+   edit to `parcel.quote.hug.json` and type `SAVE` to apply it.
+   Ctrl+C cancels before saving. It cannot undo an earlier call.
+
+To reopen the example, run the same authoring command and enter `OPEN Pair`
+at the name prompt. Only that case is shown. You can review it, run it
+again, edit its expectation or cancel. Hug checks the source, adjacent
+stub, catalog and interface fixture for changes before running and saving.
+Avoid concurrent writers during final replacement.
+
+## Review the suite, then run trusted code
+
+```sh
+hug test parcel.py:quote --interfaces --plan
+hug test parcel.py:quote --interfaces
+```
+
+The plan imports no project code. The second command runs the **whole**
+fixture, once per declared check in fresh processes and directories.
+The TUI and Flutter checks submit programmatically. Flutter web uses a
+loopback session. These checks do not drive rendered screens. For all
+seven, install the matching app and MCP extras and use Python with curses.
+Missing optional dependencies can block the entire suite. See
+[interface fixtures](fixtures.md) for reviewing a single check.
+
+The named version 1 interface case stores one set of inputs and an
+independent JSON result for all chosen adapters. To try a regression,
+change the count to `len(labels) + 1` in the function, repeat the tests,
+then restore the original and run them again.
+
+## Choosing a format
+
+- A [scalar example](save-example.md) normally goes in the separate
+  `.examples.json` catalog for `hug inspect --examples` and
+  `hug test --example`. Enter `SUITE Pair` to save a scalar case directly
+  in the interface fixture instead.
+- A list input, object or array expectation, or input annotation supplied
+  by an adjacent stub selects the interface fixture automatically. These
+  cases are available through `OPEN` and `--interfaces`. They do not
+  populate static documentation, forms or MCP schemas.
+- Use named `str`, `int`, `float`, `bool` or `list[str]` inputs. Omit an
+  optional value with Enter. Repeated CLI flags require a nonempty list.
+  Use JSON results with public identifier keys and up to twelve levels
+  of nesting. Booleans are distinct from numbers. File inputs, private
+  fields, providers and registered endpoints are outside this workflow.
+- For `def quote(labels): ...` in the source, a matching
+  `def quote(labels: list[str]): ...` in `parcel.pyi` supplies the missing
+  annotation. Keep names, parameter kinds and default presence identical.
+  Use one simple declaration without overloads or external overrides.
+  Only the static review copy gains annotations. Replay runs the original
+  code with the adjacent stub. A direct Python call skips adapter checks.
+- Authoring accepts a standalone script and adjacent stub up to 1 MiB
+  each and example files up to 64 KiB each. Imports must be available
+  in the selected interpreter. Sibling files are absent from the copy.
