@@ -76,6 +76,21 @@ conflicting correction needs a fresh decision on the latest revision.
 This simulation never queues a real write, reads a record or contacts
 a service.
 
+## Find a form in a crowded module
+
+Choose **Sidebar** for a module with several tools. Type a group, title,
+Python function name or field label into **Search tools**. Try a different
+query in the phone preview. Each pane keeps its own query. Selecting a
+destination changes the current canvas selection in both previews. Clear
+the query in a pane to see its full list again. Use the layer controls to
+restore an excluded tool.
+
+Tool search matches public descriptions and automatic table captions,
+including a generated timestamp column. It does not search future results
+of manual functions, form values or records. Typing never opens a tool.
+In the running app opening an automatic table for the first time can read
+records. Studio uses simulated content throughout.
+
 ## Search a loaded page of records
 
 In a development build with result search, select **Activities Result**,
@@ -164,7 +179,7 @@ snapshot. If that read fails, retry the read without submitting again.
 Disconnecting can restore an inferred relationship. Check the review
 before saving.
 
-## Acceptance checklist through build co
+## Acceptance checklist through build cs
 
 ### Code first
 
@@ -1579,6 +1594,41 @@ dialog also describes the limits of direct top-level import checks.
 The browser rehearsal checks whole-form focus by requiring both the
 textbox and the button inside the focused panel. A focused submit
 button alone fails that test.
+
+### Sidebar search across viewports
+
+Build cq (studio `f6662eda`, wheel `e709292f`) used the same installed
+core and renderer as co. Both editor hosts filtered each pane independently
+and kept the selected tool synchronized. The hidden function and its
+label never matched. The standalone apps retained both unfinished drafts
+through navigation without submitting. Chromium also verified that searching
+for a generated column caption excluded a manual reader with the same
+record type. Opening the automatic table in the app sent one read.
+Refining the query sent none. Studio never imported the module.
+
+Build cs (studio `8f9f7e11`, wheel `8ca26217`) used the numeric-focus
+core wheel `bba07a58` and renderer `77d303b3` built from `c739b813`
+with `fd556942` and `c8e781a8`. All 195 app tests and 420 studio
+tests passed, as did 14 installed host, six page and two Run checks.
+
+In the fictional Visitor desk, a second form has a Material field
+and a Warehouse group. These used to vanish from search inside the
+column. Both Linux and Chromium now find the whole column from either
+term in studio and the independent app. Neither the Birch default nor
+a field on an excluded form matched. Studio also labels unassigned tools
+**Other tools** like the app. If that group name is taken, each collision
+adds a plus. This label is generated and stays out of the saved settings.
+
+Build cr (`e23d8112`, wheel `ad5f52b5`) with the same app renderer
+repeated the activity and blank workflows, hierarchy and membership.
+Chromium navigated and filtered twelve paged views with 72 reads and
+zero writes. Studio was absent from the standalone app environment.
+
+```sh
+python -IB flutter/rehearse_sidebar.py "$studio" --app-launcher "$runtime"
+python -IB flutter/rehearse_sidebar_records.py "$studio" --app-launcher "$runtime"
+python -IB flutter/rehearse_sidebar_native.py "$studio"
+```
 
 ### Move working forms into linked pages
 

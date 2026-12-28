@@ -60,6 +60,37 @@ def desktop(launcher):
             assert Atspi.EditableText.set_text_contents(entry(), query)
             wait(lambda: Atspi.Text.get_text(entry(), 0, -1) == query, "Query")
 
+        if b'kind="column"' in initial[ROOT / "hug.layout.toml"]:
+            desk = "Visitor desk Front desk / log_visit"
+            orders = "Inspect Order Other tools / inspect_order"
+            for verb, panes in (("design", 2), ("ui", 1)):
+                os.chdir(ROOT)
+                executable = launcher if panes == 2 else launcher.with_name("app-only")
+                with running(executable, "hug", verb, "workshop.py") as child:
+                    os.chdir(tmp)
+                    if panes == 1:
+                        ui = controls("org.hugapi.hug_flutter")
+                    count(desk, panes)
+                    count(orders, panes)
+                    for term in ("Material", "Warehouse", "check_stock"):
+                        search(0, term)
+                        count(orders, panes - 1)
+                        count(desk, panes)
+                    for term in ("Ledger", "Birch"):
+                        search(0, term)
+                        count(desk, panes - 1)
+                        count(orders, panes - 1)
+                    search(0, "Other tools")
+                    count(orders, panes)
+                    count(desk, panes - 1)
+                    close_window(next(ui.nodes()).get_process_id())
+                    assert child.wait(timeout=10) == 0
+                if panes == 1:
+                    initial[ROOT / "imports"] = b"i"
+                assert {f: f.read_bytes() for f in ROOT.iterdir()} == initial
+            print("Native grouped search verified across studio and app.")
+            return
+
         guest = "Guest book Front desk / log_visit"
         stock = "Shelf report Warehouse / check_stock"
         os.chdir(ROOT)
@@ -151,10 +182,14 @@ if __name__ == "__main__":
         desktop(launcher)
     else:
         from rehearse_interrupt_native import sandbox
-        from rehearse_sidebar import check, fixture
+        from rehearse_sidebar import check, fixture, nested_fixture
 
         with tempfile.TemporaryDirectory(dir=launcher.parent) as folder:
             root = Path(folder)
             fixture(root)
             sandbox(launcher, folder, scenario="sidebar")
             check(root, launched=True)
+
+        with tempfile.TemporaryDirectory(dir=launcher.parent) as folder:
+            nested_fixture(Path(folder))
+            sandbox(launcher, folder, scenario="sidebar")

@@ -181,7 +181,7 @@ def application(browser, root, launcher):
     )
 
 
-def nested(browser, root, editor, runtime):
+def nested_fixture(root):
     fixture(root)
     source = root / MODULE
     with source.open("a") as f:
@@ -200,6 +200,10 @@ blocks=[
   ]}
 ]
 """)
+
+
+def nested(browser, root, editor, runtime):
+    nested_fixture(root)
     before = {f: f.read_bytes() for f in root.iterdir()}
     for start, args, panes in ((editor, ["design", "--web"], 2), (runtime, ["web"], 1)):
         with visit(browser, root, [start, "hug", *args, "--no-open", MODULE]) as page:
