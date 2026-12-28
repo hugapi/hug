@@ -21,12 +21,22 @@ def _shapes(node):
     # does not make the parameter itself a union.
     if isinstance(node, ast.BinOp) and isinstance(node.op, ast.BitOr):
         return _shapes(node.left) | _shapes(node.right)
-    if isinstance(node, ast.Subscript):
-        node = node.value
-    name = node.id if isinstance(node, ast.Name) else getattr(node, "attr", None)
+    head = node.value if isinstance(node, ast.Subscript) else node
+    name = head.id if isinstance(head, ast.Name) else getattr(head, "attr", None)
     if name in {"dict", "Dict", "Mapping", "MutableMapping"}:
         return {dict}
-    if name in {"list", "List", "tuple", "Tuple", "set", "Set", "Sequence", "Iterable"}:
+    if name in {"Iterable", "Sequence", "Collection"}:
+        # Strings are iterable too. An unconstrained element type can
+        # accept either representation. Preserve numeric array schemas.
+        item = node.slice if isinstance(node, ast.Subscript) else None
+        if (
+            item is None
+            or isinstance(item, ast.Name)
+            and (item.id in {"str", "Any", "object", "T"} or item.id.startswith("_T"))
+        ):
+            return {list | str}
+        return {list}
+    if name in {"list", "List", "tuple", "Tuple", "set", "Set"}:
         return {list}
     return {object}
 
@@ -49,6 +59,7 @@ def _operand(field):
 
 _OPERANDS = {
     list: "library_array",
+    list | str: "library_sequence",
     dict: "library_object",
     list | dict: "library_collection",
     object: "library_value",
@@ -87,11 +98,13 @@ def select(target, *, trusted):
     explorer, form = describe(target)
     if form["reason"] or form["kind"] not in {
         "function",
+        "class",
         "staticmethod",
         "classmethod",
     }:
         raise ValueError(
-            form["reason"] or "Select one function or use a reviewed wrapper."
+            form["reason"]
+            or "Select one function or constructor, or use a reviewed wrapper."
         )
     if explorer.external and not trusted:
         raise ValueError(
@@ -160,7 +173,7 @@ def plan(selection, bridge):
 
 
 def main():
-    parser = argparse.ArgumentParser(prog="hug")
+    parser = argparse.ArgumentParser(prog="hug", allow_abbrev=False)
     parser.add_argument("transport", choices=["serve", "mcp"])
     parser.add_argument("target")
     parser.add_argument("--expose-library", action="store_true")

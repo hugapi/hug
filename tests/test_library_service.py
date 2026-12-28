@@ -136,6 +136,37 @@ class LibraryService(unittest.TestCase):
                 inputs["properties"]["separators"]["type"], ["array", "null"]
             )
 
+    def test_explicit_constructor_has_no_persistent_receiver(self):
+        with server(
+            self.root, "datetime.date", api=True, api_options=["--expose-library"]
+        ) as host:
+            for year in (2020, 2024):
+                self.assertEqual(
+                    api_request(
+                        host, "/date", json.dumps({"year": year, "month": 2, "day": 29})
+                    ),
+                    (200, json.dumps(f"{year}-02-29").encode()),
+                )
+
+    @unittest.skipUnless(
+        importlib.util.find_spec("more_itertools"), "needs more_itertools"
+    )
+    def test_text_is_a_valid_iterable_operand(self):
+        with server(
+            self.root,
+            "more_itertools.distinct_permutations",
+            api=True,
+            api_options=["--expose-library", "--trust-library"],
+        ) as host:
+            for iterable in ("aba", ["a", "b", "a"]):
+                status, body = api_request(
+                    host, "/distinct_permutations", json.dumps({"iterable": iterable})
+                )
+                self.assertEqual(status, 200, body)
+                self.assertEqual(
+                    sorted("".join(v) for v in json.loads(body)), ["aab", "aba", "baa"]
+                )
+
     @unittest.skipUnless(importlib.util.find_spec("idna"), "needs idna")
     def test_external(self):
         self.assertIn(

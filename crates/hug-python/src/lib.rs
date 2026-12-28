@@ -229,6 +229,7 @@ fn compile(py: Python<'_>, (function, name, doc, mut fields): Handler) -> PyResu
     for (name, ty, ..) in &mut fields {
         let types: &[&str] = match ty.as_str() {
             "library_array" => &["array"],
+            "library_sequence" => &["array", "string"],
             "library_object" => &["object"],
             "library_collection" => &["array", "object"],
             "library_value" => &["array", "object", "string", "number", "boolean"],
