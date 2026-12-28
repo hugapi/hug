@@ -4,6 +4,7 @@ import sys
 import threading
 
 from ._doc_label import parts
+from ._launcher import Launcher
 
 
 class _Session:
@@ -14,6 +15,7 @@ class _Session:
         self.workspace = workspace
         self.explorer = explorer
         self.lock = threading.Lock()
+        self.launcher = Launcher()
 
     def _catalog(self, message):
         from . import _distributions
@@ -54,6 +56,11 @@ class _Session:
             reply = {"error": "Another request is running. Wait for it to finish."}
         else:
             try:
+                if self.workspace is not None and message.get("action") in (
+                    "launcher",
+                    "create_project",
+                ):
+                    return self.launcher.respond(message)
                 if self.workspace is not None and message.get("action") in (
                     "packages",
                     "catalog",
