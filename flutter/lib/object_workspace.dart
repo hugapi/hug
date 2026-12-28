@@ -209,6 +209,13 @@ class _WorkspaceState extends State<_ObjectWorkspace>
     ],
   );
 
+  String? _referenceAdvice(ExplorerData field, ExplorerData item) {
+    final expected = field['reference_types'] as List?;
+    if (expected == null || expected.contains(item['type'])) return null;
+    return "Check ${field['name']}: declared ${field['annotation']}. "
+        "${item['label']} passes through unchanged as ${item['type']}.";
+  }
+
   Widget _parameter(ExplorerData p) {
     final String name = p['name'];
     final object = namedObjects[name];
@@ -218,9 +225,16 @@ class _WorkspaceState extends State<_ObjectWorkspace>
         Expanded(
           child: object == null
               ? _field(p)
-              : _binding(
-                  "$name = ${object['label']}",
-                  () => setState(() => namedObjects.remove(name)),
+              : Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    _binding(
+                      "$name = ${object['label']}",
+                      () => setState(() => namedObjects.remove(name)),
+                    ),
+                    if (_referenceAdvice(p, object) case String advice)
+                      Semantics(liveRegion: true, child: Text(advice)),
+                  ],
                 ),
         ),
         if (objects.isNotEmpty && !p['kind'].startsWith('VAR_'))
@@ -754,6 +768,10 @@ class _WorkspaceState extends State<_ObjectWorkspace>
                     Text(
                       "${entry.key} = ${entry.value['label']} · ${entry.value['type']}",
                     ),
+                  for (final field in parameters)
+                    if (namedObjects[field['name']] case ExplorerData item)
+                      if (_referenceAdvice(field, item) case String advice)
+                        Text(advice),
                   for (final ref in references)
                     Text("+ ${ref['label']} · ${ref['type']}"),
                   if (description?['replay'] == 'unknown')

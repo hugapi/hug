@@ -77,6 +77,8 @@ void main() {
               if (name == 'crop')
                 {
                   'name': 'box',
+                  'annotation': 'tuple | None',
+                  'reference_types': ['tuple', 'NoneType'],
                   'kind': 'POSITIONAL_OR_KEYWORD',
                   'control': 'json',
                   'required': false,
@@ -443,6 +445,13 @@ void main() {
     await tester.pumpAndSettle();
     await tap(tester, 'image0 · PIL.Image.Image');
     expect(find.text('box = image0'), findsOneWidget);
+    final advice = find.textContaining(
+      'passes through unchanged as PIL.Image.Image',
+    );
+    expect(advice, findsOneWidget);
+    await tap(tester, 'Review and run');
+    expect(find.textContaining('declared tuple | None'), findsWidgets);
+    await tap(tester, 'Cancel');
     await tester.tap(find.byTooltip('Remove box = image0'));
     await tester.pumpAndSettle();
     expect(find.text('[0,1,20,30]'), findsOneWidget);

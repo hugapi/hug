@@ -147,6 +147,18 @@ class Objects:
             return f"{name} ← {value['$ref']}"
         return f"{name}={value}"
 
+    def reference_advice(self, parameter, value):
+        expected = parameter.get("reference_types")
+        if not expected or type(value) is not dict:
+            return None
+        for item in self.objects:
+            if item["label"] == value["$ref"] and item["type"] not in expected:
+                return (
+                    f"Check {parameter['name']}: declared {parameter['annotation']}. "
+                    f"{item['label']} passes through unchanged as {item['type']}."
+                )
+        return None
+
     def field(self, s, bind=False):
         from ._tui_explorer import field_hint
 
@@ -205,7 +217,9 @@ class Objects:
         self.args, self.kwargs, self.refs = [], {}, []
         self.raw = False
         if bind:
-            s.message = f"{name} ← {value['$ref']} · [r] Run"
+            s.message = (
+                self.reference_advice(p, value) or f"{name} ← {value['$ref']} · [r] Run"
+            )
         if value or p["required"]:
             self.draft[name] = value
         else:
@@ -567,6 +581,9 @@ class Objects:
             if self.description.get("variants"):
                 lines.append(self.description["signature"])
             lines.append("Inputs · " + json.dumps(self.draft, ensure_ascii=False))
+            for p in self.parameters():
+                if advice := self.reference_advice(p, self.draft.get(p["name"])):
+                    lines.append(advice)
         else:
             args = self.args + [{"$ref": item["label"]} for item in self.refs]
             lines.append("Arguments · " + json.dumps(args, ensure_ascii=False))

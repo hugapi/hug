@@ -107,3 +107,62 @@ def suggestions(member, values, public):
             }
         )
     return result
+
+
+def reference_types(annotation):
+    """Recognize whole unions of plain types, leaving protocols and aliases open."""
+    if not annotation or len(annotation) > 512:
+        return []
+    try:
+        root = ast.parse(annotation, mode="eval").body
+    except (SyntaxError, ValueError, RecursionError):
+        return []
+
+    names = set()
+    todo = [root]
+    while todo:
+        node = todo.pop()
+        if isinstance(node, ast.BinOp) and isinstance(node.op, ast.BitOr):
+            todo.extend((node.left, node.right))
+        elif isinstance(node, ast.Constant) and node.value is None:
+            names.add("NoneType")
+        elif isinstance(node, ast.Subscript) and (
+            isinstance(node.value, ast.Name)
+            and node.value.id == "Optional"
+            or isinstance(node.value, ast.Attribute)
+            and node.value.attr == "Optional"
+            and isinstance(node.value.value, ast.Name)
+            and node.value.value.id == "typing"
+        ):
+            names.add("NoneType")
+            todo.append(node.slice)
+        elif (
+            isinstance(node, ast.Subscript)
+            and isinstance(node.value, ast.Name)
+            and node.value.id in ("tuple", "list", "dict", "set", "frozenset")
+        ):
+            names.add(node.value.id)
+        elif isinstance(node, ast.Name) and node.id in (
+            "str",
+            "bool",
+            "int",
+            "float",
+            "complex",
+            "bytes",
+            "bytearray",
+            "tuple",
+            "list",
+            "dict",
+            "set",
+            "frozenset",
+        ):
+            names.add(node.id)
+        else:
+            return []
+    if "complex" in names:
+        names.add("float")
+    if "float" in names:
+        names.add("int")
+    if "int" in names:
+        names.add("bool")
+    return sorted(names)

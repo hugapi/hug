@@ -11,7 +11,7 @@ from importlib.machinery import BuiltinImporter, FrozenImporter, PathFinder
 
 from . import _eligibility, _explorer, _installed, _stdlib
 from ._object_inputs import sensitive_name
-from ._object_suggestions import python_method
+from ._object_suggestions import python_method, reference_types
 from ._objects import (
     StaleSource,
     _consequential,
@@ -304,6 +304,11 @@ def _form(module, symbol, revision):
         {},
         external=module.partition(".")[0] not in sys.stdlib_module_names,
     )
+    # Advice belongs to the private form, never to invocation or grant identity.
+    for choice in (form, *form.get("variants", ())):
+        for field in choice["parameters"]:
+            if hints := reference_types(field.get("annotation")):
+                field["reference_types"] = hints
     result = {k: form[k] for k in ("signature", "doc", "parameters")}
     if not form["signature"] or (not form["parameters"] and symbol["parameters"]):
         result["reason"] = (
