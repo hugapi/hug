@@ -12,7 +12,7 @@ pub fn plan(
     plan_scope(symbols, text, "project", layout, order)
 }
 
-fn header(scope: &str) -> String {
+pub(super) fn header(scope: &str) -> String {
     if scope == "project" {
         return "[project]".into();
     }

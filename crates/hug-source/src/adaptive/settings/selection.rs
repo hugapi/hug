@@ -215,3 +215,174 @@ included_modules = ["tools/sub/b.py", "tools/sub/new.py"]
         assert!(module_selection("", "file.py").is_err());
     }
 }
+
+/// Return candidate text for one picker scope. This does not check existence,
+/// write settings, or alter the separate choices on other scopes.
+pub fn plan_selection(
+    text: &str,
+    scope: &str,
+    selection: &ModuleSelection,
+) -> Result<String, String> {
+    selection.check(scope)?;
+    let doc = parse(text)?;
+    let section = doc.section(scope);
+    let newline = if text.contains("\r\n") { "\r\n" } else { "\n" };
+    let mut candidate = text.to_owned();
+    let desired = if let Some(files) = &selection.included_modules {
+        Some(("included_modules", files))
+    } else if !selection.excluded_modules.is_empty() {
+        Some(("excluded_modules", &selection.excluded_modules))
+    } else {
+        None
+    };
+    let Some(section) = section else {
+        if let Some((key, files)) = desired {
+            if !candidate.is_empty() && !candidate.ends_with('\n') {
+                candidate.push_str(newline);
+            }
+            candidate.push_str(&format!(
+                "{}{newline}{key} = {}{newline}",
+                super::edit::header(scope),
+                serde_json::to_string(files).unwrap()
+            ));
+        }
+        return checked(candidate, scope, selection);
+    };
+
+    let old = section.get_ref();
+    let mut existing = [
+        ("included_modules", old.included_modules.as_ref()),
+        ("excluded_modules", old.excluded_modules.as_ref()),
+    ]
+    .into_iter()
+    .filter_map(|(key, value)| value.map(|v| (key, v)))
+    .collect::<Vec<_>>();
+    existing.sort_by_key(|(_, v)| std::cmp::Reverse(v.span().start));
+    let header = section.span().start;
+    if existing.is_empty() {
+        if let Some((key, files)) = desired {
+            if !text[header..].starts_with('[') {
+                return Err("Use a separate table before adding picker settings.".into());
+            }
+            let line = format!("{key} = {}{newline}", serde_json::to_string(files).unwrap());
+            if let Some(end) = text[header..].find('\n') {
+                candidate.insert_str(header + end + 1, &line);
+            } else {
+                candidate.push_str(newline);
+                candidate.push_str(&line);
+            }
+        }
+    } else {
+        // When changing modes, replace the key in place to retain its comment.
+        let single = existing.len() == 1;
+        for (key, value) in existing {
+            let span = value.span();
+            let start = text[..span.start].rfind('\n').map_or(0, |i| i + 1);
+            let prefix = &text[start..span.start];
+            let replacement = desired.filter(|(name, _)| single || *name == key);
+            if replacement == Some((key, value.get_ref())) {
+                continue;
+            }
+            if text[span.clone()].contains('#') {
+                return Err(
+                    "Edit picker membership manually to preserve comments inside the list.".into(),
+                );
+            }
+            if prefix.trim_end().strip_suffix('=').map(str::trim) != Some(key) {
+                return Err(
+                    "Use a separate unquoted picker setting to preserve this declaration.".into(),
+                );
+            }
+            if let Some((name, files)) = replacement {
+                candidate.replace_range(span, &serde_json::to_string(files).unwrap());
+                if name != key {
+                    let at = start + prefix.find(key).unwrap();
+                    candidate.replace_range(at..at + key.len(), name);
+                }
+            } else {
+                let end = text[span.end..]
+                    .find('\n')
+                    .map_or(text.len(), |i| span.end + i + 1);
+                let tail = &text[span.end..end];
+                if let Some(comment) = tail.find('#') {
+                    candidate
+                        .replace_range(start + prefix.find(key).unwrap()..span.end + comment, "");
+                } else {
+                    candidate.replace_range(start..end, "");
+                }
+            }
+        }
+        // A generated, otherwise empty table can disappear with its last setting.
+        // Preserve manual headers with comments, and every following table.
+        if desired.is_none() {
+            let heading = format!("{}{newline}", super::edit::header(scope));
+            if candidate[header..] == heading {
+                candidate.truncate(header);
+            }
+        }
+    }
+    checked(candidate, scope, selection)
+}
+
+fn checked(candidate: String, scope: &str, selection: &ModuleSelection) -> Result<String, String> {
+    if module_selection(&candidate, scope)? != *selection {
+        return Err("Check the picker settings before applying these changes.".into());
+    }
+    Ok(candidate)
+}
+
+#[cfg(test)]
+mod planning {
+    use super::*;
+
+    #[test]
+    fn sparse_choices_restore_automatic_and_keep_unrelated_bytes() {
+        let unrelated = "# settings\r\n[project]\r\nlayout = 'grid'\r\n";
+        let empty = ModuleSelection {
+            included_modules: Some(vec![]),
+            ..Default::default()
+        };
+        let changed = plan_selection(unrelated, "project:", &empty).unwrap();
+        assert_eq!(
+            changed,
+            format!("{unrelated}[packages.\"project\"]\r\nincluded_modules = []\r\n")
+        );
+        assert!(!membership(&changed).unwrap().allows("project/sub/a.py"));
+        assert_eq!(
+            plan_selection(&changed, "project:", &ModuleSelection::default()).unwrap(),
+            unrelated
+        );
+        let changed = plan_selection("", "project", &empty).unwrap();
+        assert_eq!(
+            plan_selection(&changed, "project", &ModuleSelection::default()).unwrap(),
+            ""
+        );
+        let changed = plan_selection(unrelated, "project", &empty).unwrap();
+        assert_eq!(
+            plan_selection(&changed, "project", &ModuleSelection::default()).unwrap(),
+            unrelated
+        );
+    }
+
+    #[test]
+    fn picker_edits_preserve_comments_and_refuse_lossy_changes() {
+        let old = "[packages.tools] # settings\n  included_modules=[] # start here\n[project]\norder=[]\n";
+        let exclude = ModuleSelection {
+            excluded_modules: vec!["tools/a.py".into()],
+            ..Default::default()
+        };
+        let changed = plan_selection(old, "tools", &exclude).unwrap();
+        assert_eq!(
+            changed,
+            old.replace("included_modules=[]", "excluded_modules=[\"tools/a.py\"]")
+        );
+        assert_eq!(
+            plan_selection(&changed, "tools", &ModuleSelection::default()).unwrap(),
+            old.replace("included_modules=[] ", "")
+        );
+        let commented = "[project]\nincluded_modules = [\n # keep\n]\n";
+        assert!(plan_selection(commented, "project", &exclude).is_err());
+        assert!(plan_selection(old, "other", &exclude).is_err());
+        assert!(plan_selection(old, "file.py", &exclude).is_err());
+    }
+}
