@@ -33,6 +33,13 @@ class _LibraryExplorerState extends State<LibraryExplorer> {
         (item['name'] as String).split('.')..removeLast(),
   }.map((parts) => parts.join('.')).toSet();
   String package = '';
+  String? kind;
+  final recent = <String>[];
+  late final kinds = <String, int>{
+    for (final type
+        in catalog.map((item) => item['kind']).whereType<String>().toSet())
+      type: catalog.where((item) => item['kind'] == type).length,
+  };
   ExplorerData? module, symbol, output;
   bool busy = false;
   String? error;
@@ -92,6 +99,9 @@ class _LibraryExplorerState extends State<LibraryExplorer> {
         return;
       }
       module = reply;
+      recent.remove(name);
+      recent.insert(0, name);
+      if (recent.length > 5) recent.removeLast();
       if (initial.isNotEmpty) {
         final match = _symbols.where((s) => s['name'] == initial).firstOrNull;
         if (match != null) {
@@ -109,10 +119,27 @@ class _LibraryExplorerState extends State<LibraryExplorer> {
       (symbol?['parameters'] as List? ?? []).cast<ExplorerData>();
 
   void _select(ExplorerData entry) {
+    if (entry == symbol) return;
+    // A method constructs a fresh instance. Carry forward only its visible
+    // constructor arguments from the same class, never a previous result.
+    final constructor = <String, String>{};
+    if (entry['kind'] == 'method' &&
+        symbol != null &&
+        entry['name'].split('.').first == symbol!['name'].split('.').first) {
+      for (final field in arguments.entries) {
+        if (symbol!['kind'] == 'class') {
+          constructor['new.${field.key}'] = field.value.text;
+        } else if (field.key.startsWith('new.')) {
+          constructor[field.key] = field.value.text;
+        }
+      }
+    }
     _clear();
     symbol = entry;
     for (final p in _parameters) {
-      arguments[p['name']] = TextEditingController();
+      arguments[p['name']] = TextEditingController(
+        text: constructor[p['name']],
+      );
     }
     if (detail.hasClients) detail.jumpTo(0);
   }
@@ -198,6 +225,7 @@ class _LibraryExplorerState extends State<LibraryExplorer> {
                               module = null;
                               modules.clear();
                               package = '';
+                              kind = null;
                             }),
                       icon: const Icon(Icons.apps),
                       label: const Text('Modules'),
@@ -244,20 +272,16 @@ class _LibraryExplorerState extends State<LibraryExplorer> {
     );
   }
 
-  Widget _index(bool library) {
-    final controller = library ? modules : symbols;
-    final query = controller.text.trim().toLowerCase();
+  List<ExplorerData> _matches(bool library, String query) {
     final prefix = package.isEmpty ? '' : '$package.';
-    final items = [
-      for (final entry in library ? catalog : _symbols)
-        if (query.isEmpty && library
-            ? (entry['name'] as String).startsWith(prefix) &&
-                  !(entry['name'] as String)
-                      .substring(prefix.length)
-                      .contains('.')
-            : (entry['name'] as String).toLowerCase().contains(query))
-          entry,
-    ];
+    final items = (library ? catalog : _symbols).where((entry) {
+      final name = entry['name'] as String;
+      if (library && kind != null && entry['kind'] != kind) return false;
+      if (query.isNotEmpty) return name.toLowerCase().contains(query);
+      if (!library || kind != null) return true;
+      return name.startsWith(prefix) &&
+          !name.substring(prefix.length).contains('.');
+    }).toList();
     if (query.isNotEmpty) {
       int rank(String name) => name == query
           ? 0
@@ -271,7 +295,23 @@ class _LibraryExplorerState extends State<LibraryExplorer> {
             ? rank(x).compareTo(rank(y))
             : x.compareTo(y);
       });
+    } else if (library) {
+      // Lead with public modules, keeping interpreter internals discoverable.
+      items.sort((a, b) {
+        final x = a['name'] as String;
+        final y = b['name'] as String;
+        final hidden = x.split('.').last.startsWith('_');
+        if (hidden != y.split('.').last.startsWith('_')) return hidden ? 1 : -1;
+        return x.compareTo(y);
+      });
     }
+    return items;
+  }
+
+  Widget _index(bool library) {
+    final controller = library ? modules : symbols;
+    final query = controller.text.trim().toLowerCase();
+    final items = _matches(library, query);
     void choose(ExplorerData item) {
       if (busy) return;
       if (library) {
@@ -309,11 +349,49 @@ class _LibraryExplorerState extends State<LibraryExplorer> {
                     ),
             ),
             onChanged: (_) => setState(() {}),
-            onSubmitted: (_) {
-              if (items.isNotEmpty) choose(items.first);
+            onSubmitted: (value) {
+              // A fast Enter can arrive before the next search frame.
+              final matches = _matches(library, value.trim().toLowerCase());
+              if (matches.isNotEmpty) choose(matches.first);
             },
           ),
         ),
+        if (!library && MediaQuery.sizeOf(context).width < 700)
+          TextButton.icon(
+            icon: const Icon(Icons.info_outline),
+            label: Text("About ${module!['name']}"),
+            onPressed: () => showDialog<void>(
+              context: context,
+              builder: (context) => AlertDialog(
+                title: Text(module!['name']),
+                content: SingleChildScrollView(
+                  child: _readable(
+                    [
+                          module!['doc'],
+                          catalog
+                              .where((item) => item['name'] == module!['name'])
+                              .firstOrNull?['origin'],
+                        ]
+                        .whereType<String>()
+                        .where((s) => s.isNotEmpty)
+                        .join('\n\n'),
+                  ),
+                ),
+                actions: [
+                  TextButton(
+                    onPressed: () => Navigator.of(context).pop(),
+                    child: const Text('Close'),
+                  ),
+                ],
+              ),
+            ),
+          ),
+        if (library && kind != null)
+          TextButton.icon(
+            onPressed: () => setState(() => kind = null),
+            icon: const Icon(Icons.close),
+            label: Text('Filter · $kind'),
+          ),
         if (library && package.isNotEmpty)
           TextButton.icon(
             onPressed: busy
@@ -366,6 +444,7 @@ class _LibraryExplorerState extends State<LibraryExplorer> {
                                   ? null
                                   : () => setState(() {
                                       package = name;
+                                      kind = null;
                                       modules.clear();
                                       module = null;
                                       _clear();
@@ -518,6 +597,45 @@ class _LibraryExplorerState extends State<LibraryExplorer> {
                     style: type.titleMedium,
                   ),
                   const SizedBox(height: 24),
+                  Text(
+                    '${catalog.length} modules and packages',
+                    style: type.titleSmall,
+                  ),
+                  const SizedBox(height: 10),
+                  Wrap(
+                    spacing: 8,
+                    runSpacing: 6,
+                    children: [
+                      for (final group in kinds.entries)
+                        ChoiceChip(
+                          label: Text('${group.key} · ${group.value}'),
+                          selected: kind == group.key,
+                          onSelected: busy
+                              ? null
+                              : (selected) => setState(() {
+                                  package = '';
+                                  modules.clear();
+                                  error = null;
+                                  kind = selected ? group.key : null;
+                                }),
+                        ),
+                    ],
+                  ),
+                  if (recent.isNotEmpty) ...[
+                    const SizedBox(height: 20),
+                    Text('Recently viewed', style: type.titleSmall),
+                    Wrap(
+                      spacing: 8,
+                      children: [
+                        for (final name in recent)
+                          ActionChip(
+                            label: Text(name),
+                            onPressed: busy ? null : () => _describe(name),
+                          ),
+                      ],
+                    ),
+                  ],
+                  const SizedBox(height: 24),
                   const Text(
                     'Browsing uses static descriptions. Only Run imports a module and calls Python.',
                   ),
@@ -600,6 +718,14 @@ class _LibraryExplorerState extends State<LibraryExplorer> {
                     )
                   else
                     _readable(doc),
+                ],
+                if (current['kind'] == 'method' &&
+                    fields.any((p) => p['name'].startsWith('new.'))) ...[
+                  const SizedBox(height: 14),
+                  Text(
+                    "Run creates a new ${current['name'].split('.').first} with the fields marked new.",
+                    style: type.bodyMedium,
+                  ),
                 ],
                 if (reason.isNotEmpty) ...[
                   const SizedBox(height: 16),
