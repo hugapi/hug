@@ -45,6 +45,7 @@ def sandbox(launcher, projects, *, scenario="interrupt", chromium=None):
         "multi": "rehearse_multi_native.py",
         "membership": "rehearse_membership_native.py",
         "module_choices": "rehearse_module_choices_native.py",
+        "module_choices_cross": "rehearse_module_choices_cross.py",
         "detach": "rehearse_detach_native.py",
         "multi_bind": "rehearse_multi_bind_native.py",
         "promote_pair": "rehearse_promote_pair.py",
@@ -117,6 +118,7 @@ def sandbox(launcher, projects, *, scenario="interrupt", chromium=None):
         "multi",
         "membership",
         "module_choices",
+        "module_choices_cross",
         "detach",
         "multi_bind",
         "promote_pair",
@@ -201,6 +203,7 @@ def sandbox(launcher, projects, *, scenario="interrupt", chromium=None):
         "shared_cross",
         "numeric_focus",
         "module_choices",
+        "module_choices_cross",
     }:
         mounts.extend(
             [
@@ -209,6 +212,14 @@ def sandbox(launcher, projects, *, scenario="interrupt", chromium=None):
                 "/trial/rehearse_page_run_native.py",
             ]
         )
+    if scenario in {"module_choices", "module_choices_cross"} and chromium is not None:
+        for name in (
+            "rehearse",
+            "rehearse_visual",
+            "rehearse_project_browser",
+            "rehearse_module_choices",
+        ):
+            mounts.extend(["--ro-bind", HERE / f"{name}.py", f"/trial/{name}.py"])
     if scenario == "shared_cross":
         for name in ("rehearse", "rehearse_visual", "rehearse_shared_child_native"):
             mounts.extend(["--ro-bind", HERE / f"{name}.py", f"/trial/{name}.py"])
@@ -221,7 +232,14 @@ def sandbox(launcher, projects, *, scenario="interrupt", chromium=None):
         for name in ("rehearse", "rehearse_visual", *helpers):
             mounts.extend(["--ro-bind", HERE / f"{name}.py", f"/trial/{name}.py"])
     if scenario in {"page_run", "cross_run", "section_focus", "numeric_focus"} or (
-        scenario in {"adaptive_run", "shared_child", "shared_cross"}
+        scenario
+        in {
+            "adaptive_run",
+            "shared_child",
+            "shared_cross",
+            "module_choices",
+            "module_choices_cross",
+        }
         and chromium is not None
     ):
         import greenlet
