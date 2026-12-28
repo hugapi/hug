@@ -153,3 +153,29 @@ The next revision restored the hint and passed the 57 focused checks.
 Keep the Studio reader separately pinned while snapshot and responsive
 block semantics differ. The tested legacy repair patches remain in the
 compatibility kit and do not change the installed Studio binary.
+
+## Installed release review
+
+An independent implementation review found a dotted local service routing
+regression, loss of explicit empty and null inputs and an import before
+field conversion. A separate product review found missing package
+navigation and a block on saving examples for generated Babel and
+Humanize functions. Regression tests now cover all five. The installed
+worker's revision covers the declarations read. Helpers outside that set
+can still change. See [what to trust](docs/installed-aliases.md).
+
+In f12e10ce, the frozen navigation check reached all 54 declarations
+through distribution metadata and visible submodules. Three remained
+read-only. The earlier qualified lookup and execution counts held. Both
+installed Flutter hosts navigated from PIL to ImageColor and returned the
+expected three channels. The first native test exposed a lost editable
+accessibility interface after switching lists. The package search now
+includes its children in place. The same wheel passed 21 adapter checks
+after generating and reopening three wrapper examples. The base suite ran
+2,094 tests with 389 skips and no failures. Flutter ran 232 tests.
+
+A follow-up review found that the HTTP preview for a tuple could match a
+JSON array while the direct Python check failed without an explanation.
+Both text and JSON reports now identify that mismatch without printing
+the values. The [color example](docs/example-authoring.md) keeps Python
+equality strict and demonstrates a deliberate conversion to a list.
