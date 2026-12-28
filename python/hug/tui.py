@@ -38,6 +38,27 @@ def fit(text, cells):
     return text
 
 
+def _review_rows(lines, cells):
+    """Wrap without shortening paths, collapsing whitespace or hiding controls."""
+    for line in lines:
+        row = ""
+        used = 0
+        for char in line:
+            piece = char if char.isprintable() else ascii(char)[1:-1]
+            size = width(piece)
+            if used + size > cells:
+                split = row.rfind(" ") + 1 or len(row)
+                yield row[:split]
+                row = row[split:]
+                used = width(row)
+                if used + size > cells:
+                    yield row
+                    row, used = "", 0
+            row += piece
+            used += size
+        yield row
+
+
 def mouse():
     try:
         _, x, y, _, state = curses.getmouse()
@@ -319,12 +340,100 @@ class Screen:
     def choose(self, title, items):
         return menu(self, title, items, wrap=True)
 
-    def confirm(self, label):
-        return self.dialog("Confirm action", [label], "Confirm")
+    def confirm(self, label, *, review=None):
+        return self.dialog("Confirm action", [label], "Confirm", review=review)
 
-    def confirm_library(self, label):
+    def confirm_library(self, label, *, review=None):
         """Return 'session', 'once' or None. Checking the box never runs code."""
-        return self.dialog("Trust installed code?", [label], "Confirm", remember=True)
+        return self.dialog(
+            "Trust installed code?", [label], "Confirm", remember=True, review=review
+        )
+
+    def _paged_confirmation(self, title, lines, remember):
+        """Only a fresh typed decision on the final page can grant approval."""
+        win = self.window
+        size = None
+        while True:
+            current = win.getmaxyx()
+            self.height, self.cols = current
+            if current != size:
+                size = current
+                page, text = 0, ""
+                rows = []
+                if self.height >= 10 and self.cols >= 36:
+                    rows = list(_review_rows(lines, self.cols - 2))
+                    capacity = self.height - 5
+                    pages = (len(rows) + capacity - 1) // capacity
+                    # Balance the last page so the decision keeps context.
+                    capacity = (len(rows) + pages - 1) // pages
+            win.erase()
+            if not rows:
+                self.put(0, 0, "Resize terminal · Esc cancels", 1)
+            else:
+                final = page == pages - 1
+                self.put(0, 0, f" {title}  {page + 1}/{pages}", 1)
+                start = page * capacity
+                for i, row in enumerate(rows[start : start + capacity]):
+                    self.put(i + 1, 1, row)
+                navigation = " ↑↓ Pages · PgUp/PgDn ·" if pages > 1 else ""
+                self.put(self.height - 4, 0, navigation + " Esc Cancel", 5)
+                scope = " Once only"
+                if remember is not None:
+                    mark = "x" if remember else " "
+                    scope = f" [{mark}] Remember this session (Space)"
+                self.put(self.height - 3, 0, scope, 4)
+                if final:
+                    self.put(self.height - 2, 0, " Type yes · Enter to confirm", 2)
+                    self.put(self.height - 1, 0, " " + text + "▏", 3)
+                else:
+                    self.put(self.height - 2, 0, " ↓ Next page to continue", 2)
+            win.refresh()
+            try:
+                key = win.get_wch()
+            except curses.error:
+                continue
+            if key == "\x1b":
+                return None
+            if key == curses.KEY_RESIZE or win.getmaxyx() != size:
+                size = None
+                continue
+            if key == curses.KEY_MOUSE:
+                event = mouse()
+                if not event or not rows:
+                    continue
+                kind, x, y = event
+                if kind == "click":
+                    if y != self.height - 3 or not 1 <= x < len(scope):
+                        continue
+                    key = " "
+                else:
+                    key = curses.KEY_DOWN if kind == "down" else curses.KEY_UP
+            if not rows:
+                continue
+            if key in (
+                curses.KEY_DOWN,
+                curses.KEY_NPAGE,
+                curses.KEY_UP,
+                curses.KEY_PPAGE,
+            ):
+                delta = 1 if key in (curses.KEY_DOWN, curses.KEY_NPAGE) else -1
+                page = max(0, min(pages - 1, page + delta))
+                text = ""
+            elif key == " " and remember is not None:
+                remember, text = not remember, ""
+            elif final:
+                if key in ("\n", "\r", curses.KEY_ENTER):
+                    if text.lower() != "yes":
+                        return None
+                    if remember is not None:
+                        return "session" if remember else "once"
+                    return True
+                if key in (curses.KEY_BACKSPACE, "\b", "\x7f"):
+                    text = text[:-1]
+                elif key == "\x15":
+                    text = ""
+                elif isinstance(key, str) and key.isprintable() and len(text) < 4:
+                    text += key
 
     def ask(self, label, value="", *, secret=False, limit=4096):
         return self.dialog(
@@ -342,6 +451,7 @@ class Screen:
         limit=4096,
         info=False,
         remember=None,
+        review=None,
     ):
         win = self.window
         # Return control to Python periodically even when SIGINT arrives
@@ -362,6 +472,8 @@ class Screen:
             self.height, self.cols = win.getmaxyx()
             w = min(60, self.cols - 4)
             if w < 26 or self.height < 10:
+                if review is not None:
+                    return self._paged_confirmation(title, [*lines, *review], remember)
                 # A resize can be transient. Keep the editor and its cursor
                 # alive without exposing the draft or accepting a blind action.
                 win.erase()
@@ -409,6 +521,14 @@ class Screen:
                 body.append("Type yes or click Confirm")
             h = min(self.height - 1, 7 + len(body) + (0 if info else 2))
             capacity = h - 7 - (0 if info else 2)
+            # Objects can supply additional review lines for the full-screen
+            # fallback. Other dialogs retain their existing size guard.
+            if review is not None and (
+                len(body) > capacity
+                or any(width(row) > inner for row in body)
+                or any(not line.isprintable() for line in lines)
+            ):
+                return self._paged_confirmation(title, [*lines, *review], remember)
             if not info and len(body) > capacity:
                 self.message = "Enlarge the terminal to review this action."
                 return None
@@ -479,6 +599,8 @@ class Screen:
                 with suppress(curses.error):
                     curses.curs_set(0)
             if key == curses.KEY_RESIZE:
+                if review is not None:
+                    text, pos = "", 0
                 continue
             if remember is not None and key == " ":
                 remember = not remember

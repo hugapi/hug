@@ -199,7 +199,7 @@ class Objects:
             if value is None:
                 return
         if (self.args or self.kwargs or self.refs) and not s.confirm(
-            "Replace raw arguments with parameter inputs?"
+            "Replace raw arguments with parameter inputs?", review=()
         ):
             return
         self.args, self.kwargs, self.refs = [], {}, []
@@ -305,7 +305,8 @@ class Objects:
         if op == "source" and not reply["ok"] and reply.get("recoverable"):
             if not s.confirm(
                 "A failed operation may have changed live objects. "
-                "Use only the Python before that failure? The failed call and all later steps will be omitted."
+                "Use only the Python before that failure? The failed call and all later steps will be omitted.",
+                review=(),
             ):
                 return None
             reply = self.workspace.request({"op": "source", "prefix": True})
@@ -394,7 +395,9 @@ class Objects:
                 else 'Expected a JSON object like {"year": 2028}.'
             )
             return
-        if self.draft and not s.confirm("Replace parameter inputs with raw arguments?"):
+        if self.draft and not s.confirm(
+            "Replace parameter inputs with raw arguments?", review=()
+        ):
             return
         self.draft.clear()
         self.raw = True
@@ -431,14 +434,16 @@ class Objects:
                 s.message = "Choose 1–50 items."
                 return
             if s.confirm(
-                f"Advance once by up to {text} items? Iteration can run Python and change state."
+                f"Advance once by up to {text} items? Iteration can run Python and change state.",
+                review=[f"Object · {self.result['label']}"],
             ):
                 self.request(s, "take", limit=int(text), **fields)
         else:
             options = ["utf-8", "ascii", "hex"]
             index = s.choose("Convert retained bytes", options)
             if index is not None and s.confirm(
-                f"Convert bytes to {options[index]} once?"
+                f"Convert bytes to {options[index]} once?",
+                review=[f"Object · {self.result['label']}"],
             ):
                 self.request(s, "decode", encoding=options[index], **fields)
 
@@ -453,7 +458,8 @@ class Objects:
         if description is None:
             return
         if s.confirm(
-            f"Read {self.result['label']}.{name} once? A property can execute trusted Python with your account's access."
+            f"Read {self.result['label']}.{name} once? A property can execute trusted Python with your account's access.",
+            review=(),
         ):
             self.request(
                 s,
@@ -510,6 +516,30 @@ class Objects:
                 "Operation history", lines or ["No calls yet."], "Close", info=True
             )
 
+    def effect_warning(self):
+        if self.description.get("requires_once"):
+            return "One-time approval required · review effects before running"
+        if self.description.get("replay") == "unknown":
+            return "Effects unknown · review before running"
+
+    def call_review(self):
+        # Show the user's labels, never the worker tokens in resolved inputs.
+        lines = []
+        if warning := self.effect_warning():
+            lines.append(warning)
+        if self.description.get("reason"):
+            lines.append(self.description["reason"])
+        if self.typed():
+            if self.description.get("variants"):
+                lines.append(self.description["signature"])
+            lines.append("Inputs · " + json.dumps(self.draft, ensure_ascii=False))
+        else:
+            args = self.args + [{"$ref": item["label"]} for item in self.refs]
+            lines.append("Arguments · " + json.dumps(args, ensure_ascii=False))
+            lines.append("Keywords · " + json.dumps(self.kwargs, ensure_ascii=False))
+        lines.append("Result name · " + (self.label or "automatic"))
+        return lines
+
     def run(self, s):
         if self.method:
             target = f"{self.result['label']}.{self.method}"
@@ -536,13 +566,15 @@ class Objects:
         location = f" Origin · {origin}" if origin else ""
         if self.description.get("requires_once"):
             if not s.confirm(
-                f"Run {target} once? This can change files and use your account. Inputs may appear in Python export.{location}"
+                f"Run {target} once? This can change files and use your account. Inputs may appear in Python export.{location}",
+                review=self.call_review(),
             ):
                 return
             fields["approval"] = "once"
         elif key not in self.grants:
             choice = s.confirm_library(
-                f"Run {target}? Trusted local Python can change files and access your account. Inputs may appear in Python export.{location}"
+                f"Run {target}? Trusted local Python can change files and access your account. Inputs may appear in Python export.{location}",
+                review=self.call_review(),
             )
             if choice not in ("once", "session"):
                 return
@@ -572,7 +604,7 @@ class Objects:
                 if op == "reset"
                 else "Revoke all object approvals?"
             )
-        if s.confirm(question) and self.request(s, op, **fields):
+        if s.confirm(question, review=()) and self.request(s, op, **fields):
             if op != "release":
                 self.grants.clear()
             if op != "revoke":
@@ -811,10 +843,8 @@ class Objects:
         )
         if doc := self.description.get("doc"):
             s.paragraph(textwrap.shorten(doc, width=180, placeholder="…"))
-        if self.description.get("requires_once"):
-            s.line("One-time approval required · review effects before running")
-        elif self.description.get("replay") == "unknown":
-            s.line("Effects unknown · review before running")
+        if warning := self.effect_warning():
+            s.line(warning)
         if self.description.get("reason"):
             s.paragraph(self.description["reason"])
         if self.description.get("variants"):
