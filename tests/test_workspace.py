@@ -15,7 +15,7 @@ from dataclasses import dataclass
 from importlib.util import find_spec
 from pathlib import Path
 
-from hug._presentation_objects import present
+from hug._presentation_objects import present, table_view
 from hug._workspace import Workspace
 
 
@@ -45,6 +45,31 @@ class PresentationTests(unittest.TestCase):
         self.assertEqual(next(stream), 0)
         self.assertLess(len(present("a" * 100000)["text"]), 8200)
         self.assertIn("bit integer", present(2**100000)["text"])
+
+    def test_table_controls_do_not_mutate_or_search_hidden_cells(self):
+        rows = [{"city": "Oslo", "n": n, "password": "secret"} for n in range(1010)]
+        page = table_view(
+            rows,
+            {
+                "query": "OSLO",
+                "sort": 1,
+                "descending": True,
+                "offset": 2,
+                "limit": 2,
+                "columns": [1, 0],
+            },
+        )
+        self.assertEqual(page["all_columns"], ["city", "n"])
+        self.assertEqual(page["rows"], [["997", "Oslo"], ["996", "Oslo"]])
+        self.assertTrue(page["limited"])
+        self.assertEqual(rows[0]["n"], 0)
+        self.assertEqual(table_view(rows, {"query": "secret"})["count"], 0)
+        self.assertEqual(
+            table_view(rows, {"query": "Oslo", "columns": [1]})["count"], 0
+        )
+        for bad in ({"columns": [-1]}, {"sort": True}, {"offset": -1}, {"limit": 51}):
+            with self.assertRaises(ValueError):
+                table_view(rows, bad)
 
     def test_records(self):
         @dataclass

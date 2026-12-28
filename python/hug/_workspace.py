@@ -140,6 +140,8 @@ def _argument(item):
     from ._objects import Ref
 
     if type(item) is dict:
+        if item.keys() == {"$utf8"} and type(item["$utf8"]) is str:
+            return item["$utf8"].encode("utf-8")
         if item.keys() == {"$ref"}:
             return Ref(item["$ref"])
         return {key: _argument(value) for key, value in item.items()}
@@ -149,7 +151,7 @@ def _argument(item):
 
 
 def _dispatch(session, objects, message):
-    from ._presentation_objects import present, qualified_type
+    from ._presentation_objects import present, qualified_type, table_view
 
     op = message.get("op")
     token = message.get("token")
@@ -200,6 +202,7 @@ def _dispatch(session, objects, message):
             message.get("name"),
             _argument(message.get("args", [])),
             _argument(message.get("kwargs", {})),
+            revision=message.get("revision"),
             approval=message.get("approval"),
             label=message.get("label"),
         )
@@ -211,10 +214,14 @@ def _dispatch(session, objects, message):
         reply["result"] = {
             **objects[token],
             "members": session.members(token)[:512],
-            "preview": present(
-                value, offset=message.get("offset", 0), limit=message.get("limit", 20)
-            ),
+            "preview": table_view(value, message)
+            if op == "inspect"
+            else present(value),
         }
+    elif op == "describe":
+        from ._object_description import describe
+
+        reply["description"] = describe(session, message)
     elif op == "history":
         reply["history"] = session.history()
     elif op == "suggestions":
@@ -234,6 +241,7 @@ def _dispatch(session, objects, message):
 
 
 def _serve(fd):
+    from ._object_description import SelectionError
     from ._objects import ObjectSession, OneTimeRequired, SensitiveInput, StaleSource
 
     if sys.platform.startswith("linux"):
@@ -258,7 +266,12 @@ def _serve(fd):
             except Exception as exc:  # noqa: BLE001 - never return arbitrary library exception text
                 from ._presentation_objects import type_name
 
-                if type(exc) in (OneTimeRequired, SensitiveInput, StaleSource):
+                if type(exc) in (
+                    OneTimeRequired,
+                    SensitiveInput,
+                    StaleSource,
+                    SelectionError,
+                ):
                     message = str(exc)
                 elif (
                     type(exc) is RuntimeError

@@ -304,3 +304,69 @@ def _preview(value, start, limit):
         "kind": "opaque",
         "text": f"{type_name(value)} · Select a method to continue",
     }
+
+
+def table_view(value, message):
+    """Search and order bounded display cells, leaving the live object intact."""
+    start = message.get("offset", 0)
+    limit = message.get("limit", 20)
+    if (
+        type(start) is not int
+        or type(limit) is not int
+        or not (0 <= start <= 1_000_000 and 1 <= limit <= 50)
+    ):
+        raise ValueError("Choose a valid page.")
+    preview = present(value, offset=start, limit=limit)
+    if preview["kind"] != "table":
+        return preview
+    columns = preview["columns"]
+    preview["all_columns"] = columns
+    chosen = message.get("columns")
+    if chosen is None:
+        chosen = list(range(len(columns)))
+    if (
+        type(chosen) is not list
+        or not all(type(i) is int and 0 <= i < len(columns) for i in chosen)
+        or len(set(chosen)) != len(chosen)
+    ):
+        raise ValueError("Choose visible columns.")
+    query = message.get("query", "")
+    if type(query) is not str or len(query) > 256:
+        raise ValueError("Use a short search.")
+    sort = message.get("sort")
+    if sort is not None and (type(sort) is not int or sort not in chosen):
+        raise ValueError("Choose a visible sort column.")
+    if query or sort is not None:
+        count = preview["count"]
+        rows = []
+        needle = query.casefold()
+        for offset in range(0, min(count, 1000), 50):
+            page = present(value, offset=offset, limit=50)
+            if page.get("columns") != columns:
+                raise ValueError("Table shape changed.")
+            for row in page["rows"]:
+                if not needle or any(needle in row[i].casefold() for i in chosen):
+                    rows.append(row)
+        if sort is not None:
+
+            def order(row):
+                text = row[sort]
+                try:
+                    number = decimal.Decimal(text)
+                except decimal.InvalidOperation:
+                    pass
+                else:
+                    if number.is_finite():
+                        return 0, number
+                return 1, text.casefold()
+
+            rows.sort(key=order, reverse=message.get("descending") is True)
+        preview.update(
+            count=len(rows), limited=count > 1000, rows=rows[start : start + limit]
+        )
+        preview["text"] = f"{len(rows)} matching rows" + (
+            " · first 1,000 searched" if count > 1000 else ""
+        )
+    preview["columns"] = [columns[i] for i in chosen]
+    preview["rows"] = [[row[i] for i in chosen] for row in preview["rows"]]
+    return preview
