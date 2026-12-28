@@ -1,9 +1,12 @@
 """Compare saved static reviews. Only current discovery can select files to read."""
 
 import ast
+import copy
 import hashlib
 import json
 import tempfile
+from difflib import SequenceMatcher
+from itertools import zip_longest
 from pathlib import Path
 
 
@@ -63,13 +66,163 @@ def declarations(tree, snapshot):
     return result
 
 
+def recorded_environment(source):
+    """Keep generated header notes separate from evidence about the installation."""
+    notes = []
+    for line, raw in enumerate(source.splitlines(), 1):
+        text = raw.strip()
+        if not text:
+            continue
+        if not text.startswith(b"#"):
+            break
+        if (
+            text.startswith(
+                (
+                    b"# Recorded with Python ",
+                    b"# Adapted from ",
+                    b"# Library signature ",
+                )
+            )
+            or (
+                text.startswith(b"# Provide ")
+                and text.endswith(b"Distribution version unknown.")
+            )
+            or (b" provided by " in text and b"==" in text)
+        ):
+            notes.append({"line": line, "digest": hashlib.sha256(text).hexdigest()})
+    return notes
+
+
+def _statement_digest(statement):
+    # Compare the header of a compound statement independently of its children.
+    header = copy.copy(statement)
+    for field in ("body", "orelse", "finalbody", "handlers", "cases"):
+        if hasattr(header, field):
+            setattr(header, field, [])
+    return fingerprint(ast.dump(header))
+
+
+def local_dependencies(tree, targets):
+    """Follow simple module bindings from public bodies without publishing helper names."""
+    functions = {
+        node.name: node
+        for node in tree.body
+        if isinstance(node, (ast.FunctionDef, ast.AsyncFunctionDef))
+    }
+    bindings = {name: node for name, node in functions.items() if name not in targets}
+    for node in tree.body:
+        if isinstance(node, (ast.Assign, ast.AnnAssign)):
+            for var in node.targets if isinstance(node, ast.Assign) else [node.target]:
+                if isinstance(var, ast.Name):
+                    bindings[var.id] = node
+
+    def references(node):
+        local = {
+            item.arg if isinstance(item, ast.arg) else item.id
+            for item in ast.walk(node)
+            if isinstance(item, ast.arg)
+            or isinstance(item, ast.Name)
+            and isinstance(item.ctx, ast.Store)
+        }
+        uses = {}
+        for item in ast.walk(node):
+            if (
+                isinstance(item, ast.Name)
+                and isinstance(item.ctx, ast.Load)
+                and item.id in bindings
+                and item.id not in local
+            ):
+                uses.setdefault(item.id, item.lineno)
+        return uses
+
+    result = {}
+    edges = {}
+    for name, target in targets.items():
+        if name not in functions:
+            continue
+        pending = references(functions[name])
+        seen = set()
+        while pending:
+            key, line = pending.popitem()
+            seen.add(key)
+            node = bindings[key]
+            if key not in edges:
+                edges[key] = references(node)
+                result[fingerprint(key)] = {
+                    "line": node.lineno,
+                    "digest": fingerprint(ast.dump(node)),
+                    "users": {},
+                    "statements": [
+                        [stmt.lineno, _statement_digest(stmt)]
+                        for stmt in ast.walk(node)
+                        if isinstance(stmt, ast.stmt)
+                    ],
+                }
+            result[fingerprint(key)]["users"][target] = line
+            for child in edges[key]:
+                if child not in seen:
+                    pending.setdefault(child, line)
+    return result
+
+
+def _dependency_changes(old, new, existing, add, reported):
+    if "dependencies" not in old or "dependencies" not in new:
+        return
+    old, new = old["dependencies"], new["dependencies"]
+    for key in sorted(old.keys() - new.keys()):
+        was = old[key]
+        for user in sorted(was["users"].keys() & existing):
+            add(
+                "dependency",
+                "Local dependency no longer traced from this function. Check the baseline definition and current bindings.",
+                at=was["line"],
+                evidence="projection",
+                owner=user,
+            )
+    for key, now in new.items():
+        was = old.get(key)
+        if not was:
+            for user, line in now["users"].items():
+                if user in existing:
+                    add(
+                        "dependency",
+                        f"Newly traced to the local definition on line {now['line']}. Check its binding and effects.",
+                        at=line,
+                        evidence="projection",
+                        owner=user,
+                    )
+            continue
+        if was["digest"] == now["digest"]:
+            continue
+        # A compound statement can contain a single consequential edit.
+        # Fall back to the definition for structural changes and deletions.
+        location = now["line"]
+        previous = {digest for _, digest in was["statements"]}
+        for line, digest in now["statements"]:
+            if digest not in previous:
+                location = line
+                break
+        if location not in reported:
+            add(
+                "helper",
+                "Local definition changed. Check its result and effects.",
+                at=location,
+            )
+        for user, line in now["users"].items():
+            add(
+                "dependency",
+                f"May use the definition changed on line {location}. Check this function’s results and effects.",
+                at=line,
+                evidence="projection",
+                owner=user,
+            )
+
+
 def settings(presentation):
     if presentation is None:
         return {}
     settings = {
-        key: fingerprint(presentation[key])
-        for key in ("button", "order")
-        if key in presentation
+        key: fingerprint(presentation[key]) for key in presentation if key != "fields"
     }
     for name, options in presentation.get("fields", {}).items():
         for option, value in options.items():
@@ -81,10 +234,14 @@ def _presentation(old, new):
     if "settings" not in old:
         return "Form presentation changed. Check labels and keyboard order."
     left, right = old["settings"], new["settings"]
-    changed = [key for key in sorted(right) if left.get(key) != right[key]]
+    changed = [
+        key
+        for key in sorted(left.keys() | right.keys())
+        if left.get(key) != right.get(key)
+    ]
     file, name = new["target"].rsplit(":", 1)
     path = Path(file).with_suffix(".hug.toml")
-    detail = ", ".join(changed) or "removed field settings"
+    detail = ", ".join(changed) or "check inferred defaults"
     return f"Form presentation changed. Check {path} [{name}] and inferred settings ({detail})."
 
 
@@ -99,6 +256,125 @@ def examples(data):
         "issues": len(data["issues"]),
         "digest": fingerprint(cases),
     }
+
+
+def case_details(data):
+    # Only companion IDs are stable references. Python case IDs embed line numbers.
+    return [
+        {
+            "source": case["source"],
+            "line": case["line"],
+            "inputs": fingerprint(case["inputs"]),
+            "expectation": fingerprint(case["expectation"]),
+            "identity": fingerprint(
+                [
+                    case.get("name"),
+                    case["id"] if case["source"] == "companion" else None,
+                ]
+            ),
+        }
+        for case in data["cases"]
+    ]
+
+
+def _case_edits(left, right):
+    """Align unchanged cases before describing insertions and removals."""
+
+    def keys(cases):
+        return [
+            tuple(
+                case.get(k)
+                for k in ("digest", "source", "identity", "inputs", "expectation")
+            )
+            for case in cases
+        ]
+
+    for tag, a, b, start, end in SequenceMatcher(
+        None, keys(left), keys(right)
+    ).get_opcodes():
+        if tag != "equal":
+            for offset, (was, now) in enumerate(
+                zip_longest(left[a:b], right[start:end], fillvalue={})
+            ):
+                yield (start if now else a) + offset, was, now
+
+
+def _examples(old, new, add):
+    changed = False
+    left, right = old.get("case_details", []), new["case_details"]
+    if "case_details" in old:
+        for index, before, after in _case_edits(left, right):
+            changed = True
+            if before and after:
+                parts = [
+                    key
+                    for key in ("source", "identity", "inputs", "expectation")
+                    if before[key] != after[key]
+                ]
+                message = "Example " + ", ".join(parts) + " changed"
+            else:
+                message = (
+                    "Example added"
+                    if after
+                    else "Example no longer recognized at baseline location"
+                )
+            case = after or before
+            if case["source"] == "companion":
+                path, name = new["target"].rsplit(":", 1)
+                path = Path(path).with_suffix(f".{name}.examples.json")
+                message += f". Check case {index + 1} in the reviewed catalog."
+                add("examples", message, path=path)
+            else:
+                add(
+                    "examples", message + ". Review the declared case.", at=case["line"]
+                )
+    if not changed and old["examples"] != new["examples"]:
+        add(
+            "examples",
+            "Executable examples changed. Check inputs and expected results.",
+        )
+
+
+def _fixture_changes(old, new, add):
+    from ._fixtures import _ADAPTERS
+
+    if "fixture" not in old:
+        return
+    before, after = old["fixture"] or {}, new["fixture"] or {}
+    file, name = new["target"].rsplit(":", 1)
+    path = Path(file).with_suffix(f".{name}.hug.json")
+    if before.get("unknown") or after.get("unknown"):
+        add(
+            "fixture",
+            "Could not compare interface cases. Check the fixture plan.",
+            evidence="unknown",
+            path=path,
+        )
+    elif before != after:
+        left, right = before.get("cases", []), after.get("cases", [])
+        detail = ""
+        for index, was, now in _case_edits(left, right):
+            i = index + 1
+            if not now:
+                detail = f" Baseline case {i} removed."
+            else:
+                adapters = ", ".join(now["adapters"])
+                detail = f" Check case {i}" + (f" ({adapters})." if adapters else ".")
+            removed = [
+                key
+                for key in _ADAPTERS
+                if key in was.get("adapters", []) and key not in now.get("adapters", [])
+            ]
+            if removed:
+                detail += " Check lost coverage for " + ", ".join(removed) + "."
+            break
+        add(
+            "fixture",
+            "Interface fixture changed."
+            + detail
+            + " Review inputs, expectations and adapter coverage.",
+            path=path,
+        )
 
 
 def _index(report):
@@ -138,7 +414,6 @@ _CHECKS = {
     "providers": "Provider declaration changed. Test allowed and denied requests.",
     "selection": "Result selection changed. Verify public response fields.",
     "page": "Page body changed. Review layout, actions and access.",
-    "examples": "Executable examples changed. Check inputs and expected results.",
 }
 
 
@@ -163,11 +438,16 @@ def compare(read, before, after):
     previous, current = _index(before), _index(after)
     changes = []
 
-    def add(kind, message, *, evidence="source", field=None, at=None):
+    def add(
+        kind, message, *, evidence="source", field=None, at=None, owner=None, path=None
+    ):
+        if at is not None and type(at) is not int:
+            raise TypeError("Invalid baseline line.")
         changes.append(
             {
-                "target": target,
-                "line": line if at is None else at,
+                "target": owner or target,
+                "line": None if path else line if at is None else at,
+                **({"path": str(path)} if path else {}),
                 "kind": kind,
                 "field": field,
                 "evidence": evidence,
@@ -196,8 +476,17 @@ def compare(read, before, after):
             changes.append(dict(change, target=target, line=line, evidence=evidence))
         if "operations" in old:
             operation_changes(old["operations"], new.get("operations"), add)
+        _examples(old, new, add)
+        _fixture_changes(old, new, add)
         for key, message in _CHECKS.items():
-            if old[key] != new[key]:
+            binding_changed = (
+                key == "stub"
+                and "stub_binding" in old
+                and old["stub_binding"] != new["stub_binding"]
+            )
+            if old[key] != new[key] or binding_changed:
+                if binding_changed and old[key] == new[key]:
+                    message = "Stub defaults or decorators changed. Review binding before using the wrapper."
                 if key == "stub" and (stub := new.get("stub_location")):
                     message += f" See {stub['file']} (line {stub['line']})."
                 at = None
@@ -225,13 +514,38 @@ def compare(read, before, after):
             if was != now:
                 add("interfaces", f"{was} → {now}", field=name, evidence="projection")
 
+    existing = previous.keys() & current.keys()
     for target in sorted(before["modules"].keys() | after["modules"].keys()):
         line = None
         old, new = (report["modules"].get(target, {}) for report in (before, after))
+        if old and new and "recorded" in old:
+            for before_note, after_note in zip_longest(
+                old["recorded"], new["recorded"], fillvalue={}
+            ):
+                if before_note.get("digest") != after_note.get("digest"):
+                    add(
+                        "recorded",
+                        "Recorded environment or adapter comment changed. Verify the selected library separately."
+                        if after_note
+                        else "Recorded environment or adapter comment removed at the baseline line. Verify the selected library separately.",
+                        at=(after_note or before_note)["line"],
+                    )
+                    break
         if "operations" in old:
             line = (new.get("operations") or old.get("operations") or {}).get("line")
             operation_changes(old["operations"], new.get("operations"), add)
             line = None
+        _dependency_changes(
+            old,
+            new,
+            existing,
+            add,
+            {
+                c["line"]
+                for c in changes
+                if c["target"] == target and c["kind"] == "operations"
+            },
+        )
         if old and new and "exports" in old and old["exports"] != new["exports"]:
             add(
                 "exports",
@@ -280,8 +594,8 @@ def _callers(previous, current, changes, modules):
         dict.fromkeys(
             change["target"]
             for change in changes
-            if change["evidence"] == "source"
-            and change["kind"] not in ("examples", "site")
+            if (change["evidence"] == "source" or change["kind"] == "dependency")
+            and change["kind"] not in ("examples", "site", "fixture")
         )
     )
     seen = set(pending)
@@ -326,6 +640,23 @@ def _imports(statement):
         else:
             root = alias.name.partition(".")[0]
             yield root, root
+
+
+def _result_form(value):
+    """Describe syntax only. No argument, key or returned literal belongs in the report."""
+    if isinstance(value, (ast.List, ast.Tuple)):
+        kind = "list" if isinstance(value, ast.List) else "tuple"
+        if any(isinstance(item, ast.Starred) for item in value.elts):
+            return f"{kind} with unpacking"
+        count = len(value.elts)
+        return f"{kind} with {count} {'item' if count == 1 else 'items'}"
+    return {
+        ast.Dict: "dictionary",
+        ast.Attribute: "attribute",
+        ast.Subscript: "selection",
+        ast.Call: "call",
+        ast.Name: "reference",
+    }.get(type(value), "expression")
 
 
 def operations(statements, *, module=()):
@@ -391,6 +722,11 @@ def operations(statements, *, module=()):
             {
                 "line": statement.lineno,
                 "kind": kind,
+                **(
+                    {"result_form": _result_form(statement.value)}
+                    if kind == "conversion"
+                    else {}
+                ),
                 "digest": fingerprint(ast.dump(statement)),
                 "calls": names,
                 "depends_on": sorted(needs),
@@ -409,8 +745,6 @@ def operations(statements, *, module=()):
 
 
 def _step_changes(old, new, add):
-    from difflib import SequenceMatcher
-
     previous = [step["digest"] for step in old]
     current = [step["digest"] for step in new]
     affected = set()
@@ -447,7 +781,7 @@ def _step_changes(old, new, add):
             kind = step["kind"]
             message = {
                 "library_import": "Library imports changed. Check the installed origin and version.",
-                "conversion": "Return expression changed. Check the result shape across interfaces.",
+                "conversion": f"Return expression changed ({step.get('result_form', 'expression')}). Check the result shape across interfaces.",
                 "replay_stop": "SystemExit added or edited. Check which calls may still run.",
                 "operations": "Statement changed. Review inputs, order and effects before replay.",
             }[kind]
@@ -456,7 +790,11 @@ def _step_changes(old, new, add):
             add(kind, message, at=step["line"])
         elif index in affected or affected.intersection(step["depends_on"]):
             affected.add(index)
-            uses = ", ".join(step["calls"]) or "this statement"
+            uses = ", ".join(step["calls"]) or (
+                "the returned result"
+                if step["kind"] == "conversion"
+                else "this statement"
+            )
             add(
                 "dependent",
                 f"Check {uses} for changes to earlier results.",
@@ -525,6 +863,14 @@ def compare_library(old, after):
         }
     changes = []
     for key, message in (
+        (
+            "declaration",
+            "Declaration location changed. Check the selected module or stub.",
+        ),
+        (
+            "stub_binding",
+            "Stub defaults, decorators or async binding changed. Check wrapper arguments and invocation.",
+        ),
         ("source", "Type evidence changed. Check the selected source or stub."),
         (
             "constructor",
@@ -556,6 +902,8 @@ def compare_library(old, after):
         ("inputs", "Input descriptions changed. Check generated conversions."),
         ("diagnostics", "Availability or diagnostics changed. Inspect before running."),
     ):
+        if key == "stub_binding" and (key not in old or key not in after):
+            continue
         if old.get(key) != after.get(key):
             changes.append(
                 {

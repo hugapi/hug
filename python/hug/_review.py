@@ -3,6 +3,8 @@
 import argparse
 import ast
 import json
+import os
+import stat
 import subprocess
 import sys
 from pathlib import Path
@@ -39,6 +41,53 @@ def _shape(node):
     ]
 
 
+def _fixture(path, diagnostics):
+    """Read declarations only. Planning and validating adapters is a separate command."""
+    from ._fixtures import _ADAPTERS
+    from ._fixtures import _read as read_fixture
+
+    try:
+        if not stat.S_ISREG(path.lstat().st_mode):
+            raise ValueError
+        flags = (
+            os.O_RDONLY | getattr(os, "O_NOFOLLOW", 0) | getattr(os, "O_NONBLOCK", 0)
+        )
+        with os.fdopen(os.open(path, flags), "rb") as stream:
+            if not stat.S_ISREG(os.fstat(stream.fileno()).st_mode):
+                raise ValueError
+            raw = stream.read((1 << 20) + 1)
+        if len(raw) > 1 << 20:
+            raise ValueError
+        data = read_fixture(raw)
+        cases = data["cases"]
+        if not all(
+            isinstance(case, dict) and isinstance(case.get("adapters", []), list)
+            for case in cases
+        ):
+            raise ValueError
+        return {
+            "digest": changes.fingerprint(data),
+            "cases": [
+                {
+                    "digest": changes.fingerprint(case),
+                    "adapters": [
+                        key
+                        for key in _ADAPTERS
+                        if key in case or key in case.get("adapters", [])
+                    ],
+                }
+                for case in cases
+            ],
+        }
+    except FileNotFoundError:
+        return None
+    except (OSError, ValueError, TypeError, RecursionError):
+        diagnostics.append(
+            f"Cannot inspect {path}. Check for a regular interface fixture up to 1 MiB and run a fixture plan."
+        )
+        return {"unknown": True}
+
+
 def _local(snapshot, tree):
     file, name = snapshot["target"].rsplit(":", 1)
     path = Path(file).resolve()
@@ -48,6 +97,7 @@ def _local(snapshot, tree):
     diagnostics = []
     source = "source"
     stub_digest = None
+    stub_binding = None
     stub_location = None
     implementation = _stubs.overloads(tree, name)
     inline = {
@@ -79,6 +129,7 @@ def _local(snapshot, tree):
                 "file": str(Path(file).with_suffix(".pyi")),
                 "line": overloads[0].lineno,
             }
+        stub_binding = _stub_binding(overloads)
         stub_digest = changes.fingerprint(
             [signatures, [isinstance(fn, ast.AsyncFunctionDef) for fn in overloads]]
         )
@@ -167,8 +218,11 @@ def _local(snapshot, tree):
         **changes.declarations(tree, snapshot),
         "snapshot": snapshot,
         "stub": stub_digest,
+        "stub_binding": stub_binding,
         "stub_location": stub_location,
         "examples": changes.examples(examples),
+        "case_details": changes.case_details(examples),
+        "fixture": _fixture(Path(file).with_suffix(f".{name}.hug.json"), diagnostics),
         "settings": changes.settings(presentation),
         "presentation": changes.fingerprint(presentation)
         if presentation is not None
@@ -185,6 +239,23 @@ def _local(snapshot, tree):
 
 class _Unavailable(ValueError):
     """No static declaration could be located for the selected symbol."""
+
+
+def _stub_binding(nodes):
+    """Keep redacted defaults and binding decorators comparable without displaying them."""
+    return changes.fingerprint(
+        [
+            [
+                isinstance(node, ast.AsyncFunctionDef),
+                [ast.dump(item) for item in node.decorator_list],
+                [
+                    ast.dump(item) if item else None
+                    for item in (*node.args.defaults, *node.args.kw_defaults)
+                ],
+            ]
+            for node in nodes
+        ]
+    )
 
 
 def _external(target):
@@ -209,11 +280,13 @@ def _external(target):
                         kind = "class"
                         break
             if declarations:
+                nodes = _stubs.overloads(tree, name)
                 return {
                     "kind": kind,
                     "target": target,
                     "implementation": "unverified",
-                    "line": _stubs.overloads(tree, name)[0].lineno,
+                    "line": nodes[0].lineno,
+                    "stub_binding": _stub_binding(nodes),
                     "declaration": str(path),
                     "source": _stubs.provenance(path),
                     "signature": "",
@@ -257,7 +330,7 @@ def _library(target):
     }
 
 
-def _module(file, tree):
+def _module(file, tree, targets, recorded):
     layout = _read("inspect", file, "--layout")
     data = _read("inspect", file, "--data")
     storage = {
@@ -276,6 +349,8 @@ def _module(file, tree):
         )
     ]
     return {
+        "dependencies": changes.local_dependencies(tree, targets),
+        "recorded": recorded,
         "exports": changes.fingerprint([ast.dump(stmt) for stmt in exports]),
         "export_line": exports[0].lineno if exports else None,
         # Plain export lists have their own diagnostic. Retain computed calls.
@@ -339,6 +414,15 @@ def review(target, against):
 
     trees = {}
     items = []
+    by_file = {}
+    recorded = {}
+
+    def load(file):
+        if file not in trees:
+            source = Path(file).read_bytes()
+            trees[file] = ast.parse(source, filename=file)
+            recorded[file] = changes.recorded_environment(source)
+
     for name in targets:
         try:
             snapshot = _read("inspect", name, "--examples", "--presentation")
@@ -347,17 +431,20 @@ def review(target, against):
             snapshot = _read("inspect", name, "--examples")
             snapshot["warnings"].append(str(exc))
         file = snapshot["target"].rsplit(":", 1)[0]
-        if file not in trees:
-            trees[file] = ast.parse(Path(file).read_bytes(), filename=file)
+        load(file)
+        by_file.setdefault(file, {})[snapshot["name"]] = snapshot["target"]
         items.append(_local(snapshot, trees[file]))
     for file in files - trees.keys():
-        trees[file] = ast.parse(Path(file).read_bytes(), filename=file)
+        load(file)
     report = {
         "version": 2,
         "target": target,
         "scope": _SCOPE,
         "items": items,
-        "modules": {file: _module(file, trees[file]) for file in sorted(trees)},
+        "modules": {
+            file: _module(file, trees[file], by_file.get(file, {}), recorded[file])
+            for file in sorted(trees)
+        },
     }
     if against:
         before = json.loads(Path(against).read_bytes())
@@ -383,12 +470,15 @@ def _show_types(evidence):
 def _show_steps(operations):
     steps = (operations or {}).get("steps", [])
     for step in steps:
-        if not step["calls"]:
+        names = ", ".join(step["calls"])
+        if step["kind"] == "conversion":
+            names = f"return {step['result_form']}" + (f" · {names}" if names else "")
+        if not names:
             continue
         uses = ", ".join(str(steps[i]["line"]) for i in step["depends_on"])
         noun = "line" if len(step["depends_on"]) == 1 else "lines"
         suffix = f" · uses {noun} {uses}" if uses else ""
-        print(f"    line {step['line']} · {', '.join(step['calls'])}{suffix}")
+        print(f"    line {step['line']} · {names}{suffix}")
 
 
 def _show(report):
@@ -436,6 +526,16 @@ def _show(report):
                 "· executable examples",
                 item["examples"]["count"],
             )
+            if (fixture := item.get("fixture")) and "cases" in fixture:
+                adapters = sorted(
+                    {name for case in fixture["cases"] for name in case["adapters"]}
+                )
+                print(
+                    "  Declared interface cases",
+                    len(fixture["cases"]),
+                    "·",
+                    ", ".join(adapters) or "check fixture plan",
+                )
             if snapshot.get("authored_surfaces"):
                 print("  Declared surfaces", ", ".join(snapshot["authored_surfaces"]))
             if item["providers"]:
@@ -451,16 +551,23 @@ def _show(report):
             required = "required" if field["required"] else "optional"
             origin = field.get("type_source")
             evidence = f" · {field['type']} from {origin}" if origin else ""
-            example = " · no explicit example" if field["example"] is False else ""
+            example = (
+                " · no explicit example in catalog" if field["example"] is False else ""
+            )
             print(
                 f"  {name} · projected CLI {field['cli']} · TUI/native/web "
                 f"{field['control'] or 'unresolved'} · HTTP/MCP {required}{evidence}{example}"
             )
     if "comparison" in report:
         changes = report["comparison"]["changes"]
-        print(f"\n{len(changes)} changes or unresolved comparisons")
-        for change in changes:
+        print(f"\nReview findings ({len(changes)})")
+        # Keep standing unknowns visible without burying edits below them.
+        for change in sorted(
+            changes, key=lambda c: c.get("evidence", c["kind"]) == "unknown"
+        ):
             location = change.get("target", report["target"])
+            if change.get("path"):
+                location += f" ({change['path']})"
             if change.get("line"):
                 location += f" (line {change['line']})"
             evidence = change.get(
@@ -470,15 +577,18 @@ def _show(report):
                 location,
                 evidence,
                 change.get("field"),
-                change["kind"] if change["kind"] != evidence else None,
-                change["message"],
+                change["kind"].replace("_", " ")
+                if change["kind"] != evidence
+                else None,
             )
             print(
                 " ",
-                " ".join(
+                " · ".join(
                     part if part.isprintable() else repr(part) for part in parts if part
                 ),
             )
+            message = change["message"]
+            print("    " + (message if message.isprintable() else repr(message)))
 
 
 def main():

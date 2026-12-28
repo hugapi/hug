@@ -53,6 +53,29 @@ for changed route options, providers and response fields. For storage edits,
 locate the field in the record class and plan how to read older rows.
 Locations for removed fields refer to the baseline.
 
+## Check saved examples and form settings
+
+In `examples/data_explorer`, compare
+`hug review explorer.py` before and after a change. The report separates
+three places an edit can affect a user.
+
+- In `explorer.report.examples.json`, a changed expected result affects the
+  scalar example. Changing a stable ID can also break references from
+  [interface fixtures](fixtures.md). Check the indicated companion case in
+  `hug inspect explorer.py:report --examples`. The catalog can omit invalid
+  cases. Decorators and doctests use their Python lines instead.
+- In `explorer.selection.hug.json`, check the first changed case and the
+  adapters it lists. Run `hug test explorer.py:selection --interfaces --plan`
+  for a full static plan. Review fingerprints regular interface fixtures up
+  to 1 MiB. An unreadable fixture leaves an unknown. Use
+  the plan to check adapter bindings.
+- In `explorer.hug.toml`, check the indicated function table and setting,
+  such as `result_label` or `fields.minimum.label`. Verify the result and
+  keyboard order in the rendered form.
+
+In JSON, a companion finding has a `path` and no Python line. The
+`target` still names the affected function.
+
 ## Trace a saved workflow
 
 Review an [exported script](objects.md) by filename. A script with no public
@@ -80,9 +103,24 @@ JSON `operations.steps` array records source lines and zero-based
 `raise SystemExit(...)` can let later calls run. Inspect their effects
 before replay. Review itself never replays the script.
 
+For a saved function, inspect its return line too. A return shown as
+`list with 2 items` describes the outer Python expression. Check the
+order and contents against your consumers and saved expectations. Changes
+to the recorded Python version, distribution notes or adapter signature
+in a generated header describe edits to comments. Check the current
+installation separately.
+
 Use a project comparison to find potential callers of an edited function.
 Hug follows simple names and dotted calls, including direct import aliases,
-among the reviewed definitions. The analysis groups compound statements
+among the reviewed definitions. It also follows references to same-file
+helpers and simple assignments, including helpers outside `__all__`.
+For example, changing the `examples/image_workshop`
+export from exclusive creation to overwrite affects both `compare` and
+`open_png`. A `helper` finding points to the edited statement or definition.
+Each `dependency` points to a possible use in a public function. Check both
+entry points, including denial and failure paths.
+
+The analysis groups compound statements
 and follows assignments in source order. Branches, shadowing, mutation,
 dynamic dispatch and relative imports can cause misses or false matches.
 
@@ -94,6 +132,9 @@ wrapper](adapt.md). For example, before updating a dependency, run
 run `hug review textwrap.TextWrapper.wrap --against method.json`.
 Check the declaration source alongside its line. A typeshed line belongs
 to the stub. A missing selection can mean the environment changed.
+A stub-only comparison can flag changed defaults, decorators and async
+binding even when the displayed arguments are identical. Check the
+selected declaration before regenerating wrappers.
 Review the constructor separately with `hug review textwrap.TextWrapper`.
 For a wrapper, compare its file to check initialization, method arguments
 and result conversions. Review does not resolve the wrapper's imports
@@ -102,11 +143,13 @@ against installed versions.
 ## Limits
 
 The report contains public signatures, field metadata, call names and diagnostics.
-It fingerprints example cases, summaries, presentation and decorator
-expressions for comparison. Fingerprints can reveal guesses about values.
+It fingerprints example cases, interface fixtures, local definitions,
+recorded environment notes, stub bindings, summaries, presentation and
+decorator expressions for comparison. Fingerprints can reveal guesses about values.
 Use fictional examples and protect the baseline like source. Compare with
 the same Hug and Python versions on a stable checkout. Each function and
-module is inspected separately.
+module is inspected separately. Save a fresh baseline after upgrading Hug.
+Older reports lack evidence for some of these checks.
 
 Dynamic registration, indirect provider edits, imported helpers, database
 contents and deployed permissions can change without a visible difference.

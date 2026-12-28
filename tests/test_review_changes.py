@@ -417,3 +417,234 @@ def total(n: int) -> int:
         self.assertIn("may now run", change["message"])
         self.assertNotIn("private-", self.before.read_text())
         self.assertFalse((self.root / "private-output.txt").exists())
+
+    def test_hidden_export_helper_reaches_public_views_and_their_callers(self):
+        source = (
+            GUARD
+            + """
+__all__ = ["compare", "open_png", "separate"]
+def _write(image):
+    if image:
+        with Path("proof-private.png").open("xb") as output:
+            image.save(output, "PNG")
+def _proof(image):
+    _write(image)
+    return image.size
+def compare(): return _proof(landscape())
+def open_png(png: bytes): return _proof(load_png(png))
+def separate(_proof: str): return _proof
+"""
+        )
+        self.app.write_text(source)
+        (self.root / "view.py").write_text(
+            "from app import compare as crop\ndef card(): return crop()\n"
+        )
+        self.save(".")
+        self.app.write_text("\n" + source)
+        self.assertFalse([c for c in self.changes(".") if c["evidence"] != "unknown"])
+        source = source.replace('"xb"', '"wb"')
+        self.app.write_text(source)
+        changes = [c for c in self.changes(".") if c["evidence"] != "unknown"]
+        self.assertEqual(
+            {(c["target"], c["kind"]) for c in changes},
+            {
+                ("app.py", "helper"),
+                ("app.py:compare", "dependency"),
+                ("app.py:open_png", "dependency"),
+                ("view.py:card", "caller"),
+            },
+        )
+        for change in changes:
+            if change["kind"] == "helper":
+                self.assertIn('open("wb")', source.splitlines()[change["line"] - 1])
+            elif change["kind"] == "dependency":
+                self.assertIn("return _proof", source.splitlines()[change["line"] - 1])
+                self.assertEqual(change["evidence"], "projection")
+        for text in (self.before.read_text(), self.cli(".", "--against", self.before)):
+            self.assertNotIn("_write", text)
+            self.assertNotIn("proof-private", text)
+        self.assertFalse((self.root / "proof-private.png").exists())
+
+    def test_view_setting_follows_recursive_local_helpers(self):
+        source = (
+            GUARD
+            + """
+__all__ = ["summary", "other"]
+VIEWS = {"Revenue": ("studio", "sales")}
+def select(mode):
+    return VIEWS[mode] if mode else select("Revenue")
+def summary(mode: str): return select(mode)
+def other(): return 1
+"""
+        )
+        self.app.write_text(source)
+        self.save("app.py")
+        self.app.write_text(source.replace('"sales"', '"units"'))
+        users = [c for c in self.changes("app.py") if c["kind"] == "dependency"]
+        self.assertEqual([c["target"] for c in users], ["app.py:summary"])
+        self.app.write_text(
+            source.replace('VIEWS = {"Revenue": ("studio", "sales")}', "")
+        )
+        self.assertIn("no longer traced", self.cli("app.py", "--against", self.before))
+        self.save("app.py")
+        self.app.write_text(source)
+        self.assertIn("Newly traced", self.cli("app.py", "--against", self.before))
+
+    def test_generated_projection_and_interface_expectation(self):
+        source = (
+            GUARD
+            + """
+def resize_sample(width: int = 160):
+    result = image.resize([width, 120])
+    return [result.mode, [*result.size], result.getpixel((0, 0))]
+"""
+        )
+        self.app.write_text(source)
+        fixture = self.root / "app.resize_sample.hug.json"
+        data = {
+            "version": 1,
+            "cases": [
+                {
+                    "name": "Small",
+                    "inputs": {"width": 17},
+                    "expect": ["RGB", [17, 120], [65, 105, 225]],
+                    "adapters": [
+                        "python",
+                        "cli",
+                        "http",
+                        "tui",
+                        "flutter",
+                        "flutter_web",
+                        "mcp",
+                    ],
+                }
+            ],
+        }
+        fixture.write_text(json.dumps(data))
+        self.save("app.py")
+        self.app.write_text(source.replace(", result.getpixel((0, 0))", ""))
+        (change,) = self.changes("app.py")
+        self.assertIn("list with 2 items", change["message"])
+        self.assertIn("return list with 2 items", self.cli("app.py"))
+        self.app.write_text(source)
+        fixture.write_text(json.dumps(data, indent=2))
+        self.assertEqual(self.changes("app.py"), [])
+        fixture.write_text(fixture.read_text().replace("225", "224"))
+        (change,) = self.changes("app.py")
+        self.assertEqual((change["path"], change["line"]), (fixture.name, None))
+        self.assertIn("case 1", change["message"])
+        self.assertIn("flutter_web", change["message"])
+        for text in (
+            self.before.read_text(),
+            self.cli("app.py", "--against", self.before),
+        ):
+            self.assertNotIn("RGB", text)
+            self.assertNotIn("Small", text)
+        data["cases"][0]["adapters"].remove("http")
+        fixture.write_text(json.dumps(data))
+        self.assertIn("lost coverage for http", self.changes("app.py")[0]["message"])
+        fixture.write_text('{"invalid": "hidden failure"}')
+        (change,) = self.changes("app.py")
+        self.assertEqual(change["evidence"], "unknown")
+        self.assertNotIn("hidden failure", self.cli("app.py"))
+        fixture.unlink()
+        self.assertIn("removed", self.changes("app.py")[0]["message"])
+        if sys.platform != "win32":
+            fixture.symlink_to(self.before)
+            self.assertEqual(self.changes("app.py")[0]["evidence"], "unknown")
+
+    def test_example_and_presentation_locations_without_values(self):
+        source = (
+            GUARD
+            + """
+import hug
+@hug.example(s='bücher.org').returns('xn--bcher-kva.org')
+def convert(s: str) -> str:
+    from idna import encode as _call
+    return _call(s).decode('ascii')
+"""
+        )
+        self.app.write_text(source)
+        cases = self.root / "app.convert.examples.json"
+        cases.write_text(
+            '{"version":1,"cases":[{"id":"TryID","inputs":{"s":"example.org"},"expectation":{"kind":"input"}}]}'
+        )
+        settings = self.root / "app.hug.toml"
+        settings.write_text(
+            '[convert]\nwrap_result = false\nresult_label = "Old label"\n'
+        )
+        self.save("app.py")
+        self.app.write_text("\n" + source)
+        self.assertEqual(self.changes("app.py"), [])
+        self.app.write_text(
+            source.replace(
+                "@hug.example",
+                '@hug.example(s="demo.org").returns("demo.org")\n@hug.example',
+            )
+        )
+        (inserted,) = self.changes("app.py")
+        self.assertIn("Example added", inserted["message"])
+        self.assertEqual(inserted["line"], 5)
+        self.app.write_text(source.replace("xn--bcher-kva.org", "hidden.org"))
+        (changed,) = self.changes("app.py")
+        self.assertIn("expectation", changed["message"])
+        self.assertIn("@hug.example", source.splitlines()[changed["line"] - 1])
+        self.app.write_text(source)
+        cases.write_text(cases.read_text().replace("TryID", "NewID"))
+        settings.write_text(
+            '[convert]\nwrap_result = true\nresult_label = "New label"\n'
+        )
+        changes = {c["kind"]: c for c in self.changes("app.py")}
+        self.assertEqual(changes["examples"]["path"], cases.name)
+        self.assertIn("identity", changes["examples"]["message"])
+        self.assertIn("wrap_result", changes["presentation"]["message"])
+        self.assertIn("result_label", changes["presentation"]["message"])
+        for text in (
+            self.before.read_text(),
+            self.cli("app.py", "--against", self.before),
+        ):
+            for private in ("TryID", "NewID", "New label", "xn--bcher-kva.org"):
+                self.assertNotIn(private, text)
+
+    def test_external_binding_and_stub_origin_are_not_runtime_claims(self):
+        stub = self.root / "pricing.pyi"
+        source = (
+            "class Cost:\n    def compute(self, amount: int = 67892345) -> int: ...\n"
+        )
+        stub.write_text(source)
+        target = "pricing.Cost.compute"
+        with patch.dict(os.environ, HUG_STUB_PATH=str(self.root)):
+            self.save(target)
+            for edit in (
+                source.replace("67892345", "67892346"),
+                source.replace("def ", "async def "),
+                source.replace("    def ", "    @staticmethod\n    def "),
+            ):
+                stub.write_text(edit)
+                (change,) = self.changes(target)
+                self.assertEqual(change["kind"], "stub_binding")
+                self.assertEqual(change["evidence"], "projection")
+                self.assertNotIn("6789234", self.cli(target, "--against", self.before))
+            alternate = self.root / "alternate"
+            alternate.mkdir()
+            (alternate / stub.name).write_text(source)
+        with patch.dict(os.environ, HUG_STUB_PATH=str(alternate)):
+            (change,) = self.changes(target)
+            self.assertEqual(change["kind"], "declaration")
+
+    def test_recorded_environment_is_a_note_and_not_an_installed_version(self):
+        source = (
+            "# Recorded with Python 3.12.16. Check files, random state and external services.\n"
+            "# PIL provided by pillow==13.0.0\n"
+            "import PIL.Image\n"
+            "def sample(): return PIL.Image.new('RGB', [2, 3])\n"
+        )
+        self.app.write_text(source)
+        self.save("app.py")
+        self.app.write_text("# ordinary comment\n" + source)
+        self.assertEqual(self.changes("app.py"), [])
+        self.app.write_text(source.replace("13.0.0", "13.0.1"))
+        (change,) = self.changes("app.py")
+        self.assertEqual((change["kind"], change["line"]), ("recorded", 2))
+        self.assertIn("comment", change["message"])
+        self.assertNotIn("13.0.0", self.before.read_text())
