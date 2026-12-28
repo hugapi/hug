@@ -21,6 +21,7 @@ from rehearse_visual import (
     design,
     exchange,
     fixture,
+    pick,
     safe,
 )
 
@@ -128,7 +129,56 @@ def promote(browser, root, studio):
             HEADING in preview and HELP in preview and "Export Activity" not in preview
         )
         assert "Wide web" in preview and "iPhone" in preview
+        pick(page, "Select layer", "table activities · 0.2")
+        for index, width, view, role in (
+            (1, "wide", "Table", "Field selection · title, timestamp, author"),
+            (2, "narrow", "Cards", "Subtitle field · author"),
+        ):
+            click(page, f"Preview {index} style sources")
+            expect(button(page, "Close")).to_be_attached()
+            info = safe(page)
+            assert "Independent table view · app.py:home/activities" in info, info
+            assert f"app.py:home/activities · {width}" in info, info
+            assert f"Result view · {view}" in info and role in info, info
+            click(page, "Close")
         click(page, "Close page preview")
+        click(page, "Table settings")
+        assert "Reset table view before reordering" in safe(page)
+        click(page, "Cancel")
+        click(page, "Reset table view")
+        click(page, "Compare page sizes")
+        expect(button(page, "Close page preview")).to_be_enabled()
+        expect(page.get_by_role("table")).to_have_count(0)
+        click(page, "Close page preview")
+        copied()
+
+        def accept(action):
+            op = "page_style" if action == "Review reset" else "page_style_undo"
+            with exchange(page, "op", op) as review:
+                click(page, action)
+            data = review.value.json()["result"]
+            assert "result =" in data["diff"] and "columns =" in data["diff"], data
+            assert "create_activity" not in data["diff"]
+            expect(button(page, "Save changes")).to_be_disabled()
+            page.get_by_role(
+                "checkbox", name="I reviewed the page styles"
+            ).dispatch_event("click")
+            with exchange(page, "op", op) as reply:
+                click(page, "Save changes")
+            assert reply.value.json()["result"]["saved"]
+            expect(button(page, "Page styles")).to_be_enabled()
+
+        accept("Review reset")
+        expect(button(page, "Reset table view")).to_have_count(0)
+        reset = layout.read_bytes()
+        assert reset.startswith(before)
+        assert b"result =" not in reset[len(before) :]
+        assert saved.read_bytes() == additions[PAGE].encode()
+        accept("Undo")
+        copied()
+        accept("Redo")
+        assert layout.read_bytes() == reset
+        accept("Undo")
     copied()
 
 
