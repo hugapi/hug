@@ -47,6 +47,12 @@ A stale signature that sends a value into a private or sensitive parameter
 is rejected. A successful call can still yield an opaque object in the
 result viewer.
 
+The revision covers the source and stub files read for the declaration.
+An imported helper outside that set can change without changing the
+revision. Review and pin the whole environment before granting trust.
+Hug validates the supplied data before importing the selected package,
+then checks the live binding before calling it.
+
 ## Supply the public signature explicitly
 
 When a class inherits several implementations, a local declaration can

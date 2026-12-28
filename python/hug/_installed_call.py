@@ -124,12 +124,22 @@ def _load(module, data, symbol):
     return obj, member
 
 
-def _bind(fn, fields, values, prefix=""):
-    args, kwargs = _arguments(fields, values, prefix)
+def _prepare(fields, values, prefix=""):
+    try:
+        args, kwargs = _arguments(fields, values, prefix)
+    except ValueError as exc:
+        # Only the data converters can produce this diagnostic. Never
+        # forward ValueError messages from package imports or calls.
+        raise _ReviewError(str(exc)) from None
     if any(not _installed._public(key) or _sensitive(key) for key in kwargs):
         raise _ReviewError(
             "Private or sensitive keyword inputs need a reviewed wrapper."
         )
+    return args, kwargs
+
+
+def _bind(fn, fields, prepared, prefix=""):
+    args, kwargs = prepared
     try:
         signature = shape(fn)
         bound = signature.bind(*args, **kwargs)
@@ -182,23 +192,26 @@ def _invoke(module, origin, call, values):
         and symbol["reason"]
     ):
         raise _ReviewError(symbol["reason"])
+    fields = call["parameters"]
+    prepared = _prepare(fields, values)
+    if call["kind"] == "method":
+        constructor = _prepare(fields, values, "new.")
     obj, member = _load(module, data, symbol)
     # Re-read every reviewed source and stub after import. Rebuilding
     # the complete type graph twice can exhaust the call's CPU budget.
     if _installed._entries(module)[-1]["origin"] != origin or not snapshot.unchanged():
         raise _ReviewError(_MISMATCH)
-    fields = call["parameters"]
     if member:
         if call["kind"] == "method":
-            args, kwargs = _bind(obj, fields, values, "new.")
+            args, kwargs = _bind(obj, fields, constructor, "new.")
             obj = obj(*args, **kwargs)
         obj = getattr(obj, member)
     if symbol.get("instance_type") == "numpy.ufunc":
-        args, kwargs = _arguments(fields, values)
+        args, kwargs = prepared
         if kwargs or len(args) != obj.nin:
             raise _ReviewError("Supply only the reviewed input operands.")
     else:
-        args, kwargs = _bind(obj, fields, values)
+        args, kwargs = _bind(obj, fields, prepared)
     result = obj(*args, **kwargs)
     if inspect.iscoroutine(result):
         return asyncio.run(result)

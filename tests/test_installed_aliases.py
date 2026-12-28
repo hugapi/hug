@@ -39,6 +39,17 @@ class InstalledAliases(unittest.TestCase):
             values,
         )
 
+    def test_bad_input_reports_field_before_import(self):
+        symbols = self.describe("""
+raise AssertionError("must not import")
+def label(count: int): return count
+""")
+        with self.assertRaisesRegex(
+            _installed_call._ReviewError, "^count — enter an integer$"
+        ):
+            self.invoke(symbols["label"], count="private")
+        self.assertNotIn("aliasfixture", sys.modules)
+
     def test_local_alias_keeps_export_boundary_and_python_default(self):
         symbols = self.describe("""
 __all__ = ['Alias']
@@ -226,7 +237,7 @@ Alias = Box
             for name in ("second", "first")
         ]
         with self.assertRaisesRegex(_installed_call._ReviewError, "order"):
-            _installed_call._bind(call, fields, {"first": "a", "second": "a"})
+            _installed_call._bind(call, fields, (["a", "a"], {}))
         rest = {
             "name": "rest",
             "kind": "VAR_POSITIONAL",
@@ -234,12 +245,12 @@ Alias = Box
             "required": True,
         }
         with self.assertRaisesRegex(_installed_call._ReviewError, "order"):
-            _installed_call._bind(call, [rest], {"rest": "[1]"})
+            _installed_call._bind(call, [rest], ([1], {}))
         self.assertEqual(
             _installed_call._bind(
                 call,
                 [*reversed(fields), rest],
-                {"first": "a", "second": "b", "rest": "[1]"},
+                (["a", "b", 1], {}),
             ),
             (["a", "b", 1], {}),
         )

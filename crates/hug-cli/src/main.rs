@@ -276,20 +276,35 @@ fn dispatch() -> Result<u8, String> {
         command.args(["-I", "-B", "-m", "hug._save_example"]);
         return launch(command, args);
     }
-    if matches!(action.as_str(), "serve" | "mcp")
-        && library_service_target(env::args().skip(2)).is_some_and(|target| {
+    let service = matches!(action.as_str(), "serve" | "mcp");
+    if let Some(target) = service
+        .then(|| library_service_target(env::args().skip(2)))
+        .flatten()
+        .filter(|target| {
             target.contains('.')
                 && !target.ends_with(".py")
                 && target.split('.').all(source::library::public_identifier)
-                && !Path::new(&target).exists()
+                && !Path::new(target).exists()
+                && !env::args().skip(3).any(|s| {
+                    matches!(s.as_str(), "--example" | "--socket") || s.starts_with("--socket=")
+                })
         })
-        && !env::args()
-            .skip(3)
-            .any(|s| matches!(s.as_str(), "--example" | "--socket") || s.starts_with("--socket="))
     {
-        let mut command = catalog(&interpreter()?, "hug._library_service");
-        command.arg(&action);
-        return launch(command, args);
+        // A dotted local target is a project selection. Library grants must
+        // never fall through to a project with the same name.
+        if library_candidate(Path::new("."), &target) {
+            let mut command = catalog(&interpreter()?, "hug._library_service");
+            command.arg(&action);
+            return launch(command, args);
+        }
+        if env::args().skip(2).any(|word| {
+            matches!(
+                word.as_str(),
+                "--expose-library" | "--trust-library" | "--overload"
+            ) || word.starts_with("--overload=")
+        }) {
+            return Err("A local module shadows this library. Use an empty directory.".into());
+        }
     }
     if action == "mcp" {
         let mut command = Command::new(interpreter()?);
