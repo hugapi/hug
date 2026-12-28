@@ -56,6 +56,36 @@ the data used in subsequent calls. Table search and ordering consider
 up to 1,000 rows of displayed cells. Wide columns and long cells can be
 clipped. Previewing a generator leaves it untouched until you take items.
 
+## Turn several calls into a function
+
+In the graphical workspace, pause after resizing the image. Choose
+**Save as function** (the function icon on a small screen). Name it
+`resize_sample`. Keep the resized result and choose **Image mode, size and
+first pixel**. Under Inputs, find the resize value with default 160 and
+type `width`. Leave the other inputs blank. Choose **Preview function**.
+Check that the function uses `width` in the resize call and returns a tuple.
+Choose **Save function** to create `app.py` in the launch folder.
+
+```sh
+hug inspect app.py:resize_sample --types
+hug run app.py:resize_sample --width 17
+hug ui app.py:resize_sample
+hug design app.py:resize_sample
+```
+
+The modified width should produce a 17 by 120 image. Selecting the original
+Python value instead gives Python callers the live image. Inspect the
+returned data before sharing it through a service. A conversion can execute
+code or expose fields, and a format intended for a different type can fail.
+
+The editor offers the first 100 short strings, numbers and booleans, including
+values inside a list or dictionary. Name up to 32 to make them optional
+parameters. Identical values at different positions are separate choices.
+Every call repeats all recorded steps in order, even when returning an earlier
+object. A later mutation can affect that object. Histories with replay stops
+or uncertain failures require script review. **Effects unknown** marks calls
+whose side effects Hug cannot predict.
+
 ## Switch hosts
 
 Use `hug web PIL.Image.new` for a private browser session on this machine.
@@ -76,7 +106,11 @@ A second name can refer to the same mutable object. Releasing one name
 leaves the other alive. Reading a property can execute code and requires
 a deliberate action. An approval for one callable does not approve other
 methods. Resetting or stopping cannot undo a file write or network call.
-After a failed operation that may have changed state, reset before export.
+After a failure that might have changed state, choose **Export Python**
+and review **Export before failure**. This keeps only the earlier steps.
+The script names the omitted operation and counts later steps. You can
+keep exploring the live objects. Reset and repeat the corrected sequence
+if you need the entire program.
 
 The exported file lists the observed interpreter and external distributions
 when available. Check dependencies, paths and values before sharing it.

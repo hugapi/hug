@@ -72,7 +72,7 @@ input may still lack other annotations.
 | `--generated` | `generated.py` JSON. Count each target once across default and selected recipes. An optional generated method arm has its own expanded score. |
 | `--composition` | `composition.py` list of explicit local projections. A missing match or an error cannot earn credit. |
 | `--seven` | One `seven.py` JSON file per fixture, all from the same build. The plan must be inert. Require all seven named checks, the deliberate failure exit and restoration of the planned fixture revision. |
-| `--stdlib` | [Standard library audit](../benchmarks/stdlib.md) JSON from `--exercise`. Paths include aliases. Executed examples are a separate sample. |
+| `--stdlib` | Standard library audit (`benchmarks/stdlib.md` in the source checkout) JSON from `--exercise`. Paths include aliases. Executed examples are a separate sample. |
 | `--distinct` | Optional list of pairs `[enabled_path, canonical_name]`. Group the static declared origin, original name and method owner. This only estimates distinct operations. A different source must carry its own label. |
 | `--rendered` | Host summaries keyed by `native` and `web` with `rows` containing `module`, `symbol` and `status`. Optional `native_supplement` and `combined_native` retain their own rows. Preserve interrupted `native_first`, `web_first` and `web_repeat` attempts with every planned row, marking the interrupted step `blocked` and later steps `unmeasured`. Document any combined runs in a public `run_note`. Count unique passing module names within each group. |
 | `--visual` | Real host object journeys as a JSON list with public `host`, `journey`, `observation` and `status` fields. Only `passed` earns credit. Label the actual core and renderer pair. |
