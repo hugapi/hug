@@ -1342,6 +1342,38 @@ Cancel clears the ID. Reopen to choose another value.
   local example and unsupported synchronized changes. The local planning
   call is accessible text. The dialog performs no database reads or writes.
 
+### Detach one placement and review automatic reads
+
+Use **Detach section** on a nested public display section when a change
+should apply only here. Review the resolved headings, text and layout in
+the Python diff. The helper stays in Python even after detaching its last
+use. Calls left in place continue to inherit later Python changes.
+Guarded and behavior-bearing helpers, keyed layouts and calls whose
+comments would be lost stay outside this operation.
+
+In the installed Linux and Chromium editors, the fictional workshop
+kept two calls on cancellation, rejected changed source and changed one
+placement on save. Undo and redo restored the exact CRLF bytes. Editing
+the helper afterward updated only Evening in the independent apps,
+including both browser widths. Discovery and editing never imported
+the project. See the detach trials below (studio revision `9b285e9d`).
+
+When switching a curated module back to automatic membership, check
+the qualified names in the preview and review. Restoring a writer can
+enable a reader on opening the app as well as after success. Removing
+the last writer can stop these reads. The comparison uses the saved
+design and the current draft. It describes known connections and
+cannot infer every effect of arbitrary Python.
+
+Both installed editors (`34fab411`) showed the initial read and success
+link for `hug.refresh(stock, after=register)` before restoring Register.
+Cancel preserved both files. Saving changed only presentation settings
+and did not import the project. The Linux app read once on open and once
+after one write. Chromium also checked removal of the last writer,
+invalid input, a failed refresh after a second write and a retry that
+repeated only the read. These trials used isolated core `6b80b5e1`
+and renderer `36ac099d`. They did not update the beta.
+
 ### Move working forms into linked pages
 
 1. From **Blank canvas**, sketch two forms with different typed inputs.
@@ -1575,10 +1607,13 @@ The following independent workflows use the same two launchers.
 
 ```sh
 for trial in proportions resize target_size target_bounds style_inheritance emphasis fields workshop views custom correction navigation elapsed reuse visibility \
-    field_target hierarchy image website filters promotion bind gallery paging manual_visibility organization sections result_repairs search layers linked_sketch linked_controls copy page_edges table_events decimals share caption role_switch multi_bind layer_move flow
+    field_target hierarchy image website filters promotion bind gallery paging manual_visibility organization sections result_repairs search layers linked_sketch linked_controls copy page_edges table_events decimals share caption role_switch multi_bind layer_move flow detach membership page_styles
 do
     python -IB "flutter/rehearse_${trial}.py" "$studio" --app-launcher "$runtime" || exit 1
 done
+# In the private Linux desktop test environment with an app-only sibling
+python -IB flutter/rehearse_detach_native.py "$studio"
+python -IB flutter/rehearse_membership_native.py "$studio"
 for trial in focus inputs recovery page_run schedule image_preview project_browser previews interrupt connections inheritance size_review insert_keys selection_path measure remove_keys
 do
     python -IB "flutter/rehearse_${trial}.py" "$studio" || exit 1
