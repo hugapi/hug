@@ -69,6 +69,19 @@ def trial(browser, root, studio, runtime):
     with visit(browser, root, command) as page:
         page.set_viewport_size({"width": 1450, "height": 1530})
         click(page, "Page styles")
+        for name, automatic, explicit in [
+            ("Spacing", "By direction", "18 px"),
+            ("Corner radius", "By control", "12 px"),
+        ]:
+            reset = button(page, "Reset " + name.lower())
+            expect(reset).to_be_disabled()
+            pick(page, f"{name} {automatic}", f"{name} {explicit}")
+            expect(reset).to_be_enabled()
+            expect(button(page, f"{name} {explicit}")).to_be_attached()
+            reset.dispatch_event("click")
+            expect(button(page, f"{name} {automatic}")).to_be_attached()
+            expect(reset).to_be_disabled()
+        assert layout.read_bytes() == BASE
         pick(page, "Text size 100%", "Text size 150%")
         pick(page, "Interaction outlines Standard", "Interaction outlines Strong")
         click(page, "Try outlines")

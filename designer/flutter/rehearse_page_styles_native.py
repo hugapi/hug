@@ -118,6 +118,15 @@ def desktop(launcher):
         def edit():
             click("Page styles")
             assert "Style app.py:home in hug.layout.toml" in labels()
+            for name, automatic, explicit in [
+                ("Spacing", "By direction", "18 px"),
+                ("Corner radius", "By control", "12 px"),
+            ]:
+                choose(automatic)
+                choose(explicit)
+                click("Reset " + name.lower())
+                wait(lambda automatic=automatic: automatic in labels(), automatic)
+                check(ORIGINAL)
             choose("110%")
             choose("125%")
             compare("home", 125)

@@ -344,6 +344,13 @@ before saving.
   independent. See the field and result history checks below.
 - [x] Distinguish automatic geometry from an explicit uniform setting.
   Measure grid cells after reset. Compare corners with the app theme.
+- [ ] Arrange the same children as a row, column or grid per target.
+  Keep drafts and focus while resizing. Check reading order and run
+  the saved layout independently. Track reordering siblings separately.
+- [ ] Place a second view of a snapshot in a different container with
+  independent presentation and the same authorized read.
+- [ ] Promote a composed writer and reader together, preserving supported
+  connections and overrides. Explain any unrepresentable choices before save.
 - [ ] Trace each inherited value from project through package, module,
   page, nested placement and target. Check ties, authored precedence,
   parent edits and individual resets. Verify intentional differences in
@@ -2676,3 +2683,13 @@ both light and dark app themes. They also exercise the custom numeric
 dialog with an unset radius, cancellation, and exact draft contents.
 All 453 studio widget tests and Flutter analysis passed. This inspector
 change follows the installed dr trial.
+
+Build ds used studio caef0f89 (wheel d7e2c66b), core e763fe8d and
+renderer 31b804c2. Both installed editors explicitly chose 18 px and
+12 px, reset both and saved a different override. Neither geometry
+setting leaked into the reviewed file. Both reopened the document
+and checked exact undo and redo. Chromium also measured the independent
+app and followed a parent change through a phone override and reset.
+See rehearse_page_styles.py, rehearse_page_styles_native.py and
+rehearse_style_inheritance.py. All 453 widget checks, 14 installed
+web host checks and analysis passed.
