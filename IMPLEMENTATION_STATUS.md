@@ -1,5 +1,11 @@
 # Implementation status
 
+**28 December 2026 · [Python ecosystem milestone](ECOSYSTEM.md).**
+The installed-library explorer, form catalog, terminal and Flutter hosts
+share static descriptions. The [public interface runner](docs/fixtures.md)
+can replay selected return assertions. The local beta upgrade has been
+rehearsed in isolation. See the milestone for the tested build scope.
+
 **28 December 2026 · [Local integration trial](MILESTONE.md).**
 The [standard library explorer](docs/explore-python.md) shares the
 interpreter catalog and [offline stub reader](docs/type-stubs.md) across

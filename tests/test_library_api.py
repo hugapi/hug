@@ -31,6 +31,20 @@ class LibraryAPI(unittest.TestCase):
         impostor.write_text("not an executable")
         impostor.chmod(0o755)
 
+    def test_interpreter_forms_retain_unavailable_and_deny_local_shadowing(self):
+        self.assertIn("math", {r["name"] for r in library.forms("stdlib")["modules"]})
+        (sqrt,) = library.forms("math.sqrt")["symbols"]
+        self.assertEqual(sqrt["parameters"][0]["control"], "number")
+        self.assertFalse(sqrt["reason"])
+        (system,) = library.forms("os.system")["symbols"]
+        self.assertTrue(system["reason"])
+        Path("math.py").write_text("raise AssertionError")
+        with self.assertRaisesRegex(ValueError, "shadows"):
+            library.forms("math.sqrt")
+        for name in ("_hidden", "../math", None, "math.__dict__"):
+            with self.assertRaises(ValueError):
+                library.forms(name)
+
     def test_browse_nested_project_and_reexport_without_import_or_invocation(self):
         package = self.root / "Local project" / "parcels"
         package.mkdir(parents=True)

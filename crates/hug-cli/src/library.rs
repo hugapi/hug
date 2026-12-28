@@ -441,6 +441,7 @@ pub fn run(mut args: impl Iterator<Item = String>) -> Result<u8, String> {
     let mut scoped = false;
     let mut package = None;
     let mut only = false;
+    let mut forms = false;
     let mut review = None;
     let (mut inspect, mut trust, mut builtin) = (false, false, false);
     while let Some(flag) = args.next() {
@@ -455,12 +456,33 @@ pub fn run(mut args: impl Iterator<Item = String>) -> Result<u8, String> {
             "--picker" if !picker => picker = true,
             "--project" if !scoped => scoped = true,
             "--only" if !only => only = true,
+            "--forms" if !forms => forms = true,
             "--json" if !json => json = true,
             "--root" if root.is_none() => root = Some(PathBuf::from(args.next().ok_or(usage)?)),
             _ => return Err(usage.into()),
         }
     }
     let project = env::current_dir().map_err(|e| e.to_string())?;
+    if forms {
+        if query.is_some()
+            || inspect
+            || trust
+            || builtin
+            || only
+            || review.is_some()
+            || root.is_some()
+            || picker
+            || scoped
+        {
+            return Err("Use hug library MODULE --forms [--json] for interpreter forms.".into());
+        }
+        let mut command = super::catalog(&interpreter()?, "hug._library_cli");
+        command.args(["forms", &target]);
+        if json {
+            command.arg("--json");
+        }
+        return super::launch(command, std::iter::empty());
+    }
     if picker && (!json || root.is_none() || (!scoped && query.is_none())) {
         return Err("Use --picker with --project or --search, --root and --json.".into());
     }

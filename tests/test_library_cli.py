@@ -133,6 +133,19 @@ class Sensitive(_Private): pass
                 error = self.cli(command, "samplekit.ghost", status=2)
                 self.assertNotIn("Flutter client missing", error)
 
+    def test_form_catalog_uses_the_same_inert_selection(self):
+        name = "samplekit.twice"
+        data = json.loads(self.cli("library", name, "--forms", "--json"))
+        (form,) = data.pop("symbols")
+        self.assertEqual(
+            {**form, **data}, json.loads(self.cli("inspect", name, "--json"))
+        )
+        self.assertIn("twice(", self.cli("library", "samplekit", "--forms"))
+        self.cli("library", name, "--forms", "--trust-library", status=2)
+        self.cli("library", name, "--forms", "--root", str(self.site), status=2)
+        self.assertFalse((self.cwd / "imported").exists())
+        self.assertFalse((self.cwd / "site-ran").exists())
+
     def test_static_and_denied_are_inert(self):
         form = json.loads(self.cli("inspect", "samplekit.twice", "--json"))
         self.assertEqual(form["defined_in"], "samplekit.parts")

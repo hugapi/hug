@@ -19,6 +19,31 @@ trusted files. Keep sessions and input values outside any shared plan.
 See [the roadmap](ROADMAP.md) for component dependencies and [the scorecard](BENCHMARKS.md)
 for measurements. Record behavior changes with a focused example and a failing test.
 
+## Installed libraries and standard modules
+
+The project reader resolves local code first. The file catalog retains
+its versioned source protocol, review identifiers and explicit search
+roots. `hug library MODULE --forms` and `hug.library.forms` expose the
+interpreter explorer for static declarations, including stubs and public
+re-exports. An ambiguous origin cannot trigger fallback to a different
+module. A missing file-catalog entry can be checked against the interpreter
+catalog before a Flutter launch.
+
+The explorer owns the current module, selected overload, parameter controls,
+type evidence and receiver inputs. CLI, terminal, Flutter, HTTP and MCP
+translate their inputs into these forms. Only a reviewed standard-library
+operation or a deliberately trusted installed selection can enter the call
+worker. Serving one library operation requires a separate exposure choice.
+The worker checks the selected origin and reviewed declarations, verifies
+the live binding and signature, then returns a bounded preview. A process
+timeout limits waiting. It cannot undo effects or sandbox trusted code.
+
+The application owns persistent state. Explorers retain editable constructor
+inputs in their own window and reconstruct a receiver for each method.
+Reusing a complete result requires an explicit choice. No object reference
+becomes a transferable credential. See [library forms](docs/library-api.md)
+and [the milestone record](ECOSYSTEM.md).
+
 ## Test an interface without publishing it
 
 An explicit `hug test TARGET --interfaces` case runs once per named adapter

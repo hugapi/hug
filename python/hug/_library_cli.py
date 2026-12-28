@@ -8,25 +8,37 @@ from ._explorer import Explorer, type_details
 
 def describe(target):
     explorer = Explorer(target)
-    module = explorer.module
-    data = explorer.request({"action": "describe", "module": module})
-    if "error" in data:
-        raise ValueError(data["error"])
-    form = next((s for s in data["symbols"] if s["name"] == explorer.symbol), None)
-    if not form:
+    if not explorer.symbol:
         raise ValueError(
-            data.get("reason")
-            or f"No static declaration for {target}. Browse {module} or write an explicit wrapper."
+            f"Choose one callable. Browse with hug library {target} --forms."
         )
-    return explorer, dict(
-        form,
-        target=target,
-        module=module,
-        origin=data["origin"],
-        external=explorer.external,
-        revision=data.get("revision"),
-        diagnostics=data.get("diagnostics", []),
-    )
+    data = explorer.catalog()
+    (form,) = data.pop("symbols")
+    return explorer, dict(form, **data)
+
+
+def _catalog(target, words):
+    from .library import forms
+
+    data = forms(target)
+    if words == ("--json",):
+        print(json.dumps(data))
+        return
+    if words:
+        raise ValueError("Use hug library MODULE --forms [--json].")
+    if "modules" in data:
+        for entry in data["modules"]:
+            print(entry["name"], entry["reason"])
+        return
+    print(data["module"], "·", data["origin"])
+    for item in data["symbols"]:
+        print(
+            item["name"] + item["signature"],
+            "·",
+            item["reason"] or "Review before running.",
+        )
+    for diagnostic in data["diagnostics"]:
+        print(diagnostic)
 
 
 def _inputs(fields, words):
@@ -84,6 +96,8 @@ def _inputs(fields, words):
 
 
 def main(action, target, *words):
+    if action == "forms":
+        return _catalog(target, words)
     explorer, form = describe(target)
     options = {}
     remaining = iter(words)
@@ -123,6 +137,8 @@ def main(action, target, *words):
             print(form["origin"], "·", form["source"])
             if form.get("defined_in"):
                 print("Defined in", form["defined_in"] + "." + form["original"])
+            if form.get("line"):
+                print("Declaration line", form["line"], "·", form["source"])
             for index, variant in enumerate(form.get("variants", []), 1):
                 print(f"  --overload {index}  {variant['signature']}")
             for field in form["parameters"]:

@@ -301,6 +301,32 @@ class Explorer:
             self.module = module
             self.symbol = target[len(module) + 1 :]
 
+    def catalog(self):
+        """Select all or one declaration through the same review as the UI."""
+        module = self.module
+        data = self.request({"action": "describe", "module": module})
+        if "error" in data:
+            raise ValueError(data["error"])
+        target = module
+        if self.symbol:
+            target += "." + self.symbol
+            symbols = [s for s in data["symbols"] if s["name"] == self.symbol]
+            if not symbols:
+                raise ValueError(
+                    data.get("reason")
+                    or f"No static declaration for {target}. Browse {module} or write an explicit wrapper."
+                )
+            data = {**data, "symbols": symbols}
+        return dict(
+            target=target,
+            module=module,
+            external=self.external,
+            origin=data["origin"],
+            revision=data.get("revision"),
+            diagnostics=data.get("diagnostics", []),
+            symbols=data["symbols"],
+        )
+
     def request(self, message):
         try:
             return self._request(message)

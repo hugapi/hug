@@ -72,6 +72,9 @@ class LaunchCompletion(unittest.TestCase):
     def test_library_project_mode_only_offers_source_options(self):
         args = ("library", "parcels")
         self.assertIn("--project", self.complete(*args, "--"))
+        self.assertIn("--forms", self.complete(*args, "--"))
+        self.assertEqual(self.complete(*args, "--forms", "--"), ["--json"])
+        self.assertEqual(self.complete(*args, "--forms", "--json", "--"), [])
         self.assertEqual(self.complete(*args, "--project", "--"), ["--json", "--root"])
         self.assertEqual(
             self.complete(*args, "--root", "src", "--project", "--"), ["--json"]

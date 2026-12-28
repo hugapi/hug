@@ -1,5 +1,34 @@
 # Browse Python functions from an application
 
+## Read the same forms as the explorer
+
+Use `hug library statistics --forms` to list declarations, or select one
+with `hug library statistics.mean --forms --json`. Try
+`hug library stdlib --forms` for the interpreter inventory.
+An installed package works the same way. The command starts an isolated
+interpreter and reads declarations without importing the selected target.
+
+```python
+from hug.library import forms
+
+catalog = forms("statistics.mean")
+mean, = catalog["symbols"]
+print(catalog["origin"], mean["signature"])
+for field in mean["parameters"]:
+    print(field["name"], field["control"], field["required"])
+if mean["reason"]:
+    print(mean["reason"])
+```
+
+The Python API uses the current interpreter. A declaration can have
+overload variants, a defining module and a line in the selected source
+or stub. A nonempty reason explains a restriction. An empty reason
+confers no trust or exposure grant. The catalog includes local paths,
+so review it before sharing. To handle a project file use the file
+catalog below. A shadowing local module blocks the interpreter form.
+
+## Browse source without launching a target
+
 Use `browse` to build a function picker without loading the selected package.
 This example shows the signature and suggested inputs for a leap year check.
 To try it from the terminal first, run `hug library calendar.isleap --only --json`.

@@ -9,7 +9,7 @@ from typing import Any
 
 from .docs import _executable
 
-__all__ = ["bind", "browse", "search"]
+__all__ = ["bind", "browse", "forms", "search"]
 
 
 def bind(function, /, **types):
@@ -23,16 +23,7 @@ def bind(function, /, **types):
     return prepare(function, **types)
 
 
-def browse(
-    target: str, *, root: str | Path | None = None, only: bool = False
-) -> dict[str, Any]:
-    """Return a fresh version-one catalog for a module or qualified function.
-
-    By default, search the current directory and this interpreter's library
-    roots. Pass the directory containing a package to select its origin.
-    Set only=True for a qualified name to omit siblings and launch reviews.
-    Suggestions are advisory. This function never imports the target.
-    """
+def _validate_target(target):
     if (
         not isinstance(target, str)
         or not target.isascii()
@@ -44,6 +35,39 @@ def browse(
         )
     ):
         raise ValueError("Choose a public Python name such as calendar.isleap.")
+
+
+def forms(target: str) -> dict[str, Any]:
+    """Describe the selected interpreter's library forms without importing a target.
+
+    Return one module or one public symbol, including unavailable declarations.
+    No launch identifiers, executable callbacks or permission grants are returned.
+    """
+    from ._explorer import Explorer
+
+    _validate_target(target)
+    root = Path(target.partition(".")[0])
+    if root.is_dir() or root.is_symlink() or os.path.lexists(root.with_suffix(".py")):
+        raise ValueError(
+            "A local module shadows this library. Choose a local file explicitly or change directories."
+        )
+    explorer = Explorer(target)
+    if target == "stdlib":
+        return {"target": target, "modules": list(explorer.modules.values())}
+    return explorer.catalog()
+
+
+def browse(
+    target: str, *, root: str | Path | None = None, only: bool = False
+) -> dict[str, Any]:
+    """Return a fresh version-one catalog for a module or qualified function.
+
+    By default, search the current directory and this interpreter's library
+    roots. Pass the directory containing a package to select its origin.
+    Set only=True for a qualified name to omit siblings and launch reviews.
+    Suggestions are advisory. This function never imports the target.
+    """
+    _validate_target(target)
     command = [str(_executable()), "library", target, "--json"]
     if only:
         if "." not in target:

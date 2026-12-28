@@ -25,6 +25,10 @@ Only reviewed operations have a Run action. Other entries explain their
 limits, including modules unavailable on this platform. See the
 [explorer walkthrough](docs/explore-python.md).
 
+For a guided run, start with [the first five minutes](docs/first-minutes.md).
+To build a picker, use [the explorer catalog](docs/library-api.md) from
+Python or run `hug library statistics --forms`.
+
 ## Start with a library
 
 In an empty directory, try `hug inspect statistics.mean` followed by

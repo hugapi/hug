@@ -145,6 +145,7 @@ def _signature(fn, receiver, constructor):
     )
     result = constructor or _text(fn.returns)
     return {
+        "line": fn.lineno,
         "parameters": params,
         "returns": result,
         "signature": f"({_text(visible)})" + (f" -> {result}" if result else ""),
@@ -245,6 +246,7 @@ def _declarations(body, source, prefix="", exports=None):
                 ):
                     continue
                 cls = _symbol(name, "class", source, ast.get_docstring(node) or "")
+                cls["line"] = node.lineno
                 symbols[name] = cls
                 members, methods = _declarations(node.body, source, name + ".")
                 _call(cls, methods.get("__init__") or methods.get("__new__", []), True)
@@ -262,6 +264,7 @@ def _declarations(body, source, prefix="", exports=None):
                     continue
                 name = prefix + target.id
                 symbol = _symbol(name, "constant", source)
+                symbol["line"] = node.lineno
                 symbol["value"] = _text(node.value)[:512]
                 symbol["returns"] = _text(getattr(node, "annotation", None))
                 symbol["reason"] = "Declared value. Read only."
