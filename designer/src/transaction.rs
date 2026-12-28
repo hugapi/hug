@@ -451,6 +451,40 @@ impl Transaction {
         Ok(self)
     }
 
+    /// Promote the canvas layout already bound to this page operation. The
+    /// caller derives both directions from the same checked Python and TOML.
+    pub(crate) fn with_promotion_layout(mut self, after: Vec<u8>) -> Result<Self, String> {
+        let [page] = self.changes.as_slice() else {
+            return Err(INVALID.into());
+        };
+        name(&page.path, true)?;
+        let index = match (&page.before, &page.after) {
+            // Commit reverses publication order for its inverse. A fresh
+            // removal must reproduce that exact order for history checks.
+            (None, Some(_)) => 1,
+            (Some(_), None) => 0,
+            _ => return Err(INVALID.into()),
+        };
+        let dir = Directory::open(&self.root).map_err(|_| UNSAFE)?;
+        if self.seal(&dir)? != self.digest {
+            return Err(STALE.into());
+        }
+        let (path, before) = self.dependencies.pop().ok_or(INVALID)?;
+        if path != Path::new(LAYOUT)
+            || before.is_none()
+            || self.dependencies.iter().any(|(other, _)| *other == path)
+        {
+            return Err(INVALID.into());
+        }
+        let change = Self::layout_change(before, Some(after))?;
+        let tag = check(&dir, &path, change.before.as_deref(), true)?.ok_or(STALE)?;
+        self.executable.insert(index, tag.executable);
+        self.original.insert(index, Some(tag));
+        self.changes.insert(index, change);
+        self.digest = self.seal(&dir)?;
+        Ok(self)
+    }
+
     /// Create a new module alongside its exact reviewed layout, or bind
     /// an unchanged layout as a dependency. Never grant a generic mixed
     /// destination to the Python-only constructor.
@@ -1613,6 +1647,142 @@ mod tests {
             layout_sources(root).unwrap(),
         )
         .unwrap()
+    }
+
+    fn promotion(root: &Path, removing: bool) -> Transaction {
+        Transaction::prepare(
+            root,
+            vec![edit(
+                "home.py",
+                removing.then_some(NEW),
+                (!removing).then_some(NEW),
+            )],
+            vec![("quote.py".into(), Some(OLD.to_vec()))],
+        )
+        .unwrap()
+        .bind_layout()
+        .unwrap()
+        .with_promotion_layout(if removing { FIRST_LAYOUT } else { NEXT_LAYOUT }.to_vec())
+        .unwrap()
+    }
+
+    #[test]
+    fn promotion_replans_exact_inverse_and_rechecks_every_input() {
+        let (_dir, root) = project();
+        fs::write(root.join(LAYOUT), FIRST_LAYOUT).unwrap();
+        let undo = promotion(&root, false).commit().unwrap();
+        assert_eq!(fs::read(root.join("home.py")).unwrap(), NEW);
+        assert_eq!(fs::read(root.join(LAYOUT)).unwrap(), NEXT_LAYOUT);
+        let fresh = promotion(&root, true);
+        assert_eq!(undo.digest(), fresh.digest());
+        let redo = fresh.commit().unwrap();
+        assert!(!root.join("home.py").exists());
+        assert_eq!(fs::read(root.join(LAYOUT)).unwrap(), FIRST_LAYOUT);
+        assert_eq!(redo.digest(), promotion(&root, false).digest());
+        for file in ["home.hug.toml", "quote.py", LAYOUT] {
+            let tx = promotion(&root, false);
+            let path = root.join(file);
+            let original = fs::read(&path).ok();
+            fs::write(&path, b"external").unwrap();
+            assert!(tx.commit().is_err());
+            assert!(!root.join("home.py").exists());
+            assert_eq!(fs::read(&path).unwrap(), b"external");
+            match original {
+                Some(data) => fs::write(path, data).unwrap(),
+                None => fs::remove_file(path).unwrap(),
+            }
+        }
+    }
+
+    #[test]
+    fn promotion_requires_one_page_and_its_unchanged_bound_layout() {
+        let (_dir, root) = project();
+        let bind = || create(&root).bind_layout().unwrap();
+        assert!(bind().with_promotion_layout(NEXT_LAYOUT.to_vec()).is_err());
+        fs::write(root.join(LAYOUT), FIRST_LAYOUT).unwrap();
+        for tx in [
+            create(&root),
+            bind().bind_layout().unwrap(),
+            update(&root).bind_layout().unwrap(),
+            Transaction::prepare(&root, vec![edit("quote.py", Some(OLD), Some(NEW))], vec![])
+                .unwrap()
+                .bind_layout()
+                .unwrap(),
+        ] {
+            assert!(tx.with_promotion_layout(NEXT_LAYOUT.to_vec()).is_err());
+        }
+        for data in [
+            FIRST_LAYOUT.to_vec(),
+            vec![0xff],
+            vec![b' '; LAYOUT_LIMIT + 1],
+        ] {
+            assert!(bind().with_promotion_layout(data).is_err());
+        }
+        let stale = bind();
+        fs::write(root.join(LAYOUT), b"external").unwrap();
+        assert!(stale.with_promotion_layout(NEXT_LAYOUT.to_vec()).is_err());
+        assert_eq!(fs::read(root.join(LAYOUT)).unwrap(), b"external");
+        assert!(!root.join("home.py").exists());
+    }
+
+    #[test]
+    fn promotion_preserves_the_source_inventory_guard() {
+        let (_dir, root) = project();
+        fs::write(root.join(LAYOUT), FIRST_LAYOUT).unwrap();
+        let names = ModuleNames::new(["home.py".to_owned(), "quote.py".to_owned()].iter());
+        let tx = create(&root)
+            .with_modules(names)
+            .bind_layout()
+            .unwrap()
+            .with_promotion_layout(NEXT_LAYOUT.to_vec())
+            .unwrap();
+        let mut undo = tx.commit().unwrap();
+        fs::write(root.join("other.py"), b"import home").unwrap();
+        assert!(undo.commit_in_place().is_err());
+        assert_eq!(fs::read(root.join("home.py")).unwrap(), NEW);
+        assert_eq!(fs::read(root.join(LAYOUT)).unwrap(), NEXT_LAYOUT);
+    }
+
+    #[test]
+    fn promotion_rolls_back_both_directions_and_preserves_external_edits() {
+        for removing in [false, true] {
+            for (fail, outside) in [(0, false), (1, false), (2, false), (2, true)] {
+                let (_dir, root) = project();
+                fs::write(root.join(LAYOUT), FIRST_LAYOUT).unwrap();
+                if removing {
+                    promotion(&root, false).commit().unwrap();
+                }
+                let mut tx = promotion(&root, removing);
+                let result = tx.commit_with(|step| {
+                    if step == fail {
+                        if outside {
+                            fs::write(root.join(LAYOUT), b"external").unwrap();
+                        }
+                        return Err("stop".into());
+                    }
+                    Ok(())
+                });
+                assert!(result.is_err());
+                assert_eq!(
+                    fs::read(root.join("home.py")).ok().as_deref(),
+                    removing.then_some(NEW)
+                );
+                let before = if removing { NEXT_LAYOUT } else { FIRST_LAYOUT };
+                let folders = pending(&root, false).unwrap();
+                if outside {
+                    assert_eq!(folders.len(), 1);
+                    let folder = root.join(&folders[0]);
+                    let manifest = fs::read_to_string(folder.join(MANIFEST)).unwrap();
+                    assert!(manifest.contains("home.py") && manifest.contains(LAYOUT));
+                    let prior = if removing { "0.old" } else { "1.old" };
+                    assert_eq!(fs::read(folder.join(prior)).unwrap(), before);
+                    assert_eq!(fs::read(root.join(LAYOUT)).unwrap(), b"external");
+                } else {
+                    assert!(folders.is_empty());
+                    assert_eq!(fs::read(root.join(LAYOUT)).unwrap(), before);
+                }
+            }
+        }
     }
 
     #[test]
