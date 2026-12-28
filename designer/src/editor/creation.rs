@@ -37,6 +37,8 @@ pub(super) enum Draft {
         intent: Intent,
         siblings: Vec<Intent>,
         navigation: Vec<(String, String)>,
+        #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+        include_controls: bool,
     },
     Configured {
         intent: Intent,
@@ -276,6 +278,11 @@ impl Project {
     ) -> Result<(Workspace, Vec<Dependency>), String> {
         let mut names = BTreeSet::new();
         sources(root, &mut names);
+        if let Draft::Connected { siblings, .. } = draft {
+            for Intent::CreatePage { root, .. } in siblings {
+                sources(root, &mut names);
+            }
+        }
         if let Draft::Configured {
             actor: Some(actor), ..
         } = draft
@@ -379,7 +386,7 @@ impl Project {
             Draft::Public(intent) => hug_author::plan(&inputs, intent),
             Draft::Connected {
                 intent, siblings, ..
-            } => connected::plan(intent, siblings, site.as_ref().ok_or(INVALID)?),
+            } => connected::plan(&inputs, intent, siblings, site.as_ref().ok_or(INVALID)?),
         }
         .map_err(|errors| errors.join(" "))?;
         let page = proposal.pages.first().ok_or(INVALID)?;

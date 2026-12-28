@@ -1,15 +1,19 @@
 //! A single reviewed module, built entirely in memory. Only the explicitly
-//! listed display pages become public, and only their routes can be linked.
+//! listed pages become public, and only their routes can be linked.
 use super::{Component, Draft, Intent, Workspace, INVALID};
 use hug_author::{Proposal, Site};
-use std::collections::BTreeSet;
+use std::{
+    collections::{BTreeMap, BTreeSet},
+    path::Path,
+};
 
-fn display(node: &Component) -> bool {
+fn allowed(node: &Component, include_controls: bool) -> bool {
     match node {
         Component::Heading { .. } | Component::Text { .. } => true,
-        Component::Column { children } | Component::Row { children } => {
-            children.iter().all(display)
-        }
+        Component::Column { children } | Component::Row { children } => children
+            .iter()
+            .all(|child| allowed(child, include_controls)),
+        Component::Form { .. } | Component::Table { .. } => include_controls,
         _ => false,
     }
 }
@@ -20,6 +24,7 @@ impl Draft {
             intent,
             siblings,
             navigation,
+            include_controls,
         } = self
         else {
             return Ok(None);
@@ -33,8 +38,8 @@ impl Draft {
             path, route, root, ..
         } in std::iter::once(intent).chain(siblings)
         {
-            if path != entry || !display(root) {
-                return Err("Start connected pages in one new module with only headings, text, rows and columns.".into());
+            if path != entry || !allowed(root, *include_controls) {
+                return Err("Use one new module for connected pages. Explicitly include public controls to add forms or tables.".into());
             }
             if !routes.insert(route) {
                 return Err("Choose a different route for each page.".into());
@@ -56,23 +61,116 @@ impl Draft {
     }
 }
 
+// Recheck current declarations on every preview, review and commit.
+// Importing a sibling also executes registrations on unrelated functions.
+fn review_placements<'a>(
+    files: &Workspace,
+    pages: impl Iterator<Item = &'a Intent>,
+    review: &mut Vec<String>,
+) -> Result<(), String> {
+    let mut modules = BTreeMap::new();
+    for (path, source) in files {
+        let symbols = hug_source::symbols_from_text(Path::new(path), source)?;
+        if !hug_author::routes::inspect(path, source)?.is_empty()
+            || symbols.iter().any(|s| !s.authored_surfaces.is_empty())
+        {
+            return Err("Choose standalone logic modules without existing registrations.".into());
+        }
+        let mut available = BTreeMap::new();
+        for symbol in symbols {
+            if symbol.public
+                && symbol.placeholder_line.is_none()
+                && !symbol.has_private_input
+                && !matches!(symbol.fields.as_slice(), [field] if field.name == "request")
+            {
+                available.insert(symbol.name.clone(), symbol);
+            }
+        }
+        modules.insert(path, available);
+    }
+    for Intent::CreatePage { route, root, .. } in pages {
+        let mut pending = vec![root];
+        while let Some(component) = pending.pop() {
+            let target = match component {
+                Component::Row { children } | Component::Column { children } => {
+                    pending.extend(children.iter().rev());
+                    continue;
+                }
+                Component::Form { target, .. } | Component::Table { target, .. } => target,
+                _ => continue,
+            };
+            let symbol = modules
+                .get(&target.path)
+                .and_then(|module| module.get(&target.name))
+                .ok_or("Choose public implementations without private inputs or providers.")?;
+            let location = format!("{}:{}", target.path, target.name);
+            match component {
+                Component::Form { binding, .. } => {
+                    review.push(format!("On {route} anyone can submit {binding} to {location}. Check writes and public results."));
+                }
+                Component::Table {
+                    columns,
+                    refresh_on,
+                    refresh_every,
+                    ..
+                } => {
+                    let Some(fields) = symbol.output_fields.as_ref().filter(|_| {
+                        symbol
+                            .return_type
+                            .as_deref()
+                            .is_some_and(|t| t.starts_with("list[") || t.starts_with("hug.Page["))
+                    }) else {
+                        return Err(
+                            "Choose a table reader with declared public record columns.".into()
+                        );
+                    };
+                    if !columns
+                        .iter()
+                        .all(|name| fields.iter().any(|f| &f.name == name && f.fields.is_none()))
+                    {
+                        return Err(
+                            "Choose only declared public scalar columns for the table.".into()
+                        );
+                    }
+                    let mut note = format!("Opening {route} automatically calls {location} for this public table. Anyone can see {}.", columns.join(", "));
+                    if let Some(binding) = refresh_on {
+                        note.push_str(&format!(" Read again after {binding} succeeds."));
+                    }
+                    if let Some(seconds) = refresh_every {
+                        note.push_str(&format!(" Poll every {seconds} seconds while visible."));
+                    }
+                    review.push(note);
+                }
+                _ => unreachable!(),
+            }
+        }
+    }
+    Ok(())
+}
+
 pub(super) fn plan(
+    inputs: &Workspace,
     intent: &Intent,
     siblings: &[Intent],
     site: &Site,
 ) -> Result<Proposal, Vec<String>> {
     let Intent::CreatePage { path, .. } = intent;
-    let mut current = hug_author::plan(&Workspace::new(), intent)?;
+    let mut files = inputs.clone();
+    let mut current = hug_author::plan(&files, intent)?;
     let mut review = current.review;
+    files.extend(current.files);
     for page in siblings {
-        current = hug_author::attach_page(&current.files, page)?;
+        current = hug_author::attach_page(&files, page)?;
+        files.extend(current.files);
         for note in current.review {
             if !review.contains(&note) {
                 review.push(note);
             }
         }
     }
-    let mut proposal = hug_author::set_site(&current.files, path, Some(site))?;
+    let mut proposal = hug_author::set_site(&files, path, Some(site))?;
+    review_placements(inputs, std::iter::once(intent).chain(siblings), &mut review)
+        .map_err(|e| vec![e])?;
     review.push("All listed pages and navigation links will be public. No sign-in is required on any route.".into());
     review.append(&mut proposal.review);
     proposal.review = review;
@@ -118,6 +216,221 @@ mod tests {
             action,
             &Mutex::new(Runner::new(&project.root.join("unused"))),
         )
+    }
+
+    const WRITER: &str = r#"raise RuntimeError('unexpected import')
+def save(title: str) -> str:
+    return title
+"#;
+
+    const READER: &str = r#"from dataclasses import dataclass
+
+@dataclass
+class Entry:
+    title: str
+
+def recent() -> list[Entry]:
+    raise RuntimeError('unexpected read')
+"#;
+
+    fn connected(root: &Path) -> Value {
+        fs::write(root.join("actions.py"), WRITER).unwrap();
+        fs::write(root.join("records.py"), READER).unwrap();
+        let mut payload = request();
+        payload["include_controls"] = json!(true);
+        payload["intent"]["root"]["children"][1] = json!({
+            "kind":"form","target":{"path":"actions.py","name":"save"},
+            "binding":"writer","clear_on_success":["title"]
+        });
+        let reader = json!({"kind":"table","target":{"path":"records.py","name":"recent"},
+            "columns":["title"],"page_size":10,"refresh_every":60,"refresh_on":null});
+        payload["siblings"][0]["root"]["children"][0] = reader;
+        payload
+    }
+
+    #[test]
+    fn linked_controls_reject_unverified_publication_at_preview() {
+        let folder = tempfile::tempdir().unwrap();
+        let root = folder.path();
+        let mut request = connected(root);
+        request["mode"] = json!("preview");
+        let project = Project::discover(root).unwrap();
+        for (pointer, value) in [
+            ("/intent/root/children/1/target/name", json!("_save")),
+            ("/siblings/0/root/children/0/columns/0", json!("missing")),
+            ("/siblings/0/root/children/0/refresh_on", json!("writer")),
+            ("/siblings/0/route", json!("/")),
+            ("/actor", json!({"path":"actions.py","name":"save"})),
+        ] {
+            let mut broken = request.clone();
+            if pointer == "/actor" {
+                broken["actor"] = value;
+            } else {
+                *broken.pointer_mut(pointer).unwrap() = value;
+            }
+            assert!(api(&project, broken).is_err(), "{pointer}");
+        }
+        for source in [
+            "def save(title: str): raise NotImplementedError",
+            "def save(title): return title",
+            "def save(request: str) -> str: return request",
+            "def save(title: str, *, _actor: str = 'guest'): return title",
+            "import hug\n@hug.post('/save')\ndef save(title: str): return title",
+            "import hug\n@hug.page('/')\ndef home(): return hug.text('Other')\ndef save(title: str): return title",
+            "def save(title: str): return title\nsave = None",
+        ] {
+            fs::write(root.join("actions.py"), source).unwrap();
+            assert!(api(&project, request.clone()).is_err(), "{source}");
+        }
+        fs::write(root.join("actions.py"), WRITER).unwrap();
+        fs::write(root.join("records.py"), "def recent(): return []").unwrap();
+        assert!(api(&project, request).is_err());
+        assert!(!root.join("app.py").exists());
+    }
+
+    #[test]
+    fn reject_shadowed_controls_even_with_an_eligible_definition() {
+        let folder = tempfile::tempdir().unwrap();
+        let root = folder.path();
+        let draft = connected(root);
+        let project = Project::discover(root).unwrap();
+        for declaration in [
+            "def save(title: str): return title",
+            "def save(title: str): raise NotImplementedError",
+            "def save(title: str, *, _actor: str): return title",
+            "from elsewhere import save",
+            "save = None",
+        ] {
+            for source in [
+                format!("{WRITER}{declaration}\n"),
+                format!("{declaration}\n{WRITER}"),
+            ] {
+                fs::write(root.join("actions.py"), &source).unwrap();
+                assert!(api(&project, draft.clone()).is_err(), "{source}");
+            }
+        }
+        fs::write(root.join("actions.py"), WRITER).unwrap();
+        fs::write(
+            root.join("records.py"),
+            format!("{READER}def recent(): raise NotImplementedError\n"),
+        )
+        .unwrap();
+        assert!(api(&project, draft).is_err());
+    }
+
+    #[test]
+    fn catalog_exposes_only_presence_of_private_inputs_and_rescans_it() {
+        let folder = tempfile::tempdir().unwrap();
+        let file = folder.path().join("actions.py");
+        fs::write(&file, WRITER).unwrap();
+        let project = Project::discover(folder.path()).unwrap();
+        assert_eq!(
+            api(&project, json!({"op":"project"})).unwrap()["targets"][0]["has_private_input"],
+            false
+        );
+        fs::write(
+            file,
+            "def save(title: str, *, _guard: str='private-canary'): return title",
+        )
+        .unwrap();
+        let catalog = api(&project, json!({"op":"actors"})).unwrap();
+        assert_eq!(catalog["targets"][0]["has_private_input"], true);
+        assert!(
+            !catalog.to_string().contains("_guard")
+                && !catalog.to_string().contains("private-canary")
+        );
+    }
+
+    #[test]
+    fn public_controls_require_consent_and_bind_all_dependencies_across_history() {
+        let folder = tempfile::tempdir().unwrap();
+        let root = folder.path();
+        let app = root.join("app.py");
+        let mut payload = connected(root);
+        let project = Project::discover(root).unwrap();
+        let mut declined = payload.clone();
+        declined.as_object_mut().unwrap().remove("include_controls");
+        assert!(api(&project, declined).is_err());
+
+        payload["mode"] = json!("preview");
+        let preview = api(&project, payload.clone()).unwrap();
+        assert!(preview.get("digest").is_none());
+        assert_eq!(preview["pages"][0]["root"]["children"][1]["kind"], "form");
+        assert_eq!(preview["pages"][1]["root"]["children"][0]["kind"], "table");
+        assert!(!preview.to_string().contains("unexpected"));
+        payload["mode"] = json!("review");
+        let review = api(&project, payload.clone()).unwrap();
+        let notes = review["review"].to_string();
+        assert!(notes.contains("On / anyone can submit writer to actions.py:save"));
+        assert!(notes.contains("Opening /hours automatically calls records.py:recent"));
+        assert!(notes.contains("Poll every 60 seconds"));
+        assert!(!app.exists());
+        payload["mode"] = json!("save");
+        payload["digest"] = review["digest"].clone();
+        assert!(api(&project, payload.clone()).is_err());
+        payload["acknowledged"] = json!(true);
+        for (path, before) in [("actions.py", WRITER), ("records.py", READER)] {
+            let source = root.join(path);
+            fs::write(&source, format!("{before}# changed\n")).unwrap();
+            assert!(api(&project, payload.clone()).is_err());
+            fs::write(&source, before).unwrap();
+        }
+        let sidecar = root.join("records.hug.toml");
+        fs::write(&sidecar, "# changed").unwrap();
+        assert!(api(&project, payload.clone()).is_err());
+        fs::remove_file(&sidecar).unwrap();
+        assert!(!app.exists());
+        let saved = api(&project, payload).unwrap();
+        let id = saved["target"].as_u64().unwrap() as usize;
+        let text = fs::read_to_string(&app).unwrap();
+        let reopened = Project::file(&app).unwrap();
+        for (id, kind, index) in [(0, "form", 1), (1, "table", 0)] {
+            let page = reopened.open_target(id).unwrap();
+            assert_eq!(page["page"]["root"]["children"][index]["kind"], kind);
+        }
+        assert!(
+            text.contains("from actions import save")
+                && text.contains("from records import recent")
+        );
+        let undo = project.history(id, None).unwrap()["digest"]
+            .as_str()
+            .unwrap()
+            .to_owned();
+        fs::write(root.join("records.py"), format!("{READER}# changed\n")).unwrap();
+        assert!(project.history(id, Some(undo)).is_err());
+        assert_eq!(fs::read_to_string(&app).unwrap(), text);
+        fs::write(root.join("records.py"), READER).unwrap();
+        for removing in [true, false] {
+            let digest = project.history(id, None).unwrap()["digest"]
+                .as_str()
+                .unwrap()
+                .to_owned();
+            project.history(id, Some(digest)).unwrap();
+            assert_eq!(app.exists(), !removing);
+        }
+        assert_eq!(fs::read_to_string(app).unwrap(), text);
+    }
+
+    #[test]
+    fn each_table_placement_names_its_own_trigger_and_route() {
+        let folder = tempfile::tempdir().unwrap();
+        let mut payload = connected(folder.path());
+        let mut reader = payload["siblings"][0]["root"]["children"][0].clone();
+        reader["refresh_on"] = json!("writer");
+        payload["intent"]["root"]["children"]
+            .as_array_mut()
+            .unwrap()
+            .push(reader);
+        let project = Project::discover(folder.path()).unwrap();
+        let review = api(&project, payload).unwrap();
+        let notes = review["review"].to_string();
+        assert_eq!(
+            notes
+                .matches("automatically calls records.py:recent")
+                .count(),
+            2
+        );
+        assert!(notes.contains("Read again after writer succeeds."));
     }
 
     #[test]

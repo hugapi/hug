@@ -139,6 +139,7 @@ impl Project {
                     || old.fields != target.fields
                     || old.filters != target.filters
                     || old.table_columns != target.table_columns
+                    || old.has_private_input != target.has_private_input
                     || old.standalone_only != target.standalone_only
                     || old.success_inputs != target.success_inputs
                     || old.surfaces != target.surfaces
@@ -178,6 +179,7 @@ impl Project {
                     filters: vec![],
                     table_columns: vec![],
                     standalone_only: false,
+                    has_private_input: false,
                     success_inputs: vec![],
                     surfaces: vec![],
                     baseline: Arc::default(),
@@ -196,6 +198,7 @@ impl Project {
                 let mut item = json!({
                     "name":target.name, "file":file.to_string_lossy(), "line":target.line,
                     "surfaces":target.surfaces, "fields":target.fields, "filters":target.filters,
+                    "has_private_input":target.has_private_input,
                     "standalone_only":target.standalone_only, "success_inputs":target.success_inputs,
                     "removed":target.removed.load(Ordering::Relaxed)
                 });

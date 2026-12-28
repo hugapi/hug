@@ -162,6 +162,8 @@ pub enum Action {
         #[serde(default)]
         navigation: Vec<(String, String)>,
         #[serde(default)]
+        include_controls: bool,
+        #[serde(default)]
         filters: Vec<filters::Selection>,
         actor: Option<hug_author::Target>,
         mode: pages::Mode,
@@ -338,6 +340,7 @@ struct Target {
     filters: Vec<String>,
     table_columns: Vec<String>,
     standalone_only: bool,
+    has_private_input: bool,
     success_inputs: Vec<String>,
     surfaces: Vec<&'static str>,
     baseline: Arc<Mutex<Option<repair::Baseline>>>,
@@ -369,6 +372,7 @@ impl From<Symbol> for Target {
             line: s.line,
             removed: std::sync::atomic::AtomicBool::new(false),
             retired_by_scan: false,
+            has_private_input: s.has_private_input,
             standalone_only: s.fields.iter().any(|f| f.has_file_hint()),
             success_inputs: s
                 .fields
@@ -621,6 +625,7 @@ impl Project {
                 intent,
                 siblings,
                 navigation,
+                include_controls,
                 filters,
                 actor,
                 mode,
@@ -633,16 +638,15 @@ impl Project {
                 } else {
                     None
                 };
-                let draft = if !siblings.is_empty() || !navigation.is_empty() {
+                let draft = if include_controls || !siblings.is_empty() || !navigation.is_empty() {
                     if actor.is_some() || !filters.is_empty() {
-                        return Err(
-                            "Connected display pages cannot include a provider or filters.".into(),
-                        );
+                        return Err("Connected pages cannot include a provider or filters.".into());
                     }
                     creation::Draft::Connected {
                         intent,
                         siblings,
                         navigation,
+                        include_controls,
                     }
                 } else if actor.is_some() || !filters.is_empty() {
                     creation::Draft::Configured {
