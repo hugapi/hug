@@ -3,6 +3,7 @@
 import json
 from functools import partial
 
+from ._doc_label import parts
 from ._explorer import type_details
 
 
@@ -316,8 +317,15 @@ class Library:
 
     def form(self, s):
         item = self.symbol
-        s.line(f"{item['kind']} · {item['source']}")
+        source = f"{item['kind']} · {item['source']}"
+        if reference := item.get("doc_source"):
+            source += f" · Help from {reference}"
+        s.line(source)
         s.line(item["name"] + item["signature"])
+        doc, examples = parts(item["doc"])
+        summary = " ".join(doc.partition("\n\n")[0].split())
+        if summary:
+            s.paragraph(summary if len(summary) <= 240 else summary[:237] + "…")
         if choices := item.get("variants"):
             s.button(
                 f"Signature {item['variant'] + 1} of {len(choices)}  [o] Change",
@@ -382,7 +390,12 @@ class Library:
         for diagnostic in self.module.get("diagnostics", ()):
             if diagnostic.startswith(item["name"] + ":"):
                 s.paragraph(diagnostic)
-        s.paragraph(item["doc"])
+        if doc and (len(summary) > 240 or "\n\n" in doc):
+            s.heading("Documentation")
+            s.paragraph(doc)
+        if examples:
+            s.heading("Docstring examples")
+            s.paragraph(examples)
         if (
             item["signature"]
             and not item.get("requires_own_interface")

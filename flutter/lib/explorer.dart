@@ -59,6 +59,7 @@ class _LibraryExplorerState extends State<LibraryExplorer> {
   ExplorerData? module, symbol, output;
   bool busy = false;
   bool runnableOnly = false;
+  bool showDoc = true;
   String? error;
   ({String source, String text})? kept;
 
@@ -1250,6 +1251,8 @@ class _LibraryExplorerState extends State<LibraryExplorer> {
     final name = module!['name'];
     final info = selectedModule;
     final doc = current['doc'] as String? ?? '';
+    final paragraph = doc.split('\n\n').first;
+    final examples = current['doc_examples'] as String? ?? '';
     final reason = current['reason'] as String? ?? '';
     final alternatives = (current['overloads'] as List? ?? []).cast<String>();
     final variants = (current['variants'] as List? ?? []).cast<ExplorerData>();
@@ -1282,6 +1285,8 @@ class _LibraryExplorerState extends State<LibraryExplorer> {
                         if (symbol != null) current['kind'],
                         if (symbol == null) info?['kind'],
                         current['source'],
+                        if (showDoc && current['doc_source'] != null)
+                          "Help from ${current['doc_source']}",
                         if (symbol != null)
                           reason.isNotEmpty
                               ? 'Read only'
@@ -1297,11 +1302,53 @@ class _LibraryExplorerState extends State<LibraryExplorer> {
                   ),
                 ),
                 const SizedBox(height: 6),
-                _readable(
-                  symbol == null ? name : "$name.${current['name']}",
-                  headingLevel: 2,
-                  style: type.headlineSmall,
+                Row(
+                  children: [
+                    Expanded(
+                      child: _readable(
+                        symbol == null ? name : "$name.${current['name']}",
+                        headingLevel: 2,
+                        style: type.headlineSmall,
+                      ),
+                    ),
+                    if (doc.isNotEmpty)
+                      _iconAction(
+                        label: showDoc ? 'Hide docstring' : 'Show docstring',
+                        icon: showDoc ? Icons.info : Icons.info_outline,
+                        onPressed: () => setState(() => showDoc = !showDoc),
+                      ),
+                  ],
                 ),
+                if (showDoc && doc.isNotEmpty) ...[
+                  const SizedBox(height: 6),
+                  if (doc.length <= 240 && !doc.contains('\n\n'))
+                    _readable(_summary(doc), style: type.bodyLarge)
+                  else
+                    ExpansionTile(
+                      key: ValueKey(('doc', name, current['name'])),
+                      tilePadding: EdgeInsets.zero,
+                      title: Text(
+                        _summary(paragraph.replaceAll('\n', ' ')),
+                        maxLines: 3,
+                        overflow: TextOverflow.ellipsis,
+                        style: type.bodyLarge,
+                      ),
+                      children: [
+                        _readable(
+                          paragraph.length > 100
+                              ? doc
+                              : doc.substring(paragraph.length).trimLeft(),
+                        ),
+                      ],
+                    ),
+                ],
+                if (examples.isNotEmpty)
+                  ExpansionTile(
+                    key: ValueKey(('examples', name, current['name'])),
+                    tilePadding: EdgeInsets.zero,
+                    title: const Text('Docstring examples'),
+                    children: [_readable(examples)],
+                  ),
                 if (symbol != null &&
                     const {
                       'class',
@@ -1365,22 +1412,6 @@ class _LibraryExplorerState extends State<LibraryExplorer> {
                       ],
                     ],
                   ),
-                if (doc.isNotEmpty) ...[
-                  const SizedBox(height: 10),
-                  if (doc.length > 240)
-                    ExpansionTile(
-                      key: ValueKey((name, current['name'])),
-                      tilePadding: EdgeInsets.zero,
-                      title: Text(
-                        _summary(doc.split('\n\n').first.replaceAll('\n', ' ')),
-                        maxLines: 2,
-                        overflow: TextOverflow.ellipsis,
-                      ),
-                      children: [_readable(doc)],
-                    )
-                  else
-                    _readable(_summary(doc)),
-                ],
                 if ((current['kind'] == 'method' ||
                         current['kind'] == 'property') &&
                     fields.any((p) => p['name'].startsWith('new.'))) ...[

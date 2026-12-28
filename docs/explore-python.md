@@ -7,9 +7,25 @@ in the server terminal when finished.
 
 ## Read a declaration before running it
 
-Open **math** and search for **sqrt**. The implementation may be a compiled
-extension. Hug reads the offline Typeshed declaration and shows the origin
-and the input it can represent. The slash in the signature means Python
+Open **math** and search for **sqrt**. Under the name you should see
+“Return the square root of x.” Use the information button beside the name
+to hide or show docstrings for this window. The label starts visible in
+both the standard library and installed package explorers.
+
+Try `hug ui statistics.mean`. Expand the description to read about empty
+inputs. Open **Docstring examples** to read the Python prompts and results.
+These examples are text. Opening them never imports a package, changes a
+field or runs the example. The terminal explorer shows a summary above
+the inputs and lists examples below the declaration.
+
+Hug reads literal docstrings from source and stubs. For selected standard
+library symbols with no prose, **Help from CPython 3.12** identifies bundled
+reference text, which can differ from the installed version. A compiled
+third-party package without static documentation has no label. Hug does
+not import it to look up `__doc__`.
+
+For **math.sqrt**, Hug reads the offline Typeshed declaration and shows
+the origin and the input it can represent. The slash in the signature means Python
 takes the argument by position. The field still has a name, **x**.
 Enter **144** and choose **Run**. Try **-1**, then **81** to recover.
 

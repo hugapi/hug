@@ -3,6 +3,8 @@
 import sys
 import threading
 
+from ._doc_label import parts
+
 
 class _Session:
     stdlib_explorer = True
@@ -23,6 +25,13 @@ class _Session:
                 reply = self.explorer.request(
                     {"action": "inventory"} if opening else message
                 )
+                if message.get("action") == "describe" and "symbols" in reply:
+                    # Keep raw catalog documentation intact for inspection.
+                    symbols = []
+                    for symbol in reply["symbols"]:
+                        doc, examples = parts(symbol["doc"])
+                        symbols.append(dict(symbol, doc=doc, doc_examples=examples))
+                    reply = dict(reply, symbols=symbols)
             except Exception:  # noqa: BLE001 - never replay or expose an internal failure
                 reply = {"error": "Request failed. Check the outcome before retrying."}
             finally:

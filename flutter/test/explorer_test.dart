@@ -26,6 +26,7 @@ void main() {
     bool direct = false,
     bool external = false,
     bool starters = false,
+    bool docs = false,
   }) async {
     calls = [];
     pending = null;
@@ -117,6 +118,10 @@ void main() {
                     },
                   {
                     'name': 'sqrt',
+                    if (docs) ...{
+                      'doc': 'Return the square root of x.',
+                      'doc_examples': '>>> sqrt(144)\n12.0',
+                    },
                     'kind': 'function',
                     'signature': '(x: Scalar)',
                     'defined_in': 'pkg.core',
@@ -598,6 +603,29 @@ void main() {
       await tester.tap(find.text('Modules'));
       await tester.pumpAndSettle();
       expect(find.text('Recently viewed'), findsOneWidget);
+      expect(calls.length, 2);
+    },
+  );
+
+  testWidgets(
+    'external docstring labels and examples preserve input without running',
+    (tester) async {
+      await open(tester, direct: true, external: true, docs: true);
+      final label = find.text('Return the square root of x.');
+      expect(label, findsOneWidget);
+      expect(find.textContaining('>>>'), findsNothing);
+      await tester.enterText(find.byType(TextField).last, '144');
+      await tester.ensureVisible(find.byTooltip('Hide docstring'));
+      await tester.tap(find.byTooltip('Hide docstring'));
+      await tester.pumpAndSettle();
+      expect(label, findsNothing);
+      await tester.tap(find.byTooltip('Show docstring'));
+      await tester.pumpAndSettle();
+      expect(label, findsOneWidget);
+      await tester.tap(find.text('Docstring examples'));
+      await tester.pumpAndSettle();
+      expect(find.textContaining('>>> sqrt(144)'), findsOneWidget);
+      expect(find.text('144'), findsOneWidget);
       expect(calls.length, 2);
     },
   );

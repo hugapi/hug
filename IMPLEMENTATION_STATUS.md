@@ -1,5 +1,16 @@
 # Implementation status
 
+**28 December 2026 · [Explorer docstrings](docs/explore-python.md).**
+Source and stub prose takes precedence over selected offline CPython 3.12
+docstrings. Only existing standard library declarations receive fallback
+text. Installed package discovery stays import-free. In a separate local
+installation, 66 Python checks and 29 Flutter explorer widget tests passed.
+Linux and Chromium showed, hid and restored help for `math.sqrt`,
+`statistics.mean` and `idna.encode`. Expanding the mean examples in
+Chromium sent no execution request. Example recognition uses common
+headings, fences and doctest prompts. Custom documentation formats may
+still mix examples with prose.
+
 **28 December 2026 · [Python ecosystem milestone](ECOSYSTEM.md).**
 The installed-library explorer, form catalog, terminal and Flutter hosts
 share static descriptions. Try `hug library statistics.mean --only`

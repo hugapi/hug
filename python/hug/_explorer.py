@@ -278,6 +278,13 @@ def _form(module, symbol, symbols, *, external=False):
         return {"reason": reason, "parameters": fields}
 
     form = dict(symbol, **controls(fields))
+    if not external and not form["doc"]:
+        # Extension declarations often have a signature but no prose. Use
+        # offline reference text only for an existing standard library symbol.
+        from ._stdlib_docs import DOCS
+
+        if doc := DOCS.get((module, name)):
+            form.update(doc=doc, doc_source="CPython 3.12")
     if not external and not reason and (projection := receiver_result(module, name)):
         form["receiver_result"] = projection
         form["doc"] = (
