@@ -8017,12 +8017,14 @@
     "description": "Send Stop while a native request is pending and associate each response with its original request.",
     "source": [
       "flutter/lib/pipe.dart",
-      "flutter/runtime.py"
+      "flutter/runtime.py",
+      "tools/hope/desktop_pipe.dart"
     ],
-    "suite": "review",
-    "tests": [],
-    "gap": "The Python pipe fixture cannot exercise Dart write ordering. Drive the packaged client with a blocked call and confirm cancellation, reply order and recovery.",
-    "state": "Implemented but unverified"
+    "suite": "installed",
+    "tests": [
+      "flutter/test_desktop_pipe.py::DesktopPipe.test_stop_bypasses_pending_call_and_history_recovers"
+    ],
+    "gap": "Requires the Dart SDK. The Dart client and Python loop use real pipes with a simulated workspace. Packaged desktop controls and live worker interruption need separate checks."
   },
   {
     "id": "333-snapshot-layout",
