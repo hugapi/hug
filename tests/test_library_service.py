@@ -160,7 +160,7 @@ class LibraryService(unittest.TestCase):
         ) as host:
             for iterable in ("aba", ["a", "b", "a"]):
                 status, body = api_request(
-                    host, "/distinct_permutations", json.dumps({"iterable": iterable})
+                    host, "/distinct-permutations", json.dumps({"iterable": iterable})
                 )
                 self.assertEqual(status, 200, body)
                 self.assertEqual(
