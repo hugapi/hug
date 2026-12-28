@@ -18,6 +18,10 @@ LAYOUT = b"""[appearance.project]
 version = 1
 rules = {shared = {scale = 110, spacing = 37, accent = "#225e98"}}
 
+[appearance."app.py"]
+version = 1
+rules = {narrow = {scale = 115}}
+
 [appearance."app.py:home"]
 version = 1
 rules = {narrow = {scale = 120}}
@@ -143,12 +147,22 @@ def desktop(launcher):
                     assert (
                         "Text size · 120%" in text and "app.py:home · narrow" in text
                     ), text
-                    assert "Inherits 110% from project · shared" in text, text
+                    assert "Inherits 115% from app.py · narrow" in text, text
+                    assert "110% from project · shared" not in text, text
+                    click("Show all 3 text size sources")
+                    text = labels()
+                    assert "110% from project · shared" in text, text
+                    assert "canary" not in text and "_internal" not in text, text
+                    unchanged()
                 else:
                     assert "Text size · 110%" in text and "project · shared" in text, (
                         text
                     )
                     assert "Inherits automatic" in text and "120%" not in text, text
+                    assert (
+                        "115%" not in text
+                        and "Show all 3 text size sources" not in text
+                    ), text
                 click("Close")
                 wait(lambda: ui.find("button", "Close page preview"), "Back to preview")
 
@@ -357,7 +371,7 @@ def desktop(launcher):
             click("Close page preview")
         unchanged()
         print(
-            "Verified keyed form input, action and result Run reviews, layer selection and focus, project and page style inheritance, independent device simulations and unsaved title and navigation comparisons without imports or application effects."
+            "Verified keyed form input, action and result Run reviews, layer selection and focus, project, module and page style inheritance, independent device simulations and unsaved title and navigation comparisons without imports or application effects."
         )
 
 
