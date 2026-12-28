@@ -178,12 +178,14 @@ def sketch(page, root):
     source = root / MODULE
     assert set(root.iterdir()) == {source, layout}
     assert source.read_bytes() == STUB.encode() and prior in layout.read_bytes()
-    # Both files fit one diff hunk each, including the one context line.
+    # The layout hunk appends to the reviewed baseline. Unrelated comments
+    # must not be echoed in the review or lost from the saved file.
+    assert prior.decode().strip() not in reviewed["diff"]
     expected = {}
     for line in reviewed["diff"].splitlines(keepends=True):
         if line.startswith("+++ "):
             name = line[4:].strip()
-            expected[name] = ""
+            expected[name] = prior.decode() if name == layout.name else ""
         elif line.startswith((" ", "+")):
             expected[name] += line[1:]
     assert expected == {f.name: f.read_text(encoding="utf-8") for f in (source, layout)}
