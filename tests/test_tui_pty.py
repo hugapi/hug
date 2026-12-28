@@ -273,7 +273,8 @@ def quote(weight: int):
             self.send("html.escape\r")
             self.expect("[w] Objects for reuse")
             self.send("w")
-            self.expect("[f] Edit inputs")
+            # Curses can reuse the leading "[" already drawn for [w].
+            self.expect("f] Edit inputs · [a] JSON arguments")
             self.send("f")
             self.expect("Edit a parameter")
             self.send("\x1bqq")
