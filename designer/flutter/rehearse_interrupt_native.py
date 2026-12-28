@@ -76,6 +76,7 @@ def sandbox(launcher, projects, *, scenario="interrupt", chromium=None):
         "numeric_focus": "rehearse_numeric_focus_native.py",
         "section_focus": "rehearse_section_focus_native.py",
         "shared_child": "rehearse_shared_child_native.py",
+        "shared_cross": "rehearse_shared_child_cross.py",
         "adaptive_run": "rehearse_adaptive_run_native.py",
         "cross_run": "rehearse_cross_run.py",
         "sqlite": "rehearse_sqlite_native.py",
@@ -134,6 +135,7 @@ def sandbox(launcher, projects, *, scenario="interrupt", chromium=None):
         "numeric_focus",
         "section_focus",
         "shared_child",
+        "shared_cross",
         "adaptive_run",
         "cross_run",
         "collection_bind",
@@ -191,6 +193,7 @@ def sandbox(launcher, projects, *, scenario="interrupt", chromium=None):
         "cross_run",
         "section_focus",
         "shared_child",
+        "shared_cross",
         "numeric_focus",
         "module_choices",
     }:
@@ -201,6 +204,9 @@ def sandbox(launcher, projects, *, scenario="interrupt", chromium=None):
                 "/trial/rehearse_page_run_native.py",
             ]
         )
+    if scenario == "shared_cross":
+        for name in ("rehearse", "rehearse_visual", "rehearse_shared_child_native"):
+            mounts.extend(["--ro-bind", HERE / f"{name}.py", f"/trial/{name}.py"])
     if scenario in {"cross_run", "section_focus", "numeric_focus"}:
         helpers = (
             ("rehearse_numeric_page",)
@@ -210,7 +216,8 @@ def sandbox(launcher, projects, *, scenario="interrupt", chromium=None):
         for name in ("rehearse", "rehearse_visual", *helpers):
             mounts.extend(["--ro-bind", HERE / f"{name}.py", f"/trial/{name}.py"])
     if scenario in {"page_run", "cross_run", "section_focus", "numeric_focus"} or (
-        scenario in {"adaptive_run", "shared_child"} and chromium is not None
+        scenario in {"adaptive_run", "shared_child", "shared_cross"}
+        and chromium is not None
     ):
         import greenlet
         import playwright
