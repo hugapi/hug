@@ -20,6 +20,120 @@ from ._object_inputs import (
 )
 
 
+class OneTimeRequired(PermissionError):
+    def __init__(self):
+        super().__init__("This operation may have effects. Approve once for each call.")
+
+
+class StaleSource(PermissionError):
+    def __init__(self):
+        super().__init__(
+            "Source changed. Inspect or release objects, then reset the worker."
+        )
+
+
+# Recognizable effects require fresh consent. Every other call still needs review.
+_EFFECTS = frozenset(
+    [
+        "save",
+        "savefig",
+        "saveall",
+        "savetxt",
+        "dump",
+        "write",
+        "writelines",
+        "write_text",
+        "write_bytes",
+        "open",
+        "print",
+        "input",
+        "exec",
+        "eval",
+        "compile",
+        "system",
+        "popen",
+        "run",
+        "Popen",
+        "check_call",
+        "check_output",
+        "send",
+        "sendall",
+        "sendmail",
+        "send_message",
+        "post",
+        "put",
+        "patch",
+        "delete",
+        "request",
+        "connect",
+        "unlink",
+        "remove",
+        "rename",
+        "mkdir",
+        "makedirs",
+        "rmdir",
+        "rmtree",
+        "touch",
+        "chmod",
+        "chown",
+        "truncate",
+        "copyfile",
+        "copytree",
+        "move",
+        "commit",
+        "execute",
+        "executemany",
+        "executescript",
+        "publish",
+        "upload",
+        "to_csv",
+        "to_excel",
+        "to_pickle",
+        "to_parquet",
+        "to_sql",
+        "to_feather",
+        "to_json",
+        "to_html",
+        "tofile",
+        "show",
+        "setattr",
+        "delattr",
+    ]
+)
+
+
+def _consequential(module, name, receiver):
+    if name in _EFFECTS or name.startswith(("write_", "save_", "send_", "delete_")):
+        return True
+    if module in ("subprocess", "shutil", "requests", "urllib.request", "webbrowser"):
+        return True
+    if module == "os" and name in ("replace", "kill", "chdir", "putenv"):
+        return True
+    if name == "replace" and receiver is not None:
+        from pathlib import Path
+
+        return any(
+            base is Path for base in type.__dict__["__mro__"].__get__(type(receiver))
+        )
+    return False
+
+
+@dataclass(frozen=True)
+class _Step:
+    label: str
+    callable: str
+    consequential: bool
+    line: str | None
+
+    def summary(self):
+        return {
+            "label": self.label,
+            "callable": self.callable,
+            "replay": "consequential" if self.consequential else "review",
+            "status": "completed" if self.line is not None else "failed",
+        }
+
+
 @dataclass(frozen=True)
 class Ref:
     """An explicit dependency on a result in this process and session."""
@@ -115,7 +229,8 @@ class ObjectSession:
         self._values = {}
         self._grants = {}
         self._imports = {}
-        self._lines = []
+        self._steps = []
+        self._origins = {}
         self._names = set()
         self._source_size = 0
         self._uncertain = False
@@ -168,26 +283,58 @@ class ObjectSession:
             self._values.clear()
             self._grants.clear()
             self._imports.clear()
-            self._lines.clear()
+            self._steps.clear()
+            self._origins.clear()
             self._names.clear()
             self._source_size = 0
             self._uncertain = False
 
+    def history(self):
+        with self._operation():
+            return [step.summary() for step in self._steps]
+
+    def _check_sources(self):
+        for name, (module, origin) in self._origins.items():
+            if sys.modules.get(name) is not module or _origin(module) != origin:
+                self._grants.clear()
+                raise StaleSource()
+
+    def _remember(self, name):
+        if type(name) is not str:
+            return
+        module = sys.modules.get(name)
+        if module is not None and name not in self._origins:
+            self._origins[name] = (module, _origin(module))
+
     def source(self):
         with self._operation():
+            self._check_sources()
             if self._uncertain:
                 raise RuntimeError(
                     "A failed operation may have changed live objects. Reset before exporting."
                 )
             imports = [f"import {module}" for module in self._imports]
-            if not self._lines:
+            lines = []
+            for step in self._steps:
+                if step.line is None:
+                    continue
+                if step.consequential:
+                    lines.extend(
+                        [
+                            "# Review the destination and effects. Remove this stop to repeat the next call.",
+                            "import builtins as _builtins",
+                            f"raise _builtins.SystemExit('Stopped before {step.callable}')",
+                        ]
+                    )
+                lines.append(step.line)
+            if not lines:
                 return ""
             return "\n".join(
                 [
                     "# Review inputs and effects before running. Calls may change external state.",
                     *imports,
                     "",
-                    *self._lines,
+                    *lines,
                     "",
                 ]
             )
@@ -243,7 +390,7 @@ class ObjectSession:
 
     def _run(self, token, module, name, args, kwargs, approval, label):
         with self._operation():
-            if len(self._lines) >= self._limit:
+            if len(self._steps) >= self._limit:
                 raise RuntimeError("Operation limit reached. Export source and reset.")
             if not _public(name):
                 raise ValueError("Select a public, non-sensitive callable.")
@@ -259,6 +406,11 @@ class ObjectSession:
                 raise ValueError(
                     "Use a list of arguments and public, non-sensitive keywords."
                 )
+            self._check_sources()
+            receiver = self._binding(token)[0] if token is not None else None
+            consequential = _consequential(module, name, receiver)
+            if consequential and approval != "once":
+                raise OneTimeRequired()
             key = (token, module, name)
             if not (type(approval) is str and approval in ("once", "session")) and not (
                 approval is None and key in self._grants
@@ -268,7 +420,7 @@ class ObjectSession:
                 raise ValueError("Module conflicts with an earlier result label.")
             roots = {m.split(".")[0] for m in [*self._imports, module or ""]}
             if label is None:
-                label = f"result_{len(self._lines) + 1}"
+                label = f"result_{len(self._steps) + 1}"
                 while label in self._names or label in roots:
                     label += "_"
             if not _public(label) or label in self._names or label in roots:
@@ -298,15 +450,21 @@ class ObjectSession:
             if self._source_size + size > 2 * 1024**2:
                 raise ValueError("Session source is too large. Export and reset first.")
             target, grant = self._resolve(key, approval, len(args))
+            operation = f"{prefix}.{name}"
             try:
                 result = target(
                     *(value for value, _ in positional),
                     **{k: value for k, (value, _) in named.items()},
                 )
             except Exception as error:  # noqa: BLE001 - arbitrary library errors may expose inputs
-                self._uncertain |= token is not None or any(
-                    type(v) not in (str, bytes, int, float, bool, type(None))
-                    for v, _ in [*positional, *named.values()]
+                self._steps.append(_Step(label, operation, consequential, None))
+                self._uncertain |= (
+                    consequential
+                    or token is not None
+                    or any(
+                        type(v) not in (str, bytes, int, float, bool, type(None))
+                        for v, _ in [*positional, *named.values()]
+                    )
                 )
                 message = f"{prefix}.{name} raised {type(error).__name__}. Check argument types and values."
                 if self._uncertain:
@@ -318,7 +476,8 @@ class ObjectSession:
                 self._grants[key] = grant
             if module:
                 self._imports[module] = None
-            self._lines.append(line)
+            self._steps.append(_Step(label, operation, consequential, line))
+            self._remember(type.__dict__["__module__"].__get__(type(result)))
             self._source_size += size
             self._names.add(label)
             handle = secrets.token_urlsafe(24)
@@ -343,6 +502,7 @@ class ObjectSession:
             prefix = module
             revision = vars(receiver).get(name)
             origin = receiver
+            self._remember(module)
         else:
             receiver, prefix = self._binding(token)
             revision = _methods(receiver).get(name)
@@ -377,6 +537,8 @@ class ObjectSession:
             else None
         )
         check_parameters(target, arity)
+        if code is not None:
+            self._remember(implementation.__module__)
         grant = None
         if approval != "once":
             if revision is None:
