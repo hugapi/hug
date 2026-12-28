@@ -542,9 +542,32 @@ fn parameter(
     let rule_display = bounds
         .as_ref()
         .map(|rule| format!("{}{suffix}", rule.annotation()));
+    let alias = match base {
+        Some(Expr::Name(n)) if !redact => aliases
+            .values
+            .get(n.id.as_str())
+            .copied()
+            .filter(|value| value.end() < n.start()),
+        _ => None,
+    };
     let text = base
         .filter(|_| !redact)
-        .and_then(text_metadata)
+        .and_then(|expr| {
+            if let Some((exact, _)) = modeling::unique_text(alias.unwrap_or(expr), aliases) {
+                return Some(TextMetadata {
+                    display: if exact {
+                        "Annotated[str, hug.Unique()]"
+                    } else {
+                        "Annotated[str, hug.Unique(case_sensitive=False)]"
+                    }
+                    .into(),
+                    rows: None,
+                    control: "text",
+                    validation: "plain",
+                });
+            }
+            text_metadata(expr)
+        })
         .map(|mut text| {
             if nullable.is_some() {
                 text.display.push_str(" | None");
@@ -582,14 +605,6 @@ fn parameter(
                 .or_else(|| annotation(expr))
         }
     });
-    let alias = match base {
-        Some(Expr::Name(n)) if !redact => aliases
-            .values
-            .get(n.id.as_str())
-            .copied()
-            .filter(|value| value.end() < n.start()),
-        _ => None,
-    };
     let enumeration = base
         .filter(|_| !redact)
         .and_then(|expr| aliases.enums.get(expr));
@@ -912,28 +927,6 @@ fn text_metadata(expr: &Expr) -> Option<TextMetadata> {
     for hint in hints {
         let Expr::Call(call) = hint else { return None };
         match checks::member(call)? {
-            "Unique" if hints.len() == 1 && call.arguments.args.is_empty() => {
-                let display = match call.arguments.keywords.as_slice() {
-                    [] => "Annotated[str, hug.Unique()]",
-                    [kw] if kw.arg.as_deref() == Some("case_sensitive") => {
-                        let Expr::BooleanLiteral(b) = &kw.value else {
-                            return None;
-                        };
-                        if b.value {
-                            "Annotated[str, hug.Unique(case_sensitive=True)]"
-                        } else {
-                            "Annotated[str, hug.Unique(case_sensitive=False)]"
-                        }
-                    }
-                    _ => return None,
-                };
-                return Some(TextMetadata {
-                    display: display.into(),
-                    rows: None,
-                    control: "text",
-                    validation: "plain",
-                });
-            }
             name @ ("Email" | "NonEmpty") if rule.is_none() && call.arguments.is_empty() => {
                 rule = Some(name);
             }

@@ -478,6 +478,7 @@ fn describe(
             {
                 "choice"
             }
+            _ if super::modeling::unique_text(resolved, aliases).is_some() => "str",
             _ if aliases.trusted_text(base) && super::text_metadata(base).is_some() => "str",
             _ if super::reference(base, aliases) => "int",
             _ => super::bounds::read(base, aliases)?.scalar,

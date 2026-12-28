@@ -386,3 +386,18 @@ fn keyword_labels_do_not_shadow_dataclass_factories() {
     let shadowed = source.replace("field=\"remind\"", "field=(field := \"remind\")");
     assert_eq!(read(&shadowed)[0].name, "task");
 }
+
+#[test]
+fn unique_alias_remains_text_without_claiming_a_database_check() {
+    let source = "import hug\nfrom dataclasses import dataclass\nfrom typing import Annotated\nActivityName = Annotated[str, hug.Unique(case_sensitive=False)]\n@dataclass\nclass Activity:\n    name: ActivityName\ndef quote(name: ActivityName, activity: Activity): pass\n";
+    let inputs = fields(source);
+    assert_eq!(inputs[0].control, Some("text"));
+    assert_eq!(inputs[1].name, "activity.name");
+    assert_eq!(inputs[1].control, Some("text"));
+    for bad in [
+        source.replace("False", "probe()"),
+        source.replace("import hug", "import other as hug"),
+    ] {
+        assert_eq!(fields(&bad)[0].control, None);
+    }
+}
