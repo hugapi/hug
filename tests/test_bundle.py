@@ -91,6 +91,36 @@ class Bundle(unittest.TestCase):
         self.command("install", bundle, "--to", destination, error="already exists")
         self.assertTrue(marker.exists())
 
+    def test_selected_public_examples_replay_after_transfer(self):
+        case = {
+            "id": "Greeting",
+            "name": "Greeting",
+            "inputs": {"name": "Ada"},
+            "expectation": {"kind": "returns", "value": "Welcome Ada"},
+        }
+        companion = self.sender / "file.greet.examples.json"
+        companion.write_text(json.dumps({"version": 1, "cases": [case]}))
+        (self.sender / "file.other.examples.json").write_text("{}")
+        self.command("build", "greet")
+        self.command("install", self.sender / "greet.hug")
+        app = self.receiver / "greet"
+        self.assertEqual((app / companion.name).read_bytes(), companion.read_bytes())
+        self.assertFalse((app / "file.other.examples.json").exists())
+        self.assertFalse((app / "imported").exists())
+        result = subprocess.check_output(
+            [
+                Path(sys.executable).with_name("hug"),
+                "test",
+                "greet",
+                "--example",
+                "Greeting",
+            ],
+            cwd=app,
+            timeout=15,
+            text=True,
+        )
+        self.assertIn("PASS", result)
+
     def test_transferred_stub_preserves_choices_and_sibling_declarations(self):
         (self.sender / "ship.py").write_text("def mode(kind='fast'): return kind\n")
         (self.sender / "ship.pyi").write_text(

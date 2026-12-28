@@ -17,7 +17,9 @@ _LIMIT = 2 * 1024 * 1024
 _FORMAT = "hug-source-1"
 _IDENTIFIER = r"[A-Za-z_][A-Za-z_0-9]*"
 _TARGET = re.compile(rf"({_IDENTIFIER})\.py(?::({_IDENTIFIER}))?")
-_FILE = re.compile(rf"{_IDENTIFIER}(?:\.pyi?|\.hug\.toml|\.{_IDENTIFIER}\.hug\.json)")
+_FILE = re.compile(
+    rf"{_IDENTIFIER}(?:\.pyi?|\.hug\.toml|\.{_IDENTIFIER}\.(?:hug|examples)\.json)"
+)
 
 
 def _read(path):
@@ -78,9 +80,11 @@ def _build(args):
     settings = path.with_suffix(".hug.toml")
     if settings.exists():
         extras.append(settings.name)
-    cases = path.with_suffix(f".{function}.hug.json") if function else None
-    if cases and cases.exists():
-        extras.append(cases.name)
+    if function:
+        for kind in ("hug", "examples"):
+            cases = path.with_suffix(f".{function}.{kind}.json")
+            if cases.exists():
+                extras.append(cases.name)
     for name in [path.name, *args.include]:
         _check_name(name)
         if not name.endswith(".py"):

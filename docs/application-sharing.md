@@ -66,7 +66,9 @@ versions and any application data until you have reviewed an upgrade.
 * A bare name searches top-level functions in regular Python files in the
   working directory. A file target picks the file directly. An adjacent
   `file.hug.toml` travels with `file.py`. Selecting a function also picks up
-  `file.function.hug.json` if present. Review sidecars for private examples.
+  `file.function.hug.json` and `file.function.examples.json` when present.
+  This includes [public examples saved from the terminal](save-example.md).
+  Check the bundle for private data before sharing.
 * For the entry file and each included Python module, Hug also includes
   its adjacent stub (for example, `ship.pyi` beside `ship.py`). These files
   can constrain inputs. If `HUG_STUB_PATH` or a separate stub package
