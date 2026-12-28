@@ -113,7 +113,10 @@ class _TableNode(dict):
 class Session:
     """Only selected placements are addressable. Python callables stay in the worker."""
 
-    def __init__(self, *, images=None, shared=False, preview_images=False):
+    def __init__(
+        self, *, images=None, shared=False, preview_images=False, preview_tables=False
+    ):
+        self.preview_tables = preview_tables
         self.preview_images = preview_images
         self.images = images
         self.shared = shared
@@ -621,20 +624,22 @@ class Session:
                 inputs[field] = value
             else:
                 raise ValueError
-        # Only a local Flutter application can attach pictures to a successful
-        # result. Keep the terminal, public projections and shared sessions plain.
-        images = []
-        if (
-            self.preview_images
-            and not self.shared
-            and self.protected is None
-            and key not in self.record_columns
-        ):
-            from hug._image_proof import capture_images
+        # No attachments on shared, guarded or statically projected records.
+        images, records = [], {}
+        with ExitStack() as stack:
+            if (
+                not self.shared
+                and self.protected is None
+                and key not in self.record_columns
+            ):
+                if self.preview_images:
+                    from hug._image_proof import capture_images
 
-            with capture_images() as images:
-                reply = prepared.submit(inputs)
-        else:
+                    images = stack.enter_context(capture_images())
+                if self.preview_tables:
+                    from hug._table_proof import capture_table
+
+                    records = stack.enter_context(capture_table())
             reply = prepared.submit(inputs)
         if reply["status"] == "invalid":
             return {
@@ -658,6 +663,7 @@ class Session:
             }
         return {
             **({"images": images} if images else {}),
+            **({"records": records} if records else {}),
             "result": "Saved."
             if value is None
             else value
@@ -1984,7 +1990,9 @@ def prepare(session, module, path, names, aw, text_review, presentation=None):
         site = vars(module).get("__hug_site__")
         navigation = Navigation(
             lambda images=session.images: Session(
-                images=images, preview_images=session.preview_images
+                images=images,
+                preview_images=session.preview_images,
+                preview_tables=session.preview_tables,
             ),
             entries,
             site,
@@ -2870,7 +2878,8 @@ def main(*, terminal=None):
                     ) from None
                 stack.enter_context(_worker.resources(_worker.registered(module), aw))
                 session = Session(
-                    preview_images=terminal is None and hasattr(hug, "preview_image")
+                    preview_images=terminal is None and hasattr(hug, "preview_image"),
+                    preview_tables=hasattr(hug, "preview_table"),
                 )
                 try:
                     prepare(session, module, path, names, aw, text_review, presentation)

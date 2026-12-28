@@ -40,6 +40,7 @@ from ._pages import HTML as html
 from ._postconditions import ensure
 from ._references import Reference
 from ._registry import assets, cli, get, page, post, pwa, site, stream, ui
+from ._table_proof import preview_table
 from ._unique import Unique
 
 __all__ = [
@@ -71,6 +72,7 @@ __all__ = [
     "page",
     "post",
     "preview_image",
+    "preview_table",
     "pwa",
     "refresh",
     "require",
