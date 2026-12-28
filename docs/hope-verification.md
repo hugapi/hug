@@ -139,3 +139,14 @@ Run `tools/build_flutter.sh prepare` with the cached SDK and packages before
 widget checks. For independent reviews keep the generated HTML and JSON
 together with their receipts. The HTML includes embedded styles and search,
 with links back to the local checkout. The JSON retains all per-test outcomes.
+
+For a moving integration branch, retain an unpacked source archive matching
+the exact wheel's build revision. Run the matching installed interpreter with
+`--checkout "$ARCHIVE" --verify --source-commit "$FULL_SHA" --wheel "$WHEEL"`.
+The verifier reads the local Git object database next to its own mappings
+and compares each mapped file and test to the selected commit before
+running it. It reports missing tests when a newer mapping targets a test
+that did not exist in the archived source. For later offline reporting,
+keep `--checkout`, `--evidence` and `--wheel` and omit the two execution flags.
+This check establishes the identity of mapped files. Keep the build receipt
+that connects the archived source to the wheel.

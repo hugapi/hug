@@ -2959,6 +2959,124 @@
     "gap": ""
   },
   {
+    "id": "329-picker",
+    "hope": "329",
+    "section": "Open the application",
+    "area": "Bridge",
+    "category": "normative",
+    "description": "Offer project choices without executing code or revealing excluded modules.",
+    "source": [
+      "python/hug/_launcher.py",
+      "python/hug/_flutter_explorer.py"
+    ],
+    "suite": "installed",
+    "tests": [
+      "flutter/test_launcher.py::LauncherTests.test_static_picker_and_exclusions"
+    ],
+    "gap": ""
+  },
+  {
+    "id": "329-create",
+    "hope": "329",
+    "section": "Open the application",
+    "area": "Bridge",
+    "category": "normative",
+    "description": "Require a reviewed starter, preserve existing paths and reopen the project.",
+    "source": [
+      "python/hug/_launcher.py",
+      "python/hug/_flutter_explorer.py"
+    ],
+    "suite": "installed",
+    "tests": [
+      "flutter/test_launcher.py::LauncherTests.test_review_exclusive_create_and_reopen"
+    ],
+    "gap": ""
+  },
+  {
+    "id": "329-paths",
+    "hope": "329",
+    "section": "Authority and effects",
+    "area": "Authority",
+    "category": "normative",
+    "description": "Reject client-selected paths and ambient project access.",
+    "source": [
+      "python/hug/_launcher.py",
+      "python/hug/_flutter_explorer.py"
+    ],
+    "suite": "installed",
+    "tests": [
+      "flutter/test_launcher.py::LauncherTests.test_no_client_paths_or_ambient_access"
+    ],
+    "gap": ""
+  },
+  {
+    "id": "317-private-display",
+    "hope": "317",
+    "section": "Field selection",
+    "area": "Bridge",
+    "category": "normative",
+    "description": "Keep local display policy scoped to the private explorer adapter.",
+    "source": [
+      "python/hug/_flutter_explorer.py",
+      "python/hug/_explorer.py"
+    ],
+    "suite": "installed",
+    "tests": [
+      "flutter/test_explorer_session.py::ExplorerSessionTests.test_private_display_policy_is_scoped_to_the_adapter"
+    ],
+    "gap": ""
+  },
+  {
+    "id": "311-table-view",
+    "hope": "311",
+    "section": "A useful default for every state",
+    "area": "Presentation",
+    "category": "normative",
+    "description": "Filter and page a local table without changing the object or matching hidden data.",
+    "source": [
+      "python/hug/_presentation_objects.py"
+    ],
+    "suite": "installed",
+    "tests": [
+      "tests/test_workspace.py::PresentationTests.test_table_controls_do_not_mutate_or_search_hidden_cells"
+    ],
+    "gap": ""
+  },
+  {
+    "id": "328-reviewed-import",
+    "hope": "328",
+    "section": "Find the right code",
+    "area": "Authority",
+    "category": "normative",
+    "description": "Recheck reviewed dependency and stub evidence after importing a package.",
+    "source": [
+      "python/hug/_objects.py",
+      "python/hug/_object_description.py"
+    ],
+    "suite": "installed",
+    "tests": [
+      "tests/test_object_description.py::CatalogTests.test_recheck_evidence_across_import"
+    ],
+    "gap": ""
+  },
+  {
+    "id": "330-method-controls",
+    "hope": "330",
+    "section": "Which side enforces a rule?",
+    "area": "Flutter",
+    "category": "normative",
+    "description": "Present typed methods with the reviewed revision and one-time effect approval.",
+    "source": [
+      "flutter/lib/object_workspace.dart",
+      "flutter/lib/explorer.dart"
+    ],
+    "suite": "flutter",
+    "tests": [
+      "flutter/test/object_workspace_test.dart::typed method, revision and one-time effect choices"
+    ],
+    "gap": "Widget check only."
+  },
+  {
     "id": "0-index",
     "hope": "0",
     "section": "Reading the record",

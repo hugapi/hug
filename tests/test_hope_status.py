@@ -258,3 +258,29 @@ class Evidence(unittest.TestCase):
             SOURCE.replace("scope = {}", "import os\n        os._exit(0)")
         )
         self.assertEqual(self.state("--verify", code=1), "Missing test")
+
+    def test_release_snapshot_must_match_pinned_files(self):
+        revision = subprocess.check_output(
+            ["git", "rev-parse", "HEAD"], cwd=self.root, text=True
+        ).strip()
+        self.assertEqual(
+            self.state("--verify", "--source-commit", revision), "Verified"
+        )
+        self.impl.write_text("def double(x): return x+x")
+        result = subprocess.run(
+            [
+                sys.executable,
+                "-I",
+                "tools/hope_status.py",
+                "--verify",
+                "--source-commit",
+                revision,
+            ],
+            cwd=self.root,
+            check=False,
+            capture_output=True,
+            text=True,
+        )
+        self.assertNotEqual(result.returncode, 0)
+        self.assertIn("double.py differs from", result.stderr)
+        self.assertEqual(self.state(), "Stale evidence")

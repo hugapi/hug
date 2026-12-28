@@ -309,22 +309,34 @@ def outcome(results):
     return PASS if states == {PASS} else "Contradictory evidence"
 
 
-def verify(row, inputs, wheel):
-    revision = subprocess.check_output(
-        ["git", "rev-parse", "HEAD"], cwd=ROOT, text=True
-    ).strip()
-    changes = subprocess.check_output(
-        [
-            "git",
-            "status",
-            "--porcelain",
-            "--untracked-files=all",
-            "--",
-            *inputs["files"],
-        ],
-        cwd=ROOT,
-        text=True,
-    ).splitlines()
+def verify(row, inputs, wheel, source_commit):
+    if source_commit:
+        # A release archive may have no .git directory. Check each mapped
+        # implementation and test file against the local commit before entry.
+        revision = source_commit
+        changes = []
+        for name, expected in inputs["files"].items():
+            data = subprocess.check_output(
+                ["git", "show", f"{revision}:{name}"], cwd=DATA
+            )
+            if digest(data) != expected:
+                raise ValueError(f"{name} differs from {revision}")
+    else:
+        revision = subprocess.check_output(
+            ["git", "rev-parse", "HEAD"], cwd=ROOT, text=True
+        ).strip()
+        changes = subprocess.check_output(
+            [
+                "git",
+                "status",
+                "--porcelain",
+                "--untracked-files=all",
+                "--",
+                *inputs["files"],
+            ],
+            cwd=ROOT,
+            text=True,
+        ).splitlines()
     artifact = {}
     try:
         if row["suite"] in ("installed", "browser"):
@@ -420,7 +432,7 @@ def evaluate(row, proposal, args, *, execute):
         return row["state"], None, ""
     if execute and row["tests"]:
         previous = receipt
-        receipt = verify(row, inputs, args.wheel)
+        receipt = verify(row, inputs, args.wheel, args.source_commit)
         if receipt["state"] != PASS and previous:
             if previous.get("state") == PASS and valid_metadata(previous):
                 receipt["last_pass"] = {
@@ -598,6 +610,10 @@ def main():
     )
     p.add_argument("--hope", action="append")
     p.add_argument(
+        "--source-commit",
+        help="For --verify on a source archive, compare each mapped file to this full local commit ID",
+    )
+    p.add_argument(
         "--requirement",
         action="append",
         help="Select one or more stable requirement IDs",
@@ -642,6 +658,10 @@ def main():
     p.add_argument("--baseline", type=Path, help="Previous JSON report")
     p.add_argument("--evidence", type=Path)
     args = p.parse_args()
+    if args.source_commit and (
+        not args.verify or not re.fullmatch(r"[0-9a-f]{40}", args.source_commit)
+    ):
+        p.error("--source-commit requires --verify and a full commit ID")
     if args.regressions and not args.baseline:
         p.error("--regressions requires --baseline")
     if args.checkout:
