@@ -200,7 +200,14 @@ class VisualPreviewState extends State<VisualPreview> {
         !widget.selected!.contains('/')) {
       return 'Simulated · Drag the corner to resize, or click it for exact values.';
     }
-    return 'Simulated · No application code runs. Styles apply to all platforms unless overridden.';
+    const guidance =
+        'Simulated · No application code runs. Styles apply to all platforms unless overridden.';
+    if (widget.selected == null &&
+        VisualDesign.flatten(widget.blocks)
+            .any((block) => block['form']?['fields']?.isNotEmpty == true)) {
+      return '$guidance Select a field to edit it.';
+    }
+    return guidance;
   }
 
   @override
