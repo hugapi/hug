@@ -1,6 +1,7 @@
 """Render a postcard proof or adjacent quote with installed Hug on private Linux or Chromium."""
 
 import argparse
+import io
 import json
 import os
 import re
@@ -79,6 +80,26 @@ def web_proof(driver, page, case):
     expect(group.get_by_text(expected, exact=True)).to_be_attached()
 
 
+def capture_painted(page, path):
+    """Wait for paint after accessibility has updated, without another submit."""
+    from PIL import Image
+
+    deadline = time.monotonic() + 6
+    while True:
+        # The semantic tree can arrive before the canvas is composited.
+        page.wait_for_timeout(100)
+        data = page.screenshot()
+        with Image.open(io.BytesIO(data)) as frame:
+            gray = frame.convert("L")
+            ink = sum(gray.histogram()[:140])
+            if ink >= 300 and gray.getextrema()[1] >= 200:
+                path.write_bytes(data)
+                return
+        if time.monotonic() >= deadline:
+            path.with_suffix(".failed.png").write_bytes(data)
+            raise AssertionError("No legible frame after the result was announced")
+
+
 def web(hug, root, target, case, output):
     from playwright.sync_api import expect, sync_playwright
 
@@ -103,7 +124,7 @@ def web(hug, root, target, case, output):
             ).to_be_attached()
         else:
             web_proof(driver, page, case)
-        page.screenshot(path=output / "web.png")
+        capture_painted(page, output / "web.png")
         if actions != ["open", target.split(":")[1]]:
             raise AssertionError(f"Unexpected requests: {actions}")
 
