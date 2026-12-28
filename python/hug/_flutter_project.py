@@ -62,10 +62,11 @@ def reviewed_library(root, target, review, types):
     return _library.resolve(base, target, types=types, origin=entry["origin"])
 
 
-def catalog(module):
+def catalog(module, *, picker=False):
     if type(module) is not str or (module and not all(map(_public, module.split(".")))):
         raise ValueError
-    data = _catalog(module, "--project")
+    options = ("--picker",) if picker else ()
+    data = _catalog(module, "--project", *options)
     if (
         data["kind"] != "project"
         or data["target"] != module
@@ -78,7 +79,9 @@ def catalog(module):
 
 class Project:
     def __init__(self, activate, *, package=""):
-        if package and (catalog(package).get("selected") or {}).get("kind") not in (
+        if package and (catalog(package, picker=True).get("selected") or {}).get(
+            "kind"
+        ) not in (
             "package",
             "namespace",
         ):
@@ -116,7 +119,7 @@ class Project:
                         and len(query) <= 128
                     ):
                         options = ("--package", self.package) if self.package else ()
-                        results = _catalog("--search", query, *options)
+                        results = _catalog("--search", query, "--picker", *options)
                         return {
                             "project": {
                                 "query": query,
@@ -133,7 +136,7 @@ class Project:
                     and message["trusted"] is True
                 ):
                     _, filename, previous = review
-                    if catalog(previous["module"]) != previous:
+                    if catalog(previous["module"], picker=True) != previous:
                         return {"error": "Source changed. Refresh and review it again."}
                     # No repeat imports after a failed startup with unknown effects.
                     activate, self.activate = self.activate, None
@@ -166,7 +169,7 @@ class Project:
     def _browse(self, module):
         if not self._inside(module):
             raise ValueError
-        data = catalog(module)
+        data = catalog(module, picker=True)
         view = {
             "module": module,
             "scope": self.package,

@@ -447,7 +447,13 @@ fn dispatch() -> Result<u8, String> {
                 return Err("Use hug ui --project-browser . or hug web --project-browser . [--no-open] with an optional --package NAME.".into());
             }
             if let Some(package) = package.as_deref() {
-                let catalog = source::adaptive::browse(Path::new("."), package)?;
+                let root = Path::new(".");
+                let membership =
+                    source::adaptive::settings::membership(&adaptive::layout_text(root)?)?;
+                if !membership.may_contain(package) {
+                    return Err("Choose a visible project package.".into());
+                }
+                let catalog = source::adaptive::browse(root, package)?;
                 if !catalog
                     .selected
                     .is_some_and(|item| matches!(item.kind, "package" | "namespace"))

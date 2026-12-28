@@ -65,6 +65,58 @@ class Picker(unittest.TestCase):
         self.assertIn("review", self.browse("file"))
         self.unopened()
 
+    def test_hidden_only_source_does_not_auto_start(self):
+        self.child.unlink()
+        self.init.unlink()
+        self.source.write_text(SOURCE)
+        (self.root / "hug.layout.toml").write_text("[project]\nincluded_modules=[]\n")
+        self.start(".")
+        self.assertEqual(self.send(OPEN)["project"]["modules"], [])
+        self.assertIn("error", self.send({"action": "browse", "module": "file"}))
+        self.assertIn("module_review", self.catalog("file"))
+        self.unopened()
+
+    def test_curated_picker_filters_before_search_limit_and_revokes_review(self):
+        self.source.write_text(
+            "".join(f"def quote_{i}(): return {i}\n" for i in range(110))
+        )
+        self.init.write_text(SOURCE)
+        (self.package / "extras.py").write_text(SOURCE)
+        layout = self.root / "hug.layout.toml"
+        layout.write_text(
+            '[project]\nincluded_modules=["shop/billing.py", "shop/extras.py"]\n'
+            '[packages.shop]\nexcluded_modules=["shop/extras.py"]\n'
+        )
+        self.start(".")
+        self.assertEqual(
+            [m["name"] for m in self.send(OPEN)["project"]["modules"]], ["shop"]
+        )
+        shop = self.browse("shop")
+        self.assertFalse(shop["callables"])
+        self.assertEqual([m["name"] for m in shop["modules"]], ["shop.billing"])
+        result = self.send({"action": "search", "query": "quote"})["project"]
+        self.assertFalse(result["truncated"])
+        self.assertEqual([m["module"] for m in result["matches"]], ["shop.billing"])
+        grant = self.activation()
+        layout.write_text("[project]\nincluded_modules=[]\n")
+        self.assertIn("error", self.send(grant))
+        self.assertIn("error", self.send({"action": "browse", "module": "shop"}))
+        self.unopened()
+
+    def test_package_picker_omits_excluded_alias_origin(self):
+        self.init.write_text("from .extras import quote\n")
+        (self.package / "extras.py").write_text(SOURCE)
+        (self.root / "hug.layout.toml").write_text(
+            '[packages.shop]\nexcluded_modules=["shop/extras.py"]\n'
+        )
+        self.command.extend(["--project-browser", "--package", "shop"])
+        self.start(".")
+        self.assertFalse(self.send(OPEN)["project"]["callables"])
+        self.assertTrue(self.catalog("shop")["callables"])
+        result = self.send({"action": "search", "query": "quote"})["project"]
+        self.assertEqual([m["module"] for m in result["matches"]], ["shop.billing"])
+        self.unopened()
+
     def test_package_scope_confines_browse_search_and_review(self):
         other = self.root / "shopper"
         other.mkdir()

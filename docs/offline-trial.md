@@ -73,6 +73,28 @@ restrict the files that trusted Python can import. To choose a different
 module after opening one, close the app and browse again. For a protected
 root page use a dedicated launch such as `hug ui --sign-in app.py`.
 
+To choose which modules appear in the Flutter project picker, edit
+`hug.layout.toml`. Use project-relative paths even inside package settings.
+
+```toml
+[project]
+excluded_modules = ["scratch.py"]
+
+[packages.shop]
+included_modules = ["shop/billing.py", "shop/catalog.py"]
+```
+
+New modules outside `shop` appear automatically. Inside `shop`, only the two
+listed files appear. Each package can narrow its parent's choices. An empty
+`included_modules = []` hides everything in that scope. Remove the setting
+to inherit the parent’s choices. Listing `shop/__init__.py` controls its own
+declarations separately from the modules inside it.
+
+Picker search follows the same choices. Hiding a file also prevents `hug ui .`
+and `hug web .` from opening it automatically when it is the only file.
+Direct file launches, source inspection and Python imports remain available.
+Use access rules to protect data.
+
 ## Add a rule and a case
 
 Keep hours if you like. Replace ticket and its imports with this version.

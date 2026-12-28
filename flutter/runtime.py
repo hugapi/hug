@@ -662,7 +662,9 @@ def select(target, *, reviewed=None):
         if not reviewed or catalog(module).get("module_review") != reviewed:
             raise Unsupported("The selected module changed. Review it again.")
     elif target == ".":
-        root = catalog("")
+        root = catalog("", picker=True)
+        if root.get("picker_required"):
+            raise ChooseModule
         modules = root["modules"]
         sources = [item["name"] for item in modules if item["kind"] == "source"]
         if root.get("project_root") == "multiple" and (

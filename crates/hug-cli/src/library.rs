@@ -437,6 +437,7 @@ pub fn run(mut args: impl Iterator<Item = String>) -> Result<u8, String> {
     };
     let mut root = None;
     let mut json = false;
+    let mut picker = false;
     let mut scoped = false;
     let mut package = None;
     let mut only = false;
@@ -451,6 +452,7 @@ pub fn run(mut args: impl Iterator<Item = String>) -> Result<u8, String> {
             "--package" if query.is_some() && package.is_none() => {
                 package = Some(args.next().filter(|s| !s.is_empty()).ok_or(usage)?);
             }
+            "--picker" if !picker => picker = true,
             "--project" if !scoped => scoped = true,
             "--only" if !only => only = true,
             "--json" if !json => json = true,
@@ -459,6 +461,9 @@ pub fn run(mut args: impl Iterator<Item = String>) -> Result<u8, String> {
         }
     }
     let project = env::current_dir().map_err(|e| e.to_string())?;
+    if picker && (!json || root.is_none() || (!scoped && query.is_none())) {
+        return Err("Use --picker with --project or --search, --root and --json.".into());
+    }
     if scoped
         && (query.is_some()
             || builtin
@@ -485,6 +490,7 @@ pub fn run(mut args: impl Iterator<Item = String>) -> Result<u8, String> {
             package.as_deref().unwrap_or_default(),
             &query,
             json,
+            picker,
         );
     }
     if builtin && (!inspect || !trust || only || root.is_some() || review.is_some()) {
@@ -509,7 +515,7 @@ pub fn run(mut args: impl Iterator<Item = String>) -> Result<u8, String> {
     if only && !target.contains('.') {
         return Err("Use --only with a qualified function such as calendar.isleap.".into());
     }
-    let selection = select_using(
+    let mut selection = select_using(
         &project,
         &target,
         root.as_deref(),
@@ -523,11 +529,32 @@ pub fn run(mut args: impl Iterator<Item = String>) -> Result<u8, String> {
     )?;
     let mut output = String::new();
     if json {
+        let mut curated = false;
+        if picker {
+            let rules = picker_rules(&selection.root.path)?;
+            curated = rules.active();
+            hug_source::adaptive::filter_picker(
+                &selection.root.path,
+                &mut selection.catalog,
+                &rules,
+            )?;
+        }
         let mut data = selection.describe(only)?;
         if scoped {
             if target.is_empty() {
                 use hug_source::adaptive::{roots, Roots};
-                data["project_root"] = json!(match roots(&selection.root.path)? {
+                let roots = roots(&selection.root.path)?;
+                if curated
+                    && !(matches!(roots, Roots::Single(_))
+                        && selection
+                            .catalog
+                            .modules
+                            .iter()
+                            .any(|item| item.kind == "source"))
+                {
+                    data["picker_required"] = json!(true);
+                }
+                data["project_root"] = json!(match roots {
                     Roots::Single(_) => "single",
                     Roots::Multiple => "multiple",
                     Roots::Empty => "empty",
@@ -646,9 +673,14 @@ pub fn run(mut args: impl Iterator<Item = String>) -> Result<u8, String> {
     )
 }
 
-fn search(root: &Path, package: &str, query: &str, json: bool) -> Result<u8, String> {
+fn picker_rules(root: &Path) -> Result<hug_source::adaptive::settings::Membership, String> {
+    hug_source::adaptive::settings::membership(&crate::adaptive::layout_text(root)?)
+}
+
+fn search(root: &Path, package: &str, query: &str, json: bool, picker: bool) -> Result<u8, String> {
     use std::fmt::Write;
-    let results = hug_source::adaptive::search_in(root, package, query)?;
+    let rules = picker.then(|| picker_rules(root)).transpose()?;
+    let results = hug_source::adaptive::search_filtered(root, package, query, rules.as_ref())?;
     let output = if json {
         let mut value = serde_json::to_value(&results).map_err(|e| e.to_string())?;
         value["version"] = json!(1);
