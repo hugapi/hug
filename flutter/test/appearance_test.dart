@@ -5,6 +5,33 @@ import 'package:hug_flutter/visual_block.dart';
 import 'package:material_ui/material_ui.dart';
 
 void main() {
+  test('Rule order is local to each scope and ignores nonmatching axes', () {
+    const axes = {'web', 'dark', 'narrow', 'linux'};
+    const rules = {
+      'web+narrow+dark': {'scale': 150, 'spacing': 8},
+      'native': {'scale': 110},
+      'web': {'scale': 125},
+      'shared': {'scale': 100},
+      'wide': {'scale': 175},
+    };
+    expect(matchingAppearanceRules(rules.keys, axes), [
+      'shared',
+      'web',
+      'web+narrow+dark',
+    ]);
+    expect(
+      resolveAppearance([
+        {'rules': rules},
+        {
+          'rules': {
+            'shared': {'scale': 90},
+          },
+        },
+      ], axes),
+      {'scale': 90, 'spacing': 8},
+    );
+  });
+
   testWidgets(
     'Heading and help respect explicit weight and recover their own defaults',
     (t) async {

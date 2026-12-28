@@ -5,29 +5,38 @@ import 'controls.dart';
 
 typedef _Data = Map<String, dynamic>;
 
+/// Ordered from general to specific within one validated scope. Studio
+/// uses this same order to explain the declarations behind each property.
+List<String> matchingAppearanceRules(Iterable<String> keys, Set<String> axes) {
+  final matches = <({String key, int specificity})>[];
+  for (final key in keys) {
+    final parts = key == 'shared' ? <String>[] : key.split('+');
+    if (parts.every(axes.contains)) {
+      matches.add((key: key, specificity: parts.length));
+    }
+  }
+  matches.sort((a, b) => a.specificity.compareTo(b.specificity));
+  return [for (final match in matches) match.key];
+}
+
 /// Only validated presentation values. A narrow editor can show a wide app,
 /// and a web editor can simulate a native target without changing logic.
 Map<String, dynamic> resolveAppearance(
   List<Map<String, dynamic>> scopes,
   Set<String> axes,
 ) {
-  final output = <_Entry>[];
-  final properties = <_Entry>[];
+  final output = <String, dynamic>{};
   for (final layer in scopes) {
     final rules = layer['rules'] as Map;
-    properties.clear();
-    for (final key in rules.keys.cast<String>()) {
-      final parts = key == 'shared' ? <String>[] : key.split('+');
-      if (!parts.every(axes.contains)) continue;
-      properties.add((specificity: parts.length, style: rules[key] as _Data));
+    for (final key in matchingAppearanceRules(
+      rules.keys.cast<String>(),
+      axes,
+    )) {
+      output.addAll(rules[key] as _Data);
     }
-    properties.sort((a, b) => a.specificity.compareTo(b.specificity));
-    output.addAll(properties);
   }
-  return {for (final e in output) ...e.style};
+  return output;
 }
-
-typedef _Entry = ({int specificity, _Data style});
 
 class _Resolved extends InheritedWidget {
   const _Resolved(this.base, this.axes, this.tokens, {required super.child});
