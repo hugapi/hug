@@ -8,7 +8,8 @@ use std::{collections::BTreeSet, path::Path};
 const SELECT: &str = "Select a visible display section on a literal public page.";
 const VERIFY: &str =
     "Could not verify this section in place. Keep the shared call and check the page in Python.";
-const DISPLAY: &str = "Detach only headings, text, rows and columns without keys or behavior.";
+const DISPLAY: &str =
+    "Detach only headings, text, links, images, rows and columns without keys or behavior.";
 
 fn selected<'a>(root: &'a LayoutNode, path: &[usize]) -> Result<&'a LayoutNode, String> {
     let mut node = root;
@@ -64,6 +65,20 @@ fn render(
                 result.push_str(&format!(", level={}", level.value));
             }
             result.push(')');
+        }
+        "link" | "image" => {
+            let quote = |key: &str| -> Result<String, String> {
+                serde_json::to_string(&props.get(key).ok_or(DISPLAY)?.value)
+                    .map_err(|_| VERIFY.into())
+            };
+            let path = quote("path")?;
+            if node.kind == "link" {
+                let label = quote("label")?;
+                result.push_str(&format!("hug.link({label}, {path})"));
+            } else {
+                let alt = quote("alt")?;
+                result.push_str(&format!("hug.image({path}, alt={alt})"));
+            }
         }
         _ => return Err(DISPLAY.into()),
     }
@@ -175,14 +190,16 @@ pub(super) fn detach(
     let address = indices
         .iter()
         .fold("0".to_owned(), |s, n| format!("{s}.{n}"));
+    let mut review = vec![
+        format!("Detach {name} at {address} on {}. This page keeps the current text and layout as local Python.", page.name),
+        "Changes to the shared definition will no longer update this placement. The definition and all other calls stay unchanged.".into(),
+        "Undo restores this placement's connection to the shared section.".into()
+    ];
+    review.extend(hug_author::review_section_media(files, path, name)?);
     Ok(Proposal {
         files: Workspace::from([(path.into(), updated)]),
         pages: after.pages,
-        review: vec![
-            format!("Detach {name} at {address} on {}. This page keeps the current text and layout as local Python.", page.name),
-            "Changes to the shared definition will no longer update this placement. The definition and all other calls stay unchanged.".into(),
-            "Undo restores this placement's connection to the shared section.".into()
-        ],
+        review,
     })
 }
 
@@ -273,6 +290,81 @@ def another():
         assert_eq!(fs::read_to_string(&file).unwrap(), source);
         history(&project, &undo);
         assert_eq!(fs::read_to_string(file).unwrap(), expected);
+    }
+
+    #[test]
+    fn detach_rechecks_media_and_preserves_shared_definition() {
+        let dir = tempfile::tempdir().unwrap();
+        let file = dir.path().canonicalize().unwrap().join("app.py");
+        let source = r#"import hug
+hug.assets('/assets', directory='unread')
+
+def banner():
+    return hug.row(hug.link('Open "today"', '/de\x73k'), hug.image('/assets/a.png', alt='Door'), hug.image('/assets/b.png', alt=''))  # original
+
+@hug.page('/')
+def home():
+    return hug.column(banner(), hug.text('After'))
+
+def identify(request) -> str: raise PermissionError
+
+@hug.page('/desk', provide={'_actor': identify})
+def desk(*, _actor):
+    return hug.column(hug.text('Guarded'))
+"#.replace('\n', "\r\n");
+        fs::write(&file, &source).unwrap();
+        let project = Project::file(&file).unwrap();
+        let opened = project.open_target(1).unwrap();
+        let rev = opened["revision"].as_str().unwrap();
+        let action = || Operation::DetachSection { path: vec![0] };
+        let review = project
+            .manage(1, rev, action(), Mode::Review, None, false)
+            .unwrap();
+        let messages = review["review"].to_string();
+        for label in [
+            "grants no access",
+            "/desk",
+            "Open",
+            "does not protect",
+            "Door",
+            "decorative",
+        ] {
+            assert!(messages.contains(label), "{messages}");
+        }
+        assert!(!messages.contains("unread"));
+        assert_eq!(fs::read_to_string(&file).unwrap(), source);
+        let digest = review["digest"].as_str().unwrap().to_owned();
+        let saved = project
+            .manage(1, rev, action(), Mode::Save, Some(digest), true)
+            .unwrap();
+        let expected = source.replace(
+            "column(banner(),",
+            &r#"column(hug.row(
+        hug.link("Open \"today\"", "/desk"),
+        hug.image("/assets/a.png", alt="Door"),
+        hug.image("/assets/b.png", alt=""),
+    ),"#
+            .replace('\n', "\r\n"),
+        );
+        assert_eq!(fs::read_to_string(&file).unwrap(), expected);
+        let undo = history(&project, &saved);
+        assert_eq!(fs::read_to_string(&file).unwrap(), source);
+        history(&project, &undo);
+        assert_eq!(fs::read_to_string(&file).unwrap(), expected);
+
+        for invalid in [
+            source.replace("hug.assets('/assets'", "hug.assets('/other'"),
+            source.replace("@hug.page('/desk'", "@hug.page('/lost'"),
+        ] {
+            fs::write(&file, &invalid).unwrap();
+            let project = Project::file(&file).unwrap();
+            let opened = project.open_target(1).unwrap();
+            let rev = opened["revision"].as_str().unwrap();
+            assert!(project
+                .manage(1, rev, action(), Mode::Review, None, false)
+                .is_err());
+            assert_eq!(fs::read_to_string(&file).unwrap(), invalid);
+        }
     }
 
     #[test]
