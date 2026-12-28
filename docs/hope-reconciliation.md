@@ -7,8 +7,10 @@ not certify complete implementation of any proposal.
 
 ## Which text governs
 
-* Start at HOPE 0 and 1. The full numbered inventory comes from HOPE
-  `3f176a0e14584ae7a685a4b2f5ccaa265b9ffac1`, the direct child of
+* Start at HOPE 0 and 1. The integrated corpus at
+  `0e62d12b62575c3f23a3468f9e1c27cf48316d3f` preserves the numbered
+  inventory of parent `3f176a0e14584ae7a685a4b2f5ccaa265b9ffac1`,
+  the direct child of
   `5604e05c2b6c2daac9c13272efc9348bb518d591`. This adds 336 and terminal
   cross-references without losing storage and uniqueness decisions.
   Both descend from the previous roadmap reference at `46d8a47`.
@@ -19,9 +21,8 @@ not certify complete implementation of any proposal.
   Retain the local path. No cloud or remote proxy work follows from this.
 * The time and shared-private-application drafts remain distinct proposals.
   The record relationships file points to 335. Exclude it and all category
-  symlinks from counts. Keep the five local drafts at
-  `d60f61baa6453e5acd70877a22bd071707afc433` separate from numbered HOPEs.
-  Their parent is the primary proposal revision. They await a champion
+  symlinks from counts. The five local drafts at 0e62d12 have the
+  same canonical bytes as the earlier draft snapshot at d60f61b. They await a champion
   and review. None has a permanent number or acceptance.
 * Earlier HOPEs 2–10, 20 and 257 carry Hug 3 decisions that qualify older
   sketches. In particular use a single Rust workspace, explicit providers,

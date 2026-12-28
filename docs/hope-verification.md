@@ -50,7 +50,7 @@ A report is not a release gate.
    The first revision supplies numbered decisions. Later revisions add drafts.
    The terminal revision directly descends from 5604e05. The independent
    execution draft lives on a separate line of development.
-   `python tools/hope_index.py ../HOPE 3f176a0 3b10d5d d60f61b > proposed.json`
+   `python tools/hope_index.py ../HOPE 0e62d12 3b10d5d > proposed.json`
 2. Add a stable ID in `tools/hope/requirements.json`.
    Use the proposal key and exact section heading, a narrow observable promise,
    category, area, relevant source files, suite, specific test IDs and remaining
