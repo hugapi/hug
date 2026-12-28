@@ -78,25 +78,30 @@ def static(directory, name):
     shared, forms_error = command(directory, "library", name, "--forms", "--json")
     shared_catalog = json.loads(shared) if shared else {}
     description = json.loads(plain) if plain else {}
-    entry = (
-        next(
+    # Older wheels returned a v1 file catalog. Measure the same public
+    # command, keeping disabled forms and unrelated siblings out of the score.
+    listing = json.loads(catalog) if catalog else {}
+    if "symbols" in listing:
+        symbols = listing["symbols"]
+        entry = (
+            symbols[0] if listing.get("target") == name and len(symbols) == 1 else {}
+        )
+    else:
+        entry = next(
             (
                 x
-                for x in json.loads(catalog)["callables"]
+                for x in listing.get("callables", [])
                 if x["name"] == name.split(".")[-1]
             ),
             {},
         )
-        if catalog
-        else {}
-    )
     review = json.loads(types) if types else {}
     item = (
         next((x for x in review.get("items", [review]) if x.get("target") == name), {})
         if types
         else {}
     )
-    fields = entry.get("fields", [])
+    fields = entry.get("parameters", entry.get("fields", []))
     if description.get("target") != name:
         description = {}
     symbols = shared_catalog.get("symbols", [])
@@ -147,7 +152,7 @@ def static(directory, name):
         "inspect_error": plain_error,
         "library": bool(entry),
         "inspect_types": bool(item),
-        "origin": entry.get("origin"),
+        "origin": listing.get("origin") or entry.get("origin"),
         "source": description.get("source")
         or item.get("source")
         or entry.get("evidence"),
@@ -159,6 +164,8 @@ def static(directory, name):
         "controls": {f["name"]: f.get("control") for f in fields},
         "library_form": bool(entry)
         and not entry.get("requires_own_interface")
+        and not entry.get("reason")
+        and ("symbols" not in listing or bool(entry.get("signature")))
         and all(f.get("control") for f in fields if f["required"]),
         "library_error": browse_error,
         "types_error": types_error,

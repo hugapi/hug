@@ -59,7 +59,7 @@ Read the state of a managed Lambda function.",
 Review or move the live alias to its previous version. Data remains unchanged.",
         "undeploy" => "Usage: hug undeploy NAME --aws --account ID --profile PROFILE --region REGION [--function NAME] [--approve DIGEST]
 Review permanent removal of the function and every version. Logs and roles remain.",
-        "library" => "Usage: hug library MODULE[.FUNCTION] [--only] [--json] [--root DIRECTORY]
+        "library" => "Usage: hug library MODULE[.FUNCTION] [--only] [--json] [--source-only] [--root DIRECTORY]
        hug library MODULE[.SYMBOL] --forms [--json]
        hug library MODULE --project --root DIRECTORY [--json]
        hug library --search TEXT [--root DIRECTORY] [--package NAME] [--json]
@@ -69,8 +69,9 @@ search. Try hug library parcels --project --root src --json. This reads source o
 Inspect one public library module without importing it. Select an explicit
 search root or use the working directory and selected Python environment.
 Try hug library calendar or hug library colorsys.rgb_to_hsv --json.
-Use --forms to read the selected interpreter’s explorer catalog, including overloads,
+Installed libraries default to the explorer catalog (--forms), including overloads,
 classes and re-exports. This starts Python without importing the selected library.
+Use --source-only for the version 1 file catalog and launch reviews.
 Use --only on a qualified name for a focused lookup without sibling or review data.
 Use hug library --builtins --trust-interpreter [--json] to start the selected
 CPython interpreter and list its built-in module names without importing them.

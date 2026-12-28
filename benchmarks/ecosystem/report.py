@@ -204,7 +204,7 @@ def packages(manifest, runs, probes, before):
             "terminal means a PTY displayed one. Result match compares display text. "
             "Conversion match uses only calls with non-string arguments. Trust denial is expected. "
             "Generated means Python was emitted, never executed by that probe. "
-            "Library measures the legacy file catalog. Shared catalog match compares the entire "
+            "Library measures library --only (file catalog on older wheels). Shared catalog match compares the entire "
             "library --forms declaration and origin to inspect, including read-only entries.</p>"
         )
     ]

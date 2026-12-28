@@ -442,6 +442,7 @@ pub fn run(mut args: impl Iterator<Item = String>) -> Result<u8, String> {
     let mut package = None;
     let mut only = false;
     let mut forms = false;
+    let mut source_only = false;
     let mut review = None;
     let (mut inspect, mut trust, mut builtin) = (false, false, false);
     while let Some(flag) = args.next() {
@@ -457,27 +458,41 @@ pub fn run(mut args: impl Iterator<Item = String>) -> Result<u8, String> {
             "--project" if !scoped => scoped = true,
             "--only" if !only => only = true,
             "--forms" if !forms => forms = true,
+            "--source-only" if !source_only => source_only = true,
             "--json" if !json => json = true,
             "--root" if root.is_none() => root = Some(PathBuf::from(args.next().ok_or(usage)?)),
             _ => return Err(usage.into()),
         }
     }
     let project = env::current_dir().map_err(|e| e.to_string())?;
-    if forms {
-        if query.is_some()
-            || inspect
-            || trust
-            || builtin
-            || only
-            || review.is_some()
-            || root.is_some()
-            || picker
-            || scoped
-        {
-            return Err("Use hug library MODULE --forms [--json] for interpreter forms.".into());
-        }
+    if source_only && (forms || inspect || trust || builtin || review.is_some() || query.is_some())
+    {
+        return Err(
+            "Use --source-only for a file catalog without interpreter forms or live inspection."
+                .into(),
+        );
+    }
+    let plain_lookup = query.is_none()
+        && !inspect
+        && !trust
+        && !builtin
+        && review.is_none()
+        && root.is_none()
+        && !picker
+        && !scoped;
+    if forms && !plain_lookup {
+        return Err(
+            "Use hug library MODULE --forms [--only] [--json] for interpreter forms.".into(),
+        );
+    }
+    if forms
+        || (plain_lookup
+            && !source_only
+            && super::library_candidate(&project, &target)
+            && interpreter().is_ok_and(|python| python.is_file()))
+    {
         let mut command = super::catalog(&interpreter()?, "hug._library_cli");
-        command.args(["forms", &target]);
+        command.args([if only { "only" } else { "forms" }, &target]);
         if json {
             command.arg("--json");
         }

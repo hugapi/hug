@@ -68,7 +68,7 @@ def browse(
     Suggestions are advisory. This function never imports the target.
     """
     _validate_target(target)
-    command = [str(_executable()), "library", target, "--json"]
+    command = [str(_executable()), "library", target, "--json", "--source-only"]
     if only:
         if "." not in target:
             raise ValueError("Choose a qualified function such as calendar.isleap.")

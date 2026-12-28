@@ -17,10 +17,14 @@ def describe(target):
     return explorer, dict(form, **data)
 
 
-def _catalog(target, words):
+def _catalog(target, words, only):
     from .library import forms
 
     data = forms(target)
+    if only and data.get("module", target) == target:
+        raise ValueError(
+            "Use --only with a qualified callable such as calendar.isleap."
+        )
     if words == ("--json",):
         print(json.dumps(data))
         return
@@ -121,8 +125,8 @@ def _inputs(fields, words):
 
 
 def main(action, target, *words):
-    if action == "forms":
-        return _catalog(target, words)
+    if action in ("forms", "only"):
+        return _catalog(target, words, action == "only")
     explorer, form = describe(target)
     options = {}
     remaining = iter(words)

@@ -231,6 +231,18 @@ fn library_service_target(mut args: impl Iterator<Item = String>) -> Option<Stri
     None
 }
 
+// Treat even a broken local link or unreadable path as a possible shadow.
+fn library_candidate(root: &Path, target: &str) -> bool {
+    let first = target.split('.').next().unwrap_or_default();
+    target.split('.').all(source::library::public_identifier)
+        && [root.join(first), root.join(format!("{first}.py"))]
+            .iter()
+            .all(|path| {
+                path.symlink_metadata()
+                    .is_err_and(|e| e.kind() == std::io::ErrorKind::NotFound)
+            })
+}
+
 fn dispatch() -> Result<u8, String> {
     let mut args = env::args().skip(1).peekable();
     let action = args.next().unwrap_or_default();
@@ -491,12 +503,33 @@ fn dispatch() -> Result<u8, String> {
             ui_option(&flag, &mut args)?;
         }
     }
+    // Prefix grants apply exclusively to a missing-local library selection.
+    // Never forward a grant as a parameter or discard it on a local match.
+    let mut library_options = Vec::new();
+    if action == "run" {
+        while let Some(flag) =
+            args.next_if(|s| matches!(s.as_str(), "--trust-library" | "--json" | "--overload"))
+        {
+            let number = flag == "--overload";
+            library_options.push(flag);
+            if number {
+                library_options.push(args.next().ok_or("Choose an overload by number.")?);
+            }
+        }
+    }
     let target = args
         .next()
         .ok_or_else(|| help::command(&action).to_owned())?;
     if target == "--help" || target == "-h" {
         println!("{}", help::command(&action));
         return Ok(0);
+    }
+    if !library_options.is_empty()
+        && (!target.contains('.')
+            || target.ends_with(".py")
+            || !target.split('.').all(source::library::public_identifier))
+    {
+        return Err("Library options require a qualified library target.".into());
     }
     if action == "docs" && target == "--manual" {
         return preview::run(None, args);
@@ -990,15 +1023,18 @@ fn dispatch() -> Result<u8, String> {
         },
         "docs" | "serve" | "test" => source::resolve(&root, &target)?,
         _ => match source::resolve_local(&root, &target) {
+            Ok(_) if !library_options.is_empty() => return Err(
+                "Library options cannot select a local function. Use a file target without them."
+                    .into(),
+            ),
             Ok(symbol) => symbol,
             Err(error) => {
                 // Only a missing module can fall through to a library. Keep
                 // local parse errors, shadowed roots and project views local.
-                let first = target.split('.').next().unwrap_or_default();
                 if matches!(action.as_str(), "run" | "inspect")
                     && error.starts_with("No local module ")
                     && target.contains('.')
-                    && target.split('.').all(source::library::public_identifier)
+                    && library_candidate(&root, &target)
                     && !target.ends_with(".py")
                     && !data
                     && !layout
@@ -1006,18 +1042,10 @@ fn dispatch() -> Result<u8, String> {
                     && !presentation
                     && !form_drafts
                     && against.is_none()
-                    && root
-                        .join(first)
-                        .symlink_metadata()
-                        .is_err_and(|e| e.kind() == std::io::ErrorKind::NotFound)
-                    && root
-                        .join(format!("{first}.py"))
-                        .symlink_metadata()
-                        .is_err_and(|e| e.kind() == std::io::ErrorKind::NotFound)
                 {
                     if let Some(python) = interpreter().ok().filter(|p| p.is_file()) {
                         let mut command = catalog(&python, "hug._library_cli");
-                        command.args([&action, &target]);
+                        command.args([&action, &target]).args(library_options);
                         if json {
                             command.arg("--json");
                         }

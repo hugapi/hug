@@ -89,7 +89,7 @@ const BASH: &str = r#"_hug_complete() {
                             (( i+1 < COMP_CWORD )) || return 0
                             context+=(--root directory)
                             i=$((i+1)) ;;
-                        --project|--json|--only|--forms|--inspect|--trust-library|--builtin|--trust-interpreter)
+                        --project|--json|--only|--forms|--source-only|--inspect|--trust-library|--builtin|--trust-interpreter)
                             context+=("${COMP_WORDS[i]}") ;;
                         *) return 0 ;;
                     esac
@@ -316,10 +316,16 @@ fn suggestions(root: &Path, context: &[String], prefix: &str) -> BTreeSet<String
                 return out;
             }
             if args.is_empty() || args == ["--json"] {
-                add("--forms");
+                add("--forms --source-only");
             }
             if !has("--root") && !has("--builtin") {
                 add("--root");
+            }
+            if has("--source-only") {
+                if !has("--only") {
+                    add("--only");
+                }
+                return out;
             }
             if !has("--project") && !has("--only") {
                 if !has("--inspect")

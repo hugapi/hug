@@ -191,7 +191,11 @@ hug library colorsys.rgb_to_hsv --json
 ```
 
 Use `--only` to inspect one qualified function without listing siblings.
-The smaller response omits review identifiers. For a deliberately trusted
+For installed and standard modules the default catalog uses the same
+`symbols` and `parameters` as the explorer, with no launch permission.
+Use `--source-only` for the original version 1 `callables` file catalog,
+including when running a script that expects that format. Local sources
+and explicit roots continue to use the file catalog. For a deliberately trusted
 live signature check, use `hug library math.sqrt --inspect --trust-library`.
 This imports code and reports argument names and declared scalar types.
 If the selected interpreter embeds `math`, add `--builtin`. On those builds

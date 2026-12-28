@@ -155,6 +155,17 @@ class Sensitive(_Private): pass
     def test_form_catalog_uses_the_same_inert_selection(self):
         name = "samplekit.twice"
         data = json.loads(self.cli("library", name, "--forms", "--json"))
+        for flags in ([], ["--only"]):
+            self.assertEqual(
+                json.loads(self.cli("library", name, *flags, "--json")), data
+            )
+        self.assertIn("twice(", self.cli("library", "samplekit"))
+        self.cli("library", "samplekit", "--only", status=2)
+        legacy = json.loads(
+            self.cli("library", "calendar.isleap", "--source-only", "--json")
+        )
+        self.assertEqual(legacy["version"], 1)
+        self.assertIn("callables", legacy)
         (form,) = data.pop("symbols")
         self.assertEqual(
             {**form, **data}, json.loads(self.cli("inspect", name, "--json"))
@@ -164,6 +175,25 @@ class Sensitive(_Private): pass
         self.cli("library", name, "--forms", "--root", str(self.site), status=2)
         self.assertFalse((self.cwd / "imported").exists())
         self.assertFalse((self.cwd / "site-ran").exists())
+
+    def test_leading_grants_only_apply_to_a_library(self):
+        self.assertEqual(
+            self.cli("run", "--trust-library", "samplekit.twice", "3").strip(), "6"
+        )
+        self.cli(
+            "run",
+            "--trust-library",
+            "samplekit.twice",
+            "--trust-library",
+            "3",
+            status=2,
+        )
+        (self.cwd / "imported").unlink()
+        (self.cwd / "samplekit.py").write_text(
+            "from pathlib import Path\nPath('imported').touch()\ndef twice(x: int): return x * 2\n"
+        )
+        self.cli("run", "--trust-library", "samplekit.twice", "3", status=2)
+        self.assertFalse((self.cwd / "imported").exists())
 
     def test_static_and_denied_are_inert(self):
         form = json.loads(self.cli("inspect", "samplekit.twice", "--json"))

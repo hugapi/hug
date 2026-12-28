@@ -2,10 +2,12 @@
 
 ## Read the same forms as the explorer
 
-Use `hug library statistics --forms` to list declarations, or select one
-with `hug library statistics.mean --forms --json`. Try
+Use `hug library statistics` to list declarations, or select one
+with `hug library statistics.mean --only --json`. Try
 `hug library stdlib --forms` for the interpreter inventory.
-An installed package works the same way. The command starts an isolated
+An installed package works the same way. Use `--forms` to explicitly
+require this format even when local source shadows the selected name.
+A collision then fails with instructions for choosing an origin. The command starts an isolated
 interpreter and reads declarations without importing the selected target.
 
 ```python
@@ -31,7 +33,7 @@ catalog below. A shadowing local module blocks the interpreter form.
 
 Use `browse` to build a function picker without loading the selected package.
 This example shows the signature and suggested inputs for a leap year check.
-To try it from the terminal first, run `hug library calendar.isleap --only --json`.
+To try it from the terminal first, run `hug library calendar.isleap --source-only --only --json`.
 
 ```python
 from hug.library import browse
@@ -125,7 +127,7 @@ which functions will exist at runtime.
 
 ## Read the result
 
-The returned dictionary is the version 1 output of `hug library TARGET --json`.
+The returned dictionary is the version 1 output of `hug library TARGET --source-only --json`.
 
 - `kind` distinguishes project, standard library and installed origins.
 - `module` names the selected module. `modules` lists its immediate children.

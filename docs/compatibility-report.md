@@ -97,4 +97,5 @@ source after a package or generator change before updating review hashes.
 Recent matrix receipts also record whether `hug library TARGET --forms
 --json` and `hug inspect TARGET --json` give the same public declaration,
 including the reviewed file origin, signature alternatives and controls.
-The historical file catalog is measured separately.
+The library column tracks the same `--only` command across releases.
+Older wheels used the file catalog for this lookup.

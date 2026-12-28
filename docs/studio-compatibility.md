@@ -14,8 +14,8 @@ installed package inspection and `hug adapt`.
 
 ```sh
 hug inspect idna.encode --json
-hug adapt idna.encode --preview
-hug adapt idna.encode
+hug adapt idna.encode --bytes ascii --preview
+hug adapt idna.encode --bytes ascii
 python -IB "$repo/designer/tools/check_form.py" idna_encode.py:encode
 hug design idna_encode.py:encode
 ```
