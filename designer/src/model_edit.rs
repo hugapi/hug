@@ -1,4 +1,5 @@
 //! Plan an exact edit of a reference label using only supplied Python source.
+pub(crate) mod link;
 use hug_source::modeling::{self, Description, Field};
 use ruff_python_ast::{
     visitor::{self, Visitor},
