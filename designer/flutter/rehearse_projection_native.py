@@ -13,13 +13,17 @@ HERE = Path(__file__).resolve().parent
 sys.path.insert(0, str(HERE))
 
 from projection_fixture import (
+    BOUNDED,
     CALLS,
+    ERROR,
+    FULL,
     HIDDEN,
     MODULE,
     NAMES,
     PAGED,
     RULES,
     SOURCE,
+    TRACE,
     settings,
 )
 
@@ -116,6 +120,22 @@ def paginate(ui, wait, kind, calls):
     page(6, 0, 103)
 
 
+def boundary(ui, wait, root):
+    def text():
+        return " ".join(" ".join(n.get_name() or "" for n in ui.nodes()).split())
+
+    wait(lambda: FULL in text(), "All 100 records")
+    ui.tap("button", "Add One")
+    wait(
+        lambda: ERROR in text() and "Saved once" in text(),
+        "Refuse overflow after write",
+    )
+    assert "records on this page" not in text()
+    (root / "overflow").unlink()
+    ui.tap("button", "Refresh")
+    wait(lambda: FULL in text() and ERROR not in text(), "Retry read only")
+
+
 def desktop(launcher):
     assert socket.if_nameindex() == [(1, "lo")]
     assert (
@@ -133,9 +153,13 @@ def desktop(launcher):
         source.write_bytes(data)
         calls = root / "calls"
         layout = root / "hug.layout.toml"
-        for kind in RULES:
+        for kind in [*RULES, *(["boundary"] if paged else [])]:
             print("Checking", kind, flush=True)
-            design = settings(kind)
+            limit = kind == "boundary"
+            if limit:
+                data = BOUNDED
+                source.write_bytes(data)
+            design = settings("summary" if limit else kind)
             layout.write_text(design)
             os.chdir(root)
             with running(launcher.with_name("app-only"), "hug", "ui", MODULE) as child:
@@ -145,7 +169,9 @@ def desktop(launcher):
                     lambda ui=ui: next(ui.nodes(), None), "Window"
                 ).get_process_id()
                 try:
-                    if paged:
+                    if limit:
+                        boundary(ui, wait, root)
+                    elif paged:
                         paginate(ui, wait, kind, calls)
                     else:
                         exercise(ui, wait, kind)
@@ -163,7 +189,7 @@ def desktop(launcher):
                 close_window(pid)
                 assert child.wait(timeout=10) == 0
             if paged:
-                assert calls.read_text().splitlines() == CALLS
+                assert calls.read_text().splitlines() == (TRACE if limit else CALLS)
                 calls.unlink()
             assert set(root.iterdir()) == {source, layout}
             assert source.read_bytes() == data and layout.read_text() == design

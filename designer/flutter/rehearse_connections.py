@@ -52,7 +52,10 @@ def reader(page, *, excluded=False):
     expect(button(page, "Result target Shared")).to_be_attached()
     if compact:
         page.get_by_role("tab", name="Canvas").dispatch_event("click")
-    expect(page.get_by_text(caption, exact=True).first).to_be_attached()
+    panes = button(page, "Select Activities result")
+    expect(panes).to_have_count(1 if compact else 2)
+    for pane in panes.all():
+        assert caption in pane.aria_snapshot(), pane.aria_snapshot()
     if compact:
         page.get_by_role("tab", name="Properties").dispatch_event("click")
 

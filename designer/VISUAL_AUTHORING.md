@@ -118,6 +118,27 @@ rows and leaves that selection empty. Refreshing the page also clears the
 selection, even if the new rows look identical. To start a draft from a
 row, choose it again, select **Prefill form** and review the replacements.
 
+## Know when a result reads data
+
+Select a result on the canvas. The caption describes the running app.
+Studio shows simulated records and does not open the collection.
+
+* **App reads list when shown** means studio recognized a direct list
+  snapshot. The app checks the list at runtime. A snapshot does not call
+  the reader.
+* **App calls reader when shown** identifies an explicit refresh link.
+  Selecting another tab or sidebar destination can defer that read.
+  Returning to the result can call the function again.
+* **No refresh link detected** means studio shows the form for a manual
+  submission. Static inspection cannot establish every runtime value. For
+  example, a list created with `list()` can still provide a snapshot.
+
+In Properties, follow **Show form** to the writer or **Show result** back
+to the reader. **Refresh connections** changes Python. Review the initial
+read and linked actions before saving. A successful write refreshes a
+visible result. If that read fails, retry the read without submitting the
+form again.
+
 ## Resize a component for one screen
 
 Select a column in the canvas. Drag its corner to resize it across
@@ -258,7 +279,8 @@ before saving.
 - [x] Restore a display selection after resizing and clear it on replacement.
 - [x] Check the Clear search tooltip in every searchable view and the
   projected chart label on hover and long press.
-- [ ] Check limits, number formats, badges, grouping and reuse across both hosts.
+- [x] Check the declared list limit, decimal formatting, badges,
+  grouping and following or detaching a view in Linux and Chromium.
 - [x] Verify confirmation, clear, retain, focus, success navigation,
   guarded row correction and stale refusal. Check applied versus draft
   filters and refusal of an unavailable choice before calling the reader.
@@ -1480,7 +1502,7 @@ the project. See the detach trials below (studio revision `9b285e9d`).
 
 When switching a curated module back to automatic membership, check
 the qualified names in the preview and review. Restoring a writer can
-enable a reader on opening the app as well as after success. Removing
+enable a reader when the result appears and after success. Removing
 the last writer can stop these reads. The comparison uses the saved
 design and the current draft. It describes known connections and
 cannot infer every effect of arbitrary Python.
@@ -1557,7 +1579,7 @@ combinations remain tracked above. No beta change was made.
 Select a field in an inferred module and choose **Run details** beside
 **Saved**. Check the path, automatic reads, visible writers and picker
 lookups. A passive snapshot reads the list without invoking its reader.
-A declared refresh can call a reader on open. **Run from** focuses this
+A declared refresh can call a reader when its view appears. **Run from** focuses this
 selection in the saved module. **Save before Run** explains how to review
 or undo a draft while an existing app keeps its current version.
 
@@ -2255,3 +2277,56 @@ checks pagination and local search through AT-SPI. The native check
 does not inspect hover pixels. Both installed apps also repeated the
 responsive selection check. The app and studio Flutter suites passed
 200 and 451 tests respectively. These were isolated development builds.
+
+### Reader timing and result presentation in dh
+
+The isolated Linux x86-64 trial used studio `12c492c9` (wheel `075ab015`),
+core wheel `bba07a58` and renderer `1458d421`. Clean release staging ran
+439 studio widget tests and analysis. The separate development suite also
+included 13 shared action tests. All 289 Rust tests, formatting, Clippy
+and 14 installed web host tests passed. No activation.
+
+* Installed Chromium repeated both activities journeys. The existing
+  module gained reviewed presentation settings without Python edits.
+  The blank project used a disposable editor adapter for implementation,
+  checked stale review refusal, reopened the form and excluded the extra
+  public tool. Each independent app exercised validation, a successful
+  write with one refresh, a failed refresh and a read-only retry.
+  These automated checks do not measure a person's first five minutes.
+* In both editors, selected results identified a declared call or an
+  inferred list snapshot. Native changed an unlinked reader to a declared
+  one through exact Python review, then undid and redid the change.
+  Chromium hid the last writer and restored it after reopening, with the
+  status following the draft and undo. Neither editor imported the fixture.
+* In Chromium a sidebar opened on the form without reading activities. Showing
+  the result twice made two requests. The declared version called Python
+  twice. A second version created its list with `list()`. Static inspection
+  identified no link. The independently running app still recognized a
+  passive list and requested it on each reveal. The per-view captions
+  describe static evidence. Live object checks happen only on trusted Run.
+* Native studio chose a title, a task icon, uppercase text, a units badge,
+  a shelf group, search and a companion table. The app showed Cabinet (2)
+  and Bin (1). Searching Cabinet filtered both views, then Clear restored
+  them. One read, no writes. Chromium grouped by station, reused the
+  badge field and changed the narrow presentation. Both hosts also
+  exercised decimal overrides, following another reader's presentation
+  and detaching it with independent search and data.
+* The twelve paged views each used six reads without writes. In a separate
+  fixture a declared list of 100 records filled the summary. A successful
+  write made the next read return 101. Both apps kept the write receipt,
+  showed the read error and withheld the summary. After clearing the
+  fixture's overflow flag, Refresh read 100 again without replaying the
+  write. This limit applies to the non-paged reader.
+
+Run with the paired isolated launchers. The native projection check uses
+the app-only launcher beside the editor launcher.
+
+```sh
+python -IB flutter/rehearse_connections.py "$studio"
+python -IB flutter/rehearse_connections_native.py "$studio"
+python -IB flutter/rehearse_sidebar_records.py "$studio" --app-launcher "$runtime"
+python -IB flutter/rehearse_custom_native.py "$studio"
+python -IB flutter/rehearse_custom.py "$studio" --app-launcher "$runtime"
+python -IB flutter/rehearse_projection_native.py "$studio" --paged
+python -IB flutter/rehearse_paged_gallery.py "$runtime" --check-search-reset
+```

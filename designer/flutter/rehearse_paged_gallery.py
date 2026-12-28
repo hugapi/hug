@@ -15,13 +15,17 @@ from playwright.sync_api import expect, sync_playwright
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 from projection_fixture import (
+    BOUNDED,
     CALLS,
+    ERROR,
+    FULL,
     HIDDEN,
     LABEL,
     MODULE,
     NAMES,
     PAGED,
     RULES,
+    TRACE,
     settings,
 )
 from rehearse import button, enter, visit
@@ -224,6 +228,25 @@ def trial(browser, root, launcher, kind, check_search_reset):
     assert source.read_bytes() == PAGED and layout.read_bytes() == before
 
 
+def boundary(browser, root, launcher):
+    (root / MODULE).write_bytes(BOUNDED)
+    (root / "hug.layout.toml").write_text(settings("summary"))
+    with visit(browser, root, [launcher, "hug", "web", "--no-open", MODULE]) as page:
+        full = page.get_by_role("group", name=FULL)
+        expect(full).to_be_attached()
+        click(page, "Add One")
+        expect(
+            page.get_by_role("group", name="Stock " + ERROR, exact=True)
+        ).to_be_attached()
+        assert "Saved once" in projected(page)
+        assert "records on this page" not in projected(page)
+        (root / "overflow").unlink()
+        click(page, "Refresh")
+        expect(full).to_be_attached()
+        assert ERROR not in projected(page)
+    assert (root / "calls").read_text().splitlines() == TRACE
+
+
 if __name__ == "__main__":
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("launcher", type=Path)
@@ -245,8 +268,12 @@ if __name__ == "__main__":
         check=True,
     )
     with sync_playwright() as driver, driver.chromium.launch() as browser:
+        with tempfile.TemporaryDirectory() as directory:
+            boundary(browser, Path(directory), launcher)
         for kind in RULES:
             print("Checking", kind, flush=True)
             with tempfile.TemporaryDirectory() as directory:
                 trial(browser, Path(directory), launcher, kind, args.check_search_reset)
-    print(f"Verified {len(RULES)} paged views with six reads and zero writes each.")
+    print(
+        f"Verified {len(RULES)} paged views with six reads and zero writes each, plus a separate one-write overflow and retry."
+    )

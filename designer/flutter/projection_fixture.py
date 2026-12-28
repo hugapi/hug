@@ -113,3 +113,36 @@ CALLS = [
     "Bench 2 2",
     "Bench 2 first",
 ]
+
+
+# Match the review warning for an explicit, non-paged reader. Drive the
+# failure through a successful write and recover only through a read.
+BOUNDED = (
+    MODEL
+    + b"""
+import hug
+
+
+def _mark(event):
+    with Path("calls").open("a") as log:
+        print(event, file=log)
+
+
+def add_one():
+    _mark("write")
+    Path("overflow").touch()
+    return "Saved once"
+
+
+def stock() -> list[Part]:
+    count = 101 if Path("overflow").exists() else 100
+    _mark(f"read {count}")
+    return [Part("Hinge", 1, date(2031,5,2), "Cabinet") for _ in range(count)]
+
+
+hug.refresh(stock, after=add_one)
+"""
+)
+FULL = "100 records on this page Units total · 100"
+ERROR = "Could not read entries. Try refreshing."
+TRACE = ["read 100", "write", "read 101", "read 100"]

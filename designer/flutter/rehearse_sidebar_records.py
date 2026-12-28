@@ -9,7 +9,7 @@ from pathlib import Path
 from playwright.sync_api import expect, sync_playwright
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
-from rehearse import visit
+from rehearse import button, visit
 from rehearse_sidebar import search
 from rehearse_visual import MODULE, fixture
 
@@ -105,6 +105,76 @@ title="title"
             print("Verified", verb, "caption search without dispatch", flush=True)
 
 
+def timing(browser, root, editor, runtime, *, declared):
+    root.mkdir()
+    source = fixture(root).decode()
+    if declared:
+        source = source.replace(
+            "    return _activities",
+            '    with _Path("reads").open("a") as f:\n        f.write("R")\n    return list(_activities)',
+        )
+        source += "\n\nhug.refresh(activities, after=create_activity)\n"
+        message = "App calls reader when shown"
+    else:
+        # Static discovery cannot establish the runtime identity of list().
+        # The trusted app can prove it without invoking the reader.
+        source = source.replace("list[Activity] = []", "list[Activity] = list()")
+        message = "No refresh link detected"
+    (root / MODULE).write_text(source)
+    config = root / "hug.layout.toml"
+    settings = '[modules."activities.py"]\nlayout="sidebar"\n'
+    config.write_text(settings)
+    reader = "Activities activities"
+    writer = "Create Activity create_activity"
+    with visit(
+        browser, root, [editor, "hug", "design", "--web", "--no-open", MODULE]
+    ) as page:
+        page.set_viewport_size({"width": 1650, "height": 1390})
+        button(page, reader).first.click()
+        panes = button(page, "Select Activities result")
+        expect(panes).to_have_count(2)
+        for pane in panes.all():
+            assert "Sample result · " + message in pane.aria_snapshot(), (
+                pane.aria_snapshot()
+            )
+        expect(button(page, "Review changes")).to_be_disabled()
+    assert set(root.iterdir()) == {config, root / MODULE}
+    reads = root / "reads"
+    with visit(browser, root, [runtime, "hug", "web", "--no-open", MODULE]) as page:
+        actions = []
+        page.on(
+            "request",
+            lambda r: (
+                actions.append(r.post_data_json["action"])
+                if r.method == "POST"
+                else None
+            ),
+        )
+        expect(button(page, reader)).to_be_attached()
+        assert not reads.exists() and "read" not in actions
+        for n in (1, 2):
+            with page.expect_response(
+                lambda response: (
+                    response.request.method == "POST"
+                    and response.request.post_data_json.get("action") == "read"
+                )
+            ) as reply:
+                button(page, reader).click()
+            assert reply.value.ok
+            expect(button(page, "Refresh")).to_be_enabled()
+            assert actions.count("read") == n, actions
+            if declared:
+                assert reads.read_text() == "R" * n
+            else:
+                assert not reads.exists()
+            button(page, writer).click()
+            expect(button(page, "Refresh")).to_have_count(0)
+        assert all(action in ("open", "read") for action in actions), actions
+    assert not (root / "calls").exists()
+    assert config.read_text() == settings and (root / MODULE).read_text() == source
+    print("Verified deferred reads on two reveals", message, flush=True)
+
+
 if __name__ == "__main__":
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("launcher", type=Path)
@@ -115,9 +185,19 @@ if __name__ == "__main__":
         sync_playwright() as client,
         client.chromium.launch() as browser,
     ):
+        for declared in (True, False):
+            timing(
+                browser,
+                Path(directory) / str(declared),
+                args.launcher.resolve(),
+                args.app_launcher.resolve(),
+                declared=declared,
+            )
+        root = Path(directory) / "caption"
+        root.mkdir()
         exercise(
             browser,
-            Path(directory),
+            root,
             args.launcher.resolve(),
             args.app_launcher.resolve(),
         )
