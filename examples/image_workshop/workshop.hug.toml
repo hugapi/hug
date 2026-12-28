@@ -6,9 +6,16 @@ wrap_result = false
 
 [compare.fields.width]
 label = "Output width in pixels"
+hint = "16 to 1024. Height follows the crop."
+
+[compare.fields.frame]
+label = "Crop"
+hint = "Square 1:1 · Banner 2:1 · Portrait 3:4 · Full 3:2"
 
 [compare.fields.mode]
+label = "Color mode"
 hint = "RGB keeps color, L uses grays, 1 uses black and white."
 
 [compare.fields.export]
 label = "Save landscape.png beside the app"
+hint = "Leave off to preview. Existing files are protected."

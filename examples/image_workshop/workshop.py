@@ -5,9 +5,16 @@ from typing import Literal
 
 from PIL import Image, ImageDraw
 
-from hug import InputError
+from hug import InputError, preview_image
 
 __all__ = ["compare"]
+
+FRAMES = {
+    "Square": (32, 0, 160, 128),
+    "Banner": (0, 16, 192, 112),
+    "Portrait": (48, 0, 144, 128),
+    "Full": (0, 0, 192, 128),
+}
 
 
 def landscape():
@@ -24,12 +31,7 @@ def landscape():
 
 
 def transform(original, width, frame, mode):
-    left, top, right, bottom = {
-        "Square": (32, 0, 160, 128),
-        "Banner": (0, 16, 192, 112),
-        "Full": (0, 0, 192, 128),
-    }[frame]
-    cropped = original.crop((left, top, right, bottom))
+    cropped = original.crop(FRAMES[frame])
     size = width, round(width * cropped.height / cropped.width)
     return cropped.resize(size, Image.Resampling.LANCZOS).convert(mode)
 
@@ -48,11 +50,11 @@ def preview(image):
 
 def compare(
     width: int = 96,
-    frame: Literal["Square", "Banner", "Full"] = "Square",
+    frame: Literal["Square", "Banner", "Portrait", "Full"] = "Square",
     mode: Literal["RGB", "L", "1"] = "L",
     export: bool = False,
 ) -> str:
-    """Compare text previews. Export writes a new landscape.png beside this file."""
+    """Compare a crop with the original. Turn on Save to export a new PNG."""
 
     if not 16 <= width <= 1024:
         raise InputError("width", "Choose a width from 16 to 1024 pixels.")
@@ -67,10 +69,20 @@ def compare(
             raise InputError(
                 "export", "Move landscape.png first or turn off export."
             ) from None
+        except OSError:
+            raise InputError(
+                "export", "Check the app folder for a partial file and write access."
+            ) from None
         status = "Saved landscape.png"
+    preview_image(original, label="Original")
+    preview_image(result, label=f"{frame} · {status}")
     recipe = (
-        "from workshop import landscape, transform\n"
-        f"image = transform(landscape(), {width!r}, {frame!r}, {mode!r})\n"
-        "image.show()"
+        "from PIL import Image\n"
+        "from workshop import landscape\n"
+        f"crop = landscape().crop({FRAMES[frame]!r})\n"
+        f"size = {result.size!r}\n"
+        "image = crop.resize(size, Image.Resampling.LANCZOS)\n"
+        f"image = image.convert({mode!r})\n"
+        "print(image.size, image.mode)"
     )
     return f"Original\n{preview(original)}\n\n{status}\n{preview(result)}\n\nPython\n{recipe}"

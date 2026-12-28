@@ -78,8 +78,9 @@ class References(unittest.TestCase):
         self.assertIn("128 × 64 · RGB", self.launch(*options))
         self.assertFalse(path.exists())
         result = self.launch(*options, "--export")
+        self.assertNotIn("image.show()", result)
         self.replay(
-            result.replace("image.show()", ""),
+            result,
             """
 from PIL import Image
 with Image.open("landscape.png") as saved:
@@ -93,3 +94,12 @@ with Image.open("landscape.png") as saved:
         )
         self.assertEqual(path.read_bytes(), before)
         self.assertIn("96 × 96 · L", self.launch("run"))
+        portrait = self.launch("run", "--frame", "Portrait", "--mode", "1")
+        self.assertIn("96 × 128 · 1", portrait)
+        self.replay(
+            portrait,
+            """from workshop import landscape
+assert image.tobytes() == landscape().crop((48, 0, 144, 128)).convert("1").tobytes()
+""",
+        )
+        self.assertEqual(path.read_bytes(), before)
