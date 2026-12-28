@@ -249,6 +249,10 @@ def adapt_field(module, operation, field):
     ):
         # Typecode selects either a number or a Unicode character.
         return dict(field, control="auto")
+    if module == "http" and field["name"] == "new.value":
+        return dict(
+            field, control="integer" if operation.startswith("HTTPStatus.") else "text"
+        )
     if module == "email._encoded_words" and field["name"] in {"bstring", "encoded"}:
         return dict(field, control="utf8")
     rule = _rule(module, operation, field["name"])

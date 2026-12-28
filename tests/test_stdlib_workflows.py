@@ -103,3 +103,32 @@ class StdlibWorkflows(unittest.TestCase):
                 **{"new.errors": "unknown"},
             )
             self.assertIn("reviewed error handler", reply["error"])
+
+    def test_http_enum_lookups(self):
+        import http
+
+        for operation, value, expected in [
+            ("HTTPMethod.description", "GET", http.HTTPMethod.GET.description),
+            ("HTTPStatus.phrase", "404", "Not Found"),
+            ("HTTPStatus.description", "404", http.HTTPStatus.NOT_FOUND.description),
+            ("HTTPStatus.is_informational", "100", True),
+            ("HTTPStatus.is_success", "201", True),
+            ("HTTPStatus.is_redirection", "301", True),
+            ("HTTPStatus.is_client_error", "503", False),
+            ("HTTPStatus.is_server_error", "503", True),
+        ]:
+            if operation.startswith("HTTPStatus.is_") and not hasattr(
+                http.HTTPStatus, operation.split(".")[1]
+            ):
+                continue  # Status categories were added in Python 3.12.
+            with self.subTest(operation=operation):
+                reply = self.invoke("http", operation, **{"new.value": value})
+                self.assertEqual(reply.get("result"), expected, reply)
+        for values in [
+            {"new.value": "999"},
+            {"new.value": "200", "new.phrase": "replace"},
+            {"new.value": "not a code"},
+        ]:
+            self.assertIn("error", self.invoke("http", "HTTPStatus.phrase", **values))
+        self.assertFalse(permitted("http", "HTTPStatus"))
+        self.assertFalse(permitted("http.client", "HTTPConnection.request"))

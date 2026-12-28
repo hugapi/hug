@@ -452,6 +452,11 @@ _PROPERTIES = {
     ("datetime", "timedelta"): "days seconds microseconds",
     ("email.headerregistry", "Address"): "addr_spec domain username",
     ("fractions", "Fraction"): "denominator numerator",
+    ("http", "HTTPMethod"): "description",
+    ("http", "HTTPStatus"): (
+        "phrase description is_informational is_success is_redirection "
+        "is_client_error is_server_error"
+    ),
     ("ipaddress", "IPv4Address"): _IP_FLAGS,
     ("ipaddress", "IPv6Address"): _IP_FLAGS
     + " ipv4_mapped is_site_local scope_id sixtofour teredo",

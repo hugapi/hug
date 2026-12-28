@@ -402,6 +402,22 @@ def _constructors(item, tree, found, provenance):
                 and not _decorated(n, "type_check_only")
             ]
             _call(cls, [n for n in methods if n.name == "__init__"] or methods, True)
+        # HTTP enums construct their members at class definition time. Calling
+        # the finished enum looks up a value, never a new phrase or description.
+        if (
+            item["name"] == "http"
+            and provenance == "source"
+            and name in {"HTTPMethod", "HTTPStatus"}
+            and [_text(d) for d in node.decorator_list]
+            == [f"_simple_enum({'IntEnum' if name == 'HTTPStatus' else 'StrEnum'})"]
+            and cls["parameters"]
+            and cls["parameters"][0]["name"] == "value"
+        ):
+            cls.update(
+                parameters=cls["parameters"][:1],
+                signature=f"(value) -> {name}",
+                constructor="enum lookup",
+            )
         if cls["kind"] != "class" or cls["signature"]:
             continue
         if node.decorator_list or node.keywords or len(node.bases) > 1:
