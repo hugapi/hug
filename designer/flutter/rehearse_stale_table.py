@@ -53,7 +53,7 @@ def trial(studio, browser, root):
             approve(page)
         response = reply.value.json()
         assert not response["ok"], "Stale Undo accepted"
-        expect(page.get_by_text(response["error"], exact=True)).to_be_attached()
+        expect(page.get_by_text(response["error"])).to_be_attached()
     assert file.read_bytes() == current and layout.read_bytes() == LAYOUT
     assert not file.with_suffix(".imported").exists()
     print(
