@@ -731,6 +731,8 @@ class _LibraryExplorerState extends State<LibraryExplorer>
                       child: Text(title, style: theme.textTheme.titleLarge),
                     ),
                   ),
+                  // Keep each button's focus and accessibility identity when
+                  // Back and Modules disappear together on catalog return.
                   if (inventory['workspace'] == true)
                     if (MediaQuery.sizeOf(context).width < 700)
                       _iconAction(
@@ -740,6 +742,7 @@ class _LibraryExplorerState extends State<LibraryExplorer>
                       )
                     else
                       TextButton.icon(
+                        key: const ValueKey('Launcher'),
                         icon: const Icon(Icons.apps),
                         label: const Text('Launcher'),
                         onPressed: busy ? null : _launcher,
@@ -753,6 +756,7 @@ class _LibraryExplorerState extends State<LibraryExplorer>
                     )
                   else if (inventory['workspace'] == true)
                     TextButton.icon(
+                      key: const ValueKey('Objects'),
                       icon: const Icon(Icons.layers_outlined),
                       label: const Text('Objects'),
                       onPressed: busy ? null : _workspace,
@@ -784,6 +788,7 @@ class _LibraryExplorerState extends State<LibraryExplorer>
                       (inventory['workspace'] != true ||
                           MediaQuery.sizeOf(context).width >= 540))
                     TextButton.icon(
+                      key: const ValueKey('Modules'),
                       onPressed: busy
                           ? null
                           : () => setState(() {
@@ -1427,9 +1432,15 @@ class _LibraryExplorerState extends State<LibraryExplorer>
     final fields = _parameters;
     // Keep the first input and a simple second positional option (e.g.
     // textwrap.fill width) visible alongside every required argument.
+    // A method's required arguments can precede every constructor
+    // argument. Keep the first field for the new instance visible too.
+    final firstConstructor = fields.indexWhere(
+      (field) => field['name'].startsWith('new.'),
+    );
     final extra = [
       for (final (index, field) in fields.indexed)
         if (index > 0 &&
+            index != firstConstructor &&
             field['required'] != true &&
             (index > 1 ||
                 field['kind'] == 'KEYWORD_ONLY' ||

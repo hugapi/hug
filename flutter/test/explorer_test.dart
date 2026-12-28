@@ -27,6 +27,7 @@ void main() {
     bool external = false,
     bool starters = false,
     bool docs = false,
+    bool workspace = false,
   }) async {
     calls = [];
     pending = null;
@@ -39,6 +40,7 @@ void main() {
               return {
                 'explorer': <String, dynamic>{
                   'external': external,
+                  'workspace': workspace,
                   if (!external)
                     'reviewed': {
                       'pkg.math': ['sqrt', 'obsolete'],
@@ -114,6 +116,21 @@ void main() {
                           'control': 'auto',
                           'required': true,
                         },
+                      ],
+                    },
+                  if (workspace)
+                    {
+                      'name': 'Range.pick',
+                      'kind': 'method',
+                      'parameters': [
+                        {
+                          'name': 'start',
+                          'required': true,
+                          'control': 'integer',
+                        },
+                        {'name': 'end', 'required': true, 'control': 'integer'},
+                        {'name': 'new.seed', 'control': 'auto'},
+                        {'name': 'new.mode', 'control': 'text'},
                       ],
                     },
                   {
@@ -457,6 +474,35 @@ void main() {
       expect(calls.length, 4);
     },
   );
+
+  testWidgets('first optional constructor field stays in the main form', (
+    tester,
+  ) async {
+    await open(tester, direct: true, workspace: true);
+    await tapLabel(tester, 'Range.pick');
+    expect(focused(tester, 'start'), isTrue);
+    expect(find.text('new.seed'), findsOneWidget);
+    expect(find.text('new.mode'), findsNothing);
+    expect(find.text('More options (1)'), findsOneWidget);
+    await tester.enterText(find.byType(TextField).last, 'seed');
+    expect(calls.length, 2);
+    await runShortcut(tester);
+    await tester.pumpAndSettle();
+    expect(calls.last['values'], {'start': '', 'end': '', 'new.seed': 'seed'});
+  });
+
+  testWidgets('Modules returns focus without reusing its button for Objects', (
+    tester,
+  ) async {
+    await tester.binding.setSurfaceSize(const Size(1280, 812));
+    addTearDown(() => tester.binding.setSurfaceSize(null));
+    await open(tester, direct: true, workspace: true);
+    final objects = tester.element(find.text('Objects'));
+    await tapLabel(tester, 'Modules');
+    expect(tester.element(find.text('Objects')), same(objects));
+    expect(focused(tester, 'Search modules'), isTrue);
+    expect(calls.length, 2);
+  });
 
   testWidgets('keyboard selection opens a form without running it', (
     tester,
