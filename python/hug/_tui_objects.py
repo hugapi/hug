@@ -31,6 +31,23 @@ class Objects:
         self.prepare()
         if not self.describe(screen, module=module, name=symbol["name"]):
             return
+        if "variant" in symbol:
+            index = symbol["variant"]
+            choices = self.description.get("variants", [])
+            if (
+                not 0 <= index < len(choices)
+                or choices[index]["signature"] != symbol["signature"]
+            ):
+                screen.dialog(
+                    "Review changed signature",
+                    [
+                        "Reopen the library and choose a current signature. No inputs were copied."
+                    ],
+                    "Close",
+                    info=True,
+                )
+                return
+            self.select_signature(index)
         self.base = self.description
         if values:
             from ._stdlib_inputs import _rule
@@ -64,22 +81,29 @@ class Objects:
         self.description = {} if method else self.base
         self.draft = {}
         self.method = method
+        self.raw = False
         self.args = []
         self.kwargs = {}
         self.label = ""
         self.refs = []
         self.suggestions = []
 
-    def describe(self, s, **fields):
+    def review(self, s, **fields):
         reply = self.interruptible(s, {"op": "describe", **fields})
         if reply is None:
-            return False
+            return None
         if not reply["ok"]:
-            if reply["error"] == "Choose a supported workspace action.":
-                return True
+            if "objects and approvals expired" in reply["error"]:
+                self.discard()
             s.dialog("Cannot review operation", [reply["error"]], "Close", info=True)
+            return None
+        return reply["description"]
+
+    def describe(self, s, **fields):
+        description = self.review(s, **fields)
+        if description is None:
             return False
-        self.description = reply["description"]
+        self.description = description
         key = (fields.get("module") or fields.get("token"), fields["name"])
         if self.description.get("has_grant"):
             self.grants.add(key)
@@ -90,20 +114,29 @@ class Objects:
     def parameters(self):
         return self.description.get("parameters", [])
 
+    def select_signature(self, index):
+        self.description = {
+            **self.description,
+            **self.description["variants"][index],
+            "variant": index,
+            "revision": self.description["revision"],
+        }
+        self.draft.clear()
+        self.raw = False
+        self.args, self.kwargs, self.refs = [], {}, []
+
     def change_signature(self, s):
         variants = self.description["variants"]
+        current = self.description.get("variant", 0)
         index = s.choose(
-            "Change signature and clear inputs", [v["signature"] for v in variants]
+            "Change signature and clear inputs",
+            [
+                ("(current) " if i == current else "") + v["signature"]
+                for i, v in enumerate(variants)
+            ],
         )
-        if index is not None:
-            self.description = {
-                **self.description,
-                **variants[index],
-                "variant": index,
-                "revision": self.description.get("revision"),
-            }
-            self.draft.clear()
-            self.args, self.kwargs, self.refs = [], {}, []
+        if index is not None and index != self.description.get("variant"):
+            self.select_signature(index)
 
     def field(self, s, bind=False):
         from ._tui_explorer import field_hint
@@ -160,6 +193,7 @@ class Objects:
         ):
             return
         self.args, self.kwargs, self.refs = [], {}, []
+        self.raw = False
         if bind:
             s.message = f"{name} ← {value['$ref']} · [r] Run"
         if value or p["required"]:
@@ -167,10 +201,14 @@ class Objects:
         else:
             self.draft.pop(name, None)
 
+    def typed(self):
+        # An explicit [] or {} still selects the raw callable.
+        return not (self.raw or self.args or self.kwargs or self.refs)
+
     def inputs(self):
         from ._explorer_call import _arguments
 
-        if self.draft:
+        if self.typed():
             # Reuse one-shot argument ordering. Never instantiate an input
             # object in this process. References are resolved in the child.
             fields = [
@@ -333,6 +371,7 @@ class Objects:
         if self.draft and not s.confirm("Replace parameter inputs with raw arguments?"):
             return
         self.draft.clear()
+        self.raw = True
         setattr(self, field, parsed)
 
     def name(self, s):
@@ -384,6 +423,9 @@ class Objects:
         if not name.isidentifier() or name.startswith("_"):
             s.message = "Enter one public attribute name."
             return
+        description = self.review(s, module="builtins", name="getattr")
+        if description is None:
+            return
         if s.confirm(
             f"Read {self.result['label']}.{name} once? A property can execute trusted Python with your account's access."
         ):
@@ -392,6 +434,7 @@ class Objects:
                 "call",
                 module="builtins",
                 name="getattr",
+                revision=description["revision"],
                 args=[{"$ref": self.result["token"]}, name],
                 kwargs={},
                 approval="once",
@@ -456,11 +499,13 @@ class Objects:
             s.message = str(error)
             return
         revision = self.description.get("revision")
-        if self.draft and self.description.get("variants"):
+        if not revision:
+            s.message = "Reopen Objects to review the operation."
+            return
+        if self.typed() and self.description.get("variants"):
             selected = self.description["variants"][self.description.get("variant", 0)]
-            revision = selected.get("revision", revision)
-        if revision:
-            fields["revision"] = revision
+            revision = selected["revision"]
+        fields["revision"] = revision
         origin = self.description.get("origin")
         location = f" Origin · {origin}" if origin else ""
         if self.description.get("requires_once"):

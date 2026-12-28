@@ -2,7 +2,7 @@
 
 import threading
 import unittest
-from unittest.mock import Mock
+from unittest.mock import Mock, patch
 
 from hug._tui_objects import Objects
 
@@ -14,6 +14,7 @@ class TerminalWorkspace(unittest.TestCase):
         self.view = Objects(self.worker)
         self.view.symbol = {"name": "probe", "signature": "()"}
         self.view.module = "sample"
+        self.view.base = {"revision": "selected"}
         self.view.prepare()
         self.view.result = {"token": "opaque", "label": "selected", "type": "Sample"}
         self.view.objects = [self.view.result]
@@ -214,3 +215,84 @@ class TerminalWorkspace(unittest.TestCase):
         self.view.args = [2]
         self.view.run(self.s)
         self.assertEqual(self.worker.request.call_args.args[0]["revision"], "raw")
+
+    def test_open_keeps_selected_overload_and_checks_empty_inputs(self):
+        params = [
+            {"name": key, "kind": "POSITIONAL_ONLY", "required": True, "control": kind}
+            for key, kind in (("x", "text"), ("base", "integer"))
+        ]
+        description = {
+            "revision": "whole",
+            "variant": 0,
+            "variants": [
+                {"signature": "(x=0)", "revision": "first", "parameters": []},
+                {"signature": "(x, base)", "revision": "second", "parameters": params},
+            ],
+        }
+        self.worker.request.return_value = {"ok": True, "description": description}
+        symbol = {"name": "int", "signature": "(x, base)", "variant": 1}
+        with patch("hug.tui.Screen"):
+            self.view.open(self.s, "builtins", symbol, {"x": "ff"})
+        self.assertEqual(self.view.draft, {"x": "ff"})
+        self.view.run(self.s)
+        self.assertIn("base", self.s.message)
+        self.view.draft.clear()
+        self.view.run(self.s)
+        self.assertIn("x is required", self.s.message)
+        self.s.confirm_library.assert_not_called()
+        self.view.draft.update(x="ff", base="16")
+        self.s.confirm_library.return_value = "once"
+        self.worker.request.return_value = {"ok": True, "objects": []}
+        self.view.run(self.s)
+        message = self.worker.request.call_args.args[0]
+        self.assertEqual(message["args"], ["ff", 16])
+        self.assertEqual(message["revision"], "second")
+        self.s.ask.return_value = "[]"
+        self.s.confirm.return_value = True
+        self.view.edit(self.s, "args")
+        self.view.run(self.s)
+        self.assertEqual(self.worker.request.call_args.args[0]["revision"], "whole")
+
+    def test_changed_overload_does_not_reinterpret_library_draft(self):
+        self.worker.request.return_value = {
+            "ok": True,
+            "description": {"revision": "new", "variants": [{"signature": "(other)"}]},
+        }
+        with patch("hug.tui.Screen") as screen:
+            self.view.open(
+                self.s,
+                "sample",
+                {"name": "probe", "variant": 0, "signature": "(x)"},
+                {"x": "3"},
+            )
+            screen.assert_not_called()
+        self.assertIn("signature", str(self.s.dialog.call_args))
+        self.assertFalse(self.view.draft)
+
+    def test_attribute_uses_independent_revision_and_preserves_method(self):
+        self.view.prepare("resize")
+        self.view.description = {"revision": "method"}
+        self.s.ask.return_value = "size"
+        self.worker.request.side_effect = [
+            {"ok": True, "description": {"revision": "attribute"}},
+            {"ok": False, "error": "Source changed."},
+        ]
+        self.view.read_attribute(self.s)
+        describe, read = [c.args[0] for c in self.worker.request.call_args_list]
+        self.assertEqual(
+            describe, {"op": "describe", "module": "builtins", "name": "getattr"}
+        )
+        self.assertEqual(read["revision"], "attribute")
+        self.assertEqual(read["approval"], "once")
+        self.assertEqual(self.view.description["revision"], "method")
+        self.assertEqual(self.view.method, "resize")
+
+    def test_no_unreviewed_fallback_on_unsupported_description(self):
+        self.worker.request.return_value = {
+            "ok": False,
+            "error": "Choose a supported workspace action.",
+        }
+        with patch("hug.tui.Screen") as screen:
+            self.view.open(self.s, "sample", self.view.symbol)
+            screen.assert_not_called()
+        self.s.dialog.assert_called_once()

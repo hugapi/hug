@@ -28,6 +28,8 @@ class TerminalObjects(unittest.TestCase):
         view.module = module
         view.symbol = {"name": name, "signature": "()"}
         view.prepare()
+        self.assertTrue(view.describe(self.screen, module=module, name=name))
+        view.base = view.description
         return view
 
     def test_browse_only_and_one_shot_are_separate(self):
@@ -49,6 +51,7 @@ class TerminalObjects(unittest.TestCase):
         view = Objects(workspace)
         view.module = "datetime"
         view.symbol = {"name": "date"}
+        view.base = {"revision": "reviewed"}
         view.prepare()
         for invalid in ["{}", "[1,", "[" * 2000]:
             self.screen.ask.return_value = invalid
@@ -189,6 +192,7 @@ class TerminalObjects(unittest.TestCase):
         self.assertIn("pear", str(view.result["preview"]))
         s.confirm_library.assert_called_once()
         view.clear(s, "revoke")
+        view.pick(s, True)
         view.run(s)
         self.assertEqual(s.confirm_library.call_count, 2)
 
