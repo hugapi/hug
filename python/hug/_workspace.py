@@ -43,7 +43,12 @@ def _save(message, response):
     ):
         return _error("Choose a filename that does not shadow an imported module.")
     try:
-        with Path(filename).open("x", encoding="utf-8", newline="\n") as output:
+        with os.fdopen(
+            os.open(filename, os.O_WRONLY | os.O_CREAT | os.O_EXCL, 0o600),
+            "w",
+            encoding="utf-8",
+            newline="\n",
+        ) as output:
             output.write(response["source"])
     except FileExistsError:
         return _error("File already exists. Choose a new filename.")

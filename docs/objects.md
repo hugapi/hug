@@ -63,7 +63,7 @@ In the graphical workspace, pause after resizing the image. Choose
 `resize_sample`. Keep the resized result and choose **Image mode, size and
 first pixel**. Under Inputs, find the resize value with default 160 and
 type `width`. Leave the other inputs blank. Choose **Preview function**.
-Check that the function uses `width` in the resize call and returns a tuple.
+Check that the function uses `width` in the resize call and returns a list. A color pixel becomes a list of channels. Grayscale keeps its integer.
 Choose **Save function** to create `app.py` in the launch folder.
 
 ```sh
@@ -96,7 +96,9 @@ Use `hug tui PIL.Image.new` for a terminal. Press **w** from a form.
 In Objects, **f** edits parameters, **r** reviews a call, **m** chooses a
 method, **i** selects a retained result and **b** binds an object to a
 parameter. Use **n** to name the next result. **h** shows history,
-**p** reviews Python and **e** exports it. **d** releases one binding,
+**p** reviews Python and **e** exports it. Press **u** to save a function.
+Choose a return value and format, name any inputs, then pick **Preview
+function**. Review the code before choosing a filename. **d** releases one binding,
 **t** revokes approvals and **x** resets the workspace. Press Esc during
 a busy call to stop the worker. This clears its objects and grants.
 

@@ -107,6 +107,29 @@ class FunctionExport(unittest.TestCase):
         self.assertIn("stop", self.request("function_options", False)["error"])
         self.assertEqual(Path("chosen.txt").read_text(), "second")
 
+    def test_terminal_cancel_review_and_export(self):
+        from unittest.mock import Mock
+
+        from hug._tui_objects import Objects
+
+        self.plan()
+        screen = Mock()
+        view = Objects(self.workspace)
+        screen.ask.side_effect = ["popular", "count"]
+        screen.choose.side_effect = [0, 0, 4, 0]
+        screen.dialog.return_value = False
+        view.function(screen)
+        self.assertFalse(Path("app.py").exists())
+        self.assertIn("def popular(count: int = 1):", screen.dialog.call_args.args[1])
+        screen.ask.side_effect = ["popular", "count", "app.py"]
+        screen.choose.side_effect = [0, 0, 4, 0]
+        screen.dialog.return_value = True
+        view.function(screen)
+        saved = Path("app.py")
+        self.assertEqual(saved.stat().st_mode & 0o777, 0o600)
+        self.assertIn("return top", saved.read_text())
+        self.assertIn("hug inspect app.py:popular", screen.message)
+
     def test_date_projection(self):
         self.request(
             "call",

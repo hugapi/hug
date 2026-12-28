@@ -525,6 +525,82 @@ class Objects:
             return
         s.message = "Saved Python. Review inputs and effects before running."
 
+    def function(self, s):
+        if not (reply := self.request(s, "function_options")):
+            return
+        options = reply["options"]
+        name = s.ask("Function name", "my_workflow", limit=80)
+        if not name:
+            return
+        labels = options["results"][::-1]
+        result = s.choose("Return after all steps", labels)
+        if result is None:
+            return
+        titles = {
+            "raw": "Original Python value",
+            "text": "Text",
+            "field": "Public field",
+            "image": "Image mode, size and first pixel",
+            "array": "Array as a list",
+            "items": "First 100 items",
+            "records": "Rows as records",
+            "columns": "Columns as lists",
+        }
+        formats = options["projections"]
+        index = s.choose("Return format", [titles.get(key, key) for key in formats])
+        if index is None:
+            return
+        projection = formats[index]
+        field = None
+        if projection == "field":
+            field = s.ask("Public field · reading it may run code", limit=80)
+            if not field:
+                return
+        parameters = {}
+        inputs = options["inputs"]
+        while inputs:
+            choices = [
+                f"{parameters.get(item['id'], 'Fixed')} · {item['label']} = {item['default']}"
+                for item in inputs
+            ]
+            choice = s.choose(
+                "Name inputs or keep values fixed", ["Preview function", *choices]
+            )
+            if choice is None:
+                return
+            if choice == 0:
+                break
+            key = inputs[choice - 1]["id"]
+            new = s.ask(
+                "Input name · blank to keep fixed", parameters.get(key, ""), limit=80
+            )
+            if new is not None:
+                if new.strip():
+                    parameters[key] = new.strip()
+                else:
+                    parameters.pop(key, None)
+        plan = {
+            "revision": options["revision"],
+            "name": name.strip(),
+            "result": labels[result],
+            "projection": projection,
+            "parameters": parameters,
+            "field": field,
+        }
+        if not (preview := self.request(s, "function_preview", **plan)):
+            return
+        if not s.dialog(
+            "Review function · each run repeats all steps",
+            preview["source"].splitlines(),
+            "Choose file",
+        ):
+            return
+        filename = s.ask("New .py file in launch folder", "app.py", limit=103)
+        if filename and self.request(
+            s, "save_function", **plan, filename=filename, digest=preview["digest"]
+        ):
+            s.message = f"Saved {filename}. Review with hug inspect {filename}:{plan['name']} --types"
+
     def render(self, s):
         def action(key, text, callback, *args):
             s.shortcut(key, text.split(" · ")[0], partial(callback, s, *args))
@@ -640,6 +716,7 @@ class Objects:
         action("h", "Operation history", self.history)
         action("p", "Review Python", self.source)
         action("e", "Export Python", self.source, True)
+        action("u", "Save as function", self.function)
         if self.result:
             action("d", "Release " + self.result["label"], self.clear, "release")
         action("t", "Revoke approvals", self.clear, "revoke")
