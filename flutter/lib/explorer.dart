@@ -1,0 +1,589 @@
+import 'dart:convert';
+
+import 'package:flutter/services.dart' show LogicalKeyboardKey;
+import 'package:material_ui/material_ui.dart';
+
+typedef ExplorerData = Map<String, dynamic>;
+
+class LibraryExplorer extends StatefulWidget {
+  const LibraryExplorer({
+    super.key,
+    required this.inventory,
+    required this.request,
+  });
+
+  final ExplorerData inventory;
+  final Future<ExplorerData> Function(ExplorerData) request;
+
+  @override
+  State<LibraryExplorer> createState() => _LibraryExplorerState();
+}
+
+class _LibraryExplorerState extends State<LibraryExplorer> {
+  final modules = TextEditingController();
+  final symbols = TextEditingController();
+  final arguments = <String, TextEditingController>{};
+  final detail = ScrollController();
+  late final catalog = (widget.inventory['modules'] as List? ?? [])
+      .cast<ExplorerData>();
+  late final packages = {
+    for (final item in catalog)
+      if ((item['name'] as String).contains('.'))
+        (item['name'] as String).split('.')..removeLast(),
+  }.map((parts) => parts.join('.')).toSet();
+  String package = '';
+  ExplorerData? module, symbol, output;
+  bool busy = false;
+  String? error;
+
+  @override
+  void initState() {
+    super.initState();
+    error = widget.inventory['error'];
+    final name = widget.inventory['module'] as String? ?? '';
+    if (name.isNotEmpty) {
+      _describe(name, initial: widget.inventory['symbol'] ?? '');
+    }
+  }
+
+  void _clear() {
+    for (final field in arguments.values) {
+      field.dispose();
+    }
+    arguments.clear();
+    symbol = output = null;
+    error = null;
+  }
+
+  @override
+  void dispose() {
+    modules.dispose();
+    symbols.dispose();
+    detail.dispose();
+    _clear();
+    super.dispose();
+  }
+
+  Future<ExplorerData> _send(ExplorerData message) async {
+    try {
+      return await widget.request(message);
+    } catch (_) {
+      return {
+        'error': 'Connection lost. Check the outcome before trying again.',
+      };
+    }
+  }
+
+  Future<void> _describe(String name, {String initial = ''}) async {
+    if (busy) return;
+    setState(() {
+      _clear();
+      symbols.clear();
+      module = null;
+      busy = true;
+    });
+    final reply = await _send({'action': 'describe', 'module': name});
+    if (!mounted) return;
+    setState(() {
+      busy = false;
+      if ((reply['error'] ?? '') != '') {
+        error = reply['error'];
+        return;
+      }
+      module = reply;
+      if (initial.isNotEmpty) {
+        final match = _symbols.where((s) => s['name'] == initial).firstOrNull;
+        if (match != null) {
+          _select(match);
+        } else {
+          error = 'No public symbol named $initial in $name.';
+        }
+      }
+    });
+  }
+
+  List<ExplorerData> get _symbols => (module?['symbols'] as List? ?? []).cast<ExplorerData>();
+  List<ExplorerData> get _parameters =>
+      (symbol?['parameters'] as List? ?? []).cast<ExplorerData>();
+
+  void _select(ExplorerData entry) {
+    _clear();
+    symbol = entry;
+    for (final p in _parameters) {
+      arguments[p['name']] = TextEditingController();
+    }
+    if (detail.hasClients) detail.jumpTo(0);
+  }
+
+  Future<void> _run() async {
+    if (busy || symbol == null || (symbol!['reason'] ?? '') != '') return;
+    FocusScope.of(context).unfocus();
+    setState(() {
+      output = null;
+      busy = true;
+    });
+    final reply = await _send({
+      'action': 'run',
+      'module': module!['name'],
+      'symbol': symbol!['name'],
+      'values': {
+        for (final p in _parameters)
+          if (p['required'] == true || arguments[p['name']]!.text.isNotEmpty)
+            p['name']: arguments[p['name']]!.text,
+      },
+    });
+    if (!mounted) return;
+    setState(() {
+      busy = false;
+      output = reply;
+    });
+    if (detail.hasClients) detail.jumpTo(0);
+  }
+
+  void _back() {
+    if (busy) return;
+    setState(() {
+      if (symbol == null) {
+        if (module == null) {
+          package = (package.split('.')..removeLast()).join('.');
+        }
+        module = null;
+      }
+      _clear();
+    });
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final theme = Theme.of(context);
+    final back = symbol != null || module != null || package.isNotEmpty;
+    return CallbackShortcuts(
+      bindings: {
+        if (back) const SingleActivator(LogicalKeyboardKey.escape): _back,
+      },
+      child: Column(
+        children: [
+          Material(
+            color: theme.colorScheme.surface,
+            child: Padding(
+              padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 10),
+              child: Row(
+                children: [
+                  if (back)
+                    IconButton(
+                      onPressed: busy ? null : _back,
+                      tooltip: 'Back',
+                      icon: const Icon(Icons.arrow_back),
+                    )
+                  else
+                    Icon(
+                      Icons.local_library_outlined,
+                      color: theme.colorScheme.primary,
+                    ),
+                  const SizedBox(width: 12),
+                  Expanded(
+                    child: Text(
+                      'Python standard library',
+                      style: theme.textTheme.titleLarge,
+                    ),
+                  ),
+                  if (module != null)
+                    TextButton.icon(
+                      onPressed: busy
+                          ? null
+                          : () => setState(() {
+                              _clear();
+                              module = null;
+                              modules.clear();
+                              package = '';
+                            }),
+                      icon: const Icon(Icons.apps),
+                      label: const Text('Modules'),
+                    ),
+                ],
+              ),
+            ),
+          ),
+          if (busy)
+            const LinearProgressIndicator()
+          else
+            const Divider(height: 4),
+          if (error != null && error!.isNotEmpty) _notice(error!, true),
+          Expanded(
+            child: LayoutBuilder(
+              builder: (context, box) {
+                final wide = box.maxWidth >= 1050;
+                final split = box.maxWidth >= 700;
+                final showModules = module == null || wide;
+                final showSymbols = module != null && (symbol == null || split);
+                return Row(
+                  crossAxisAlignment: CrossAxisAlignment.stretch,
+                  children: [
+                    if (showModules)
+                      SizedBox(
+                        width: split ? (wide ? 270 : 290) : box.maxWidth,
+                        child: _index(true),
+                      ),
+                    if (showModules && split) const VerticalDivider(width: 1),
+                    if (showSymbols)
+                      SizedBox(
+                        width: split ? 280 : box.maxWidth,
+                        child: _index(false),
+                      ),
+                    if (showSymbols && split) const VerticalDivider(width: 1),
+                    if (symbol != null || split) Expanded(child: _detail()),
+                  ],
+                );
+              },
+            ),
+          ),
+        ],
+      ),
+    );
+  }
+
+  Widget _index(bool library) {
+    final controller = library ? modules : symbols;
+    final query = controller.text.trim().toLowerCase();
+    final prefix = package.isEmpty ? '' : '$package.';
+    final items = [
+      for (final entry in library ? catalog : _symbols)
+        if (query.isEmpty && library
+            ? (entry['name'] as String).startsWith(prefix) &&
+                  !(entry['name'] as String)
+                      .substring(prefix.length)
+                      .contains('.')
+            : (entry['name'] as String).toLowerCase().contains(query))
+          entry,
+    ];
+    if (query.isNotEmpty) {
+      int rank(String name) => name == query
+          ? 0
+          : name.startsWith(query)
+          ? 1
+          : 2;
+      items.sort((a, b) {
+        final x = (a['name'] as String).toLowerCase();
+        final y = (b['name'] as String).toLowerCase();
+        return rank(x).compareTo(rank(y)) != 0
+            ? rank(x).compareTo(rank(y))
+            : x.compareTo(y);
+      });
+    }
+    void choose(ExplorerData item) {
+      if (busy) return;
+      if (library) {
+        if (item['available'] == false) {
+          setState(() => error = item['reason']);
+        } else {
+          _describe(item['name']);
+        }
+      } else {
+        setState(() => _select(item));
+      }
+    }
+
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.stretch,
+      children: [
+        Padding(
+          padding: const EdgeInsets.fromLTRB(14, 16, 14, 8),
+          child: TextField(
+            autofocus: library && module == null,
+            controller: controller,
+            decoration: InputDecoration(
+              labelText: library ? 'Search modules' : 'Search symbols',
+              prefixIcon: const Icon(Icons.search),
+              suffixIcon: controller.text.isEmpty
+                  ? null
+                  : IconButton(
+                      tooltip: 'Clear search',
+                      icon: const Icon(Icons.close),
+                      onPressed: () => setState(controller.clear),
+                    ),
+            ),
+            onChanged: (_) => setState(() {}),
+            onSubmitted: (_) {
+              if (items.isNotEmpty) choose(items.first);
+            },
+          ),
+        ),
+        if (library && package.isNotEmpty)
+          TextButton.icon(
+            onPressed: busy
+                ? null
+                : () => setState(() {
+                    package = '';
+                    modules.clear();
+                  }),
+            icon: const Icon(Icons.folder_open),
+            label: Text('All modules / $package'),
+          ),
+        Padding(
+          padding: const EdgeInsets.symmetric(horizontal: 18, vertical: 8),
+          child: Text(
+            library
+                ? '${items.length} modules'
+                : "${module!['name']}  ·  ${items.length} symbols",
+            style: Theme.of(context).textTheme.labelLarge,
+          ),
+        ),
+        Expanded(
+          child: items.isEmpty
+              ? const Center(child: Text('No matches'))
+              : ListView.builder(
+                  primary: false,
+                  key: ValueKey((library, query, package, module?['name'])),
+                  itemCount: items.length,
+                  itemBuilder: (context, i) {
+                    final item = items[i];
+                    final name = item['name'] as String;
+                    final unavailable = item['available'] == false;
+                    return ListTile(
+                      selected: (library ? module : symbol)?['name'] == name,
+                      selectedTileColor: Theme.of(context)
+                          .colorScheme
+                          .secondaryContainer,
+                      title: Text(name),
+                      subtitle: Text(
+                        unavailable ? 'Unavailable' : item['kind'] ?? '',
+                      ),
+                      trailing: library && packages.contains(name)
+                          ? IconButton(
+                              tooltip: 'Browse $name submodules',
+                              icon: const Icon(Icons.folder_open),
+                              onPressed: busy
+                                  ? null
+                                  : () => setState(() {
+                                      package = name;
+                                      modules.clear();
+                                      module = null;
+                                      _clear();
+                                    }),
+                            )
+                          : null,
+                      onTap: busy ? null : () => choose(item),
+                    );
+                  },
+                ),
+        ),
+      ],
+    );
+  }
+
+  Widget _notice(String text, bool error) {
+    final colors = Theme.of(context).colorScheme;
+    return Semantics(
+      liveRegion: true,
+      child: Container(
+        width: double.infinity,
+        padding: const EdgeInsets.all(16),
+        color: error ? colors.errorContainer : colors.secondaryContainer,
+        child: SelectableText(
+          text,
+          style: TextStyle(
+            color: error
+                ? colors.onErrorContainer
+                : colors.onSecondaryContainer,
+          ),
+        ),
+      ),
+    );
+  }
+
+  Widget _field(ExplorerData p) {
+    final name = p['name'] as String;
+    final field = arguments[name]!;
+    final control = p['control'];
+    final hint = [
+      if ((p['annotation'] ?? '') != '') p['annotation'],
+      if (p['required'] != true) 'Default ${p['default']}',
+      if (control == 'json') 'Enter JSON',
+      if (control == 'auto') 'JSON or plain text',
+    ].join('  ·  ');
+    final decoration = InputDecoration(
+      labelText: name,
+      helperText: hint.isEmpty ? null : hint,
+      helperMaxLines: 4,
+    );
+    if (control == 'boolean') {
+      return DropdownButtonFormField<String>(
+        key: ValueKey((symbol!['name'], name)),
+        decoration: decoration,
+        initialValue: field.text,
+        items: [
+          DropdownMenuItem(
+            value: '',
+            child: Text(
+              p['required'] == true ? 'Choose a value' : 'Use default',
+            ),
+          ),
+          const DropdownMenuItem(value: 'true', child: Text('True')),
+          const DropdownMenuItem(value: 'false', child: Text('False')),
+        ],
+        onChanged: busy ? null : (value) => field.text = value!,
+      );
+    }
+    return TextField(
+      controller: field,
+      readOnly: busy,
+      decoration: decoration,
+      keyboardType: switch (control) {
+        'integer' || 'number' => TextInputType.numberWithOptions(
+          signed: true,
+          decimal: control == 'number',
+        ),
+        _ => TextInputType.multiline,
+      },
+      minLines: control == 'json' ? 2 : 1,
+      maxLines: control == 'json' || control == 'auto' || control == 'text'
+          ? 6
+          : 1,
+    );
+  }
+
+  Widget _result(ExplorerData reply) {
+    if ((reply['error'] ?? '') != '') return _notice(reply['error'], true);
+    final result = reply['result'];
+    final text = result is List || result is Map
+        ? const JsonEncoder.withIndent('  ').convert(result)
+        : reply['display'] ?? '$result';
+    return _notice(
+      "Result${reply['truncated'] == true ? ' (truncated)' : ''}\n$text",
+      false,
+    );
+  }
+
+  Widget _detail() {
+    final theme = Theme.of(context);
+    final type = theme.textTheme;
+    final current = symbol ?? module;
+    if (current == null) {
+      return Center(
+        child: SingleChildScrollView(
+          child: Padding(
+            padding: const EdgeInsets.all(32),
+            child: ConstrainedBox(
+              constraints: const BoxConstraints(maxWidth: 460),
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                mainAxisSize: MainAxisSize.min,
+                children: [
+                  Icon(
+                    Icons.local_library_outlined,
+                    size: 44,
+                    color: theme.colorScheme.primary,
+                  ),
+                  const SizedBox(height: 20),
+                  Text('Explore Python', style: type.headlineMedium),
+                  const SizedBox(height: 12),
+                  Text(
+                    'Choose a module to read its documentation and inspect its functions, classes and constants.',
+                    style: type.titleMedium,
+                  ),
+                  const SizedBox(height: 24),
+                  const Text(
+                    'Browsing uses static descriptions. Only Run imports a module and calls Python.',
+                  ),
+                ],
+              ),
+            ),
+          ),
+        ),
+      );
+    }
+    final name = module!['name'];
+    final info = catalog.where((item) => item['name'] == name).firstOrNull;
+    final doc = current['doc'] as String? ?? '';
+    final reason = current['reason'] as String? ?? '';
+    return Material(
+      color: theme.colorScheme.surface,
+      child: SingleChildScrollView(
+        controller: detail,
+        padding: const EdgeInsets.all(22),
+        child: Align(
+          alignment: Alignment.topLeft,
+          child: ConstrainedBox(
+            constraints: const BoxConstraints(maxWidth: 760),
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.stretch,
+              children: [
+                Text(
+                  [
+                        if (symbol != null) current['kind'],
+                        if (symbol == null) info?['kind'],
+                        current['source'],
+                      ]
+                      .whereType<String>()
+                      .where((s) => s.isNotEmpty)
+                      .join('  ·  '),
+                  style: type.labelLarge?.copyWith(
+                    color: theme.colorScheme.primary,
+                  ),
+                ),
+                const SizedBox(height: 6),
+                SelectableText(
+                  symbol == null ? name : "$name.${current['name']}",
+                  style: type.headlineSmall,
+                ),
+                if (output != null) ...[
+                  const SizedBox(height: 12),
+                  _result(output!),
+                ],
+                if ((current['signature'] ?? '') != '') ...[
+                  const SizedBox(height: 12),
+                  SelectableText(current['signature'], style: type.titleMedium),
+                ],
+                if (doc.isNotEmpty) ...[
+                  const SizedBox(height: 10),
+                  if (doc.length > 240)
+                    ExpansionTile(
+                      key: ValueKey((name, current['name'])),
+                      tilePadding: EdgeInsets.zero,
+                      title: Text(
+                        doc.split('\n').first,
+                        maxLines: 2,
+                        overflow: TextOverflow.ellipsis,
+                      ),
+                      children: [SelectableText(doc)],
+                    )
+                  else
+                    SelectableText(doc),
+                ],
+                if (reason.isNotEmpty) ...[
+                  const SizedBox(height: 16),
+                  _notice(reason, true),
+                ] else if (symbol != null) ...[
+                  for (final parameter in _parameters) ...[
+                    const SizedBox(height: 20),
+                    _field(parameter),
+                  ],
+                  const SizedBox(height: 20),
+                  const Text(
+                    'Run imports this module and executes Python on your computer. Only run code you trust.',
+                  ),
+                  const SizedBox(height: 12),
+                  Align(
+                    alignment: Alignment.centerLeft,
+                    child: FilledButton.icon(
+                      onPressed: busy ? null : _run,
+                      icon: const Icon(Icons.play_arrow),
+                      label: const Text('Run'),
+                    ),
+                  ),
+                ],
+                if ((info?['origin'] ?? '') != '') ...[
+                  const SizedBox(height: 24),
+                  SelectableText(
+                    "Origin  ·  ${info!['origin']}",
+                    style: type.bodySmall,
+                  ),
+                ],
+              ],
+            ),
+          ),
+        ),
+      ),
+    );
+  }
+}
