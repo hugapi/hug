@@ -190,6 +190,9 @@ void main() {
       await tap(tester, 'Run once');
       final fields = find.byType(TextField);
       await tester.enterText(fields.first, 'PIL.Image.blend');
+      await tester.enterText(fields.at(1), '[1e9999]');
+      await tap(tester, 'Review and run');
+      expect(find.text('Use finite JSON numbers.'), findsOneWidget);
       await tester.enterText(fields.at(1), 'invalid');
       await tap(tester, 'Review and run');
       expect(find.textContaining('Use a JSON list'), findsOneWidget);

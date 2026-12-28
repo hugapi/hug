@@ -30,6 +30,7 @@ def _preview(current, message):
     conversion = message.get("conversion", "")
     options = {
         "": {},
+        "raw": {"result": "raw"},
         "size": {"field": "size"},
         "mode": {"field": "mode"},
         "array": {"result": "array"},

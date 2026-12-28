@@ -67,11 +67,64 @@ For another example, open **Try collections.Counter**, run it and choose
 fields copied from the constructor. Run creates a fresh instance for the
 method. You can also switch from a constructor to a property such as
 `PurePath.suffix` and back. Check the visible constructor values each
-time. No object is held across calls. A truncated result is labeled.
+time. The ordinary Run button keeps no object across calls. A truncated
+result is labeled.
 **Inspect result** expands lists and mappings by index or key. The full
 display supplied by Python remains below it, including large integers.
 
-### Reuse displayed text
+## Work with live objects
+
+From **Modules**, choose **Switch libraries** to search installed packages
+by distribution or import name. For example, search for Pillow and open
+PIL. Selecting a package reads its static catalog. Switching libraries
+clears the catalog history and leaves live objects in the same local session.
+
+For a direct trial, install Pillow alongside the matched wheels and start
+in an empty folder with `hug ui PIL.Image.new` or `hug web PIL.Image.new`.
+Choose **Objects** (the layers icon on narrow screens). This opens a
+separate, trusted Python workspace. Browsing a selected declaration does
+not approve any calls. Review even a familiar name before approving it.
+Imports, calls and attribute reads run with your own local permissions.
+
+1. Check the RGB example, name the result `image`, choose **Review and run**
+   and **Run once**. The preview shows 640 × 480 and the image mode.
+2. Select **resize**, keep `[[160, 120]]` and name the result `small`.
+   Approve once, then choose **convert** with `["L"]` to see grayscale.
+3. Select the original `image` to inspect it again. For a mutation, choose
+   **paste**, then **Find matching objects**. Use `small` for `im`.
+   Check keyword names and positional order yourself. Suggestions use
+   simple annotations and do not guarantee compatibility. **Append object**
+   adds a positional reference after the literal inputs.
+4. Approve the mutation. A method returning `None` leaves the original
+   binding available. Select it again for an updated preview. Use **Read a
+   field** for a deliberate one-time lookup, such as `size`.
+5. Check **Manage session → Operation history**, then **Export Python**.
+   Review the inputs, package dependencies and effects before copying.
+   Save the text as `trial.py` and run it with the same Python packages.
+   Known consequential operations require manual review before replay.
+   A failed operation can leave objects changed and prevent export.
+
+A session grant can cover later calls to the same operation with different
+inputs. Choose **Use prior approval** to request this explicitly. Choose
+**Revoke approvals** to forget grants. **Release** drops a single binding.
+**Reset workspace** discards all objects and history. Browser tabs using
+one private launch link share that session. Keep the link private and
+stop the local server when finished. Browser **Stop** interrupts the worker
+and discards all its objects. The native pipe waits for completion or the
+worker timeout. Neither action rolls back existing effects.
+
+## Adapt a callable
+
+Return to the declaration and choose **Adapt as Python**. For
+`PIL.Image.new`, expose only required inputs and choose **Image dimensions**.
+Preview the Python and check the JSON decoding and return expression.
+**Edit choices** returns to the form. Back leaves without writing.
+**Save new file** creates `PIL_Image_new.py` in the launch folder after
+checking the draft again. Existing files are refused. Edit the saved file
+normally or use `hug design PIL_Image_new.py:new` with Studio installed.
+For a custom path, use `hug adapt` with `--output`.
+
+## Reuse displayed text
 
 After running `PurePath.suffix` on the path in the starter example, choose
 **Keep result text** to keep `.csv` in memory in this window. Open

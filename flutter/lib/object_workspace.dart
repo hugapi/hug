@@ -309,9 +309,17 @@ class _WorkspaceState extends State<_ObjectWorkspace> {
       return;
     }
     Object? positional, named;
+    late String literalArgs, literalKeywords;
     try {
       positional = jsonDecode(args.text);
       named = jsonDecode(kwargs.text);
+      // Display the parsed literals that will cross the transport, including
+      // any normalization of numbers by the browser.
+      literalArgs = jsonEncode(positional);
+      literalKeywords = jsonEncode(named);
+    } on JsonUnsupportedObjectError {
+      setState(() => error = 'Use finite JSON numbers.');
+      return;
     } on FormatException {
       // Keep both fields for correction.
     }
@@ -344,7 +352,7 @@ class _WorkspaceState extends State<_ObjectWorkspace> {
             ),
             if (method != null) Text("Receiver · ${result!['type']}"),
             SelectableText(
-              'Arguments · ${jsonEncode(positional)}\nKeywords · ${jsonEncode(named)}',
+              'Arguments · $literalArgs\nKeywords · $literalKeywords',
             ),
             for (final entry in namedObjects.entries)
               Text(

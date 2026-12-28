@@ -18,6 +18,7 @@ class _Adaptation extends StatefulWidget {
 class _AdaptationState extends State<_Adaptation> {
   static const choices = {
     '': 'Generated default',
+    'raw': 'Keep the original result',
     'size': 'Image dimensions · .size',
     'mode': 'Image mode · .mode',
     'columns': 'Table columns · to_dict',
@@ -59,13 +60,14 @@ class _AdaptationState extends State<_Adaptation> {
       busy = false;
       if (response['error'] case String message) {
         error = message;
-        preview = null;
+        if (!save) preview = null;
       } else if (save) {
         saved = "${response['saved']}:${response['function']}";
       } else {
         preview = response;
       }
     });
+    if (error == null) return;
     WidgetsBinding.instance.addPostFrameCallback((_) {
       if (output.currentContext case final BuildContext anchor) {
         Scrollable.ensureVisible(anchor);
@@ -195,11 +197,16 @@ class _AdaptationState extends State<_Adaptation> {
                           TextButton(
                             onPressed: busy
                                 ? null
-                                : () => setState(() => preview = null),
+                                : () => setState(() {
+                                    preview = null;
+                                    error = null;
+                                  }),
                             child: const Text('Edit choices'),
                           ),
                           FilledButton(
-                            onPressed: busy ? null : () => _submit(save: true),
+                            onPressed: busy || error != null
+                                ? null
+                                : () => _submit(save: true),
                             child: const Text('Save new file'),
                           ),
                         ],
