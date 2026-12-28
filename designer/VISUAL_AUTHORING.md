@@ -3,9 +3,11 @@
 Track [the accepted HOPE 333](https://github.com/hugapi/HOPE/blob/4e39262701be933871932fb598d8f0658788728e/all/HOPE-333--Visual-Application-Authoring.md)
 and [HOPE 333 at the roadmap pin](https://github.com/hugapi/HOPE/blob/3b923e53bf6c82d91608b4685cf368fe9fcf6aca/all/HOPE-333--Visual-Application-Authoring.md)
 including its workshop review, against [the studio milestone](../STUDIO_GOAL.md)
-at 74d7e641. **The milestone remains open.** Each check covers only the named
-workflow and test environment. Unchecked items include controls
-that still need an installed round trip. Use disposable projects and
+at 74d7e641. **The private HOPE 333 acceptance run passed on Linux x86-64 and
+Chromium through build ef.** Each check covers only the named workflow
+and test environment. The paired development build is separate from
+the active beta. The later persistence and modeling milestones have
+their own remaining gates. Use disposable projects and
 fictional data. Leave personal files, existing sessions and the active
 beta installation untouched during these checks.
 
@@ -39,7 +41,7 @@ generates the timestamp. The exclusion changes this layout only. Opening
 ## Keep a new collection on this computer
 
 In an **empty disposable folder** run `hug design .` or `hug design --web .`
-with development build az. Choose **Blank canvas → Add collection**,
+with the paired development build. Choose **Blank canvas → Add collection**,
 name the record **Activity**, keep the generated timestamp and select
 **Keep records in SQLite**. Choose **Open canvas**. Select **Activities
 Result** to change the table or cards. **Review changes** shows the
@@ -204,7 +206,7 @@ snapshot. If that read fails, retry the read without submitting again.
 Disconnecting can restore an inferred relationship. Check the review
 before saving.
 
-## Acceptance checklist through build cy
+## Acceptance checklist through build ef
 
 ### Code first
 
@@ -353,11 +355,11 @@ before saving.
   independent presentation and the same authorized read.
 - [x] Promote a composed writer and reader together, preserving supported
   connections and overrides. Explain any unrepresentable choices before save.
-- [ ] Extend project and package picker membership with reviewed exclusions,
+- [x] Extend project and package picker membership with reviewed exclusions,
   curated selections and restoration. Keep direct function selection and
   authority separate. Check aliases, duplicate module names, new modules
   and an excluded writer's effect on automatic reads.
-- [ ] Trace each inherited value from project through package, module,
+- [x] Trace each inherited value from project through package, module,
   page, nested placement and target. Check ties, authored precedence,
   parent edits and individual resets. Verify intentional differences in
   content, membership, arrangement, controls, results and style.
@@ -430,7 +432,7 @@ before saving.
   and content, then open the whole module without a placement target.
 - [x] Block a changed sibling import for an explicitly selected Python
   file across all four pairings. Check draft guidance on both editors.
-- [ ] Run each exact project, package, module, page, route, group, section,
+- [x] Run each exact project, package, module, page, route, group, section,
   component, function, field, action and result context across the four
   editor and app host pairings. Verify parameters, dependencies, identity,
   credentials and refusal of unresolved or unsaved contexts.
@@ -439,7 +441,7 @@ before saving.
 - [x] Verify exact focus for the children of shared display and table sections,
   including recovery after their structure changes. Repeat approved nested
   project picker activation on both hosts with unrelated import sentinels.
-- [ ] Review the complete milestone independently. No public release or external trial.
+- [x] Review the complete milestone independently. No public release or external trial.
 
 ## Interaction decisions
 
@@ -2827,9 +2829,9 @@ protocol 28. Studio analysis, 462 widgets, 296 Rust checks, Clippy and
   The general function listing omitted the generated timestamp. Copy now
   checks columns against the saved visual projection, including a regression
   rejecting a private field.
-- This path covers one explicit unfiltered root pair with literal headings
+- At dx this path covered one explicit unfiltered root pair with literal headings
   and text. A passive reader, nested tools, result styling, filters and
-  prefill remain unsupported for copying. Keep the original interface when
+  prefill were outside that trial. See ed and ee for the expanded path. Keep the original interface when
   that translation would lose meaning. The inheritance and page style
   rehearsals also passed on this build.
 
@@ -2883,5 +2885,149 @@ A mismatched control, key or provider cannot authorize a new target.
 - `flutter/rehearse_shared_child_native.py STUDIO --chromium EXECUTABLE`
   verified the two headings and table from native studio into each of
   Linux and Chromium. One read for each table page, none on display
-  pages and no write. Browser studio to desktop for these new children
-  remains part of the broader pairing gate.
+  pages and no write. The reverse trial, `flutter/rehearse_shared_child_cross.py`,
+  opened the first heading, table and second usage at 0.1.0, 0.1.1 and
+  0.2.0 from browser studio in private Linux windows. Only table pages
+  read data and none submitted an action.
+
+
+### ea through ec · Preserving a control's identity through layout changes
+
+In two nested uses of the same handler, only the second form had a
+narrow override. Chromium input heights changed from 54 to 66 pixels
+for the selected use and stayed at 54 for the other. Reordering retained
+the choice by explicit key. The independent Linux app retained a 189 px
+first card and changed the second from 197 to 220 px. Linux measurements
+used the private XWayland window when accessibility bounds timed out.
+
+An intermediate build let a keyed accent supersede the site's authored
+accent. Build ec (`7222cb04`, studio wheel `3bef993e`, core `346a232b`,
+renderer `0e75bd07`) puts explicit site choices last and explains the
+source in the inspector. A missing choice still inherits. Shared,
+guarded and ambiguous placements remain outside the direct key editor.
+An unmatched saved rule produces a warning.
+
+- `flutter/rehearse_page_styles.py STUDIO --app-launcher APP` verified
+  the source trace, exact reversal, reset and independent Chromium app.
+  `flutter/rehearse_keyed_styles_native.py STUDIO` verified a private
+  Linux editor save, undo, redo, reopen and stale refusal without imports.
+- `flutter/rehearse_module_choices.py STUDIO` verified package exclusion
+  and byte-exact reset, curated reopening, new module handling, restricted
+  search and one approved launch. Picker membership leaves direct launch
+  and the underlying Python permissions unchanged.
+- Build ec passed 466 widget checks, analysis and 14 installed host tests.
+  The explicit system font case is a separate follow-up.
+
+### ed and ee · Copying a responsive activity journal to a page
+
+The initial inferred layout still needs no page or changes to Python.
+[Copy a connected pair](docs/adaptive.md#copy-a-connected-form-and-table-into-a-public-page)
+only when a public route is wanted. Read the invocation and column
+disclosures. A passive list can be displayed without calling a function.
+The new authored page calls it on opening and after success and displays
+the beginning of the list. The source stays independent.
+
+Linux x86-64 private development pair, protocol 28. Studio ed `cb5ab957`
+(wheel `46d0322d`) and ee `f31fea01` (wheel `1ec68649`) used the same
+core `6539209b` and renderer `b955fe05`. The standalone trial environment
+contained no studio package. No owner installation or installer changes.
+The ee build passed 315 Rust tests, Clippy, 468 Flutter tests, analysis
+and 14 installed web host tests. The matching runtime with the installed
+clients passed 16 visual and five navigation checks.
+
+- `rehearse_promote_native.py` on private KWin and
+  `rehearse_promote_views.py` in Chromium copied the fictional list
+  pair, including reviewed reader effects, independent settings,
+  exact two-file undo and redo, and inert reopening. The Linux trial
+  used nested rows and columns and preserved CRLF. Closing studio
+  and starting the app independently produced one initial read, one
+  write and one refresh on each host. No more calls on resize. The
+  Linux draft survived 390, 1100, 599 and 600 logical pixels.
+- The Chromium trial selected the table in Compare page sizes. Each
+  pane identified its own rule and the copied scope. Reset removed
+  only the two view assignments. Undo, redo and a second undo restored
+  the exact bytes. Reordering the declared columns or enabling row
+  editing requires reset first. Custom commented assignments need
+  manual review. The grouped save verifies each file and supports
+  recovery after interruptions. It cannot atomically rename two files.
+- `rehearse_keyed_cascade.py` followed project, package, module, page
+  and nested form, including the phone rule. Changing page scale from
+  130% to 90% reduced wide input height from 61 to 54 px. The phone
+  stayed at 66 px until resetting its override, then measured 54.
+  The independent browser app retained an unsent draft across the
+  breakpoint. `rehearse_page_styles.py` also passed on ee.
+- `rehearse_visual.py` completed automated Chromium startup in 1.61 s
+  and the inferred canvas edit through save in 11.25 s. No human timing
+  claim. The blank-folder rehearsal initially expected an unrelated
+  layout comment in the diff. Its revised assertion checks the comment
+  stays out of review and remains on disk. The run passed creation,
+  stale refusal, a disposable editor jump, implementation, reopen,
+  correction and the separate activity application.
+- The refresh and website rehearsals passed on both hosts. Retrying
+  the failed refresh called only the reader. The website trial rejected
+  external loads and exercised the HTML routes without scripts or styles.
+
+### Installed Run coverage in ee
+
+From `designer/flutter`, run the `rehearse_NAME.py` scripts below with
+the installed studio launcher. Add `--chromium EXECUTABLE` to the
+native and cross-host drivers. They use private KWin sessions and
+Chromium. Both renderers ran from each editor. These are representative
+saved contexts, not every possible user program.
+
+- `module_choices`, `module_choices_cross`, `module_choices_native` covered
+  the project and package with colliding names, scoped search, cancellation
+  before import, per-module approval and exact undo.
+- `focus`, `group_focus`, `run_context`, `cross_run` and
+  `adaptive_run_native` covered the enclosing module, matching groups,
+  changed imports, form, field, action, scalar result and automatic table.
+- `page_focus`, `page_run_native`, `section_focus`, `section_focus_native`,
+  `shared_child`, `shared_child_cross` and `shared_child_native` covered
+  nested components and sections, authenticated retry and no submission
+  on focus. `numeric_focus` and `numeric_focus_native` exercised explicit
+  numeric input for a single public route with opaque sibling content.
+  Computed and unverified destinations remain unavailable.
+
+
+### ef · Independent review and final installed regression
+
+Independent review identified incompatible table edits, missing mapping
+provenance in the page preview, a missing standalone desktop run after
+copying and a stale Undo path. The reviewer signed off the scoped
+Linux and Chromium matrix after the fixes. The parent run separately
+checked the installed regression.
+
+- `flutter/rehearse_stale_table.py STUDIO` reproduced the defect on ee.
+  Reorder a nested page's columns and review Undo. Add a new project
+  layout mapping for the new order, then approve the old Undo. Build
+  ef refused it, showed the reason and kept both files intact without
+  importing the module. The same layout check applies to Redo and row
+  correction. A nested module and project file have different directories.
+  This checks the layout immediately before commit, without locking out
+  an external editor after that check.
+- Studio `221d77b9` (wheel `106ef5a1`) used the unchanged ee Flutter
+  clients and same core and renderer. 316 Rust tests, formatting, Clippy
+  and 14 installed web host checks passed. The 468 Flutter tests and
+  analyzer ran on the matching ee client sources. The installed ef
+  pair repeated both promoted-page exercises, the original activities
+  layout, blank-folder implementation and table events with failed
+  refresh, read-only retry and independent unrelated writers.
+- No physical phone, macOS or Windows signoff. Phone and tablet panes
+  simulate viewports. No live cloud services, publication or external
+  participants. The active private beta, laptop kit and rollback slots
+  were not replaced for this trial.
+
+To reproduce against the disposable development install, set `trial` to
+the directory containing `start` and `app-only`. Use a fresh copy of
+`flutter/fixtures/activities.py` or an empty folder. Run one command
+at a time, closing the previous host first.
+
+```sh
+"$trial/start" hug design .
+"$trial/start" hug design --web .
+"$trial/app-only" hug ui activities.py
+"$trial/app-only" hug web activities.py
+```
+
+For the optional copied public page, use `app.py` in the last two
+commands. Neither standalone command requires the editor package.

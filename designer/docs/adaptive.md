@@ -81,9 +81,11 @@ second view before changing to an incompatible presentation.
 
 The inferred app already works on its own. Use this step when you want
 a separate Python page with a route. Start with a single root module,
-a writer and one unfiltered list reader connected by an explicit
-`hug.refresh`. A passive preview of a Python list does not grant
-permission to call its reader.
+a writer and one unfiltered list reader. The module may link them
+through `hug.refresh` or use a list that studio recognizes as a passive
+snapshot. For a passive list, the new page changes behavior. It calls the
+reader on opening and after each successful submission, and starts at the
+beginning of the returned list. Review the function's effects first.
 
 1. Open the folder in studio. Leave just the form and table visible.
    If their positions are automatic, choose **Pin form and table**.
@@ -93,19 +95,28 @@ permission to call its reader.
    can submit, which reader runs on opening and after success, and the
    exact columns it exposes. Choose **Set up page** to continue.
 3. Check the new file name, route, inputs, public results and refresh
-   connection under **Review Python**. Cancel or approve the exact diff.
-   Reopen the page to inspect the generated controls. Use **Undo** to
-   remove the file or **Redo** to recreate it after review.
+   connection under **Review Python**. When the table has a saved view,
+   check the new section in `hug.layout.toml` too. Cancel or approve the
+   exact diff. **Undo** and **Redo** cover both files together.
 4. Close studio. Run `hug ui app.py` or `hug web app.py` if you kept
    that filename. The new page imports the existing functions. Editing
    either layout later does not update the other one.
 
 The new page preserves a saved button caption, clear and focus settings,
-literal headings and paragraphs, and the success connection. It uses a
-20-row table and default field presentation. Keep the original layout
-for filtered or paged readers, custom result views, confirmation, prefill,
-private providers, or nested tool placements. Review access in Python
-before making the new route available to anyone.
+literal headings, paragraphs, plain rows and columns, and the success
+connection. It uses a 20-row table and default field presentation. Flutter
+also keeps shared, narrow and wide automatic, table or card settings with
+their field order, title and subtitle. HTML keeps the table. **All public
+columns are still exposed**, including any omitted from a card.
+
+To trace a saved view, open **Compare page sizes**, select the table under
+**Select layer** and open the style sources for each preview. To change
+column order or add row editing, first choose **Reset table view** and
+review the settings removal. This leaves the original module intact.
+
+Keep the inferred layout for filtered or paged readers, custom result
+views, styled containers, confirmation, prefill or private providers.
+Review access in Python before making the new route available to anyone.
 
 ## Follow the layout through a package
 
