@@ -4954,7 +4954,8 @@
     "category": "normative",
     "description": "Review and save the selected function on both narrow and wide forms.",
     "source": [
-      "flutter/lib/object_workspace.dart"
+      "flutter/lib/object_workspace.dart",
+      "flutter/lib/workflow_function.dart"
     ],
     "suite": "flutter",
     "tests": [
@@ -5125,7 +5126,7 @@
     "section": "Open the application",
     "area": "Bridge",
     "category": "normative",
-    "description": "Search only picker-visible modules, inspect a static form and refresh it after edits. Reject excluded targets and caller-supplied commands.",
+    "description": "Search picker-visible modules and display only checked public example inputs without importing. Reject excluded targets and caller-supplied commands.",
     "source": [
       "python/hug/_launcher.py",
       "python/hug/_flutter_explorer.py"
@@ -5133,7 +5134,8 @@
     "suite": "installed",
     "tests": [
       "flutter/test_launcher.py::LauncherTests.test_project_search_to_static_form_and_refresh",
-      "flutter/test_launcher.py::LauncherTests.test_picker_exclusions_and_no_caller_commands"
+      "flutter/test_launcher.py::LauncherTests.test_picker_exclusions_and_no_caller_commands",
+      "flutter/test_launcher.py::LauncherTests.test_preview_uses_only_checked_example_inputs"
     ],
     "gap": ""
   },
@@ -5253,7 +5255,7 @@
     "section": "Open the application",
     "area": "Flutter",
     "category": "normative",
-    "description": "Search from the keyboard and recheck the current preview before copying a command. Block stale or unavailable selections.",
+    "description": "Focus search by keyboard and inspect example inputs without calling the app. Recheck the preview before copying a command and block stale or unavailable selections.",
     "source": [
       "flutter/lib/launcher.dart"
     ],
@@ -5314,6 +5316,82 @@
       "tests/test_household_clock.py::ClockTests.test_local_calendar"
     ],
     "gap": "Requires local time zone switching. The test uses explicit transition rules, not a system zone database."
+  },
+  {
+    "id": "336-function",
+    "hope": "336",
+    "section": "Interaction contract",
+    "area": "Terminal",
+    "category": "normative",
+    "description": "Cancel the terminal function preview without writing. After review, save the selected projection privately and show how to inspect it.",
+    "source": [
+      "python/hug/_tui_objects.py",
+      "python/hug/_workflow_function.py",
+      "python/hug/_workspace.py"
+    ],
+    "suite": "installed",
+    "tests": [
+      "tests/test_workflow_function.py::FunctionExport.test_terminal_cancel_review_and_export"
+    ],
+    "gap": "Mock terminal controls and real filesystem. Unix permission bits apply on POSIX."
+  },
+  {
+    "id": "320-recorded-image",
+    "hope": "320",
+    "section": "Check one promise through selected adapters",
+    "area": "Adapters",
+    "category": "example",
+    "description": "Generate an adjustable image function from session history. Detect a changed pixel sample and restore the result through seven adapters.",
+    "source": [
+      "benchmarks/ecosystem/postcards.py",
+      "tests/test_fixture_sessions.py",
+      "python/hug/_workflow_function.py",
+      "python/hug/_objects.py",
+      "python/hug/_fixture_sessions.py",
+      "python/hug/_fixture_mcp.py",
+      "python/hug/_fixture_plan.py"
+    ],
+    "suite": "installed",
+    "tests": [
+      "tests/test_postcards.py::Postcards.test_owned_image_session_agrees_across_interfaces"
+    ],
+    "gap": "Needs curses, Flutter, MCP, idna and Pillow. Checks sample values, not a graphical presentation."
+  },
+  {
+    "id": "317-text-previews",
+    "hope": "317",
+    "section": "Switch views without expanding disclosure",
+    "area": "Projection",
+    "category": "normative",
+    "description": "Keep version and locale previews bounded. Display decoded markup only from stored plain text and refuse untrusted subclasses or changed fields.",
+    "source": [
+      "python/hug/_presentation_objects.py"
+    ],
+    "suite": "installed",
+    "tests": [
+      "tests/test_workspace.py::PresentationTests.test_version_preview_is_bounded_and_ignores_subclasses",
+      "tests/test_workspace.py::PresentationTests.test_locale_identifier",
+      "tests/test_workspace.py::PresentationTests.test_decoded_markup_needs_plain_stored_text"
+    ],
+    "gap": "Requires packaging, Babel and Beautiful Soup."
+  },
+  {
+    "id": "python-operation-export-journeys",
+    "hope": "python-operation-export",
+    "section": "Acceptance",
+    "area": "Composition",
+    "category": "example",
+    "description": "Deny each unapproved step in a reviewed set of three-call standard library chains, compare generated syntax and replay each answer in an isolated interpreter.",
+    "source": [
+      "benchmarks/ecosystem/session_journeys.py",
+      "python/hug/_objects.py",
+      "python/hug/_workspace.py"
+    ],
+    "suite": "installed",
+    "tests": [
+      "tests/test_hope_journeys.py::SessionJourneys.test_private_chains_and_fresh_replays"
+    ],
+    "gap": "Private workspace checks only. No claim about catalog coverage, rendering or project discovery."
   },
   {
     "id": "0-index",
