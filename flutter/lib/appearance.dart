@@ -48,6 +48,21 @@ class _Resolved extends InheritedWidget {
       old.base != base || old.axes != axes || old.tokens != tokens;
 }
 
+// The site wraps a resolved page in a Theme. Keep its unscaled input and
+// sparse declarations available to the next placement, even on a page that
+// has no appearance layers of its own.
+class _SiteStyle extends ThemeExtension<_SiteStyle> {
+  const _SiteStyle(this.base, this.tokens);
+  final ThemeData base;
+  final _Data tokens;
+
+  @override
+  _SiteStyle copyWith() => this;
+  @override
+  _SiteStyle lerp(_SiteStyle? other, double t) =>
+      other == null || t < .5 ? this : other;
+}
+
 class HugAppearance extends StatelessWidget {
   const HugAppearance({
     super.key,
@@ -79,7 +94,9 @@ class HugAppearance extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final outer = context.dependOnInheritedWidgetOfExactType<_Resolved>();
-    final base = outer?.base ?? Theme.of(context);
+    final theme = Theme.of(context);
+    final site = theme.extension<_SiteStyle>();
+    final base = outer?.base ?? site?.base ?? theme;
     final axes =
         outer?.axes ??
         {
@@ -90,6 +107,7 @@ class HugAppearance extends StatelessWidget {
         };
     final tokens = <String, dynamic>{
       ...?outer?.tokens,
+      ...?site?.tokens,
       ...resolveAppearance((layers ?? const []).cast<_Data>(), axes),
     };
     final resolved = _resolveTheme(context, base, tokens);
@@ -107,13 +125,23 @@ class HugAppearance extends StatelessWidget {
     );
   }
 
-  /// Rebuild from the unscaled base so the site replaces only the accent.
-  static ThemeData siteAccent(BuildContext context, String accent) {
+  /// Resolve site settings after page rules, before a keyed control's rules.
+  static ThemeData siteTheme(BuildContext context, Map<String, dynamic> style) {
+    final current = Theme.of(context);
+    final tokens = <String, dynamic>{
+      if (style['accent'] is String) 'accent': style['accent'],
+      if (style['font'] == 'mono' || style['font'] == 'serif')
+        'font': style['font'],
+      if (style['font'] == 'serif-headings') 'serifHeadings': true,
+    };
+    if (tokens.isEmpty) return current;
     final outer = context.dependOnInheritedWidgetOfExactType<_Resolved>();
-    return _resolveTheme(context, outer?.base ?? Theme.of(context), {
-      ...?outer?.tokens,
-      'accent': accent,
-    });
+    final base =
+        outer?.base ?? current.extension<_SiteStyle>()?.base ?? current;
+    final theme = _resolveTheme(context, base, {...?outer?.tokens, ...tokens});
+    return theme.copyWith(
+      extensions: [...theme.extensions.values, _SiteStyle(base, tokens)],
+    );
   }
 
   static ThemeData _resolveTheme(
@@ -155,6 +183,12 @@ class HugAppearance extends StatelessWidget {
       fontFamily: family,
       fontSizeFactor: factor,
     );
+    if (tokens['serifHeadings'] == true) {
+      text = text.copyWith(
+        headlineMedium: text.headlineMedium?.copyWith(fontFamily: 'serif'),
+        headlineSmall: text.headlineSmall?.copyWith(fontFamily: 'serif'),
+      );
+    }
     // Unset retains the role-specific weights in hugTheme (including bold
     // headings). An explicit normal also cancels a parent's bold setting.
     if (tokens['emphasis'] case final String emphasis) {

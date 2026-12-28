@@ -2,11 +2,163 @@ import 'dart:async';
 
 import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
+import 'package:hug_flutter/appearance.dart';
 import 'package:hug_flutter/application.dart';
 import 'package:hug_flutter/controls.dart';
 import 'package:material_ui/material_ui.dart';
 
 void main() {
+  for (final pageLayer in [false, true]) {
+    testWidgets(
+      'keyed form retains site tokens before local overrides, page layer $pageLayer',
+      (t) async {
+        t.view.devicePixelRatio = 1;
+        t.view.physicalSize = const Size(900, 900);
+        addTearDown(t.view.reset);
+        final messages = <String>[];
+        await t.pumpWidget(
+          Application(
+            request: (message) async {
+              messages.add(message['action']);
+              return {
+                'navigation': {
+                  'route': '/',
+                  'view': 'first',
+                  'back': false,
+                  'menu': [],
+                  'theme': {'accent': '#245c90', 'font': 'mono'},
+                },
+                'root': {
+                  'kind': 'column',
+                  if (pageLayer)
+                    'appearance': [
+                      {
+                        'rules': {
+                          'shared': {
+                            'scale': 150,
+                            'density': 'compact',
+                            'accent': '#203040',
+                            'font': 'serif',
+                          },
+                        },
+                      },
+                    ],
+                  'children': [
+                    {'kind': 'heading', 'text': 'Workspace', 'level': 1},
+                    {
+                      'kind': 'form',
+                      'id': 'save',
+                      'title': 'New',
+                      'button': 'Record',
+                      'fields': [
+                        {'name': 'note', 'kind': 'str'},
+                      ],
+                      'style': {
+                        'shared': {'radius': 3},
+                        'narrow': {'accent': '#aa3300', 'font': 'system'},
+                      },
+                    },
+                  ],
+                },
+              };
+            },
+          ),
+        );
+        await t.pumpAndSettle();
+        await t.enterText(find.byType(TextField), 'Clay');
+        for (final width in [900.0, 390.0, 900.0]) {
+          t.view.physicalSize = Size(width, 900);
+          await t.pumpAndSettle();
+          final heading = Theme.of(t.element(find.text('Workspace')));
+          final form = Theme.of(t.element(find.byType(TextField)));
+          final base = Theme.of(t.element(find.byType(Scaffold).first));
+          final wide = width >= 600;
+          expect(
+            form.colorScheme,
+            wide
+                ? heading.colorScheme
+                : hugTheme(
+                    base.brightness,
+                    accent: const Color(0xffaa3300),
+                  ).colorScheme,
+          );
+          expect(
+            form.textTheme.bodyMedium!.fontFamily,
+            wide ? 'monospace' : base.textTheme.bodyMedium!.fontFamily,
+          );
+          expect(
+            form.visualDensity,
+            pageLayer ? VisualDensity.compact : base.visualDensity,
+          );
+          expect(
+            form.textTheme.bodyMedium!.fontSize,
+            base.textTheme.bodyMedium!.fontSize! * (pageLayer ? 1.5 : 1),
+          );
+          expect(
+            (form.inputDecorationTheme.border as OutlineInputBorder)
+                .borderRadius,
+            BorderRadius.circular(3),
+          );
+          expect(
+            t.widget<TextField>(find.byType(TextField)).controller!.text,
+            'Clay',
+          );
+        }
+        expect(messages, ['open']);
+      },
+    );
+  }
+
+  testWidgets('preview preserves each unmodified site property independently', (
+    t,
+  ) async {
+    const site = {'accent': '#245c90', 'font': 'serif'};
+    await t.pumpWidget(
+      MaterialApp(
+        theme: hugTheme(Brightness.dark),
+        home: HugAppearance(
+          layers: const [],
+          child: Builder(
+            builder: (context) => Theme(
+              data: hugSiteTheme(context, site),
+              child: Column(
+                children: [
+                  for (final property in ['accent', 'font'])
+                    HugAppearance(
+                      layers: [
+                        {
+                          'rules': {
+                            'shared': {
+                              property: property == 'accent'
+                                  ? '#aa3300'
+                                  : 'mono',
+                            },
+                          },
+                        },
+                      ],
+                      child: Text(property),
+                    ),
+                ],
+              ),
+            ),
+          ),
+        ),
+      ),
+    );
+    final accent = Theme.of(t.element(find.text('accent')));
+    final font = Theme.of(t.element(find.text('font')));
+    expect(accent.textTheme.bodyMedium!.fontFamily, 'serif');
+    expect(font.textTheme.bodyMedium!.fontFamily, 'monospace');
+    expect(
+      accent.colorScheme,
+      hugTheme(Brightness.dark, accent: const Color(0xffaa3300)).colorScheme,
+    );
+    expect(
+      font.colorScheme,
+      hugTheme(Brightness.dark, accent: const Color(0xff245c90)).colorScheme,
+    );
+  });
+
   for (final (spacing, expected) in [
     (null, 37.0),
     ('compact', 10.0),
