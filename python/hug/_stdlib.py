@@ -55,7 +55,8 @@ def _catalog():
     }
     roots = [
         sysconfig.get_path("stdlib"),
-        sysconfig.get_path("platstdlib"),
+        # In a venv the default platstdlib can point at the venv itself.
+        sysconfig.get_path("platstdlib", vars={"platbase": sys.base_exec_prefix}),
         sysconfig.get_config_var("DESTSHARED"),
     ]
     if sys.platform == "win32":
@@ -328,10 +329,19 @@ def describe(module: str, *, use_stubs: bool = True) -> dict:
     return _describe(module, use_stubs, follow=True)
 
 
+def _shape(entry):
+    """Compare override calling conventions without evaluating annotations."""
+    return entry["kind"], [
+        (p["name"], p["kind"], p["required"]) for p in entry["parameters"]
+    ]
+
+
 def _describe(module, use_stubs, follow):
     if module not in _catalog():
         raise ValueError(f"Unknown standard library module: {module}")
     item = dict(_catalog()[module], doc="", symbols=[], diagnostics=[])
+    if diagnostic := item.get("diagnostic"):
+        item["diagnostics"].append(diagnostic)
     if not item["available"]:
         return item
     path = item.get("file", item["origin"])
@@ -347,9 +357,15 @@ def _describe(module, use_stubs, follow):
                 stub = _stubs.find_stub(module, source)
                 if stub is None:
                     continue
+                if stub.stat().st_size > 4 * 1024 * 1024:
+                    raise ValueError("Stub exceeds the 4 MiB static inspection limit.")
                 tree = _stubs.parse_stub(stub)
                 provenance = _stubs.provenance(stub)
             elif source:
+                if source.stat().st_size > 4 * 1024 * 1024:
+                    raise ValueError(
+                        "Source exceeds the 4 MiB static inspection limit."
+                    )
                 tree = ast.parse(source.read_bytes(), filename=str(source))
                 provenance = "source"
             else:
@@ -366,6 +382,15 @@ def _describe(module, use_stubs, follow):
                     symbol["doc"] = previous["doc"] or symbol["doc"]
                     symbol["value"] = previous["value"] or symbol["value"]
                     if previous["signature"] and not symbol["signature"]:
+                        continue
+                    if (
+                        previous["signature"]
+                        and provenance != "typeshed"
+                        and _shape(previous) != _shape(symbol)
+                    ):
+                        item["diagnostics"].append(
+                            f"{name}: ignored {provenance} signature that differs from source."
+                        )
                         continue
                 symbols[name] = symbol
         except (SyntaxError, ValueError, OSError, RecursionError) as exc:
