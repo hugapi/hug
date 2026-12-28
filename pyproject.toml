@@ -35,7 +35,7 @@ where = ["python"]
 include = ["hug", "hug.*"]
 
 [tool.setuptools.package-data]
-hug = ["py.typed", "*.pyi"]
+hug = ["py.typed", "*.pyi", "_typeshed/**/*.pyi"]
 
 [[tool.setuptools-rust.ext-modules]]
 target = "hug._native"
@@ -52,6 +52,7 @@ title = "hug 3.0"
 modules = ["examples.shipping.file", "examples.express.file", "examples.timer.timer", "python.hug.docs"]
 
 [tool.ruff]
+extend-exclude = ["python/hug/_typeshed"]
 src = ["python", "tests", "browser_tests"]
 
 [tool.ruff.lint]
