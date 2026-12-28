@@ -499,9 +499,16 @@ def _run(module, origin, form, values, revision=None, *, local_results=False):
     # A process boundary allows us to stop a stalled call without replay.
     call = {key: form[key] for key in ("name", "kind", "parameters")}
     command = [sys.executable, "-I", "-B"]
+    env = None
     if revision is None:
+        # A glibc locale archive can consume the worker's 256 MiB address
+        # space before main(). CPython uses UTF-8 mode in the C locale.
+        if sys.platform.startswith("linux"):
+            env = {**os.environ, "LC_ALL": "C"}
         command.extend(["-S", str(Path(__file__).with_name("_explorer_call.py"))])
     else:
+        # Avoid creating a large native thread pool for tiny previews.
+        env = {**os.environ, "OPENBLAS_NUM_THREADS": "1", "OMP_NUM_THREADS": "1"}
         command.extend(["-m", "hug._installed_call"])
         if local_results:
             command.append("--local-results")
@@ -511,10 +518,7 @@ def _run(module, origin, form, values, revision=None, *, local_results=False):
         child = subprocess.run(
             command,
             input=payload,
-            # Avoid creating a large native thread pool for tiny previews.
-            env={**os.environ, "OPENBLAS_NUM_THREADS": "1", "OMP_NUM_THREADS": "1"}
-            if revision is not None
-            else None,
+            env=env,
             stdout=subprocess.PIPE,
             stderr=subprocess.DEVNULL,
             timeout=5,

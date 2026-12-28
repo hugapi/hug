@@ -1,6 +1,8 @@
 """Installed explorer checks, including the isolated invocation worker."""
 
+import os
 import subprocess
+import sys
 import unittest
 from unittest.mock import patch
 
@@ -73,6 +75,18 @@ class ExplorerTests(unittest.TestCase):
             "hug adapt example.Box.show --preview --construct --overload 2",
             result["guidance"],
         )
+
+    @unittest.skipUnless(sys.platform.startswith("linux"), "Linux address-space limit")
+    def test_stdlib_worker_avoids_locale_archive_and_preserves_unicode(self):
+        self.describe("base64")
+        with (
+            patch.dict(os.environ, LC_ALL="C.UTF-8"),
+            patch("hug._explorer.subprocess.run", wraps=subprocess.run) as launch,
+        ):
+            reply = self.run_form("base64", "b64encode", {"s": "café"})
+            self.assertEqual(os.environ["LC_ALL"], "C.UTF-8")
+        self.assertEqual(reply.get("result"), "b'Y2Fmw6k='", reply)
+        self.assertEqual(launch.call_args.kwargs["env"]["LC_ALL"], "C")
 
     def test_data_forms(self):
         for module, symbol, values, expected in [
