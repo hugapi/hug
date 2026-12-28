@@ -50,9 +50,9 @@ class _LauncherState extends State<_Launcher> {
 
   void _focusSearch() {
     project.expand();
-    WidgetsBinding.instance.addPostFrameCallback((_) {
-      if (mounted) searchFocus.requestFocus();
-    });
+    // An already expanded tile schedules no new frame. FocusNode also
+    // honors this request when the field first attaches after expansion.
+    searchFocus.requestFocus();
   }
 
   Future<void> _find() async {
