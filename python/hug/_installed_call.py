@@ -140,6 +140,25 @@ def _load(module, data, symbol):
     checked = [obj, implementation, getattr(obj, "__func__", None)]
     if isinstance(obj, type):
         checked.extend([obj.__init__, obj.__new__])
+        cls = next((s for s in data["symbols"] if s["name"] == name), {})
+        parent = cls.get("constructor", "")
+        if "." in parent and cls.get("declaration_module"):
+            module_name, _, base = parent.rpartition(".")
+            for mod, path in _preflight(root, module_name).items():
+                _verify(sys.modules.get(mod), path)
+            namespace = sys.modules[module_name]
+            ancestor = vars(namespace).get(base)
+            if (
+                not isinstance(ancestor, type)
+                or not any(ancestor is c for c in obj.__mro__)
+                or obj.__init__ is not vars(ancestor).get("__init__")
+                or not inspect.isfunction(obj.__init__)
+                or obj.__init__.__globals__ is not vars(namespace)
+                or obj.__init__.__qualname__ != base + ".__init__"
+                or bindings(namespace)
+                or _registered(ancestor)
+            ):
+                raise _ReviewError(_MISMATCH)
     if member:
         if not isinstance(obj, type) or member not in vars(obj):
             raise _ReviewError(_MISMATCH)

@@ -315,3 +315,55 @@ else:
         other.write_text("def size(password: str): return len(password)")
         with self.assertRaises(_installed_call._ReviewError):
             self.invoke(symbol, text="abc")
+
+    def test_common_initializer_through_registry_aliases(self):
+        parent = self.package / "base.py"
+        parent.write_text("""
+class Root:
+    def __init__(self, size: int): self.size = size
+class Left(Root): pass
+class Right(Root): pass
+class Registry:
+    Item = Left
+""")
+        symbol = self.describe(
+            """
+from ._core import Container
+__all__ = ['Box']
+Box = Container.Item
+""",
+            """
+from . import base
+from .base import Right
+class Item(base.Registry.Item, Right): pass
+class Container:
+    Item = Item
+""",
+        )["Box"]
+        self.assertEqual(symbol["constructor"], "aliasfixture.base.Root")
+        self.assertEqual(self.invoke(symbol, size="7").size, 7)
+        parent.write_text(parent.read_text().replace("size: int", "password: str"))
+        with self.assertRaises(_installed_call._ReviewError):
+            self.invoke(symbol, size="7")
+        reviewed = _installed.describe("aliasfixture")["symbols"][0]
+        self.assertFalse(reviewed["signature"])
+        self.assertNotIn("password", str(reviewed))
+
+    def test_distinct_initializers_or_replaced_method(self):
+        symbols = self.describe(
+            """
+from ._core import Left, Right
+class Ambiguous(Left, Right): pass
+class Changed(Left): pass
+Changed.__init__ = Right.__init__
+""",
+            """
+class Left:
+    def __init__(self, value: str): pass
+class Right:
+    def __init__(self, value: str): raise AssertionError
+""",
+        )
+        self.assertFalse(symbols["Ambiguous"]["signature"])
+        with self.assertRaises(_installed_call._ReviewError):
+            self.invoke(symbols["Changed"], value="hi")

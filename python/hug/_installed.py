@@ -177,10 +177,135 @@ def describe(module, *, use_stubs=True, _revision=None):
             item["diagnostics"].append(f"{target}: cannot read type evidence ({exc}).")
         return loaded[target]
 
+    _inherited_constructors(item, scopes, revision)
     _callable_values(item, scopes, load)
     _type_evidence.enrich(item, scopes, load)
     item["revision"] = revision.digest.hexdigest()
     return item
+
+
+def _inherited_constructors(item, scopes, revision):
+    """Follow package-local aliases only when every base reaches one initializer."""
+    package = item["name"].partition(".")[0]
+    modules = {}
+    owners = {}
+
+    def read(module):
+        if module not in modules:
+            if len(modules) >= 32 or module.partition(".")[0] != package:
+                return None
+            chain = list(_walk(module.split(".")))
+            if not chain or chain[-1]["name"] != module:
+                return None
+            path = Path(chain[-1]["origin"])
+            if path.suffix != ".py":
+                return None
+            for entry in chain[:-1]:
+                if (
+                    entry["kind"] == "package"
+                    and Path(entry["origin"]) not in revision.paths
+                ):
+                    _record(revision, Path(entry["origin"]))
+            tree = _stubs.active_source(ast.parse(_record(revision, path)))
+            blocked = {}
+            _protect(tree, blocked)
+            is_package = path.name == "__init__.py"
+            imports = _type_evidence._imports(
+                tree, module if is_package else module.rpartition(".")[0]
+            )
+            modules[module] = _bindings(tree.body), imports, blocked
+            scopes.setdefault(
+                (module, "source"),
+                _type_evidence.Scope(tree, module, is_package, "source"),
+            )
+        return modules[module]
+
+    def reference(module, imports, node):
+        if not isinstance(node, (ast.Name, ast.Attribute)):
+            return None
+        root, dot, tail = ast.unparse(node).partition(".")
+        return imports.get(root, module + "." + root) + dot + tail
+
+    def owner(path, depth=0):
+        if not path or depth > 20 or len(owners) >= 128:
+            return None
+        if path in owners:
+            return owners[path]
+        owners[path] = None
+        module, _, name = path.rpartition(".")
+        if not module or module.partition(".")[0] != package:
+            return None
+        attr = None
+        data = read(module)
+        if not data:
+            attr = name
+            module, _, name = module.rpartition(".")
+            data = read(module)
+        if not data:
+            return None
+        bindings, imports, blocked = data
+        cls = bindings.get(name)
+        if isinstance(cls, ast.ImportFrom) and name in imports:
+            target = imports[name] + ("." + attr if attr else "")
+            result = owner(target, depth + 1)
+        elif (
+            not isinstance(cls, ast.ClassDef)
+            or cls.decorator_list
+            or cls.keywords
+            or name in blocked
+        ):
+            return None
+        else:
+            members = _bindings(cls.body)
+            if attr:
+                field = members.get(attr)
+                if not isinstance(field, (ast.Assign, ast.AnnAssign)):
+                    return None
+                result = owner(reference(module, imports, field.value), depth + 1)
+            elif "__new__" in members:
+                return None
+            elif "__init__" in members:
+                fn = members["__init__"]
+                if (
+                    not isinstance(fn, ast.FunctionDef)
+                    or fn.decorator_list
+                    or not (fn.args.posonlyargs or fn.args.args)
+                ):
+                    return None
+                result = module, name, fn
+            elif 1 <= len(cls.bases) <= 12:
+                bases = {
+                    owner(reference(module, imports, base), depth + 1)
+                    for base in cls.bases
+                }
+                result = bases.pop() if len(bases) == 1 else None
+            else:
+                return None
+        owners[path] = result
+        return result
+
+    for symbol in item["symbols"]:
+        if (
+            symbol["kind"] != "class"
+            or symbol["source"] != "source"
+            or not symbol["reason"].startswith("No explicit constructor")
+            or symbol.get("requires_own_interface")
+        ):
+            continue
+        module = symbol.get("defined_in", item["name"])
+        name = symbol.get("original", symbol["name"])
+        try:
+            result = owner(module + "." + name)
+        except (ValueError, SyntaxError, RecursionError, OSError):
+            continue
+        if result:
+            defining, parent, fn = result
+            symbol.update(
+                reason="",
+                declaration_module=defining,
+                constructor=defining + "." + parent,
+            )
+            _stdlib._call(symbol, [fn], True)
 
 
 def _callable_values(item, scopes, load):
