@@ -33,6 +33,8 @@ class TerminalLauncher(unittest.TestCase):
         lines = s.dialog.call_args.args[1]
         self.assertIn("hug tui hello_hug.py:greet", lines)
         self.assertIn("hug inspect hello_hug.py:greet --types", lines)
+        self.browser.review(s, "hello_hug")
+        self.assertIn("hug tui hello_hug.py", s.dialog.call_args.args[1])
         Path("hello_hug.py").write_text("def changed(): pass")
         self.browser.review(s, "hello_hug", "greet")
         self.assertIn("Selection unavailable", str(s.dialog.call_args))
@@ -71,6 +73,8 @@ def quote(weight: int, count: int = 2):
             self.assertIn('{"weight": 123}', lines)
             self.assertNotIn("99999", str(lines))
             self.assertIn("hug inspect shop/cart.py:quote --types", lines)
+            self.assertIn("hug tui --project-browser . --package shop", lines)
+            self.assertNotIn("hug tui shop/cart.py:quote", lines)
             source.write_text(source.read_text().replace("int = 2", "int = 3"))
             browser.review(s, "shop.cart", "quote")
             self.assertIn(

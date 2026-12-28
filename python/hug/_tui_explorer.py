@@ -116,11 +116,13 @@ class ProjectBrowser:
                         lines.append(example["name"])
                     lines.append(example["inputs"])
         lines.extend(data["warnings"])
-        lines += [
-            "",
-            "Review source and imports before running.",
-            *data["commands"].values(),
-        ]
+        lines += ["", "Review source and imports before running."]
+        for label, command in data["commands"].items():
+            # App and package picks share the exact reviewed target with TUI.
+            # Named functions already have their own eligibility-checked links.
+            if label in {"Open app", "Browse"} and command.startswith("hug ui "):
+                lines.append("hug tui " + command.removeprefix("hug ui "))
+            lines.append(command)
         s.dialog("Static preview", lines, "Close", info=True)
 
     @property

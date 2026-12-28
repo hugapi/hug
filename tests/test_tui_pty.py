@@ -434,14 +434,15 @@ def quote(weight: int):
             self.send("\x1b[21~")
 
     def test_overload_shortcut_stays_available_on_a_read_only_variant(self):
-        with self.launch("collections.UserList.sort"):
-            self.expect("Signature 1 of 2")
+        # The TypeGuard variant requires a callable, unlike fixed predicates.
+        with self.launch("builtins.filter"):
+            self.expect("Signature 1 of 4")
             self.send("o\t\r")
             self.expect("Browse only")
             self.send("o")
             self.expect("Change signature")
             self.send("\r")
-            self.expect("Signature 1 of 2")
+            self.expect("Signature 1 of 4")
             self.send("q")
 
     def test_select_and_run_overload(self):

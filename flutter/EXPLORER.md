@@ -115,7 +115,9 @@ In the same folder, run `hug tui stdlib`, press **F5** and choose
 **hello_hug.greet**. Use **PgDn** to read the full commands and **Esc**
 to return. Use **F5** inside the picker to refresh after editing a file.
 If you trust the starter, `hug tui hello_hug.py:greet` opens its form
-directly. Bare `hug tui` keeps the project default.
+directly. Bare `hug tui` keeps the project default. For a nested package such as `shop`,
+follow the suggested `hug tui --project-browser . --package shop` command
+to review the module and its imports before deciding whether to open it.
 
 After saving a function in terminal **Objects**, press **F5** there and
 **Enter** to review the newest visible save. Recent names stay in that
