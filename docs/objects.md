@@ -60,6 +60,35 @@ the data used in subsequent calls. Table search and ordering consider
 up to 1,000 rows of displayed cells. Wide columns and long cells can be
 clipped. Previewing a generator leaves it untouched until you take items.
 
+## From a JSON document to a column average
+
+Open **Objects** in a fresh graphical explorer with pandas installed.
+Review each operation, then use **Run once**. Keep the automatic names.
+
+1. Enter `json.loads` under **Module and callable** and choose **Load inputs**.
+   Paste this into **s** and run it.
+
+   ```json
+   {"rows":[{"item":"apples","units":4},{"item":"pears","units":6}]}
+   ```
+
+2. On the dictionary, choose **Select item**. Keep the original object
+   in **a** and enter `rows` in **b**. Run to keep the two records as a list.
+3. Load `pandas.DataFrame`. Beside **data**, choose **Use an object for data**
+   and select **result_2 · list**. Run and check both rows in the table.
+4. Choose **Select item** again, enter `units` in **b** and run. The result
+   is a Series. In **Find a method**, type `mean`, choose **mean** and run
+   with the defaults. You should see `5.0`.
+5. Choose **Export Python** and save as `market.py`. Append
+   `print(result_5)` to the file. Run `python -I market.py` from the launch
+   directory. Change the number of pears from 6 to 10 and rerun for `7.0`.
+
+A bound value goes to Python unchanged. If a simple declared type differs
+from the object you picked, check the hint before running. For example, a
+list of records is useful as DataFrame input, while `json.loads` expects
+text or bytes. Remove the binding to return to the literal input. These
+hints do not check the contents of collections or enforce annotations.
+
 ## Color a fractal postcard
 
 Start a fresh `hug ui PIL.Image.new` or `hug web PIL.Image.new` session.
@@ -163,7 +192,9 @@ second tab on the same link does not create a new interpreter.
 Use `hug tui PIL.Image.new` for a terminal. Press **w** from a form.
 In Objects, **f** edits parameters, **r** reviews a call, **m** chooses a
 method, **i** selects a retained result and **b** binds an object to a
-parameter. Use **n** to name the next result. **h** shows history,
+parameter. Press **s** to select a key, column or index from a supported
+result. Enter a JSON string such as `"units"` or an integer such as `0`
+and review the selection. Use **n** to name the next result. **h** shows history,
 **p** reviews Python and **e** exports it. Press **u** to save a function.
 Choose a return value and format, name any inputs, then pick **Preview
 function**. Review the code before choosing a filename. **d** releases one binding,
