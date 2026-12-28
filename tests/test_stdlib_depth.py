@@ -525,3 +525,64 @@ class Ambiguous(External, _Base[int]): ...
             self.assertEqual(
                 reply["result"], {"return_value": result, next(iter(values)): state}
             )
+
+    def test_url_tuple_specializations_assemble_without_network_operations(self):
+        split = {
+            "scheme": "https",
+            "netloc": "example.org",
+            "path": "/a",
+            "query": "",
+            "fragment": "b",
+        }
+        for name, parts, url in (
+            (
+                "DefragResult",
+                {"url": "https://example.org/a", "fragment": "b"},
+                "https://example.org/a#b",
+            ),
+            ("SplitResult", split, "https://example.org/a#b"),
+            ("ParseResult", {**split, "params": "v1"}, "https://example.org/a;v1#b"),
+        ):
+            for suffix, control in (("", "text"), ("Bytes", "utf8")):
+                cls = name + suffix
+                result = self.invoke("urllib.parse", cls, **parts)
+                form = self.app.current[1][cls]
+                self.assertEqual(form["constructor"], f"_{name}Base")
+                self.assertEqual({f["control"] for f in form["parameters"]}, {control})
+                fields = [parts[f["name"]] for f in form["parameters"]]
+                self.assertEqual(
+                    result["result"],
+                    [repr(v.encode()) if suffix else v for v in fields],
+                )
+                reply = self.invoke(
+                    "urllib.parse",
+                    cls + ".geturl",
+                    **{"new." + k: v for k, v in parts.items()},
+                )
+                self.assertEqual(reply["result"], repr(url.encode()) if suffix else url)
+        self.assertFalse(permitted("urllib.parse", "SplitResult.password"))
+        self.assertFalse(permitted("urllib.request", "urlopen"))
+
+    def test_url_tuple_does_not_guess_overrides_or_other_mixins(self):
+        import ast
+
+        from hug import _stdlib
+
+        text = """
+class _DefragResultBase(NamedTuple, Generic[AnyStr]):
+    url: AnyStr
+    fragment: AnyStr
+
+class DefragResult(_DefragResultBase[str], _ResultMixinStr):
+    def geturl(self) -> str: ...
+"""
+        for source, origin in (
+            (text, "override"),
+            (text.replace("_ResultMixinStr", "Other"), "typeshed"),
+            (text.replace("fragment: AnyStr", "fragment: AnyStr = ..."), "typeshed"),
+            (text.replace("[str]", "[bytes]"), "typeshed"),
+        ):
+            tree = ast.parse(source)
+            found, _ = _stdlib._declarations(tree.body, origin)
+            _stdlib._constructors({"name": "urllib.parse"}, tree, found, origin)
+            self.assertFalse(found["DefragResult"]["signature"])

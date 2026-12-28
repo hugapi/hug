@@ -15,6 +15,7 @@ from ._eligibility import (
     _HEX_CODECS,
     _MULTIBYTE,
     _NETWORK_COMPARISONS,
+    _URL_RESULTS,
 )
 
 
@@ -384,6 +385,51 @@ def _differences(source, stub):
         yield "return"
 
 
+def _url_constructor(node, classes, cls):
+    """Bind the bundled NamedTuple's AnyStr to its concrete URL result type."""
+    if node.name not in _URL_RESULTS or len(node.bases) != 2:
+        return
+    base, mixin = node.bases
+    if not isinstance(base, ast.Subscript):
+        return
+    parent = classes.get(_text(base.value))
+    scalar = _text(base.slice)
+    binary = node.name.endswith("Bytes")
+    family = node.name.removesuffix("Bytes")
+    mixin_name = "_ResultMixin" if family == "DefragResult" else "_NetlocResultMixin"
+    if (
+        not parent
+        or parent.name != f"_{family}Base"
+        or parent.lineno >= node.lineno
+        or parent.decorator_list
+        or parent.keywords
+        or [_text(b) for b in parent.bases] != ["NamedTuple", "Generic[AnyStr]"]
+        or scalar != ("bytes" if binary else "str")
+        or _text(mixin) != mixin_name + ("Bytes" if binary else "Str")
+        or not all(
+            isinstance(n, ast.FunctionDef) and n.name == "geturl" for n in node.body
+        )
+    ):
+        return
+    fields = []
+    for field in parent.body:
+        if (
+            not isinstance(field, ast.AnnAssign)
+            or not isinstance(field.target, ast.Name)
+            or field.value is not None
+            or _text(field.annotation) != "AnyStr"
+        ):
+            return
+        fields.append(ast.arg(arg=field.target.id, annotation=base.slice))
+    cls.update(
+        constructor=parent.name,
+        signature=f"({', '.join(map(_text, fields))}) -> {node.name}",
+        parameters=[_parameter(field, "POSITIONAL_OR_KEYWORD") for field in fields],
+        returns=node.name,
+        reason="",
+    )
+
+
 def _constructors(item, tree, found, provenance):
     """Recover plain source constructors and single inheritance, without imports.
 
@@ -427,7 +473,11 @@ def _constructors(item, tree, found, provenance):
             )
         if cls["kind"] != "class" or cls["signature"]:
             continue
-        if node.decorator_list or node.keywords or len(node.bases) > 1:
+        if node.decorator_list or node.keywords:
+            continue
+        if len(node.bases) > 1:
+            if provenance == "typeshed" and item["name"] == "urllib.parse":
+                _url_constructor(node, classes, cls)
             continue
         if any(
             isinstance(n, ast.Assign | ast.AnnAssign)
@@ -716,6 +766,16 @@ def _merge(item, symbols, tree, provenance, exports):
 
 
 _INPUT_HELP = {
+    "urllib.parse": {
+        owner
+        + ".geturl": "Assemble supplied URL parts locally. Enter empty text for unused parts."
+        + (
+            " Use ASCII or percent-encoded text for bytes."
+            if owner.endswith("Bytes")
+            else ""
+        )
+        for owner in _URL_RESULTS
+    },
     "itertools": {
         "starmap": "Apply the selected function to each JSON pair, e.g. [[2, 3], [4, 5]].",
         "takewhile": "Keep the initial items that satisfy the predicate. Stop at the first false result.",

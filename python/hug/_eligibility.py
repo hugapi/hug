@@ -13,6 +13,14 @@ controls. It grants no access to project code, server or agent interfaces.
 # Include transformations of in-memory values, not file-like arguments,
 # user callbacks, dynamic lookups or operations on the surrounding environment.
 # Even numeric and text libraries may grow unrelated public exports.
+_URL_RESULTS = (
+    "DefragResult",
+    "DefragResultBytes",
+    "SplitResult",
+    "SplitResultBytes",
+    "ParseResult",
+    "ParseResultBytes",
+)
 _EXPORTS = {
     # Fixed codecs only. No registry selection, lookup or handler registration.
     "_codecs": (
@@ -221,7 +229,7 @@ _EXPORTS = {
     "urllib.parse": (
         "quote quote_plus quote_from_bytes unquote unquote_plus unquote_to_bytes "
         "urlencode urlparse urlsplit urljoin parse_qs parse_qsl urldefrag "
-        "urlunsplit urlunparse unwrap"
+        "urlunsplit urlunparse unwrap " + " ".join(_URL_RESULTS)
     ),
     "uuid": "UUID uuid3 uuid5",
     "wsgiref.util": "guess_scheme request_uri application_uri is_hop_by_hop shift_path_info",
@@ -269,6 +277,7 @@ _PURE_PATH = (
 # uses terminal sizing and gettext). Keep local timezone and clock reads out.
 # Methods that change a fresh collection are reviewed separately below.
 _MEMBERS = {
+    **{("urllib.parse", owner): "geturl" for owner in _URL_RESULTS},
     ("array", "array"): "count index pop tobytes tolist tounicode",
     ("builtins", "bytearray"): _TEXT + " copy decode fromhex hex pop translate",
     ("builtins", "bytes"): _TEXT + " decode fromhex hex maketrans translate",
