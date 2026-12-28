@@ -1242,6 +1242,8 @@ class _WorkspaceState extends State<_ObjectWorkspace>
       children: [
         TextField(
           controller: filter,
+          // Leave room for the first match below the field while typing.
+          scrollPadding: const EdgeInsets.fromLTRB(20, 20, 20, 80),
           onChanged: (_) => setState(() => expanded = false),
           decoration: const InputDecoration(
             prefixIcon: Icon(Icons.search),
@@ -1570,7 +1572,12 @@ class _WorkspaceState extends State<_ObjectWorkspace>
             rows: [
               for (final row in preview['rows'])
                 DataRow(
-                  cells: [for (final value in row) DataCell(_readable(value))],
+                  // Keep cell text selectable and readable, but let Tab
+                  // reach the next action without visiting every value.
+                  cells: [
+                    for (final value in row)
+                      DataCell(ExcludeFocusTraversal(child: _readable(value))),
+                  ],
                 ),
             ],
           ),
@@ -1835,11 +1842,14 @@ class _WorkspaceState extends State<_ObjectWorkspace>
                     child: child,
                   );
                   if (box.maxWidth < 760) {
-                    return pane(
-                      Column(
-                        crossAxisAlignment: CrossAxisAlignment.stretch,
-                        spacing: 20,
-                        children: [_form(), const Divider(), _objects()],
+                    // Keep the fixed app bar out of the scrolling tab order.
+                    return FocusTraversalGroup(
+                      child: pane(
+                        Column(
+                          crossAxisAlignment: CrossAxisAlignment.stretch,
+                          spacing: 20,
+                          children: [_form(), const Divider(), _objects()],
+                        ),
                       ),
                     );
                   }

@@ -643,6 +643,70 @@ void main() {
     },
   );
 
+  testWidgets('a wide page keeps headers and methods keyboard accessible', (
+    tester,
+  ) async {
+    tester.view.physicalSize = const Size(320, 640);
+    tester.view.devicePixelRatio = 1;
+    addTearDown(tester.view.reset);
+    await start(tester);
+    preview = {
+      'kind': 'table',
+      'text': '20 rows',
+      'columns': ['City', 'Region', 'Report', 'Status'],
+      'rows': [
+        for (var i = 0; i < 20; i++)
+          ['North $i', 'Northwest', 'Fictional report $i', 'Ready'],
+      ],
+    };
+    await tap(tester, 'Run once');
+    final count = requests.length;
+    Future<void> key(LogicalKeyboardKey key) async {
+      await tester.sendKeyEvent(key);
+      await tester.pumpAndSettle();
+    }
+
+    // Native SelectableText skips traversal by default. Chromium's
+    // selection areas need an explicit traversal boundary.
+    expect(
+      find.descendant(
+        of: find.byType(DataTable),
+        matching: find.byType(ExcludeFocusTraversal),
+      ),
+      findsNWidgets(80),
+    );
+    final filter = find.text('Filter and choose columns');
+    Focus.of(tester.element(filter)).requestFocus();
+    await tester.pumpAndSettle();
+    final search = tester.widget<EditableText>(find.byType(EditableText).last);
+    final status = find.text('Status');
+    final header = Focus.of(tester.element(status));
+    for (var i = 0; i < 8 && !header.hasFocus; i++) {
+      await key(LogicalKeyboardKey.tab);
+    }
+    expect(header.hasFocus, isTrue);
+    expect(status.hitTestable(), findsOneWidget);
+    await key(LogicalKeyboardKey.tab);
+    expect(Focus.of(tester.element(find.text('Select item'))).hasFocus, isTrue);
+    await key(LogicalKeyboardKey.tab);
+    expect(search.focusNode.hasFocus, isTrue);
+    tester.testTextInput.enterText('missing');
+    await tester.pumpAndSettle();
+    expect(find.text('No matching methods.').hitTestable(), findsOneWidget);
+    tester.testTextInput.enterText('sort');
+    await tester.pumpAndSettle();
+    expect(find.text('sort_values').hitTestable(), findsOneWidget);
+    expect(requests, hasLength(count));
+    await key(LogicalKeyboardKey.tab);
+    await key(LogicalKeyboardKey.enter);
+    expect(requests, hasLength(count + 1));
+    expect(requests.last, {
+      'op': 'describe',
+      'token': 'opaque0',
+      'name': 'sort_values',
+    });
+  });
+
   testWidgets('sort and filter the live table projection', (tester) async {
     await start(tester);
     preview = {
