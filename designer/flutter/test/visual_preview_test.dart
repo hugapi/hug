@@ -547,6 +547,37 @@ void main() {
     },
   );
 
+  testWidgets('Search includes fields on a second nested form', (t) async {
+    final host = _Host()..layout = 'sidebar';
+    final writer = host.blocks.removeAt(2);
+    host.blocks.insert(2, {
+      'id': 'desk',
+      'kind': 'column',
+      'label': 'Guest desk',
+      'children': [
+        <String, dynamic>{
+          'kind': 'tool',
+          'id': 'visitor',
+          'target': 'board.py:visit',
+          'form': {'title': 'Visitor', 'fields': []},
+        },
+        writer,
+      ],
+    });
+    await host.show(t);
+    final box = find
+        .byWidgetPredicate(
+          (w) => w is TextField && w.decoration?.labelText == 'Search tools',
+        )
+        .first;
+    await t.enterText(box, 'Activity title');
+    await t.pumpAndSettle();
+    expect(find.text('Guest desk'), findsNWidgets(2));
+    expect(find.text('activities'), findsOneWidget);
+    expect(host.selected, isNull);
+    expect(host.moves, isEmpty);
+  });
+
   testWidgets('A sidebar keeps introductory text with its tool in both panes', (
     t,
   ) async {

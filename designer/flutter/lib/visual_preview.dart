@@ -725,7 +725,7 @@ class _Screen extends StatelessWidget {
   // public descriptions and labels, never example inputs or actual values.
   Data _destination(Data block, List<Data> tools) {
     final first = tools.first;
-    final result = first['result'] as Data?;
+
     final grouped = block['label'] != null || tools.length > 1;
     return {
       'id': (first['target'] as String? ?? first['id'] as String)
@@ -742,10 +742,18 @@ class _Screen extends StatelessWidget {
               ],
             ].whereType<String>().join(' ')
           : first['form']?['description'],
-      if (_automatic(result))
-        'columns': [for (final name in result!['columns']) _columnLabel(name)]
-      else
-        'fields': first['form']?['fields'],
+      'children': [
+        for (final t in tools)
+          <String, dynamic>{
+            'group': t['form']?['group'],
+            if (_automatic(t['result']))
+              'columns': [
+                for (final name in t['result']['columns']) _columnLabel(name),
+              ]
+            else
+              'fields': t['form']?['fields'],
+          },
+      ],
     };
   }
 
