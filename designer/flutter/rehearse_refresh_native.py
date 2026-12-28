@@ -41,6 +41,8 @@ def store(label: str) -> str:
 def stock() -> list[Record]:
     # A bounded read, with no direct list projection.
     _trace("read")
+    if Path("interrupt").exists():
+        raise RuntimeError("private-example")
     return _parts[-5:]
 """.replace(b"\n", b"\r\n")
 EDGE = "hug.refresh(stock, after=store)"
@@ -143,28 +145,42 @@ def desktop(launcher):
                 wait(lambda: "Label, Hinge" in labels(), "Initial stock")
                 assert trace.read_text().splitlines() == ["import", "read"]
                 ui.enter("Label", "Latch")
+                interrupt = root / "interrupt"
+                interrupt.touch()
                 click("Store")
                 wait(
                     lambda: (
-                        "Stored" in labels()
+                        "Stored" in labels() and "Could not read entries" in labels()
+                    ),
+                    "Committed write with failed stock refresh",
+                )
+                assert "private-example" not in labels()
+                assert ui.value("Label") == "Latch"
+                committed = ["import", "read", "write Latch", "read"]
+                assert trace.read_text().splitlines() == committed
+
+                ui.enter("Label", "Handle")
+                assert "Could not read entries" in labels()
+                assert trace.read_text().splitlines() == committed
+                interrupt.unlink()
+                click("Refresh")
+                wait(
+                    lambda: (
+                        "Could not read entries" not in labels()
                         and "Label, Latch" in labels()
                         and "Label, Hinge" in labels()
                     ),
-                    "Updated stock",
+                    "Stock after read-only retry",
                 )
+                assert ui.value("Label") == "Handle"
             except Exception:
                 print(labels()[-1200:], flush=True)
                 raise
             close()
-        assert trace.read_text().splitlines() == [
-            "import",
-            "read",
-            "write Latch",
-            "read",
-        ]
+        assert trace.read_text().splitlines() == [*committed, "read"]
         assert source.read_bytes() == LINKED
         print(
-            "Verified native reader declaration, exact Python undo/redo, one opening read and one refresh per successful write."
+            "Verified native reader declaration, exact Python undo/redo, one write, failed refresh and read-only retry with draft preserved."
         )
 
 
