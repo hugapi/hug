@@ -1249,14 +1249,45 @@ class _WorkspaceState extends State<_ObjectWorkspace>
       crossAxisAlignment: CrossAxisAlignment.stretch,
       children: [
         if (all != null) ...[
-          Align(
-            alignment: Alignment.centerLeft,
-            child: TextButton.icon(
-              onPressed: () => _filterTable(all),
-              icon: const Icon(Icons.tune),
-              label: const Text('Filter and choose columns'),
-            ),
+          // Chromium exposes a DataColumn as a header without a button role.
+          // Keep sorting available to keyboard and screen reader users.
+          Wrap(
+            spacing: 8,
+            crossAxisAlignment: WrapCrossAlignment.center,
+            children: [
+              TextButton.icon(
+                onPressed: () => _filterTable(all),
+                icon: const Icon(Icons.tune),
+                label: const Text('Filter and choose columns'),
+              ),
+              PopupMenuButton<(int, bool)>(
+                tooltip: 'Sort rows',
+                icon: const Icon(
+                  Icons.sort,
+                  semanticLabel: kIsWeb ? null : 'Sort rows',
+                ),
+                onSelected: (order) => _inspect({
+                  ...tableOptions,
+                  'sort': order.$1,
+                  'descending': order.$2,
+                }),
+                itemBuilder: (_) => [
+                  for (final i in visible)
+                    for (final descending in [false, true])
+                      PopupMenuItem(
+                        value: (i, descending),
+                        child: Text(
+                          "${all[i]} · ${descending ? 'Descending' : 'Ascending'}",
+                        ),
+                      ),
+                ],
+              ),
+            ],
           ),
+          if (sort != null && sort < all.length)
+            Text(
+              "Sorted by ${all[sort]} · ${tableOptions['descending'] == true ? 'Descending' : 'Ascending'}",
+            ),
           if ((tableOptions['query'] ?? '') != '')
             _readable("Filter · ${tableOptions['query']}"),
           if (preview['limited'] == true)

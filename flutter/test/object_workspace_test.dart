@@ -319,7 +319,9 @@ void main() {
       ],
     };
     await tap(tester, 'Run once');
-    await tap(tester, 'Count');
+    await tester.tap(find.byTooltip('Sort rows'));
+    await tester.pumpAndSettle();
+    await tap(tester, 'Count · Ascending');
     expect(requests.last, {
       'op': 'inspect',
       'token': 'opaque0',
