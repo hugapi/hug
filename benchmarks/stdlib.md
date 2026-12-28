@@ -1,0 +1,83 @@
+# Audit the standard library explorer
+
+Install a local wheel in a clean CPython 3.12 virtual environment. Unset
+`HUG_STUB_PATH` for the bundled Typeshed comparison. Run from the repository
+root with the environment's interpreter.
+
+```sh
+python -I benchmarks/stdlib.py > coverage.json
+python -I benchmarks/stdlib.py --exercise > verified.json
+python -I -m unittest discover -s tests -p 'test_stdlib*.py'
+```
+
+The default command requests the module list and each available description
+from the local explorer. It never requests a run. Use `--static-only` to omit
+the explorer checks. Only `--exercise` requests execution. It uses 11 fixed
+data-only examples covering arithmetic, dates, text, JSON, counting,
+path manipulation and combinations. A missing inventory entry, unclassified
+unavailable module, failed description request, unexpected exception or
+failed example causes a nonzero exit. Read `errors`, individual module
+`diagnostics` and `execution` before comparing totals.
+
+## What counts
+
+The interpreter supplies the top-level denominator through
+`sys.stdlib_module_names`. The catalog includes private modules and unavailable
+platform names. It walks regular packages under interpreter roots, skips
+symlinks and records built-in and frozen origins. A located module can still
+fail to load, for instance if a native dependency is absent. Zip imports,
+custom loaders, namespace packages and dynamic submodules are outside the
+file scan.
+
+Two views use the same independent set of candidate names. The audit scans
+public function and class declarations in source and version-filtered stubs,
+including methods, conditional branches and declarations absent from
+`__all__`. These last two groups can make the denominator larger than the
+real exported surface. Inherited members, generated attributes, properties,
+private names and imported aliases without declarations are outside it.
+`missing_candidates` lists each difference by module. `unresolved_exports`
+lists literal exports without a resolved declaration. A missing declaration
+for an extension cannot be counted by this method.
+
+`callables` counts every displayed function, method and class by public path,
+including re-exports. `signatures` counts one displayed signature per path.
+A class needs an explicit initializer or allocator. Overloads are preserved
+as alternatives. The suggested form favors variants without literal or
+None-only parameters, using the last fallback on ties. It cannot describe
+every alternative. A signature is `typed` if any input or result has an
+annotation, including Any. The synthetic class result is excluded. A complex
+type here means any annotated spelling outside a short scalar list recorded
+in the JSON.
+
+`forms` counts signatures with control descriptions for every field, including
+zero-input operations and read-only previews. `enabled_forms` additionally
+requires that the explorer allows a run. Neither count verifies rendering,
+conversion or runtime behavior. Only the examples verify calls.
+
+## Installed-wheel observation
+
+With integration revision `8f258325` on CPython 3.12.16, Linux x86-64, the
+explorer listed all 301 top-level names. Across 664 entries, 653 were located,
+11 were classified unavailable and 55 located modules had no static public
+symbols. No description request failed. All 11 reviewed calls passed.
+
+| Measurement | Source only | With bundled stubs |
+| --- | ---: | ---: |
+| Candidate paths found out of 12,020 | 7,984 | 10,857 |
+| Callable paths including re-exports | 11,405 | 16,722 |
+| Resolved signatures | 10,421 | 15,314 |
+| Signatures with annotations | 175 | 12,707 |
+| Signatures with stub annotations | 0 | 12,625 |
+
+| Module kind | Callable paths | Signatures | Typed | Enabled forms |
+| --- | ---: | ---: | ---: | ---: |
+| Source | 12,297 | 11,252 | 8,966 | 316 |
+| Package | 1,806 | 1,690 | 1,512 | 46 |
+| Built-in | 981 | 867 | 864 | 20 |
+| Extension | 992 | 914 | 883 | 107 |
+| Frozen | 646 | 591 | 482 | 0 |
+
+The JSON also breaks out constructors, method kinds, constants, overloads,
+untyped signatures, complex inputs and complex outputs. Missing counter keys
+mean zero within a measured group. Keep the JSON with the tested wheel
+revision as the reviewed execution list and interpreter builds change.
