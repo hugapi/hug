@@ -210,6 +210,8 @@ def main(action, target, *words):
         print(reply["display"])
         if reply["truncated"]:
             print("Showing a bounded preview.", file=sys.stderr)
+            if hint := reply.get("guidance"):
+                print(hint, file=sys.stderr)
 
 
 if __name__ == "__main__":

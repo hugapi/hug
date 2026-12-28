@@ -297,6 +297,8 @@ class Library:
                         color=2,
                     )
                     s.paragraph(self.reply["display"] or repr(self.reply["result"]))
+                    if hint := self.reply.get("guidance"):
+                        s.paragraph(hint)
         if item["kind"] == "class" and not item["reason"]:
             s.button("Choose a method using these inputs  [m]", self.methods, s)
         s.button("Back to " + self.module["name"], self.back, s)

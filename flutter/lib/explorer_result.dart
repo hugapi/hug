@@ -42,6 +42,11 @@ extension _ResultBrowser on _LibraryExplorerState {
               style: TextStyle(color: colors.error),
             ),
           ),
+        if (reply['guidance'] case String guidance)
+          Padding(
+            padding: const EdgeInsets.only(bottom: 8),
+            child: SelectableText(guidance),
+          ),
         ConstrainedBox(
           constraints: BoxConstraints(
             maxHeight: MediaQuery.sizeOf(context).height * .32,

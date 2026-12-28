@@ -749,7 +749,9 @@ void main() {
           [3, 4],
         ],
         'truncated': true,
+        'guidance': 'Review a wrapper with hug adapt pkg.fn --preview.',
       });
+      expect(find.textContaining('hug adapt pkg.fn --preview'), findsOneWidget);
       expect(find.text('Keep result text'), findsNothing);
       await tapText(tester, 'Inspect result · 2 items');
       expect(find.text('Displayed rows × columns · 2 × 2'), findsOneWidget);

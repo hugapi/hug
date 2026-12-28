@@ -396,13 +396,26 @@ class Explorer:
         ):
             raise ValueError("Use only the displayed fields, up to 65536 characters.")
         data = self.current[2]
-        return _run(
+        reply = _run(
             module,
             data["origin"],
             form,
             values,
             data["revision"] if self.external else None,
         )
+
+        if self.external and reply.get("truncated"):
+            preview = f"hug adapt {module}.{form['name']} --preview"
+            if form["kind"] in ("method", "property"):
+                preview += " --construct"
+            if form.get("variants"):
+                preview += f" --overload {message.get('variant', form['variant']) + 1}"
+            reply["guidance"] = (
+                "For a custom result, review a wrapper with "
+                + preview
+                + ". Choose a public attribute with --field NAME or review --result text before sharing."
+            )
+        return reply
 
 
 def _run(module, origin, form, values, revision=None):

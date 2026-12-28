@@ -50,6 +50,30 @@ class ExplorerTests(unittest.TestCase):
                     expected,
                 )
 
+    def test_incomplete_library_result_preserves_reviewed_selection(self):
+        self.app.external = True
+        self.app.modules = {"example": {"available": True}}
+        form = dict(
+            kind="method",
+            name="Box.show",
+            reason="",
+            variant=0,
+            variants=[{}, {}],
+            parameters=[],
+        )
+        self.app.current = (
+            "example",
+            {"Box.show": form},
+            dict(origin="file", revision="rev"),
+        )
+        with patch("hug._explorer._run", return_value={"truncated": True}) as call:
+            result = self.run_form("example", "Box.show", {}, trust=True, variant=1)
+        call.assert_called_once()
+        self.assertIn(
+            "hug adapt example.Box.show --preview --construct --overload 2",
+            result["guidance"],
+        )
+
     def test_data_forms(self):
         for module, symbol, values, expected in [
             ("decimal", "Decimal", {"value": "0.1"}, "0.1"),
