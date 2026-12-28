@@ -1655,12 +1655,15 @@ class _WorkspaceState extends State<_ObjectWorkspace>
   );
 
   @override
-  Widget build(BuildContext context) => Scaffold(
+  Widget build(BuildContext context) =>
+      LayoutBuilder(builder: (context, bounds) => _workspace(bounds.maxWidth));
+
+  Widget _workspace(double width) => Scaffold(
     appBar: AppBar(
       title: const Text('Objects'),
       actions: [
         if (busy) TextButton(onPressed: _stop, child: const Text('Stop')),
-        if (MediaQuery.sizeOf(context).width > 540)
+        if (width > 540)
           Tooltip(
             message: 'Export Python',
             child: TextButton.icon(
@@ -1678,7 +1681,7 @@ class _WorkspaceState extends State<_ObjectWorkspace>
               semanticLabel: kIsWeb ? null : 'Export Python',
             ),
           ),
-        if (MediaQuery.sizeOf(context).width > 760)
+        if (width > 760)
           TextButton.icon(
             onPressed: busy ? null : () => _send({'op': 'function_options'}),
             icon: const Icon(Icons.functions),
