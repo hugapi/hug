@@ -1,0 +1,157 @@
+import 'package:flutter/services.dart';
+import 'package:flutter_test/flutter_test.dart';
+import 'package:hug_flutter/application.dart';
+import 'package:material_ui/material_ui.dart';
+
+void main() {
+  late List<Data> calls;
+  Future<void> open(WidgetTester tester, double width) async {
+    tester.view.devicePixelRatio = 1;
+    tester.view.physicalSize = Size(width, 700);
+    addTearDown(tester.view.reset);
+    calls = [];
+    await tester.pumpWidget(
+      Application(
+        request: (message) async {
+          calls.add(message);
+          switch (message['action']) {
+            case 'open':
+              return {
+                'explorer': <String, dynamic>{
+                  'workspace': true,
+                  'module': 'math',
+                  'symbol': 'sqrt',
+                  'modules': [
+                    {'name': 'math', 'kind': 'extension'},
+                  ],
+                },
+              };
+            case 'describe':
+              return {
+                'name': 'math',
+                'symbols': [
+                  {
+                    'name': 'sqrt',
+                    'kind': 'function',
+                    'signature': '(x)',
+                    'parameters': [
+                      {'name': 'x', 'required': true, 'control': 'number'},
+                    ],
+                  },
+                ],
+              };
+            case 'run':
+              return {'result': 12.0};
+            case 'launcher':
+              return {
+                'projects': [
+                  {'name': 'ticket', 'command': 'hug ui ticket.py'},
+                  {'name': 'cart', 'command': 'hug ui cart.py'},
+                ],
+                'create': 'def greet(): pass',
+                'file': 'hello_hug.py',
+                'review': 'opaque',
+                'docs': 'Help text',
+              };
+            case 'create_project':
+              return {'saved': 'hello_hug.py'};
+            case 'packages':
+              return {
+                'packages': [
+                  {
+                    'name': 'Pillow',
+                    'roots': ['PIL'],
+                  },
+                ],
+              };
+            default:
+              throw StateError('unexpected request');
+          }
+        },
+      ),
+    );
+    await tester.pumpAndSettle();
+    expect(calls.map((c) => c['action']), ['open', 'describe']);
+  }
+
+  Future<void> tap(WidgetTester tester, String label) async {
+    final target = find.text(label).last;
+    await tester.ensureVisible(target);
+    await tester.pumpAndSettle();
+    await tester.tap(target);
+    await tester.pumpAndSettle();
+  }
+
+  testWidgets('narrow direct form keeps launcher and inert examples', (
+    tester,
+  ) async {
+    await open(tester, 375);
+    await tester.tap(find.byTooltip('Launcher'));
+    await tester.pumpAndSettle();
+    await tap(tester, 'Examples');
+    await tap(tester, 'math.sqrt');
+    expect(find.text('144'), findsOneWidget);
+    expect(calls.map((c) => c['action']), [
+      'open',
+      'describe',
+      'launcher',
+      'describe',
+    ]);
+    await tester.tap(find.byTooltip('Launcher'));
+    await tester.pumpAndSettle();
+    await tap(tester, 'Installed packages');
+    expect(find.text('import PIL'), findsOneWidget);
+  });
+
+  testWidgets('recent functions never refill or replay arguments', (
+    tester,
+  ) async {
+    await open(tester, 375);
+    await tester.enterText(find.byType(TextField).last, '144');
+    await tap(tester, 'Run');
+    await tester.tap(find.byTooltip('Launcher'));
+    await tester.pumpAndSettle();
+    await tap(tester, 'Recent functions');
+    await tap(tester, 'math.sqrt');
+    await tap(tester, 'Keep editing');
+    expect(find.text('144'), findsOneWidget);
+    await tester.tap(find.byTooltip('Launcher'));
+    await tester.pumpAndSettle();
+    await tap(tester, 'Recent functions');
+    await tap(tester, 'math.sqrt');
+    await tap(tester, 'Discard');
+    expect(find.text('144'), findsNothing);
+    expect(calls.where((m) => m['action'] == 'run'), hasLength(1));
+    expect(calls.last, {'action': 'describe', 'module': 'math'});
+  });
+
+  testWidgets('keyboard launcher, scoped app search and reviewed save', (
+    tester,
+  ) async {
+    await open(tester, 1100);
+    await tester.sendKeyDownEvent(LogicalKeyboardKey.altLeft);
+    await tester.sendKeyEvent(LogicalKeyboardKey.keyL);
+    await tester.sendKeyUpEvent(LogicalKeyboardKey.altLeft);
+    await tester.pumpAndSettle();
+    await tap(tester, 'Current project and saved apps');
+    await tester.enterText(
+      find.widgetWithText(TextField, 'Search current project'),
+      'tic',
+    );
+    await tester.pumpAndSettle();
+    expect(find.text('cart'), findsNothing);
+    await tap(tester, 'ticket');
+    expect(find.text('hug ui ticket.py'), findsOneWidget);
+    await tap(tester, 'Current project and saved apps');
+    await tap(tester, 'Recent projects');
+    expect(find.text('hug ui ticket.py'), findsOneWidget);
+    await tap(tester, 'Documentation');
+    expect(find.text('Help text'), findsOneWidget);
+    await tap(tester, 'New project');
+    expect(find.text('def greet(): pass'), findsOneWidget);
+    expect(calls.last['action'], 'launcher');
+    await tap(tester, 'Save starter');
+    expect(calls.last, {'action': 'create_project', 'review': 'opaque'});
+    expect(find.textContaining('Saved hello_hug.py'), findsOneWidget);
+  });
+}

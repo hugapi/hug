@@ -10,6 +10,7 @@ part 'explorer_rows.dart';
 part 'object_workspace.dart';
 part 'adaptation.dart';
 part 'catalog_picker.dart';
+part 'launcher.dart';
 
 typedef ExplorerData = Map<String, dynamic>;
 
@@ -323,7 +324,11 @@ class _LibraryExplorerState extends State<LibraryExplorer>
 
   Future<ExplorerData> _send(ExplorerData message) async {
     try {
-      return await widget.request(message);
+      final response = await widget.request(message);
+      if (message['action'] == 'save_adapt' && response['saved'] is String) {
+        _remember((response['saved'] as String).split('.').first);
+      }
+      return response;
     } catch (_) {
       return {
         'error': 'Connection lost. Check the outcome before trying again.',
@@ -520,8 +525,8 @@ class _LibraryExplorerState extends State<LibraryExplorer>
     if (detail.hasClients) detail.jumpTo(0);
   }
 
-  Future<void> _back() async {
-    if (busy) return;
+  Future<bool> _canLeaveForm() async {
+    if (busy) return false;
     if (arguments.values.any((field) => field.text.isNotEmpty)) {
       final discard = await showDialog<bool>(
         context: context,
@@ -540,8 +545,13 @@ class _LibraryExplorerState extends State<LibraryExplorer>
           ],
         ),
       );
-      if (!mounted || discard != true) return;
+      return mounted && discard == true;
     }
+    return true;
+  }
+
+  Future<void> _back() async {
+    if (!await _canLeaveForm() || !mounted) return;
     setState(() {
       if (symbol == null) {
         if (module == null) {
@@ -594,12 +604,57 @@ class _LibraryExplorerState extends State<LibraryExplorer>
     );
   }
 
+  final _projects = <String>[];
+
+  void _remember(String name) {
+    _projects.remove(name);
+    _projects.insert(0, name);
+    if (_projects.length > 5) _projects.removeLast();
+  }
+
+  Future<void> _launcher() async {
+    if (busy) return;
+    setState(() => busy = true);
+    final guide = await _send({'action': 'launcher'});
+    if (!mounted) return;
+    setState(() => busy = false);
+    final choice = await showDialog<_Destination>(
+      context: context,
+      builder: (_) => _Launcher(
+        guide: guide,
+        request: _send,
+        runs: runs,
+        projects: _projects,
+        remember: _remember,
+      ),
+    );
+    if (!mounted || choice == null || busy) return;
+    if (choice.library == 'packages') return _chooseCatalog();
+    if (!await _canLeaveForm() || !mounted) return;
+    if (choice.library == 'stdlib' && (external || choice.module.isEmpty)) {
+      await _switchCatalog('stdlib');
+      if (!mounted || external || error != null) return;
+    }
+    if (choice.module.isNotEmpty) {
+      await _describe(
+        choice.module,
+        initial: choice.member,
+        draft: choice.draft,
+      );
+    }
+  }
+
   Future<void> _chooseCatalog() async {
     final selected = await showDialog<String>(
       context: context,
       builder: (_) => _CatalogPicker(load: _send({'action': 'packages'})),
     );
     if (!mounted || selected == null || busy) return;
+    if (!await _canLeaveForm() || !mounted) return;
+    await _switchCatalog(selected);
+  }
+
+  Future<void> _switchCatalog(String selected) async {
     setState(() => busy = true);
     final data = await _send({'action': 'catalog', 'target': selected});
     if (!mounted) return;
@@ -610,6 +665,7 @@ class _LibraryExplorerState extends State<LibraryExplorer>
         return;
       }
       _clear();
+      module = null;
       inventory = data;
       catalog
         ..clear()
@@ -643,6 +699,8 @@ class _LibraryExplorerState extends State<LibraryExplorer>
         if (output != null && (output!['error'] ?? '') == '')
           const SingleActivator(LogicalKeyboardKey.keyI, control: true): () =>
               resultFocus.traversalDescendants.firstOrNull?.requestFocus(),
+        if (inventory['workspace'] == true)
+          const SingleActivator(LogicalKeyboardKey.keyL, alt: true): _launcher,
         if (back) const SingleActivator(LogicalKeyboardKey.escape): _back,
       },
       child: Column(
@@ -672,12 +730,19 @@ class _LibraryExplorerState extends State<LibraryExplorer>
                       child: Text(title, style: theme.textTheme.titleLarge),
                     ),
                   ),
-                  if (inventory['workspace'] == true && module == null)
-                    _iconAction(
-                      label: 'Switch libraries',
-                      icon: Icons.swap_horiz,
-                      onPressed: busy ? null : _chooseCatalog,
-                    ),
+                  if (inventory['workspace'] == true)
+                    if (MediaQuery.sizeOf(context).width < 700)
+                      _iconAction(
+                        label: 'Launcher',
+                        icon: Icons.apps,
+                        onPressed: busy ? null : _launcher,
+                      )
+                    else
+                      TextButton.icon(
+                        icon: const Icon(Icons.apps),
+                        label: const Text('Launcher'),
+                        onPressed: busy ? null : _launcher,
+                      ),
                   if (inventory['workspace'] == true &&
                       MediaQuery.sizeOf(context).width < 540)
                     _iconAction(
@@ -714,7 +779,9 @@ class _LibraryExplorerState extends State<LibraryExplorer>
                           ),
                       ],
                     ),
-                  if (module != null)
+                  if (module != null &&
+                      (inventory['workspace'] != true ||
+                          MediaQuery.sizeOf(context).width >= 540))
                     TextButton.icon(
                       onPressed: busy
                           ? null

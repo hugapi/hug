@@ -72,9 +72,34 @@ result is labeled.
 **Inspect result** expands lists and mappings by index or key. The full
 display supplied by Python remains below it, including large integers.
 
+## Open the launcher
+
+In an empty folder, `hug ui` and `hug web` open the standard library.
+In a project they keep the ordinary project launch. Use `hug ui stdlib`
+or `hug web stdlib` there to open the explorer explicitly. A target such
+as `hug ui math.sqrt` still goes straight to the form.
+
+Choose **Launcher** (the grid icon on phones, or Alt+L) from any explorer
+module. **Examples** fills an editable form. **Recent functions** reopens
+a blank form for one of the last five successful calls in this catalog.
+Neither runs a function. **Documentation** includes offline launch help.
+
+**Current project and saved apps** searches the visible top-level modules
+and packages in the launch folder, including wrappers saved with Adapt.
+Refine the search if more than 30 names match. Expand a name to see a
+command you can run yourself after reviewing the code and imports. For
+another folder, start Hug there. **Recent projects** remembers up to five
+app names reviewed or saved in this window and filters them against the
+current picker when reopened. The launcher writes no history or arguments.
+
+**New project** previews a one-file starter. **Save starter** creates
+`hello_hug.py` exclusively in the launch folder. Reopen the launcher to
+see it in the list. Existing files are never replaced. There is no browser
+control for supplying a path, editing the starter or executing a command.
+
 ## Work with live objects
 
-From **Modules**, choose **Switch libraries** to search installed packages
+From **Launcher**, choose **Installed packages** to search installed packages
 by distribution or import name. For example, search for Pillow and open
 PIL. Selecting a package reads its static catalog. Switching libraries
 clears the catalog history and leaves live objects in the same local session.
