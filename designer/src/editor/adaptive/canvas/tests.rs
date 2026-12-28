@@ -126,6 +126,8 @@ fn public_tools_are_inert_and_keep_order_separate_from_parent_settings() {
         .is_none());
     assert_eq!(tool["title"], "Record an activity");
     assert_eq!(tool["button"], "Add");
+    assert_eq!(tool["button_saved"], true);
+    assert!(displayed["tools"]["file.py:export_activity"]["button_saved"].is_null());
     let inputs = tool["fields"].as_array().unwrap();
     assert_eq!(inputs.len(), 2);
     assert_eq!(inputs[0]["name"], "activity.title");

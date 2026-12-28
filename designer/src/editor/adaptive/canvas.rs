@@ -83,6 +83,9 @@ pub(super) fn tool(symbol: &Symbol, target: usize, settings: &str) -> Result<Val
         "scalar_result":crate::run::Focus::scalar_result(symbol),
         "description":symbol.doc.chars().take(512).filter(|c| !c.is_control()).collect::<String>(),
     });
+    if props["button"]["source"] == "saved" {
+        tool["button_saved"] = json!(true);
+    }
     if crate::run::Focus::scalar_result(symbol) {
         tool["result_type"] = json!(symbol.return_type);
     }

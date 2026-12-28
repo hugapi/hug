@@ -101,6 +101,8 @@ class _PagesState extends State<_Pages> {
   String? problem, notice;
   // Keep just the current inverse. Its digest is issued anew on every review.
   Data? inverse;
+  // Browsing is reversible. Show history on return to the original page,
+  // until a successful write replaces it. The host rechecks the saved bytes.
   int? inverseTarget;
   bool get canReverse => inverse != null && inverseTarget == selected;
   bool redo = false;
@@ -236,7 +238,6 @@ class _PagesState extends State<_Pages> {
     if (!await _leaveDraft() || !mounted) return;
     final choice = await explore(context, widget.request, catalog);
     if (!mounted) return;
-    if (choice != null && choice != selected) inverse = null;
     final target = choice ?? selected;
     await _load(
       target,
@@ -283,7 +284,6 @@ class _PagesState extends State<_Pages> {
   Future<void> _switch(int? target) async {
     if (!await _leaveDraft() || !mounted) return;
     notice = null;
-    if (target != selected) inverse = null;
     await _load(target, creating: target == null);
   }
 

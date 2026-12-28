@@ -79,6 +79,68 @@ def generate(page, source):
     click(page, "Return to sketch")
 
 
+def linked_forms(root, browser, studio, app):
+    source = root / FILE
+    layout = root / "hug.layout.toml"
+    original = layout.read_bytes()
+    target = root / "app.py"
+    from rehearse_promotion import approve as approve_page
+
+    with visit(
+        browser, root, [studio, "hug", "design", "--web", "--no-open", "."]
+    ) as page:
+        page.set_viewport_size({"width": 1490, "height": 1640})
+        click(page, "Copy forms to page")
+        click(page, "Set up page")
+        click(page, "Add linked page")
+        enter(page, "Destination title", "Supplies")
+        item = page.get_by_role("checkbox", name="Item 4 · form · stock")
+        item.dispatch_event("click")
+        expect(item).to_be_checked()
+        with exchange(page, "op", "create") as review:
+            click(page, "Review Python")
+        request = review.value.request.post_data_json
+        assert request["include_controls"]
+        assert request["siblings"][0]["root"]["children"][-1]["target"] == {
+            "name": "stock",
+            "path": FILE,
+        }
+        assert not target.exists()
+        click(page, "Back")
+        expect(item).to_be_checked()
+        click(page, "Review Python")
+        approve_page(page)
+        expect(button(page, "Undo")).to_be_enabled()
+        saved = target.read_bytes()
+        assert saved.count(b"hug.form(") == 2
+        click(page, "Undo")
+        approve_page(page)
+        expect(button(page, "Redo")).to_be_enabled()
+        assert not target.exists()
+        click(page, "Redo")
+        approve_page(page)
+        expect(button(page, "Undo")).to_be_enabled()
+        assert target.read_bytes() == saved
+    assert source.read_text() == IMPLEMENTED and layout.read_bytes() == original
+    with visit(browser, root, [app, "hug", "web", "--no-open", target.name]) as page:
+        page.set_viewport_size({"width": 1330, "height": 1080})
+        for field, value, result in [
+            ("Sheets", "6", "18 credits"),
+            ("Paper", "Oak", "Paper: Oak"),
+        ]:
+            if field == "Paper":
+                click(page, "Supplies")
+            expect(page.get_by_role("textbox")).to_have_count(1)
+            enter(page, field, value)
+            with exchange(page, "action", "submit") as sent:
+                button(page, "Price" if field == "Sheets" else "Stock").click()
+            assert sent.value.json()["result"] == result
+        click(page, "Home")
+        expect(button(page, "Price")).to_be_enabled()
+    assert target.read_bytes() == saved
+    assert layout.read_bytes() == original
+
+
 def trial(root, browser, studio, app):
     root.mkdir()
     source = root / FILE
@@ -133,6 +195,7 @@ def trial(root, browser, studio, app):
             assert sent.value.json()["result"] == expected
         assert "21 credits" in safe(page)
     assert source.read_bytes() == IMPLEMENTED.encode()
+    linked_forms(root, browser, studio, app)
 
 
 if __name__ == "__main__":
