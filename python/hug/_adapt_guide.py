@@ -62,6 +62,8 @@ def _configure(form):
 
 def _command(args, options):
     command = ["hug", "adapt", args.target, "--output", str(args.output)]
+    if args.design:
+        command.append("--design")
     if args.construct:
         command.append("--construct")
     if args.overload:
@@ -89,6 +91,8 @@ def review(args, form, render):
     print(
         "The library has not been imported. Type quit at any prompt to leave without saving."
     )
+    if args.design:
+        print("Saving will also open the new wrapper in Studio.")
     options = {}
     try:
         while True:

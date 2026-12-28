@@ -91,13 +91,23 @@ class LaunchCompletion(unittest.TestCase):
     def test_wrapper_conversions_are_alternatives(self):
         args = ("adapt", "kit.convert")
         self.assertIn("--field", self.complete(*args, "--"))
+        self.assertIn("--guide", self.complete(*args, "--"))
+        self.assertNotIn("--design", self.complete(*args, "--preview", "--"))
+        self.assertNotIn("--preview", self.complete(*args, "--guide", "--"))
         self.assertEqual(
             self.complete(*args, "--result", ""), ["array", "columns", "items", "text"]
         )
         self.assertEqual(self.complete(*args, "--bytes", ""), ["ascii", "hex", "utf-8"])
         self.assertEqual(
             self.complete(*args, "--field", "label", "--construct", "--"),
-            ["--json-input", "--output", "--overload", "--preview", "--required-only"],
+            [
+                "--design",
+                "--json-input",
+                "--output",
+                "--overload",
+                "--preview",
+                "--required-only",
+            ],
         )
 
     def test_example_editor_completion(self):

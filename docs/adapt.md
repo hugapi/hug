@@ -29,6 +29,31 @@ Existing files and destination links are refused. Preview and save each
 read the current declarations. Check the saved file again if dependencies
 or stubs changed between commands.
 
+## Open the new wrapper in Studio
+
+With [Studio](studio-trial.md) installed alongside Core, use `--design`
+on the save command. Choose a fresh filename under the current directory
+without symlinks or `..`. For example, after the preview above, try
+
+```sh
+hug adapt idna.encode --bytes ascii --output domains.py --design
+```
+
+The terminal shows the module origin and selected declaration, including
+its type information. Compare the library's accepted inputs and byte result
+with the narrower text input and decoded output in the wrapper. The
+[pinned editor](studio-compatibility.md) opens `domains.py:encode`.
+Change the label for `s` to **Domain**, review the companion settings diff
+and save. The Python source stays unchanged. Opening the editor does not
+run the wrapper.
+
+Preview and design are mutually exclusive. A failed save never opens
+Studio. If Studio cannot start, keep the saved file and retry with
+`hug design domains.py:encode` or `hug design --web domains.py:encode`.
+For an existing wrapper, use `hug design` directly.
+
+## Simplify the saved function
+
 The wrapper imports `encode` from the public `idna` package inside the
 function. For this operation it takes text and decodes the ASCII bytes
 returned by the library. To offer just one field, replace the generated

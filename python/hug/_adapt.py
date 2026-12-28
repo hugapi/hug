@@ -5,7 +5,9 @@ import ast
 import inspect
 import keyword
 import math
+import os
 import shlex
+import subprocess
 import sys
 from pathlib import Path
 
@@ -86,7 +88,7 @@ def _select(target, *, construct=False):
                 raise ValueError(
                     form["reason"] or "No editable inputs. Write a Python wrapper."
                 )
-            return explorer.module, form
+            return explorer.module, dict(form, origin=data["origin"])
     raise ValueError(f"No public declaration for {target}. Inspect {explorer.module}.")
 
 
@@ -516,11 +518,15 @@ def _render(
 def main():
     parser = argparse.ArgumentParser(prog="hug adapt", allow_abbrev=False)
     parser.add_argument("target", metavar="MODULE.FUNCTION")
-    parser.add_argument("--preview", action="store_true")
     parser.add_argument(
         "--guide",
         action="store_true",
         help="review input and result conversions interactively",
+    )
+    mode = parser.add_mutually_exclusive_group()
+    mode.add_argument("--preview", action="store_true")
+    mode.add_argument(
+        "--design", action="store_true", help="save and open the wrapper in Studio"
     )
     parser.add_argument("--output", type=Path, metavar="PATH")
     parser.add_argument(
@@ -606,6 +612,18 @@ def main():
         if args.preview:
             sys.stdout.write(source)
             return
+        if args.design:
+            absolute = path.absolute()
+            if (
+                ".." in path.parts
+                or not absolute.is_relative_to(Path.cwd())
+                or absolute.parent.resolve() != absolute.parent
+                or ":" in str(absolute.relative_to(Path.cwd()))
+                or str(path).startswith("-")
+            ):
+                raise ValueError(
+                    "Choose a local Studio output such as --output tool.py."
+                )
         with path.open("x", encoding="utf-8", newline="\n") as output:
             output.write(source)
         print(f"Created {path}. Review the source before running.")
@@ -621,6 +639,26 @@ def main():
         parser.error("Destination already exists. Choose another --output PATH.")
     except (ValueError, OSError, RecursionError, SyntaxError) as error:
         parser.error(str(error))
+
+    if args.design:
+        print(f"Module origin {form['origin']!a}")
+        signature = ascii(form["signature"])[1:-1]
+        print(f"Declaration ({form['source']}) {args.target}{signature}")
+        command = f"hug design {shlex.quote(selected)}"
+        print(f"Opening Studio with {command}", flush=True)
+        cli = Path(sys.executable).with_name("hug.exe" if os.name == "nt" else "hug")
+        try:
+            status = subprocess.run(
+                [cli, "design", selected],
+                env=dict(os.environ, HUG_PYTHON=sys.executable),
+                check=False,
+            ).returncode
+        except OSError as error:
+            parser.error(f"Wrapper saved. Cannot start hug design. {error}")
+        if status:
+            parser.exit(
+                status if status > 0 else 1, f"Wrapper saved. Retry with {command}\n"
+            )
 
 
 if __name__ == "__main__":

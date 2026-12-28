@@ -392,7 +392,7 @@ fn suggestions(root: &Path, context: &[String], prefix: &str) -> BTreeSet<String
                 Some("--output" | "--overload" | "--field" | "--json-input") => {}
                 _ => {
                     if args.iter().any(|arg| arg == "--guide") {
-                        for flag in ["--construct", "--output", "--overload"] {
+                        for flag in ["--construct", "--design", "--output", "--overload"] {
                             if !args.iter().any(|arg| arg == flag) {
                                 add(flag);
                             }
@@ -412,14 +412,14 @@ fn suggestions(root: &Path, context: &[String], prefix: &str) -> BTreeSet<String
                     }) {
                         add("--guide");
                     }
+                    if !args
+                        .iter()
+                        .any(|arg| matches!(arg.as_str(), "--preview" | "--design"))
+                    {
+                        add("--preview --design");
+                    }
                     add("--json-input");
-                    for flag in [
-                        "--preview",
-                        "--construct",
-                        "--output",
-                        "--overload",
-                        "--required-only",
-                    ] {
+                    for flag in ["--construct", "--output", "--overload", "--required-only"] {
                         if !args.iter().any(|value| value == flag) {
                             add(flag);
                         }
