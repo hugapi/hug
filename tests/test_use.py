@@ -103,6 +103,51 @@ class TestHTTP(object):
         assert self.service.endpoint == "http://www.google.com/"
         assert self.service.raise_on == (404, 400)
 
+    @pytest.mark.parametrize(
+        "method",
+        ("get", "post", "delete", "put", "trace", "patch", "options", "head", "connect"),
+    )
+    def test_url_params_and_timeout(self, method, monkeypatch):
+        """Test to ensure the url_params and timeout arguments are used for the request"""
+        service = use.HTTP("http://localhost/", version=1, timeout=5)
+        calls = []
+
+        def request(method, url, **kwargs):
+            calls.append((method, url, kwargs["timeout"], kwargs["json"]))
+            response = requests.Response()
+            response.status_code = 200
+            return response
+
+        monkeypatch.setattr(service.session, "request", request)
+        getattr(service, method)("users/{id}", url_params={"id": 3}, name="hug")
+        getattr(service, method)("users", timeout=1)
+        assert calls == [
+            (method.upper(), "http://localhost/1/users/3", 5, {"name": "hug"}),
+            (method.upper(), "http://localhost/1/users", 1, {}),
+        ]
+
+    def test_url_template_compatibility(self, monkeypatch):
+        service = use.HTTP("https://example.org/", json_transport=False)
+        calls = []
+
+        def request(method, url, **kwargs):
+            calls.append((url, kwargs["params"], kwargs["timeout"]))
+            response = requests.Response()
+            response.status_code = 200
+            return response
+
+        monkeypatch.setattr(service.session, "request", request)
+        service.request("GET", "users/{0[id]}", url_params={"id": 3})
+        service.get("users/{id}", url_params={"id": 4}, page=2, timeout=(1, 3))
+        service.request("GET", "users/{}", url_params=5)
+        with pytest.raises(KeyError):
+            service.get("users/{id}", url_params={"name": "Ann"})
+        assert calls == [
+            ("https://example.org/users/3", {}, None),
+            ("https://example.org/users/4", {"page": 2}, (1, 3)),
+            ("https://example.org/users/5", {}, None),
+        ]
+
     @pytest.mark.extnetwork
     def test_request(self):
         """Test so ensure the HTTP service can successfully be used to pull data from an external service"""
@@ -131,6 +176,7 @@ class TestLocal(object):
         assert self.service.get("hello_world").data == "Hi!"
         assert self.service.get("not_there").status_code == 404
         assert self.service.get("validation_error").status_code == 400
+        assert self.service.get("greet", url_params={"name": "Ann"}).data == "Hi Ann!"
 
         self.service.raise_on = (404, 500)
         with pytest.raises(requests.HTTPError):
@@ -228,6 +274,11 @@ class TestSocket(object):
 @hug.get()
 def hello_world():
     return "Hi!"
+
+
+@hug.get("/greet/{name}")
+def greet(name):
+    return "Hi {0}!".format(name)
 
 
 @hug.get()
