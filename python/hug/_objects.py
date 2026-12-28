@@ -5,6 +5,7 @@ import json
 import keyword
 import math
 import os
+import re
 import secrets
 import sys
 import threading
@@ -258,6 +259,35 @@ class _Grant:
         )
 
 
+def _environment(imports):
+    """Describe observed dependencies without evaluating library version hooks."""
+    yield f"# Recorded with Python {sys.version.split()[0]}. Check files, random state and external services."
+    roots = {name.partition(".")[0] for name in imports} - sys.stdlib_module_names
+    if not roots:
+        return
+    from importlib import metadata
+
+    try:
+        index = metadata.packages_distributions()
+    except (OSError, ValueError, UnicodeError):
+        index = {}
+    for root in sorted(roots):
+        packages = []
+        for name in index.get(root, ()):
+            if not re.fullmatch(r"[A-Za-z0-9][A-Za-z0-9_.-]{0,127}", name):
+                continue
+            try:
+                version = metadata.version(name)
+            except (metadata.PackageNotFoundError, OSError, ValueError):
+                continue
+            if version and re.fullmatch(r"[A-Za-z0-9][A-Za-z0-9_.+!-]{0,127}", version):
+                packages.append(f"{name}=={version}")
+        if packages:
+            yield f"# {root} provided by " + ", ".join(sorted(set(packages)))
+        else:
+            yield f"# Provide {root} on the import path. Distribution version unknown."
+
+
 class ObjectSession:
     """Own result bindings until release or reset. Calls execute trusted code.
 
@@ -384,6 +414,7 @@ class ObjectSession:
             return "\n".join(
                 [
                     "# Review inputs and effects before running. Calls may change external state.",
+                    *_environment(self._imports),
                     *imports,
                     "",
                     *lines,

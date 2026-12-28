@@ -39,6 +39,10 @@ class ObjectTests(unittest.TestCase):
         s.invoke(image, "putpixel", [[0, 0], (255, 0, 0)], {}, approval="once")
         s.release(small)
         self.assertNotIn(image, s.source())
+        self.assertIn(
+            "# PIL provided by pillow==", s.source().replace("Pillow", "pillow")
+        )
+        self.assertIn("# Recorded with Python", s.source())
         pixels = subprocess.check_output(
             [
                 sys.executable,
