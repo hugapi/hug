@@ -346,6 +346,7 @@ def sdist_sources(checkout: Path) -> set[Path]:
             "examples/**/*.hug.json",
             "examples/**/*.hug.toml",
             "examples/postcards/file.pyi",
+            "examples/data_explorer/sales.csv",
             "examples/workshop_schedule/hug.layout.toml",
         )
         for path in checkout.glob(pattern)

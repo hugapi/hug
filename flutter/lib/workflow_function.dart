@@ -130,7 +130,7 @@ class _WorkflowFunctionState extends State<_WorkflowFunction> {
               const Text(
                 'Created in the launch folder. Review the file before running it. Each call repeats the steps.',
               ),
-              SelectableText(
+              _readable(
                 'hug inspect $saved:$name --types\nhug ui $saved:$name\nhug design $saved:$name',
               ),
             ] else if (preview != null) ...[
@@ -143,7 +143,7 @@ class _WorkflowFunctionState extends State<_WorkflowFunction> {
                 (v) => filename = v,
                 hint: 'Create a new .py file in the launch folder.',
               ),
-              SelectableText(preview!['source']),
+              _readable(preview!['source']),
             ] else ...[
               const Text(
                 'Keep all steps in order. Nothing runs while you edit or save.',
