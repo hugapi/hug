@@ -2084,7 +2084,7 @@ bool _draftField(String name) {
 
 /// A page of public display values in the order supplied by the adapter.
 /// Rendering records never requests data or invokes the source function.
-class HugRecords extends StatelessWidget {
+class HugRecords extends StatefulWidget {
   const HugRecords({
     super.key,
     required this.columns,
@@ -2096,11 +2096,16 @@ class HugRecords extends StatelessWidget {
     this.inert = false,
     this.searchTitle,
     this.paged = false,
+    this.snapshotView,
   });
 
   final bool inert;
   final String? searchTitle;
   final bool paged;
+
+  /// A second, read-only layout of the same loaded page. Reuse the source
+  /// projection including sparse target rules and rounding.
+  final String? snapshotView;
   final HugPrefill? prefill;
 
   /// Stable field names, supplied separately when columns are display labels.
@@ -2114,7 +2119,35 @@ class HugRecords extends StatelessWidget {
   final List<dynamic> rows;
 
   @override
+  State<HugRecords> createState() => _HugRecordsState();
+}
+
+// A slot has meaning only within one ordered, immutable page. Keep no
+// projected cells or identifiers here. A new snapshot starts unselected.
+class _PageChoice {
+  int? slot;
+}
+
+class _HugRecordsState extends State<HugRecords> {
+  _PageChoice choice = _PageChoice();
+
+  @override
+  void didUpdateWidget(HugRecords oldWidget) {
+    super.didUpdateWidget(oldWidget);
+    if (!identical(oldWidget.rows, widget.rows) ||
+        oldWidget.inert != widget.inert ||
+        oldWidget.prefill != null ||
+        widget.prefill != null ||
+        oldWidget.searchTitle != widget.searchTitle ||
+        !listEquals(oldWidget.fieldNames, widget.fieldNames) ||
+        !listEquals(oldWidget.columns, widget.columns)) {
+      choice = _PageChoice();
+    }
+  }
+
+  @override
   Widget build(BuildContext context) {
+    final columns = widget.columns, rows = widget.rows;
     if (columns.isEmpty ||
         columns.any((c) => c is! String) ||
         rows.any(
@@ -2123,10 +2156,16 @@ class HugRecords extends StatelessWidget {
               r.length != columns.length ||
               r.any((cell) => cell is! String),
         )) {
+      choice.slot = null;
       return const Text('Cannot display these entries.');
     }
-    final view = _RecordView.resolve(this, HugAppearance.targets(context));
+    final view = _RecordView.resolve(
+      widget,
+      HugAppearance.targets(context),
+      widget.inert || widget.prefill != null ? null : choice,
+    );
     if (view == null) {
+      choice.slot = null;
       // Never fall back to displaying every column after a stale field edit.
       return const Text('Check the result view and its fields in studio.');
     }
@@ -2147,11 +2186,13 @@ class _RecordView extends StatelessWidget {
     this.names, {
     this.prefill,
     this.positions,
+    this.choice,
     required this.paged,
   });
 
   // Filtered positions in this one projected page, never record identifiers.
   final List<int>? positions;
+  final _PageChoice? choice;
   final bool paged;
   final HugPrefill? prefill;
 
@@ -2164,7 +2205,11 @@ class _RecordView extends StatelessWidget {
   final int? metric;
   final List<String> names;
 
-  static Widget? resolve(HugRecords source, Set<String> axes) {
+  static Widget? resolve(
+    HugRecords source,
+    Set<String> axes,
+    _PageChoice? choice,
+  ) {
     final names = source.fieldNames ?? source.columns;
     if (names.length != source.columns.length ||
         names.any((c) => c is! String) ||
@@ -2183,6 +2228,20 @@ class _RecordView extends StatelessWidget {
     final props = resolveAppearance([
       {'rules': rules},
     ], axes);
+    final snapshot = source.snapshotView;
+    if (snapshot != null) {
+      const views = {'table', 'cards', 'list', 'grid'};
+      final original = props['kind'] ?? 'auto';
+      if (!views.contains(snapshot) ||
+          original != 'auto' && !views.contains(original) ||
+          source.prefill != null) {
+        return null;
+      }
+      props['kind'] = snapshot;
+      // Share the loaded page, without local search, selection or a timer.
+      props['search'] = false;
+      props['clock'] = 'absolute';
+    }
     final kind = props['kind'] ?? 'auto';
     if (!const {
       'auto',
@@ -2267,6 +2326,7 @@ class _RecordView extends StatelessWidget {
       metric == null ? null : fields.indexOf(metric),
       [for (final i in indexes) names[i] as String],
       prefill: canCopy ? link : null,
+      choice: choice,
       paged: source.paged,
     );
     final mode = props['clock'] ?? 'absolute';

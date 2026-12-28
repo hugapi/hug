@@ -81,6 +81,9 @@ pub(super) fn check(
         let kind = b.kind.as_str();
         let container = CONTAINERS.contains(&kind);
         let invalid = |reason: &str| format!("{scope} placement {} — {reason}", b.id);
+        if kind != "snapshot" && b.view.is_some() {
+            return Err(invalid("Set view only on a read-only snapshot."));
+        }
         if !b.variants.is_empty() {
             if b.variants.len() > 96 || b.variants.contains_key("shared") || kind == "reuse" {
                 return Err(invalid("Set shared values directly and use up to 96 targets on the original placement."));
@@ -164,6 +167,18 @@ pub(super) fn check(
         match (kind, b.text.as_deref(), b.target.as_ref()) {
             ("heading" | "text" | "label" | "help", Some(value), None) if text(value, 4096) => {}
             ("spacer" | "divider" | "icon", None, None) => {}
+            ("snapshot", None, Some(_)) if !layered => {
+                if !matches!(b.view.as_deref(), Some("table" | "cards" | "list" | "grid")) {
+                    return Err(invalid(
+                        "Choose table, cards, list or grid for the snapshot.",
+                    ));
+                }
+            }
+            ("snapshot", _, _) => {
+                return Err(invalid(
+                    "Place a snapshot outside stacks with a reader target and no text.",
+                ))
+            }
             ("reuse", None, Some(source)) => links.push((b, source, depth)),
             ("tool", None, Some(_)) if layered => {
                 return Err(invalid(
@@ -221,8 +236,8 @@ pub(super) fn check(
         }
         let mut pending = vec![(*def, depth)];
         while let Some((item, level)) = pending.pop() {
-            if matches!(item.kind.as_str(), "tool" | "reuse") {
-                return Err(format!("Keep tools and links to other groups outside shared group {source}. Detach {} before adding them.",usage.id));
+            if matches!(item.kind.as_str(), "tool" | "snapshot" | "reuse") {
+                return Err(format!("Keep tools, snapshots and links to other groups outside shared group {source}. Detach {} before adding them.",usage.id));
             }
             size += item.children.len();
             if size > 512 || level > 12 {

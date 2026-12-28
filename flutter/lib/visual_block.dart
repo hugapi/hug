@@ -60,7 +60,7 @@ void _targetSize(VisualNode node, String axis, Object? value) {
 double _naturalWidth(VisualNode node, {double content = 0}) {
   final pad = _number(node, 'padding', node['kind'] == 'card' ? 16 : 0);
   final minimum = switch (node['kind']) {
-    'tool' || 'table' || 'form' => 280.0,
+    'tool' || 'table' || 'form' || 'snapshot' => 280.0,
     'tabs' => 160.0,
     'spacer' => 0.0,
     _ => content,
@@ -168,6 +168,7 @@ class HugVisualBlock extends StatelessWidget {
             'spacer',
             'icon',
             'divider',
+            'snapshot',
           }.contains(item['kind'])) {
         if (item['initial_path'] == true) hiddenTarget = true;
         return null;

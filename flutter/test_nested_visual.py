@@ -91,6 +91,59 @@ class Projection(unittest.TestCase):
         del link["style"]
         self.assertEqual(runtime._visual_nodes(None, [], model)[1]["style"], style)
 
+    def test_snapshot_reuses_one_approved_table_in_either_placement_order(self):
+        target = "a.py:recent"
+        reader = {
+            "kind": "table",
+            "id": "recent",
+            "title": "Recent",
+            "automatic": True,
+            "refresh": "write",
+            "columns": ["Name"],
+        }
+        table = {"kind": "tool", "id": "reader", "target": target}
+        copy = {"kind": "snapshot", "id": "copy", "target": target, "view": "cards"}
+        design = {"blocks": [table, copy]}
+        model = {
+            "scope": "a.py",
+            "layout": "grid",
+            "visual": {
+                "design": design,
+                "results": {target: {"columns": ["name"]}},
+            },
+        }
+        session = runtime.Session()
+
+        def no_read():
+            self.fail("Placing a snapshot must not invoke the reader.")
+
+        session.tables["recent"] = (no_read, ["name"], 20, None, {})
+        for index in (0, 1):
+            nodes = runtime._visual_nodes(session, [reader.copy()], model)
+            self.assertTrue(nodes[index]["snapshot_source"])
+            snapshot = nodes[1 - index]
+            self.assertEqual(snapshot["source"], "recent")
+            self.assertFalse({"control", "rows", "refresh", "columns"} & snapshot.keys())
+            self.assertEqual(list(session.tables), ["recent"])
+            design["blocks"].reverse()
+        for forms in (
+            [],
+            [dict(reader, automatic=False)],
+            [dict(reader, prefill={"target": "write"})],
+            [dict(reader, kind="form")],
+            [dict(reader, refresh="")],
+        ):
+            with self.assertRaises(runtime.Unsupported):
+                runtime._visual_nodes(session, forms, model)
+        for kind in ("selection", "chart", "custom", "summary"):
+            design["results"] = {target: {"targets": {"wide+web": {"kind": kind}}}}
+            with self.assertRaises(runtime.Unsupported):
+                runtime._visual_nodes(session, [reader.copy()], model)
+        del design["results"]
+        session.tables["recent"] = (no_read, ["renamed"], 20, None, {})
+        with self.assertRaises(runtime.Unsupported):
+            runtime._visual_nodes(session, [reader.copy()], model)
+
     def test_unknown_child_fails_closed(self):
         model = {
             "scope": "a.py",

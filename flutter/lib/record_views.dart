@@ -51,6 +51,11 @@ class _PageSearchState extends State<_PageSearch> {
               ))
                 index,
           ];
+    // A filter can remove the chosen row even while a responsive view
+    // has replaced the picker. Clearing the filter must not resurrect it.
+    if (positions != null && !positions.contains(view.choice?.slot)) {
+      view.choice?.slot = null;
+    }
     final rows = positions == null
         ? view.rows
         : [for (final i in positions) view.rows[i]];
@@ -139,6 +144,7 @@ class _PageSearchState extends State<_PageSearch> {
                 view.names,
                 prefill: view.prefill,
                 positions: positions,
+                choice: view.choice,
                 paged: view.paged,
               ),
             ),
@@ -397,7 +403,23 @@ class _SelectedRecordsState extends State<_SelectedRecords> {
     super.dispose();
   }
 
+  int? _restoredSlot() {
+    final view = widget.view;
+    final slot = view.choice?.slot;
+    if (view.kind != 'selection' || slot == null) return null;
+    final index = view.positions?.indexOf(slot) ?? slot;
+    return index >= 0 && index < view.rows.length ? index : null;
+  }
+
+  @override
+  void initState() {
+    super.initState();
+    selected = _restoredSlot();
+  }
+
   void _select(int? index) => setState(() {
+    final view = widget.view;
+    view.choice?.slot = index == null ? null : view.positions?[index] ?? index;
     selected = index;
     notice = null;
   });
@@ -410,6 +432,7 @@ class _SelectedRecordsState extends State<_SelectedRecords> {
     // titles. Follow the exact slot, never search for a matching label.
     final a = oldWidget.view, b = widget.view;
     final mappingChanged =
+        a.choice != b.choice ||
         a.kind != b.kind ||
         a.title != b.title ||
         a.subtitle != b.subtitle ||
@@ -429,7 +452,9 @@ class _SelectedRecordsState extends State<_SelectedRecords> {
       _cancelPrefill();
       final previous = selected;
       selected = null;
-      if (!mappingChanged && !pending && previous != null) {
+      if (b.kind == 'selection' && b.choice != null) {
+        selected = _restoredSlot();
+      } else if (!mappingChanged && !pending && previous != null) {
         final position = a.positions?[previous] ?? previous;
         final next = b.positions?.indexOf(position) ?? position;
         if (next >= 0 &&

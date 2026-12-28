@@ -8,6 +8,7 @@ mod blocks;
 mod edit;
 mod prefill;
 mod shape;
+mod snapshot;
 mod sources;
 mod visibility;
 pub(super) use edit::inline;
@@ -22,6 +23,7 @@ pub struct Description {
     pub curated: bool,
     pub nested: bool,
     pub form_options: bool,
+    pub snapshots: bool,
     pub design: Design,
     pub results: BTreeMap<String, ResultShape>,
 }
@@ -157,6 +159,9 @@ pub struct Block {
     pub text: Option<String>,
     #[serde(skip_serializing_if = "Option::is_none")]
     pub target: Option<String>,
+    /// Snapshot presentation only. Projection and data belong to the reader.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub view: Option<String>,
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub children: Vec<Block>,
     #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
@@ -682,9 +687,19 @@ fn describe_design(
         manual_visibility(symbols, scope, &design)
     };
     blocks::check(&design.blocks, &eligible, scope, &manual)?;
+    let hidden = &origins.organization.hidden;
+    let visible = |id: &String| {
+        bound.contains_key(id)
+            && !hidden.contains(id)
+            && design.members.as_ref().is_none_or(|ids| ids.contains(id))
+    };
     let mut pending = design.blocks.iter().collect::<Vec<_>>();
     while let Some(block) = pending.pop() {
         pending.extend(&block.children);
+        if let ("snapshot", Some(id)) = (block.kind.as_str(), &block.target) {
+            snapshot::check(id, &design, &results, &bound, visible, scope)
+                .map_err(|reason| format!("{scope} placement {} — {reason}", block.id))?;
+        }
         if block.inputs.is_empty() {
             continue;
         }
@@ -700,7 +715,6 @@ fn describe_design(
         let shape=results.get(target).ok_or("Choose an eligible local tool with a known public record list or reset its result mapping.")?;
         views.check(shape).map_err(|e| format!("{target} — {e}"))?;
     }
-    let hidden = &origins.organization.hidden;
     for (destination, source) in &design.result_sources {
         sources::check(&design, &results, hidden, destination, source)?;
     }
@@ -712,11 +726,6 @@ fn describe_design(
         })
         .peekable();
     if !design.prefills.is_empty() || paged.peek().is_some() {
-        let visible = |id: &String| {
-            bound.contains_key(id)
-                && !hidden.contains(id)
-                && design.members.as_ref().is_none_or(|ids| ids.contains(id))
-        };
         for (id, writers) in paged {
             if visible(id)
                 && !writers
@@ -735,6 +744,7 @@ fn describe_design(
         curated: CURATED,
         nested: true,
         form_options: true,
+        snapshots: true,
         design,
         results,
     })
