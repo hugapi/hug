@@ -119,6 +119,7 @@ Future<void> _pick(WidgetTester t, String label, String choice) async {
 Future<void> _open(
   WidgetTester t,
   Request request, {
+  Data? sketchRoot,
   int? target = 4,
   ValueChanged<bool?>? done,
   ValueChanged<int>? onSelected,
@@ -134,6 +135,7 @@ Future<void> _open(
                 request,
                 _project,
                 target: target,
+                sketchRoot: sketchRoot,
                 onSelected: onSelected,
               );
               done?.call(wrote);
@@ -155,6 +157,139 @@ Future<void> _save(WidgetTester t) async {
 }
 
 void main() {
+  final catalog = {
+    ..._project,
+    'targets': [
+      {..._writer, 'has_private_input': false},
+      {..._reader, 'has_private_input': false},
+      _page,
+    ],
+  };
+  testWidgets(
+    'Linked form and table keep roles together through edits and page removal',
+    (t) async {
+      final calls = <Data>[];
+      await _open(t, (msg) async {
+        calls.add(msg);
+        return msg['op'] == 'actors' ? catalog : _review;
+      }, target: null);
+      await t.enterText(_control('Page heading'), 'Board');
+      await _pick(t, 'Form action', 'create_post · posts.py');
+      await t.enterText(_control('Button caption'), 'Send');
+      await _click(t, 'Clear text');
+      await _pick(t, 'Focus after success', 'text');
+      await _pick(t, 'Table reader', 'recent_posts · posts.py');
+      await _tap(t, find.widgetWithText(FilterChip, 'created'));
+      await t.enterText(_control('Rows per page'), '12');
+      await _click(t, 'Add linked page');
+      await t.enterText(_control('Destination title'), 'Posts');
+      await _click(t, 'Move table · recent_posts');
+      expect(find.text('Refresh table after success'), findsNothing);
+      expect(
+        find.textContaining('same page to enable refresh'),
+        findsOneWidget,
+      );
+      await _click(t, 'Move form · create_post');
+      await _click(t, 'Refresh table after success');
+      expect(find.text('Move table · recent_posts'), findsNothing);
+      await _click(t, 'Move connected form and table');
+      expect(find.text('Columns · created'), findsNothing);
+      await _click(t, 'Move connected form and table');
+      await t.enterText(_control('Introduction'), 'Welcome');
+      await t.pumpAndSettle();
+      expect(find.text('Columns · created'), findsOneWidget);
+      expect(
+        find.text('Refresh after create_post_form.success'),
+        findsOneWidget,
+      );
+      expect(
+        t
+            .widget<FilledButton>(find.widgetWithText(FilledButton, 'Send'))
+            .onPressed,
+        isNull,
+      );
+      expect(calls, [
+        {'op': 'actors'},
+      ]);
+      await _click(t, 'Review Python');
+      final req = calls.last;
+      expect(req['include_controls'], true);
+      expect(req['intent']['root']['children'], hasLength(2));
+      final moved = req['siblings'].single['root']['children'] as List;
+      expect(moved, hasLength(3));
+      expect(moved[1]['button'], 'Send');
+      expect(moved[1]['focus_on_success'], 'text');
+      expect(moved[1]['clear_on_success'], ['text']);
+      expect(moved[2]['columns'], ['created']);
+      expect(moved[2]['refresh_on'], moved[1]['binding']);
+      expect(moved[2]['page_size'], 12);
+      await _click(t, 'Back');
+      await _click(t, 'Remove destination');
+      await _click(t, 'Discard page');
+      await _click(t, 'Review Python');
+      expect(calls.last.containsKey('siblings'), false);
+      expect(calls.last.containsKey('include_controls'), false);
+      expect(calls.last['intent']['root']['children'].skip(2), moved.skip(1));
+    },
+  );
+  testWidgets(
+    'Linked sketch identifies moved form and avoids occupied filename',
+    (t) async {
+      const form = {
+        'kind': 'form',
+        'target': {'path': 'posts.py', 'name': 'create_post'},
+        'binding': 'write_form',
+        'button': null,
+        'clear_on_success': [],
+        'focus_on_success': null,
+      };
+      final calls = <Data>[];
+      await _open(
+        t,
+        (msg) async {
+          calls.add(msg);
+          return msg['op'] == 'actors' ? catalog : _review;
+        },
+        target: null,
+        sketchRoot: const {
+          'kind': 'column',
+          'children': [
+            {'kind': 'heading', 'level': 1, 'text': 'Board'},
+            form,
+          ],
+        },
+      );
+      await _click(t, 'Add linked page');
+      await t.enterText(_control('Destination title'), 'Make post');
+      await _click(t, 'Item 2 · form · create_post');
+      expect(find.text('Inputs · email, text'), findsOneWidget);
+      expect(calls, [
+        {'op': 'actors'},
+      ]);
+      await _click(t, 'Review Python');
+      expect(calls.last['include_controls'], true);
+      expect(calls.last['intent']['path'], 'pages.py');
+      expect(calls.last['siblings'].single['root']['children'].last, form);
+    },
+  );
+  testWidgets('No linked draft for private sibling controls', (t) async {
+    await _open(
+      t,
+      (msg) async => {
+        ...catalog,
+        'targets': [
+          {..._writer, 'has_private_input': true},
+        ],
+      },
+      target: null,
+    );
+    await _pick(t, 'Form action', 'create_post · posts.py');
+    expect(find.text('Add linked page'), findsNothing);
+    expect(find.textContaining('require public functions'), findsOneWidget);
+    await _pick(t, 'Form action', 'No form');
+    expect(find.text('Add linked page'), findsOneWidget);
+  });
+
   testWidgets(
     'Authored page follows each viewport and reports inherited and site appearance',
     (t) async {

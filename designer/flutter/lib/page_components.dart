@@ -110,6 +110,14 @@ class _Draft {
     String? sourceForm,
     Data? function,
   }) {
+    if (kind == 'create' && sketchRoot != null) {
+      final taken = _items(catalog['targets']).map((t) => t['file']).toSet();
+      var serial = 1;
+      while (taken.contains(filename)) {
+        filename = serial == 1 ? 'pages.py' : 'pages$serial.py';
+        serial++;
+      }
+    }
     if (layer == null) return;
     final node = layer!.node;
     if (kind == 'attach') {
@@ -184,7 +192,7 @@ class _Draft {
   final Data catalog;
   final Data? doc;
   final Data? sketchRoot;
-  final links = _NavigationSketch();
+  late final links = _NavigationSketch(ordinary: sketchRoot == null);
   final _Layer? layer;
   bool changed = false;
   late final _PageStyles styles;
@@ -295,18 +303,20 @@ class _Draft {
     if (!composing) component = role;
     if (role == 'form') {
       if (identical(writer, target)) return;
+      links.placement.remove(role);
       writer = target;
       form.load(target);
       if (composing) table.binding = '';
     } else if (role == 'table') {
       if (identical(reader, target)) return;
+      links.placement.remove(role);
       reader = target;
       table = _TableSettings();
     }
     repeat = false;
   }
 
-  Data _component(String type) {
+  Data _component(String type, {bool preview = false}) {
     if (type == 'link')
       return {
         'kind': 'link',
@@ -330,7 +340,12 @@ class _Draft {
       return {
         'kind': 'table',
         'target': _source(reader!),
-        ...table.options,
+        if (preview) ...{
+          'columns': table.selected,
+          'page_size': table.size,
+          'refresh_every': table.interval,
+        } else
+          ...table.options,
         'refresh_on': table.binding.isEmpty ? null : table.binding,
       };
     }
@@ -350,31 +365,40 @@ class _Draft {
     };
   }
 
-  Data _creation() => {
-    'intent': {
-      'kind': 'create_page',
-      'path': _filename(_required(filename, 'a file name')),
-      'name': _required(name, 'a page function'),
-      'route': _required(route, 'a route'),
-      'root': sketchRoot != null
-          ? links.first(sketchRoot!)
-          : {
-              'kind': 'column',
-              'children': [
-                {
-                  'kind': 'heading',
-                  'level': 1,
-                  'text': _required(heading, 'a page heading'),
-                },
-                if (text.trim().isNotEmpty) _component('text'),
-                if (writer != null) _component('form'),
-                if (reader != null) _component('table'),
-              ],
-            },
-    },
-    if (actor != null) 'actor': _source(actor!),
-    ...links.changes(this),
-  };
+  bool get sketchHasControls =>
+      sketchRoot != null &&
+      _layers(sketchRoot!).any((l) => l.node['kind'] == 'form');
+
+  Data root({bool preview = false}) =>
+      sketchRoot ??
+      {
+        'kind': 'column',
+        'children': [
+          {
+            'kind': 'heading',
+            'level': 1,
+            'text': preview ? heading : _required(heading, 'a page heading'),
+          },
+          if (text.trim().isNotEmpty) _component('text'),
+          if (writer != null) _component('form'),
+          if (reader != null) _component('table', preview: preview),
+        ],
+      };
+
+  Data _creation() {
+    final layout = root();
+    return {
+      'intent': {
+        'kind': 'create_page',
+        'path': _filename(_required(filename, 'a file name')),
+        'name': _required(name, 'a page function'),
+        'route': _required(route, 'a route'),
+        'root': links.first(layout),
+      },
+      if (actor != null) 'actor': _source(actor!),
+      ...links.changes(this, layout),
+    };
+  }
 
   Data command(int? target) {
     if (kind == 'create') {
@@ -574,14 +598,21 @@ class _EditorState extends State<_Editor> {
     return [
       _heading('Page details'),
       if (d.sketchRoot == null) ...[
-        input('Page heading', d.heading, (s) => d.heading = s),
-        input('Introduction', d.text, (s) => d.text = s, multiline: true),
+        input('Page heading', d.heading, (s) => update(() => d.heading = s)),
+        input(
+          'Introduction',
+          d.text,
+          (s) => update(() => d.text = s),
+          multiline: true,
+        ),
       ],
       if (d.kind == 'create')
         input('New Python file', d.filename, (s) => d.filename = s),
       input('Page function', d.name, (s) => d.name = s),
       input('Route', d.route, (s) => update(() => d.route = s)),
-      if (actors.isNotEmpty)
+      if (actors.isNotEmpty &&
+          !d.sketchHasControls &&
+          d.links.destinations.isEmpty)
         _pick<int>(
           'Access provider',
           d.actor?['target'] ?? -1,
@@ -595,7 +626,9 @@ class _EditorState extends State<_Editor> {
         ),
       if (d.sketchRoot case final root?) ...[
         _banner(
-          d.actor == null
+          d.sketchHasControls
+              ? 'Anyone who reaches the page can submit its forms and see their results. Check writes and public data.'
+              : d.actor == null
               ? 'Anyone who reaches this route can read this content.'
               : 'Verify that ${_title(d.actor!)} authenticates requests before showing this content.',
         ),
@@ -603,7 +636,6 @@ class _EditorState extends State<_Editor> {
         const Text('Return to the canvas to edit this content before saving.'),
         if (d.links.destinations.isEmpty)
           for (final layer in _layers(root)) _sketchLayer(layer),
-        if (actors.isEmpty && d.kind == 'create') ...links(),
       ] else ...[
         _banner(
           d.actor == null
@@ -624,6 +656,7 @@ class _EditorState extends State<_Editor> {
           ...role('table'),
         ],
       ],
+      if (d.kind == 'create' && d.actor == null) ...links(),
     ];
   }
 
@@ -634,6 +667,8 @@ class _EditorState extends State<_Editor> {
       'text' => 'Paragraph',
       'column' => 'Column',
       'row' => 'Row',
+      'form' => 'Form · ${node['target']['name']}',
+      'table' => 'Table · ${node['target']['name']}',
       _ => '${node['kind']}',
     };
     return Padding(
@@ -649,6 +684,8 @@ class _EditorState extends State<_Editor> {
             style: Theme.of(context).textTheme.labelLarge,
           ),
           if (node['text'] case final String text) Text(text),
+          if (node['kind'] == 'form' || node['kind'] == 'table')
+            ...controlPreview(node),
         ],
       ),
     );
@@ -733,7 +770,7 @@ class _EditorState extends State<_Editor> {
           input(
             'Button caption',
             d.form.caption,
-            (v) => d.form.caption = v,
+            (v) => update(() => d.form.caption = v),
             key: source['target'],
           ),
           ...success(),
@@ -823,11 +860,16 @@ class _EditorState extends State<_Editor> {
           (from, to) =>
               update(() => t.columns.insert(to, t.columns.removeAt(from))),
         ),
-      input('Rows per page', t.size, (s) => t.size = s, key: (t, 'size')),
+      input(
+        'Rows per page',
+        t.size,
+        (s) => update(() => t.size = s),
+        key: (t, 'size'),
+      ),
       input(
         'Refresh interval in seconds',
         t.interval,
-        (s) => t.interval = s,
+        (s) => update(() => t.interval = s),
         key: (t, 'interval'),
         hint:
             'Leave blank for no polling. Polling repeatedly calls the reader.',
@@ -838,7 +880,11 @@ class _EditorState extends State<_Editor> {
   List<Widget> refresh() {
     final bindings = d.bindings;
     return [
-      if (d.composing && d.writer != null)
+      if (d.composing && d.writer != null && d.links.separated)
+        const Text(
+          'Move the form and table to the same page to enable refresh after success.',
+        )
+      else if (d.composing && d.writer != null)
         check(
           'Refresh table after success',
           d.table.binding.isNotEmpty,
