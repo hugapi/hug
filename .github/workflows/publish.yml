@@ -1,13 +1,14 @@
 name: Publish stable Hug 2 to PyPI
 on:
-  workflow_dispatch:
+  release:
+    types: [published]
 
 permissions: {}
 concurrency: pypi-${{ github.ref }}
 
 jobs:
   build:
-    if: github.repository == 'hugapi/hug' && github.ref == 'refs/heads/develop'
+    if: github.repository == 'hugapi/hug' && !github.event.release.prerelease && startsWith(github.ref, 'refs/tags/2.')
     runs-on: ubuntu-latest
     permissions:
       contents: read
@@ -15,27 +16,27 @@ jobs:
       version: ${{ steps.release.outputs.version }}
       hashes: ${{ steps.test.outputs.hashes }}
     steps:
-      - name: Fetch the verified Hug 2.7.1 release
+      - name: Require a stable release tag
         id: release
         env:
-          GH_TOKEN: ${{ github.token }}
+          VERSION: ${{ github.event.release.tag_name }}
         run: |
-          echo "version=2.7.1" >> "$GITHUB_OUTPUT"
-          mkdir dist
-          cd dist
-          gh release download 2.7.1 --repo hugapi/hug --pattern hug-2.7.1-py2.py3-none-any.whl --pattern hug-2.7.1.tar.gz
-          sha256sum --check --strict <<'HASHES'
-          a30e6842ad1631171bc9d02f3ce7a64cde9d219da1d408d3316a29a87b6467be  hug-2.7.1-py2.py3-none-any.whl
-          a01cc0a27db6b9e4c58f3e4be7f9ad7a0d2e4ba9d329e53ddb422eec282284d0  hug-2.7.1.tar.gz
-          HASHES
+          [[ "$VERSION" =~ ^2\.(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)$ ]]
+          [[ "$GITHUB_REF" == "refs/tags/$VERSION" ]]
+          echo "version=$VERSION" >> "$GITHUB_OUTPUT"
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+      - name: Require a release commit from develop
+        run: git merge-base --is-ancestor HEAD origin/develop
       - uses: actions/setup-python@ece7cb06caefa5fff74198d8649806c4678c61a1
         with:
           python-version: '3.12'
-      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803
-        with:
-          ref: 499f0a19156425e574c6d77d32cc138c362667c2
-          persist-credentials: false
-          path: source
+      - name: Build from the released commit
+        run: |
+          python -m pip install build 'setuptools<81' wheel
+          python -m build --no-isolation
       - name: Check distributions and test the installed wheel
         id: test
         env:
@@ -45,12 +46,12 @@ jobs:
           [[ ${#files[@]} == 2 ]]
           [[ -f "dist/hug-$VERSION.tar.gz" ]]
           [[ -f "dist/hug-$VERSION-py2.py3-none-any.whl" ]]
-          python -m pip install twine -r source/requirements/build.txt dist/*.whl
+          python -m pip install twine -r requirements/build.txt dist/*.whl
           python -m twine check --strict dist/*
           (cd dist && sha256sum * > "$RUNNER_TEMP/hashes")
           cd "$RUNNER_TEMP"
           python -c 'import hug,os; assert hug.__version__ == os.environ["VERSION"]'
-          python -m pytest --import-mode=importlib -c "$GITHUB_WORKSPACE/source/setup.cfg" -o addopts= "$GITHUB_WORKSPACE/source/tests" -m 'not extnetwork'
+          python -m pytest --import-mode=importlib -c "$GITHUB_WORKSPACE/setup.cfg" -o addopts= "$GITHUB_WORKSPACE/tests" -m 'not extnetwork'
           cd "$GITHUB_WORKSPACE/dist"
           sha256sum --check "$RUNNER_TEMP/hashes"
           echo "hashes=$(base64 -w0 "$RUNNER_TEMP/hashes")" >> "$GITHUB_OUTPUT"

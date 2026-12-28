@@ -54,3 +54,20 @@ I can not tell you how thankful I am for the hard work done by hug contributors 
 Thank you!
 
 ~Timothy Crosley
+
+## Publishing stable Hug 2 releases
+
+Update the package version, changelog and supported version on `develop`.
+Wait for the compatibility tests to pass. Tag that commit with the exact
+version (for example `2.7.2`) and publish a stable GitHub release for the
+tag. Use the GitHub UI or an authenticated maintainer's GitHub CLI.
+
+The [publish workflow](.github/workflows/publish.yml) checks that the commit
+is in the history of `develop`, builds both distributions and tests the
+installed wheel. Only the upload job uses the `pypi` environment and PyPI
+Trusted Publishing. The final job checks both public hashes and a fresh
+installation. Branch pushes, draft releases, prereleases and Hug 3 releases
+do not publish through this workflow.
+
+If verification fails, check the release files on PyPI before retrying.
+When both files are present, rerun only the failed verification job.
