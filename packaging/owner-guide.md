@@ -68,21 +68,16 @@ it and confirm `hug run calculate_shipping 10 --international` prints
 
 ## Check the change without opening a window
 
-Read `file.calculate_shipping.hug.json`, then run
-`hug test calculate_shipping --interfaces`. The four cases exercise
-local Python, CLI and HTTP behavior, including a bad weight. The test
-runs trusted code in disposable directories.
+Read `file.calculate_shipping.hug.json` and review
+`hug test calculate_shipping --interfaces --plan`. With Python curses,
+`hug[app,mcp]` and a local loopback listener, the first three cases
+exercise seven adapters each. The TUI and Flutter sessions run without
+rendering. The last case checks a bad weight through CLI and HTTP.
 
-With desktop support installed, add this line immediately above
-`"expect": 45` in the second case and rerun the command.
-
-```text
-"native": {"weight": "10", "international": true},
-```
-
-Look for a passing native check. It submits the offscreen form with
-your saved label. The expected price stays the same. The Python
-function works without the test file.
+For a core installation, set all three `adapters` lists in a copy to
+`["python", "cli", "http"]` and review the plan again. Run
+`hug test calculate_shipping --interfaces` to execute the selected
+checks on trusted code in disposable directories.
 
 ## Post a message
 

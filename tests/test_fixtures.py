@@ -1,5 +1,6 @@
 """Explicit interface cases run through fresh installed processes."""
 
+import importlib.util
 import io
 import json
 import os
@@ -74,9 +75,41 @@ class Fixtures(unittest.TestCase):
             _fixtures._process([sys.executable], "python")
             self.assertNotIn("PATH", run.call_args.kwargs["env"])
 
+    def test_shipping_interface_selection(self):
+        shutil.copytree(SHIPPING, self.root, dirs_exist_ok=True)
+        args = ("calculate_shipping", "--interfaces")
+        plan = json.loads(self.invoke(*args, "--plan").stdout)
+        adapters = ("python", "cli", "tui", "flutter", "flutter_web", "http", "mcp")
+        self.assertFalse(plan["executed"])
+        self.assertEqual(len(plan["cases"]), 4)
+        for case in plan["cases"][:3]:
+            self.assertCountEqual(case["adapters"], adapters)
+        self.assertEqual(plan["cases"][3]["adapters"], ["cli", "http"])
+
+        if any(
+            importlib.util.find_spec(name) is None
+            for name in ("curses", "hug_flutter", "mcp")
+        ):
+            blocked = self.invoke(*args, status=2)
+            self.assertIn("No examples ran", blocked.stderr)
+            self.assertNotIn(": PASS", blocked.stdout)
+            return
+
+        result = self.invoke(*args)
+        self.assertIn("without rendering", result.stdout)
+        for case in (1, 2, 3):
+            for adapter in adapters:
+                self.assertIn(f"case {case} {adapter}: PASS", result.stdout)
+        self.assertIn("case 4 cli: PASS", result.stdout)
+        self.assertIn("case 4 http: PASS", result.stdout)
+
     def test_shipping_and_unchanged_default_command(self):
         shutil.copy(SHIPPING / "file.py", self.root)
-        shutil.copy(SHIPPING / "file.calculate_shipping.hug.json", self.root)
+        self.sidecar = self.root / "file.calculate_shipping.hug.json"
+        fixture = json.loads((SHIPPING / self.sidecar.name).read_text())
+        for case in fixture["cases"][:3]:
+            case["adapters"] = ["python", "cli", "http"]
+        self.sidecar.write_text(json.dumps(fixture))
         before = {path: path.read_bytes() for path in self.root.iterdir()}
         plain = self.invoke("calculate_shipping", status=2)
         self.assertIn("no runnable examples", plain.stderr)

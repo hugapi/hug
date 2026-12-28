@@ -3,21 +3,21 @@
   "docs": "Calculate the cost of shipping a package.",
   "cases": [
     {
-      "python": {"weight": 10.0},
-      "cli": ["10"],
-      "http": {"weight": 10},
+      "name": "Domestic",
+      "inputs": {"weight": 10.0},
+      "adapters": ["python", "cli", "tui", "flutter", "flutter_web", "http", "mcp"],
       "expect": 12.5
     },
     {
-      "python": {"weight": 10.0, "international": true},
-      "cli": ["10", "--international"],
-      "http": {"weight": 10, "international": true},
+      "name": "International",
+      "inputs": {"weight": 10.0, "international": true},
+      "adapters": ["python", "cli", "tui", "flutter", "flutter_web", "http", "mcp"],
       "expect": 45
     },
     {
-      "python": {"weight": 0.0, "international": false},
-      "cli": ["0", "--no-international"],
-      "http": {"weight": 0, "international": false},
+      "name": "Empty",
+      "inputs": {"weight": 0.0, "international": false},
+      "adapters": ["python", "cli", "tui", "flutter", "flutter_web", "http", "mcp"],
       "expect": 0
     },
     {

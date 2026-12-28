@@ -19,6 +19,17 @@ external database or service can survive every check. Use disposable
 resources. The plan grants no access, checks no optional runtime
 dependencies and does not freeze the files. Recheck edits before running.
 
+The shipping fixture opts into [seven adapters](#check-one-example-across-seven-interfaces)
+for each of Domestic, International and Empty. The fourth case checks
+invalid input through CLI and HTTP. Including the documentation check,
+expect 24 passes. The TUI, Flutter and Flutter web checks exercise
+sessions without rendering a screen.
+
+Use Python with curses, `hug[app,mcp]` and permission to listen on
+loopback. Missing dependencies block the suite before any case runs.
+For a smaller run, set each `adapters` list in a disposable copy to
+`["python", "cli", "http"]` and review the plan again.
+
 To execute the suite on trusted code, omit `--plan`.
 
 ```sh
@@ -84,7 +95,9 @@ result that the CLI, HTTP or MCP adapter rejects during return validation.
 Back in `examples/shipping`, the function in `file.py` has a companion file named
 `file.calculate_shipping.hug.json`. Hug looks beside the selected script
 for `<file stem>.<function name>.hug.json`. The companion file supplies
-each adapter's inputs and the answers you expect.
+each adapter's inputs and the answers you expect. The shipped cases use
+named inputs for successful quotes. You can also specify individual wire
+values, as in this smaller fixture.
 
 ```json
 {
@@ -210,7 +223,8 @@ text. They run without a terminal screen, Dart, a window or a browser.
 They cannot verify layout, focus, keystrokes or accessibility. Use the
 [headless browser check](#add-a-browser-keyboard-check) for rendered HTML.
 Selecting both `native` and `flutter` runs the desktop session twice.
-In a fixture, select sessions through version 1 examples. Version 2
+In a version 1 fixture, use the `adapters` list of a named inline case
+or a referenced example to select sessions. Version 2
 page fixtures keep their existing adapters.
 
 The suite JSON includes a review revision, overall `status`, `counts` and

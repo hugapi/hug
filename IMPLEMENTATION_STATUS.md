@@ -1577,6 +1577,13 @@ one [price regression test](tests/test_quotes.py) and a [browser replay](browser
 [Positional examples](tests/test_selected_example.py) restore supplied
 arguments before the slash. [Observed results](tests/test_observed_limits.py)
 require explicit disclosure and reject unsupported numeric ranges.
+The [shipping fixture](examples/shipping/file.calculate_shipping.hug.json)
+selects seven adapters for three quotes and CLI and HTTP for invalid input.
+[Installed checks](tests/test_fixtures.py) cover the plan, missing extras
+and a narrower selection. With curses and the app and MCP extras, the run
+passed 24 checks including documentation. Session checks do not render
+clients. Adapter selection stays local to the fixture.
+
 [Interface planning](tests/test_fixture_plan.py) reports adapters and
 reset behavior before any project import. Verify both studio hosts through editing, stale repair, preview,
 a deliberate mismatch and recovery. The first [composed state fixture](examples/board/board.home.hug.json)

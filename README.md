@@ -398,7 +398,9 @@ Application imports and annotations can run arbitrary Python. A successful
 check leaves permissions and dynamic page content unverified.
 
 For the [disposable shipping checks](docs/fixtures.md),
-run `hug test calculate_shipping --interfaces` in `examples/shipping`.
+review `hug test calculate_shipping --interfaces --plan` in `examples/shipping`.
+Run without `--plan` for seven adapters with Python curses, `hug[app,mcp]`
+and a local loopback listener.
 To [see where time goes](docs/profile.md),
 run `hug profile timer.py` in `examples/timer` and open the timer route.
 
