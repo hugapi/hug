@@ -178,3 +178,31 @@ def convert(raw, fields):
         elif shape["required"]:
             raise ValueError(f"Missing required key {name}.")
     return value
+
+
+def _property(shape):
+    kind = {
+        "str": "string",
+        "bool": "boolean",
+        "int": "integer",
+        "float": "number",
+        "list": "array",
+    }[shape["type"]]
+    nullable = shape.get("nullable")
+    result = {"type": [kind, "null"] if nullable else kind}
+    if "items" in shape:
+        result["items"] = _property(shape["items"])
+    if "choices" in shape:
+        result["enum"] = list(dict.fromkeys(shape["choices"]))
+        if nullable:
+            result["enum"].append(None)
+    return result
+
+
+def schema(fields):
+    """Project the same checked keys to JSON Schema for both service transports."""
+    return {
+        "properties": {name: _property(shape) for name, shape in fields.items()},
+        "required": [name for name, shape in fields.items() if shape["required"]],
+        "additionalProperties": False,
+    }

@@ -2,7 +2,12 @@
 use hug_core::{Field, Inputs, Kind, Plan};
 use serde::de::Error;
 use serde_json::{json, Value};
-pub type Operands = std::collections::BTreeMap<String, &'static [&'static str]>;
+pub struct Operand {
+    pub types: &'static [&'static str],
+    pub record: Option<Value>,
+}
+
+pub type Operands = std::collections::BTreeMap<String, Operand>;
 
 impl super::App {
     pub fn bind_http(
@@ -12,7 +17,8 @@ impl super::App {
         captures: Inputs,
     ) -> Result<Inputs, hug_core::Errors> {
         if source == hug_core::Source::Json {
-            for (name, types) in &self.operands {
+            for (name, operand) in &self.operands {
+                let types = operand.types;
                 let Some(value) = input.get_mut(name) else {
                     continue;
                 };
@@ -192,16 +198,18 @@ pub fn operation(
         debug_assert_eq!(method, "post");
         let mut body = record();
         for field in remaining {
-            let schema = if let Some(types) = operands.get(&field.name) {
-                let mut kinds = types.to_vec();
+            let schema = if let Some(operand) = operands.get(&field.name) {
+                let mut kinds = operand.types.to_vec();
                 if field.nullable {
                     kinds.push("null");
                 }
-                if kinds.len() == 1 {
-                    json!({"type": kinds[0]})
+                let mut schema = operand.record.clone().unwrap_or_else(|| json!({}));
+                schema["type"] = if kinds.len() == 1 {
+                    json!(kinds[0])
                 } else {
-                    json!({"type": kinds})
-                }
+                    json!(kinds)
+                };
+                schema
             } else {
                 field_schema(field, false)
             };

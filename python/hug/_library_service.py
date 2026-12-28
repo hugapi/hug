@@ -198,7 +198,14 @@ def select(target, *, trusted, overload=None):
 
 
 def plan(selection, bridge):
-    call, signature, _ = selection
+    from ._typed_dict import schema
+
+    call, signature, form = selection
+    records = {
+        field["name"].replace("new.", "new_", 1): schema(field["typed_dict"])
+        for field in form["parameters"]
+        if "typed_dict" in field
+    }
     # The explorer consumes text. Keep the worker's normal field checks,
     # then mark only library operands for native JSON binding.
     operands = {}
@@ -218,7 +225,12 @@ def plan(selection, bridge):
         handler,
         name,
         doc,
-        [(key, operands.get(key, kind), *rest) for key, kind, *rest in fields],
+        [
+            (key, "library_typed_dict", json.dumps(records[key]), *rest)
+            if key in records
+            else (key, operands.get(key, kind), choices, *rest)
+            for key, kind, choices, *rest in fields
+        ],
     )
 
 

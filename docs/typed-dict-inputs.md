@@ -30,7 +30,9 @@ The first call passes a plain dictionary. The second fails before the
 package is imported because a boolean cannot supply an integer. The shared
 explorer uses one JSON control. With explicit library exposure, the local
 service expects a native object such as `{"order":{"count":2}}`. Its public
-schema describes the outer object. Inspect the callable for key details.
+OpenAPI and MCP schemas describe the object keys, required entries,
+nullable values, list items and literal choices. Python checks the same
+key definitions before calling the function.
 
 ## What the explorer checks
 

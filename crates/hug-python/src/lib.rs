@@ -247,16 +247,28 @@ fn compile(py: Python<'_>, (function, name, doc, mut fields): Handler) -> PyResu
     // Only the explicit library adapter marks these fields. Its isolated
     // worker consumes encoded JSON through the existing text form.
     let mut operands = api::Operands::new();
-    for (name, ty, ..) in &mut fields {
+    for (name, ty, choices, ..) in &mut fields {
         let types: &[&str] = match ty.as_str() {
             "library_array" => &["array"],
             "library_sequence" => &["array", "string"],
-            "library_object" => &["object"],
+            "library_object" | "library_typed_dict" => &["object"],
             "library_collection" => &["array", "object"],
             "library_value" => &["array", "object", "string", "number", "boolean"],
             _ => continue,
         };
-        operands.insert(name.clone(), types);
+        let record = if ty == "library_typed_dict" {
+            let raw = choices.extract::<String>(py)?;
+            let schema: Value = serde_json::from_str(&raw)
+                .map_err(|_| PlanError::new_err("Expected a TypedDict schema."))?;
+            if !schema.is_object() {
+                return Err(PlanError::new_err("Expected a TypedDict schema."));
+            }
+            *choices = PyList::empty(py).into_any().unbind();
+            Some(schema)
+        } else {
+            None
+        };
+        operands.insert(name.clone(), api::Operand { types, record });
         *ty = "str".into();
     }
     let fields = compile_fields(py, fields, false)?;
