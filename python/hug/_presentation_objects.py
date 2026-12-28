@@ -254,10 +254,16 @@ def _summary(node):
     return "{" + body + "}"
 
 
+def _table_caption(count, width):
+    rows = "row" if count == 1 else "rows"
+    columns = "column" if width == 1 else "columns"
+    return f"{count} {rows} · {width} visible {columns}"
+
+
 def _table(columns, rows, count, offset):
     return {
         "kind": "table",
-        "text": f"{count} rows · {len(columns)} visible columns",
+        "text": _table_caption(count, len(columns)),
         "columns": columns,
         "rows": rows,
         "offset": offset,
@@ -603,6 +609,8 @@ def table_view(value, message):
         if count > 1000:
             scope = "searched" if query else "sorted"
             preview["text"] += f" · first 1,000 {scope}"
+    elif len(chosen) != len(columns):
+        preview["text"] = _table_caption(preview["count"], len(chosen))
     preview["columns"] = [columns[i] for i in chosen]
     preview["rows"] = [[row[i] for i in chosen] for row in preview["rows"]]
     return preview

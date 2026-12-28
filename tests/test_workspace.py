@@ -46,6 +46,16 @@ class PresentationTests(unittest.TestCase):
         self.assertLess(len(present("a" * 100000)["text"]), 8200)
         self.assertIn("bit integer", present(2**100000)["text"])
 
+    def test_table_caption_counts_selected_columns_across_pages(self):
+        rows = [{"city": "Oslo", "n": n} for n in range(3)]
+        page = table_view(rows, {"columns": [1], "offset": 2, "limit": 1})
+        self.assertEqual(page["all_columns"], ["city", "n"])
+        self.assertEqual(page["columns"], ["n"])
+        self.assertEqual(page["rows"], [["2"]])
+        self.assertEqual(page["text"], "3 rows · 1 visible column")
+        self.assertEqual(table_view(rows, {})["text"], "3 rows · 2 visible columns")
+        self.assertEqual(present(rows[:1])["text"], "1 row · 2 visible columns")
+
     def test_table_controls_do_not_mutate_or_search_hidden_cells(self):
         rows = [{"city": "Oslo", "n": n, "password": "secret"} for n in range(1010)]
         page = table_view(
