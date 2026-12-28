@@ -101,6 +101,40 @@ class PresentationTests(unittest.TestCase):
             [["50"], ["51"]],
         )
 
+    @unittest.skipUnless(find_spec("packaging"), "requires packaging")
+    def test_version_preview_is_bounded_and_ignores_subclasses(self):
+        from packaging.version import Version
+
+        calls = []
+
+        class CustomVersion(Version):
+            def __str__(self):
+                calls.append(self)
+                return "custom"
+
+        self.assertEqual(present(Version("1.2RC3")), {"kind": "text", "text": "1.2rc3"})
+        self.assertEqual(present(CustomVersion("1"))["kind"], "opaque")
+        self.assertEqual(calls, [])
+        self.assertEqual(len(present(Version("1+" + "a" * 1000))["text"]), 161)
+
+    @unittest.skipUnless(find_spec("babel"), "requires Babel")
+    def test_locale_identifier(self):
+        from babel.core import Locale
+
+        locale = Locale("fr", "FR")
+        self.assertEqual(present(locale), {"kind": "text", "text": "fr_FR"})
+        locale.territory = object()
+        self.assertEqual(present(locale)["kind"], "opaque")
+
+    @unittest.skipUnless(find_spec("bs4"), "requires Beautiful Soup")
+    def test_decoded_markup_needs_plain_stored_text(self):
+        from bs4.dammit import UnicodeDammit
+
+        decoded = UnicodeDammit("café")
+        self.assertEqual(present(decoded), {"kind": "text", "text": "café"})
+        decoded.unicode_markup = object()
+        self.assertEqual(present(decoded)["kind"], "opaque")
+
     @unittest.skipUnless(
         all(
             find_spec(m)

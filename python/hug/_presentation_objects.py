@@ -364,6 +364,18 @@ def _preview(value, start, limit):
             "kind": "quantity",
             "text": f"{_cell(value.magnitude)} {_clip(str(value.units))}",
         }
+    if cls is _loaded("packaging.version", "Version"):
+        return {"kind": "text", "text": _clip(str(value))}
+    if cls is _loaded("babel.core", "Locale"):
+        # Locale identifiers are mutable. Avoid formatting custom components.
+        fields = ("language", "territory", "script", "variant", "modifier")
+        parts = (_stored(value, key) for key in fields)
+        if all(part is None or type(part) is str for part in parts):
+            return {"kind": "text", "text": _clip(str(value))}
+    if cls is _loaded("bs4.dammit", "UnicodeDammit"):
+        markup = _stored(value, "unicode_markup")
+        if type(markup) is str:
+            return {"kind": "text", "text": _clip(markup, 8192)}
     if cls is _loaded("rich.text", "Text"):
         return {"kind": "text", "text": _clip(value.plain, 8192)}
     if cls is _loaded("jinja2.environment", "Template"):
