@@ -54,4 +54,8 @@ def underscore(text):
 
 def camelcase(text):
     """Converts text that may be underscored into a camelcase format"""
-    return text[0] + "".join(text.title().split("_"))[1:]
+    words = text.lstrip("_")
+    prefix = text[: len(text) - len(words)]
+    if "_" in words:
+        words = words[0] + words.title().replace("_", "")[1:]
+    return prefix + words

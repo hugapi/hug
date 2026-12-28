@@ -146,6 +146,20 @@ def test_json_camelcase():
     assert "wont_be_convert" in output
 
 
+def test_json_camelcase_keeps_names():
+    """Ensure that keys keep their leading underscores and capitals that are already there"""
+    test_data = {"_id": 1, "_created_at": 2, "__v": 3, "updatedAt": 4, "first name": 5, "": 6}
+    output = hug.output_format.json_camelcase(test_data)
+    assert hug.input_format.json(BytesIO(output)) == {
+        "_id": 1,
+        "_createdAt": 2,
+        "__v": 3,
+        "updatedAt": 4,
+        "first name": 5,
+        "": 6,
+    }
+
+
 def test_image():
     """Ensure that it's possible to output images with hug"""
     logo_path = os.path.join(BASE_DIRECTORY, "artwork", "logo.png")
