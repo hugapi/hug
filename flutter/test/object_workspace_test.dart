@@ -5,6 +5,7 @@ import 'package:material_ui/material_ui.dart';
 void main() {
   late List<Data> requests;
   late List<Data> objects;
+  Data? preview;
   Future<Data> request(Data message) async {
     if (message['action'] == 'open') {
       return {
@@ -52,10 +53,12 @@ void main() {
         result = {
           ...image,
           'members': ['resize', 'save', 'paste', 'crop'],
-          'preview': <String, dynamic>{
-            'kind': 'image',
-            'text': 'Image ${objects.length}',
-          },
+          'preview':
+              preview ??
+              <String, dynamic>{
+                'kind': 'image',
+                'text': 'Image ${objects.length}',
+              },
         };
       case 'reset':
         objects.clear();
@@ -83,7 +86,10 @@ void main() {
             'tokens': ['opaque0'],
           },
         ],
-      if (command['op'] == 'source') 'source': 'from PIL import Image',
+      if (command['op'] == 'source') ...{
+        'source': 'from PIL import Image',
+        'digest': 'reviewed',
+      },
     };
   }
 
@@ -97,6 +103,7 @@ void main() {
 
   Future<void> start(WidgetTester tester) async {
     requests = [];
+    preview = null;
     objects = [];
     await tester.pumpWidget(Application(request: request));
     await tester.pumpAndSettle();
@@ -247,5 +254,89 @@ void main() {
       [0, 1, 20, 30],
     ]);
     expect(requests.last['revision'], 'r1');
+  });
+
+  testWidgets('save uses only reviewed digest and chosen filename', (
+    tester,
+  ) async {
+    await start(tester);
+    await tap(tester, 'Run once');
+    await tap(tester, 'Export Python');
+    await tester.enterText(find.byType(TextField).last, 'example.py');
+    await tap(tester, 'Save Python');
+    expect(requests.last, {
+      'op': 'save',
+      'filename': 'example.py',
+      'digest': 'reviewed',
+    });
+  });
+
+  testWidgets('a stale grant never retries or silently reapproves', (
+    tester,
+  ) async {
+    await start(tester);
+    await tap(tester, 'Approve for session');
+    await tap(tester, 'Run · Approved for session');
+    expect(requests.last.containsKey('approval'), isFalse);
+    expect(requests.where((r) => r['op'] == 'call').length, 2);
+    expect(find.text('Approval required'), findsOneWidget);
+    expect(find.text('Review and run'), findsOneWidget);
+  });
+
+  for (final kind in ['iterator', 'bytes']) {
+    testWidgets('explicit approval for $kind conversion', (tester) async {
+      await start(tester);
+      preview = {'kind': kind, 'text': 'Bounded preview'};
+      await tap(tester, 'Run once');
+      final action = kind == 'iterator' ? 'Take next 20' : 'UTF-8';
+      await tap(tester, action);
+      await tap(tester, 'Cancel');
+      expect(requests.last['op'], 'call');
+      await tap(tester, action);
+      await tap(tester, 'Run once');
+      expect(requests.last, {
+        'approval': 'once',
+        'token': 'opaque0',
+        if (kind == 'iterator') ...{
+          'op': 'take',
+          'limit': 20,
+        } else ...{
+          'op': 'decode',
+          'encoding': 'utf-8',
+        },
+      });
+    });
+  }
+  testWidgets('sort and filter the live table projection', (tester) async {
+    await start(tester);
+    preview = {
+      'kind': 'table',
+      'text': 'Two cities',
+      'columns': ['City', 'Count'],
+      'rows': [
+        ['Seattle', '2'],
+        ['Portland', '4'],
+      ],
+    };
+    await tap(tester, 'Run once');
+    await tap(tester, 'Count');
+    expect(requests.last, {
+      'op': 'inspect',
+      'token': 'opaque0',
+      'offset': 0,
+      'sort': 1,
+      'descending': false,
+    });
+    await tap(tester, 'Filter and choose columns');
+    await tester.enterText(find.byType(TextField).last, 'Portland');
+    await tap(tester, 'Count');
+    await tap(tester, 'Apply view');
+    expect(requests.last, {
+      'op': 'inspect',
+      'token': 'opaque0',
+      'offset': 0,
+      'query': 'Portland',
+      'columns': [0],
+    });
   });
 }

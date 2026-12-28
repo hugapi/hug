@@ -333,6 +333,9 @@ class _WorkspaceState extends State<_ObjectWorkspace>
     setState(() {
       busy = false;
       if (reply['ok'] != true) {
+        if (request['op'] == 'call' || request['op'] == 'invoke') {
+          description?['has_grant'] = false;
+        }
         error = reply['error'] ?? 'Check the outcome before trying again.';
         return;
       }
@@ -352,6 +355,10 @@ class _WorkspaceState extends State<_ObjectWorkspace>
       if (reply['result'] != null ||
           {'release', 'reset'}.contains(request['op'])) {
         result = reply['result'];
+        tableOptions = {
+          for (final key in ['columns', 'sort', 'descending', 'query'])
+            if (request.containsKey(key)) key: request[key],
+        };
         if (!request.containsKey('offset')) {
           expanded = false;
           filter.clear();
@@ -447,8 +454,13 @@ class _WorkspaceState extends State<_ObjectWorkspace>
           ],
         ),
       );
+    } else if (reply['saved'] case String file) {
+      ScaffoldMessenger.of(context).showSnackBar(
+        SnackBar(content: Text('Saved $file in the launch folder.')),
+      );
     } else if (reply['source'] case String source) {
-      await showDialog<void>(
+      String filename = 'workflow.py';
+      final save = await showDialog<bool>(
         context: context,
         builder: (context) => AlertDialog(
           scrollable: true,
@@ -461,9 +473,24 @@ class _WorkspaceState extends State<_ObjectWorkspace>
                 'Review inputs before sharing. Running this code can repeat writes and other effects.',
               ),
               _readable(source.isEmpty ? 'No operations yet.' : source),
+              if (source.isNotEmpty && reply['digest'] != null)
+                TextFormField(
+                  initialValue: filename,
+                  onChanged: (value) => filename = value.trim(),
+                  decoration: const InputDecoration(
+                    labelText: 'Python filename',
+                    helperText: 'Create a new .py file in the launch folder.',
+                    helperMaxLines: 2,
+                  ),
+                ),
             ],
           ),
           actions: [
+            if (source.isNotEmpty && reply['digest'] != null)
+              FilledButton(
+                onPressed: () => Navigator.pop(context, true),
+                child: const Text('Save Python'),
+              ),
             if (source.isNotEmpty)
               TextButton.icon(
                 icon: const Icon(Icons.copy),
@@ -499,6 +526,13 @@ class _WorkspaceState extends State<_ObjectWorkspace>
           ],
         ),
       );
+      if (save == true && mounted) {
+        await _send({
+          'op': 'save',
+          'filename': filename,
+          'digest': reply['digest'],
+        });
+      }
     }
     if (reply['ok'] == true && request['op'] == 'revoke' && mounted) {
       ScaffoldMessenger.of(context).showSnackBar(
@@ -1093,20 +1127,135 @@ class _WorkspaceState extends State<_ObjectWorkspace>
     ],
   );
 
-  Widget _preview(ExplorerData preview) => Column(
-    crossAxisAlignment: CrossAxisAlignment.stretch,
-    spacing: 10,
-    children: [
-      if (preview['png'] case String png) _imagePreview(png, preview['text']),
-      _readable(preview['text']),
-      if (preview['tree'] case ExplorerData tree)
-        _tree(tree, 'Inspect fields')
-      else if (preview['columns'] case List columns when columns.isNotEmpty)
+  ExplorerData tableOptions = {};
+
+  Future<void> _filterTable(List<String> columns) async {
+    var query = tableOptions['query'] as String? ?? '';
+    final selected =
+        (tableOptions['columns'] as List?)?.cast<int>().toSet() ??
+        Iterable<int>.generate(columns.length).toSet();
+    final options = await showDialog<ExplorerData>(
+      context: context,
+      builder: (context) => StatefulBuilder(
+        builder: (context, refresh) => AlertDialog(
+          scrollable: true,
+          title: const Text('Filter and choose columns'),
+          content: Column(
+            crossAxisAlignment: CrossAxisAlignment.stretch,
+            spacing: 12,
+            children: [
+              const Text(
+                'This view uses up to 1,000 rows. It leaves the Python object unchanged.',
+              ),
+              TextFormField(
+                initialValue: query,
+                decoration: const InputDecoration(labelText: 'Filter rows'),
+                onChanged: (value) => query = value,
+              ),
+              Wrap(
+                spacing: 6,
+                children: [
+                  for (final (i, name) in columns.indexed)
+                    FilterChip(
+                      label: Text(name),
+                      selected: selected.contains(i),
+                      onSelected: (v) => refresh(() {
+                        if (v) {
+                          selected.add(i);
+                        } else {
+                          selected.remove(i);
+                        }
+                      }),
+                    ),
+                ],
+              ),
+            ],
+          ),
+          actions: [
+            TextButton(
+              onPressed: () => Navigator.pop(context),
+              child: const Text('Cancel'),
+            ),
+            TextButton(
+              onPressed: () => Navigator.pop(context, <String, dynamic>{}),
+              child: const Text('Reset view'),
+            ),
+            FilledButton(
+              onPressed: selected.isEmpty
+                  ? null
+                  : () => Navigator.pop(context, <String, dynamic>{
+                      'query': query,
+                      'columns': selected.toList()..sort(),
+                      if (selected.contains(tableOptions['sort'])) ...{
+                        'sort': tableOptions['sort'],
+                        'descending': tableOptions['descending'],
+                      },
+                    }),
+              child: const Text('Apply view'),
+            ),
+          ],
+        ),
+      ),
+    );
+    if (options != null && mounted) _inspect(options);
+  }
+
+  void _inspect(ExplorerData options, {int offset = 0}) {
+    _send({
+      'op': 'inspect',
+      'token': result!['token'],
+      'offset': offset,
+      ...options,
+    });
+  }
+
+  Widget _table(ExplorerData preview) {
+    final columns = (preview['columns'] as List).cast<String>();
+    final all =
+        (preview['all_columns'] as List?)?.cast<String>() ??
+        (preview['kind'] == 'table' ? columns : null);
+    final visible =
+        (tableOptions['columns'] as List?)?.cast<int>() ??
+        List.generate(columns.length, (i) => i);
+    final sort = tableOptions['sort'] as int?;
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.stretch,
+      children: [
+        if (all != null) ...[
+          Align(
+            alignment: Alignment.centerLeft,
+            child: TextButton.icon(
+              onPressed: () => _filterTable(all),
+              icon: const Icon(Icons.tune),
+              label: const Text('Filter and choose columns'),
+            ),
+          ),
+          if ((tableOptions['query'] ?? '') != '')
+            _readable("Filter · ${tableOptions['query']}"),
+          if (preview['limited'] == true)
+            const Text('View limited to the first 1,000 rows.'),
+        ],
         SingleChildScrollView(
           scrollDirection: Axis.horizontal,
           child: DataTable(
+            columnSpacing: 24,
+            horizontalMargin: 8,
+            sortColumnIndex: sort != null && visible.contains(sort)
+                ? visible.indexOf(sort)
+                : null,
+            sortAscending: tableOptions['descending'] != true,
             columns: [
-              for (final name in columns) DataColumn(label: Text(name)),
+              for (final (i, name) in columns.indexed)
+                DataColumn(
+                  label: Text(name),
+                  onSort: all == null
+                      ? null
+                      : (_, asc) => _inspect({
+                          ...tableOptions,
+                          'sort': visible[i],
+                          'descending': !asc,
+                        }),
+                ),
             ],
             rows: [
               for (final row in preview['rows'])
@@ -1116,6 +1265,79 @@ class _WorkspaceState extends State<_ObjectWorkspace>
             ],
           ),
         ),
+      ],
+    );
+  }
+
+  Future<void> _convert({String? encoding}) async {
+    final yes = await showDialog<bool>(
+      context: context,
+      builder: (context) => AlertDialog(
+        scrollable: true,
+        title: Text(
+          encoding == null
+              ? 'Take the next 20 items?'
+              : 'Read bytes as ${encoding.toUpperCase()}?',
+        ),
+        content: Text(
+          encoding == null
+              ? 'Advancing this iterator runs Python and can have side effects. Consumed items cannot be restored.'
+              : 'The converted text will be kept as a new session object. Check for sensitive content before sharing.',
+        ),
+        actions: [
+          TextButton(
+            autofocus: true,
+            onPressed: () => Navigator.pop(context),
+            child: const Text('Cancel'),
+          ),
+          FilledButton(
+            onPressed: () => Navigator.pop(context, true),
+            child: const Text('Run once'),
+          ),
+        ],
+      ),
+    );
+    if (yes == true && mounted) {
+      await _send({
+        'token': result!['token'],
+        'approval': 'once',
+        if (encoding == null) ...{
+          'op': 'take',
+          'limit': 20,
+        } else ...{
+          'op': 'decode',
+          'encoding': encoding,
+        },
+      });
+    }
+  }
+
+  Widget _preview(ExplorerData preview) => Column(
+    crossAxisAlignment: CrossAxisAlignment.stretch,
+    spacing: 10,
+    children: [
+      if (preview['png'] case String png) _imagePreview(png, preview['text']),
+      _readable(preview['text']),
+      if (preview['tree'] case ExplorerData tree)
+        _tree(tree, 'Inspect fields')
+      else if (preview['columns'] case List columns when columns.isNotEmpty)
+        _table(preview),
+      if (preview['kind'] == 'iterator')
+        OutlinedButton(
+          onPressed: () => _convert(),
+          child: const Text('Take next 20'),
+        ),
+      if (preview['kind'] == 'bytes')
+        Wrap(
+          spacing: 8,
+          children: [
+            for (final encoding in ['utf-8', 'ascii', 'hex'])
+              OutlinedButton(
+                onPressed: () => _convert(encoding: encoding),
+                child: Text(encoding.toUpperCase()),
+              ),
+          ],
+        ),
       if (preview['count'] case int count when count > 20)
         Wrap(
           spacing: 8,
@@ -1124,11 +1346,8 @@ class _WorkspaceState extends State<_ObjectWorkspace>
               if ((preview['offset'] + delta) >= 0 &&
                   (preview['offset'] + delta) < count)
                 TextButton(
-                  onPressed: () => _send({
-                    'op': 'inspect',
-                    'token': result!['token'],
-                    'offset': preview['offset'] + delta,
-                  }),
+                  onPressed: () =>
+                      _inspect(tableOptions, offset: preview['offset'] + delta),
                   child: Text(delta < 0 ? 'Previous rows' : 'Next rows'),
                 ),
           ],
@@ -1142,14 +1361,24 @@ class _WorkspaceState extends State<_ObjectWorkspace>
       title: const Text('Objects'),
       actions: [
         if (busy) TextButton(onPressed: _stop, child: const Text('Stop')),
-        IconButton(
-          tooltip: 'Export Python',
-          onPressed: busy ? null : () => _send({'op': 'source'}),
-          icon: const Icon(
-            Icons.code,
-            semanticLabel: kIsWeb ? null : 'Export Python',
+        if (MediaQuery.sizeOf(context).width > 540)
+          Tooltip(
+            message: 'Export Python',
+            child: TextButton.icon(
+              onPressed: busy ? null : () => _send({'op': 'source'}),
+              icon: const Icon(Icons.code),
+              label: const Text('Export Python'),
+            ),
+          )
+        else
+          IconButton(
+            tooltip: 'Export Python',
+            onPressed: busy ? null : () => _send({'op': 'source'}),
+            icon: const Icon(
+              Icons.code,
+              semanticLabel: kIsWeb ? null : 'Export Python',
+            ),
           ),
-        ),
         PopupMenuButton<String>(
           enabled: !busy,
           tooltip: 'Manage session',
