@@ -30,7 +30,6 @@ from datetime import date, datetime, timedelta
 from decimal import Decimal
 from functools import wraps
 from io import BytesIO
-from operator import itemgetter
 from uuid import UUID
 
 import falcon
@@ -339,7 +338,7 @@ def on_content_type(
     """
 
     def output_type(data, request, response):
-        handler = handlers.get(request.content_type.split(";")[0], default)
+        handler = handlers.get((request.content_type or "").split(";")[0], default)
         if not handler:
             raise falcon.HTTPNotAcceptable(description=error)
 
@@ -365,6 +364,19 @@ def accept_quality(accept, default=1):
     return (quality, accept.strip())
 
 
+def _accepted_handler(accepted_content_type, handlers, default=None):
+    """Returns the handler for an accepted content type, which can be a range such as text/* or */*"""
+    if accepted_content_type in handlers:
+        return handlers[accepted_content_type]
+    if accepted_content_type in ("*", "*/*"):
+        return default or next(iter(handlers.values()), None)
+    if accepted_content_type.endswith("/*"):
+        for content_type, handler in handlers.items():
+            if content_type.startswith(accepted_content_type[:-1]):
+                return handler
+    return None
+
+
 def accept(
     handlers, default=None, error="The requested content type does not match any of those allowed"
 ):
@@ -383,10 +395,12 @@ def accept(
         else:
             handler = default
             accepted = [accept_quality(accept_type) for accept_type in accept.split(",")]
-            accepted.sort(key=itemgetter(0))
+            # At the same quality text/plain is preferred over text/*, and text/* over */*
+            accepted.sort(key=lambda item: (item[0], -item[1].count("*")))
             for _quality, accepted_content_type in reversed(accepted):
-                if accepted_content_type in handlers:
-                    handler = handlers[accepted_content_type]
+                accepted_handler = _accepted_handler(accepted_content_type, handlers, default)
+                if accepted_handler:
+                    handler = accepted_handler
                     break
 
         if not handler:
