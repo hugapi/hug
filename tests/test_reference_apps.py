@@ -132,7 +132,16 @@ class ReferenceApps(unittest.TestCase):
             filtered = request(host, path="/?filter.recent.show=No%20note")[2]
             self.assertNotIn("<td>Kiln</td>", filtered)
             self.assertEqual(filtered.count("<td>Blue</td>"), 1)
+        run("correct_note", second, "1", "--note", "Bisque")
+        self.assertIn(
+            "Refresh", run("correct_note", second, "1", "--note", "Lost", code=2)
+        )
+        self.assertIn("Updated", run("correct_note", second, "2", "--note", "Cooled"))
         before = python("print(file.recent().items)")
+        self.assertIn("Cooled", before)
+        self.assertIn("Kiln", before)
+        self.assertNotIn("Lost", before)
+        self.assertEqual(python('print(len(file.recent(show="No note").items))'), "0")
         self.assertIn(f"'event': {first},", before)
         self.assertIn(f"'event': {second},", before)
         script.write_text(

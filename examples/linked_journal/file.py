@@ -52,7 +52,21 @@ def record(activity: ActivityID, person: PersonID, note: str = ""):
     return events.add(Event(activity, person, datetime.now(UTC), note))
 
 
-def rename(entry: int, revision: int, title: Annotated[str, hug.NonEmpty()]):
+Positive = Annotated[int, hug.Range(ge=1)]
+
+
+def correct_note(event: Positive, note_revision: Positive, note: str = ""):
+    """Change only the selected event. An empty note returns it to No note."""
+    try:
+        events.update(event, note_revision, note=note)
+    except hug.store.Conflict:
+        raise hug.InputError(
+            "note_revision", "Refresh and reopen the event before editing its note."
+        ) from None
+    return f"Updated event {event}."
+
+
+def rename(entry: Positive, revision: Positive, title: Annotated[str, hug.NonEmpty()]):
     try:
         activities.update(entry, revision, title=title)
     except hug.store.Conflict:
@@ -71,6 +85,8 @@ def recent(cursor=None, limit=10, *, show: Literal["All", "No note"] = "All"):
         return rows.map(
             lambda row: {
                 "event": row.id,
+                "time": row.record.occurred.astimezone().strftime("%Y-%m-%d %H:%M"),
+                "note_revision": row.revision,
                 "activity": projects[row.record.activity].record.title,
                 "activity_id": row.record.activity,
                 "revision": projects[row.record.activity].revision,
@@ -83,17 +99,40 @@ def recent(cursor=None, limit=10, *, show: Literal["All", "No note"] = "All"):
 @hug.page("/")
 def journal():
     add = hug.form(record, clear_on_success=["note"])
-    edit = hug.form(rename)
+    edit = hug.form(rename, button="Rename activity")
+    correction = hug.form(correct_note, button="Save note")
     return hug.column(
         hug.heading("Workshop journal"),
+        hug.text("Add each activity and person once, then choose them for each visit."),
         hug.row(hug.form(create_activity), hug.form(create_person)),
         add,
+        hug.heading("Visit history", level=2),
+        hug.text(
+            "Choose No note to find unfinished entries. Edit a row to add a note."
+        ),
         hug.table(
             recent,
-            columns=["event", "activity", "activity_id", "revision", "person", "note"],
+            columns=[
+                "time",
+                "person",
+                "activity",
+                "note",
+                "event",
+                "note_revision",
+                "activity_id",
+                "revision",
+            ],
             filters=["show"],
             page_size=10,
-            refresh_on=(add.success, edit.success),
+            refresh_on=(add.success, edit.success, correction.success),
+            edit=correction.from_row(
+                identity="event", revision="note_revision", fields={"note": "note"}
+            ),
+        ),
+        correction,
+        hug.heading("Rename an activity", level=2),
+        hug.text(
+            "Enter the Activity ID as Entry and use Revision. All linked visits change."
         ),
         edit,
     )
