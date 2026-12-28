@@ -82,6 +82,24 @@ class ResultAdapters(unittest.TestCase):
         scope = self.saved(source)
         self.assertEqual(scope["DataFrame"](data='{"n":[2,3]}'), [{"n": 2}, {"n": 3}])
 
+    @unittest.skipUnless(find_spec("numpy"), "requires numpy")
+    def test_numeric_scalars_keep_value_without_custom_display_hooks(self):
+        import numpy as np
+
+        class Custom(np.int64):
+            def __str__(self):
+                raise AssertionError
+
+        self.assertEqual(present(np.int64(5)), {"kind": "number", "text": "5"})
+        self.assertEqual(present(np.float32(2.25))["text"], "2.25")
+        self.assertEqual(present(np.bool_(True))["kind"], "boolean")
+        self.assertEqual(present(Custom(3))["kind"], "opaque")
+        if find_spec("pandas"):
+            import pandas as pd
+
+            totals = pd.DataFrame({"units": [2, 3]}).sum()
+            self.assertEqual(present(totals)["rows"], [["units", "5"]])
+
     def test_defaults_are_scoped_and_overridable(self):
         form = {
             "name": "parse",

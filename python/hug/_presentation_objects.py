@@ -56,6 +56,35 @@ def _clip(text, size=160):
     return text[:size] + ("…" if len(text) > size else "")
 
 
+def _numpy_scalar(cls):
+    # Only built-in scalar implementations. A subclass can override str/item.
+    if "numpy" not in sys.modules:
+        return False
+    return any(
+        cls is _loaded("numpy", name)
+        for name in (
+            "bool_",
+            "int8",
+            "int16",
+            "int32",
+            "int64",
+            "longlong",
+            "uint8",
+            "uint16",
+            "uint32",
+            "uint64",
+            "ulonglong",
+            "float16",
+            "float32",
+            "float64",
+            "longdouble",
+            "complex64",
+            "complex128",
+            "clongdouble",
+        )
+    )
+
+
 def _cell(value):
     cls = type(value)
     if cls is str:
@@ -75,6 +104,8 @@ def _cell(value):
         return value.isoformat()
     if cls is bytes:
         return value[:32].hex(" ") + (" …" if len(value) > 32 else "")
+    if _numpy_scalar(cls):
+        return str(value)
     return f"‹{type_name(value)}›"
 
 
@@ -176,9 +207,11 @@ def _preview(value, start, limit):
         return {"kind": "text", "text": _clip(value, 8192)}
     if cls is bytes:
         return {"kind": "bytes", "text": f"{len(value)} bytes · {_cell(value)}"}
-    if cls is bool:
+    if cls is bool or cls is _loaded("numpy", "bool_"):
         return {"kind": "boolean", "text": _cell(value)}
-    if any(cls is t for t in (float, int, complex, decimal.Decimal)):
+    if any(cls is t for t in (float, int, complex, decimal.Decimal)) or _numpy_scalar(
+        cls
+    ):
         return {"kind": "number", "text": _cell(value)}
     if any(cls is t for t in (dt.date, dt.datetime, dt.time, dt.timedelta)):
         return {"kind": "temporal", "text": _cell(value)}
