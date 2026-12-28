@@ -15,10 +15,13 @@ from pathlib import Path
 
 class Terminal(unittest.TestCase):
     @contextmanager
-    def launch(self, target, source="", status=0):
+    def launch(self, target, source="", status=0, *, files=None):
         with tempfile.TemporaryDirectory() as project:
+            self.project = Path(project)
             if source:
                 Path(project, "app.py").write_text(source)
+            for name, content in (files or {}).items():
+                Path(project, name).write_text(content)
             master, slave = os.openpty()
             try:
                 before = termios.tcgetattr(slave)
@@ -157,6 +160,75 @@ class Terminal(unittest.TestCase):
             self.send("\rbbf\x15os\r\rfsystem\r\r")
             self.expect("Browse only")
             self.send("rbq")
+
+    def test_refuse_ambiguous_library_targets_before_import(self):
+        marker = "from pathlib import Path\nPath('imported').touch()\n"
+        month = marker + "def month(): return 'local'\n"
+        clock = marker + "def time(): return 'local'\n"
+        for target, files, diagnostic in [
+            (
+                "calendar.month",
+                {"calendar.py": month},
+                "Ambiguous library origin for calendar",
+            ),
+            ("time", {"a.py": clock, "b.py": clock}, "Check hug inspect time"),
+        ]:
+            with (
+                self.subTest(target=target),
+                self.launch(target, status=2, files=files) as (process, _),
+            ):
+                self.expect(diagnostic)
+                process.wait(timeout=5)
+                self.assertFalse((self.project / "imported").exists())
+        with self.launch("calendar.py:month", files={"calendar.py": month}):
+            self.expect("Month")
+            self.send("\t\r")
+            self.expect("local")
+            self.send("q")
+
+    def test_filter_help_and_escape_restore_parent(self):
+        with self.launch("stdlib"):
+            self.expect("Modules")
+            self.expect("/ Filter")
+            self.send("/math\r\r")
+            self.expect("Module info")
+            self.send("/log\r\r")
+            self.expect("log(x:")
+            self.expect("base  ‹ optional ›")
+            self.send("\x1bOP")
+            self.expect("Keyboard & mouse")
+            self.expect("Esc or b   Back")
+            self.expect("r   Run")
+            self.expect("Ctrl+P   Find a control")
+            self.send("\r")
+            self.expect("math.log")
+            self.send("\x1b")
+            self.expect("Filter  [f]  log")
+            self.send("\x1b")
+            self.expect("Python standard library")
+            self.expect("Filter  [f]  math")
+            self.send("\x1b")
+
+    def test_select_and_run_overload(self):
+        with self.launch("itertools.repeat") as (process, slave):
+            self.expect("Signature 1 of 2")
+            self.send("\rdraft\ro")
+            self.expect("Change signature")
+            self.expect("times: int")
+            termios.tcsetwinsize(slave, (16, 40))
+            process.send_signal(signal.SIGWINCH)
+            self.expect("times: int")
+            self.send("\x1b")
+            self.expect("‹ draft ›")
+            self.send("o\t\r")
+            self.expect("Signature 2 of 2")
+            self.expect("object  ‹ required ›")
+            self.expect("times  ‹ required ›  integer")
+            self.send("\rhello\r\r2\rryes\r")
+            self.expect("Result")
+            self.expect('"hello"')
+            self.expect('"hello"')
+            self.send("q")
 
     def test_calls(self):
         for target, fields, expected in [

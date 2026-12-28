@@ -1,5 +1,21 @@
 """Keyboard and pointer views over the local, static library catalog."""
 
+from functools import partial
+
+
+def field_hint(field):
+    if field["kind"] == "VAR_POSITIONAL":
+        return "JSON array"
+    if field["kind"] == "VAR_KEYWORD":
+        return "JSON object"
+    control = field["control"]
+    return {
+        "auto": "JSON or text",
+        "json": "JSON",
+        "utf8": "UTF-8 bytes",
+        "boolean": "Enter toggles",
+    }.get(control, control)
+
 
 class Library:
     refreshable = False
@@ -92,9 +108,9 @@ class Library:
             current = self.values.get(name, field["default"].lower())
             value = "false" if current == "true" else "true"
         else:
-            hint = {"auto": "JSON or text", "json": "JSON", "utf8": "UTF-8 bytes"}.get(
-                control, control
-            )
+            hint = field_hint(field)
+            if not field["required"]:
+                hint += " · blank uses default"
             value = s.ask(f"{name} · {hint}", self.values.get(name, ""))
             if value is None:
                 return
@@ -105,8 +121,17 @@ class Library:
         self.reply = {}
         s.step(1)
 
-    def variant(self, index):
+    def variant(self, s):
         item = self.symbol
+        index = s.choose(
+            "Change signature resets form · Esc cancels",
+            [
+                f"{i + 1} {'(current) ' if i == item['variant'] else ''}{choice['signature']}"
+                for i, choice in enumerate(item["variants"])
+            ],
+        )
+        if index is None or index == item["variant"]:
+            return
         self.open_symbol({**item, **item["variants"][index], "variant": index})
         self.focus = True
 
@@ -132,7 +157,14 @@ class Library:
 
     def form(self, s):
         item = self.symbol
-        s.line(f"{item['kind']} · {item['source']}   b Back")
+        s.line(f"{item['kind']} · {item['source']}")
+        s.line(item["name"] + item["signature"])
+        if choices := item.get("variants"):
+            s.button(
+                f"Signature {item['variant'] + 1} of {len(choices)}  [o] Change",
+                self.variant,
+                s,
+            )
         self.first(s)
         if reason := item["reason"]:
             s.paragraph("Browse only · " + reason)
@@ -143,13 +175,17 @@ class Library:
                 name = field["name"]
                 value = self.values.get(name)
                 if value is None:
-                    value = field["default"] or (
-                        "required" if field["required"] else "optional"
-                    )
+                    default = field["default"]
+                    if field["required"]:
+                        value = "required"
+                    elif default in ("", "..."):
+                        value = "optional"
+                    else:
+                        value = "default " + default
                 elif not value:
                     value = "(empty text)"
                 s.button(
-                    f"{name}  ‹ {value} ›  {field['control']}", self.edit, s, field
+                    f"{name}  ‹ {value} ›  {field_hint(field)}", self.edit, s, field
                 )
             s.button("Run " + self.title + "  [r]", self.run, s)
             if self.reply:
@@ -168,12 +204,7 @@ class Library:
         s.button("Back to " + self.module["name"], self.back, s)
         s.heading("Declaration")
         s.paragraph(item["name"] + item["signature"])
-        if choices := item.get("variants"):
-            s.heading("Other signatures · selecting clears this form")
-            for index, choice in enumerate(choices):
-                if index != item["variant"]:
-                    s.button(choice["signature"], self.variant, index)
-        else:
+        if not item.get("variants"):
             for signature in item.get("overloads", []):
                 if signature != item["signature"]:
                     s.paragraph(signature)
@@ -189,6 +220,16 @@ class Library:
             self.focus = False
 
     def render(self, s):
+        if self.module:
+            s.shortcut("Esc", "Back", partial(self.back, s), "b")
+        if not self.symbol:
+            s.shortcut("/", "Filter", partial(self.search, s), "f")
+        elif not self.symbol["reason"]:
+            s.shortcut("r", "Run", partial(self.run, s))
+            if self.symbol.get("variants"):
+                s.shortcut("o", "Overloads", partial(self.variant, s))
+        if self.module:
+            s.shortcut("i", "Module info", partial(self.about, s))
         if self.symbol:
             self.form(s)
             return
@@ -239,14 +280,7 @@ class Library:
                 self.focus = False
 
     def key(self, s, key):
-        if key == "b":
-            self.back(s)
-        elif key == "i" and self.module:
-            self.about(s)
-        elif key == "f" and not self.symbol:
-            self.search(s)
-        elif key == "r" and self.symbol and not self.symbol["reason"]:
-            self.run(s)
+        pass
 
     def tick(self, s):
         pass

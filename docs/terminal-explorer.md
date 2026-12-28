@@ -3,23 +3,35 @@
 Run `hug tui stdlib` in a terminal with the Linux core wheel and Python
 with curses. No display, browser, Flutter installation or server is needed.
 
-1. Press **f**, type **math**, then press Enter to filter. Press Enter again
+1. Press **/** or **f**, type **math**, then press Enter to filter. Press Enter again
    to open the selected module. At the top level, a filter also searches
    dotted package names. With no filter, open a package to see its children.
 2. Press **i** for the module origin and documentation. Scroll with the
    arrows and close with Esc. Filter again with **f**, enter **sqrt** and
-   open it. The declaration below the form shows the signature, overloads
-   when known and documentation. The form identifies the declaration source.
+   open it. Check the signature above the inputs. Long signatures are clipped
+   to one line there. Scroll down to read the full declaration and documentation.
 3. Press Enter on **x**, type **144** and press Enter to apply. Press **r**
    or select **Run**. Review the name, then type **yes** and press Enter.
    Check for **12.0**. If validation fails, correct the input and run again.
    Resizing or moving around never repeats a call.
-4. Press **b** to return to the filtered list. Clear a filter with **f**,
-   Ctrl+U and Enter. Press **q** to quit.
+4. Press **Esc** or **b** to return to the filtered list. Clear a filter
+   with **/**, Ctrl+U and Enter. Esc at the library root exits. Press **q**
+   to quit from any list or form.
+
+Press **F1** or **?** for the current shortcuts, including commands that
+do not fit in a narrow footer. **Ctrl+P** finds a control on the current
+screen. On a form, **/** also finds a control.
+
+Try `hug tui itertools.repeat`. Press **o** to see the available signatures.
+Esc cancels and keeps your draft. Changing signatures clears the inputs and
+result. Choose the signature with **times**, enter **hello** and **2**, then
+run and confirm to see two copies of the text.
 
 Start directly with `hug tui calendar` or `hug tui statistics.mean`. Try
-`[10, 20, 30]` for the mean. A JSON field takes JSON. An auto field accepts
-JSON or plain text. Leave optional inputs blank to use Python defaults.
+`[10, 20, 30]` for the mean. A **JSON or text** field tries JSON first.
+Use a JSON array for extra positional arguments and a JSON object for
+extra keyword arguments. Leave optional inputs blank to use Python defaults.
+A stub default of `...` means the argument can be omitted.
 Enter toggles a boolean. For an instance method such as
 `hug tui datetime.date.isoformat`, fill in the constructor inputs beginning
 with `new.`. Each run constructs a fresh object. No object survives a call.
@@ -31,6 +43,10 @@ browse-only entries. Confirmed calls import code on this computer. Only
 run code you trust. Results may be truncated. The terminal keeps inputs
 in the open form, including after an error. Closing the form discards them.
 Use [ordinary terminal applications](terminal.md) for local projects.
+If a local `calendar.py` makes `calendar.month` ambiguous, use
+`hug tui calendar.py:month` for your function or browse `hug tui stdlib`
+for the library. If multiple local functions share a name such as `time`,
+specify the file as well.
 
 ## Repeat the checks
 
