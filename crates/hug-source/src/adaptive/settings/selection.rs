@@ -108,7 +108,23 @@ pub struct Membership {
 
 /// Read project and package choices without touching project files.
 pub fn membership(text: &str) -> Result<Membership, String> {
-    let doc = parse(text)?;
+    Ok(rules(parse(text)?))
+}
+
+/// Resolve all other scopes for a picker preview, including when comments
+/// prevent automatic edits. The supplied scope itself is ignored.
+pub fn membership_without(text: &str, scope: &str) -> Result<Membership, String> {
+    scope_check(scope)?;
+    let mut doc = parse(text)?;
+    if scope == "project" {
+        doc.project = None;
+    } else {
+        doc.packages.remove(super::package_path(scope));
+    }
+    Ok(rules(doc))
+}
+
+fn rules(doc: Document) -> Membership {
     let mut result = Membership::default();
     for (path, section) in doc
         .packages
@@ -125,7 +141,7 @@ pub fn membership(text: &str) -> Result<Membership, String> {
             result.excluded.extend(files.into_inner());
         }
     }
-    Ok(result)
+    result
 }
 
 fn ancestors(path: &str) -> impl Iterator<Item = &str> {
@@ -197,6 +213,18 @@ included_modules = ["tools/sub/b.py", "tools/sub/new.py"]
         assert!(!membership("[project]\nincluded_modules=[]")
             .unwrap()
             .may_contain(""));
+    }
+
+    #[test]
+    fn ignore_one_scope_for_inheritance_without_editing_comments() {
+        let text = "[project]\nexcluded_modules=['project/a.py']\n[packages.project]\nincluded_modules=[\n# keep\n]";
+        let rules = membership_without(text, "project:").unwrap();
+        assert!(!rules.allows("project/a.py"));
+        assert!(rules.allows("project/b.py"));
+        assert!(!membership_without(text, "project")
+            .unwrap()
+            .may_contain("project"));
+        assert!(membership_without(text, "file.py").is_err());
     }
 
     #[test]

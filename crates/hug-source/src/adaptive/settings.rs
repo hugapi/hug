@@ -8,7 +8,9 @@ use toml::Spanned;
 mod edit;
 mod selection;
 pub use edit::{plan, plan_file, plan_module, plan_organization, plan_scope};
-pub use selection::{membership, module_selection, plan_selection, Membership, ModuleSelection};
+pub use selection::{
+    membership, membership_without, module_selection, plan_selection, Membership, ModuleSelection,
+};
 
 /// Module-local presentation by project-relative file.py:name. Hidden tools
 /// retain their group when restored. Neither choice changes eligibility.
