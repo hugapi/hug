@@ -116,6 +116,7 @@ class _Canvas extends StatelessWidget {
   final Widget Function(String?)? run;
   final Widget? Function(_Layer)? sectionForm;
   bool get editable =>
+      doc['page_parameter'] == null &&
       edit != null &&
       doc['site_repair'] == null &&
       (doc['readonly'] == null ||
@@ -200,7 +201,8 @@ class _Canvas extends StatelessWidget {
                   guarded: doc['actor'] != null,
                 ),
               _ComparePage(doc, connections: connections),
-              if (_PageStyles.from(doc) != null)
+              if (doc['page_parameter'] == null &&
+                  _PageStyles.from(doc) != null)
                 TextButton(
                   onPressed: () => edit!('page_style', base),
                   child: const Text('Page styles'),
@@ -341,7 +343,10 @@ class _Canvas extends StatelessWidget {
     final actions = <Widget>[
       if ((formKey == null || layer.path.isEmpty) &&
           run != null &&
-          (doc['page_parameter'] == null || layer.path.isEmpty) &&
+          (doc['page_parameter'] == null ||
+              layer.path.isEmpty ||
+              connections?.placements.containsKey(_address(layer.path)) ==
+                  true) &&
           kind != 'opaque')
         run!(layer.path.isEmpty ? null : _address(layer.path)),
     ];
@@ -361,6 +366,7 @@ class _Canvas extends StatelessWidget {
               .where((s) => s['name'] == sectionName)
               .firstOrNull;
     if (section != null &&
+        doc['page_parameter'] == null &&
         edit != null &&
         doc['site_repair'] == null &&
         ((kind == 'section' && section['partial'] != true) ||

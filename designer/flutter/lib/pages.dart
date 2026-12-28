@@ -177,9 +177,7 @@ class _PagesState extends State<_Pages> {
                 'Open a literal page in Python to inspect this layout.',
           );
         }
-        connections = doc['page_parameter'] == null
-            ? _PageConnections(doc)
-            : null;
+        connections = _PageConnections(doc);
         opened = doc;
       } else if (creating && canCreate) {
         draft = _Draft('create', catalog, sketchRoot: pendingSketch);

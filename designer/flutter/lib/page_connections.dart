@@ -5,10 +5,25 @@ part of 'pages.dart';
 class _PageConnections {
   _PageConnections(Data doc) {
     final Data root = doc['page']['root'];
+    // A route parameter permits focus only at a verified literal or local
+    // keyed form. Keep unsupported layers out of both Run and comparison.
+    final numeric = doc['page_parameter'] != null;
+    final allowed = _names(doc['numeric_focus']).toSet();
     final forms = <String, _Layer?>{};
     final tables = <_Layer>[];
     for (final layer in _layers(root)) {
       final node = layer.node;
+      if (numeric) {
+        if (doc['actor'] != null || !allowed.contains(_address(layer.path)))
+          continue;
+        if (node['kind'] == 'form') {
+          if (!_supportsFormFocus(node) ||
+              (_property(node, 'key') ?? '').isEmpty)
+            continue;
+        } else if (node['kind'] != 'heading' && node['kind'] != 'text') {
+          continue;
+        }
+      }
       if (node['kind'] == 'table') tables.add(layer);
       if (_selectable(node)) {
         final address = _address(layer.path);

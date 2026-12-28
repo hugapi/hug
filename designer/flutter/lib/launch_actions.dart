@@ -328,6 +328,9 @@ class _Selection {
     final address = fields['focus_node'] as String?;
     if (address == null) return context['focus'] == null;
     final parts = address.split('/');
+    if (parameter != null &&
+        (doc['numeric_focus'] as List?)?.contains(parts.first) != true)
+      return false;
     final path = parts.first.split('.').skip(1).map(int.parse).toList();
     String? section;
     for (final (depth, index) in path.indexed) {
