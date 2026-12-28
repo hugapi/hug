@@ -234,6 +234,13 @@ class Objects:
                 return None
         else:
             reply = self.workspace.request(message)
+        if op == "source" and not reply["ok"] and reply.get("recoverable"):
+            if not s.confirm(
+                "A failed operation may have changed live objects. "
+                "Use only the Python before that failure? The failed call and all later steps will be omitted."
+            ):
+                return None
+            reply = self.workspace.request({"op": "source", "prefix": True})
         if not reply["ok"]:
             if "objects and approvals expired" in reply["error"]:
                 self.discard()
@@ -402,10 +409,19 @@ class Objects:
 
     def history(self, s):
         if reply := self.request(s, "history"):
-            lines = [
-                f"{item['label']} · {item['callable']} · {item['status']} · {item['replay']}"
-                for item in reply["history"]
-            ]
+            effects = {
+                "review": "Reviewed operation",
+                "unknown": "Effects unknown",
+                "consequential": "Stops before replay",
+            }
+            lines = []
+            for item in reply["history"]:
+                status = item["status"]
+                if "exception" in item:
+                    status += f" ({item['exception']})"
+                lines.append(
+                    f"{item['label']} · {item['callable']} · {status} · {effects[item['replay']]}"
+                )
             s.dialog(
                 "Operation history", lines or ["No calls yet."], "Close", info=True
             )
@@ -572,6 +588,8 @@ class Objects:
             s.paragraph(" ".join(doc.split())[:180])
         if self.description.get("requires_once"):
             s.line("One-time approval required · review effects before running")
+        elif self.description.get("replay") == "unknown":
+            s.line("Effects unknown · review before running")
         if self.description.get("reason"):
             s.paragraph(self.description["reason"])
         if self.description.get("variants"):

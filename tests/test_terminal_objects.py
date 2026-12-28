@@ -111,6 +111,38 @@ class TerminalObjects(unittest.TestCase):
         self.assertEqual(view.method, "replace")
         self.assertEqual(view.kwargs, {"year": 2025})
 
+    def test_prefix_requires_explicit_choice_for_both_preview_and_export(self):
+        s = self.screen
+        view = self.view("pathlib", "Path")
+        view.args = ["sample"]
+        view.run(s)
+        s.ask.return_value = "relative_to"
+        view.method_choice(s)
+        view.args = ["other"]
+        view.run(s)
+        view.history(s)
+        history = s.dialog.call_args.args[1]
+        self.assertIn("Effects unknown", history[0])
+        self.assertIn("failed (ValueError)", history[1])
+        s.dialog.reset_mock()
+        s.ask.reset_mock()
+        s.confirm.return_value = False
+        view.source(s)
+        view.source(s, True)
+        s.dialog.assert_not_called()
+        s.ask.assert_not_called()
+        s.confirm.return_value = True
+        view.source(s)
+        self.assertIn("relative_to raised ValueError", str(s.dialog.call_args.args[1]))
+        with tempfile.TemporaryDirectory() as folder:
+            path = Path(folder, "prefix.py")
+            s.ask.return_value = str(path)
+            view.source(s, True)
+            self.assertEqual(s.confirm.call_count, 4)
+            self.assertNotIn("other", path.read_text())
+            subprocess.run([sys.executable, "-I", path], check=True)
+        self.assertFalse(view.workspace.request({"op": "source"})["ok"])
+
     def test_date_export_and_release(self):
         s = self.screen
         view = self.view("datetime", "date")
