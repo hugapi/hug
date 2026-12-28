@@ -1260,6 +1260,8 @@ def main():
         ):
             continue
         selected.add(key)
+    if args.verify and args.requirement and not selected:
+        p.error("No selected requirement matches the proposal and suite filters")
     if args.changed:
         current = [
             row

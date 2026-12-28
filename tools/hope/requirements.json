@@ -3152,6 +3152,7 @@
     ],
     "suite": "checkout",
     "tests": [
+      "tests/test_hope_status.py::Evidence.test_incompatible_verification_filters_are_not_a_pass",
       "tests/test_hope_status.py::Evidence.test_incremental_verification_runs_only_changed_inputs",
       "tests/test_hope_status.py::Evidence.test_removed_baseline_check_is_visible"
     ],

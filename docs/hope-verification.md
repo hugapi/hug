@@ -34,7 +34,11 @@ another. The executable digest does not identify every Studio resource.
 
 Only pass `--verify` for a trusted checkout. The runner selects exact tests
 from reviewed mappings and uses fixed command templates. It runs all mapped
-suites unless narrowed with repeated `--suite` or `--hope`. Test code runs with
+suites unless narrowed with `--suite`, `--hope` or `--requirement`. Repeat one
+option to include several values. Different options must all match the
+same row. Verification rejects a list of requirement IDs that has no match
+in the selected proposals and suites. A successful `--changed` run can still
+select zero checks when the inputs match the baseline. Test code runs with
 your normal permissions. Checkout checks use the standard library. Rust needs
 Cargo with cached locked dependencies. Use a fresh environment with this
 revision's installed wheel and CLI for installed tests. Browser checks also

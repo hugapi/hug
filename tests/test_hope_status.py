@@ -266,6 +266,27 @@ class Evidence(unittest.TestCase):
         self.test.write_text(SOURCE)
         self.assertEqual(self.state(), "Verified")
 
+    def test_incompatible_verification_filters_are_not_a_pass(self):
+        result = subprocess.run(
+            [
+                sys.executable,
+                "-I",
+                "tools/hope_status.py",
+                "--verify",
+                "--requirement",
+                "328-double",
+                "--suite",
+                "installed",
+            ],
+            cwd=self.root,
+            text=True,
+            check=False,
+            capture_output=True,
+        )
+        self.assertEqual(result.returncode, 2)
+        self.assertIn("No selected requirement matches", result.stderr)
+        self.assertEqual(self.state(), "Missing evidence")
+
     def test_incremental_verification_runs_only_changed_inputs(self):
         original = self.check("--verify")
         (self.root / "before").write_text(json.dumps(original))
